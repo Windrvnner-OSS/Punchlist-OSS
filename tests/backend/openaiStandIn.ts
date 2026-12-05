@@ -47,6 +47,37 @@ interface FakeOptions {
   inputTokens?: number;
 }
 
+const modelList = () => ({
+  object: 'list',
+  data: ['model-fast', 'model-standard', 'model-thorough'].map((id) => ({ id, object: 'model' })),
+});
+
+/** the text a message's file parts carry: uploaded files by id (`stored`) and inline base64 PDFs */
+function attachedText(content: unknown, stored: (id: string) => string) {
+  if (!Array.isArray(content)) return '';
+  const uploaded = content.flatMap((part) => {
+    const id = part.file_id ?? part.file?.file_id;
+    return id ? [id] : [];
+  });
+  const prefix = 'data:application/pdf;base64,';
+  const inline = content.flatMap((part) => {
+    if (part.type !== 'input_file' || typeof part.file_data !== 'string') return [];
+    if (!part.file_data.startsWith(prefix)) return [];
+    return [Buffer.from(part.file_data.slice(prefix.length), 'base64').toString()];
+  });
+  return [...uploaded.map(stored), ...inline].join(' ');
+}
+
+/** a chat completion answering `reply`, with the tokens the stand-in reports for `promptTokens` of input */
+function chatCompletion(id: string, reply: Reply, toolCalls: Item[] | undefined, promptTokens: number) {
+  const message = {
+    role: 'assistant', content: reply.call ? null : reply.text ?? 'ok', refusal: reply.refusal ?? null,
+    ...(toolCalls ? { tool_calls: toolCalls } : {}),
+  };
+  const finish = reply.finish ?? (reply.call ? 'tool_calls' : 'stop');
+  return { id, choices: [{ index: 0, message, finish_reason: finish }], usage: chatTokens(reply, promptTokens) };
+}
+
 export function fakeServer(o: FakeOptions = {}) {
   const files = new Map<string, { name: string; type: string; purpose: string; text: string }>();
   const responses = new Map<string, { history: Item[]; calls: string[] }>();
@@ -56,18 +87,7 @@ export function fakeServer(o: FakeOptions = {}) {
   const bad = (message: string, param: string | null = null) => json({ error: { message, type: 'invalid_request_error', param, code: null } }, 400);
   const textOf = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p.text ?? '').join('') : '');
   const fileIds = (c: unknown): string[] => (Array.isArray(c) ? c.flatMap((p) => (p.file_id ? [p.file_id] : p.file?.file_id ? [p.file.file_id] : [])) : []);
-  const fileText = (content: unknown) => {
-    if (!Array.isArray(content)) return '';
-    const stored = fileIds(content).map((id) => files.get(id)?.text ?? '');
-    const inline = content.flatMap((part) => {
-      if (part.type !== 'input_file' || typeof part.file_data !== 'string') return [];
-      const prefix = 'data:application/pdf;base64,';
-      return part.file_data.startsWith(prefix)
-        ? [Buffer.from(part.file_data.slice(prefix.length), 'base64').toString()]
-        : [];
-    });
-    return [...stored, ...inline].join(' ');
-  };
+  const fileText = (content: unknown) => attachedText(content, (id) => files.get(id)?.text ?? '');
   const pick = (s: Seen): Reply => o.answer?.(s) ?? o.replies?.shift() ?? {};
   const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     const req = new Request(url, init); const u = new URL(req.url); const p = u.pathname; keys.push(req.headers.get('authorization') ?? '');
@@ -108,18 +128,10 @@ export function fakeServer(o: FakeOptions = {}) {
       const r = pick({ system: m.filter((x) => x.role === 'system').map((x) => textOf(x.content)).join('\n'), said, files: m.flatMap((x) => fileIds(x.content)).map((id) => files.get(id)?.text ?? '').join(' '), tools: !!b.tools });
       if (r.status) return json({ error: r.error ?? { message: 'no' } }, r.status);
       const tool_calls = r.call ? [{ id: `call_${++n}`, type: 'function', function: { name: r.call.name, arguments: JSON.stringify(r.call.args) } }] : undefined;
-      const message = {
-        role: 'assistant', content: r.call ? null : r.text ?? 'ok', refusal: r.refusal ?? null,
-        ...(tool_calls ? { tool_calls } : {}),
-      };
-      return json({
-        id: `c${++n}`, choices: [{ index: 0, message, finish_reason: r.finish ?? (r.call ? 'tool_calls' : 'stop') }],
-        usage: chatTokens(r, o.inputTokens ?? Math.round(JSON.stringify(m).length / 4)),
-      });
+      return json(chatCompletion(`c${++n}`, r, tool_calls, o.inputTokens ?? Math.round(JSON.stringify(m).length / 4)));
     }
     if (p === '/v1/models' && req.method === 'GET') {
-      const data = ['model-fast', 'model-standard', 'model-thorough'].map((id) => ({ id, object: 'model' }));
-      return json({ object: 'list', data });
+      return json(modelList());
     }
     if (o.noStore && p.startsWith('/v1/files')) return json({ error: { message: 'Not Found' } }, 404);
     if (p === '/v1/files' && req.method === 'POST') { const f = await req.formData(); const file = f.get('file') as File; const id = `file-${++n}`; files.set(id, { name: file.name, type: file.type, purpose: String(f.get('purpose')), text: await file.text() }); return json({ id, object: 'file', filename: file.name, purpose: String(f.get('purpose')) }); }
