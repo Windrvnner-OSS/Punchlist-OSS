@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
-import { build, type Plugin } from 'vite';
+import { build } from 'vite';
 import { composeBackend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
 import { checkControl, control, type Control } from '../../src/control';
@@ -17,10 +17,10 @@ import { connectLocal, listenLocal } from '../../src/host/localSocket';
 import { ownershipEndpoint } from '../../src/host/ownership';
 import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
 import { resultValue } from '../../src/domain/result';
-import { normalizeFixtureSource } from './fixtureSource';
-
+import { rawPublicHello } from './publicHelloFixture';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildHost } from '../../scripts/host-build.mjs';
+import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
 import { processTimeout } from './hostLifecycleHarness';
 
 test('checks outside access as a rebuild-time Boolean', () => {
@@ -49,61 +49,8 @@ let beforeOwnership: ((child: ChildProcess) => void) | undefined;
 let requestHeld: (() => void) | undefined;
 let badBootstrap = false;
 
-function instrument(outside: boolean): Plugin {
-  return {
-    name: 'test-host',
-    enforce: 'pre',
-    transform(source, id) {
-      if (outside && id.endsWith('/src/control.ts')) {
-        expect(source.match(/outsideAccess = flag\(false/g)).toHaveLength(1);
-        expect(source.match(/hostHello: time\(5 \* SECOND/g)).toHaveLength(1);
-        return source.replace('outsideAccess = flag(false', 'outsideAccess = flag(true')
-          .replace('hostHello: time(5 * SECOND', 'hostHello: time(1 * SECOND');
-      }
-      if (id.endsWith('/src/host/main.ts')) {
-        source = normalizeFixtureSource(source);
-        const anchors = [
-          'const { value: host, owner }', 'await startOwned(install, async () => {',
-          'if (control.desktop.outsideAccess) accept =', 'const reply =', 'process.send(local,',
-        ];
-        for (const anchor of anchors) expect(source.split(anchor)).toHaveLength(2);
-        return source.replace(anchors[0], `
-          let failSetup = false;
-          if (process.env.PUNCHLIST_TEST_RACE) {
-            const release = new Promise((resolve) => process.once('message', resolve));
-            process.send('before ownership');
-            await release;
-          }
-          const { value: host, owner }
-        `).replace('await startOwned(install, async () => {', `
-          await startOwned(install, async () => {
-          if (process.env.PUNCHLIST_TEST_BARRIER) {
-            const release = new Promise((resolve) => process.once('message', resolve));
-            process.send('held');
-            failSetup = await release === 'fail setup';
-          }
-        `).replace('if (control.desktop.outsideAccess) accept =', `
-          process.send('opened');
-          if (failSetup) throw new Error('Post-ownership setup failed');
-          if (control.desktop.outsideAccess) accept =
-        `)
-          .replace('const reply =', `
-            if (process.env.PUNCHLIST_TEST_DROP && request.data.payload?.args?.includes('q_pending')) {
-              process.send('request held');
-              return;
-            }
-            const reply =
-          `).replace('process.send(local,', `process.send(
-            process.env.PUNCHLIST_TEST_BAD_BOOTSTRAP ? { ...local, version: local.version + 1 } : local,
-          `);
-      }
-    },
-  };
-}
-
-async function buildPair(name: string, outside: boolean) {
-  const outDir = path.join(output, name);
-  const plugins = [instrument(outside)];
+async function buildPair(outDir: string, outside: boolean) {
+  const plugins = [hostConnectFixturePlugin(outside)];
   await buildHost(outDir, plugins);
   await build({
     configFile: false,
@@ -126,8 +73,8 @@ async function buildPair(name: string, outside: boolean) {
 beforeAll(async () => {
   await fs.mkdir('out', { recursive: true });
   output = await fs.mkdtemp(path.resolve('out/host-connect-'));
-  enabled = await buildPair('enabled', true);
-  disabled = await buildPair('disabled', false);
+  enabled = await buildPair(path.join(output, 'enabled'), true);
+  disabled = await buildPair(path.join(output, 'disabled'), false);
 }, 60_000);
 
 afterAll(async () => {
@@ -202,7 +149,7 @@ async function fixture() {
 async function waitForQuietPeerToClose(endpoint: string) {
   const peer = await connectLocal(endpoint);
   try {
-    const closed = once(peer, 'close', { signal: AbortSignal.timeout(5_000) });
+    const closed = once(peer, 'close', { signal: AbortSignal.timeout(control.timings.hostHello + 2_000) });
     peer.resume();
     await closed;
   } finally {
@@ -215,6 +162,8 @@ test('closes a quiet hello then attaches without reading prerequisites or changi
   const { install, endpoint, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
   const first = resultValue(await enabled(install, 'outside'));
+  const keyFile = path.join(install.home, 'public-host-key');
+  const firstRecord = await fs.readFile(keyFile);
   await waitForQuietPeerToClose(endpoint);
   const probe = vi.fn(() => { throw new Error('preflight ran'); });
   const attach = () => enabled({ ...install, places: probe, soffice: probe }, 'outside');
@@ -234,6 +183,7 @@ test('closes a quiet hello then attaches without reading prerequisites or changi
   const replacement = resultValue(await enabled(install, 'outside'));
   expect(replacement.installId).toBe(first.installId);
   expect(replacement.epoch).not.toBe(first.epoch);
+  expect(firstRecord.equals(await fs.readFile(keyFile))).toBe(false);
   await replacement.close();
 }, processTimeout);
 
@@ -272,10 +222,11 @@ test.each(['version', 'install ID'])('incompatible live peer blocks another star
   const listener = await listenLocal(endpoint, (peer) => {
     peer.resume();
     const hello = {
-      kind: 'hello',
+      kind: 'publicHostHello',
       version: field === 'version' ? WIRE_VERSION + 1 : WIRE_VERSION,
       installId: field === 'install ID' ? 'wrong' : endpoint.match(/[a-f0-9]{64}/)![0],
       epoch: 'epoch',
+      proof: 'ab'.repeat(32),
     } as const;
     void writeFrame(peer, hello).catch(() => peer.destroy());
   });
@@ -351,6 +302,7 @@ test('a spawned contender loses ownership without composing', async () => {
   try {
     expect(await Promise.race(attempts)).toMatchObject(busy);
     expect(opened.size).toBe(0);
+    await expect(fs.stat(path.join(install.home, 'public-host-key'))).rejects.toMatchObject({ code: 'ENOENT' });
   } finally {
     owner.send('release');
   }
@@ -360,6 +312,7 @@ test('a spawned contender loses ownership without composing', async () => {
   expect(spawn).toHaveBeenCalledTimes(2);
   expect([...opened.values()]).toEqual([1]);
   for (const connection of connections) await connection.close();
+  await resultValue(await enabled(install, 'outside')).close();
 }, processTimeout);
 
 test('fatal startup releases ownership for a new start', async () => {
@@ -378,6 +331,18 @@ test('fatal startup releases ownership for a new start', async () => {
   await resultValue(await enabled(install, 'outside')).close();
 }, processTimeout);
 
+test('local record publication failure releases ownership before reporting failed startup', async () => {
+  const spawn = observeLaunch();
+  const { install, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  const record = path.join(install.home, 'public-host-key');
+  await fs.mkdir(record);
+  expect(await enabled(install, 'outside')).toMatchObject({ ok: false, error: { kind: 'failed' } });
+  await fs.rmdir(record);
+  await resultValue(await enabled(install, 'outside')).close();
+  expect(spawn).toHaveBeenCalledTimes(2);
+}, processTimeout);
+
 test('outside access off blocks attach and start without blocking desktop', async () => {
   const spawn = observeLaunch();
   const { install, endpoint, shared, localPath } = await fixture();
@@ -385,6 +350,7 @@ test('outside access off blocks attach and start without blocking desktop', asyn
   expect(await disabled(install, 'outside')).toMatchObject(unavailable);
   expect(spawn).not.toHaveBeenCalled();
   const desktop = resultValue(await disabled(install, 'desktop'));
+  await expect(fs.stat(path.join(install.home, 'public-host-key'))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(resultValue(await desktop.describe()).repo).toContain('list');
   expect(await desktop.call('repo', 'list', ['deal'])).toEqual({ ok: true, value: [] });
   const peer = await connectLocal(endpoint);
@@ -424,9 +390,7 @@ test('public peers cannot describe or call private services even with outside ac
 
   const peer = await connectLocal(endpoint);
   const frames = readFrames(peer);
-  const hello = { kind: 'hello', version: WIRE_VERSION, installId: outside.installId, epoch: null } as const;
-  await writeFrame(peer, hello);
-  expect((await frames.next()).value).toMatchObject({ ...hello, epoch: outside.epoch });
+  await expect(rawPublicHello(peer, frames, install)).resolves.toMatchObject({ epoch: outside.epoch });
   await writeFrame(peer, { kind: 'request', id: 'watch', method: 'on', payload: { role: 'desktop' } });
   expect((await frames.next()).value).toMatchObject({ kind: 'response', id: 'watch', payload: unavailable });
   await writeFrame(peer, {
@@ -439,11 +403,13 @@ test('public peers cannot describe or call private services even with outside ac
   expect((await frames.next()).value).toMatchObject({ kind: 'response', id: 'write', payload: unavailable });
   peer.destroy();
 
+  const hello = {
+    kind: 'publicClientHello', version: WIRE_VERSION, installId: outside.installId, challenge: 'ab'.repeat(32),
+  };
   for (const invalid of [{ ...hello, role: 'desktop' }, { ...hello, epoch: '' }]) {
     const rogue = await connectLocal(endpoint);
     const incoming = readFrames(rogue);
     rogue.write(`${JSON.stringify(invalid)}\n`);
-    expect((await incoming.next()).value).toMatchObject({ kind: 'hello' });
     expect((await incoming.next()).done).toBe(true);
   }
   expect(await desktop.call('repo', 'get', ['question', 'q_public'])).toEqual({ ok: true, value: null });
@@ -501,7 +467,7 @@ test('explicit test shutdown releases the reservation', async () => {
   const desktop = resultValue(await enabled(install, 'desktop'));
   const publicPeer = await connectLocal(endpoint);
   const publicFrames = readFrames(publicPeer);
-  expect((await publicFrames.next()).value).toMatchObject({ kind: 'hello', epoch: desktop.epoch });
+  await expect(rawPublicHello(publicPeer, publicFrames, install)).resolves.toMatchObject({ epoch: desktop.epoch });
   const closed = publicFrames.next();
   const child = children[0];
   const exited = reap(child);
