@@ -61,9 +61,11 @@ describe('which documents are loaded', () => {
     expect(Object.keys(m.store.get().cached).length).toBe(2);
     const out = all.find((s) => !m.store.get().cached[s.docId!])!;
     // opening a document that has rotated out is never refused: it loads, and is then reported as loaded
-    await readPage(m.store, dealId, { doc: out.doc, docId: out.docId, loc: out.loc }); await m.store.refreshCached();
+    await readPage(m.store, dealId, { doc: out.doc, docId: out.docId, loc: out.loc });
+    await m.store.refreshCached();
     expect(m.store.get().pages[pageKeyFor(dealId, { ...out })]).toMatchObject({ kind: /pdf|sheet/ });
-    expect(m.store.get().cached[out.docId!]).toBe(true); expect(Object.keys(m.store.get().cached).length).toBe(2);
+    expect(m.store.get().cached[out.docId!]).toBe(true);
+    expect(Object.keys(m.store.get().cached).length).toBe(2);
   });
 
   it('chat is not limited to loaded documents: the request names the deal and nothing about what is loaded', async () => {
