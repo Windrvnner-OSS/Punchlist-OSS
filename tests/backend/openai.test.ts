@@ -9,7 +9,7 @@ import { tokenHolder } from '../../src/backend/signInToken';
 import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
 import { fakeServer } from './openaiStandIn';
 import { TRANSCRIPT_PREFIX } from '../../src/backend/documentData';
-import { DROP_PHASES, dropReply, failedBody } from './fixtures/transportFailure';
+import { DROP_PHASES, dropReply, failedBody, timedOutBody } from './fixtures/transportFailure';
 import { planServer } from './chatgptStandIn';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
@@ -192,13 +192,18 @@ describe('the OpenAI-compatible connector', () => {
     expect(await going).toBe('ok'); expect(api.keys.at(-1)).toBe('Bearer new');
   });
 
-  it('a permission refusal fails only that call and keeps the same credential', async () => {
+  it.each([false, true])('keeps credentials on a permission refusal (timed-out body: %s)', async (bodyTimesOut) => {
     const api = fakeServer({ replies: [{ status: 403 }, { text: 'permitted' }] });
     let signIns = 0;
     const holder = tokenHolder({ token: 'unchanged', waitMs: 0, needed: () => { signIns++; } });
-    const s = svc(api, { key: holder });
+    const s = svc(api, { key: holder, maxRetries: 2, fetch: async (url, init) => {
+      const reply = await api.fetch(url, init);
+      return bodyTimesOut && reply.status === 403 ? timedOutBody(reply) : reply;
+    } });
     const input = { model: 'fast', prompt: 'q' };
-    await expect(s.complete(input)).rejects.toMatchObject({ status: 403 });
+    const error = await s.complete(input).catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ status: 403 });
+    expect(error).not.toHaveProperty('code', 'unreachable');
     expect(holder.signedIn()).toBe(true);
     await expect(s.complete(input)).resolves.toBe('permitted');
     expect(api.keys).toEqual(['Bearer unchanged', 'Bearer unchanged']);

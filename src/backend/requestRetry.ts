@@ -14,8 +14,19 @@ export function busyWait(retry: number, firstMs: number, afterMs?: number): numb
   return afterMs === undefined ? doubled(firstMs, retry) : Math.min(afterMs, RETRY_AFTER_MAX_MS);
 }
 
-/** Permission denials fail the request, but don't invalidate its credential. */
+/** A 401 rejects the credential. A 403 denies only that request. */
 export const credentialRefused = (status: number): boolean => status === 401;
+export const permissionDenied = (status: number): boolean => status === 403;
+
+/** A permission denial is known even when its optional details cannot be read (#1886). */
+export async function readTextKeepingDenial(reply: Response): Promise<string> {
+  try {
+    return await reply.text();
+  } catch (error) {
+    if (permissionDenied(reply.status)) return '';
+    throw error;
+  }
+}
 
 type RequestFailure = { name?: unknown; code?: unknown; cause?: unknown };
 

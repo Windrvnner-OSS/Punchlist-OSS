@@ -29,7 +29,9 @@ import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 import { SERVICE, control } from '../control';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
-import { busyWait, credentialRefused, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest } from './requestRetry';
+import {
+  busyWait, credentialRefused, readTextKeepingDenial, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
+} from './requestRetry';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
 
@@ -125,13 +127,13 @@ export function openAiService(o: OpenAiOptions): ModelService {
   async function readAttempt(
     response: Response, skipBody: SkipBody | undefined, streamed: boolean, signal: AbortSignal,
   ): Promise<Attempt> {
-    const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed, signal) : undefined;
-    if (planned) return planned;
     const { status, ok } = response;
     if (credentialRefused(status) && typeof o.key !== 'string') {
       void response.body?.cancel().catch(() => undefined);
       return { kind: 'signedOut' };
     }
+    const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed, signal) : undefined;
+    if (planned) return planned;
     if (busy(status)) {
       const retryAfter = response.headers.get('retry-after');
       return { kind: 'retry', problem: `${SERVICE} is busy (${status})`, retryAfter };
@@ -139,7 +141,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
 
     const skip = skipBody?.(status);
     if (skip) void response.body?.cancel().catch(() => undefined);
-    const text = skip ? '' : await response.text();
+    const text = skip ? '' : await readTextKeepingDenial(response);
     return { kind: 'reply', reply: { ok, status, text } };
   }
   const wait = (tries: number, after?: string | null) => {

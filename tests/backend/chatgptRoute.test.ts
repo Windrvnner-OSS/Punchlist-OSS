@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { planServer, type Plan } from './chatgptStandIn';
+import { timedOutBody } from './fixtures/transportFailure';
 
 const MODELS = { fast: 'plan-small', standard: 'plan-mid', thorough: 'plan-large' };
 const holder = () => tokenHolder({ token: 'plan-token', details: { kind: 'sso' } });
@@ -158,6 +159,16 @@ describe('how a call to the ChatGPT account route ends', () => {
     expect(key.signedIn()).toBe(true);
   });
 
+  it('keeps a streamed route permission refusal when its error body times out', async () => {
+    const server = planServer([{ status: 403, detail: 'provider-specific refusal' }]);
+    const { key, s } = service([], { fetch: async (url, init) => timedOutBody(await server.fetch(url, init)) });
+    const error = await s.complete({ model: 'standard', prompt: 'q' }).catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ status: 403, message: expect.stringContaining('this request was refused') });
+    expect(error).not.toHaveProperty('code', 'unreachable');
+    expect(posts(server)).toHaveLength(1);
+    expect(key.signedIn()).toBe(true);
+  });
+
   it('tries again when the plan service is unavailable, and fails an unsupported field by name', async () => {
     const unavailable = { status: 503, error: { code: 'subscription_sharing_usage_unavailable' } };
     const { server, s } = service([unavailable, { text: 'back' }]);
@@ -203,5 +214,16 @@ describe('how a call to the ChatGPT account route ends', () => {
     expect(key.signedIn()).toBe(false);
     key.set('fresh-token', { kind: 'sso' });
     await expect(call).resolves.toBe('ok');
+  });
+
+  it('drops a streamed route token refused by 401 even when its error body times out', async () => {
+    const server = planServer([{ status: 401, error: { code: 'subscription_sharing_invalid_user' } }]);
+    const key = tokenHolder({ token: 'old', waitMs: 0, needed: () => key.set('new') });
+    const { s } = service([], { key, fetch: async (url, init) => {
+      const reply = await server.fetch(url, init);
+      return reply.status === 401 ? timedOutBody(reply) : reply;
+    } });
+    await expect(s.complete({ model: 'standard', prompt: 'q' })).resolves.toBe('ok');
+    expect(posts(server).map(({ auth }) => auth)).toEqual(['Bearer old', 'Bearer new']);
   });
 });

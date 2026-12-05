@@ -6,7 +6,7 @@
  */
 import { SERVICE } from '../control';
 import { tooLong } from './limits';
-import { requestAborted } from './requestRetry';
+import { readTextKeepingDenial, requestAborted } from './requestRetry';
 
 /** fields the plan route refuses, so none is sent */
 const REFUSED_FIELDS = [
@@ -55,7 +55,7 @@ export async function planAttempt(
 
 async function planBody(response: Response, signal: AbortSignal): Promise<string> {
   try {
-    return await response.text();
+    return await readTextKeepingDenial(response);
   } catch (error) {
     if (signal.aborted || requestAborted(error)) throw error;
     return '';

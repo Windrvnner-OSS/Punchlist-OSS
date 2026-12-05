@@ -10,3 +10,7 @@ export function failedBody(error: Error, reply: Response): Response {
   const body = new ReadableStream({ start: (controller) => controller.error(error) });
   return new Response(body, reply);
 }
+
+export function timedOutBody(reply: Response): Response {
+  return failedBody(new TypeError('terminated', { cause: { code: 'UND_ERR_BODY_TIMEOUT' } }), reply);
+}
