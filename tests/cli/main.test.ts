@@ -4,15 +4,15 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { expect, test } from 'vitest';
-import type { CatalogDescription } from '../../src/app/catalog';
+import type { EntryDescription } from '../../src/cli/help';
 import type { ActionOutcome } from '../../src/app/dispatchCatalog';
 import { run, type CatalogClient } from '../../src/cli/main';
 import type { TypedRow } from '../../src/cli/resolve';
 import { ok, unavailable, type Result } from '../../src/domain/result';
 
 const text = { type: 'string' };
-const describe_ = (name: string, properties: object, required: string[] = []): CatalogDescription => ({
-  name, kind: 'action', description: `${name} does its work`, confirms: false,
+const describe_ = (name: string, properties: object, required: string[] = []): EntryDescription => ({
+  name, description: `${name} does its work`,
   inputSchema: { type: 'object', properties, required },
 });
 const descriptions = [

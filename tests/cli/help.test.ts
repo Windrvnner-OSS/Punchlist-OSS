@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
-import type { CatalogDescription } from '../../src/app/catalog';
-import { commandHelp, topHelp } from '../../src/cli/help';
+import { commandHelp, topHelp, type EntryDescription } from '../../src/cli/help';
 import type { TypedRow } from '../../src/cli/resolve';
 
 const rows: TypedRow[] = [
@@ -9,8 +8,8 @@ const rows: TypedRow[] = [
   { name: 'deals', aliases: ['deal'], entries: ['ListDeals'] },
   { name: 'planned things', aliases: [], entries: ['Later'], planned: true },
 ];
-const described = (name: string, description: string, properties: object): CatalogDescription => ({
-  name, kind: 'action', description, confirms: false, inputSchema: { type: 'object', properties },
+const described = (name: string, description: string, properties: object): EntryDescription => ({
+  name, description, inputSchema: { type: 'object', properties },
 });
 const descriptions = [
   described('ListQuestions', 'List a deal\'s questions by number, a page at a time', {
