@@ -50,7 +50,7 @@ import {
   errorText, failedWith, ok, fail, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
 import type {
-  AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
+  AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments, SheetPreview,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
 import {
@@ -419,10 +419,36 @@ const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample &&
 /** `where` are the places an "ok" rests on (none when the fast model was only asked whether an item still stands). On a weak reply, `why` is what the model is told and `reason` what a person is told if the item ends up not settled. */
 /** A workstream the model proposes is taken only from the firm's list, in its spelling; anything else is left blank for
  * a person to fill. */
-export function workstreamOf(value: unknown): string {
+export function workstreamOf(value: unknown, workstreams: readonly string[] = WORKSTREAMS): string {
   if (typeof value !== 'string') return '';
-  return WORKSTREAMS.find((workstream) => namesMatch(workstream, value)) ?? '';
+  return workstreams.find((workstream) => namesMatch(workstream, value)) ?? '';
 }
+/** Only accept mappings to headings that are really in the cited row. */
+function layoutFields(reply: unknown, headings: string[], requested: string[]): Record<string, string> {
+  const fields: Record<string, string> = {};
+  if (!reply || typeof reply !== 'object') return fields;
+  const present = new Set(headings.map((heading) => heading.trim()));
+  for (const [field, value] of Object.entries(reply)) {
+    if (!requested.includes(field) || typeof value !== 'string') continue;
+    const heading = value.trim();
+    if (present.has(heading)) fields[field] = heading;
+  }
+  return fields;
+}
+
+type LayoutReply = { sheet?: unknown; headerRow?: unknown; fields?: unknown };
+
+function validatedLayout(reply: LayoutReply | null, sheets: SheetPreview[], requested: string[]) {
+  const headerRow = int(reply?.headerRow);
+  const noTable = () => fail({ kind: 'failed', message: 'No table found' });
+  if (typeof reply?.sheet !== 'string' || headerRow === null) return noTable();
+  const sheet = findSheet(sheets, reply.sheet, ({ name }) => name);
+  const row = sheet?.rows[headerRow - sheet.first];
+  if (!sheet || !row) return noTable();
+  const fields = layoutFields(reply.fields, row, requested);
+  return Object.keys(fields).length ? ok({ sheet: sheet.name, headerRow, fields }) : noTable();
+}
+
 const JSON_ONLY = 'Reply with one JSON object and nothing else.';
 /** the id a reply names among the ids shown, or null for "none" (the reply was checked by `namesOneShown`) */
 const namedId = (text: string, shown: readonly string[]) =>
@@ -2600,7 +2626,7 @@ export function nodeAi(o: AiOptions) {
   }
   async function readLayout(prompt: string) {
     try {
-      const reply = await askJson<{ sheet?: unknown; headerRow?: unknown; fields?: unknown }>({
+      const reply = await askJson<LayoutReply>({
         kind: 'layout', model: (await models()).fast, system: JSON_ONLY, prompt,
       }, ['sheet', 'headerRow', 'fields']);
       return ok(reply);
@@ -3238,8 +3264,7 @@ export function nodeAi(o: AiOptions) {
         if (reply && Array.isArray(reply.points)) for (const r of reply.points as Sorted[]) {
           const k = (int(r?.p) ?? 0) - 1;
           // none of the firm's: left blank for a person, as a new finding's is (decisions)
-          const proposedWorkstream = clean(r?.workstream);
-          const workstream = i.workstreams.find((name) => namesMatch(name, proposedWorkstream)) ?? '';
+          const workstream = workstreamOf(r?.workstream, i.workstreams);
           if (!own.has(k)) continue;
           // the finding's title is the point's own text, never a model's wording (#1026)
           const title = points[k].text;
@@ -3290,14 +3315,7 @@ export function nodeAi(o: AiOptions) {
     async layout(i) {
       const read = await readLayout(spreadsheetLayoutPrompt(i.fileName, i.sheets, i.fields));
       if (!read.ok) return read;
-      const reply = read.value;
-      const headerRow = int(reply?.headerRow);
-      const sheet = typeof reply?.sheet === 'string' ? findSheet(i.sheets, reply.sheet, ({ name }) => name) : undefined;
-      const row = sheet && headerRow !== null ? sheet.rows[headerRow - sheet.first] : undefined;
-      if (!sheet || !row) return fail({ kind: 'failed', message: 'No table found' });
-      const fields: Record<string, string> = {}; const on = new Set(row.map((c) => c.trim()));
-      for (const [k, v] of Object.entries((reply!.fields && typeof reply!.fields === 'object' ? reply!.fields : {}) as Record<string, unknown>)) if (i.fields.includes(k) && typeof v === 'string' && on.has(v.trim())) fields[k] = v.trim();       // only headings that are really in that row
-      return Object.keys(fields).length ? ok({ sheet: sheet.name, headerRow: headerRow!, fields }) : fail({ kind: 'failed', message: 'No table found' });
+      return validatedLayout(read.value, i.sheets, i.fields);
     },
   };
 

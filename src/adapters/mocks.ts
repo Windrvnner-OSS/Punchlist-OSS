@@ -6,7 +6,6 @@ import { workstreamLabel } from '../domain/order';
  * production backend replaces these with adapters for the same ports.
  */
 import { pageOf } from '../domain/cite';
-import { citedCellPlace } from '../domain/sheets';
 import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule, deeper } from '../domain/relink';
 import { ulid } from 'ulid';
 import type { AiService, DocumentService, FileSystem, Session, Clock, Ids, Repository, ChecklistRow, Research, ResearchStep, CheckState, IssuePoint } from '../ports';
@@ -16,6 +15,7 @@ import { distinctWordOverlap, fold, indexWords, searchTerms } from '../domain/wo
 import { ATTACHED_ROOM } from '../backend/roomPath';
 import { key } from '../domain/checklist';
 import { mockProgress } from './mockProgress';
+import { mockSheetPage } from './spreadsheet';
 import { mockFindingSeeds } from './mockFindingSeeds';
 import { mockTableReading, mockTextReads } from './mockListRead';
 
@@ -186,17 +186,9 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
       // a document that has rotated out of the store is fetched from the data room again: slower, never refused
       if (!cachedIds(opts).includes(id) && (opts.latency?.[1] ?? 400) > 0) await wait(900);
       if (opts.failures?.has('pageMissing')) { await mockLatency(opts)(); return fail({ kind: 'notFound', message: `${doc} could not be found in the deal’s folders` }); }
-      const spreadsheet = /\.xlsx?$/i.test(doc);
-      const place = spreadsheet ? citedCellPlace(loc) : null;
       return gate(opts, 'page', () => {
         loadIntoStore(opts, [id]);
-        if (spreadsheet) {
-          const cell = place?.cell;
-          const cr = place ? place.row + 1 : 12;
-          const cols = ['A', 'B', 'C', 'D', 'E', 'F']; const rows = [];
-          for (let r = Math.max(1, cr - 8); r <= cr + 8; r++) rows.push({ r, cells: cols.map((c, i) => (i === 0 ? (r === cr ? 'Referenced line' : `Line ${r}`) : c + r === cell ? '140.0' : '')) });
-          return { kind: 'sheet' as const, name: doc, cols, rows, cell };
-        }
+        if (/\.xlsx?$/i.test(doc)) return mockSheetPage(doc, loc);
         const real = opts.pdf?.(doc) ?? null;
         const n = pageOf(loc) ?? 1;
         // the demo's documents run to a few hundred pages (deal documents do), and always as far as the page cited
