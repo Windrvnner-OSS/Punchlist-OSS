@@ -11,3 +11,7 @@ test('every positional names a property its public entry really has', () => {
     for (const name of names) expect(properties, `${entry}.${name}`).toHaveProperty(name);
   }
 });
+
+test('search takes its query as a word whichever scope the flags pick', () => {
+  expect(POSITIONALS.SearchAllDeals).toEqual(POSITIONALS.SearchDeal);
+});
