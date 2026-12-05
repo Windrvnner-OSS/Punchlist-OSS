@@ -7,6 +7,13 @@ export function attachIntake(input: object, file: ImportFile): void {
   files.set(input, file);
 }
 
+/** A copy of `input` with `fields` that keeps the staged file the original carries. */
+export function withIntake<T extends object>(input: object, fields: T): T {
+  const file = files.get(input);
+  if (file) files.set(fields, file);
+  return fields;
+}
+
 export const selectedIntake = (input: object) => files.get(input);
 
 export function intakeSource(input: { path: string }): ImportSource {

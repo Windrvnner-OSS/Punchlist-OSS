@@ -29,6 +29,8 @@ async function previewFixture() {
     // an outside caller reads the file itself and stages it; the host takes the grant once
     const opened = await store.services.fs.readPath!(input.path);
     if (!opened.ok) return opened;
+    // from here only the staged bytes may be read: the host never reads a path for an outside caller
+    store.services.fs.readPath = async () => fail({ kind: 'failed', message: 'The host does not read paths' });
     const { name, bytes } = opened.value;
     const staged = { name, arrayBuffer: async () => bytes.slice().buffer };
     return peer.dispatch({ ...request, fileGrant: 'staged' }, () => ok(staged));
