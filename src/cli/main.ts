@@ -1,5 +1,5 @@
 import type { Readable, Writable } from 'node:stream';
-import type { CatalogDescription } from '../app/catalog';
+import type { EntryDescription } from './help';
 import type { ConfirmationAnswer } from '../app/actionConfirmation';
 import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
 import type { Page } from '../domain/page';
@@ -25,7 +25,7 @@ export interface Deps {
   home: string;
   pageSize: number;
   rows: readonly TypedRow[];
-  descriptions: readonly CatalogDescription[];
+  descriptions: readonly EntryDescription[];
   /** The property names each catalog entry's typed words fill, in order. */
   positionals: Readonly<Record<string, readonly string[]>>;
   io: { stdin: Readable & { isTTY?: boolean }; stdout: Writable; stderr: Writable };

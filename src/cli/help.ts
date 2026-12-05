@@ -1,4 +1,7 @@
 import type { CatalogDescription } from '../app/catalog';
+
+/** What the runner needs of a catalog description: the host's `mcp` mark is not its concern. */
+export type EntryDescription = Pick<CatalogDescription, 'name' | 'description' | 'inputSchema'>;
 import { EXIT } from './output';
 import type { TypedRow } from './resolve';
 
@@ -31,7 +34,7 @@ const columns = (pairs: string[][]) => {
 };
 
 /** The top-level help: each command once with its alias, and the flags every command takes. */
-export function topHelp(rows: readonly TypedRow[], descriptions: readonly CatalogDescription[]): string {
+export function topHelp(rows: readonly TypedRow[], descriptions: readonly EntryDescription[]): string {
   const described = new Map(descriptions.map((entry) => [entry.name, entry.description]));
   const lines = rows.filter((row) => !row.planned).map((row) => {
     const label = row.aliases.length ? `${row.name} (${row.aliases.join(', ')})` : row.name;
@@ -53,7 +56,7 @@ export function topHelp(rows: readonly TypedRow[], descriptions: readonly Catalo
 
 /** The help for one typed name: usage, each flag as its schema describes it, and what each entry does. */
 export function commandHelp(
-  row: TypedRow, descriptions: readonly CatalogDescription[], positionals: Positionals, pageSize: number,
+  row: TypedRow, descriptions: readonly EntryDescription[], positionals: Positionals, pageSize: number,
 ): string {
   const entries = row.entries.flatMap((name) => descriptions.filter((entry) => entry.name === name));
   const words = [...new Set(row.entries.flatMap((name) => positionals[name] ?? []))];
