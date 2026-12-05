@@ -15,14 +15,12 @@ import type { Install } from './install';
 import { connectLocal } from './localSocket';
 import { installIdentity, ownershipEndpoint } from './ownership';
 import {
-  handshake, MAX_HELLO_BYTES, readFrames, validateHello, wirePayload, WIRE_VERSION, writeFrame,
+  FILE_CHUNK_BYTES, handshake, MAX_HELLO_BYTES, readFrames, validateHello, wirePayload, WIRE_VERSION, writeFrame,
   type Hello, type WireFrame,
 } from './socketFrames';
 
 type Client = 'desktop' | 'outside';
 type Request = Omit<Extract<WireFrame, { kind: 'request' }>, 'payload'> & { payload: unknown };
-
-const FILE_CHUNK_BYTES = 32 * 1024 * 1024;
 
 type StageFile = (file: { name: string; bytes: Uint8Array }) => Promise<Result<{ fileGrant: FileGrant }>>;
 

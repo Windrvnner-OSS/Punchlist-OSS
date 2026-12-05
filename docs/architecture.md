@@ -252,15 +252,20 @@ and shares document refresh with the periodic check.
 The test connector probes before reading saved settings, checking the shared directory, or finding LibreOffice.
 Peers exchange the wire version and canonical install ID before requesting services. The host supplies an epoch
 that stays the same until that process exits. The public socket admits peers only when outside access is enabled
-and refuses bridge requests. Inherited IPC offers the private bridge. Detached peers lose replies while work continues.
+and refuses bridge requests. Both ends bound the public hello to 4 KiB before the line feed and close the peer
+if the exchange exceeds `control.timings.hostHello`. A connector timeout reports the endpoint busy without
+starting another host. Inherited IPC offers the private bridge. Detached peers lose replies while work continues.
 Shutdown stops intake and wakes retired Store waits. The first drain journals outstanding draft replies and the second
 drains tracked continuations. The heartbeat stays active through backend drain, then backend and endpoint close. Folder
 changes close the old pair and boot the candidate before saving. On startup or save failure, the keeper disposes the
 candidate and reopens the previous folder.
 
 Inherited IPC and the enabled public socket share catalog discovery, dispatch and confirmation (#1739). Replies
-correlate by request and carry a Store operation ID or action data. Hosted schemas accept deal IDs or names and omit
-fields supplied by confirmation or follow-ups. Exports and the deal memo take an absolute destination path on the host.
+correlate by request and carry a Store operation ID or action data. After the hello, public catalog frames keep
+their existing payloads, including a complete worksheet for `ReadSheet` without a range. File staging transfers
+the whole file in order in chunks of up to 32 MiB of decoded bytes. Hosted schemas accept deal IDs or names and
+omit fields supplied by confirmation or follow-ups. Exports and the deal memo take an absolute destination path
+on the host.
 Window and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry rereads the journal entry
 and bases. Hosted Undo checks the original journal revision in the inverse transaction.
 

@@ -5,6 +5,7 @@ import { control } from '../control';
 
 export const WIRE_VERSION = 3;
 export const MAX_HELLO_BYTES = 4 * 1024;
+export const FILE_CHUNK_BYTES = 32 * 1024 * 1024;
 export const catalogMethods = ['catalog.describe', 'catalog.dispatch', 'catalog.confirm', 'catalog.stageFile'] as const;
 export const requestMethods = ['describe', 'call', 'on', ...catalogMethods] as const;
 
