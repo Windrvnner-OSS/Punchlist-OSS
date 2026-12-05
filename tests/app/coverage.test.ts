@@ -1,8 +1,10 @@
+// @vitest-environment node
+import { existsSync, readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { TYPED_NAMES } from '../../src/app/typedNames';
 import { conversations } from './coverage/conversations';
 import { dealRecords } from './coverage/dealRecords';
 import { display } from './coverage/display';
+import { coverageEvidenceProblem, typedCoverageName } from './coverage/evidence';
 import { files } from './coverage/files';
 import { shell } from './coverage/shell';
 import type { CoverageRow } from './coverage/types';
@@ -16,8 +18,6 @@ const AREAS: Record<string, { rows: CoverageRow[]; count: number }> = {
   shell: { rows: shell, count: 82 },
 };
 const all = Object.values(AREAS).flatMap(({ rows }) => rows);
-const typed = (spelling: string) =>
-  TYPED_NAMES.find(({ name, aliases }) => name === spelling || aliases.includes(spelling));
 
 test('each area holds the rows its count says', () => {
   for (const [area, { rows, count }] of Object.entries(AREAS)) expect(rows.length, area).toBe(count);
@@ -42,7 +42,7 @@ test('a public row names a public command; a later step names a planned one or s
       expect(ruling?.trim(), `${id} has no command and no ruling`).toBeTruthy();
       continue;
     }
-    const row = typed(command);
+    const row = typedCoverageName(command);
     expect(row, `${id}: ${command} is not in the typed-name table`).toBeDefined();
     if (step === 'public') {
       expect(row!.planned, `${id}: ${command} is not public yet`).toBeUndefined();
@@ -59,4 +59,33 @@ test('a display row keeps only window state, with the reason, and has no command
     expect(command, id).toBeUndefined();
     expect(reason?.trim(), id).toBeTruthy();
   }
+});
+
+const readTestSource = (file: string) => existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+
+test('each linked test dispatches the row’s hosted catalog entry', () => {
+  for (const row of all) expect(coverageEvidenceProblem(row, readTestSource), row.id).toBeUndefined();
+});
+
+const membership = shell.find(({ id }) => id === 'shell#A2')!;
+const dispatch = "await session.dispatch({ name: 'SetDealMember', input: { dealId, on: true } })";
+const namedTest = (body: string) => `test('membership previews removal', async () => { ${body} })`;
+
+test('accepts a typed alias and a catalog dispatch in its named test', () => {
+  const alias = { ...membership, command: 'join deal' };
+  expect(coverageEvidenceProblem(alias, () => namedTest(dispatch))).toBeUndefined();
+});
+
+test('rejects another typed command even when the same behavior test still exists', () => {
+  expect(coverageEvidenceProblem({ ...membership, command: 'deals' }, readTestSource)).toEqual(expect.stringContaining('shell#A2'));
+});
+
+test.each([
+  ['a missing file', undefined],
+  ['a different test title', `it('another behavior', async () => { ${dispatch} })`],
+  ['a comment and bare entry tokens', namedTest("SetDealMember; 'SetDealMember'; // SetDealMember\n")],
+  ['direct command dispatch', namedTest('await store.dispatch(SetDealMember, { dealId })')],
+  ['dispatch in another test', `${namedTest('neverCalled()')}; it('another', async () => { ${dispatch} })`],
+])('rejects evidence with %s', (_case, source) => {
+  expect(coverageEvidenceProblem(membership, () => source)).toEqual(expect.stringContaining('shell#A2'));
 });
