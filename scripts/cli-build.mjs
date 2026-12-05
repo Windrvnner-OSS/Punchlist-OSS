@@ -2,9 +2,11 @@
 // Both are ES modules for Node 22; npm dependencies stay outside the bundles and ship in node_modules, as in
 // scripts/desktop-build.mjs.
 import { builtinModules } from 'node:module';
+import { existsSync, symlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
+import { buildMeaningWorker } from './meaning-worker-build.mjs';
 
 const external = [
   /^node:/, ...builtinModules, 'jsonrepair', 'ulid', 'zod', /^pdfjs-dist/, /^@anthropic-ai\/sdk/, 'onnxruntime-node',
@@ -20,6 +22,22 @@ const outsideAccessOn = {
     const anchor = 'outsideAccess = flag(false';
     if (!source.includes(anchor)) throw new Error('control.ts no longer declares outsideAccess as expected');
     return source.replace(anchor, 'outsideAccess = flag(true');
+  },
+};
+
+/**
+ * A test build has no model files unless it says so: with meaning search on and no models, document ranking fails
+ * (src/backend/meaningRanking.ts). The shipped build keeps the control file's setting. The tests that prove meaning
+ * search pass `meaning: true`.
+ */
+const meaningOff = {
+  name: 'meaning-off',
+  /** @param {string} source @param {string} id */
+  transform(source, id) {
+    if (!id.endsWith('/src/control.ts')) return;
+    const anchor = 'meaningSearch: flag(true,';
+    if (!source.includes(anchor)) throw new Error('control.ts no longer declares meaningSearch as expected');
+    return source.replace(anchor, 'meaningSearch: flag(false,');
   },
 };
 
@@ -45,11 +63,11 @@ const scriptedStandIn = (script) => ({
  * Decision (#1739): the shipped program's host talks to the configured model service. Only its build sets this;
  * tests pass `realModel: false` and every other build keeps the stand-in (src/host/hostModel.ts).
  * @param {string} outDir
- * @param {{ realModel?: boolean, standIn?: string }} options
+ * @param {{ realModel?: boolean, standIn?: string, meaning?: boolean }} options
  */
-export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn } = {}) {
+export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn, meaning = realModel } = {}) {
   if (standIn && realModel) throw new Error('a stand-in script is only for the test build (realModel: false)');
-  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn)] : [])];
+  const plugins = [outsideAccessOn, ...(meaning ? [] : [meaningOff]), ...(standIn ? [scriptedStandIn(standIn)] : [])];
   const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins };
   const entry = (ssr, file, emptyOutDir) => build({
     ...common,
@@ -61,6 +79,10 @@ export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn 
   });
   await entry('src/cli/bin.ts', 'punchlist.mjs', true);
   await entry('src/host/main.ts', 'host.mjs', false);
+  await buildMeaningWorker(outDir, external);
+  // The meaning models go beside the program, as the installer puts them in resources/meaning-models.
+  const models = resolve('vendor/meaning-models');
+  if (existsSync(resolve(models, 'medium'))) symlinkSync(models, resolve(outDir, 'meaning-models'), 'dir');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

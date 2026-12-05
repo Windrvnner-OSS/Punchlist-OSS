@@ -33,6 +33,9 @@ require no native inference imports. The desktop build emits `dist-desktop/meani
 The worker loads q8 CPU models on demand from `vendor/meaning-models/{small,medium}` in development and
 `resources/meaning-models/{small,medium}` when installed. It reports model loading to standard error.
 Inference reads local files and does not download model assets.
+The `punchlist` program ranks by meaning as the app does: `npm run cli:build` emits `dist-cli/meaning-worker.mjs` and
+links `vendor/meaning-models` as `dist-cli/meaning-models` when the models are staged, and the host reads them from
+beside itself. A test build without staged models skips the meaning proof (`tests/desktop/cliProofMeaning.test.ts`).
 
 ## Run
 

@@ -16,7 +16,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from 'electron';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { composeBackend, type Backend } from '../backend/compose';
@@ -26,11 +25,12 @@ import { windowStorage } from '../backend/windowStorage';
 import { ok, fail } from '../domain/result';
 import { resolveInstall } from '../host/install';
 import {
-  serve, machineIdentity, inTouchWith, folderKeeper,
+  serve, folderKeeper,
   teamFolders, syncedFolders, startTrim, windowServices, type Places,
 } from './host';
 import { envKey, modelService } from './model';
-import { desktopMeaning } from './meaningWorkerClient';
+import { desktopMeaningFolders } from './meaningWorkerClient';
+import { pcBackendOptions } from './pcBackendOptions';
 import { aiSignIn, chatgptSession } from './signin';
 import { providerSignIn } from './providerSignIn';
 import { pickedImports } from './importSelection';
@@ -267,20 +267,27 @@ const place: SharedPlace = {
   },
 };
 
+/** What the backend is told about the sign-in: whether a call waits on a window, on a key, who is in, and SSO again. */
+function signInOptions(si: NonNullable<typeof signin>) {
+  return {
+    signingIn: () => si.holder.waiting() && si.prompting(),
+    signedOut: () => si.holder.waiting() && !si.prompting(),
+    signedInNow: () => si.holder.signedIn(),
+    ...(si.sso ? { signInAgain: () => void si.service.signIn() } : {}),
+  };
+}
+
 /** The backend on this PC's folders and the chosen model service; `person` is who was signed in on the backend it replaces. */
 function compose(sharedPath: string, places: Places, person?: string | null): Backend {
   for (const dir of [places.localPath, places.workPath]) fs.mkdirSync(dir, { recursive: true });
   const soffice = install.soffice();
   const convert = soffice ? libreOfficeConverter({ soffice, profile: places.libreOfficeProfile }) : undefined;
   const { service } = modelService({ convert, ...(signin ? { token: signin.holder } : {}) });
-  const machine = machineIdentity();
   const resources = app.isPackaged ? process.resourcesPath : undefined;
-  const meaning = desktopMeaning(places.localPath, app.getAppPath(), resources);
   return composeBackend({
-    meaning,
+    ...pcBackendOptions(sharedPath, places, { meaning: desktopMeaningFolders(app.getAppPath(), resources) }),
     sharedPath, localPath: places.localPath, workPath: places.workPath, person,
-    label: os.hostname(), user: () => os.userInfo().username, machine: machine ? () => machine : undefined,
-    service, convert, inTouch: inTouchWith(sharedPath), ...(signin ? ((si) => ({ signingIn: () => si.holder.waiting() && si.prompting(), signedOut: () => si.holder.waiting() && !si.prompting(), signedInNow: () => si.holder.signedIn(), ...(si.sso ? { signInAgain: () => void si.service.signIn() } : {}) }))(signin) : {}),
+    service, convert, ...(signin ? signInOptions(signin) : {}),
   });
 }
 

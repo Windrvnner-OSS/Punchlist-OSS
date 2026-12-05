@@ -389,6 +389,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Meaning search defaults on with the medium model. When off, document search uses keyword ranking (#1823).
 - Meaning ranks by exact best-passage cosine across all passage and query slices, without keyword mixing or reranking
   (#1823).
+- The `punchlist` program's host gives the backend what the desktop gives it about this PC (its name, the person, the
+  machine, the sync check and the meaning engine) from one shared builder, so the program is the app (#1739).
 - Meaning search embeds document text and queries on this PC. Its extracted text and vectors stay on this PC (#1823).
 - Catalog and chat sort scored documents by descending score, room path and id, then apply secondary-document and
   draft-family order (#1823).

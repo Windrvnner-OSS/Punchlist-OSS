@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Duplex } from 'node:stream';
 import { z } from 'zod';
 import { libreOfficeConverter } from '../backend/convert';
@@ -9,8 +11,9 @@ import { assertControl, control } from '../control';
 import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer } from './catalogPeer';
 import { accountSignInOn, chatgptHost } from './chatgptHostSignIn';
-import { hostKeyProbe, hostModelOptions } from './hostModel';
+import { hostKeyProbe } from './hostModel';
 import { hostSetup } from './hostSetup';
+import { hostBackendOptions } from './hostBackendOptions';
 import { hostSignIn } from './hostSignIn';
 import { startHost, type RunningHost } from './lifecycle';
 import { hostServices, type FolderRuntime } from './runtime';
@@ -21,6 +24,9 @@ import {
   handshake, isCatalogMethod, readFrames, requestMethods, validateHello, WIRE_VERSION, writeFrame,
   type Hello, type WireFrame,
 } from './socketFrames';
+
+/** The meaning models travel beside the built program, as its worker does (scripts/cli-build.mjs). */
+const modelsBesideProgram = () => resolve(dirname(fileURLToPath(import.meta.url)), 'meaning-models');
 
 const privateRequest = z.strictObject({
   kind: z.literal('request'),
@@ -228,10 +234,9 @@ async function main() {
     const convert = libreOfficeConverter({ soffice, profile: libreOfficeProfile });
     return resultValue(await startHost({
       install,
-      backendOptions: (sharedPath, person) => ({
-        sharedPath, localPath, workPath, person, label: 'Test host', user: () => 'Test user',
-        ...hostModelOptions(holder, convert),
-        convert,
+      backendOptions: (sharedPath, person) => hostBackendOptions({
+        sharedPath, person, places: { localPath, workPath }, holder, convert,
+        meaning: { modelPath: modelsBesideProgram() },
       }),
       storeServices: hostServices,
       signin,
