@@ -10,7 +10,6 @@ const findingId = derivedId('f', ['phase-three-finding']);
 const target = { dealId, questionId };
 
 test.each([
-  { name: 'SelectResponseMerge', input: { ...target, seen: null, rev: 1, again: false } },
   { name: 'CloseSettledQuestions', input: { dealId, questionIds: [questionId] }, base: 'bulk' },
   { name: 'RequestQuestionDraft', input: target },
   { name: 'PatchPreferences', input: target },

@@ -16,6 +16,8 @@ type QaLogReadOptions = {
 };
 
 export interface QaLogFiles {
+  /** Hash the current file bytes without parsing the workbook. */
+  stamp(at: QaLogPlace): Promise<Result<string>>;
   /**
    * Read the log as an import reads it. `stamp` identifies those bytes. A linked update verifies `layout` and
    * returns the resolved mapping.
@@ -31,6 +33,8 @@ export interface QaLogFiles {
     lines: number[];
     lastRow: number;
     stamp: string;
+    /** Delay before checking again for retained edits, even when the workbook bytes do not change. */
+    retainedRetryAfter?: number;
     kept?: {
       files: { name: string; hash: string; left?: true; clashes?: number[]; steps?: true }[];
       steps: SheetEdit[];
@@ -50,7 +54,7 @@ export interface QaLogFiles {
    * workbook returns `later`. Its lock file may name the person who has it open.
    */
   save(req: QaLogPlace & { sheet: string; steps: SheetEdit[]; stamp: string })
-    : Promise<Result<{ status: 'written'; archive: string } | { status: 'later'; by?: string }>>;
+    : Promise<Result<{ status: 'written'; archive: string; stamp: string } | { status: 'later'; by?: string }>>;
   /** a new log in `folder`, under `file` or, if that name is taken, the first free "name (2).ext"; the name it got */
   create(req: QaLogPlace & { bytes: Uint8Array }): Promise<Result<{ file: string }>>;
 }

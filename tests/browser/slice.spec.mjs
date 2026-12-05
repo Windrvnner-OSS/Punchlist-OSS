@@ -1,8 +1,8 @@
+import { createDeal } from './createDeal.mjs';
 // Browser workflow tests for slice 1. Run: node tests/browser/slice.spec.mjs (expects the static server on :4178)
 import { addQuestion } from './addQuestion.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
-import { followUp } from './followUp.mjs';
 import { savedCount, waitForNoSavedChange, waitForSavedRecord } from './savedState.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = [];
@@ -14,13 +14,13 @@ async function fresh() {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } });
   const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new, #ov-standing', { timeout: 10000 });
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   return { ctx, page };
 }
 const newDeal = async (page, name, folder = 'reports') => {
-  await page.click('#fr-new, #new-deal'); await page.waitForSelector('#nd-name, #add-new'); if (await page.$('#add-new')) await page.click('#add-new'); await page.fill('#nd-name', name);
-  if (folder) { await page.click('#nd-paste'); await page.fill('#nd-path', folder); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); }
-  await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await createDeal(page, name, folder ? [folder] : []);
+  await page.waitForSelector('.dtabs');
   return page.evaluate(() => Object.values(store.get().deals)[0].id);
 };
 
@@ -136,7 +136,8 @@ try {
   const dealA = await newDeal(page, 'Nav A', '');
   await page.goto(URL + '#qa-' + dealA); await page.waitForSelector('#qa-add');
   const qid = await addQuestion(page, 'stay here');
-  await page.click('#new-deal'); await page.waitForSelector('#nd-name, #add-new'); if (await page.$('#add-new')) await page.click('#add-new'); await page.fill('#nd-name', 'Nav B'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await createDeal(page, 'Nav B');
+  await page.waitForSelector('.dtabs');
   const dealB = await page.evaluate(() => Object.values(store.get().deals).find((d) => d.name === 'Project Nav B').id);
   await page.goto(URL + '#qa-' + dealA); await page.waitForSelector('.md .li');
   await page.evaluate(() => { const repo = store.services.repo; const orig = repo.transaction.bind(repo); let n = 0; repo.transaction = async (tx) => { if (tx.writes.some((w) => w.kind === 'question') && ++n === 1) await new Promise((r) => setTimeout(r, 700)); return orig(tx); }; });
@@ -240,15 +241,6 @@ try {
   await ctx.close();
 }
 
-// 7 double-click create → one deal
-{ const { ctx, page } = await fresh();
-  await page.evaluate(() => { const repo = store.services.repo; const orig = repo.transaction.bind(repo); repo.transaction = async (tx) => { if (tx.writes.some((w) => w.kind === 'deal')) await new Promise((r) => setTimeout(r, 500)); return orig(tx); }; });
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Double QA');
-  await page.click('#nd-create'); await page.click('#nd-create', { force: true }).catch(() => {}); await page.waitForTimeout(1500);
-  const n = await page.evaluate(() => Object.values(store.get().deals).filter((d) => d.name === 'Project Double QA').length);
-  say('double-create', n === 1, 'deals=' + n);
-  await ctx.close(); }
-
 // 8 backend unreachable during start-up, then recovery
 { const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } }); const page = await ctx.newPage();
   await page.addInitScript(() => { window.__down = true; });
@@ -285,7 +277,8 @@ try {
 { const { ctx, page } = await fresh();
   const dealId = await newDeal(page, 'Theirs', '');
   await page.evaluate(async (id) => { await store.dispatch(store.commandNamed('SetDealMember'), { dealId: id, on: false }); }, dealId);   // as if another person had made it
-  await page.goto(URL + '#deals'); await page.waitForSelector('#fr-new');
+  await page.goto(URL + '#deals');
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   const firstRun = await page.textContent('#fr-new');
   await page.click('#fr-new'); await page.waitForSelector('#add-find');
   await page.fill('#add-find', 'zzz'); const none = !!(await page.$('#add-none'));
@@ -297,7 +290,7 @@ try {
   await page.waitForSelector(`.addrow[data-deal="${dealId}"] .yours`);
   await page.keyboard.press('Escape'); await page.waitForFunction(() => [...document.querySelectorAll('.rail .grp-h .cnt')].some((c) => c.textContent === '1'));
   const inRail = await page.evaluate(() => [...document.querySelectorAll('.rail .grp-h .cnt')].some((c) => c.textContent === '1'));
-  const homeBare = await page.evaluate(() => !document.querySelector('.home a[href]') && !document.querySelector('.home section'));   // Home is the composer alone
+  const homeBare = await page.evaluate(() => !document.querySelector('.home a[href], .home section'));
   await page.click('#toast .tundo'); await page.waitForSelector('#fr-new');
   say('add-deal', /Add Deal/.test(firstRun) && none && inRail && homeBare,
     JSON.stringify({ firstRun, none, inRail, homeBare }));
@@ -348,8 +341,6 @@ try {
   say('copies-on-overview', ov.copies === '15 copies counted once' && new RegExp(`^[\\d,]+ of ${(ov.of - 15).toLocaleString()} read$`).test(ov.rd), JSON.stringify(ov));
   const fid = await page.evaluate((d) => Object.values(store.get().findings).find((f) => f.dealId === d).id, dealId);
   await page.goto(`${URL}#finding-${dealId}-${fid}`);
-  await followUp(page, 'Why does this matter?');
-  await page.waitForSelector('.msgs .ai:not(.pending):not(.failed) .acts', { timeout: 15000 });
   await page.click('.opening .ref .rb'); await page.waitForSelector('.docpanel');
   await page.evaluate(() => { const name = document.querySelector('#doc-menu .dn b').textContent.trim(); window.__places = { [name]: [{ folder: 'reports', name }, { folder: 'reports/09 Superseded', name }, { folder: 'reports/Archive', name: 'TA report.pdf' }] }; });
   await page.click('#doc-menu'); await page.waitForSelector('.dm-r .alsoat', { timeout: 10000 });

@@ -196,91 +196,9 @@ try {
       asked === 'Which lock-up ratio was agreed?',
       JSON.stringify(asked),
     );
-    // the ask box on a deal's page, and the composer under a conversation
-    await page.goto(URL + '#overview-' + id);
-    await page.waitForSelector('#ov-checklist');
-    await page.fill('.askbox textarea', 'What does the lock-up test?');
-    await restart('#ov-checklist');
-    const ask = await page.inputValue('.askbox textarea');
-    say(
-      'the ask box keeps its text after a restart',
-      ask === 'What does the lock-up test?',
-      JSON.stringify(ask),
-    );
-    say('no page errors', !page.errors.length, JSON.stringify(page.errors));
-    // a crash gives no page-hide: what was typed a moment before is kept all the same
-    await page.fill('.askbox textarea', 'Typed just before a crash');
-    await waitForKeptDraft(page, 'composer', [{ need: 'Typed just before a crash' }]);
-    const cdp = await ctx.newCDPSession(page);
-    void cdp.send('Page.crash').catch(() => {});
-    // The crash call itself never answers because the page is gone.
-    await page.waitForEvent('crash', { timeout: 5000 }).catch(() => {});
-    const again = await ctx.newPage();
-    await again.goto(URL + '#overview-' + id);
-    await again.waitForSelector('#ov-checklist');
-    await again.waitForTimeout(300);
-    const crashed = await again.inputValue('.askbox textarea');
-    say('a crash keeps what was typed', crashed === 'Typed just before a crash', JSON.stringify(crashed));
     await ctx.close();
   }
 
-  {
-    // #60: files attached on Home and on a deal and not yet sent come back after a restart, and go with the message
-    const { ctx, page } = await open();
-    const id = await dealOnFindings(page);
-    const pdf = (name) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF stand-in') });
-    await page.goto(URL + '#deals');
-    await page.waitForSelector('#homeask #p-attach');
-    await page.fill('#homeask textarea', 'What do the board minutes approve?');
-    await page.setInputFiles('#homeask input[type=file]', pdf('Board minutes.pdf'));
-    await page.waitForSelector('#homeask .chip.att:not(.pending)');
-    await page.goto(URL + '#overview-' + id);
-    await page.waitForSelector('#ov-checklist');
-    await page.fill(
-      '.askbox textarea',
-      'Please review the attached renewal schedule for its outstanding covenants.',
-    );
-    await page.setInputFiles('.askbox input[type=file]', pdf('Renewal schedule.pdf'));
-    await page.waitForSelector('.askbox .chip.att:not(.pending)');
-    await waitForKeptDraft(page, 'composer-files', [
-      { need: { name: 'Board minutes.pdf' } },
-      { need: { name: 'Renewal schedule.pdf', dealId: id } },
-    ]);
-    const cdp = await ctx.newCDPSession(page);
-    void cdp.send('Page.crash').catch(() => {}); // the call itself never answers: the page is gone
-    await page.waitForEvent('crash', { timeout: 5000 }).catch(() => {});
-    const again = await ctx.newPage();
-    again.errors = [];
-    again.on('pageerror', (e) => again.errors.push(e.message));
-    const chips = async (box) => {
-      await again.waitForSelector(box + ' .chip.att', { timeout: 5000 }).catch(() => {});
-      return again.evaluate(
-        (sel) => [...document.querySelectorAll(sel)].map((c) => c.textContent),
-        box + ' .chip.att',
-      );
-    };
-    await again.goto(URL + '#overview-' + id);
-    await again.waitForSelector('#ov-checklist');
-    const onDeal = await chips('.askbox');
-    await again.goto(URL + '#deals');
-    await again.waitForSelector('#homeask');
-    const onHome = await chips('#homeask');
-    await again.press('#homeask textarea', 'Enter');
-    const sentWith = await chips('.msgs .matt');
-    const back = onDeal.join() === 'Renewal schedule.pdf' && onHome.join() === 'Board minutes.pdf';
-    say(
-      '#60 unsent attachments come back after a restart, on a deal and on Home',
-      back,
-      JSON.stringify({ onDeal, onHome }),
-    );
-    const sent = sentWith.join() === 'Board minutes.pdf' && !again.errors.length;
-    say(
-      '#60 a restored attachment goes with its message',
-      sent,
-      JSON.stringify({ sentWith, errors: again.errors }),
-    );
-    await ctx.close();
-  }
 } finally {
   await browser.close();
 }

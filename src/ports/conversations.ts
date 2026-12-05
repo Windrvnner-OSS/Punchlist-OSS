@@ -20,6 +20,9 @@ export interface KeptMessage {
   research?: Research;
   /** the model service's conversation as this answer left it */
   thread?: ModelThread;
+  model?: string;
+  /** The question message this reply answers, even when timestamps tie. */
+  replyTo?: string;
   /** the action offered under it */
   offer?: AnswerOffer;
 }
@@ -28,7 +31,6 @@ export interface KeptMessage {
  * (app/answerOffer.ts). `page` is one of a deal's pages, as `Landing` names them.
  */
 export type AnswerOffer =
-  | { kind: 'newDeal' }
   | { kind: 'page'; dealId: string; page: 'overview' | 'findings' | 'checklist' | 'qa' }
   | { kind: 'unresolved'; dealId: string }
   | { kind: 'question'; text: string };

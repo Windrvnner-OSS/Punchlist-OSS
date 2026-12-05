@@ -20,7 +20,7 @@ export interface DirectRead {
  * to the converter and never saved as having no text.
  */
 export function readDirect(
-  index: WordIndex | undefined, dealId: string, docId: string, name: string, src: string, fileRead: DirectRead,
+  index: Pick<WordIndex, 'add'> | undefined, dealId: string, docId: string, name: string, src: string, fileRead: DirectRead,
   onText?: (units: readonly string[]) => void,
 ): boolean {
   try {

@@ -51,7 +51,13 @@ test('joining and leaving a deal preset opposite values of the one flag', () => 
 
 test('the MCP flag is on unless a command turns it off', () => {
   expect(mcpEnabled('ListQuestions')).toBe(true);
-  expect(mcpEnabled('Ask')).toBe(false);
+  expect(mcpEnabled('Chat')).toBe(false);
+  expect(mcpEnabled('Chats')).toBe(false);
+  expect(mcpEnabled('AttachChatFile')).toBe(false);
+  // a pasted key and a folder switch never reach the MCP server; the default model does
+  expect(mcpEnabled('SignIn')).toBe(false);
+  expect(mcpEnabled('TeamFolder')).toBe(false);
+  expect(mcpEnabled('Model')).toBe(true);
   expect(mcpEnabled('NoSuchCommand')).toBe(false);
 });
 
@@ -80,10 +86,21 @@ test.each([
   ['mark questions', { ids: 'one' }, 'SetQuestionStatus'],
   ['undo imports', { ids: 'none', flags: ['preview'] }, 'PreviewUndoLastImport'],
   ['undo imports', { ids: 'none' }, 'UndoLastImport'],
+  ['undo imports', { ids: 'none', flags: ['checklist'] }, 'UndoChecklistImport'],
+  ['import items', { ids: 'none', flags: ['read'] }, 'ReadChecklistImport'],
+  ['import items', { ids: 'none', flags: ['review'] }, 'ReviewChecklistImport'],
+  ['import items', { ids: 'none', flags: ['preview'] }, 'PreviewChecklistImport'],
+  ['import items', { ids: 'none' }, 'ApplyChecklistImport'],
   ['import questions', { ids: 'none', flags: ['preview'] }, 'PreviewQaImport'],
   ['close settled', { ids: 'none' }, 'CloseSettledQuestions'],
   ['add unresolved', { ids: 'none', flags: ['preview'] }, 'PreviewUnresolved'],
-  ['status', { ids: 'none' }, undefined],
+  ['status', { ids: 'none' }, 'AppStatus'],
+  ['status', { ids: 'none', flags: ['deal'] }, 'DealStatus'],
+  ['status', { ids: 'none', flags: ['deal', 'indexing'] }, 'IndexingProgress'],
+  ['deals', { ids: 'none', flags: ['available'] }, 'ListAvailableDeals'],
+  ['items', { ids: 'none', flags: ['offered'] }, 'ListOfferedItems'],
+  ['search', { ids: 'none' }, 'SearchDeal'],
+  ['search', { ids: 'none', flags: ['all'] }, 'SearchAllDeals'],
 ] as const)('%s with %j runs %s', (name, use, entry) => {
   expect(entryFor(rowNamed(name), { flags: [], ...use })).toBe(entry);
 });

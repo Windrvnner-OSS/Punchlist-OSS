@@ -1097,7 +1097,7 @@ describe('a kept conversation', () => {
     const seen = spied(s);
     const r = val(await s.ai.answer(ask('Take me to the Kestrel Q&A')));
     expect(r.text).toBe('Opening it.'); expect(r.offer).toEqual(offer);
-    if (toolCalls === 'inline') expect(seen[0].system).toContain('"offer": {"action": "new deal" | "open page"');
+    if (toolCalls === 'inline') expect(seen[0].system).toContain('"offer": {"action": "open page"');
     else expect(seen[0].tools!.find((t) => t.name === 'answer')!.parameters.properties).toHaveProperty('offer');
     const plain = () => ({ text: 'It is 1.25x.', sources: [] });
     const none = setup(reader, undefined, { talks: true, turn: plain, toolCalls });
@@ -1457,32 +1457,10 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     expect(s.calls[1].prompt).toContain('That cannot be used: "verdict" is not "yes", "partly" or "no"');
   });
 
-  it('keeps a Merge Both Versions reply as written, even with a bracketed note in it (#1058)', async () => {
-    const i = { dealId: 'd1', question: 'When is COD?', app: 'COD is in March.', log: 'COD is March 3.' };
-    const noted = setup(() => ({ text: 'COD is [confirm date] March 3.' }));
-    expect(val(await noted.ai.merge!(i))).toEqual({ text: 'COD is [confirm date] March 3.' });
-    expect(noted.calls).toHaveLength(1);
-  });
 
-  it('sends an empty Merge Both Versions reply back once, saying what is wrong (#1058)', async () => {
-    const i = { dealId: 'd1', question: 'When is COD?', app: 'COD is in March.', log: 'COD is March 3.' };
-    {
-      const s = setup((_c, n) => (n === 1 ? { text: '' } : { text: 'COD is March 3.' }));
-      expect(val(await s.ai.merge!(i))).toEqual({ text: 'COD is March 3.' });
-      expect(s.calls).toHaveLength(2);
-      expect(s.calls[1].prompt).toContain('That cannot be used:');
-    }
-    const never = setup(() => ({ text: '' }));
-    const r = await never.ai.merge!(i);
-    expect(!r.ok && r.error.message).toBe('The AI’s reply could not be used');
-    expect(never.calls).toHaveLength(2);
-  });
 
-  it('reports an unreachable service on the send-back as unreachable, for Check and Merge (#1058)', async () => {
+  it('reports an unreachable service on the send-back as unreachable, for Check (#1058)', async () => {
     const down = () => { throw Object.assign(new Error('down'), { code: 'unreachable' }); };
-    const merging = setup((_c, n) => (n === 1 ? { text: '' } : down()));
-    const merged = await merging.ai.merge!({ dealId: 'd1', question: 'When is COD?', app: 'March.', log: 'March 3.' });
-    expect(!merged.ok && merged.error.kind).toBe('unreachable');
     const checking = setup((_c, n) => (n === 1 ? { verdict: 'maybe', why: '' } : down()));
     const checked = await checking.ai.addresses!({ dealId: 'd1', question: 'What is the ratio?', answer: '1.25x.' });
     expect(!checked.ok && checked.error.kind).toBe('unreachable');
@@ -2194,16 +2172,6 @@ describe('the first pass', () => {
       const d = await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock-up ratio.' });
       expect(!d.ok && d.error.kind).toBe('failed');                                // a failed draft, shown with Retry
       expect(!d.ok && d.error.message).toBeTruthy();
-    });
-    it('a merged answer over the target is asked for again, and fails if it always is', async () => {
-      const i = { dealId: 'd1', question: 'When is COD?', app: 'COD is in March.', log: 'COD is March 3.' };
-      const once = setup((_c, n) => ({ text: n === 1 ? long : 'COD is March 3.' }));
-      expect(val(await once.ai.merge!(i))).toEqual({ text: 'COD is March 3.' });
-      expect(once.calls[1].prompt).toContain('That cannot be used: "text" is empty or over 29,490 characters');
-      const never = setup(() => ({ text: long }));
-      const r = await never.ai.merge!(i);
-      expect(!r.ok && r.error.kind).toBe('failed');
-      expect(!r.ok && r.error.message).toBe('The AI’s reply could not be used');
     });
   });
 
@@ -3396,11 +3364,6 @@ describe('text the model writes is kept as given, edge spaces and tabs included'
     expect(s.turns[1].prompt).toContain(`\n${brief}\nEND DOCUMENT TEXT `);
   });
 
-  it('a merged answer keeps its edges', async () => {
-    const s = setup((c) => (c.prompt.includes('Two people answered it differently') ? { text: ' One answer.\t' } : {}));
-    const merged = val(await s.ai.merge!({ dealId: 'd1', question: 'Q?', app: 'A', log: 'B' }));
-    expect(merged).toEqual({ text: ' One answer.\t' });
-  });
 
   it('a finding raised in a check keeps its title as written', async () => {
     const edged = (c: Call) => ({ ...LOCKUP(c), title: ' Lock-up ratio differs\t' });

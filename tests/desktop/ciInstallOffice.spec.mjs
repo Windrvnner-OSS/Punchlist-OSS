@@ -57,6 +57,7 @@ function runInstaller(context, { failures = 0, missingExe = 0 } = {}) {
       PUNCHLIST_TEST_NODE: process.execPath,
       PUNCHLIST_TEST_STUB: stubFile,
       PUNCHLIST_INSTALL_LOG: calls,
+      PUNCHLIST_INSTALL_RETRY_SECONDS: '0',
       PUNCHLIST_INSTALL_FAILURES: String(failures),
       PUNCHLIST_INSTALL_MISSING_EXE: String(missingExe),
     },
@@ -76,6 +77,7 @@ const installArgs = 'install libreoffice-fresh --no-progress -y';
 for (const { name, failures, missingExe, attempts } of [
   { name: 'successful install', attempts: 1 },
   { name: 'two nonzero exits', failures: 2, attempts: 3 },
+  { name: 'four nonzero exits', failures: 4, attempts: 5 },
   { name: 'two zero exits without an executable', missingExe: 2, attempts: 3 },
 ]) {
   test(`publishes the LibreOffice path after ${name}`, (context) => {
@@ -86,18 +88,18 @@ for (const { name, failures, missingExe, attempts } of [
   });
 }
 
-test('fails without publishing a path after three failed installs', (context) => {
-  const result = runInstaller(context, { failures: 3 });
+test('fails without publishing a path after five failed installs', (context) => {
+  const result = runInstaller(context, { failures: 5 });
   assert.equal(result.status, 1);
-  assert.deepEqual(result.calls, Array(3).fill(installArgs));
+  assert.deepEqual(result.calls, Array(5).fill(installArgs));
   assert.match(result.output, /LibreOffice setup failed.*choco/i);
   assert.deepEqual(result.published, []);
 });
 
 test('fails without publishing a path if the installer leaves no executable', (context) => {
-  const result = runInstaller(context, { missingExe: 3 });
+  const result = runInstaller(context, { missingExe: 5 });
   assert.equal(result.status, 1);
-  assert.deepEqual(result.calls, Array(3).fill(installArgs));
+  assert.deepEqual(result.calls, Array(5).fill(installArgs));
   assert.match(result.output, /soffice\.exe/);
   assert.deepEqual(result.published, []);
 });

@@ -18,8 +18,13 @@ function referenceEvidence(value, references, referenceFrames) {
   return { equalCrops, equalRawBytes, referenceFrames: nearby };
 }
 
+/** The recorded stalls (long tasks or display-frame gaps) that overlap the span from one time to another. */
+export function stallsDuring(stalls, from, to) {
+  return stalls.filter(({ at, ms }) => at <= to && at + ms >= from);
+}
+
 export function describeMissingEvidence({ mode, focused, value, marks, frames, references, referenceFrames,
-  stalls, next, diagnosticError }) {
+  stalls, frameStalls = [], next, diagnosticError }) {
   const times = {
     publish: marks[`view:publish:${value}`],
     received: marks[`view:receipt:${value}`],
@@ -37,7 +42,8 @@ export function describeMissingEvidence({ mode, focused, value, marks, frames, r
     mode, focused, value, ...times, missingMarks,
     frames: frames.filter(inWindow),
     ...referenceEvidence(value, references, referenceFrames),
-    stalls: stalls.filter(({ at, ms }) => at <= end && at + ms >= start),
+    stalls: stallsDuring(stalls, start, end),
+    frameStalls: stallsDuring(frameStalls, start, end),
     diagnosticError,
   });
 }

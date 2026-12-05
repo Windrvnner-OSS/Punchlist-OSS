@@ -24,7 +24,6 @@ test('inherited and outside callers refuse the private window routes and request
       const target = { dealId, questionId };
       const privateNames = [
         { name: 'PatchPreferences', input: target },
-        { name: 'SelectResponseMerge', input: { ...target, rev: 1, seen: null, again: false } },
       ];
       const rejectedShapes = [
         { name: 'UseAsResponse', input: { ...target, text: 'Answer', sources: [], over: '' },

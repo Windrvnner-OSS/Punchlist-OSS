@@ -101,7 +101,7 @@ export const shellRequests: CoverageRow[] = [
     id: 'shell#B17',
     what: 'Patch the default model used for my calls.',
     command: 'model',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#B18',
@@ -113,25 +113,25 @@ export const shellRequests: CoverageRow[] = [
     id: 'shell#B19',
     what: 'Read whether signed in, first setup, single sign-on and API key are on, and any problem.',
     command: 'status',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#B20',
     what: 'Start single sign-on through the provider page.',
     command: 'login',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#B21',
     what: 'Validate and store a pasted API key.',
     command: 'login',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#B22',
     what: 'Read the connected shared folder, its offers and whether it is missing.',
     command: 'team',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#B23',
@@ -143,7 +143,7 @@ export const shellRequests: CoverageRow[] = [
     id: 'shell#B24',
     what: 'Switch the shared folder to a given path and restart the backend.',
     command: 'team',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#B25',
@@ -215,7 +215,7 @@ export const shellRequests: CoverageRow[] = [
     id: 'shell#B34',
     what: 'Refresh last checked, check running and ended state of a deal.',
     command: 'status',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#B35',

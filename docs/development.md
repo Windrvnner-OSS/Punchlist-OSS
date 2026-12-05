@@ -98,11 +98,15 @@ move its rows in `tests/app/coverage/` to `step: 'public'`; `npx vitest run test
 tests/app/coverage.test.ts` fails until all three agree.
 
 The app workflow test runs deal-scale imports, question drafting, folder matching, and Q&A log updates through a
-Store with stand-in ports. Run the test in Node without a window.
+Store with stand-in ports. Run the test in Node without a window. The fake-clock tests in
+`tests/app/qaLogWatch.test.ts` cover automatic log updates, restarts, busy retries, and simultaneous edits.
 
 ```sh
 npx vitest run tests/app/coreWorkflows.test.ts --environment node --no-file-parallelism
 ```
+
+The Q&A log and file-import command scenarios are listed under [Import and Q&A log coverage](#import-and-qa-log-coverage).
+The hosted tests exercise command dispatch without a window. The same cases define what the built CLI must verify.
 
 The search relevance report (`tests/backend/searchRelevance.test.ts`) ranks 2,000 labelled questions over a seeded room
 of 1,000 documents and 12,000 pages through `AiService.rankDocuments`, and prints, for each class of question, how
@@ -155,7 +159,7 @@ An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, cou
 `line` is the trimmed text of the matching line, and `count` is how many times it matches in that file.
 For a skipped test `line` is the test's full name.
 The vendor-name test reads the string literals, template parts, and JSX text of `src/ui/**/*.ts(x)` and
-`src/app/**/*.ts(x)`. It also checks that the session gives Settings and the composer the generic tier labels,
+`src/app/**/*.ts(x)`. It also checks that the session gives Settings the generic tier labels,
 while retaining provider model IDs for routing.
 Text written outside `src/ui` and `src/app` can still reach a screen, such as control-file startup errors and
 backend error messages. The source scan covers only the two directories above.
@@ -281,19 +285,63 @@ If a conversion or edit fails with `nothing was reported`, LibreOffice did not w
 file. A LibreOffice pre-release build can exit successfully without running the macro. LibreOffice 26.2.7.3
 with Carlito passes the file-name and formatting checks (#176).
 
-### Checklist import coverage
+### Deal-folder command coverage
 
-Checklist imports use the public catalog with the mock backend. The command tests cover these paths.
+Folder migration coverage follows the audit rows below. The typed names are planned CLI names, not available commands.
+The tests in `tests/app/hostedFolderScan.test.ts` exercise hosted dispatch directly.
+
+| Audit row | Typed operation | Catalog entry |
+| --- | --- | --- |
+| files#6 and files#7 | `add deals`, with or without `--folder` | `CreateDeal` |
+| files#8 | `add folders --preview` or `add deals --preview` | `ScanDealFolder` |
+| files#11 | `edit deals` | `EditDeal` |
+| files#12 | `remove folders` | `RemoveFolder` |
+| files#13 (RestoreDealFolder) | `restore folders` | `RestoreFolder` |
+| files#14 | `add folders` | `AddFolders` |
+| files#15 (missing rows) | `folders --missing` | `MissingFolders` |
+| files#15 (find local copies) | `locate folders` | `LocateDealFolder` |
+| files#15 (use selected copies) | Apply the selected placements | `UseLocatedFolders` |
+
+Rows files#3 and files#9 were window-only form controls and are removed. The stored folders and indexing counts
+from files#10 remain available through `GetDeal` and `IndexingProgress`.
+
+### Import and Q&A log coverage
+
+Imports and the Q&A log use the public catalog with the mock backend. The command tests cover these paths. The typed
+names are in `src/app/typedNames.ts`.
 
 | Workflow | Public command |
 | --- | --- |
 | Read a file or paste, map worksheet columns, and review omissions, repeats, and wording | `import items --preview` |
 | Apply selected removals and rewordings from a held preview | `import items --preview-handle <handle>` |
+| Page the outcomes of a Q&A import, with waiting rows, without writing | `import questions --preview -f <file>` |
+| Confirm the preview identity, import the rows, and return an Undo handle | `import questions -f <file>` |
+| Page the changes of the last import and the questions changed since | `undo imports --preview` |
+| Confirm and revert the named import; refuse a handle a later import superseded | `undo imports` |
 | Revert the list and unchanged deal operations | `undo imports --checklist <handles>` |
+| Page the points and destinations of an issues list without attaching the source | `import issues --preview` |
+| Import the unblocked points and return Undo; a repeat makes no new changes | `import issues -f <file>` |
+| Confirm removal of a list by its number and return Undo | `remove issues <list>` |
+| Clear Changed for the named questions on this PC only | `mark questions <numbers> seen` |
+| Show the linked file, last update, wait state, pending placements, and Undo for displaced app values | `log` |
+| Restore displaced app values and remove their Deleted entries using the handle from `log` | `undo <handle>` |
+| Start a fresh attempt while the busy log is waiting | `log --retry` |
+| Create the first log in a typed folder, or record a move, and return Undo | `log --folder <path>` |
+| Link an existing spreadsheet; refuse a file linked to another deal | `log --adopt <path>` |
+| Accept an offered row from `log`; refuse a stale file or hash | `place edits` |
+
+The Undo handle in `log` describes the most recent update and is replaced by the next update.
+
+The tests are `tests/app/qaSeenMark.test.ts`, `tests/app/qaLogWatch.test.ts`, `tests/app/qaLogCommands.test.ts`,
+`tests/app/qaImportCatalog.test.ts`, and `tests/app/issuesListCatalog.test.ts`. The built CLI runner must also verify
+typed routing, confirmation, and receipts for each row.
 
 The browser tests cover the firm checklist shelf in Settings and the deal screens that use its lists.
 
 ### Test hooks
+
+Browser suites that need a deal seed it with the shared `createDeal` fixture, which scans the supplied paths with
+the stand-in document service and runs the Store command.
 
 The browser build runs on stand-in services (`src/adapters/mocks.ts`), with these test hooks on `window`:
 
@@ -427,6 +475,11 @@ Run `npx vitest run tests/app/actionConfirmation.test.ts tests/desktop/hostConfi
 catalog policy, receipts, operation controls, and both transports. The connector suite builds its own enabled
 and default-off host and connector. Both desktop jobs check their Vitest JSON report for skips and require a
 passing discovery test, inherited receipt approval, the portfolio Undo, and all four detach cases.
+
+Run `npx vitest run tests/host/signInShared.test.ts` to exercise `SignIn`, `TeamFolder`, and `Model` over the local
+socket. The fixture builds an outside-enabled test host and uses inherited IPC for the desktop-side model request.
+It uses a loopback control socket and a stand-in key probe, so it needs loopback listening but no model credentials.
+The test connector stands in for the CLI runner. The runner's hidden key prompt and stdin handling are separate work.
 
 Run `npx vitest run tests/scripts/uiOperationSymbols.test.ts` to verify catalog and shell recognition.
 Run `npm run desktop:test` for the built-window setup, Settings, folder replacement, and close cases.

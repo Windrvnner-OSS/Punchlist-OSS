@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Shared work between PCs, as a person meets it: a record changed in two places, a deal whose changes cannot be read,
 // and how current the other PCs are. window.__peer stands in for the other PC (see shell/main.tsx).
 import { savedVersion, waitForSavedRetraction } from './savedState.mjs';
@@ -11,8 +12,10 @@ openOnFindings(browser);
 async function start(scheme = 'dark', name = 'Proseware') {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', name); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, name, ['reports']);
+  await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name) };
 }
@@ -191,10 +194,12 @@ for (const scheme of ['dark', 'light']) {
   say(`${scheme}:choosing-the-deal-version-frees-its-details`, dkept.cp === 'Northwind Energy' && dkept.shown === 'Northwind Energy' && !dkept.ro, JSON.stringify(dkept));
   await toastsGone(page);
 
-  // ---- Home is the composer alone, even with other PCs and records in two versions ----------------------------
-  await page.goto(URL + '#deals'); await page.waitForSelector('#hask');
+  // ---- Home has no dashboard, even with other PCs and records in two versions ----------------------------
+  await page.goto(URL + '#deals'); await page.waitForSelector('#new-deal');
   const home = await page.evaluate(() => ({ sections: document.querySelectorAll('.home section').length, text: document.querySelector('.home').innerText.replace(/\s+/g, ' ').trim(), clashes: Object.keys(store.get().conflicts).length, peers: store.get().sync?.peers.length }));
-  say(`${scheme}:home-is-the-composer-alone-with-other-pcs`, home.sections === 0 && home.clashes > 0 && home.peers > 0 && !/other PCs|versions/i.test(home.text), JSON.stringify(home));
+  say(`${scheme}:home-has-no-dashboard-with-other-pcs`,
+    home.sections === 0 && home.clashes > 0 && home.peers > 0 && !/other PCs|versions/i.test(home.text),
+    JSON.stringify(home));
 
   // ---- a change from another PC that waits on one that has not arrived stops nothing: the deal stays editable ----------------------------------
   await page.evaluate(([x, d]) => __peer.sync(x), [SYNC([id]), id]);

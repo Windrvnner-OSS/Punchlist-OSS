@@ -17,4 +17,5 @@ export type PaintTrace = {
   screenshots: { at: number; data: string }[];
   intervals: number[];
   stalls: PaintStall[];
+  frameStalls: PaintStall[];
 };

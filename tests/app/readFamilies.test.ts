@@ -5,7 +5,7 @@ import { CATALOG } from '../../src/app/catalog';
 import { control } from '../../src/control';
 import { familyLinkId } from '../../src/domain/familyLink';
 import { ok, resultValue } from '../../src/domain/result';
-import type { DraftFamily, FamilyLinkProblem } from '../../src/ports';
+import type { DocumentService, DraftFamily, FamilyLinkProblem } from '../../src/ports';
 import { emptyDeal, make } from './dealKit';
 
 function families(): DraftFamily[] {
@@ -23,7 +23,11 @@ function families(): DraftFamily[] {
   }));
 }
 
-async function sample(held = families(), problems: FamilyLinkProblem[] = []) {
+async function sample(
+  held = families(),
+  problems: FamilyLinkProblem[] = [],
+  docs: Partial<DocumentService> = {},
+) {
   let finishQueue!: (value: ReturnType<typeof ok<void>>) => void;
   const queued = new Promise<ReturnType<typeof ok<void>>>((resolve) => {
     finishQueue = resolve;
@@ -32,6 +36,7 @@ async function sample(held = families(), problems: FamilyLinkProblem[] = []) {
   const made = make({ docs: {
     families: async () => ok({ families: held, problems }),
     queueFamilyDescriptions: queue,
+    ...docs,
   } });
   const dealId = await emptyDeal(made);
   const entry = CATALOG.find(({ name }) => name === 'ListFamilies');
@@ -52,7 +57,7 @@ it('lists automatic and linked families with each draft and the current one', as
   try {
     const result = await list();
     expect(CATALOG.find(({ name }) => name === 'ListFamilies')).toBe(ListFamilies);
-    expect(result.families.slice(0, 2)).toEqual(all.slice(0, 2));
+    expect(result.families.slice(0, 2)).toMatchObject(all.slice(0, 2));
     expect(result.families[0].drafts.filter(({ current }) => current).map(({ docId }) => docId)).toEqual(['doc_0_3']);
     expect(result.families[1].drafts.every(({ current }) => !current)).toBe(true);
   } finally {
@@ -84,16 +89,35 @@ it(linkReviewTest, async () => {
   }
 });
 
+it('dates a family from the first draft the data room still knows, none for a family it does not know', async () => {
+  const all = families().slice(0, 2);
+  const known = all[0].drafts.slice(1).map((draft) => (
+    { ...draft, doc: draft.docId, date: '2026-03-31', folder: 'Data room/Finance' }
+  ));
+  const drafts = vi.fn(async (_deal: string, docId: string) => ok(docId === 'doc_0_0' ? [] : known));
+  const { close, list } = await sample(all, [], { drafts: async (deal, docId) => (
+    docId.startsWith('doc_1_') ? ok([]) : drafts(deal, docId)
+  ) });
+  try {
+    const listed = await list();
+    expect(listed.families[0].drafts[0]).toMatchObject({ docId: 'doc_0_0', date: null, folder: null });
+    expect(listed.families[0].drafts[1]).toMatchObject({ date: '2026-03-31', folder: 'Data room/Finance' });
+    expect(listed.families[1].drafts.every((draft) => draft.date === null && draft.folder === null)).toBe(true);
+  } finally {
+    close();
+  }
+});
+
 it('pages 120 families', async () => {
   const all = families();
   const { close, list } = await sample(all);
   try {
     const first = await list();
     expect(first.total).toBe(120);
-    expect(first.families).toEqual(all.slice(0, control.limits.searchPage));
+    expect(first.families).toMatchObject(all.slice(0, control.limits.searchPage));
     const last = await list(first.pages);
     expect(last.page).toBe(first.pages);
-    expect(last.families).toEqual(all.slice((first.pages - 1) * control.limits.searchPage));
+    expect(last.families).toMatchObject(all.slice((first.pages - 1) * control.limits.searchPage));
     expect((await list(first.pages + 1)).families).toEqual([]);
   } finally {
     close();

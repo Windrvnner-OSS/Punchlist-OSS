@@ -11,17 +11,16 @@ import { questionFieldCommit, type EditableQuestionField } from '../app/question
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
 import { PageTop } from './deal';
-import { sharedNumbers, nextQuestionNumber, qaVersions, qaChanged, showsResponder, workstreamForNew, type State }
+import { sharedNumbers, nextQuestionNumber, qaChanged, showsResponder, workstreamForNew, type State }
   from '../app/state';
 import {
-  changedColumnCells, hasLogVersion, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
-  qaPageView, qaRowDraft, qaRowMark, selectedRowId, selectedRowIndex, undoKeptLine,
+  changedColumnCells, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
+  qaConflictLabel, qaPageView, qaRowDraft, qaRowMark, selectedRowId, selectedRowIndex,
 } from '../app/qaView';
 import { shownWorkstream } from '../app/workstreamPick';
 import { settledQuestion } from '../app/settledView';
 import { SettledLine, CloseThisQuestion } from './closeSettled';
 import { ConflictView } from './conflict';
-import { DialogHead } from './dialogs';
 import { AskedFor } from './askedFor';
 import { QuestionLoadFailure, QuestionRenumber, QuestionResponseField, useQuestionRecordActions }
   from './questionRecordActions';
@@ -38,18 +37,12 @@ import { WORKSTREAMS, type Question, type QuestionStatus } from '../domain/model
 import { AI_LABEL } from '../control';
 import { MenuChoice, workstreamOptions } from './filterMenu';
 import { wholeRows } from './pickList';
-import { chooseLogFolder, logOf, markQaLogSeen } from '../app/qaLog';
-import { UndoLastImport, lastImport, undoLastImportPlan } from '../app/commands/importQuestions';
-import { Modal } from './dialogs';
-import { showQaLogUpdate } from './qaLogNotice';
-import { showTip, hideTip } from './tip';
-import { openResolve } from './resolve';
 import { focusSearchResult } from './nav';
 
 export { WORKSTREAMS };
 const PRIORITIES = ['High', 'Medium', 'Low'];
 export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
-const QA_FILTER_LABEL = { ...STATUS_LABEL, all: 'All', changed: 'Changed', versions: 'Two Versions' };
+const QA_FILTER_LABEL = { ...STATUS_LABEL, all: 'All', changed: 'Changed' };
 export function QaPage({ dealId }: { dealId: string }) {
   const store = useStore(); const s = useAppState();
   const ro = useContext(ReadOnlyContext);                 // why nothing on this deal can be changed just now, if it cannot: what cannot be used is shown as off, with the reason on hover
@@ -100,8 +93,11 @@ export function QaPage({ dealId }: { dealId: string }) {
     void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { dealId, questionId: sel?.id ?? null } });
   }, [ready, sel?.id, dealId]);
   useEffect(() => {
-    if (sel) markQaLogSeen(store, sel.id);
-  }, [sel?.id]);
+    if (!sel) return;
+    void windowCatalog(store).dispatch({
+      name: 'MarkQuestionsSeen', input: { dealId, questions: [sel.id] },
+    });
+  }, [store, dealId, sel?.id]);
   const twice = sharedNumbers(s, dealId);                 // numbers two questions hold: both rows are marked
   const mark = (r: Question) => qaRowMark(s, r, twice, outsideFilter);
   const tip = (r: Question) => {
@@ -207,7 +203,7 @@ export function QaPage({ dealId }: { dealId: string }) {
 
   return (
     <div class={`home top wide qapage ${tuck ? 'tuck' : ''}`} style={tuck ? `--tuck:${tuck}px` : undefined}>
-      <PageTop deal={d} route="qa" noAsk={!!sel} placeholder="Ask what is still open, or type / for commands" />
+      <PageTop deal={d} route="qa" />
       {sel && (s.conflicts[sel.id]
         ? <ConflictPanel key={sel.id} q={sel} busy={adding} onClose={close} onKeyDown={escClose} />
         : <Detail q={sel} busy={adding} onClose={close} onKeyDown={escClose} pos={selAt + 1} of={list.length} step={step} nextId={(list[selAt + 1] ?? list[selAt - 1])?.id ?? null} onDeleted={(id) => { back.current = { id, to: store.get().ui.selectedQuestion }; }} />)}
@@ -227,16 +223,16 @@ export function QaPage({ dealId }: { dealId: string }) {
               : list.length ? [...(shownFrom ? [<div key="vtop" aria-hidden="true" style={{ height: `${shownFrom * rowH.current}px` }} />] : []), ...list.slice(shownFrom, shownTo).map((r) => (
                 <button type="button" key={r.id} role="option" data-q={r.id}
                   class={`li ${sel?.id === r.id ? 'on' : ''} ${r.id === outsideFilter ? 'offfilter' : ''} `
-                    + (qaVersions(s, r) ? 'cfrow' : '')}
+                    + (s.conflicts[r.id] ? 'cfrow' : '')}
                   title={tip(r) || undefined} aria-description={tip(r) || undefined}
                   data-conflict={s.conflicts[r.id] ? '' : undefined}
                   data-samenumber={!s.conflicts[r.id] && twice.has(r.n) ? '' : undefined}
                   tabIndex={at === r.id ? 0 : -1} aria-selected={sel?.id === r.id} onClick={(e) => {
-                    if (!s.conflicts[r.id] && hasLogVersion(s, r)) openResolve(store, dealId, r.id);
-                    else if (sel?.id === r.id && e.detail === 0) intoPanel();
+                    if (sel?.id === r.id && e.detail === 0) intoPanel();
                     else select(r.id);
                   }}>
-                  <QaRow r={r} hide={hide} wide={wide} versions={qaVersions(s, r)} changed={qaChanged(s, r)}
+                  <QaRow r={r} hide={hide} wide={wide} changed={qaChanged(s, r)}
+                    versions={qaConflictLabel(s, r)}
                     was={d.qaLogs[0]?.last?.changed?.[r.id]} mark={mark(r)} {...rowDraftProps(r)} />
                 </button>)), ...(big ? [<div key="vend" aria-hidden="true" style={{ height: `${(list.length - shownTo) * rowH.current}px` }} />, <Sizer key="vsize" list={list} wide={wide} hide={hide} />] : [])]
               : <p class="emptyline" id="qa-empty" style="padding:28px 12px">{view.hasQuestions ? <>Nothing matches
@@ -292,9 +288,8 @@ function useQaFocus(
 }
 
 /**
- * The row of controls over the Q&A list. The filter shows Changed and Two versions while there are any (option
- * A). One row, never two (design.md): once the select and the Filter have shrunk as far as the design lets them and the
- * controls still run past the edge, it gives way a step at a time, as measured, in this order: the
+ * The Q&A toolbar shows Changed while there are unseen changes. It stays on one row (design.md). Once the
+ * select and Filter have shrunk as far as they can and the controls still run past the edge, the
  * workstream select narrows, the buttons take their short words, the select narrows again, the filter labels drop their counts
  * (each count goes to its label's tooltip), and the Filter field folds to a search button that opens it in a small menu.
  */
@@ -335,10 +330,8 @@ function QaTools({ dealId, view, ro, onAdd }: {
         <button type="button" class={`btn sm ico ${find || F.text ? 'on' : ''}`} id="qa-find" aria-label="Filter" title={F.text ? `Filter: ${F.text}` : 'Filter'} aria-haspopup="menu" aria-expanded={find} onClick={() => setFind(!find)}><Icon name="search" size={16} /></button>
         {find && <div class="colmenu glass findmenu" data-menu>{field('qa-findtext')}</div>}
       </span>}
-      <span class="qacts">{view.showResolve ? <button type="button"
-        class="btn sm" id="qa-resolve" title="Choose a version for each, one after another"
-        onClick={() => openResolve(store, dealId)}>Resolve</button> : <DraftAllButton dealId={dealId}
-        eligible={view.draftable} />}<span class="needs"
+      <span class="qacts"><DraftAllButton dealId={dealId}
+        eligible={view.draftable} /><span class="needs"
         title={ro ?? undefined}><button class="btn sm" type="button" id="qa-add" disabled={!!ro} title={ro ?? undefined}
         onClick={onAdd}><span class="long">Add Question</span><span class="short">Add</span></button></span><MoreMenu
         dealId={dealId} /></span>
@@ -369,45 +362,22 @@ function WorkstreamFilter({ names, filter: F }: { names: string[]; filter: State
   );
 }
 
-/** The ⋯ menu: import and its undo, deleted questions, and which columns the list shows. */
+/** The ⋯ menu: deleted questions, and which columns the list shows. */
 export function MoreMenu({ dealId }: { dealId: string }) {
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);   // read-only: what brings changes in is off
   const [open, setOpen] = useState(false); const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.colwrap');
-  const log = logOf(store, dealId);
-  const openDialog = (kind: 'importQa' | 'deleted' | 'undoImport') => {
+  const openDeleted = () => {
     wrap.current?.querySelector('button')?.focus(); // Return focus here when the dialog closes.
     setOpen(false);
-    store.ui({ dialog: { kind, dealId } });
+    store.ui({ dialog: { kind: 'deleted', dealId } });
   };
   return <span class="colwrap" ref={wrap}>
       <button class={`btn sm ico ${open ? 'on' : ''}`} type="button" id="qa-cols" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" size={16} /></button>
       {open && <div class="colmenu glass" id="colmenu" role="menu">
-        <button type="button" class="mi" role="menuitem" id="qa-import" disabled={!!ro} title={ro ?? undefined}
-          onClick={() => openDialog('importQa')}>Import Q&A Log…</button>
-        {s.can.qaLogs && <div class="mirow"><button type="button" class="mi" role="menuitem" id="qa-log"
-          onClick={() => {
-            setOpen(false);
-            void showQaLogUpdate(store, dealId);
-          }}>Update Q&A Log</button>
-          {log && <button type="button" class="fb" role="menuitem" id="qa-logdir" aria-label="Log folder"
-            aria-description={logPath(log)}
-            onMouseEnter={(e) => showTip(e.currentTarget as HTMLElement, logPath(log))}
-            onMouseLeave={(e) => hideTip(e.currentTarget as HTMLElement)}
-            onClick={() => {
-              setOpen(false);
-              void chooseLogFolder(store, dealId).then((r) => {
-                if (!r.ok) store.toast(r.error.message, 'warn');
-              });
-            }}><Icon name="folder" size={16} /></button>}</div>}
-        {/* the seldom used ways back, apart from Import so neither is pressed for the other */}
-        <div class="msep" />
         <button type="button" class="mi" role="menuitem" id="qa-deleted"
           disabled={!!ro || !visibleDeletedNotes(s, dealId).length} title={ro ?? undefined}
-          onClick={() => openDialog('deleted')}>Deleted…</button>
-        {/* this PC's last import into the deal, at any time after, once confirmed */}
-        <button type="button" class="mi" role="menuitem" id="qa-unimport" disabled={!!ro || !lastImport(s, dealId)}
-          title={ro ?? undefined} onClick={() => openDialog('undoImport')}>Undo Last Import…</button>
+          onClick={openDeleted}>Deleted…</button>
         <div class="msep" /><div class="mlbl">Show in the List</div>
         <div class="mcols">{([['priority', 'Priority'], ['askedBy', 'Submitted By'], ['response', 'Response'],
           ['status', 'Status'], ['respondedBy', 'Responded By'], ['responded', 'Response Date']] as
@@ -421,36 +391,7 @@ export function MoreMenu({ dealId }: { dealId: string }) {
   </span>;
 }
 
-const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
-/**
- * "Undo the last import?" (a confirmation, not an Undo afterwards). It says what will happen before
- * anything changes: how many questions go to Deleted, how many come back as they were, and which questions changed since
- * and stay as they are. Keep the import has the focus.
- */
-export function UndoImportDialog({ dealId }: { dealId: string }) {
-  const store = useStore(); const s = useAppState();
-  const close = () => store.ui({ dialog: null });
-  const w = undoLastImportPlan(s, dealId);
-  const go = async () => { close(); await store.dispatch(UndoLastImport, { dealId }, { idempotencyKey: 'unimport-' + dealId }); };
-  const what = w.ok ? [w.value.removed && `${count(w.value.removed, 'question goes', 'questions go')} to Deleted`, w.value.restored && `${count(w.value.restored, 'question comes', 'questions come')} back as ${w.value.restored === 1 ? 'it was' : 'they were'}`].filter(Boolean).join(' and ') : '';
-  const named = w.ok ? w.value.named : [];
-  return (
-    <Modal onClose={close} label="Undo the last import?" blur className="sdlg dddlg">
-      <DialogHead title="Undo the last import?" onClose={close} />
-      <p class="ddtext" id="ui-what">{w.ok ? `${what}.` : w.error.message}</p>
-      {named.length > 0 && <p class="ddtext" id="ui-kept">{undoKeptLine(named)}</p>}
-      {/* refused, there is nothing to choose: the × closes it, as every dialog (design.md; #1069) */}
-      {w.ok && <div class="xfoot"><span class="grow" />
-        <button type="button" class="btn sm" id="ui-keep" data-autofocus onClick={close}>Keep the Import</button>
-        <button type="button" class="btn sm pri" id="ui-go" onClick={() => void go()}>Undo Import</button>
-      </div>}
-    </Modal>
-  );
-}
-
-/** where the log is, as the folder writes its paths */
-const logPath = (l: { folder: string; file: string }) => `${l.folder}${l.folder.includes('\\') ? '\\' : '/'}${l.file}`;
-/** a question in two versions, in the panel's place: its number over its title, as in the Resolve dialog, and the
+/** a question in two versions, in the panel's place: its number over its title, with the
  * stepper through the deal's other questions in two versions */
 function ConflictPanel({ q, busy, onClose, onKeyDown }: {
   q: Question; busy: boolean; onClose: () => void; onKeyDown: (e: KeyboardEvent) => void;

@@ -26,7 +26,7 @@ import { windowStorage } from '../backend/windowStorage';
 import { ok, fail } from '../domain/result';
 import { resolveInstall } from '../host/install';
 import {
-  serve, machineIdentity, inTouchWith, inOneDrive, folderKeeper,
+  serve, machineIdentity, inTouchWith, folderKeeper,
   teamFolders, syncedFolders, startTrim, windowServices, type Places,
 } from './host';
 import { envKey, modelService } from './model';
@@ -36,7 +36,7 @@ import { providerSignIn } from './providerSignIn';
 import { pickedImports } from './importSelection';
 import { APP_ORIGIN, guarded, guardedListener } from './sender';
 import { signInBinding, assertControl, control } from '../control';
-import { KEPT_TEXT_KEY } from '../ports';
+import { KEPT_TEXT_KEY, type SharedPlace } from '../ports';
 import type { Watched } from '../shell/bridge';
 
 // The window's own files are served as app://punchlist/…, a secure origin of its own, rather than file://.
@@ -94,7 +94,7 @@ function stop(e: unknown) {
   app.exit(1);
 }
 
-// What the window can call right now: the shared-folder and sign-in services always, and the backend's services once a folder is connected (serveOn).
+// Install services are always available. Deal services are available once a folder is connected.
 let bridge = serve({});
 let storage: ReturnType<typeof windowStorage>;
 const selectedImports = pickedImports();
@@ -175,10 +175,15 @@ async function start() {
     probe: (token) => modelService({ token }).service,
   });
   app.on('window-all-closed', () => app.quit());
-  if (!keeper.reopen()) serveOn(null);   // never stops the app: with no folder, or one that cannot be used, the window shows the connect page
+  if (!keeper.reopen()) serveOn(null);
   Menu.setApplicationMenu(null);
   open();
   signin?.start();
+  // Keep looking for the saved folder even when there is no renderer setup form.
+  const reopen = setInterval(() => {
+    if (!backend) keeper.reopen();
+  }, 5000);
+  app.once('will-quit', () => clearInterval(reopen));
 }
 
 /**
@@ -204,9 +209,13 @@ function carryOver(b: Backend, from: Backend | null, folder: string): Backend {
   return { ...b, fileFor: (token) => own(token) ?? theirs(token) };
 }
 
+async function loadWithoutFolder() {
+  const { missing } = keeper.state();
+  return fail({ kind: 'failed', message: missing ?? 'No Punchlist folder is connected.' });
+}
+
 /**
- * What the window can call follows the backend: all of its services while one runs, else only the shared-folder service
- * and the sign-in (sign-in comes first, decisions: "Intelligence sign-in"), and the window asks for a folder.
+ * The window can read setup status even when there is no folder backend.
  */
 function serveOn(b: Backend | null) {
   stopTrim?.();
@@ -214,7 +223,7 @@ function serveOn(b: Backend | null) {
   backend = b;
   const local = { ...windowServices(storage), place, ...(signin ? { signin: signin.service } : {}) };
   if (!b) {
-    bridge = serve(local);
+    bridge = serve({ ...local, session: { load: loadWithoutFolder } });
     return;
   }
   bridge = serve({
@@ -228,23 +237,19 @@ function serveOn(b: Backend | null) {
   b.conversations.watch?.(send('conversations'));
   stopTrim = startTrim(b);
   if (documentId && !documentHasBackend && documentGeneration === generation) {
-    // A Connect document must start over when its folder becomes available, including delayed rollback.
+    // A window without a backend reloads when the saved folder becomes available.
     generation++;
     restart();
   }
 }
 
-/** the window starts again, on the app or on the connect page, after the answer under way has reached it */
+/** Reload the window after the folder request has reached it. */
 const restart = () => { setTimeout(() => win?.webContents.reload(), 0); };
 
-/** The shared-folder service the window's connect screen and Settings use. */
-const place = {
+/** Shared-folder status and changes for the catalog. */
+const place: SharedPlace = {
   async get() {
-    // The connected folder was away at launch, or the backend could not start on it: it is looked at again here, as the
-    // connect page asks every few seconds, and the window starts again on the app once the backend runs.
-    keeper.reopen();
     const now = keeper.state();
-    // the team's folders are looked for on each call: a shortcut a person has just added shows up when the connect page looks again
     return ok({
       path: now.path,
       found: now.path ? [] : await teamFolders(await syncedFolders()),
@@ -252,17 +257,13 @@ const place = {
       ...(now.missing ? { missing: now.missing } : {}),
     });
   },
-  async pick() {
-    if (!win) return fail({ kind: 'failed', message: 'No window to show the folder picker in.' });
-    const suggested = install.places().suggested;
-    const r = await dialog.showOpenDialog(win, { title: 'Choose the Punchlist folder', properties: ['openDirectory', 'createDirectory'], ...(suggested ? { defaultPath: path.dirname(suggested) } : {}) });
-    return ok(r.canceled || !r.filePaths[0] ? null : { path: r.filePaths[0], inOneDrive: inOneDrive(r.filePaths[0]) });
-  },
   async use(folder: string) {
     const before = generation;
-    const r = await keeper.use(folder);
-    if (r.ok && generation !== before) restart();
-    return r;
+    const result = await keeper.use(folder);
+    if (!result.ok) return result;
+    const status = await place.get();
+    if (generation !== before) restart();
+    return status;
   },
 };
 

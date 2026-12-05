@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Turning a deal's checklist items off and on, and the Turned off list (linking design, section 5), on a deal
 // holding a firm's list of 2,000 items. Runs on the mock services; the sample data room gives three findings.
 import { launchChrome } from './chrome.mjs';
@@ -18,9 +19,10 @@ function generalList() {
 async function start(size = [1280, 736], scheme = 'dark') {
   const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   await page.evaluate((items) => store.dispatch(store.commandNamed('BringInList'), { list: { layer: 'broad', name: '', items, file: 'Firm checklist.xlsx', fileDate: '' } }), generalList());
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create');
+  await createDeal(page, 'Proseware', ['reports']);
   await page.waitForFunction(() => Object.values(store.get().findings).length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.waitForFunction((d) => Object.values(store.get().items).filter((i) => i.dealId === d).length === 2000, id, { timeout: 30000 });
@@ -103,8 +105,9 @@ const rowTexts = (page) => page.evaluate(() => [...document.querySelectorAll('#c
 
 { // a deal checked against the backend's own list, with no items of its own, offers no Turn off
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } }); const page = await ctx.newPage(); page.errors = [];
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Coho'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Coho', ['reports']);
   await page.waitForFunction(() => Object.values(store.get().findings).length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.goto(URL + '#checklist-' + id); await page.waitForSelector('#ck-rows .ckrow'); await page.click('#ck-rows .ckrow'); await page.waitForSelector('#ck-detail');

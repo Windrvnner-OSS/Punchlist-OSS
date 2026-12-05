@@ -171,7 +171,6 @@ export const displaySymbols = new Map([
   ['src/app/store.ts#Store.releaseToasts', 1384],
   ['src/app/store.ts#Store.toast', 1384],
   ['src/app/windowCatalog.ts#windowCatalog', 1619],
-  ['src/app/windowCatalog.ts#windowSetupForms', 1619],
   ['src/app/dispatchCatalog.ts#dispatch', 1619],
   ['src/app/windowLifecycle.ts#dispatchWindowClose', 1619],
   ['src/app/actionConfirmation.ts#confirm', 1619],
@@ -211,9 +210,6 @@ function isPresentationInternal(symbol, path) {
     || (symbol === 'src/app/store.ts#Store.after' && path.at(-1) === 'src/app/store.ts#Store.armToast');
 }
 
-// Setup availability is projected as two booleans. Form operations still enter the setup catalog.
-const setupProjection = new Set(['src/app/capabilities.ts#signin', 'src/app/capabilities.ts#place']);
-
 function followDependencies(root, first, dependencies) {
   const seen = new Set();
   const queue = [{ node: first, path: [] }];
@@ -225,7 +221,7 @@ function followDependencies(root, first, dependencies) {
     if (seen.has(node)) continue;
     seen.add(node);
     const symbol = sourceSymbol(root, node);
-    if (!symbol.startsWith('src/') || catalogBoundaries.has(symbol) || setupProjection.has(symbol)) continue;
+    if (!symbol.startsWith('src/') || catalogBoundaries.has(symbol)) continue;
     const next = [...path, symbol];
     if (!displaySymbols.has(symbol) && !isPresentationInternal(symbol, path) && operationRoot(symbol)) {
       report(symbol, next);

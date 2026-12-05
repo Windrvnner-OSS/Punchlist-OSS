@@ -213,7 +213,6 @@ test('inherited and public catalog checks contend in both directions', async () 
     const names = resultValue(await outside.catalog.describe()).map(({ name }) => name);
     expect(names).toContain('CheckEverything');
     expect(names).toContain('Reassess');
-    expect(names).not.toContain('PollDealCheck');
     for (const [active, waiting] of [[inherited, publicRequest], [publicRequest, inherited]] as const) {
       const request = { name: 'CheckEverything', input: { dealId, deep: true } };
       activeCheck = active(request);
@@ -320,7 +319,6 @@ test('catalog transport validates payloads and correlates concurrent responses',
         { name: 'UseAsResponse', input: { dealId, questionId, text: 'Answer' }, base: {} },
         { name: 'AcceptDraft', input: { dealId, questionId }, base: {} },
         { name: 'CloseSettledQuestions', input: { dealId, questionIds: [questionId] }, base: 'bulk' },
-        { name: 'SelectResponseMerge', input: { dealId, questionId, rev: 1, seen: null, again: false } },
       ];
       await expect(Promise.all(requests.map(send))).resolves.toMatchObject([
         { ok: false, error: { kind: 'invalid' } },
@@ -329,7 +327,6 @@ test('catalog transport validates payloads and correlates concurrent responses',
         { ok: false, error: { kind: 'invalid' } },
         { ok: false, error: { kind: 'invalid' } },
         { ok: false, error: { kind: 'invalid' } },
-        { ok: false, error: { kind: 'notFound' } },
       ]);
     }
   } finally {

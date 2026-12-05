@@ -9,6 +9,7 @@ import { admittedPolicy, hostedPolicy, mcpEnabled, type ReferenceSlot } from './
 import { inputSchemaOf } from './commandSchema';
 import { nonblankDealReference } from './dealReference';
 import type { Command } from './command';
+import { TypedFolderInput } from './commands/deals';
 import { COMMANDS } from './commands/all';
 import { Undo } from './commands/undo';
 import { DiscardOperation, Retry } from './operationControls';
@@ -28,10 +29,11 @@ export function hostedEntry(name: string): HostedEntry | undefined {
 // #1739: The hosted caller supplies intent. Authority and internal follow-up fields come from the host.
 const internalFields: Record<string, string[]> = {
   CreateDeal: ['indexHere'],
+  AddFolders: ['indexHere'],
+  RestoreFolder: ['indexHere'],
   DeleteDeal: ['seen', 'typedName'],
   UseAsResponse: ['over'],
   AcceptDraft: ['replace', 'over'],
-  RemoveIssuesList: ['approvedImpact'],
   AddDealItems: ['fresh'],
   EditDeal: ['offBySwap'],
   SetItemsOff: ['offBySwap'],
@@ -42,7 +44,19 @@ const replacement = z.strictObject({
   typed: z.string().describe('The exact text currently in the editor'),
 }).optional().describe('The saved base and typed response when replacing editor text');
 
+const listRemovalByNumber = z.strictObject({
+  dealId: z.string().min(1).describe('The deal id or name'),
+  list: z.number().int().positive().describe('The issues list number shown by findings or import issues --preview'),
+});
+
 export function hostedInput(entry: HostedEntry): z.ZodType {
+  if (entry.name === 'RemoveIssuesList') {
+    const byFile = z.strictObject({
+      dealId: listRemovalByNumber.shape.dealId,
+      doc: z.string().min(1).describe("The issues list's file id"),
+    });
+    return z.union([listRemovalByNumber, byFile]);
+  }
   const checklist = hostedChecklistImportInput(entry.name);
   if (checklist) return checklist;
   if (entry.name === 'PreviewQaImport') return HostedQaPreviewInput;
@@ -52,7 +66,8 @@ export function hostedInput(entry: HostedEntry): z.ZodType {
   if (!omitted) return entry.input.strict();
   const shape: Record<string, z.ZodType> = { ...entry.input.shape };
   for (const field of omitted) delete shape[field];
-  if (entry.name === 'CreateDeal' && shape.folders instanceof z.ZodArray) shape.folders = shape.folders.length(0);
+  if (entry.name === 'CreateDeal') shape.folders = z.array(TypedFolderInput).default([]);
+  if (entry.name === 'AddFolders') shape.folders = z.array(TypedFolderInput).min(1);
   if (entry.name === 'AcceptDraft') shape.replacement = replacement;
   return z.strictObject(shape);
 }
@@ -65,6 +80,7 @@ export interface CatalogDescription {
   kind: CatalogEntry['kind'];
   description: string;
   inputSchema: object;
+  outputSchema?: object;
   confirms: boolean;
   /** Whether the MCP server may offer the command (#1739). */
   mcp: boolean;
@@ -108,6 +124,11 @@ export function describeCatalog(client: ClientKind, mode: 'hosted' | 'inProcess'
     if (policy.reference) widenReference(schema, policy.reference);
     // #1739: The host presents the conflict alternatives before accepting a selection.
     const confirms = entry.confirms || (hosted && name === 'ResolveConflict');
-    return [{ name, kind, description, confirms, mcp: mcpEnabled(name), inputSchema: schema }];
+    const commandOutput = name === 'RemoveIssuesList'
+      ? z.object({ kind: z.literal('command'), opId: z.string(), unchanged: z.boolean().optional() })
+      : undefined;
+    const output = commandOutput ?? (entry.kind === 'action' && 'output' in entry ? entry.output : undefined);
+    return [{ name, kind, description, confirms, mcp: mcpEnabled(name), inputSchema: schema,
+      ...(output ? { outputSchema: z.toJSONSchema(output) } : {}) }];
   });
 }

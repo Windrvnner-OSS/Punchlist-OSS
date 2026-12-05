@@ -125,7 +125,7 @@ describe('a row that matches a deleted question', () => {
     const rows = rowsFrom('No.,Question,Response\n7,Who is the EPC contractor?,Fabrikam\n');
     expect(previewImport(store, dealId, rows)).toEqual({
       ok: true, value: {
-        created: 0, updated: 0, restored: 1, changes: [], suggestions: [],
+        created: 0, updated: 0, restored: 1, waiting: 0, changes: [], suggestions: [],
         cellChanges: [{ n: 2, field: 'Other log cells', from: '', to: 'number: 7' }],
         rows: [{
           line: 2, outcome: 'restored', n: 2, changes: [{ n: 2, field: 'Response', from: '', to: 'Fabrikam' }],

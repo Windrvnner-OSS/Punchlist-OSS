@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // The firm's checklist shelf and the deal screens that use the installed lists.
 import { launchChrome } from './chrome.mjs';
 
@@ -8,9 +9,11 @@ const browser = await launchChrome();
 async function start(size = [1280, 736], scheme = 'dark', beforeDeal) {
   const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   await beforeDeal?.(page);
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-create'); await page.waitForSelector('#ov-details');
+  await createDeal(page, 'Proseware');
+  await page.waitForSelector('#ov-details');
   return { ctx, page, id: await page.evaluate(() => Object.values(store.get().deals)[0].id) };
 }
 
@@ -32,7 +35,7 @@ async function openShelf(page) {
 const itemsOf = (page, id) => page.evaluate((dealId) => Object.values(store.get().items)
   .filter((item) => item.dealId === dealId).map(({ text, off }) => [text, off]).sort(), id);
 
-{ // The New deal form picks from the firm's lists, with search once there are many; changing a list offers to turn off the old one's items
+{ // Changing a list offers to turn off the old one's items
   const { ctx, page } = await start();
   await seedList(page, 'technology', 'LNG', [
     'LNG supply agreement executed', 'Marine terminal permits in place', 'Insurance is in place',
@@ -41,13 +44,10 @@ const itemsOf = (page, id) => page.evaluate((dealId) => Object.values(store.get(
   for (const name of ['Biomass', 'Geothermal', 'Hydro', 'Nuclear', 'Offshore wind', 'Onshore wind', 'Solar']) {
     await seedList(page, 'technology', name, [`${name} study reviewed`]);
   }
-  await page.click('#new-deal'); await page.waitForSelector('#nd-name, #add-new'); if (await page.$('#add-new')) await page.click('#add-new'); await page.fill('#nd-name', 'Coho'); await page.click('#nd-technology > button'); await page.waitForSelector('#nd-technology-menu input');
-  const searchFirst = await page.evaluate(() => document.activeElement?.matches('#nd-technology-menu input'));
-  await page.keyboard.type('ln'); const shown = await page.$$eval('#nd-technology-menu .scroll [data-pick]', (b) => b.map((x) => x.dataset.pick));
-  await page.keyboard.press('Escape'); const keptDialog = !!(await page.$('#nd-name')) && !(await page.$('#nd-technology-menu'));
-  await page.click('#nd-technology > button'); await page.keyboard.type('lng'); await page.keyboard.press('Enter');
-  say('New deal: 9 lists open on a search box, typing narrows them, Escape closes only the menu, Enter picks the first', searchFirst && JSON.stringify(shown) === '["LNG"]' && keptDialog && (await page.textContent('#nd-technology > button')) === 'LNG', JSON.stringify({ searchFirst, shown, keptDialog }));
-  await page.click('#nd-create'); await page.waitForFunction(() => /Coho/.test(document.querySelector('h1')?.textContent ?? '') && document.querySelector('#pick-technology > button'));
+  await createDeal(page, 'Coho', [], { technology: 'LNG' });
+  await page.waitForFunction(() =>
+    /Coho/.test(document.querySelector('h1')?.textContent ?? '')
+    && document.querySelector('#pick-technology > button'));
   const id = await page.evaluate(() => Object.values(store.get().deals).find((d) => d.name.includes('Coho')).id); await page.evaluate(() => { for (const t of store.get().ui.toasts) store.dismissToast(t.id); });
   const made = await itemsOf(page, id);
   say('a deal created with LNG starts with LNG’s items', made.length === 3 && made.every(([, off]) => !off), JSON.stringify(made));
@@ -122,17 +122,8 @@ const itemsOf = (page, id) => page.evaluate((dealId) => Object.values(store.get(
     // measured with no notice showing: while one shows, a dialog sits below it and may scroll (polish.spec checks that case)
     await page.waitForFunction(() => !document.querySelector('.toasts .toast'), null, { timeout: 15000 });
     await page.click('#u-menu'); await page.waitForSelector('#s-checklist');
-    // the desktop app adds a Punchlist folder row (connect.tsx) and a sign-in row (signin.tsx); they are put in as rendered there, so Settings is checked with them too
-    const settings = await page.evaluate(() => { const fits = () => { const d = document.querySelector('.setdlg'); return d.scrollHeight <= d.clientHeight + 1; }; const browser = fits();
-      document.querySelector('#s-theme').closest('.srow').insertAdjacentHTML('beforebegin',
-        '<div class="srow top" id="s-shared"><div class="k">Punchlist Folder</div>'
-        + '<div class="cf-set"><div class="cf-line"><span class="cf-now">C:\\Deals\\Shared</span>'
-        + '<button type="button" class="btn sm">Change…</button></div></div></div>');
-      document.querySelector('.setdlg .srow').insertAdjacentHTML('afterend',
-        '<div class="srow top" id="s-signin"><div class="k">Intelligence Sign-In</div>'
-        + '<div class="cf-set"><div class="cf-line"><span class="cf-now">Signed in</span>'
-        + '<button type="button" class="btn sm">Sign Out</button></div></div></div>');
-      const desktop = fits(); document.querySelector('#s-shared').remove(); document.querySelector('#s-signin').remove(); return browser && desktop; });
+    const settings = await page.locator('.setdlg').evaluate((dialog) =>
+      dialog.scrollHeight <= dialog.clientHeight + 1);
     await page.click('#s-checklist-open');
     await page.waitForSelector('.fl-sec');
     const fits = await page.evaluate(() => {

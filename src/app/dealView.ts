@@ -4,7 +4,6 @@ import { GROUP_HEADING } from './commands/deals';
 import { isMine } from './commands/members';
 import { indexingTotals } from './dealCounts';
 import { indexingStopped } from './indexing';
-import { isCorrelatedQaImport } from './qaImport';
 import type { State } from './state';
 
 type DealState = Pick<State, 'deals' | 'members' | 'user'>;
@@ -12,6 +11,8 @@ type DealState = Pick<State, 'deals' | 'members' | 'user'>;
 function newestFirst(a: Deal, b: Deal) {
   return b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
 }
+
+export const hasTeamDeals = (state: Pick<State, 'deals'>) => Object.keys(state.deals).length > 0;
 
 /** Home's example rotation uses the original deal order. Both lists show their newest entries first. */
 export function dealRows(state: DealState, view: 'add' | 'rail' | 'home', query = '') {
@@ -66,18 +67,14 @@ const INTERRUPTED_ROWS = 3;
 
 /** Show rotates from the first hidden action. Dismissed actions also count toward the overflow. */
 export function interruptedView(
-  state: Pick<State, 'ops'> & Partial<Pick<State, 'deals' | 'ui'>>, first: string | undefined, dismissed: string[],
+  state: Pick<State, 'ops'>, first: string | undefined, dismissed: string[],
 ) {
-  const dialog = state.ui?.dialog;
   const ops = interruptedOperations(state);
-  const covered = dialog?.kind === 'importQa' && state.deals?.[dialog.dealId]
-    ? ops.filter((op) => op.dealId === dialog.dealId && isCorrelatedQaImport(op)).map((op) => op.id)
-    : [];
   const start = Math.max(0, ops.findIndex((op) => op.id === first));
   const ordered = [...ops.slice(start), ...ops.slice(0, start)];
   const showing = ordered.filter((op) => !dismissed.includes(op.id)).slice(0, INTERRUPTED_ROWS);
   const hidden = ordered.filter((op) => !showing.includes(op));
-  return { showing, hidden, covered };
+  return { showing, hidden };
 }
 
 export function dismissInterrupted(state: Pick<State, 'ops'>, dismissed: string[], id: string) {

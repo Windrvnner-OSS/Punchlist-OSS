@@ -13,6 +13,7 @@ import { ok, fail, notFound, rejected } from '../../domain/result';
 import { derivedId } from '../../domain/derivedId';
 import { key as wording, sha256Hex } from '../../domain/checklist';
 import { issuesListDestinations } from '../issuesListJoins';
+import { conflictFor } from '../recordBuckets';
 import { NOTHING_TO_IMPORT } from './importQuestions';
 
 /** what a finding's history says when an import marks it: its page leaves it out of the last change, as the mark itself says it */
@@ -55,6 +56,11 @@ function pointId(state: { findings: Record<string, unknown>; tombstones: Record<
   for (let k = 0; ; k++) { const id = derivedId('f', [dealId, m.doc, m.n, wording(m.text), String(k)]); if (!state.findings[id] && !state.tombstones[id] && !made.has(id)) return id; }
 }
 
+export function noChangeMessage(waiting: number) {
+  if (!waiting) return 'Every point is already on its finding';
+  return `${waiting} ${waiting === 1 ? 'point waits' : 'points wait'} on a finding in two versions`;
+}
+
 // the list: `doc`, its file's id (as the documents service gives it, from its bytes), and `list`, its file's name
 export const ImportIssuesListInput = z.object({
   dealId: DealId,
@@ -74,6 +80,7 @@ export const ImportIssuesList = define({
     if (!d) return fail(notFound('Deal not found', input.dealId));
     const work = new Map<string, Finding>(); const created: string[] = []; const of: string[] = []; const audit: AuditDraft[] = [];
     let joined = 0;
+    let waiting = 0;
     const findings = Object.values(state.findings).filter((finding) => finding.dealId === d.id);
     const destinations = issuesListDestinations(findings, { docId: input.doc, doc: input.list }, input.points);
     for (const [k, p] of input.points.entries()) {
@@ -81,6 +88,12 @@ export const ImportIssuesList = define({
       const { text, goes } = destinations[k];
       const mark: ListPoint = { doc: input.doc, list: input.list, n: p.n, text, at: ctx.at };
       const id = typeof goes === 'number' ? of[goes] : goes?.id;
+      // #1739: A point on a finding with two versions waits without blocking other points.
+      if (id && conflictFor(state, id)) {
+        of.push(id);
+        waiting++;
+        continue;
+      }
       if (id) {
         const f = work.get(id) ?? state.findings[id];
         if (!(f.onLists ?? []).some((m) => sameMark(m, mark))) work.set(id, { ...f, onLists: [...(f.onLists ?? []), mark], updatedAt: ctx.at });
@@ -100,12 +113,13 @@ export const ImportIssuesList = define({
       upserts.push({ kind: 'finding', record: f, expectedRev: was.rev }); marked.push({ findingId: f.id, marks: added.map((m) => ({ doc: m.doc, list: m.list, n: m.n, text: m.text, at: m.at })) });
       audit.push({ kind: 'edited', recordId: f.id, dealId: d.id, text: LISTED });
     }
-    if (!upserts.length) return ok({ upserts: [], audit: [], message: 'Every point is already on its finding' });
+    if (!upserts.length) return ok({ upserts: [], audit: [], message: noChangeMessage(waiting) });
     return ok({
       dealId: d.id, upserts, audit,
       index: created.length ? { dealId: d.id, add: created.map((id) => ({ kind: 'finding' as const, id })) } : undefined,
       inverse: { command: 'RevertIssuesList', input: { dealId: d.id, created, marked } },
-      message: `Imported ${plural(created.length, 'finding')} · ${joined.toLocaleString('en-US')} already raised`,
+      message: `Imported ${plural(created.length, 'finding')} · ${joined.toLocaleString('en-US')} already raised`
+        + (waiting ? ` · ${noChangeMessage(waiting)}` : ''),
     });
   },
 });
@@ -155,7 +169,7 @@ export const ISSUES_LIST_CHANGED = 'This issues list changed. Review it again be
  */
 export const RemoveIssuesList = define({
   name: 'RemoveIssuesList',
-  description: 'Remove an issues list from a deal: the findings it made go to Deleted and its marks come off',
+  description: 'Remove a list by number, for example remove issues 1. Untouched findings go to Deleted.',
   // The window asks first: Remove on an issues list under Deleted (src/ui/deleted.tsx)
   confirms: true,
   // Older journal entries still parse, but a retry needs the original approval.

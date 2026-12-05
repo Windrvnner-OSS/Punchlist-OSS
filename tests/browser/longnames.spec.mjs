@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Long and messy file names: always one line, start and end visible, full name in a tooltip,
 // one slide through on hover or on open, and nothing else on the row pushed out or wrapped.
 import { launchChrome } from './chrome.mjs';
@@ -21,8 +22,10 @@ const slideEnds = (page) => page.waitForFunction(() => !document.querySelector('
   { timeout: 6000 });
 async function setup(w, h, scheme, extra = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, ...extra }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware');
+  await page.waitForSelector('.dtabs');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   const [f1, f2] = await page.evaluate(async ([dealId, A, B, HASH, DIRTY, HUGE]) => {
     const now = new Date().toISOString(); const repo = store.services.repo; const ids = ['f_01HZZZZZZZZZZZZZZZZZZZZZZ8', 'f_01HZZZZZZZZZZZZZZZZZZZZZZ9'];
@@ -63,8 +66,26 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) {
   say(T + 'reading-bar-slides-once-on-open-then-rests', ranOnOpen && endShown && !restAgain.run && restAgain.cut && restAgain.end === 'v7 CLEAN.pdf', JSON.stringify({ ranOnOpen, endShown, restAgain, settleMs: Date.now() - t0 }));
   await page.waitForTimeout(1500);
   say(T + 'it-does-not-start-again-by-itself', !(await page.$('.docnav .docnm.run')));
-  const geo = await page.evaluate(() => { const nav = document.querySelector('.docnav').getBoundingClientRect(); const col = document.querySelector('#view .chat').getBoundingClientRect(); const comp = document.getElementById('pcomposer').getBoundingClientRect(); const q = (s) => document.querySelector('.docnav ' + s).getBoundingClientRect(); const hit = (s) => { const el = document.querySelector('.docnav ' + s); const r = el.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return el === top || el.contains(top); }; return { navH: Math.round(nav.height), left: Math.round(nav.left), right: Math.round(nav.right), colRight: Math.round(col.right), compRight: Math.round(comp.right), vw: innerWidth, locH: Math.round(q('.loc').height), cntH: Math.round(q('.cnt').height), prev: hit('#doc-prev'), next: hit('#doc-next'), close: hit('#doc-close') }; });
-  say(T + 'reading-bar-one-line-clear-of-the-conversation', geo.navH <= 46 && geo.left >= geo.compRight && geo.right <= geo.vw - 8 && geo.locH < 22 && geo.cntH < 22 && geo.prev && geo.next && geo.close, JSON.stringify(geo));
+  const geo = await page.evaluate(() => {
+    const nav = document.querySelector('.docnav').getBoundingClientRect();
+    const col = document.querySelector('#view .chat').getBoundingClientRect();
+    const bounds = (selector) => document.querySelector('.docnav ' + selector).getBoundingClientRect();
+    const hit = (selector) => {
+      const element = document.querySelector('.docnav ' + selector);
+      const box = element.getBoundingClientRect();
+      const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return element === top || element.contains(top);
+    };
+    return {
+      navH: Math.round(nav.height), left: Math.round(nav.left), right: Math.round(nav.right),
+      colRight: Math.round(col.right), vw: innerWidth,
+      locH: Math.round(bounds('.loc').height), cntH: Math.round(bounds('.cnt').height),
+      prev: hit('#doc-prev'), next: hit('#doc-next'), close: hit('#doc-close'),
+    };
+  });
+  say(T + 'reading-bar-one-line-clear-of-the-conversation',
+    geo.navH <= 46 && geo.left >= geo.colRight && geo.right <= geo.vw - 8
+    && geo.locH < 22 && geo.cntH < 22 && geo.prev && geo.next && geo.close, JSON.stringify(geo));
   if (SHOTS && w === 1280) { const b = await box(page, '.docnav'); await page.screenshot({ path: `${SHOTS}/ln-nav-light.png`, clip: { x: b.x - 14, y: b.y - 12, width: b.w + 28, height: b.h + 24 } }); }
   // ---- hovering the name: tooltip with the full name, and one slide; leaving stops both
   await page.hover('.docnav .docnm'); await page.waitForSelector('.tip', { timeout: 2000 });
@@ -146,13 +167,21 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) {
 
 { // a deal named in Arabic keeps the start of its name when cut, and Hebrew or Arabic questions run right to left
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'مشروع الرياح البحرية الكبير في شمال البحر مع شركاء متعددين ومقرضين دوليين'); await page.click('#nd-create'); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page,
+    'مشروع الرياح البحرية الكبير في شمال البحر مع شركاء متعددين ومقرضين دوليين');
+  await page.waitForSelector('.dtabs');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.evaluate(async (d) => { await store.dispatch(store.commandNamed('CreateQuestion'), { dealId: d, text: 'מה יחס הנעילה שהוסכם?', workstream: 'Legal' }); }, id);
   await page.goto(URL + '#qa-' + id); await page.waitForSelector('.md .li .q');
   const q = await page.evaluate(() => Object.values(store.get().questions)[0].id); await page.evaluate((q) => store.ui({ selectedQuestion: q }), q); await page.waitForSelector('.qpanel textarea.qtext');
-  const got = await page.evaluate(() => ({ title: getComputedStyle(document.querySelector('h1.ttl')).direction, rail: getComputedStyle(document.querySelector('.dealrow .dn1')).direction, cell: getComputedStyle(document.querySelector('.md .li .q')).direction, field: document.querySelector('.qpanel textarea.qtext').matches(':dir(rtl)'), box: document.querySelector('#pask, #hask')?.getAttribute('dir') }));
+  const got = await page.evaluate(() => ({
+    title: getComputedStyle(document.querySelector('h1.ttl')).direction,
+    rail: getComputedStyle(document.querySelector('.dealrow .dn1')).direction,
+    cell: getComputedStyle(document.querySelector('.md .li .q')).direction,
+    field: document.querySelector('.qpanel textarea.qtext').matches(':dir(rtl)'),
+  }));
   say('right-to-left names and text', got.title === 'rtl' && got.rail === 'rtl' && got.cell === 'rtl' && got.field && page.errors.length === 0, JSON.stringify({ got, errors: page.errors }));
   await ctx.close(); }
 
@@ -160,7 +189,8 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) {
   // on hover); a question number or page stays whole at the right, and a long sheet cell shows whole or is left to the hover
   for (const [w, h] of [[1280, 736], [1024, 640]]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-    await page.goto(URL); await page.waitForSelector('#fr-new');
+    await page.goto(URL);
+    await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
     const made = await page.evaluate(async () => {
       const C = (n) => store.commandNamed(n); const ids = [];
       for (const counterparty of ['Northwind Capital Partners International', 'Tailwind Infrastructure']) { const before = new Set(Object.keys(store.get().deals)); await store.dispatch(C('CreateDeal'), { name: 'Proseware', folders: [], counterparty }, { quiet: true }); ids.push(Object.keys(store.get().deals).find((id) => !before.has(id))); }

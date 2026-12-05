@@ -1,4 +1,33 @@
-import { controlCheckpoints, refuseCheckpoints, openImport, closeImport } from './folderReplacement.mjs';
+async function controlCheckpoints(app) {
+  await app.evaluate(({ ipcMain }) => {
+    const channel = 'punchlist:persist';
+    const handler = ipcMain.listeners(channel)[0];
+    globalThis.checkpointRefusals = [];
+    globalThis.checkpointAttempts = [];
+    globalThis.restoreCheckpointTest = () => {
+      ipcMain.removeAllListeners(channel);
+      ipcMain.on(channel, handler);
+    };
+    ipcMain.removeAllListeners(channel);
+    ipcMain.on(channel, (event, service, method, args, token) => {
+      const checkpoint = service === 'local' && args[0] === 'kept-drafts' ? 'field'
+        : service === 'keptImports' ? 'import' : null;
+      if (checkpoint) globalThis.checkpointAttempts.push(checkpoint);
+      if (globalThis.checkpointRefusals.includes(checkpoint)) {
+        event.returnValue = { ok: false, error: { kind: 'failed', message: 'Test refusal' } };
+      } else {
+        handler(event, service, method, args, token);
+      }
+    });
+  });
+}
+
+async function refuseCheckpoints(app, refusals) {
+  await app.evaluate((_electron, kinds) => {
+    globalThis.checkpointRefusals = kinds;
+    globalThis.checkpointAttempts = [];
+  }, refusals);
+}
 
 async function requestClose(app) {
   return app.evaluate(({ BrowserWindow }) => new Promise((resolve) => {
@@ -15,12 +44,6 @@ async function requestClose(app) {
     window.once('closed', succeeded);
     window.close();
   }));
-}
-
-async function editChoice(page, dealId, choice) {
-  await openImport(page, dealId);
-  await page.locator('[data-immap="askedBy"]').selectOption(choice);
-  await closeImport(page);
 }
 
 async function holdQuestionWrite(page, dealId) {
@@ -66,7 +89,7 @@ export async function openQuestionResponse(page, dealId, picked) {
   return questionId;
 }
 
-async function typeBeforeClose(field, text) {
+export async function typeBeforeClose(field, text) {
   await field.evaluate((input, value) => {
     input.focus();
     // Composition pauses autosave. Only the mounted editor's exit captures this value.
@@ -76,24 +99,19 @@ async function typeBeforeClose(field, text) {
   }, text);
 }
 
-async function prepareCloseFixture(page, dealId, csv) {
+async function prepareCloseFixture(page, dealId) {
   const editorQuestion = await page.evaluate(async (id) => {
     const text = 'The question used to verify retaining a mounted response editor at close.';
     const result = await store.dispatch(store.commandNamed('CreateQuestion'), { dealId: id, text });
     if (!result.ok) throw new Error(result.error.message);
     return Object.values(store.get().questions).find((question) => question.dealId === id && question.text === text).id;
   }, dealId);
-  await openImport(page, dealId);
-  if (await page.locator('#im-file').count()) await page.setInputFiles('#im-file', csv);
-  await page.waitForSelector('.immap');
-  await closeImport(page);
   return editorQuestion;
 }
 
 async function checkVeto(app, page, fixture, refused, choice, say) {
   const { dealId, editorQuestion, draft } = fixture;
-  await refuseCheckpoints(app, ['field', 'import']);
-  await editChoice(page, dealId, choice);
+  await refuseCheckpoints(app, ['field']);
   await openQuestionResponse(page, dealId, editorQuestion);
   const field = page.locator(responseBox);
   const hadHeartbeat = await holdQuestionWrite(page, dealId);
@@ -113,18 +131,16 @@ async function checkVeto(app, page, fixture, refused, choice, say) {
     return beating && finished && write.ok;
   }, dealId);
   say(`native-close-veto-${refused.join('-')}`, !closed && hadHeartbeat && live
-    && attempts.includes('field') && attempts.includes('import') && await field.inputValue() === draft + choice);
+    && attempts.includes('field') && await field.inputValue() === draft + choice);
 }
 
-export async function checkWindowClose(started, { dealId, csv }, say) {
+export async function checkWindowClose(started, { dealId }, say) {
   const { app, page } = await started();
   const draft = '  Draft from the mounted editor.\nExact second line.  ';
-  await controlCheckpoints(app, false);
-  const editorQuestion = await prepareCloseFixture(page, dealId, csv);
+  await controlCheckpoints(app);
+  const editorQuestion = await prepareCloseFixture(page, dealId);
   try {
-    for (const [refused, choice] of [[['field'], ''], [['import'], '2'], [['field', 'import'], '3']]) {
-      await checkVeto(app, page, { draft, dealId, editorQuestion }, refused, choice, say);
-    }
+    await checkVeto(app, page, { draft, dealId, editorQuestion }, ['field'], '', say);
     await requestClose(app);
     const notices = await page.evaluate(() => store.get().ui.toasts
       ?.filter((notice) => notice.text.includes('Try closing again.')).length);
@@ -149,9 +165,6 @@ export async function checkWindowClose(started, { dealId, csv }, say) {
     await openQuestionResponse(reopened.page, dealId, editorQuestion);
     const field = reopened.page.locator(responseBox);
     say('native-close-retry-keeps-exact-record-draft', await field.inputValue() === draft);
-    await openImport(reopened.page, dealId);
-    const restored = await reopened.page.locator('[data-immap="askedBy"]').inputValue();
-    say('native-close-retry-keeps-exact-import-choice', restored === '3');
   } finally {
     await reopened.app.close();
   }

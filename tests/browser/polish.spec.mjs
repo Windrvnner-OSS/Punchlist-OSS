@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Small layout and look fixes, each checked on the built app: the numbers are the GitHub issues they answer.
 import { launchChrome } from './chrome.mjs';
 import { openRename } from './dealMenu.mjs';
@@ -8,34 +9,11 @@ const browser = await launchChrome();
 async function start(size = [1280, 736], scheme = 'dark') {
   const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Datum'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' });
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Datum', ['reports']);
   await page.waitForFunction(() => Object.keys(store.get().findings).length >= 3 && Object.values(store.get().deals)[0].stage === 'ready', null, { timeout: 40000 });
   return { ctx, page, id: await page.evaluate(() => Object.values(store.get().deals)[0].id) };
-}
-
-{ // New Deal uses en-US file counts even when the browser locale is German (#699)
-  const page = await browser.newPage({ locale: 'de-DE' });
-  await page.goto(URL);
-  await page.click('#fr-new');
-  await page.evaluate(() => {
-    store.services.docs.scanFolder = async (path) => ({
-      ok: true,
-      value: { files: path === 'Contracts' ? 1 : 1277, size: '0.0 GB' },
-    });
-  });
-  await page.click('#nd-paste');
-  const counts = page.locator('.ndrow .cnt');
-  for (const [index, path] of ['Contracts', 'Data room'].entries()) {
-    await page.fill('#nd-path', path);
-    await page.press('#nd-path', 'Enter');
-    await counts.nth(index).waitFor();
-  }
-  const shown = await counts.allTextContents();
-  const expected = ['1 file · 0.0 GB', '1,277 files · 0.0 GB'];
-  say('699:new-deal-folder-counts-use-en-US-and-singular-file',
-    shown.length === expected.length && shown.every((count, index) => count === expected[index]), shown.join(' | '));
-  await page.close();
 }
 
 for (const scheme of ['dark', 'light']) {
@@ -50,8 +28,7 @@ for (const scheme of ['dark', 'light']) {
   say(`${scheme}:a-dialog-opens-below-the-notices-showing`, dlg.shown && dlg.top > dlg.notices && dlg.fits, JSON.stringify(dlg));
   await page.keyboard.press('Escape');
 
-  // the finding page's controls are the same height as elsewhere; it suggests no questions to ask, so the page
-  // keeps its room for the finding and the follow-up composer
+  // the finding page's controls are the same height as elsewhere
   const f = await page.evaluate(() => Object.values(store.get().findings)[0].id);
   await page.goto(URL + `#finding-${id}-${f}`); await page.waitForSelector('#f-review');
   const fp = await page.evaluate(() => ({
@@ -59,9 +36,8 @@ for (const scheme of ['dark', 'light']) {
       return Math.round(document.querySelector(sel).getBoundingClientRect().height);
     }),
     suggestions: document.querySelectorAll('[aria-label="Suggested questions"]').length,
-    composer: !!document.querySelector('#pask'),
   }));
-  const fpOk = fp.heights.every((h) => h === 28) && fp.suggestions === 0 && fp.composer;
+  const fpOk = fp.heights.every((h) => h === 28) && fp.suggestions === 0;
   say(`${scheme}:finding-controls-are-28px-and-no-suggested-questions`, fpOk, JSON.stringify(fp));
 
   // a date in the Q&A panel reads as the app writes dates until it has the focus, and Status has an arrow
@@ -74,16 +50,6 @@ for (const scheme of ['dark', 'light']) {
   const typing = await page.evaluate(() => { const w = document.querySelector('.qp[title=Received]'); return { shown: !!w.querySelector('.dshow'), field: getComputedStyle(w.querySelector('input')).opacity, value: w.querySelector('input').value }; });
   say(`${scheme}:a-panel-date-reads-oct-28-until-it-has-the-focus`, rest.shown === 'Oct 28, 2025' && rest.field === '0' && rest.arrow && !typing.shown && typing.field === '1' && typing.value === '2025-10-28', JSON.stringify({ rest, typing }));
 
-  // no conversation suggests questions to ask: a question's, a deal's or Home's has only its composer
-  const shown = [];
-  for (const hash of [`#q-${id}-${q}`, `#chat-${id}`, '#chat']) {
-    await page.goto(URL + hash);
-    await page.waitForSelector('#pask');
-    // any button under a conversation that has nothing said yet, other than the trail's and the record's own
-    shown.push(await page.evaluate(() => [...document.querySelectorAll('.chat button')]
-      .filter((button) => !button.closest('.chathead, .opening')).length));
-  }
-  say(`${scheme}:no-conversation-suggests-questions`, shown.every((n) => n === 0), JSON.stringify(shown));
   say(`${scheme}:no-errors-on-the-page`, page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close();
 }
@@ -178,25 +144,6 @@ async function seedVisualPolish(page) {
   });
 }
 
-async function checkComposerInsets(page, at, dealId, findingId) {
-  const measure = (form) => page.locator(form + ' .send').evaluate((send) => {
-    const card = send.closest('form').getBoundingClientRect();
-    const rect = send.getBoundingClientRect();
-    return { right: card.right - rect.right, bottom: card.bottom - rect.bottom, size: rect.width };
-  });
-  const home = await measure('#homeask');
-  await page.goto(URL + '#overview-' + dealId);
-  const closed = await measure('#dask');
-  await page.locator('#dask textarea').focus();
-  await page.locator('#dask.open').waitFor();
-  const deal = await measure('#dask');
-  await page.goto(URL + `#finding-${dealId}-${findingId}`);
-  const conversation = await measure('#pcomposer');
-  const equal = ({ right, bottom, size }) => Math.abs(right - bottom) < 0.5 && size === 32;
-  say(`${at}:613-open-composers-inset-send-evenly`, [home, deal, conversation].every(equal) && closed.size === 36,
-    JSON.stringify({ home, closed, deal, conversation }));
-}
-
 async function checkSelection(locator) {
   return locator.evaluate((element) => {
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
@@ -244,7 +191,6 @@ async function checkFallbackLinks(page, at, dealId, questionId) {
   const missing = 'Z'.repeat(26);
   const targets = [
     ['overview-d_' + missing, '.fr-line a', '#deals'],
-    ['chat-d_' + missing, '#gone a', '#deals'],
     [`finding-${dealId}-f_${missing}`, '#gone a', dealId],
     [`q-${dealId}-q_${missing}`, '#gone a', dealId],
     [`q-${dealId}-${questionId}`, '#gone a', dealId],
@@ -282,12 +228,9 @@ for (const [width, height] of [[1280, 736], [1024, 640]]) {
     const page = await ctx.newPage();
     await checkRailLoading(page, at);
     const { dealId, findingId, questionId } = await seedVisualPolish(page);
-    await checkComposerInsets(page, at, dealId, findingId);
+    await page.goto(URL + `#finding-${dealId}-${findingId}`);
     await checkClosedTicks(page, at);
     const staticText = await checkSelection(page.locator('.opening .qtxt'));
-    const composer = page.locator('#pcomposer textarea');
-    await composer.fill('Selected words');
-    const editableText = await checkSelection(composer);
     await page.goto(URL + '#overview-' + dealId);
     await openRename(page);
     const rename = page.locator('#deal-name');
@@ -295,7 +238,7 @@ for (const [width, height] of [[1280, 736], [1024, 640]]) {
     await page.emulateMedia({ forcedColors: 'active' });
     const forced = await checkSelection(rename);
     await page.emulateMedia({ forcedColors: 'none' });
-    say(`${at}:614-text-selection-uses-theme-colors`, staticText && editableText && dealName && forced);
+    say(`${at}:614-text-selection-uses-theme-colors`, staticText && dealName && forced);
     await checkFallbackLinks(page, at, dealId, questionId);
     await ctx.close();
   }

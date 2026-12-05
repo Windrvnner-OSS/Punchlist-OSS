@@ -4,7 +4,7 @@ import { editLocal } from './localSettings';
 import { checklistDrafts } from './checklistDrafts';
 
 /**
- * Text typed into a form that is not a record yet (the composer and ask box, a new finding, a finding's edit, a closing
+ * Text typed into a form that is not a record yet (a new finding, a finding's edit, a closing
  * note, a question asked from the Checklist, the New deal form) lives in a map in memory, per thing it belongs to, so
  * it survives moving to another page or item. Closing the app, a reload or a crash would still throw it away. Each such
  * map is made here and kept through the local store as it changes: shortly after each change, when the window is

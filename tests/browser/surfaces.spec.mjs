@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Every popup, menu, dialog and floating bar must be readable over whatever is behind it:
 // either close to opaque, or translucent with a backdrop blur that is really applied in the built CSS (popup glass: 12px, design.md).
 import { launchChrome } from './chrome.mjs';
@@ -19,12 +20,13 @@ for (const scheme of ['light', 'dark']) {
     say(`${scheme}:${name}`, ok, JSON.stringify(p));
     if (SHOTS && p) await page.screenshot({ path: `${SHOTS}/surf-${name}-${scheme}.png`, clip: { x: Math.max(0, p.x - 30), y: Math.max(0, p.y - 30), width: Math.min(1280 - Math.max(0, p.x - 30), p.w + 60), height: Math.min(736 - Math.max(0, p.y - 30), p.h + 60) } });
   };
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.waitForSelector('#nd-name'); await page.waitForTimeout(400); await check('new-deal-dialog', '.scrim .dlg');
-  await page.fill('#nd-name', 'Proseware'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware', ['reports']);
+  await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
-  await check('rail', '.rail'); await check('deal-ask-box', '.askbox');
+  await check('rail', '.rail');
   // a citation's pop, on an open finding (Overview's summary, where it was checked before, is gone)
   await page.click('.flagrow'); await page.waitForSelector('.opening .ref .rb');
   await page.hover('.opening .ref .rb'); await page.waitForSelector('.pop', { state: 'visible' }); await page.waitForTimeout(350); await check('citation-pop', '.ref:hover .pop, .pop');
@@ -46,10 +48,6 @@ for (const scheme of ['light', 'dark']) {
   }, id);
   await page.waitForSelector('.md .li');
   await page.click('#qa-cols'); await page.waitForSelector('#colmenu'); await page.waitForTimeout(300); await check('more-menu', '#colmenu');
-  await page.click('#qa-import');
-  await page.waitForSelector('.imdlg');
-  await page.waitForTimeout(400);
-  await check('import-dialog', '.scrim .dlg');
   await page.keyboard.press('Escape');
   await page.click('#u-menu'); await page.waitForSelector('#s-theme'); await page.waitForTimeout(400); await check('settings-dialog', '.scrim .dlg'); await page.keyboard.press('Escape');
   await page.keyboard.press('Control+k'); await page.waitForFunction(() => document.activeElement?.id === 'pal-in'); await page.keyboard.type('agree'); await page.waitForTimeout(400); await check('search-palette', '.palbox'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
@@ -58,11 +56,6 @@ for (const scheme of ['light', 'dark']) {
   await page.waitForTimeout(300)
   await check('toast', '#toast');
   await page.evaluate(() => { window.__down = true; }); await page.evaluate(() => store.refreshGaps(Object.keys(store.get().deals)[0])); await page.waitForSelector('.netbar', { timeout: 5000 }); await check('offline-bar', '.netbar'); await page.evaluate(() => { window.__down = false; return store.probeOnce(); });
-  // a deal conversation with a long thread: composer and model menu over text
-  await page.goto(URL + '#chat-' + id); await page.waitForSelector('#pask');
-  for (let i = 0; i < 3; i++) { await page.fill('#pask', 'What are the three biggest issues, in order, and which documents do they rest on?'); await page.press('#pask', 'Enter'); await page.waitForFunction((n) => document.querySelectorAll('.msgs .ai:not(.pending):not(.failed)').length === n, i + 1, { timeout: 8000 }); }
-  await check('composer', '#pcomposer');
-  await page.click('#pcomposer .mwrap button'); await page.waitForSelector('.mmenu'); await page.waitForTimeout(300); await check('model-menu', '.mmenu'); await page.keyboard.press('Escape'); await page.mouse.click(700, 200);
   // a finding: status menu, queue strip opened by hover, reading mode with its navigation and document menu
   await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow'); await page.click('.flagrow'); await page.waitForSelector('.opening');
   await page.click('#f-status'); await page.waitForSelector('.stmenu'); await page.waitForTimeout(300); await check('status-menu', '.stmenu'); await page.mouse.click(900, 600);
@@ -73,17 +66,12 @@ for (const scheme of ['light', 'dark']) {
   await page.click('.opening .ref .rb'); await page.waitForSelector('#doc-close', { state: 'attached' }); await page.waitForTimeout(700);
   await page.hover('.opening .ref .rb'); await page.waitForSelector('.opening .ref:hover .pop', { state: 'visible' }); await page.waitForTimeout(350); await check('reading-citation-pop', '.opening .ref:hover .pop'); await page.mouse.move(800, 300);
   await check('reading-doc-nav', '.docnav');
-  await check('reading-composer', '#pcomposer');
   await check('reading-conversation-column', '.reading-pane');
   await check('reading-conversation-header', '.reading-pane .chathead');
-  // reading, the open queue leaves no strip of the conversation column or the composer showing past it
-  await page.mouse.move(40, 300); await page.waitForFunction(() => document.body.classList.contains('qopen')); await page.waitForTimeout(400);
-  const under = await page.evaluate(() => ['.reading-pane', '#pcomposer']
-    .map((selector) => getComputedStyle(document.querySelector(selector)).maskImage));
-  await page.evaluate(() => document.querySelector('#pcomposer textarea').focus()); await page.waitForTimeout(100);
-  const typing = await page.evaluate(() => getComputedStyle(document.getElementById('pcomposer')).maskImage);   // a composer being typed in stays in view
-  await page.evaluate(() => document.activeElement?.blur?.());
-  say(`${scheme}:queue-over-reading-leaves-no-strip`, under.every((m) => m && m !== 'none') && typing === 'none', JSON.stringify({ under, typing }));
+  await page.mouse.move(40, 300);
+  await page.waitForFunction(() => document.body.classList.contains('qopen'));
+  const under = await page.evaluate(() => getComputedStyle(document.querySelector('.reading-pane')).maskImage);
+  say(`${scheme}:queue-over-reading-leaves-no-strip`, under && under !== 'none', under);
   await page.mouse.move(800, 300); await page.waitForFunction(() => !document.body.classList.contains('qopen'));
   await page.mouse.move(40, 300); await page.waitForFunction(() => document.body.classList.contains('qopen')); await page.waitForTimeout(600); await check('queue-open-while-reading', '.rail'); await page.mouse.move(800, 300); await page.waitForTimeout(400);
   await page.click('#doc-menu'); await page.waitForSelector('.docmenu'); await page.waitForTimeout(300); await check('document-menu', '.docmenu');

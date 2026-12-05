@@ -53,8 +53,8 @@ describe('temporary operation ownership (#1739)', () => {
     const paths = baseline.flatMap(allowedPaths).map(entryKey).sort();
     // Refresh the decoded snapshot as later migrations remove allowances (#1739).
     const digest = createHash('sha256').update(paths.join('\n')).digest('hex');
-    expect(paths).toHaveLength(403);
-    expect(digest).toBe('4de53ab393b7c69c3a4d39ab9afcacca5cdc00e5413c9852b66914e7d121ed8a');
+    expect(paths).toHaveLength(13);
+    expect(digest).toBe('638fe0bfb87c9cc1cada960b1edf1114e59c2aa2b73a5983f89b17d8d8df9407');
   });
 
   it('keeps exactly the live draft Discard paths in the first group', () => {
@@ -73,9 +73,8 @@ describe('temporary operation ownership (#1739)', () => {
 
   it.each([
     ['composerParts.tsx', 'Store.setPrefs', []],
-    ['qa.tsx', 'markQaLogSeen', files],
-    ['qa.tsx', 'UndoLastImport', files],
-    ['qa.tsx', 'Store.setPrefs', files],
+    ['qa.tsx', 'UndoLastImport', []],
+    ['qa.tsx', 'Store.setPrefs', []],
   ])('assigns %s %s to its migration', (file, symbol, expected) => {
     expect(owners('src/ui/' + file, symbol)).toEqual(Array.isArray(expected) ? expected : [expected]);
   });

@@ -1,6 +1,6 @@
+import { chatSignIn } from './actions/chat';
 import { samePerson } from '../domain/names';
 import { dispatchPreferences } from './windowPreferences';
-import { keepSuggestionProposal } from './windowSuggestions';
 import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
@@ -8,7 +8,8 @@ import {
   confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry, type ReceiptLifetime,
 } from './actionConfirmation';
 import {
-  prepareCreation, prepareMembership, prepareEdit, prepareFolderRemoval, prepareQuestionDelete,
+  prepareHostedFolderAddition, prepareHostedCreation, prepareMembership, prepareEdit,
+  prepareFolderRemoval, prepareQuestionDelete,
   prepareFindingDelete, prepareChatResponse, prepareListRemoval, prepareConflict, previewDealDeletion,
   previewDraftBatch, prepareDraftAcceptance,
 } from './confirmationPolicy';
@@ -22,17 +23,12 @@ import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './action
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, publicRetry, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
 import { parseBase, staleBaseAdmission } from './staleBase';
-import { dispatchSetup } from './installCatalog';
-import { EditDeal } from './commands/deals';
+import { numberedIssuesLists } from './issuesList';
+import { dealFindings } from './state';
+import { EditDeal, RestoreFolder } from './commands/deals';
 import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
 import { previewDiscard, undoOperation } from './operationControls';
-import {
-  isCorrelatedQaImport, retainedQaImportInput, submitRetainedQaImport, type QaImportReopened, type QaKept,
-} from './qaImport';
-import { dispatchComposerSend, type ComposerSent } from './windowComposerSend';
-import { dispatchConversationFiles } from './windowConversationAttachments';
-import { dispatchWindowConversation } from './windowConversationIntents';
 import { dispatchLateWindowCheckpoint, dispatchReplacementCheckpoint } from './lateWindowCheckpoint';
 import { dispatchDraftCheckpoint } from './windowDraftCheckpoints';
 import { dispatchWindowDiligence } from './windowDiligenceIntents';
@@ -56,11 +52,8 @@ export type ActionOutcome =
   | { kind: 'canceled' }
   | { kind: 'reloadWindow' }
   | { kind: 'questionEditor'; actor: string }
-  | { kind: 'qaImportRestore'; form: QaKept; message: string }
-  | ComposerSent
   | WindowUnresolvedOutcome | import('./windowDraftAcceptance').WindowDraftRefusal
-  | QaImportReopened | import('./windowCloseSettled').WindowCloseRefusal
-  | import('./windowResponseMerge').WindowMergeOutcome
+  | import('./windowCloseSettled').WindowCloseRefusal
   | ConfirmationPreview;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
@@ -115,15 +108,11 @@ function parseCatalogRequest(store: Store, request: CatalogRequest, selection: C
   const policy = hosted ? hostedPolicy(name) : admittedPolicy(name, selection.context.kind);
   const entry = hosted ? hostedEntry(name) : CATALOG.find((candidate) => candidate.name === name);
   if (!entry || !policy) return fail(notFound('Catalog entry not found', request.name));
-  // #1739: Folder selection belongs to the separate file intake workflow.
-  const creation = hosted && name === 'CreateDeal' ? { input: request.input } : undefined;
-  if (creation && isFolderCreation(creation.input)) return fail(notFound('Catalog entry not found', name));
   const base = parseBase(name, request.base);
   if (!base.ok) return base;
   const refused = catalogAdmission(store, entry, policy, hosted);
   if (refused) return refused;
-  const input = creation ? creation.input : request.input;
-  const parsed = parseCatalogInput(store, entry, input, policy.reference, hosted);
+  const parsed = parseCatalogInput(store, entry, request.input, policy.reference, hosted);
   return parsed.ok
     ? ok({ entry, policy, input: parsed.value, submissionId: request.submissionId, base: base.value })
     : parsed;
@@ -148,13 +137,11 @@ function catalogAdmission(
 ) {
   if (entry.kind === 'command' || policy.writeAction || entry.name === 'DiscardOperation') {
     const quiet = hosted && (entry.name === 'Retry' || entry.name === 'DiscardOperation');
-    return store.commandAdmission(entry.name, { quiet });
+    const refused = store.commandAdmission(entry.name, { quiet });
+    if (entry.name === 'Chat' && refused && !refused.ok && 'reason' in refused.error
+      && refused.error.reason === 'signedOut') return fail(chatSignIn(refused.error.message));
+    return refused;
   }
-}
-
-function isFolderCreation(input: unknown): boolean {
-  const folders = (input as { folders?: unknown } | undefined)?.folders;
-  return Array.isArray(folders) && folders.length > 0;
 }
 
 function recordsLoader(selection: 'checklistEdit' | true | undefined) {
@@ -187,16 +174,6 @@ export async function dispatchCatalog(
   } finally {
     session.dispose();
   }
-}
-
-async function dispatchRetainedImport(
-  store: Store, request: CatalogRequest, live: () => boolean,
-): Promise<Result<ActionOutcome>> {
-  const input = retainedQaImportInput.safeParse(request.input);
-  if (!input.success) return actionParseFailure(input.error);
-  const result = await submitRetainedQaImport(store, input.data, live);
-  if (result.ok) return ok({ kind: 'action', data: null });
-  return result.restore ? ok({ kind: 'qaImportRestore', form: result.restore, message: result.error.message }) : result;
 }
 
 const runNoticeInput = z.strictObject({ intentId: z.uuid() });
@@ -266,19 +243,11 @@ export function createCatalogSession(
     signal?.removeEventListener('abort', dispose);
   }
   signal?.addEventListener('abort', dispose, { once: true });
-  // #1739: The owning Store drains an admitted answer even after its window closes.
-  function drainedProposal(request: CatalogRequest) {
-    if (isWindow && mode === 'hosted' && request.name === 'KeepSuggestionProposal') {
-      const envelope = windowActionEnvelope.safeParse(request);
-      if (!envelope.success) return actionParseFailure(envelope.error);
-      return keepSuggestionProposal('window', store, request.input);
-    }
-  }
   // #1739: A request may carry its connection's signal, for a session shared by several outside connections.
   async function dispatch(
     request: CatalogRequest, takeIntake?: TakeIntake, connection?: AbortSignal,
   ): Promise<Result<ActionOutcome>> {
-    const exit = drainedProposal(request) ?? localExit(request) ?? lateCheckpoint(request);
+    const exit = localExit(request) ?? lateCheckpoint(request);
     if (exit) return exit;
     const refused = refusal();
     if (refused) return refused;
@@ -368,20 +337,14 @@ async function dispatchWindowAction(
   if (!envelope.success) return actionParseFailure(envelope.error);
   const lifecycle = dispatchLifecycle('window', store, request);
   if (lifecycle) return lifecycle;
-  const setup = dispatchSetup('window', { services: store.services, store, dispatch }, request);
-  if (setup) return setup;
   const preferences = dispatchPreferences(store, request);
   if (preferences) return preferences;
   if (request.name === 'RunNotice' || request.name === 'DismissNotice') {
     return dispatchNotice(store, request, dispatch, live);
   }
-  if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
-  if (request.name === 'SubmitConversation') return dispatchComposerSend(store, request, live);
-  if (request.name === 'AttachConversationFiles') return dispatchConversationFiles(store, request, live);
-  const windowOutcome = dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live)
-    ?? dispatchWindowConversation(store, request, live);
+  const windowOutcome = dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live);
   if (windowOutcome) return windowOutcome;
-  if (!['Retry', 'Undo', 'DiscardOperation', 'CheckSuggestion', 'DismissSuggestion'].includes(request.name)) {
+  if (!hostedPolicy(request.name)?.windowFallback) {
     return fail(notFound('Catalog entry not found', request.name));
   }
   const parsed = parseHostedRequest(store, request);
@@ -419,8 +382,15 @@ function runHostedRequest(
   if (entry.name === 'DeleteDeal') {
     return previewDealDeletion(store, (input as { dealId: string }).dealId, confirmations, submissionId);
   }
+  if (entry.name === 'RestoreFolder') return restoreHostedFolder(store, request);
   if (entry.confirms || entry.name === 'ResolveConflict') return guardHostedRequest(store, request, confirmations);
   return executeHostedRequest(store, request);
+}
+
+// #1739: The host resumes local indexing for an unfinished folder, as the Folders dialog did.
+function restoreHostedFolder(store: Store, request: ParsedRequest) {
+  const input = request.input as z.output<typeof RestoreFolder.input>;
+  return executeHostedRequest(store, { ...request, input: { ...input, indexHere: true } });
 }
 
 async function retryOperation(
@@ -428,13 +398,12 @@ async function retryOperation(
 ): Promise<Result<ActionOutcome>> {
   const result = await store.retryOp(opId, { quietRefusal: () => true }, (operation) => {
     if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
-    if (context.kind === 'outside' && !publicRetry(operation.command) && !isCorrelatedQaImport(operation)) {
+    if (context.kind === 'outside' && !publicRetry(operation.command)) {
       return fail(notFound('Catalog entry not found', operation.command));
     }
   });
   if (!result.ok) return result;
-  const { reopened, ...command } = result.value;
-  return ok(reopened ?? { kind: 'command', ...command });
+  return ok({ kind: 'command', ...result.value });
 }
 
 async function guardHostedRequest(
@@ -480,17 +449,28 @@ async function executeHostedRequest(store: Store, { entry, policy, input, submis
   return result.ok ? ok({ kind: 'command' as const, ...result.value }) : result;
 }
 
+function prepareNumberedListRemoval(
+  store: Store, input: { dealId: string; list: number } | { dealId: string; doc: string }, submissionId?: string,
+) {
+  if ('doc' in input) return prepareListRemoval(store, input, submissionId);
+  const { dealId, list } = input;
+  const selected = numberedIssuesLists(dealFindings(store.get(), dealId)).find(({ number }) => number === list);
+  return selected ? prepareListRemoval(store, { dealId, doc: selected.doc }, submissionId)
+    : fail(notFound('Issues list not found', String(list)));
+}
+
 const guardedWorkflows = new Map<string, (
   store: Store, input: any, submissionId?: string,
 ) => ReturnType<typeof prepareMembership> | Promise<ReturnType<typeof prepareMembership>>>([
-  ['CreateDeal', prepareCreation],
+  ['CreateDeal', prepareHostedCreation],
+  ['AddFolders', prepareHostedFolderAddition],
   ['SetDealMember', prepareMembership],
   ['EditDeal', prepareEdit],
   ['RemoveFolder', prepareFolderRemoval],
   ['DeleteQuestion', prepareQuestionDelete],
   ['DeleteFinding', prepareFindingDelete],
   ['UseAsResponse', prepareChatResponse],
-  ['RemoveIssuesList', prepareListRemoval],
+  ['RemoveIssuesList', prepareNumberedListRemoval],
   ['ResolveConflict', prepareConflict],
   ['AcceptDraft', prepareDraftAcceptance],
   ['ApplyQaImport', prepareHostedQaImport],

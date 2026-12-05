@@ -5,7 +5,7 @@ import { dispatchDraftCheckpoint } from './windowDraftCheckpoints';
 
 const durable = z.object({ durable: z.literal(true) });
 const isCheckpoint = (request: CatalogRequest) =>
-  request.name === 'CheckpointDraft' || request.name === 'CheckpointMerge';
+  request.name === 'CheckpointDraft';
 
 /** #1739: An in-flight window save or read can finish after close. Its checkpoint only writes to the local keeper. */
 export function dispatchLateWindowCheckpoint(store: Store, request: CatalogRequest) {

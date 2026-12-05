@@ -20,8 +20,8 @@ it('exports the ordered questions selected by the list, including questions with
     } as typeof state.conflicts[string];
   }
   for (const filter of [
-    {}, { status: 'closed' }, { status: 'versions' }, { status: 'changed' }, { workstream: 'legal' },
-    { text: 'fac' }, { status: 'versions', workstream: 'legal', text: 'fac' },
+    {}, { status: 'closed' }, { status: 'changed' }, { workstream: 'legal' },
+    { text: 'fac' }, { status: 'changed', workstream: 'legal', text: 'fac' },
   ] as const) {
     const listFilter = { status: 'all', text: '', workstream: '', ...filter } as const;
     const expected = dealQuestions(state, dealId).filter((row) => qaListed(state, row, listFilter));

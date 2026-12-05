@@ -16,6 +16,7 @@
  *                 folders.json                                where a deal's folders are on this PC, when not where the deal says
  *                 folder-rules.json                           what folders located here taught: this start of a path is that one on this PC
  */
+import { docIdFor } from '../domain/documentId';
 import { pageOf } from '../domain/cite';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -77,8 +78,10 @@ import { fileProperties, supportsFileProperties, type FileProperties } from './f
  * that place for them. A PC that has only part of a folder, or lacks a subfolder of it, takes away only what it had seen itself. A
  * document is gone once no PC sees it anywhere; it is back as soon as any PC sees it again.
  */
-/** One place a document's file sits: the folder as the deal lists it, the path inside it, and the file's name there. */
+type WordSink = Pick<WordIndex, 'add'>;
+
 export type FileTimes = { created?: number; modified?: number };
+/** One place a document's file sits: the folder as the deal lists it, the path inside it, and the file's name there. */
 export interface DocPlace {
   folder: string;
   rel: string;
@@ -186,6 +189,19 @@ const PDF = /\.pdf$/i;
 /** shown and sent as pages: everything that is not a spreadsheet */
 const paged = (name: string) => !isSheetName(name);
 const pdfName = (name: string) => (PDF.test(name) ? name : `${name}.pdf`);
+
+async function previewPdf(name: string, bytes: Uint8Array, convert?: Converter): Promise<Uint8Array> {
+  if (!convert) throw new Error('No document converter is available');
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-preview-'));
+  try {
+    const source = path.join(work, `source${shortExt(name)}`);
+    fs.writeFileSync(source, bytes);
+    const pdf = await convert(source, work, 'preview.pdf', undefined, name);
+    return fs.readFileSync(pdf);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
 /** errors that say a folder may not be opened by this person: that folder's trouble, not the data room's */
 const NO_ENTRY = ['EACCES', 'EPERM'];
 /** each folder's names, kept for one pass over many places: a file where a folder was, a folder this person may not open, or one that could not be listed */
@@ -284,15 +300,21 @@ async function readIndexedBytes(file: string, record: DocRecord): Promise<Result
 }
 
 /** #1766: the verified bytes saved beside the original's name, so a conversion cannot read a later save of the file. */
-async function stageVerifiedBytes(directory: string, file: string, bytes: Buffer) {
+async function stageVerifiedBytes(directory: string, file: string, bytes: Uint8Array) {
   fs.mkdirSync(directory, { recursive: true });
   const stage = fs.mkdtempSync(path.join(directory, 'snapshot-'));
   const staged = path.join(stage, path.basename(file));
-  await fs.promises.writeFile(staged, bytes);
-  return { staged, remove: () => fs.rmSync(stage, { recursive: true, force: true }) };
+  const remove = () => fs.rmSync(stage, { recursive: true, force: true });
+  try {
+    await fs.promises.writeFile(staged, bytes);
+    return { staged, remove };
+  } catch (error) {
+    remove();
+    throw error;
+  }
 }
 
-export const docIdFor = (hash: string) => `doc_${hash.slice(0, 24)}`;
+export { docIdFor } from '../domain/documentId';
 
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
 const folderFailure = (error: unknown) => ((error as { code?: string }).code === 'ENOSPC'
@@ -348,13 +370,6 @@ async function pdfFor(name: string, differs: boolean, make: () => Promise<string
     if (differs) return fail({ kind: 'notFound', message: here });
     return failedAs('notFound', `${name} could not be converted to PDF on this PC, so it can’t be shown here`, error);
   }
-}
-
-/** The refusal of a file that could not be opened or converted: its copy is removed, and the thrown text is kept. */
-function notAttached(copy: string, name: string, error: unknown) {
-  fs.rmSync(copy, { force: true });
-  const did = PDF.test(name) ? 'opened' : 'converted to PDF';
-  return failedAs('rejected', `${name} could not be ${did}, so it was not attached`, error);
 }
 
 export function nodeDocuments(o: DocumentsOptions) {
@@ -840,9 +855,34 @@ export function nodeDocuments(o: DocumentsOptions) {
     const docs = records(dealId); const out: WantedDoc[] = [];
     for (const id of docIds) {
       const d = docs.get(id); const at = d ? await locate(dealId, d) : null; if (!d || !at) continue;
-      out.push({ docId: id, name: paged(d.name) ? pdfName(d.name) : d.name, read: async () => { if (!paged(d.name)) return fs.readFileSync(at); const pdf = await pdfOf(dealId, d, at); try { return fs.readFileSync(pdf); } finally { if (pdf !== at) discard(d.docId); } } });
+      out.push(wantedAt(dealId, d, at));
     }
     return out;
+  }
+
+  /** #1739: Prepare an issues-list source without indexing or recording an attachment. */
+  function wantedPreview({ docId, doc: name }: DocumentRef, bytes: Uint8Array): WantedDoc {
+    const converted = paged(name) && !PDF.test(name);
+    return {
+      docId, name: converted ? pdfName(name) : name,
+      read: () => converted ? oneConversion(() => previewPdf(name, bytes, o.convert)) : bytes,
+    };
+  }
+
+  function wantedAt(dealId: string, doc: DocRecord, at: string): WantedDoc {
+    const { docId, name } = doc;
+    return {
+      docId, name: paged(name) ? pdfName(name) : name,
+      async read() {
+        if (!paged(name)) return fs.readFileSync(at);
+        const pdf = await pdfOf(dealId, doc, at);
+        try {
+          return fs.readFileSync(pdf);
+        } finally {
+          if (pdf !== at) discard(docId);
+        }
+      },
+    };
   }
 
   /**
@@ -871,23 +911,25 @@ export function nodeDocuments(o: DocumentsOptions) {
    * The words a document read as a PDF uses most, added to this PC's word index; undefined when its text could not be
    * read, which is not the same as having none (#1056).
    */
-  function lookWords(dealId: string, docId: string, searchable: string[] | undefined) {
+  function lookWords(dealId: string, docId: string, searchable: string[] | undefined, index: WordSink | undefined) {
     if (searchable === undefined) return undefined;
-    o.index?.add(dealId, docId, countPages(searchable));
+    index?.add(dealId, docId, countPages(searchable));
     return topWords(searchable.join('\n'));
   }
   /**
    * A paged document read as a PDF: its pages, its words (`lookWords`), and what converting it
    * said when it was converted. Throws when it cannot be turned into a PDF or opened.
    */
-  async function readAsPdf(dealId: string, doc: { docId: string; name: string; via?: string }, file: string) {
+  async function readAsPdf(
+    dealId: string, doc: { docId: string; name: string; via?: string }, file: string, index: WordSink | undefined,
+  ) {
     const info: ConvertInfo = {};
     const pdf = await asPdf(doc, file, info);
     try {
       const look = await pdfLook(fs.readFileSync(pdf), Infinity);
       const converted = pdf !== file ? info : undefined;
       const units = look.texts && converted?.commentText ? [...look.texts, converted.commentText] : look.texts;
-      return { pages: look.pages, words: lookWords(dealId, doc.docId, units), converted, units };
+      return { pages: look.pages, words: lookWords(dealId, doc.docId, units, index), converted, units };
     } finally { if (pdf !== file) discard(doc.docId); }
   }
   const textAt = pageTextReader({
@@ -905,17 +947,23 @@ export function nodeDocuments(o: DocumentsOptions) {
     read.tracked = info.tracked || read.tracked;
     read.comments = read.comments || info.comments;
   }
+  async function setSheetWords(at: string, dealId: string, docId: string, read: FileRead, index: WordSink | undefined) {
+    const found = await indexedSheetText(at, dealId, docId, () => sheetsOf(at), index, o.meaning);
+    read.words = found.words;
+    read.embedSheet = found.embed;
+    if (found.comments) read.comments = found.comments;
+  }
+
   /**
    * The words a spreadsheet uses most; undefined when it could not be read, which is not the same as having none (it is
    * read again). A .csv is read a piece at a time, so the file is never held whole. Its words are counted twice, as
    * every other document's are: for this PC's index and for its `words` list.
    */
-  async function readSheetWords(at: string, dealId: string, docId: string, read: FileRead): Promise<void> {
+  async function readSheetWords(
+    at: string, dealId: string, docId: string, read: FileRead, index: WordSink | undefined = o.index,
+  ): Promise<void> {
     try {
-      const found = await indexedSheetText(at, dealId, docId, () => sheetsOf(at), o.index, o.meaning);
-      read.words = found.words;
-      read.embedSheet = found.embed;
-      if (found.comments) read.comments = found.comments;
+      await setSheetWords(at, dealId, docId, read, index);
     } catch {
       read.words = undefined;
       read.textUnread = true;
@@ -982,7 +1030,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     comments?: number;
     notes?: number;
     words?: string[];
-    embedSheet?: () => Promise<boolean>;
+    embedSheet?: (at?: string) => Promise<boolean>;
     stuck: boolean; unpageable: boolean; textUnread: boolean;
   }
   type ReadingFields = 'pages' | 'via' | 'tracked' | 'comments' | 'notes' | 'words' | 'properties';
@@ -1026,30 +1074,41 @@ export function nodeDocuments(o: DocumentsOptions) {
    */
   async function readPages(
     dealId: string, docId: string, name: string, src: string, via: string | undefined, r: FileRead,
+    index: WordSink | undefined = o.index,
   ) {
-    const read = await readAsPdf(dealId, { docId, name, ...(via !== undefined ? { via } : {}) }, src);
+    const read = await readAsPdf(dealId, { docId, name, ...(via !== undefined ? { via } : {}) }, src, index);
     if (read.converted) convertedBy(r, read.converted);
     r.pages = read.pages;
     r.words = read.words;
     r.textUnread = read.words === undefined;
     return read.units;
   }
+  function readOfficeUnits(
+    dealId: string, docId: string, name: string, src: string, read: FileRead, index: WordSink | undefined,
+  ) {
+    let units: readonly string[] | undefined;
+    const handled = readDirect(index, dealId, docId, name, src, read, (text) => {
+      units = text;
+    });
+    return handled ? { units } : undefined;
+  }
+
   async function readOffice(
     dealId: string, docId: string, name: string, src: string, read: FileRead,
   ): Promise<boolean> {
-    let extracted: readonly string[] | undefined;
-    const handled = readDirect(o.index, dealId, docId, name, src, read, (units) => {
-      extracted = units;
-    });
-    await meaning.ingest(dealId, docId, extracted);
-    return handled;
+    const readout = readOfficeUnits(dealId, docId, name, src, read, o.index);
+    if (!readout) return false;
+    await meaning.ingest(dealId, docId, readout.units);
+    return true;
   }
 
-  // Attachment pages are still required for viewing. Direct Office text wins when that reader handles the file (#1823).
-  async function readAttachmentPages(dealId: string, docId: string, name: string, at: string, read: FileRead) {
-    const units = await readPages(dealId, docId, name, at, undefined, read);
-    if (DIRECT.test(name) && await readOffice(dealId, docId, name, at, read)) return;
-    await meaning.ingest(dealId, docId, units);
+  // Attachment pages are required for viewing. Direct Office text wins when that reader handles the file (#1823).
+  async function readAttachmentPages(
+    dealId: string, docId: string, name: string, at: string, read: FileRead, index: WordSink | undefined,
+  ) {
+    const paged = await readPages(dealId, docId, name, at, undefined, read, index);
+    const office = DIRECT.test(name) ? readOfficeUnits(dealId, docId, name, at, read, index) : undefined;
+    return office ? office.units : paged;
   }
 
   /**
@@ -1557,42 +1616,80 @@ export function nodeDocuments(o: DocumentsOptions) {
     const found = new Set((await wanted(dealId, docIds)).map((w) => w.docId));
     return docIds.filter((id) => !found.has(id));
   }
-  const attach = safe(async (dealId: string, file: { name: string; bytes: Uint8Array }) => {
-    const hash = hashBytes(file.bytes);
-    const docId = docIdFor(hash);
-    // a copy this PC can still find is reused; one it only remembers (deleted or moved since) is saved again (#34)
-    let sent = await wanted(dealId, [docId]);
-    if (!sent.length) {
-      // each copy of the app writes under its own name, so two PCs never write the same file; the file is named by its
-      // document's id. The original name is kept in the record.
-      const rel = `${dealId}/${o.installId}/${docId}${shortExt(file.name)}`;
-      const at = path.join(attachments, rel);
-      fs.mkdirSync(path.dirname(at), { recursive: true });
-      fs.writeFileSync(at, file.bytes);
-      const read: FileRead = { stuck: false, unpageable: false, textUnread: false };
-      if (paged(file.name)) {
-        try {
-          await readAttachmentPages(dealId, docId, file.name, at, read);
-        } catch (error) {
-          return notAttached(at, file.name, error);
-        }
-      } else await readSheetWords(at, dealId, docId, read);
-      const properties = await fileProperties(file.name, () => file.bytes);
-      say(dealId, {
-        docId, hash, name: file.name, folder: ATTACHED, rel, size: file.bytes.length,
-        ...fileReadingFields({ ...read, properties }),
-      });
-      await read.embedSheet?.();
-    }
-    const unloaded = `${file.name} could not be loaded`;
+  /** #1739: An attachment the service refuses never becomes a deal document. */
+  async function prepareAttachment(
+    dealId: string, doc: DocRecord, bytes: Uint8Array, requireReadable: boolean, reuse: WantedDoc[],
+  ): Promise<Result<void>> {
+    const { docId, name, rel } = doc;
+    const at = path.join(attachments, rel);
+    const { staged, remove } = await stageVerifiedBytes(path.dirname(at), at, bytes);
+    const writes: Parameters<WordSink['add']>[] = [];
+    const index: WordSink | undefined = o.index && { add: (...args) => { writes.push(args); } };
     try {
-      if (!sent.length) sent = await wanted(dealId, [docId]);
-      if (!sent.length) return fail({ kind: 'failed', message: unloaded }); // nothing to send (#34)
-      await o.keeper.ensure(sent);
-    } catch (error) {
-      return fail({ kind: 'failed', message: (error as Error).message || unloaded });
+      const read: FileRead = { stuck: false, unpageable: false, textUnread: false };
+      let units: readonly string[] | undefined;
+      try {
+        if (paged(name)) units = await readAttachmentPages(dealId, docId, name, staged, read, index);
+        else if (requireReadable) await setSheetWords(staged, dealId, docId, read, index);
+        else await readSheetWords(staged, dealId, docId, read, index);
+      } catch (error) {
+        const did = PDF.test(name) || !paged(name) ? 'opened' : 'converted to PDF';
+        return failedAs('rejected', `${name} could not be ${did}, so it was not attached`, error);
+      }
+      if (reuse.length) return await loadAttachment(reuse, name);
+      const properties = await fileProperties(name, () => bytes);
+      const record = { ...doc, ...fileReadingFields({ ...read, properties }) };
+      const loaded = await loadAttachment([wantedAt(dealId, record, staged)], name);
+      if (!loaded.ok) return loaded;
+      fs.renameSync(staged, at);
+      try {
+        say(dealId, record);
+      } catch (error) {
+        fs.rmSync(at, { force: true });
+        throw error;
+      }
+      keepAttachmentWords(writes);
+      await meaning.ingest(dealId, docId, units);
+      await read.embedSheet?.(at);
+      return ok(undefined);
+    } finally {
+      remove();
     }
-    return ok({ doc: known(dealId, docId)?.name ?? file.name, docId });
+  }
+
+  /** The file is already saved. A failed local index write is retried on the next read. */
+  function keepAttachmentWords(writes: Parameters<WordSink['add']>[]) {
+    try {
+      for (const write of writes) o.index?.add(...write);
+    } catch {
+      // The attachment remains usable by the model, even without a local word index.
+    }
+  }
+
+  async function loadAttachment(docs: WantedDoc[], name: string): Promise<Result<void>> {
+    try {
+      await o.keeper.ensure(docs);
+      return ok(undefined);
+    } catch (error) {
+      return fail({ kind: 'failed', message: (error as Error).message || `${name} could not be loaded` });
+    }
+  }
+
+  const attach = safe(async (
+    dealId: string, file: { name: string; bytes: Uint8Array }, options?: { requireReadable?: true },
+  ) => {
+    const { name, bytes } = file;
+    const hash = hashBytes(bytes);
+    const docId = docIdFor(hash);
+    // A copy this PC can still find is reused. A missing copy is saved again (#34).
+    const sent = await wanted(dealId, [docId]);
+    // A prior copy may have been read in another format. Chat validates the incoming file before reusing it (#1739).
+    const requireReadable = options?.requireReadable === true;
+    const rel = `${dealId}/${o.installId}/${docId}${shortExt(name)}`;
+    const attached = sent.length && !requireReadable ? await loadAttachment(sent, name) : await prepareAttachment(dealId, {
+      docId, hash, name, folder: ATTACHED, rel, size: bytes.length,
+    }, bytes, requireReadable, sent);
+    return attached.ok ? ok({ doc: known(dealId, docId)?.name ?? name, docId }) : attached;
   });
 
   const service: DocumentService = {
@@ -1693,7 +1790,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       return ok({ kind: 'pdf', url: urlFor(tokenFor(shown.value)), page: pageOf(loc) ?? 1,
         ...(d.pages !== undefined ? { pages: d.pages } : {}) });
     }),
-    attach: (dealId, file) => meaning.attach(dealId, () => attach(dealId, file)),
+    attach: (dealId, file, options) => meaning.attach(dealId, () => attach(dealId, file, options)),
     carryAttached: safe(async (fromDealId, toDealId) => ok(await carryAttached(fromDealId, toDealId))),
     unsendable: safe(async (dealId, docIds) => ok(await unsendable(dealId, docIds))),
     cached: safe(async () => ok(o.keeper.loaded())),
@@ -1823,6 +1920,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     goneRecords,
     familyRecords,
     wanted,
+    wantedPreview,
     /** the text of a cited page or cell, null when it cannot be read just now (`textAt`) */
     pageText: textAt,
     /** Keep what the model said a document is. Written once: a document that already has a summary keeps it. */

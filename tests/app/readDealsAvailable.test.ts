@@ -1,0 +1,102 @@
+// ListAvailableDeals and SearchAllDeals: every shared deal, and a search across all of the person's deals.
+import { describe, expect, it } from 'vitest';
+import { ListAvailableDeals } from '../../src/app/actions/readDeals';
+import { SearchAllDeals } from '../../src/app/actions/searchAllDeals';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { CreateFinding } from '../../src/app/commands/findings';
+import { memberId } from '../../src/domain/model';
+import { make } from './dealKit';
+
+async function dealsOf(made: ReturnType<typeof make>, names: string[]) {
+  await made.store.boot();
+  for (const name of names) await made.store.dispatch(CreateDeal, { name, folders: [] });
+  return Object.values(made.store.get().deals);
+}
+
+describe('ListAvailableDeals', () => {
+  it('lists every shared deal with whether the person has joined it, and whether it is closed', async () => {
+    const made = make();
+    const deals = await dealsOf(made, Array.from({ length: 30 }, (_, index) => `Deal ${index}`));
+    const state = made.store.get();
+    const left = deals.slice(0, 5);
+    for (const deal of left) state.members[memberId(deal.id, state.user!.name)].on = false;
+    deals[0].group = 'closed';
+    const read = (page: number) => ListAvailableDeals.run(made.store, ListAvailableDeals.input.parse({ page }));
+    const [first, second] = [await read(1), await read(2)];
+    expect(first.ok && [first.value.total, first.value.pages]).toEqual([30, 2]);
+    const rows = [first, second].flatMap((result) => (result.ok ? result.value.items : []));
+    expect(rows).toHaveLength(30);
+    expect(rows.filter((row) => !row.member).map((row) => row.id).sort()).toEqual(left.map((d) => d.id).sort());
+    expect(rows.filter((row) => row.closed).map((row) => row.id)).toEqual([deals[0].id]);
+  });
+
+  it('marks deals sharing a name and searches by words at the start of a word', async () => {
+    const made = make();
+    const deals = await dealsOf(made, ['Proseware', 'Proseware', 'Proseware Holdings']);
+    deals[0].counterparty = 'Northwind LP';
+    deals[1].counterparty = 'Tailwind';
+    const all = await ListAvailableDeals.run(made.store, ListAvailableDeals.input.parse({ text: 'prose' }));
+    expect(all.ok && all.value.items).toHaveLength(3);
+    const same = all.ok ? all.value.items.filter((row) => row.name === 'Project Proseware') : [];
+    expect(same).toHaveLength(2);
+    expect(same.every((row) => row.label.length > row.name.length)).toBe(true);
+    const none = await ListAvailableDeals.run(made.store, ListAvailableDeals.input.parse({ text: 'rosew' }));
+    expect(none.ok && none.value.total).toBe(0);
+  });
+});
+
+describe('SearchAllDeals', () => {
+  it('finds hits in every deal, each naming its deal, and leaves out a deal that is not the person\'s', async () => {
+    const made = make();
+    const deals = await dealsOf(made, ['Alpha', 'Beta', 'Gamma']);
+    const state = made.store.get();
+    for (const deal of deals) {
+      await made.store.loadDeal(deal.id);
+      const input = { dealId: deal.id, title: `Lease issue in ${deal.name}`, workstream: 'Legal' };
+      await made.store.dispatch(CreateFinding, input, { quiet: true });
+    }
+    state.members[memberId(deals[2].id, state.user!.name)].on = false;
+    const result = await SearchAllDeals.run(made.store, SearchAllDeals.input.parse({ query: 'lease issue' }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const named = result.value.hits.map((hit) => [hit.kind, hit.dealId]);
+    expect(named).toEqual([['finding', deals[0].id], ['finding', deals[1].id]]);
+    expect(result.value.hits[0]).toMatchObject({ deal: deals[0].name, title: 'Lease issue in Project Alpha' });
+    expect(result.value.total).toBe(2);
+  });
+
+  it('pages a long result and matches nothing for an empty query', async () => {
+    const made = make();
+    const deals = await dealsOf(made, ['Alpha', 'Beta']);
+    for (const deal of deals) {
+      await made.store.loadDeal(deal.id);
+      for (let index = 0; index < 60; index++) {
+        const input = { dealId: deal.id, title: `Covenant ${index}`, workstream: 'Legal' };
+        await made.store.dispatch(CreateFinding, input, { quiet: true });
+      }
+    }
+    const page = (n: number) =>
+      SearchAllDeals.run(made.store, SearchAllDeals.input.parse({ query: 'covenant', page: n }));
+    const first = await page(1);
+    const second = await page(3);
+    expect(first.ok && [first.value.total, first.value.hits.length]).toEqual([120, 50]);
+    expect(second.ok && second.value.hits).toHaveLength(20);
+  });
+
+  it('lists the deals for no words and groups mixed hits as the window does', async () => {
+    const made = make();
+    const deals = await dealsOf(made, ['Alpha', 'Beta']);
+    const blank = await SearchAllDeals.run(made.store, SearchAllDeals.input.parse({ query: ' ' }));
+    expect(blank.ok && blank.value.hits.map((hit) => [hit.kind, hit.dealId])).toEqual(deals.map((d) => ['deal', d.id]));
+    for (const deal of deals) {
+      await made.store.loadDeal(deal.id);
+      for (let index = 0; index < 30; index++) {
+        const input = { dealId: deal.id, title: `Alpha covenant ${index}`, workstream: 'Legal' };
+        await made.store.dispatch(CreateFinding, input, { quiet: true });
+      }
+    }
+    const mixed = await SearchAllDeals.run(made.store, SearchAllDeals.input.parse({ query: 'alpha' }));
+    expect(mixed.ok && mixed.value.hits[0]).toMatchObject({ kind: 'deal', dealId: deals[0].id });
+    expect(mixed.ok && mixed.value.hits.slice(1).every((hit) => hit.kind === 'finding')).toBe(true);
+  });
+});

@@ -91,20 +91,23 @@ updates to the next animation frame (#359).
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
   `ExportFindings` and `ExportQuestions` (written path, row count, ordered record IDs and cut cells),
-  `UpdateQaLog` (the saved path and how the update ended), and a preview and an apply for each import:
+  `RetryQaLog` (retry the linked log immediately), and a preview and an apply for each import:
   `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
   operation and returns what would change. The three file previews accept a path. `ApplyQaImport` takes the
-  reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` uses the reviewed
-  worksheet and cells to associate the file with its deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
+  reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` reads a spreadsheet
+  by path and links its table to the deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
   a checklist reading and a review that includes selected omissions, or that prepares a worksheet's manually
   chosen columns. A hosted checklist apply uses a one-use handle to the review held by that connection and refuses
   to apply after the reviewed list changes. An apply returns what it wrote with the id of its operation for **Undo**.
   A checklist apply returns the handles for the list and deal operations and names any deals it could not update.
   `UndoChecklistImport` takes back the list first, then any deal operations that have not changed. It reports the
   records it reverted and names any deals it left alone. Q&A import matches rows by number, wording and sender, then
-  by wording and sender.
-  New questions get the next main-log numbers in file order. Hosted Q&A apply requires one approval. An action has
+  by wording and sender. New questions get the next main-log numbers in file order. Applying a Q&A import requires one
+  approval. The unattended Q&A log poller compares workbook hashes and waits for app edits to settle before updating.
+  It records the bytes each update read or wrote and leaves the previous Changed marks intact on a no-op.
+  When an update records a new baseline, the watcher checks the deal's questions again and schedules any unsent edits.
+  An action has
   the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
   returns its result as data.
   Each public command has one typed name in `src/app/typedNames.ts` (a noun works singular or plural; a row is
@@ -116,11 +119,18 @@ updates to the next animation frame (#359).
   `ACTIONS` (`src/app/actions/all.ts`) lists them. `CATALOG` (`src/app/catalog.ts`) holds the public commands and
   actions, each marked by `kind`. The window reacts to an action's result, for example with a toast. A caller
   outside the window reads the data. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
-  `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`, `ListFamilies`) take a deal by
-  id or name and a question by id or number, refuse a name or number that matches more than one record and list the
-  matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). The documents are
-  every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the findings that cite
-  each, and each cited document no longer in it under its cited name. `RankDocuments` takes a deal id or name and a
+  `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`, `ListFamilies`)
+  take a deal by id or name and a question by id or number, refuse a name or number that matches more than one
+  record and list the matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`).
+  `ListQuestions` and `ListFindings` take the filters the screens had (`status`, `workstream`, `text`, `from`,
+  `reviewed`; `src/app/questionRows.ts`, `src/app/findingRows.ts`, over `qaListed` and `findingListed`), list in the
+  screen's order and return each row's marks and the status counts. `ChecklistStanding` takes the checklist's filter and
+  returns each item's standing; `ListOfferedItems` lists the firm items a deal lacks. `History`, `Conflicts`, `Deleted`,
+  `DealStatus`, `AppStatus`, `ListAvailableDeals` and `SearchAllDeals` read what the screens showed from the store and
+  the audit log: a record's history, records in two versions, deleted records, a deal's progress and work in flight,
+  the app's account, connection, sign-in, models and notices, every shared deal, and a search across all deals.
+  The documents are every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the
+  findings that cite each, and each cited document no longer in it under its cited name. `RankDocuments` takes a deal id or name and a
   query. It pages the search ranking before chat batching by `control.limits.searchPage` and returns the document
   id, name, folder, and one-based rank across all pages. Every page includes `meaningIndex` for the full eligible
   inventory, including empty and out-of-range pages. `indexed/total` tracks the requested model, and
@@ -241,8 +251,7 @@ Inherited IPC and the enabled public socket share catalog discovery, dispatch an
 correlate by request and carry a Store operation ID or action data. Hosted schemas accept deal IDs or names and omit
 fields supplied by confirmation or follow-ups. Exports and the deal memo take an absolute destination path on the host.
 Window and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry rereads the journal entry
-and bases. Hosted Undo checks the original journal revision in the inverse transaction. Retrying an interrupted Q&A
-import restores its worksheet and choices for a separate Import request.
+and bases. Hosted Undo checks the original journal revision in the inverse transaction.
 
 The window uses strict catalog requests for record saves, deal work, document reads and indexing Resume. Linked Ask
 and answer cards use the record writers. Applying an answer carries the shown response, answer and finding link.
@@ -253,15 +262,24 @@ The route observer sends `LoadDeal` to load records and check folders. Retiremen
 Toast actions carry an Undo operation ID or opaque local intent ID. The worker declares whether it needs sign-in. Replay
 checks retained input and record bases. Backend calls stay bound to the original folder until reload.
 
-Desktop setup runs in install scope before Store creation, even with outside access off, and shares validation with
-Settings. Both sign-in forms use `StartSso`. Sign-in polling starts first and a usable status shows Sign In or advances
-to Connect or the app. The port holds credentials and returns safe errors. The catalog initializes retained fields and
-imports before mounting. The window session handles boot, retry, focus, visibility and pagehide. Pagehide checkpoints
-drafts and keeps the session. Synchronous close awaits both saves or keeps the window and heartbeat active. Folder
-replacement checkpoints both stores and drains executing writes before calling the keeper. It holds admission, restores
-it on refusal and retires it on commit. If the original backend recovers after the new document reaches Connect,
-publication restarts that document. Preference patches project after acknowledgment. Opening addresses preserve explicit
+The desktop window mounts the normal app shell without a setup form. It reports startup failure if no folder is
+available.
+The catalog initializes retained fields and imports before mounting. The window session handles boot, retry, focus,
+visibility and pagehide. Pagehide checkpoints drafts and keeps the session. Synchronous close awaits both saves or
+keeps the window and heartbeat active. Folder replacement checkpoints both stores and drains executing writes before
+calling the keeper. It holds admission, restores
+it on refusal and retires it on commit. If the original backend recovers after a new window opens without it,
+publication restarts that window. Preference patches project after acknowledgment. Opening addresses preserve explicit
 folds across stale revisions. Retries replay local intents. Retained-read Reload reloads the window.
+
+Clients reach sign-in through `catalog.dispatch` on inherited IPC or the enabled local socket (#1739). Send `SignIn`
+with exactly one input field. `status: true` reads the current flags, `key` supplies a key from hidden input, and
+`sso: true` requests single sign-on where the sign-in service supports it. The command returns status only and excludes
+the key from retained submissions and the operation journal. A refused key or unreachable check keeps the active key.
+The Node host shares one token holder between `hostSignIn` and `hostModel`, including across folder switches. It keeps
+the key in memory only, and a signed-out model call fails without waiting for a window. `TeamFolder` reads or changes
+the shared folder on this PC. The host waits until the switch reply is sent before retiring the old runtime. `Model`
+lists the session default, the model in use, and the available models, or saves a preferred model on this PC.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
@@ -273,6 +291,12 @@ Reference lookup uses deal headers. A command that needs deal records loads them
 before planning. Deal edits that can change checklist items use that preparation. A rename compares the new name with
 the exact name in the header. Read actions load through their existing workflows. Commands return their Store
 operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
+Hosted callers preview typed data-room paths with `ScanDealFolder`, then use `AddFolders` or `CreateDeal`.
+Both writes scan any supplied paths before saving and ask for approval if the paths hold another deal's room.
+`CreateDeal` also accepts a header without folders. `RemoveFolder`
+requires approval and supports Undo. `RestoreFolder` uses the saved removed row. `MissingFolders` lists
+missing or empty paths, `LocateDealFolder` looks for local copies, and `UseLocatedFolders` applies placements.
+The window shows indexing and missing-folder status but has no deal-creation or folder-management dialog.
 A preview keeps parsed input, observed records and proposed writes private to one peer and runtime, except that the
 outside peers of one runtime share their receipts, so a later run of the command-line program can approve an earlier
 one until `limits.receiptMinutes` has passed (an expired receipt is dropped when the next one is issued or looked up, not
@@ -281,8 +305,11 @@ a desktop peer's detach. The Store reserves targets and rechecks the approved re
 writes in its queue. Repository preconditions check read and write revisions at commit.
 An outside caller reads a typed path locally and sends its display name and bytes in 32 MiB `catalog.stageFile` chunks.
 The last chunk issues a one-use grant. Disconnect or runtime retirement drops partial staging and the pending grant.
-`PreviewQaImport`, `AttachSelectedFile`, and `ReadChecklistImport` and `PreviewChecklistImport` with a `path`, consume the grant after input validation, even if the action then fails.
-The host does not read paths from these requests. Native window file selection stays in process (#1739).
+`PreviewQaImport`, `AttachSelectedFile`, `AttachChatFile`, and `ReadChecklistImport` and `PreviewChecklistImport`
+with a `path`, consume the grant after input validation, even if the action then fails. The host does not read paths from these requests. Native window file selection stays in process
+(#1739). For `ask -f`, the caller stages each file and calls `AttachChatFile` once per file, then passes all returned
+`{ doc, docId }` pairs to one `Chat` request. Chat files live in the deal or, for Home, in the signed-in person's own
+files. `Chat` checks the references before saving the turn and keeps them in history and for retry.
 
 `PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
 put the prepared input on each outcome row. Each page of a file preview stages the file again. Hosted `ApplyQaImport` takes only reviewed rows and returns counts
@@ -306,11 +333,12 @@ explicit `submissionId` to key a submission, and each deal allows one check at a
 the write finishes or, for model work, until the effect settles. Discarding a draft releases its reservation.
 
 Draft all checks live edits and kept response text before requesting each draft. A busy Q&A log retry stays bound
-to the linked workbook and layout captured by its update. Each attempt reads the current merge baseline. If the
-link changes, the update stops and shows a notice. After a host restart, a fresh Update can pick up the remaining
-workbook edits. Conversation intake waits for the submitting account’s restored history and acknowledges the
-question after it is kept on this PC. If history is unavailable, the composer keeps the question for another
-attempt. A question left without an answer by a host exit returns with Retry when its conversation is restored.
+to the linked workbook and layout captured by its update. Each attempt reads the current merge baseline. A retry
+after a successful save uses the cells from that save as its baseline, leaving unapplied workbook edits pending.
+If the link changes, the update stops. After a host restart the poller can pick up the remaining workbook edits.
+Conversation intake waits for the submitting account’s restored history and acknowledges the question after it is
+kept on this PC. If history is unavailable, `ask` refuses the submission. A question left without an answer by a
+host exit can be retried with `ask --retry` after its conversation is restored.
 
 A stale response replacement returns the record ID, intended text, confirmed base, and the current value compared
 by UseAsResponse or AcceptDraft. A planning guard, or the commit-time edit and delete guards, that refuses competing
@@ -346,9 +374,13 @@ a fixture adapter that applies snapshots and patches at the Store seam and sends
   The app sets damaged window files aside and shows a warning when it finds them. If a kept import part is missing or
   unreadable, the app sets aside the manifest, preserves its parts, and starts with empty saved imports.
   While a damaged manifest backup exists, cleanup preserves all complete import part files for recovery.
-- Everything the PC keeps is stored in `%LOCALAPPDATA%\Punchlist`. The shared folder is the one connected on this PC, recorded in `settings.json`. A PC that has never signed in shows the sign-in page first. Then, until a folder is connected, it shows only the connect page (`src/ui/connect.tsx`), which finds the team's Punchlist folders in OneDrive by itself (`teamFolders` in `src/desktop/host.ts`).
+- Everything the PC keeps is stored in `%LOCALAPPDATA%\Punchlist`. The shared folder in use on this PC is
+  recorded in `settings.json`. Folder status includes discovered OneDrive folders (`teamFolders` in
+  `src/desktop/host.ts`).
 - Each install has an ID for each shared folder (`install.json`, written twice so that one copy is always complete) and its own undo journal (`ops-<id>.json`).
-- Sign-in (`src/desktop/signin.ts`) accepts an API key or single sign-on, as the control file allows. The token is stored encrypted with Electron's `safeStorage`. While nobody is signed in, the app is read-only (`Store.readOnly`), and calls already under way wait for a sign-in.
+- Desktop sign-in (`src/desktop/signin.ts`) implements `AiSignIn` and keeps credentials encrypted through Electron's
+  `safeStorage`. The desktop's model calls can wait for sign-in. Its Store blocks writes when the session reports
+  sign-out (`Store.readOnly`) and keeps unsent typing.
 
 ## Storage shared between PCs
 
@@ -497,10 +529,10 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model
   holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for
   any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes.
-  Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add
-  unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with
-  the answer, and runs only when the person presses its button. The composer's slash commands are in
-  `src/app/slashCommands.ts`.
+  Its steps are available live through `chats` and kept with the answer. The answer may carry an `offer` (open page,
+  add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with
+  the answer, and returns with the reply. The window has no chat composer or transcript. The host exposes
+  `ask` and `chats` for submitting questions, reading replies and research, and listing saved conversations.
   With meaning enabled, chat interleaves each deal's scored segment and then each deal's unembedded tail. Its
   research step and both model-facing texts report full-query ranked and unranked counts before paging. The
   page reader keeps whole documents, clean-draft context and existing citation assembly. A failed meaning rank
@@ -615,17 +647,21 @@ A deal's checklist is made up of its own item records, linked to the findings an
 ## Q&A log, imports, and the memo
 
 - **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
+  `watchQaLogs` in `src/app/qaLogWatch.ts` polls the workbook stamp and waits for app edits to settle using
+  `timings.logRetryEvery`. If an update finds retained edits, it schedules one follow-up even if the workbook stamp
+  stays unchanged. It runs without a window or an update button. `log` shows status and pending placements.
+  `log --folder` creates or relocates a log, `log --adopt` links an existing file, and `log --retry` retries a busy log.
+  `place edits` re-reads the workbook and checks the retained file hashes before applying the submitted choices.
   The link stores the chosen mapping and headings with their worksheet positions. The update resolves the mapping on
   the file it read before planning writes (`src/domain/qaLogLayout.ts`). A selected unnamed column prompts for
   remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
-  before retained edits are applied.
-- **Q&A import** reads and proposes a table layout through `src/app/transfer.ts`. Its preview uses prepared dates
-  where available. `src/app/qaImportLayout.ts` publishes the selected table and its accepted matches together. The
-  preview and `src/app/qaImport.ts` both send the accepted matches and prepared rows to `ImportQuestions`. The
-  submission workflow resumes the question write, log association, and log metadata through their original journal
-  entries. The form reports failures, and an interrupted-action notice reopens the correlated submission with its
-  original choices. Starting over or replacing the file discards unfinished entries. Committed and discarded entries
-  keep their correlation until local storage confirms removal, so a stale draft cannot write rows again.
+  before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
+  displaced app snapshot share one commit and one Undo. `MarkQuestionsSeen` writes only local preferences, so it
+  does not clear a Changed mark on another PC.
+- **Q&A import** reads a typed path and uses `src/app/transfer.ts` to read and propose the worksheet layout.
+  `PreviewQaImport` pages the import plan without writing and returns an identity for its prepared rows and choices.
+  `ApplyQaImport` confirms the plan before dispatching `ImportQuestions`. Conflicted rows wait while the rest import.
+  The `import questions` receipt returns the handle that `undo imports` checks against the last import.
 - **The master checklist** is imported with `import items --preview` from a paste or a typed path. The model
   reads text whole in one call (in halves through `parts.ts` when the service refuses it as too long or cuts
   the reply off). The thorough model rereads unplaced lines, and the app accounts for each line
@@ -635,15 +671,16 @@ A deal's checklist is made up of its own item records, linked to the findings an
   that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. Apply uses
   the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handles.
-- **An issues list** is attached or pasted as text, and read through `src/app/issuesList.ts`. The model reads the
-  file once, then proposes titles and matches (`issuesList` in `src/backend/ai.ts`). The preview and import command
-  resolve the same matches through `src/app/issuesListJoins.ts`.
-- **A Q&A or issues-list import in progress** (the file, reading, and choices) is kept on each PC,
+- **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then proposes titles
+  and matches (`issuesList` in `src/backend/ai.ts`). `import issues --preview` pages the points and destinations
+  without writing deal records or attaching the file. Applying previewed points attaches the exact bytes the preview
+  read without another model call. Apply uses the join rules in `src/app/issuesListJoins.ts` and refuses if its
+  destinations changed while queued. Points on findings
+  in two versions wait. Apply returns an Undo handle for a write. `remove issues <list>` takes the list number from
+  Findings or the preview and confirms the removal before dispatching it.
+- **An import in progress** (the file, reading, and choices) is kept on each PC,
   part by part, through the `KeptImports` port. The desktop backend keeps it in a file. The browser demo uses
-  IndexedDB. `src/app/keptImports.ts` keeps
-  the parts and coordinates Q&A submission checkpoints. A submission reaches the store before its operation starts
-  and keeps a unique journal correlation until both the rows and its Q&A log choice are finished. Reopening resumes
-  that submission without appending its rows again.
+  IndexedDB. `src/app/keptImports.ts` keeps the parts.
 - **The deal memo** (`src/app/memo.ts`, `src/domain/memo.ts`, `src/domain/memoDoc.ts`) asks the model only for the summary and each open finding's rating. Everything else is worked out from the records, and LibreOffice turns the result into Word and PDF files.
 
 ## Conversations
@@ -652,21 +689,32 @@ A conversation belongs to one person and follows them between PCs. `src/backend/
 messages and suggestion facts in per-PC `talk-<install>-<n>.jsonl` files in the shared folder, with a copy on the PC.
 Each suggestion line records a proposal, a dismissal, or a model verdict for an answer and question ID. The log
 combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
-matches its wording. `ReadSuggestions` returns the kept entries through the catalog. The browser demo keeps the same
+matches its wording. `ReadSuggestions` (`suggestions`) and `Chats` return the same kept entries with any live
+check state. The browser demo keeps the same
 facts in local storage alongside its conversation messages. Recovery reads conversation history before making a copy
 of a deleted deal, and the copied conversations keep the suggestion facts under the recovered question IDs.
 A suggestion retry saves the same fact to the conversation log.
-`KeepSuggestionProposal` is available only through the window catalog.
+
+The desktop catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves the question and pending reply
+together before the worker runs and waits by default. Answers for one chat run in order. The saved reply names the
+model tier even after a failure, so a retry asks the same model. A pending reply reads live research from host
+activity and carries `waitingForSignIn` while signed out. Host activity also includes `suggestionChecks`, keyed by
+conversation, answer, and question. A check shows `asking` until it ends, or `failed` until retried after a model
+failure. The saved verdict lives in the conversation log, not in host activity.
+
+`Chats` pages saved chats with `limits.searchPage` and reads the full transcript by key or per-scope number. A
+finding or question has one unnumbered chat. On a finding chat, sent attachments carry `canAddToSources`, which
+is false if the finding is gone or already has the file. The private `Ask` action only calls the model for the
+worker. Files reach `Chat` through `AttachChatFile`, one call per file (#1739).
 
 Once an answer on a deal's or a finding's conversation finishes, `suggestQuestion` asks the standard model which open
 questions it addresses, showing each question by its permanent id in calls sized to its input limit. When the open
 questions take more than one call, they are asked in parts (`inParts`) and every question any part names is kept. A
 reply naming an id it was not shown, or no id and not "none", is a failed reply and is asked again (`namesOnlyShown`);
 code keeps only ids it offered. Each proposal is saved with the question's text as asked
-(`src/app/suggestedQuestion.ts`). The card under the answer shows proposals for questions that are still open with
-exactly that text (`stillAsks`), whose response is absent from the conversation, and whose suggestion is still active.
-Each card offers **Check**, **Use as Response**, and **Not this one**. **Check** saves the model's verdict for that
-wording, and **Not this one** saves the dismissal (#1120).
+(`src/app/keepProposal.ts`). The worker saves proposals directly, with the same freshness checks as the
+catalog's suggestion actions. Chat results return the conversation, answer and question ids for checking or
+dismissing suggestions. Checking keeps the verdict for that wording and dismissing puts it away (#1120).
 
 ## The command line
 

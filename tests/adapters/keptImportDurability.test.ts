@@ -69,7 +69,7 @@ describe('durable retained import submission', () => {
 
   it('keeps the draft available until the IndexedDB removal commits', async () => {
     const { imports, transactions } = await indexedImportStore();
-    const key = imports.importKey.qa('renewables');
+    const key = 'sector:Renewables';
     const parts = { file: 'Lender Q&A.csv', submission: { key: 'qa-import:one' } };
     const saving = imports.saveImport(key, parts);
     await Promise.resolve();
@@ -93,7 +93,7 @@ describe('durable retained import submission', () => {
 
   it('resends the replacement file when choices change between a request error and its abort', async () => {
     const { imports, transactions } = await indexedImportStore();
-    const key = imports.importKey.qa('renewables');
+    const key = 'sector:Renewables';
     const original = new TextEncoder().encode('Question,Workstream\nConfirm permit status,Legal');
     const revised = new TextEncoder().encode('Workstream,Question\nLegal,Confirm permit status');
     const originalChoices = { questionColumn: 0, mode: 'merge' };

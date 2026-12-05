@@ -354,7 +354,7 @@ workbookTest('busy log retry after detach saves the original workbook and preser
   }
 }, workbookTimeout);
 
-workbookTest('restart leaves a busy workbook update for explicit retry', async () => {
+workbookTest('restart finds the pending workbook update without explicit retry', async () => {
   const options = fixture();
   const { input, log, env, read } = await seedWorkbook(options);
   const lock = path.join(log.folder, `.~lock.${log.file}#`);
@@ -372,10 +372,9 @@ workbookTest('restart leaves a busy workbook update for explicit retry', async (
   const restarted = await processHost(options, base + 1, env);
   try {
     await restarted.command('advance', control.timings.logRetryEvery);
-    expect(await fixtureCall(restarted, 'work calls')).toMatchObject({ saves: 0 });
-    expect(resultValue(await read()).rows[0]).toEqual(['1', 'Original', '']);
+    const saved = await restarted.control.next('log save');
+    expect(saved).toMatchObject({ result: { ok: true, value: { status: 'written' } } });
     expect((await durableQuestion(options, input.questionId)).response).toBe('App response');
-    expect(await fixtureCall(restarted, 'update log', input.dealId)).toMatchObject({ kind: 'updated' });
     expect(resultValue(await read()).rows[0]).toEqual(['1', 'Original', 'App response']);
   } finally {
     await restarted.close();

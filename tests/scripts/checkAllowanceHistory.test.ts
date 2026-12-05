@@ -122,7 +122,6 @@ describe('allowance history', () => {
         file: 'src/ui/docPanel.tsx', kind: 'pattern', issue: 1245,
         line: 'const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);',
       }),
-      activeStep,
       entry(1, {
         file: 'src/ui/filterMenu.tsx', kind: 'list', issue: 1398,
         line: 'const middle = pinLast ? rest.slice(0, -1) : rest;',

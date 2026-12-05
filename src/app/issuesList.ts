@@ -2,8 +2,11 @@ import { WORKSTREAMS, type ListPoint } from '../domain/model';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { DocumentRef, IssuePoint } from '../ports';
 import { ImportIssuesList } from './commands/issuesList';
-import { issuesListReviewPlan } from './issuesListJoins';
-import { dropImport, keepImport, keptImport } from './keptImports';
+import { issuesListDestinations, issuesListReviewPlan } from './issuesListJoins';
+import { sha256Bytes } from '../domain/checklist';
+import { docIdFor } from '../domain/documentId';
+import { sameContent } from '../domain/versions';
+import { conflictFor } from './recordBuckets';
 import { settled } from './settled';
 import { openImportFile, type ImportSource } from './importFile';
 import { dealFindings, type State } from './state';
@@ -18,28 +21,45 @@ export interface ReadIssuesList {
 
 /** Attach the list and read its points against all the deal's findings, including closed ones. */
 export async function readIssuesList(
-  store: Store, dealId: string, file: ImportSource, stillCurrent = () => true,
-): Promise<Result<ReadIssuesList> | undefined> {
+  store: Store, dealId: string, file: ImportSource,
+): Promise<Result<ReadIssuesList>> {
   const opened = await openImportFile(store, file);
   if (!opened.ok) return opened;
   const attached = await settled(() => store.services.docs.attach(dealId, opened.value));
-  if (!stillCurrent()) return;
   if (!attached.ok) return attached;
+  return readPoints(store, dealId, attached.value);
+}
+
+/** Read the source without attaching it or changing the deal (#1739). */
+export async function previewIssuesSource(store: Store, dealId: string, source: ImportSource) {
+  const opened = await openImportFile(store, source);
+  if (!opened.ok) return opened;
+  const { bytes, name } = opened.value;
+  const doc = { doc: name, docId: docIdFor(sha256Bytes(bytes)) };
+  const read = await readPoints(store, dealId, doc, bytes);
+  return read.ok ? ok({ ...read.value, file: opened.value }) : read;
+}
+
+async function readPoints(store: Store, dealId: string, doc: DocumentRef, bytes?: Uint8Array) {
   const ai = store.services.ai;
   if (!ai.issuesList) return fail(rejected('Issues list reading is unavailable'));
   const findings = dealFindings(store.get(), dealId).map(({ id, title, body }) => ({
     id, title, text: body.join('\n\n'),
   }));
-  const doc = attached.value;
-  const read = await settled(() => ai.issuesList!({ dealId, doc, findings, workstreams: WORKSTREAMS }));
+  const read = await settled(() => ai.issuesList!({
+    dealId, doc, findings, workstreams: WORKSTREAMS, ...(bytes ? { bytes } : {}),
+  }));
   return read.ok ? ok({ doc, points: read.value.points }) : read;
 }
 
 /** A list pasted as text, read as a text file of its own (the way a file chosen is): the file's words are the paste. */
-export function readPastedIssuesList(store: Store, dealId: string, text: string, stillCurrent = () => true) {
+export function readPastedIssuesList(store: Store, dealId: string, text: string) {
+  return readIssuesList(store, dealId, pastedIssuesSource(text));
+}
+
+export function pastedIssuesSource(text: string) {
   const bytes = new TextEncoder().encode(text);
-  const file = { name: 'Pasted issues list.txt', arrayBuffer: async () => bytes.buffer as ArrayBuffer };
-  return readIssuesList(store, dealId, file, stillCurrent);
+  return { name: 'Pasted issues list.txt', arrayBuffer: async () => bytes.buffer };
 }
 
 /** The preview uses ImportIssuesList's join rules, with the model's matches treated as proposals. */
@@ -57,41 +77,6 @@ export function reviewIssuesList(state: State, dealId: string, list: ReadIssuesL
   return { shown, goes, raised, fresh, input };
 }
 
-/** The issues list as it was left: the list as the model read it, and the points checked to keep separate */
-export type IssuesListKept = {
-  list: ReadIssuesList;
-  kept: Set<number>;
-};
-
-function isKeptPoint(point: IssuePoint | undefined) {
-  return !!point && typeof point.n === 'string' && typeof point.text === 'string' && typeof point.title === 'string'
-    && typeof point.workstream === 'string';
-}
-
-/** What was kept, if it is still a whole issues list import; a damaged entry opens the import fresh. */
-export function keptIssuesList(key: string): IssuesListKept | null {
-  const kept = keptImport(key) as IssuesListKept | undefined;
-  const doc = kept?.list?.doc;
-  const readable = !!doc && typeof doc.docId === 'string' && typeof doc.doc === 'string'
-    && Array.isArray(kept.list.points) && kept.kept instanceof Set && kept.list.points.every(isKeptPoint);
-  return readable ? kept : null;
-}
-
-/** The paste typed into the box and not yet read, as it was kept; nothing if what was kept is not text (#1229). */
-export function keptIssuesPaste(key: string): string {
-  const paste = keptImport(key)?.paste;
-  return typeof paste === 'string' ? paste : '';
-}
-
-/**
- * Keeps the paste box as typed, so closing or a reload loses none of it (#1229). Nothing is written for an empty box
- * unless one was kept; opened past a kept import it could not show (`fresh`), that one is left until something is
- * typed.
- */
-export function keepIssuesPaste(key: string, paste: string, fresh: boolean) {
-  if (paste.trim() || (!fresh && keptIssuesPaste(key))) keepImport(key, { paste });
-}
-
 /** What Import sends for the list: the points as reviewed (reviewIssuesList's input). */
 export interface IssuesListSubmission {
   dealId: string;
@@ -99,26 +84,35 @@ export interface IssuesListSubmission {
   points: ReturnType<typeof reviewIssuesList>['input'];
 }
 
-/** Dispatches the import of a list's reviewed points; the window and the issues list action both import this way. */
+/** #1739: A queued import must still see the same destinations when it can write. */
 export function importIssuesList(store: Store, { dealId, list, points }: IssuesListSubmission) {
   const input = { dealId, doc: list.doc.docId, list: list.doc.doc, points };
+  const admit = issuesImportAdmission(store, { dealId, list, points });
   const idempotencyKey = `issues-${dealId}-${list.doc.docId}`;
-  return store.dispatch(ImportIssuesList, input, { idempotencyKey });
+  return store.dispatch(ImportIssuesList, input, { admit, idempotencyKey });
 }
 
-/**
- * Imports the list. The kept list is let go first, so a reload while it runs never offers it again; a failure keeps
- * it again as it is then (`now`), not as Import found it. A paste typed and not read is kept again with it (#1229).
- */
-export async function submitIssuesList(
-  store: Store, key: string, submission: IssuesListSubmission, now: () => IssuesListKept | null,
-) {
-  const paste = keptIssuesPaste(key);
-  dropImport(key);
-  const result = await importIssuesList(store, submission);
-  const keptNow = result.ok ? null : now();
-  if (keptNow) keepImport(key, paste ? { ...keptNow, paste } : keptNow);
-  return result;
+function issuesImportAdmission(store: Store, { dealId, list, points }: IssuesListSubmission) {
+  const destinations = () => issuesListDestinations(dealFindings(store.get(), dealId), list.doc, points)
+    .map(({ goes }) => typeof goes === 'number' ? goes : goes?.id);
+  const shown = destinations();
+  return () => sameContent(shown, destinations()) ? undefined
+    : fail(rejected('The findings on this list changed. Review the current preview before importing.'));
+}
+
+export function issuePointWaits(state: State, findingId?: string) {
+  return findingId !== undefined && !!conflictFor(state, findingId);
+}
+
+/** List numbers are the positions in the same ordered list shown by Findings and preview (#1739). */
+export function numberedIssuesLists(findings: ReturnType<typeof dealFindings>, candidate?: DocumentRef) {
+  const names = new Map<string, string>();
+  for (const finding of findings) {
+    for (const mark of finding.onLists ?? []) names.set(mark.doc, mark.list);
+  }
+  if (candidate && !names.has(candidate.docId)) names.set(candidate.docId, candidate.doc);
+  return [...names].sort(([first], [second]) => first.localeCompare(second))
+    .map(([doc, name], at) => ({ doc, name, number: at + 1 }));
 }
 
 /** A finding's points by list, as each list's file is its own list: two saved under one name get a heading each. */

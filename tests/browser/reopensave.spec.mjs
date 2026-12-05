@@ -3,7 +3,7 @@
 // form, or, after Create, in an open edit of the finding made, never both. At deal scale: a log of 2,000 questions.
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
-import { URL, ask, cardHolds, findingPage, holdNext, openAdd, titleOf, titled } from './cardPage.mjs';
+import { URL, findingPage, holdNext, titleOf, titled } from './cardPage.mjs';
 const results = [];
 const say = (id, ok, note = '') => {
   results.push([id, ok]);
@@ -160,48 +160,6 @@ const findingCount = (page, dealId) => page.evaluate((d) => Object.values(store.
   say('Cancel during Create leaves a form opened since as typed; each Create made one finding',
     kept.title === 'A different finding' && kept.off === false && count === before + 3 && !page.errors.length,
     JSON.stringify({ kept, before, count, errors: page.errors }));
-  await ctx.close();
-}
-
-{ // an answer's Add as question and Add as finding cards closed and opened again while the save is out
-  const { ctx, page, id } = await findingPage(browser);
-  await page.goto(`${URL}#deal-${id}`);
-  await page.waitForSelector('#hask');
-  await ask(page, 'What are the three biggest issues?', 0);
-  await openAdd(page, 'q');
-  await page.fill('#aq-text', 'Logged, then Escape');
-  await page.selectOption('#aq-ws', 'Legal');
-  await holdNext(page, 'CreateQuestion');
-  await page.click('#aq-log');
-  await page.keyboard.press('Escape');
-  await openAdd(page, 'q');
-  await page.fill('#aq-text', 'Typed in the card opened again');
-  await page.evaluate(() => window.resume());
-  await page.waitForFunction(() => Object.values(store.get().questions).some((q) => q.text === 'Logged, then Escape'));
-  await page.waitForTimeout(300);
-  const question = await cardHolds(page, 'q');
-  await page.keyboard.press('Escape');
-  say('Add as question opened again during Log keeps what is typed in it',
-    question.text === 'Typed in the card opened again' && !page.errors.length,
-    JSON.stringify({ question, errors: page.errors }));
-  await openAdd(page, 'f');
-  await page.fill('#af-title', 'Made from the answer, then Escape');
-  await page.selectOption('#af-ws', 'Legal');
-  await holdNext(page, 'CreateFinding');
-  await page.click('#af-create');
-  await page.keyboard.press('Escape');
-  await openAdd(page, 'f');
-  await page.fill('#af-title', 'Retitled in the card opened again');
-  await page.evaluate(() => window.resume());
-  await page.waitForSelector('#af-title', { state: 'detached', timeout: 5000 }).catch(() => {});
-  const made = await titled(page, id, 'Made from the answer, then Escape');
-  const card = await page.evaluate(() => !!document.querySelector('#af-title'));
-  if (made.length) await page.goto(`${URL}#finding-${id}-${made[0].id}`);
-  await page.waitForSelector('#fe-title', { timeout: 5000 }).catch(() => {});
-  const edit = await formState(page);
-  say('Add as finding opened again during Create: what is typed goes to the finding made, and the card closes',
-    made.length === 1 && !card && edit.title === 'Retitled in the card opened again' && !page.errors.length,
-    JSON.stringify({ made: made.length, card, edit, errors: page.errors }));
   await ctx.close();
 }
 

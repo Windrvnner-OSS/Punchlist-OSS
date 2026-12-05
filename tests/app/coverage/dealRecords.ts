@@ -41,24 +41,22 @@ export const dealRecords: CoverageRow[] = [
     id: 'dealRecords#6b', what: 'Stop a running Draft All batch', command: 'stop drafting', step: 5,
   },
   {
-    id: 'dealRecords#7a', what: 'Read a record\'s history lines and who closed it', command: 'history', step: 3,
+    id: 'dealRecords#7a', what: 'Read a record\'s history lines and who closed it', command: 'history', step: 'public',
   },
   {
-    id: 'dealRecords#7b', what: 'Read who last edited a question', command: 'history', step: 3,
+    id: 'dealRecords#7b', what: 'Read who last edited a question', command: 'history', step: 'public',
   },
   {
-    id: 'dealRecords#8a', what: 'List the drafts of a document family', command: 'families', step: 3,
-    gap: 'each draft\'s date',
+    id: 'dealRecords#8a', what: 'List the drafts of a document family', command: 'families', step: 'public',
   },
   {
-    id: 'dealRecords#8b', what: 'List every place a document sits', command: 'docs', step: 3,
-    gap: 'all places of a document, not only the first folder',
+    id: 'dealRecords#8b', what: 'List every place a document sits', command: 'docs', step: 'public',
   },
   {
-    id: 'dealRecords#9a', what: 'Open a cited page and read its text', command: 'read pages', step: 3,
+    id: 'dealRecords#9a', what: 'Open a cited page and read its text', command: 'read pages', step: 'public',
   },
   {
-    id: 'dealRecords#9b', what: 'Retry reading a cited page', command: 'read pages', step: 3,
+    id: 'dealRecords#9b', what: 'Retry reading a cited page', command: 'read pages', step: 'public',
   },
   {
     id: 'dealRecords#10', what: 'Loading, refreshing and polling a deal into the window', step: 'display',
@@ -86,7 +84,7 @@ export const dealRecords: CoverageRow[] = [
   },
   {
     id: 'dealRecords#16', what: 'See when the deal was last checked and whether a check is running',
-    command: 'status', step: 3,
+    command: 'status', step: 'public',
   },
   {
     id: 'dealRecords#17', what: 'Make the deal memo', command: 'memo', step: 'public',
@@ -95,12 +93,10 @@ export const dealRecords: CoverageRow[] = [
     id: 'dealRecords#18', what: 'Delete the deal after two confirmations', command: 'delete deals', step: 'public',
   },
   {
-    id: 'dealRecords#19a', what: 'Open question counts shown on the Q&A tab', command: 'questions', step: 3,
-    gap: 'the counts a status tab shows, with the list',
+    id: 'dealRecords#19a', what: 'Open question counts shown on the Q&A tab', command: 'questions', step: 'public',
   },
   {
-    id: 'dealRecords#19b', what: 'Open finding counts shown on the Findings tab', command: 'findings', step: 3,
-    gap: 'the counts a status tab shows, with the list',
+    id: 'dealRecords#19b', what: 'Open finding counts shown on the Findings tab', command: 'findings', step: 'public',
   },
   {
     id: 'dealRecords#19c', what: 'Breadcrumb trail above the deal', step: 'display',
@@ -114,10 +110,10 @@ export const dealRecords: CoverageRow[] = [
     step: 'public',
   },
   {
-    id: 'dealRecords#22', what: 'See how far indexing got and why it is waiting', command: 'status', step: 3,
+    id: 'dealRecords#22', what: 'See how far indexing got and why it is waiting', command: 'status', step: 'public',
   },
   {
-    id: 'dealRecords#23', what: 'Add folders to a deal with no data room', command: 'add folders', step: 2,
+    id: 'dealRecords#23', what: 'Add folders to a deal with no data room', command: 'add folders', step: 'public',
   },
   {
     id: 'dealRecords#24', what: 'Loading the deal when its page opens', step: 'display',
@@ -133,15 +129,15 @@ export const dealRecords: CoverageRow[] = [
     command: 'edit deals', step: 'public',
   },
   {
-    id: 'dealRecords#27', what: 'See the names of the firm lists offered in the pick', command: 'status', step: 3,
+    id: 'dealRecords#27', what: 'See the names of the firm lists offered in the pick', command: 'status',
+    step: 'public',
   },
   {
-    id: 'dealRecords#28a', what: 'Standing bars: Findings, Checklist and Q&A counts', command: 'items', step: 3,
-    gap: 'the standing counts with the list',
+    id: 'dealRecords#28a', what: 'Standing bars: Findings, Checklist and Q&A counts', command: 'items', step: 'public',
   },
   {
     id: 'dealRecords#28b', what: 'Standing marks: findings deleted and records out of date', command: 'deleted',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'dealRecords#29', what: 'Links from the standing bars that set a filter or open a page', step: 'display',
@@ -154,7 +150,7 @@ export const dealRecords: CoverageRow[] = [
   {
     id: 'dealRecords#30b',
     what: 'See the check line: running, failed, left out, spot check disagreed, unchecked count', command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'dealRecords#31', what: 'See the gaps in the documents list', command: 'gaps', step: 'public',
@@ -162,14 +158,14 @@ export const dealRecords: CoverageRow[] = [
   {
     id: 'dealRecords#32',
     what: 'Documents panel: folder rows, indexed and read bars, copies counted once, Also in another deal',
-    command: 'status', step: 3,
+    command: 'status', step: 'public',
   },
   {
     id: 'dealRecords#33', what: 'See the Not on this PC and Files not found folder notices', command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
-    id: 'dealRecords#34', what: 'Locate missing folders and use the found ones', command: 'locate folders', step: 2,
+    id: 'dealRecords#34', what: 'Locate missing folders and use the found ones', command: 'locate folders', step: 'public',
   },
   {
     id: 'dealRecords#35', what: 'Folders button that opens the Folders dialog', step: 'display',
@@ -182,10 +178,10 @@ export const dealRecords: CoverageRow[] = [
     id: 'dealRecords#36b', what: 'Remove a folder after asking', command: 'remove folders', step: 'public',
   },
   {
-    id: 'dealRecords#36c', what: 'Restore a removed folder', command: 'restore folders', step: 2,
+    id: 'dealRecords#36c', what: 'Restore a removed folder', command: 'restore folders', step: 'public',
   },
   {
-    id: 'dealRecords#36d', what: 'Add folders and index them', command: 'add folders', step: 2,
+    id: 'dealRecords#36d', what: 'Add folders and index them', command: 'add folders', step: 'public',
   },
   {
     id: 'dealRecords#37', what: 'Is this the same deal: Join, Create Anyway or Back', command: 'join deals',
@@ -194,11 +190,11 @@ export const dealRecords: CoverageRow[] = [
   {
     id: 'dealRecords#38',
     what: 'Question table rows with their marks: draft, changed in log, two versions, same number',
-    command: 'questions', step: 3, gap: 'the row marks and the screen\'s order',
+    command: 'questions', step: 'public',
   },
   {
-    id: 'dealRecords#39', what: 'Filter questions by status tab, workstream and words', command: 'questions', step: 3,
-    gap: 'the status, workstream, words and sender filters',
+    id: 'dealRecords#39', what: 'Filter questions by status tab, workstream and words', command: 'questions',
+    step: 'public',
   },
   {
     id: 'dealRecords#40', what: 'Row click, arrow keys, Home, End, Page keys, Enter and Escape on the question table',
@@ -259,7 +255,7 @@ export const dealRecords: CoverageRow[] = [
     id: 'dealRecords#55a', what: 'Draft All Open: arm and confirm', command: 'draft all', step: 'public',
   },
   {
-    id: 'dealRecords#55b', what: 'See Drafting N of M progress', command: 'status', step: 3,
+    id: 'dealRecords#55b', what: 'See Drafting N of M progress', command: 'status', step: 'public',
   },
   {
     id: 'dealRecords#55c', what: 'Stop a running Draft All', command: 'stop drafting', step: 5,

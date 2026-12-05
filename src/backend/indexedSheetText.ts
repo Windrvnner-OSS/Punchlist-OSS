@@ -10,11 +10,11 @@ import { countInto, mostUsed } from './words';
 
 interface SheetSource {
   name: string;
-  pieces(): Iterable<readonly string[]> | AsyncIterable<readonly string[]>;
+  pieces(at?: string): Iterable<readonly string[]> | AsyncIterable<readonly string[]>;
 }
 
 async function sheetSources(at: string, sheetsOf: () => Promise<Sheet[]>): Promise<SheetSource[]> {
-  if (/\.csv$/i.test(at)) return [{ name: 'Sheet1', pieces: () => csvCellPieces(at) }];
+  if (/\.csv$/i.test(at)) return [{ name: 'Sheet1', pieces: (source = at) => csvCellPieces(source) }];
   return (await sheetsOf()).map((sheet) => ({ name: sheet.name, pieces: () => sheet.grid }));
 }
 
@@ -27,11 +27,11 @@ function* cellWindows(builder: MeaningWindow, cell: string): Iterable<string> {
   }
 }
 
-async function* sheetWindows(sheets: SheetSource[], comments: string[]): AsyncIterable<string> {
+async function* sheetWindows(sheets: SheetSource[], comments: string[], at?: string): AsyncIterable<string> {
   for (const sheet of sheets) {
     const builder = new MeaningWindow();
     if (titled(sheet)) yield* cellWindows(builder, sheet.name);
-    for await (const piece of sheet.pieces()) {
+    for await (const piece of sheet.pieces(at)) {
       for (const cell of piece) yield* cellWindows(builder, cell);
     }
     const tail = builder.tail();
@@ -42,8 +42,8 @@ async function* sheetWindows(sheets: SheetSource[], comments: string[]): AsyncIt
 
 export async function indexedSheetText(
   at: string, dealId: string, docId: string, sheetsOf: () => Promise<Sheet[]>,
-  index: WordIndex | undefined, meaning: MeaningSearch | undefined,
-): Promise<{ words: string[]; comments: number; embed?: () => Promise<boolean> }> {
+  index: Pick<WordIndex, 'add'> | undefined, meaning: MeaningSearch | undefined,
+): Promise<{ words: string[]; comments: number; embed?: (at?: string) => Promise<boolean> }> {
   const tally = new WordTally();
   const used = new Map<string, number>();
   const take = (text: string) => {
@@ -62,6 +62,8 @@ export async function indexedSheetText(
   for (const text of comments) take(text);
   index?.add(dealId, docId, tally.words());
   // #1823: Publish the word read first. CSV embedding streams a second pass over the same file.
-  const embed = meaning && (() => ingestMeaning(meaning, dealId, docId, sheetWindows(sheets, comments)));
+  // An attachment's CSV is moved from its staging path when the document is published.
+  const embed = meaning && ((source?: string) =>
+    ingestMeaning(meaning, dealId, docId, sheetWindows(sheets, comments, source)));
   return { words: mostUsed(used), comments: comments.length, embed };
 }

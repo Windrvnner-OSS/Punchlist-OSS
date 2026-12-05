@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { initialState, qaListed, qaWorkstreamChoices, workstreamForNew, NO_WORKSTREAM } from '../../src/app/state';
+import {
+  findingWorkstreams, initialState, qaListed, qaWorkstreamChoices, workstreamForNew, NO_WORKSTREAM,
+} from '../../src/app/state';
 import { questionsToExport } from '../../src/app/exportRows';
 import type { Question } from '../../src/domain/model';
 
@@ -30,5 +32,28 @@ describe('the Q&A "No workstream" filter', () => {
     expect(names.at(-1)).toBe(NO_WORKSTREAM);
     expect(workstreamForNew(NO_WORKSTREAM)).toBe('');
     expect(workstreamForNew('Legal')).toBe('Legal');
+  });
+});
+
+describe('the workstream choices at deal scale (#1739)', () => {
+  const spellings = ['Legal', 'legal', ' Tax', 'Finance', 'HR', 'Commercial', 'IT', 'Insurance', 'Real estate', ''];
+  const many = Array.from({ length: 5_000 }, (_, k) => q(k + 1, spellings[k % spellings.length]));
+  // the fastest of five tries, so a busy machine does not fail it; the old per-question pass took about 13 ms here
+  const fastest = (work: () => unknown) => Math.min(...Array.from({ length: 5 }, () => {
+    const start = performance.now();
+    work();
+    return performance.now() - start;
+  }));
+
+  it('are the same as the choices over the distinct workstreams, and made from those alone', () => {
+    expect(qaWorkstreamChoices(many)).toEqual(qaWorkstreamChoices(spellings.map((workstream, k) => q(k, workstream))));
+    // opening a question redraws the list with these choices: they must not scale with the questions
+    expect(fastest(() => qaWorkstreamChoices(many))).toBeLessThan(3);
+  });
+
+  it('give the findings headings the same way', () => {
+    const findings = many.map(({ workstream }) => ({ workstream }));
+    expect(findingWorkstreams(findings)).toEqual(findingWorkstreams(spellings.map((workstream) => ({ workstream }))));
+    expect(fastest(() => findingWorkstreams(findings))).toBeLessThan(3);
   });
 });

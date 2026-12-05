@@ -128,7 +128,7 @@ function ConflictHeading({ conflict: c, tail, label }: {
     <>
       <div class="cfl-top">
         <div class="cfl-head">
-          {/* a question's number over its title, set as the Resolve dialog's (.rsv-k) */}
+          {/* A question’s number above its title */}
           {label && <div class="rsv-k">{label}</div>}
           <p class="qtxt cfl-title" role="heading" aria-level={ownPage ? 1 : 2} dir="auto">{conflictTitle(s, c)}</p>
         </div>

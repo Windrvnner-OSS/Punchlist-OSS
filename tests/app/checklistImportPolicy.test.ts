@@ -3,7 +3,6 @@ import { expect, it } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { admittedPolicy, hostedPolicy } from '../../src/app/catalogPolicy';
 import { createCatalogSession, dispatchCatalog } from '../../src/app/dispatchCatalog';
-import { CHECKLIST_IMPORT_TYPED_NAMES as rows } from '../../src/app/typedNamesChecklistImport';
 import { recoveryApp } from './recoveryKit';
 
 const commands = [
@@ -32,21 +31,4 @@ it('admits firm checklist import actions without a deal reference or confirmatio
   } finally {
     peer.dispose();
   }
-});
-
-it('gives checklist import one name and shares undo with Q&A without claiming add lists', () => {
-  expect(rows).toEqual([
-    { name: 'import items', aliases: ['import item'], entries: commands.slice(0, 4) },
-    { name: 'undo imports', aliases: ['undo import'], entries: [
-      'PreviewUndoLastImport', 'UndoLastImport', 'UndoChecklistImport',
-    ] },
-  ]);
-  const spoken = rows.flatMap(({ name, aliases }) => [name, ...aliases]);
-  expect(new Set(spoken.map((name) => name.toLowerCase())).size).toBe(spoken.length);
-  expect(spoken.every((name) => name.split(' ').length <= 2)).toBe(true);
-  expect(spoken).not.toContain('add lists');
-  const publicNames = describeCatalog('outside').map(({ name }) => name);
-  const entries = rows.flatMap(({ entries }): readonly string[] => entries);
-  expect(new Set(entries).size).toBe(entries.length);
-  expect(entries.every((entry) => publicNames.includes(entry))).toBe(true);
 });

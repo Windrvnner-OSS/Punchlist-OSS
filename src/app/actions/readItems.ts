@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { firmOf, orderItems } from '../../domain/checklist';
 import { fail, notFound } from '../../domain/result';
 import { defineAction } from '../action';
+import { offeredItems } from '../commands/checklist';
 import type { State } from '../state';
 import { dealField, pageField, paged, readDeal } from './reads';
 
@@ -32,5 +33,17 @@ export const GetChecklistItem = defineAction({
     if (!deal.ok) return deal;
     const found = dealItems(store.get(), deal.value.id).find((item) => item.id === input.item);
     return found ? { ok: true, value: found } : fail(notFound('Checklist item not found', input.item));
+  },
+});
+
+export const ListOfferedItems = defineAction({
+  name: 'ListOfferedItems',
+  description: "List the firm's checklist items a deal does not have yet, a page at a time, ready to add",
+  confirms: false,
+  input: z.object({ deal: dealField, page: pageField }),
+  async run(store, input) {
+    const deal = await readDeal(store, input.deal);
+    if (!deal.ok) return deal;
+    return { ok: true, value: paged(offeredItems(store.get(), deal.value.id), input.page) };
   },
 });

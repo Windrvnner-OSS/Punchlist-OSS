@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { plainReason, sameFolder, unusable } from '../backend/teamFolderFiles';
 import { temporaryFileName } from '../backend/temporaryFile.mjs';
 import { fail, ok, type Result } from '../domain/result';
 import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
@@ -60,50 +60,14 @@ export function saveSharedFolder(localPath: string, folder: string) {
   }
 }
 
-/** Check that the folder can be listed and written before changing the active folder. */
-export function unusable(folder: string): string | null {
-  const probe = path.join(folder, `.punchlist-${randomUUID()}.tmp`);
-  try {
-    fs.readdirSync(folder);
-    fs.writeFileSync(probe, '');
-    return null;
-  } catch (error) {
-    return plainReason(error);
-  } finally {
-    try {
-      fs.rmSync(probe, { force: true });
-    } catch { /* An empty probe that cannot be removed is ignored. */ }
-  }
-}
-
-/** why a change of folder ended without one: the backend before it had not finished writing */
-/** what the system's codes mean, in the words the screen uses: no error codes or system calls on screen (design.md) */
-const REASONS: Record<string, string> = {
-  EACCES: 'you don’t have permission to it',
-  EPERM: 'you don’t have permission to it',
-  EROFS: 'it is read-only',
-  EEXIST: 'a file has that name',
-  ENOTDIR: 'a file has that name',
-  ENOENT: 'it isn’t there',
-  EBUSY: 'it is in use',
-  ENOSPC: 'the disk is full',
-  ENAMETOOLONG: 'its path is too long',
-  EIO: 'the drive can’t be read',
-  ETIMEDOUT: 'it took too long to answer',
-};
-/** Explain a folder refusal in the language shown by the connect page. */
-export function plainReason(e: unknown): string {
-  const code = (e as { code?: unknown } | null)?.code;
-  return typeof code === 'string' && REASONS[code] ? REASONS[code] : 'the records in it can’t be read';
-}
-
 /** A switch is refused if the old backend is still saving at this deadline. */
 export const CHANGE_WAIT_MS = FOLDER_CHANGE_WAIT_MS;
-/** A failed folder is retried at this interval while the connect page is open. */
+/** Wait this long before reopening a folder that failed to start. */
 export const REOPEN_EVERY_MS = 30_000;
 
 type ClosableBackend = { close(): Promise<void> };
 type Starter<B, R = B> = (folder: string, from: B | null) => R;
+type FolderCheck = (folder: string) => string | null;
 type KeeperOptions<B> = {
   localPath: string;
   committed?: () => void;
@@ -121,20 +85,12 @@ type KeeperOptions<B> = {
  * - `use` refuses a folder that cannot be listed or written to before changing anything. If the new backend fails
  *   to start, the previous one is restarted. The setting is saved only once the new backend runs.
  * - `reopen` never throws. An absent folder or failed backend leaves a reason in `state().missing` for the
- *   connect page.
- * - The connect page asks `reopen` on each check. A folder that returns is connected at once, and a failed start
- *   is retried every 30 seconds.
+ *   folder status.
+ * - The desktop host checks whether an unavailable folder can reopen. Failed starts are retried after 30 seconds.
  * The starter creates the backend, and `changed` reports the running backend or null.
  */
 export function folderKeeper<B extends ClosableBackend>(options: KeeperOptions<B>) {
   return new FolderKeeper(options);
-}
-
-function sameFolder(first: string, second: string): boolean {
-  // Windows ignores the case of a path.
-  const folderKey = (folder: string) => process.platform === 'win32'
-    ? path.resolve(folder).toLowerCase() : path.resolve(folder);
-  return folderKey(first) === folderKey(second);
 }
 
 const refusedFolder = (reason: string) =>
@@ -286,14 +242,14 @@ class FolderKeeper<B extends ClosableBackend> {
     return false;
   }
 
-  private async changeTo(next: string): Promise<Result<void>> {
+  private async changeTo(next: string, existing?: FolderCheck): Promise<Result<void>> {
     let made: string | undefined;
     try {
-      made = fs.mkdirSync(next, { recursive: true });
+      if (!existing) made = fs.mkdirSync(next, { recursive: true });
     } catch (error) {
       return refusedFolder(plainReason(error));
     }
-    const reason = (this.options.usable ?? unusable)(next);
+    const reason = (existing ?? this.options.usable ?? unusable)(next);
     if (reason) {
       if (made) unmake(next, made);
       return refusedFolder(reason);
@@ -304,13 +260,18 @@ class FolderKeeper<B extends ClosableBackend> {
       if (made) unmake(next, made);
       return fail({ kind: 'failed', message: STILL_SAVING });
     }
-    return this.finishSwitch(next, before, made, wasFailed);
+    return this.finishSwitch(next, before, made, wasFailed, existing);
   }
 
-  private async finishSwitch(next: string, before: B | null, made: string | undefined, wasFailed: typeof this.failed) {
+  private async finishSwitch(
+    next: string, before: B | null, made: string | undefined, wasFailed: typeof this.failed, existing?: FolderCheck,
+  ) {
     let candidate: B | null = null;
+    // #1739: A host target must still be a team folder after the old runtime has drained.
+    const problem = existing?.(next);
     try {
       if (this.closed) throw new Error('The app is closing');
+      if (problem) throw new Error(problem);
       candidate = await this.prepare(next, before);
       if (this.closed) throw new Error('The app is closing');
       saveSharedFolder(this.options.localPath, next);
@@ -319,7 +280,7 @@ class FolderKeeper<B extends ClosableBackend> {
       if (made) unmake(next, made);
       this.failed = wasFailed;
       if (before && !await this.open(before)) void this.recover(before);
-      return refusedFolder(this.closed ? 'the app is closing' : plainReason(error));
+      return refusedFolder(this.closed ? 'the app is closing' : problem ?? plainReason(error));
     }
     this.folder = next;
     this.options.committed?.();
@@ -327,7 +288,8 @@ class FolderKeeper<B extends ClosableBackend> {
     return ok(undefined);
   }
 
-  use = async (next: string): Promise<Result<void>> => {
+  /** With an existing-folder check, refuse an absent target instead of creating it (#1739). */
+  use = async (next: string, existing?: FolderCheck): Promise<Result<void>> => {
     if (typeof next !== 'string' || !path.isAbsolute(next)) {
       return fail({ kind: 'invalid', message: 'Choose a folder on this PC.' });
     }
@@ -338,7 +300,7 @@ class FolderKeeper<B extends ClosableBackend> {
     if (same && this.current) return ok(undefined);
     // #1739: Let rollback restore the original backend and its document tokens.
     if (this.lingering || (same && this.recovering)) return fail({ kind: 'failed', message: STILL_SAVING });
-    return this.transition(() => this.changeTo(next));
+    return this.transition(() => this.changeTo(next, existing));
   };
 
   state(): { path: string | null; missing?: string } {

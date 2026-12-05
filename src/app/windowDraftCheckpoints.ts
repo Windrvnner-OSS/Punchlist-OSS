@@ -1,17 +1,12 @@
 import { z } from 'zod';
 import { checkpointOutcome, durableInput } from './windowCheckpointOutcome';
 import { actionParseFailure } from './action';
-import { setComposerText } from './composerDrafts';
-import { convKey } from './conversationScope';
 import {
   checkpointField, fieldDraftInput, findingEditCheckpoints, findingEditInput, findingDraftInput,
   nameCheckpoints, nameDraftInput, newFindingCheckpoints, retainDraft,
 } from './draftCheckpointKeepers';
-import { dispatchMergeCheckpoint, type MergeCheckpointRequest } from './windowMergeCheckpoints';
 import type { CatalogRequest } from './dispatchCatalog';
-import { keepNewDeal, newDealDraftInput } from './newDealDraft';
 import type { Store } from './store';
-import { scopeInput } from './windowConversationScope';
 
 const id = z.string().min(1);
 const checkpoint = z.discriminatedUnion('kind', [
@@ -19,15 +14,13 @@ const checkpoint = z.discriminatedUnion('kind', [
   z.strictObject({ ...durableInput, kind: z.literal('rename'), dealId: id, draft: nameDraftInput.nullable() }),
   z.strictObject({ ...durableInput, kind: z.literal('finding'), findingId: id, draft: findingEditInput.nullable() }),
   z.strictObject({ ...durableInput, kind: z.literal('newFinding'), dealId: id, draft: findingDraftInput.nullable() }),
-  z.strictObject({ ...durableInput, kind: z.literal('newDeal'), draft: newDealDraftInput.nullable() }),
-  z.strictObject({ ...durableInput, kind: z.literal('composer'), scope: scopeInput, text: z.string() }),
 ]);
 
 export type DraftCheckpoint = z.input<typeof checkpoint>;
-export type WindowDraftRequest = { name: 'CheckpointDraft'; input: DraftCheckpoint } | MergeCheckpointRequest;
+export type WindowDraftRequest = { name: 'CheckpointDraft'; input: DraftCheckpoint };
 
 export function dispatchDraftCheckpoint(store: Store, request: CatalogRequest) {
-  if (request.name !== 'CheckpointDraft') return dispatchMergeCheckpoint(store, request);
+  if (request.name !== 'CheckpointDraft') return undefined;
   const parsed = checkpoint.safeParse(request.input);
   if (!parsed.success) return actionParseFailure(parsed.error);
   const input = parsed.data;
@@ -43,12 +36,6 @@ export function dispatchDraftCheckpoint(store: Store, request: CatalogRequest) {
       break;
     case 'newFinding':
       retainDraft(newFindingCheckpoints(), input.dealId, input.draft);
-      break;
-    case 'newDeal':
-      keepNewDeal(input.draft);
-      break;
-    case 'composer':
-      setComposerText(convKey(input.scope), input.text);
       break;
   }
   return checkpointOutcome(input.durable, null);

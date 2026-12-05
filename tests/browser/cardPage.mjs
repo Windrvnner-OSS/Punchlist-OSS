@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Helpers for the suites that type into a finding's and an answer's forms (cardtyping, reopensave).
 export const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 
@@ -21,14 +22,8 @@ export async function findingPage(browser) {
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
-  await page.waitForSelector('#fr-new');
-  await page.click('#fr-new');
-  await page.fill('#nd-name', 'Proseware');
-  await page.click('#nd-paste');
-  await page.fill('#nd-path', 'reports');
-  await page.press('#nd-path', 'Enter');
-  await page.waitForSelector('.ndrow');
-  await page.click('#nd-create');
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware', ['reports']);
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await run(page, 'ImportQuestions', { dealId: id, rows: logRows(2000) });
@@ -58,24 +53,6 @@ export const titleOf = (page, fid) => page.evaluate((f) => store.get().findings[
 /** the deal's findings with a title */
 export const titled = (page, dealId, title) => page.evaluate(([d, t]) => Object.values(store.get().findings)
   .filter((f) => f.dealId === d && f.title === t && !f.deleted), [dealId, title]);
-
-/** opens an answer's Add as question ('q') or Add as finding ('f') card under the answer at `nth` */
-export const openAdd = async (page, which, nth = 0) => {
-  const name = which === 'q' ? 'Add as question' : 'Add as finding';
-  await page.click(`.msgs .ai >> nth=${nth} >> .acts button[aria-label="${name}"]`);
-  await page.waitForSelector(which === 'q' ? '#aq-text' : '#af-title');
-};
-/** what an open card holds */
-export const cardHolds = (page, which) => page.evaluate((w) => ({
-  text: document.querySelector(w === 'q' ? '#aq-text' : '#af-title')?.value ?? null,
-  ws: document.querySelector(w === 'q' ? '#aq-ws' : '#af-ws')?.value ?? null,
-}), which);
-/** asks the deal a question and waits for the answer at `nth` */
-export const ask = async (page, words, nth) => {
-  await page.fill('#pcomposer textarea, #hask', words);
-  await page.keyboard.press('Enter');
-  await page.waitForSelector(`.msgs .ai:not(.pending):not(.failed) >> nth=${nth}`, { timeout: 15000 });
-};
 
 // Show a completed check naming a different finding for the same item.
 export function recheckFinding(page, dealId, itemId, findingId) {

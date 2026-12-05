@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // The open question across the top of the Q&A page: its boxes, its label lines and how it sits with the table below,
 // in both schemes, at 1280×736 and 1024×640.
 import { launchChrome } from './chrome.mjs';
@@ -14,8 +15,10 @@ const ROWS = [
   ['Has the interconnection agreement been signed, and what are its conditions?', '', '', '', ''],
 ];
 async function newDeal(page, name, rows = ROWS) {
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', name); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, name, ['reports']);
+  await page.waitForSelector('.dtabs');
   const id = await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name);
   await page.waitForFunction((d) => Object.values(store.get().findings).filter((f) => f.dealId === d).length === 3, id, { timeout: 30000 });
   await page.evaluate(([dealId, seeds]) => {

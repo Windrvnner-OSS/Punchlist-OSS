@@ -93,10 +93,10 @@ describe('the catalog', () => {
     expect(ALL.some((entry) => entry.kind === 'action')).toBe(true);
   });
 
-  it('lists every action exported from src/app/actions', () => {
+  it('lists every public action exported from src/app/actions', () => {
     const modules = import.meta.glob('../../src/app/actions/**/*.ts', { eager: true });
     const exported = Object.entries(modules)
-      .filter(([file]) => !file.endsWith('/all.ts'))
+      .filter(([file]) => !file.endsWith('/all.ts') && !file.endsWith('/ask.ts'))
       .flatMap(([, found]) => Object.values(found as object).filter((value) => value?.kind === 'action'));
     expect(exported.length).toBeGreaterThan(0);
     expect(ACTIONS).toEqual(expect.arrayContaining(exported));
@@ -117,7 +117,7 @@ describe('the schema walk', () => {
 // Every shape a confirm takes in src/ui: the app's confirm, the footer that asks before leaving an import, the
 // dialogs and prompts that stand in for it, and a button that asks again ("Draft 3 · confirm").
 const CONFIRM_SHAPES = new RegExp([
-  '<AskFirst', '<LeaveFoot', '<TwinConfirm', '<UndoImportDialog', '<RemoveDealDialog', '<DeleteDealDialog',
+  '<AskFirst', '<LeaveFoot', '<RemoveDealDialog', '<DeleteDealDialog',
   '<ReplacePrompt', 'role="alertdialog"', '· Confirm', '· confirm',
 ].join('|'), 'g');
 
@@ -131,16 +131,10 @@ const ask = (file: string, shape: string, guards: string, count = 1): Ask =>
 const ASKS_OF_COMMANDS: [string, Ask][] = [
   ['DeleteQuestion', ask('questionRecordActions.tsx', '<AskFirst', 'Delete on a question')],
   ['DeleteFinding', ask('findings.tsx', '<AskFirst', 'Delete on a finding')],
-  ['RemoveFolder', ask('dialogs.tsx', '<AskFirst', 'Remove a folder')],
   ['RemoveIssuesList', ask('deleted.tsx', '<AskFirst', 'Remove an issues list')],
   ['EditDeal', ask('overview.tsx', '<AskFirst', 'Swap a checklist list')],
   ['DeleteDeal', ask('app.tsx', '<DeleteDealDialog', 'Delete a deal')],
-  ['CreateDeal', ask('dialogs.tsx', '<TwinConfirm', 'Create a deal that has a twin, with or without folders', 2)],
   ['SetDealMember', ask('app.tsx', '<RemoveDealDialog', 'Remove from my deals')],
-  ['UndoLastImport', ask('app.tsx', '<UndoImportDialog', 'Undo the last import')],
-  ['UseAsResponse', ask('answer.tsx', '<ReplacePrompt', 'Replace the response')],
-  ['UseAsResponse', ask('answer.tsx', 'role="alertdialog"', 'its prompt')],
-  ['UseAsResponse', ask('sidePane.tsx', 'role="alertdialog"', 'its prompt')],
   ['AcceptDraft', ask('qa.tsx', '· Confirm', 'Replace Your Text')],
   ['DraftAll', ask('draftAllButton.tsx', '· confirm', 'Draft all, in its long and short labels', 2)],
 ];
@@ -148,8 +142,6 @@ const ASKS_OF_COMMANDS: [string, Ask][] = [
 /** The confirms that guard something that is not a command, and what. */
 const ASKS_NOT_OF_COMMANDS: Ask[] = [
   ask('app.tsx', '<AskFirst', 'Discard an interrupted action (DiscardOperation)'),
-  ask('issuesList.tsx', '<LeaveFoot', 'Dropping an issues list import in progress', 2),
-  ask('qaImportForm.tsx', '<LeaveFoot', 'Dropping a Q&A import in progress'),
 ];
 
 const ACCOUNTED: Ask[] = [...ASKS_OF_COMMANDS.map(([, found]) => found), ...ASKS_NOT_OF_COMMANDS];
@@ -182,7 +174,10 @@ function uiSources(dir = 'src/ui'): Record<string, string> {
   return Object.fromEntries(files.map((file) => [file, readFileSync(file, 'utf8')]));
 }
 
-const HOSTED_CONFIRMATIONS = ['ApplyQaImport', 'CloseSettledQuestions'];
+const HOSTED_CONFIRMATIONS = [
+  'AddFolders', 'ApplyQaImport', 'CloseSettledQuestions', 'CreateDeal', 'RemoveFolder', 'UndoLastImport',
+  'UseAsResponse',
+];
 
 describe('entries that ask first', () => {
   it('are exactly the commands marked as confirming', () => {

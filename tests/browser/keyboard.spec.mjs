@@ -1,7 +1,7 @@
+import { createDeal } from './createDeal.mjs';
 // Keyboard and reading aids, driven the way a person without a mouse would: Tab, arrows, Enter, Escape.
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
-import { followUp } from './followUp.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = []; const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
 const browser = await launchChrome();
@@ -9,8 +9,10 @@ openOnFindings(browser);
 async function start(scheme = 'dark', name = 'Proseware') {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', name); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, name, ['reports']);
+  await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name) };
 }
@@ -26,7 +28,7 @@ for (const scheme of ['dark', 'light']) {
   const fs = await page.evaluate((d) => Object.values(store.get().findings).filter((x) => x.dealId === d).sort((a, b) => ['Technical', 'Lock-up', 'Revenue'].findIndex((t) => a.title.startsWith(t)) - ['Technical', 'Lock-up', 'Revenue'].findIndex((t) => b.title.startsWith(t))).map((f) => f.id), id);
 
   // ---- getting to the page -------------------------------------------------------------------------------------------
-  await page.goto(URL + '#deals'); await page.waitForSelector('#hask');
+  await page.goto(URL + '#deals'); await page.waitForSelector('#new-deal');
   const firstInRail = await page.evaluate(() => { const el = document.querySelector('.rail button, .rail a'); el.focus(); return document.activeElement === el; });
   await page.keyboard.press('Shift+Tab'); const firstStop = await active(page); await page.waitForTimeout(250); const skipShown = await page.evaluate(() => { const r = document.getElementById('skip').getBoundingClientRect(); return r.top >= 0 && r.height > 20; });
   await page.keyboard.press('Enter'); const afterSkip = await active(page);
@@ -59,13 +61,6 @@ for (const scheme of ['dark', 'light']) {
   await page.keyboard.press('Enter'); await page.waitForSelector('.stmenu'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await page.waitForSelector('#fnote-text');
   const noteFocus = await active(page); await page.keyboard.press('Escape'); await page.waitForSelector('#fnote-text', { state: 'detached' }); await page.waitForTimeout(80);
   say(`${scheme}:choosing-opens-the-note-with-focus-and-escape-returns`, noteFocus === '#fnote-text' && (await active(page)) === '#f-status', JSON.stringify({ noteFocus, back: await active(page) }));
-  // the model menu: choosing an item puts the focus back on its button
-  await page.focus('.mwrap .scopebtn'); await page.keyboard.press('Enter'); await page.waitForSelector('.mmenu'); const mm1 = await activeText(page); await page.keyboard.press('ArrowDown'); const mm2 = await activeText(page); await page.keyboard.press('Enter');
-  await page.waitForSelector('.mmenu', { state: 'detached' }); await page.waitForTimeout(80);
-  const mmBack = await page.evaluate(() => document.activeElement?.closest('.mwrap') && document.activeElement.getAttribute('aria-haspopup'));
-  say(`${scheme}:choosing-in-a-menu-gives-the-focus-back-to-its-button`, mm1 === 'Standard' && mm2 === 'Thorough' && mmBack === 'menu' && (await page.evaluate(() => store.get().model)) === 'thorough', JSON.stringify({ mm1, mm2, mmBack }));
-  await page.evaluate(() => store.setPrefs({ model: 'standard' }));
-
   // ---- a citation: named with its source, Escape puts the popup away, Enter opens the document --------------------------
   await page.focus('.opening .ref .rb'); await page.waitForTimeout(60);
   const cite = await page.evaluate(() => { const rb = document.activeElement; const pop = document.getElementById(rb.getAttribute('aria-describedby')); return { described: !!pop && /\.pdf/.test(pop.textContent), shown: !!pop && getComputedStyle(pop).display !== 'none' }; });
@@ -93,10 +88,6 @@ for (const scheme of ['dark', 'light']) {
   const reading = await page.evaluate(() => { const rb = document.activeElement; const pop = document.getElementById(rb?.getAttribute('aria-describedby') ?? ''); return { onCitation: !!rb?.classList.contains('rb'), popup: !!pop && getComputedStyle(pop).display !== 'none' }; });
   await page.keyboard.press('Escape'); await page.waitForTimeout(150); const oneEsc = { doc: !!(await page.$('.docpanel')), onCitation: await page.evaluate(() => !!document.activeElement?.classList.contains('rb')) };
   say(`${scheme}:one-escape-closes-a-document-opened-from-its-phrase`, reading.onCitation && !reading.popup && !oneEsc.doc && oneEsc.onCitation, JSON.stringify({ reading, oneEsc }));
-  // from the composer, Escape closes the document too
-  await page.keyboard.press('Enter'); await page.waitForSelector('.docpanel'); await page.focus('#pask'); await page.keyboard.type('half a thought'); await page.keyboard.press('Escape'); await page.waitForSelector('.docpanel', { state: 'detached' });
-  say(`${scheme}:escape-in-the-composer-closes-the-document-and-keeps-the-text`, (await page.inputValue('#pask')) === 'half a thought');
-  await page.fill('#pask', '');
   // ---- search beside the folded rail: Tab and Shift Tab go on from where the rail's own field would be (the stop before it here is Skip) ----
   const tabbed = [];
   for (const key of ['Tab', 'Shift+Tab']) {
@@ -117,7 +108,7 @@ for (const scheme of ['dark', 'light']) {
   let hops = 0; while (hops++ < 6 && !(await page.evaluate(() => !!document.activeElement?.closest('.qgrid')))) await page.keyboard.press('Tab');
   await page.waitForTimeout(350);
   const strip = await page.evaluate(() => ({ inGrid: !!document.activeElement?.closest('.qgrid'), open: document.body.classList.contains('qopen'), h: Math.round(document.activeElement.getBoundingClientRect().height), text: !!(document.activeElement.textContent || '').trim(), searchTab: document.getElementById('qsearch').tabIndex }));
-  await page.focus('#pask'); await page.waitForTimeout(350);
+  await page.focus('#view'); await page.waitForTimeout(350);
   const stripAfter = await page.evaluate(() => ({ open: document.body.classList.contains('qopen'), searchTab: document.getElementById('qsearch').tabIndex }));
   say(`${scheme}:the-queue-strip-opens-on-keyboard-focus`, strip.inGrid && strip.open && strip.h >= 20 && strip.text && strip.searchTab === 0 && !stripAfter.open && stripAfter.searchTab === -1, JSON.stringify({ strip, stripAfter }));
 
@@ -128,19 +119,11 @@ for (const scheme of ['dark', 'light']) {
   await page.keyboard.press('Home'); const q2 = await page.evaluate(() => [...document.querySelectorAll('.qgrid .g')].indexOf(document.activeElement));
   await page.keyboard.press('Tab'); const q3 = await page.evaluate(() => !!document.activeElement?.closest('.qgrid'));
   say(`${scheme}:the-queue-is-one-tab-stop-and-arrows-move-within-it`, q0.stops === 1 && q0.n > 1 && q0.on && q1.at === Math.min(q0.n - 1, q0.at + 1) && q1.hash === q0.hash && q2 === 0 && !q3, JSON.stringify({ q0, q1, q2, q3 }));
-  await page.focus('#pask'); await page.waitForTimeout(350);
-
-  // ---- cards opened in the conversation take the focus and give it back ------------------------------------------------
-  await followUp(page, 'Why does this matter?');
-  await page.waitForSelector('.msgs .ai:not(.pending):not(.failed) .acts', { timeout: 10000 });
-  await page.focus('.msgs .ai .acts button[aria-label="Add as question"]'); await page.keyboard.press('Enter'); await page.waitForSelector('.card.addq');
-  const cardFocus = await active(page); await page.keyboard.press('Escape'); await page.waitForSelector('.card.addq', { state: 'detached' }); await page.waitForTimeout(80);
-  say(`${scheme}:a-card-takes-the-focus-and-escape-gives-it-back`, cardFocus === '#aq-text' && (await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Add as question', JSON.stringify({ cardFocus }));
-  await page.goto(URL + '#deal-' + id); await page.waitForSelector('#f-new'); await page.focus('#f-new'); await page.keyboard.press('Enter'); await page.waitForSelector('.card.addf');
-  const nfFocus = await active(page); await page.keyboard.type('Half typed'); await page.keyboard.press('Escape'); await page.waitForSelector('.card.addf', { state: 'detached' }); await page.waitForTimeout(80);
-  say(`${scheme}:new-finding-takes-the-focus-and-escape-returns-to-its-button`, nfFocus === '#af-title' && (await active(page)) === '#f-new', JSON.stringify({ nfFocus, back: await active(page) }));
+  await page.focus('#view'); await page.waitForTimeout(350);
 
   // ---- dialogs start where the typing goes ---------------------------------------------------------------------------
+  // the rail is open on the deals page, which the steps above left
+  await page.goto(URL + '#deals'); await page.waitForSelector('#new-deal');
   await page.focus('#u-menu'); const uName = await page.getAttribute('#u-menu', 'aria-label'); await page.keyboard.press('Enter'); await page.waitForSelector('#s-title');
   const sFocus = await page.evaluate(() => ({ close: document.activeElement.id === 's-close', inDialog: !!document.activeElement.closest('.dlg'), text: document.activeElement.textContent }));
   const avatar = await page.evaluate(`(() => { const lum = ${lum}; const rgb = (v) => v.match(/[\\d.]+/g).slice(0, 3).map((x) => +x / 255); const cs = getComputedStyle(document.getElementById('s-ini')); const a = lum(rgb(cs.color)), b = lum(rgb(cs.backgroundColor)); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); })()`);
@@ -148,6 +131,7 @@ for (const scheme of ['dark', 'light']) {
   say(`${scheme}:settings-opens-on-its-first-control-and-names-its-button`, !sFocus.close && sFocus.inDialog && sFocus.text === 'Match Windows' && uName === 'jdoe · Settings' && (await active(page)) === '#u-menu', JSON.stringify({ sFocus, uName }));
   say(`${scheme}:settings-initials-can-be-read`, avatar >= 4.5, avatar.toFixed(2));
   // ⋯, then its last item, Delete deal…
+  await page.goto(URL + '#overview-' + id); await page.waitForSelector('#deal-more');
   await page.focus('#deal-more');
   await page.keyboard.press('Enter');
   await page.keyboard.press('End');
@@ -156,56 +140,6 @@ for (const scheme of ['dark', 'light']) {
   await page.keyboard.type('Project Pros');
   const ddTyped = await page.inputValue('#dd-name'); await page.keyboard.press('Escape'); await page.waitForSelector('#dd-name', { state: 'detached' });
   say(`${scheme}:delete-deal-opens-in-its-name-field`, ddTyped === 'Project Pros', ddTyped);
-  await page.goto(URL + '#overview-' + id); await page.waitForSelector('#f-folders'); await page.focus('#f-folders'); await page.keyboard.press('Enter'); await page.waitForSelector('#nd-title');
-  const fdFocus = await active(page);
-  await page.waitForFunction((dealId) => store.get().deals[dealId]?.stage === 'ready', id, { timeout: 30000 });
-  for (const files of [0, 1, 2]) {
-    await page.evaluate(async ([dealId, count]) => {
-      const deal = store.get().deals[dealId];
-      const folders = deal.folders.map((folder, i) => i ? folder : { ...folder, files: count, indexed: count });
-      await store.dispatch(store.commandNamed('RecordIndexingProgress'), {
-        dealId, folders, log: deal.log, done: true,
-      }, { quiet: true });
-    }, [id, files]);
-    const expected = `${files} ${files === 1 ? 'file' : 'files'}`;
-    await page.waitForFunction((text) => document.querySelector('#folders .cnt')?.textContent === text, expected);
-    const countText = await page.$eval('#folders .cnt', (e) => e.textContent);
-    say(`${scheme}:folder-count-uses-the-right-singular-${files}`, countText === expected, countText);
-  }
-  for (const files of [0, 1, 2]) {
-    await page.evaluate((count) => {
-      const ui = store.get().ui;
-      store.ui({ newDeal: { ...ui.newDeal, folders: [{
-        path: 'incoming', label: 'incoming', files: count, size: '0.0 GB',
-      }] } });
-    }, files);
-    const expected = `${files} ${files === 1 ? 'file' : 'files'} · 0.0 GB`;
-    await page.waitForFunction((text) =>
-      document.querySelector('#folders-waiting .cnt')?.textContent === text, expected);
-    const waitingCount = await page.$eval('#folders-waiting .cnt', (e) => e.textContent);
-    say(`${scheme}:waiting-folder-count-uses-the-right-singular-${files}`, waitingCount === expected, waitingCount);
-  }
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('#nd-title', { state: 'detached' });
-  say(`${scheme}:folders-opens-on-choose-folders`, fdFocus === '#nd-browse' && (await active(page)) === '#f-folders', JSON.stringify({ fdFocus, back: await active(page) }));
-  await page.focus('#new-deal');
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('#add-new');
-  await page.focus('#add-new');
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('#nd-name');
-  await page.focus('#nd-paste');
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('#nd-path:focus');
-  const pathPlaceholder = await page.getAttribute('#nd-path', 'placeholder');
-  say(`${scheme}:paste-path-shows-atlas-1370`, pathPlaceholder === 'C:\\Deals\\Atlas\\VDR export', pathPlaceholder);
-  const pasteFocus = await active(page); await page.keyboard.press('Escape'); await page.waitForSelector('#nd-title', { state: 'detached' });
-  say(`${scheme}:paste-a-path-puts-the-focus-in-its-field`, pasteFocus === '#nd-path', pasteFocus);
-  // Check again from the deal's ⋯ menu: the focus goes back to the ⋯ and stays there while the check runs and after
-  const onMore = () => page.evaluate(() => document.activeElement === document.getElementById('deal-more'));
-  await page.focus('#deal-more'); await page.keyboard.press('Enter'); await page.waitForSelector('#deal-check'); await page.focus('#deal-check'); await page.keyboard.press('Enter'); await page.waitForSelector('#ov-check button[aria-disabled="true"]');
-  const chkDuring = await onMore(); await page.waitForFunction(() => !document.querySelector('#ov-check button[aria-disabled="true"]'), null, { timeout: 10000 }); const chkAfter = await onMore();
-  say(`${scheme}:check-again-keeps-the-focus-while-it-checks`, chkDuring && chkAfter, JSON.stringify({ chkDuring, chkAfter, now: await active(page) }));
   await toastsGone(page);
 
   // ---- the question list: Home, End, and Escape on the Draft all confirmation -------------------------------------------
@@ -236,8 +170,8 @@ for (const scheme of ['dark', 'light']) {
   await page.keyboard.press('ArrowDown'); const c3 = await page.evaluate(() => document.activeElement.tagName + ':' + (document.activeElement.getAttribute('data-col') ?? ''));
   const colsNow = await page.evaluate(() => JSON.stringify(store.get().prefs.hideCols ?? {}));                     // moving over a checkbox does not check mark it
   await page.keyboard.press('Tab'); await page.waitForSelector('#colmenu', { state: 'detached' }); const cTab = await page.evaluate(() => !document.activeElement?.closest('#colmenu') && document.activeElement !== document.body);
-  const expectedFocus = c1 === '#qa-import' && c2 === 'INPUT:priority' && c3 === 'INPUT:askedBy';
-  say(`${scheme}:the-more-menu-takes-arrows-and-tab-leaves-it`, expectedFocus && colsNow === colsWas && cTab,
+  say(`${scheme}:the-more-menu-takes-arrows-and-tab-leaves-it`,
+    c1 === 'INPUT' && c2 === 'INPUT:askedBy' && c3 === 'INPUT:response' && colsNow === colsWas && cTab,
     JSON.stringify({ c1, c2, c3, colsWas, colsNow, cTab }));
 
   // ---- the Deleted dialog: each Restore leaves the focus on the next Restore, so Enter keeps putting things back --------
@@ -267,46 +201,36 @@ for (const scheme of ['dark', 'light']) {
   say(`${scheme}:ctrl-z-in-a-field-is-the-field's-own-undo`, (await page.evaluate((d) => Object.values(store.get().questions).filter((q) => q.dealId === d).length, id)) === before);
   await toastsGone(page);
 
-  // ---- a question's Discuss page: Keep or Replace in the Replace prompt gives the focus back to Use as response --------------
-  const answeredQ = await page.evaluate(async (d) => { const q = Object.values(store.get().questions).find((x) => x.dealId === d && x.n === 2); await store.dispatch(store.commandNamed('SetResponse'), { dealId: d, questionId: q.id, response: 'Already answered.' }); return q.id; }, id);
-  await page.goto(URL + `#q-${id}-${answeredQ}`);
-  await followUp(page, 'Why do you say that?');
-  await page.waitForSelector('.msgs .ai:not(.pending):not(.failed) .acts', { timeout: 10000 });
-  const kept = []; for (const k of ['Keep', 'Replace']) { await page.focus('.msgs .ai .acts button[aria-label="Use as response"]'); await page.keyboard.press('Enter'); await page.waitForSelector('#use-replace'); if (k === 'Keep') await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await page.waitForSelector('.card.confirm', { state: 'detached' }); await page.waitForTimeout(80); kept.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? (document.activeElement?.textContent ?? '').trim())); }
-  say(`${scheme}:keep-and-replace-give-the-focus-back-to-use-as-response`,
-    kept.join() === 'Use as response,Use as response', JSON.stringify(kept));
-  await toastsGone(page);
-
-  // ---- headings and the ask box's focus ring ---------------------------------------------------------------------------
+  // ---- headings ---------------------------------------------------------------------------
   await page.goto(URL + `#finding-${id}-${fs[1]}`); await page.waitForSelector('.opening .qtxt');
   const hFinding = await page.evaluate(() => [...document.querySelectorAll('h1,[role="heading"][aria-level="1"]')].map((e) => e.textContent));
-  await page.goto(URL + '#chat-' + id); await page.waitForSelector('#pask'); const hChat = await page.evaluate(() => [...document.querySelectorAll('h1,[role="heading"][aria-level="1"]')].map((e) => e.textContent));
-  await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow'); const hDeal = await page.evaluate(() => ({ h1: [...document.querySelectorAll('h1')].map((e) => e.textContent), h2: [...document.querySelectorAll('[role="heading"][aria-level="2"]')].map((e) => e.textContent), form: document.querySelector('#pcomposer')?.getAttribute('aria-label') ?? null }));
+  await page.goto(URL + '#deal-' + id);
+  await page.waitForSelector('.flagrow');
+  const hDeal = await page.evaluate(() => ({
+    h1: [...document.querySelectorAll('h1')].map((heading) => heading.textContent),
+    h2: [...document.querySelectorAll('[role="heading"][aria-level="2"]')].map((heading) => heading.textContent),
+  }));
   const h2s = () => page.evaluate(() => [...document.querySelectorAll('[role="heading"][aria-level="2"]')].map((e) => e.textContent));
   await page.goto(URL + '#overview-' + id); await page.waitForSelector('#ov-checklist'); const hOver = await h2s(); await page.goto(URL + '#checklist-' + id); await page.waitForSelector('#ck-rows .ckrow'); const hList = await h2s();
   say(`${scheme}:every-page-has-a-heading`, hFinding.length === 1 && hFinding[0].length > 10
-    && hChat.join() === 'Ask about Project Proseware' && hDeal.h1.join() === 'Project Proseware'
+    && hDeal.h1.join() === 'Project Proseware'
     && hDeal.h2.join('|') === 'Findings' && hOver.join('|') === 'Findings|Checklist|Q&A|Gaps in the Documents|Documents'
-    && hList.join('|') === 'Checklist', JSON.stringify({ hFinding, hChat, hDeal, hOver, hList }));
+    && hList.join('|') === 'Checklist', JSON.stringify({ hFinding, hDeal, hOver, hList }));
   // ---- a document opened from the Checklist: closing it, by Escape or by its ×, gives the focus back to the link that opened it ----
   await page.click('#ck-filter [data-filter="satisfied"]'); await page.click('#ck-rows .ckrow >> nth=1'); await page.waitForSelector('#ck-sources');
   const srcBack = []; for (const how of ['Escape', '#doc-close']) { await page.focus('#ck-sources .ckopen'); await page.keyboard.press('Enter'); await page.waitForSelector('.docpanel'); if (how !== 'Escape') await page.focus(how); await page.keyboard.press(how === 'Escape' ? 'Escape' : 'Enter'); await page.waitForSelector('#ck-detail'); await page.waitForTimeout(150); srcBack.push(await active(page) + (await page.evaluate(() => document.activeElement?.matches('#ck-sources .ckopen') ? ' (link)' : ''))); }
   say(`${scheme}:closing-a-document-opened-from-the-checklist-returns-to-its-link`, srcBack.every((x) => x.endsWith('(link)')), JSON.stringify(srcBack));
-  await page.goto(URL + '#deals'); await page.waitForSelector('#hask');
-  const ring = await page.evaluate(`(async () => { const lum = ${lum}; const box = document.getElementById('homeask'); const nums = (v) => (v.match(/-?[\\d.]+(e-?\\d+)?/g) ?? []).map(Number);
-    const parse = (v) => { const n = nums(v); return /^color\\(srgb/.test(v) ? { c: n.slice(0, 3), a: n[3] ?? 1 } : { c: n.slice(0, 3).map((x) => x / 255), a: n[3] ?? 1 }; };
-    const cs = getComputedStyle(document.documentElement); const hex = (v) => { const h = v.trim().replace('#', ''); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255); }; const surface = hex(cs.getPropertyValue('--surface'));
-    const over = (p) => p.c.map((x, i) => x * p.a + surface[i] * (1 - p.a)); const ratio = (p) => { const a = lum(over(p)), b = lum(surface); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
-    const idle = getComputedStyle(box).borderTopColor; document.getElementById('hask').focus(); await new Promise((r) => setTimeout(r, 400)); const on = getComputedStyle(box).borderTopColor;
-    return { idle: ratio(parse(idle)), on: ratio(parse(on)), raw: on }; })()`);
-  say(`${scheme}:the-ask-box-shows-where-the-focus-is`, ring.on >= 3 && ring.on > ring.idle, JSON.stringify(ring));
   // a link in the trail takes a click 24px high
   await page.goto(URL + '#qa-' + id); await page.waitForSelector('.trail a');
   const hit = await page.evaluate(() => { const a = document.querySelector('.trail a'); const r = a.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; return { h: Math.round(r.height), up: document.elementFromPoint(x, y - 11) === a, down: document.elementFromPoint(x, y + 11) === a }; });
   say(`${scheme}:trail-links-take-a-click-24px-high`, hit.up && hit.down, JSON.stringify(hit));
   // ---- Page Up and Page Down in a list longer than the window: a page at a time, stopping at the ends, the row kept in view ----
   for (let i = 5; i <= 30; i++) await newQ(page, id, 'Question number ' + i);
-  await page.goto(URL + '#deals'); await page.waitForSelector('#hask'); await page.goto(URL + '#qa-' + id); await page.waitForFunction(() => document.querySelectorAll('.md .li').length === 30); await toastsGone(page);
+  await page.goto(URL + '#deals');
+  await page.waitForSelector('#new-deal');
+  await page.goto(URL + '#qa-' + id);
+  await page.waitForFunction(() => document.querySelectorAll('.md .li').length === 30);
+  await toastsGone(page);
   const at = async () => { await page.waitForTimeout(120); return page.evaluate(() => { const a = document.activeElement, l = document.querySelector('.md .list').getBoundingClientRect(), r = a.getBoundingClientRect(); return { n: Number(a.querySelector('.n')?.textContent), seen: r.top >= l.top - 1 && r.bottom <= l.bottom + 1, sel: a.getAttribute('aria-selected') }; }); };
   const geo = await page.evaluate(() => { const l = document.querySelector('.md .list'); const fits = Math.floor(l.clientHeight / document.querySelector('.md .li').getBoundingClientRect().height); return { step: fits - 1, fits, scrolls: l.scrollHeight > l.clientHeight }; });
   await page.focus('.md .li[tabindex="0"]'); await page.keyboard.press('Home'); const p0 = await at();

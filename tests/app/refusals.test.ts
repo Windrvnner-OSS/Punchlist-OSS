@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Action } from '../../src/app/action';
 import { ACTIONS } from '../../src/app/actions/all';
+import { AttachChatFile } from '../../src/app/actions/attachChatFile';
 import { AttachSelectedFile } from '../../src/app/actions/attachSelectedFile';
 import { CheckSuggestion } from '../../src/app/actions/checkSuggestion';
 import { DismissSuggestion } from '../../src/app/actions/dismissSuggestion';
@@ -12,7 +13,8 @@ import { ReadSuggestions } from '../../src/app/actions/readSuggestions';
 import { CheckEverything } from '../../src/app/actions/checkEverything';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
-import { Ask } from '../../src/app/actions/ask';
+import { Chats } from '../../src/app/actions/chats';
+import { Chat } from '../../src/app/actions/chat';
 import { CheckAnswer } from '../../src/app/actions/checkAnswer';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { DealBrief } from '../../src/app/actions/dealBrief';
@@ -35,21 +37,34 @@ import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unreso
 import { LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { IndexingProgress } from '../../src/app/actions/indexingProgress';
+import { LocateDealFolder, MissingFolders, UseLocatedFolders } from '../../src/app/actions/locateFolders';
+import { ScanDealFolder } from '../../src/app/actions/scanDealFolder';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
 import { ReadDocumentFile } from '../../src/app/actions/readDocumentFile';
 import { ReadSheet } from '../../src/app/actions/readSheet';
+import { SearchAllDeals } from '../../src/app/actions/searchAllDeals';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { SetDealMember } from '../../src/app/commands/members';
 import { mockDocId } from '../../src/adapters/mocks';
-import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
+import { History } from '../../src/app/actions/readAudit';
+import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
+import { DealStatus } from '../../src/app/actions/readStatus';
+import { GetChecklistItem, ListChecklistItems, ListOfferedItems } from '../../src/app/actions/readItems';
 import { GetDeal } from '../../src/app/actions/readDeals';
 import { RankDocuments } from '../../src/app/actions/rankDocuments';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
 import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
 import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
-import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
+import { MarkQuestionsSeen } from '../../src/app/actions/markQuestionsSeen';
+import { QaLogStatus } from '../../src/app/actions/qaLogStatus';
+import { PlaceKeptEdit } from '../../src/app/actions/qaLogPlacement';
+import { SetQaLogFolder } from '../../src/app/actions/setQaLogFolder';
+import { RetryQaLog } from '../../src/app/actions/retryQaLog';
+import { Model } from '../../src/app/actions/model';
+import { SignIn } from '../../src/app/actions/signIn';
+import { TeamFolder } from '../../src/app/actions/teamFolder';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { dealQuestions } from '../../src/app/state';
 import { Operation } from '../../src/domain/model';
@@ -65,8 +80,8 @@ type Row = {
   run: () => Promise<Failure | null | undefined>;
 };
 
-/** ListDeals takes only a page, which its schema checks, so it has nothing to refuse. */
-const CANNOT_REFUSE = ['ListDeals'];
+/** These take only a page or nothing, and read what the app holds: none of them can refuse. */
+const CANNOT_REFUSE = ['ListDeals', 'AppStatus', 'ListAvailableDeals'];
 
 const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
@@ -91,9 +106,7 @@ const ISSUE_POINT = { n: '1', text: 'Change of control', title: 'Change of contr
 const REVIEWED = { destination: null };
 
 const gone = { dealId: 'nope' };
-const logForGoneDeal = {
-  ...gone, path: 'C:/Deal/Questions.xlsx', sheet: 'Log', headerRow: 1, columns: [], mapping: {}, rows: [],
-};
+const logForGoneDeal = { ...gone, path: 'C:/Deal/Questions.xlsx' };
 const onDeal = (action: Action<any, any, any>, refusalName: string, expected: Expected,
   run: (shared: Awaited<ReturnType<typeof sharedDeal>>) => Promise<Failure | null | undefined>, ai = {},
   docs: Partial<DocumentService> = {}): Row => ({
@@ -125,6 +138,10 @@ const documentRows = (): Row[] => [
   noDeal(IndexingProgress, gone),
   noDeal(IndexDeal, gone),
   noDeal(LookForNewDocuments, gone),
+  noDeal(ScanDealFolder, { ...gone, paths: ['D:/Room'] }),
+  noDeal(MissingFolders, gone),
+  noDeal(LocateDealFolder, { ...gone, folder: 'D:/Room', path: 'E:/Room' }),
+  noDeal(UseLocatedFolders, { ...gone, placements: [{ folder: 'D:/Room', local: 'E:/Room' }] }),
   noDeal(SearchDeal, { ...gone, query: 'x' }),
   onDeal(SearchDeal, 'a deal that is not the person\'s own', MISSING, async ({ made, dealId }) => {
     await made.store.dispatch(SetDealMember, { dealId, on: false }, { quiet: true });
@@ -145,6 +162,16 @@ const documentRows = (): Row[] => [
     refusal(await SearchDeal.run(made.store, { dealId, query: 'x' })), { checklist: async () => ({
     ok: false, error: { kind: 'failed', message: 'the checklist service is down' },
   }) }),
+  {
+    action: SearchAllDeals, refusal: 'a deal whose load failed', expected: { kind: 'unreachable' },
+    run: async () => {
+      const made = make();
+      await made.store.boot();
+      await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+      failDealLoads(made);
+      return refusal(await SearchAllDeals.run(made.store, { query: 'x' }));
+    },
+  },
   {
     action: IndexDeal, refusal: 'a deal that is already ready', expected: NOT_OFFERED,
     run: async () => {
@@ -174,9 +201,29 @@ const familyWriteRows = (): Row[] => FAMILY_WRITES.flatMap(([action, input]) => 
     refusal(await action.run(made.store, { deal: dealId, ...input }))),
 ]);
 
+const settingsRows = (): Row[] => [
+  {
+    action: SignIn, refusal: 'no sign-in operation selected', expected: { kind: 'invalid' },
+    run: async () => refusal(await SignIn.run(make().store, {})),
+  },
+  {
+    action: TeamFolder, refusal: 'a backend without a shared folder service', expected: MISSING,
+    run: async () => refusal(await TeamFolder.run(make().store, {})),
+  },
+  {
+    action: Model, refusal: 'an unknown model ID', expected: { kind: 'invalid' },
+    run: async () => {
+      const { store } = make();
+      await store.boot();
+      return refusal(await Model.run(store, { model: 'unknown-model' }));
+    },
+  },
+];
+
 const rows = (): Row[] => {
   const noReadDeal = (action: Action<any, any, any>, input: object = {}) => noDeal(action, { deal: 'nope', ...input });
   return [
+    ...settingsRows(),
     noReadDeal(GetDeal),
     noReadDeal(ListQuestions),
     noReadDeal(GetQuestion, { question: '1' }),
@@ -184,6 +231,11 @@ const rows = (): Row[] => {
     noReadDeal(GetFinding, { finding: 'f' }),
     noReadDeal(ListChecklistItems),
     noReadDeal(GetChecklistItem, { item: 'i' }),
+    noReadDeal(ListOfferedItems),
+    noReadDeal(History, { kind: 'question', record: '1' }),
+    noReadDeal(Conflicts),
+    noReadDeal(Deleted),
+    noReadDeal(DealStatus),
     noReadDeal(ListDocuments),
     noReadDeal(RankDocuments, { query: 'q' }),
     onDeal(RankDocuments, 'a backend that does not rank documents', NOT_OFFERED, async ({ made, dealId }) =>
@@ -226,7 +278,8 @@ const rows = (): Row[] => {
     noDeal(DealBrief, gone),
     noDeal(OpenGaps, gone),
     noDeal(ChecklistStanding, gone),
-    noDeal(Ask, { ...gone, message: 'Who signs?' }),
+    noDeal(Chat, { ...gone, message: 'Who signs?' }),
+    noDeal(Chats, { deal: gone.dealId }),
     noDeal(CheckAnswer, { ...gone, question: 'Who signs?', answer: 'The CEO' }),
     noDeal(DraftAll, gone),
     ...documentRows(),
@@ -236,6 +289,10 @@ const rows = (): Row[] => {
     {
       action: AttachSelectedFile, refusal: 'no staged file', expected: { kind: 'invalid' },
       run: async () => refusal(await AttachSelectedFile.run(make().store, { dealId: 'deal' })),
+    },
+    {
+      action: AttachChatFile, refusal: 'no staged file', expected: { kind: 'invalid' },
+      run: async () => refusal(await AttachChatFile.run(make().store, { dealId: 'deal' })),
     },
     noDeal(PreviewQaImport, { ...gone, rows: [QA_ROW] }),
     noDeal(ApplyQaImport, { ...gone, rows: [QA_ROW] }),
@@ -273,8 +330,12 @@ const rows = (): Row[] => {
     }),
     noDeal(ExportFindings, { ...gone, to: '/findings.csv' }),
     noDeal(ExportQuestions, { ...gone, to: '/questions.csv' }),
-    noDeal(UpdateQaLog, gone),
+    noDeal(RetryQaLog, gone),
+    noDeal(MarkQuestionsSeen, { dealId: `d_${'0'.repeat(26)}`, questions: [`q_${'0'.repeat(26)}`] }),
     noDeal(KeepImportedLog, logForGoneDeal),
+    noDeal(QaLogStatus, { deal: gone.dealId }),
+    noDeal(PlaceKeptEdit, { ...gone, choices: [{ file: 'Retained.xlsx', hash: 'saved-edit', row: 'new' }] }),
+    noDeal(SetQaLogFolder, { ...gone, dealId: `d_${'0'.repeat(26)}`, folder: 'C:/Deal' }),
     onDeal(ExportFindings, 'no finding matches the filter', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ExportFindings.run(made.store, {
         dealId, to: '/findings.csv', workstream: 'No such workstream',
@@ -329,7 +390,8 @@ describe('the refusals of the actions', () => {
 
   it('has a row for every action', () => {
     const named = new Set(rows().map((row) => row.action.name));
-    expect(ACTIONS.filter((action) => !named.has(action.name) && !CANNOT_REFUSE.includes(action.name))).toEqual([]);
+    const missing = ACTIONS.map(({ name }) => name).filter((name) => !named.has(name) && !CANNOT_REFUSE.includes(name));
+    expect(missing).toEqual([]);
   });
 
   it('refuses a retry of an interrupted change while nobody is signed in', async () => {

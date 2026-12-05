@@ -34,7 +34,6 @@ const message = z.strictObject({
   state: z.enum(['done', 'pending', 'failed']), at: text,
   attached: z.array(z.object({ doc: text, docId: text })).optional(),
   research: research.optional(), offer: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('newDeal') }),
     z.object({ kind: z.literal('page'), dealId: text, page: z.enum(['overview', 'findings', 'checklist', 'qa']) }),
     z.object({ kind: z.literal('unresolved'), dealId: text }),
     z.object({ kind: z.literal('question'), text }),
@@ -76,6 +75,7 @@ export const bucketSchema: Record<keyof ViewBuckets, z.ZodType> = {
   threads: z.array(message), suggested: z.array(SuggestedEntry.strict()),
   conflicts: conflict, indexing: z.object({ folders: z.array(Folder), log: names }),
   indexWaiting: z.enum(['away', 'retry']), indexWhy: text, researching: research,
+  suggestionChecks: z.enum(['asking', 'failed']),
 };
 export const statusSchema: Record<keyof ViewStatus, z.ZodType> = {
   can: z.strictObject(Object.fromEntries(Object.keys(capabilities()).map((key) => [key, flag]))),

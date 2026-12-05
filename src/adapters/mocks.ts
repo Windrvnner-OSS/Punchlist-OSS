@@ -291,9 +291,6 @@ const researching = new Map<string, { steps: ResearchStep[]; t0: number; stopped
 function standInOffer(message: string): { text?: string; sources?: []; offer?: unknown } {
   const said = message.trim().toLowerCase();
   const offering = (text: string, offer: unknown) => ({ text, sources: [] as [], offer });
-  if (said === 'set up a new deal') {
-    return offering('You can start the new deal here.', { action: 'new deal' });
-  }
   if (said === 'take me to the q&a') {
     return offering('Here is this deal’s Q&A log.', { action: 'open page', page: 'qa' });
   }
@@ -475,14 +472,6 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const listed = (globalThis as { __addressed?: string[] }).__addressed ?? [];
     return i.questions.filter((q) => listed.includes(q.text)).map((q) => q.id);
   }),
-  // Stand-in for the model's merged response: the first version's sentences, then each of the second's that says something
-  // the first does not (fewer than half its telling words already said), so no fact is said twice. The real one rewrites.
-  merge: (i) => gate(opts, 'merge', () => {
-    const sentences = (t: string) => t.split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean);
-    const said = tellingWords(i.app);
-    const more = sentences(i.log).filter((x) => { const w = [...tellingWords(x)]; return w.length && w.filter((y) => said.has(y)).length < w.length / 2; });
-    return { text: [...sentences(i.app), ...more].join(' ') };
-  }),
   // Stand-ins for the fast model as a checklist is brought in. Rewording spells out a few common abbreviations and turns
   // "a / b" into a sentence; the real one is a model's judgment. Same meaning is two items sharing most of
   // their telling words and the same figures.
@@ -530,7 +519,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   issuesList: (i) => gate(opts, 'issuesList', () => {
     // `__issues` on the window (screens and tests): the points as the model would give them, whatever the file
     const given = (globalThis as any).__issues as IssuePoint[] | undefined; if (given) return { points: given };
-    const text = attachedText(i.doc.docId);
+    const text = i.bytes ? new TextDecoder().decode(i.bytes) : attachedText(i.doc.docId);
     const read: { n: string; text: string }[] = [];
     for (const line of text.split(/\r?\n/)) { const m = /^\s*(\d+(?:\.\d+)*)[.)\t]\s*(.+)$/.exec(line); if (m) read.push({ n: m[1], text: m[2].trim() }); else if (line.trim() && read.length) read[read.length - 1].text += ` ${line.trim()}`; }
     if (!read.length) return null;

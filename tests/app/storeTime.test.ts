@@ -62,11 +62,3 @@ describe('the Store clock and timers', () => {
     expect(store.now()).toBe(1_250);
   });
 });
-
-describe('the time a research run has taken', () => {
-  it('counts from the start of the run to now, and is zero with no start', async () => {
-    const { researchElapsedMs } = await import('../../src/app/research');
-    expect(researchElapsedMs('2026-11-19T10:00:00.000Z', Date.parse('2026-11-19T10:00:03.500Z'))).toBe(3500);
-    expect(researchElapsedMs(undefined, 5_000)).toBe(0);
-  });
-});

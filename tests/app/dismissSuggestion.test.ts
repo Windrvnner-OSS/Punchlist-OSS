@@ -2,7 +2,6 @@
 import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { dismissAndCheckPane } from '../../src/app/dismissInWindow';
 import { convKey } from '../../src/app/conversations';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -147,8 +146,7 @@ it('retries the exact refused dismissal after reloading the conversation', async
   const write = local.write.bind(local);
   const refusal = vi.spyOn(local, 'write').mockImplementation((name, value) => name === 'threadsSuggested'
     ? fail({ kind: 'storageFull', message: 'Disk full' }) : write(name, value));
-  store.ui({ side: { kind: 'question', id: question, answer } });
-  expect(await dismissAndCheckPane(store, key, answer, question)).toBe(true);
+  expect(await dismiss(store, key, answer, question)).toMatchObject({ ok: false });
   expect(val(await port.loadSuggested())[key]).toEqual([entry]);
   val(await store.loadConversations());
   expect(suggestedCards(store.get(), key).cards.size).toBe(0);
@@ -157,63 +155,6 @@ it('retries the exact refused dismissal after reloading the conversation', async
   refusal.mockRestore();
   val(await runNoticeAction(store, retry));
   expect(val(await port.loadSuggested())[key]).toEqual([{ ...entry, putAway: true }]);
-});
-
-it('leaves a newly opened pane in place when a dismissal finishes', async () => {
-  const { store, key, answer, question } = await proposed();
-  store.ui({ side: { kind: 'question', id: question, answer } });
-  const result = dismissAndCheckPane(store, key, answer, question);
-  const otherPane = { kind: 'question', id: question, answer: 'another-answer' } as const;
-  store.ui({ side: otherPane });
-  expect(await result).toBe(false);
-  expect(store.get().ui.side).toBe(otherPane);
-  expect(suggestedCards(store.get(), key).cards.size).toBe(0);
-});
-
-it('keeps the pane open when admission refuses a dismissal before the card is hidden', async () => {
-  const { store, key, answer, question } = await proposed();
-  store.ui({ side: { kind: 'question', id: question, answer } });
-  vi.spyOn(store, 'commandAdmission').mockReturnValue(fail(signedOut('Sign in to make changes')));
-
-  expect(await dismissAndCheckPane(store, key, answer, question)).toBe(false);
-  expect(suggestedCards(store.get(), key).cards.get(answer)).toMatchObject([{ question: { id: question } }]);
-});
-
-it('accepts a locally kept dismissal without a proposal and shares it when the folder returns', async () => {
-  const { store } = make();
-  const shared = new Mem();
-  const pc = (installId: string) => conversationLog({
-    shared, local: new Mem(), installId, user: () => 'reader', pollMs: 10,
-  });
-  const key = convKey({ kind: 'deal', dealId: otherDeal });
-  const officePort = pc('office');
-  val(await officePort.save(key, exchange(0)));
-  const office = new Store({ ...store.services, conversations: officePort });
-  const home = new Store({ ...store.services, local: new MemoryLocal(), conversations: pc('home') });
-  vi.useFakeTimers({ toFake: ['setInterval'] });
-  try {
-    await office.boot();
-    await home.boot();
-    val(await home.conversationsRestored());
-    const answer = 'answer-0';
-    const question = 'question-0';
-    vi.spyOn(shared, 'append').mockImplementationOnce(() => { throw new Error('Folder unavailable'); });
-    val(await dismiss(office, key, answer, question));
-    const dismissal = { answer, question, putAway: true };
-    expect(office.get().suggested[key]).toEqual([dismissal]);
-    expect(office.get().ui.toasts).toContainEqual(expect.objectContaining({
-      text: expect.stringContaining('It is kept on this PC'), action: undefined,
-    }));
-    expect(home.get().suggested[key]).toBeUndefined();
-    expect(val(await officePort.loadSuggested())[key]).toEqual([dismissal]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(home.get().suggested[key]).toEqual([dismissal]);
-    val(await office.keepSuggested(key, { answer, question, text: 'Is it signed?', proposed: true, order: 0 }));
-    await vi.advanceTimersByTimeAsync(10);
-    expect(home.get().suggested[key]).toEqual([{ ...dismissal, text: 'Is it signed?', proposed: true, order: 0 }]);
-  } finally {
-    vi.useRealTimers();
-  }
 });
 
 it('retains all 2,500 catalog dismissals across a segmented log reload', async () => {

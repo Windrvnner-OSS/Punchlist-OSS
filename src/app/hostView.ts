@@ -6,7 +6,7 @@ export const recordBuckets = [
   'deals', 'dealLoad', 'questions', 'findings', 'tombstones', 'items', 'firmList', 'members',
   'audit', 'gaps', 'checks', 'progress', 'checklists', 'checklistFailures', 'conflicts', 'indexing',
 ] as const;
-export const activityBuckets = ['indexWaiting', 'indexWhy', 'researching'] as const;
+export const activityBuckets = ['indexWaiting', 'indexWhy', 'researching', 'suggestionChecks'] as const;
 export const bucketNames = [...recordBuckets, ...activityBuckets, 'ops', 'threads', 'suggested'] as const;
 
 export type ViewOperation = Pick<Operation,

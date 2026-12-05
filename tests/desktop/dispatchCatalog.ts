@@ -6,6 +6,7 @@ import { inputSchemaOf } from '../../src/app/commandSchema';
 import { type ActionOutcome, createCatalogSession, dispatchCatalog } from '../../src/app/dispatchCatalog';
 import type { Store } from '../../src/app/store';
 import { fail, ok, resultValue } from '../../src/domain/result';
+import { createCatalogPeer } from '../../src/host/catalogPeer';
 import type { RunningHost } from '../../src/host/lifecycle';
 import * as runtime from '../../src/host/runtime';
 import type { RecordKind } from '../../src/domain/model';
@@ -17,40 +18,46 @@ const desktop = { kind: 'desktop' } as const;
 const getDeal = (store: Store, deal: string) => dispatchCatalog(store, { name: 'GetDeal', input: { deal } }, outside);
 
 const privateNames = [
-  'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport', 'RestoreFolder',
-  'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs', 'RestoreQaVersion',
+  'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport',
+  'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs',
   'RestoreIssuesList', 'RestoreList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
-  'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions', 'WriteFamilyLinks',
+  'TakeFromQaLog', 'ImportQuestions', 'ImportIssuesList', 'MoveQaLogFolder', 'WriteFamilyLinks', 'Chat', 'Chats',
+  'AttachChatFile',
 ];
 const confirming = [
   'CreateDeal', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList',
   'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll',
 ];
 const fileNames = [
-  'AddFolders', 'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ReadCitedPage', 'PreviewIssuesList',
-  'ApplyIssuesList', 'RequestDraft', 'AddUnresolved',
+  'KeepQaLog', 'RequestDraft', 'AddUnresolved',
 ];
 const sharedNames = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
   'CloseSettledQuestions', 'SetResponse', 'RestoreQuestion', 'DiscardDraft',
   'CreateFinding', 'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
-  'AttachSelectedFile', 'PreviewQaImport', 'ApplyQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
-  'UndoLastImport',
-  'ImportIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
+  'QaLogStatus', 'PlaceKeptEdit', 'SetQaLogFolder', 'KeepImportedLog', 'MarkQuestionsSeen',
+  'RetryQaLog', 'AttachSelectedFile', 'PreviewQaImport', 'ApplyQaImport', 'PreviewUndoLastImport',
+  'PreviewCloseSettledQuestions', 'UndoLastImport',
+  'PreviewIssuesList', 'ApplyIssuesList', 'RemoveIssuesList',
+  'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
-  'ChecklistStanding', 'Ask', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
+  'ChecklistStanding', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
   'ListDeals', 'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems',
-  'GetChecklistItem', 'ListDocuments', 'GetDocument', 'ReadSuggestions', 'RankDocuments', 'ListFamilies',
+  'GetChecklistItem', 'ListOfferedItems', 'ReadCitedPage', 'History', 'Conflicts', 'Deleted', 'DealStatus', 'AppStatus',
+  'ListAvailableDeals', 'SearchAllDeals', 'ListDocuments', 'GetDocument', 'ReadSuggestions', 'RankDocuments',
+  'ListFamilies',
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
   'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'ReadDocumentFile', 'ReadSheet', 'MakeDealMemo',
-  'ExportQuestions', 'ExportFindings',
+  'ExportQuestions', 'ExportFindings', 'SignIn', 'TeamFolder', 'Model',
+  'AddFolders', 'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
   'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
   'UndoChecklistImport',
 ];
 
 const cases = [
   ...privateNames.map((name) => ({ name, clients: [] as string[] })),
-  ...[...confirming, ...fileNames].map((name) => ({ name, clients: ['desktop'] })),
+  ...[...confirming, ...fileNames].filter((name) => name !== 'RemoveIssuesList')
+    .map((name) => ({ name, clients: ['desktop'] })),
   ...sharedNames.map((name) => ({ name, clients: ['desktop', 'outside'] })),
 ];
 
@@ -86,7 +93,7 @@ test('the in-process catalog and hosted control policy list each entry once', ()
   expect(catalogPolicy.map(([name]) => name).sort())
     .toEqual([...cases.map(({ name }) => name), 'Undo', 'DiscardOperation', 'Retry'].sort());
   expect(catalog.CATALOG.filter(({ confirms }) => confirms).map(({ name }) => name).sort())
-    .toEqual([...confirming, 'UndoLastImport', 'ApplyQaImport', 'CloseSettledQuestions'].sort());
+    .toEqual([...confirming, 'AddFolders', 'UndoLastImport', 'ApplyQaImport', 'CloseSettledQuestions'].sort());
 }, processTimeout);
 
 test('catalog policy selects exactly the commands that prepare deal records', () => {
@@ -94,7 +101,7 @@ test('catalog policy selects exactly the commands that prepare deal records', ()
     'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList', 'UseAsResponse', 'AcceptDraft', 'EditFinding',
     'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus', 'CloseSettledQuestions',
     'AddUnresolved', 'SetResponse', 'RestoreQuestion', 'RequestDraft', 'DiscardDraft', 'SetFindingStatus',
-    'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding', 'ImportIssuesList',
+    'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
     'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems', 'SetItemsOff', 'RegroupDealItems',
     'UndoLastImport',
   ];
@@ -221,7 +228,7 @@ async function expectCanonicalFailures(store: Store) {
     { name: 'EditQuestionField', input: { questionId: 4, field: 'unknown' } },
     { name: 'AddUnresolved', input: { add: [], link: [] } },
     { name: 'PreviewIssuesList', input: { text: '  ' } },
-    { name: 'Ask', input: { message: 4 } },
+    { name: 'GetDeal', input: { deal: 4 } },
   ];
   for (const { name, input } of failures) {
     const entry = catalog.CATALOG.find((candidate) => candidate.name === name)!;
@@ -250,17 +257,25 @@ test('catalog admission keeps missing and non-string input and the literal firm-
   }));
 }, processTimeout);
 
-test('catalog Ask with no deal reference uses the signed-in person’s deal list', async () => {
+test('one desktop catalog peer can read a saved answer from another on the same host', async () => {
   await withCatalogHost(async (host) => {
+    const runtime = host.active()!;
     const data = { text: 'The agreement is available.', sources: [] };
-    const answer = vi.spyOn(host.active()!.backend.ai, 'answer').mockResolvedValue(ok(data));
+    const answer = vi.spyOn(runtime.backend.ai, 'answer').mockResolvedValue(ok(data));
+    const first = createCatalogPeer('desktop', new AbortController().signal);
+    const second = createCatalogPeer('desktop', new AbortController().signal);
     try {
-      await noCatalogEffects(host, async (store) => {
-        const request = { name: 'Ask', input: { message: 'Is the agreement available?' } };
-        expect(await dispatchCatalog(store, request, outside)).toEqual(ok({ kind: 'action', data }));
-        expect(answer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ dealIds: [id(0)] }));
-        expect(answer.mock.calls[0][0]).not.toHaveProperty('dealId');
+      const asked = await first(runtime, { method: 'catalog.dispatch', payload: {
+        name: 'Chat', input: { allDeals: true, message: 'Is the agreement available?' },
+      } });
+      expect(asked).toMatchObject({ ok: true, value: { data: { ...data, state: 'done' } } });
+      const read = await second(runtime, { method: 'catalog.dispatch', payload: {
+        name: 'Chats', input: { chat: '1' },
+      } });
+      expect(read).toMatchObject({
+        ok: true, value: { data: { messages: [{ role: 'me' }, { role: 'ai', ...data }] } },
       });
+      expect(answer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ dealIds: [id(0)] }));
     } finally {
       answer.mockRestore();
     }

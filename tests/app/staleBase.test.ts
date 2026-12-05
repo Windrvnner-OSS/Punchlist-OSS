@@ -95,7 +95,7 @@ test('exactly the edits that name one record take a base', async () => {
     expect(input.dealId).toBeTruthy();
     for (const [name] of catalogPolicy.filter(([entry]) => hostedPolicy(entry))) {
       // Attaching a file is refused first for lack of a staged file, whatever else the request carries.
-      if (name === 'AttachSelectedFile') continue;
+      if (name === 'AttachSelectedFile' || name === 'AttachChatFile') continue;
       const result = await session.dispatch({ name, input: { rows: [] }, base: 0 });
       const refusedBase = !result.ok && JSON.stringify(result.error).includes('leave it out');
       expect(refusedBase, name).toBe(!takes.includes(name));

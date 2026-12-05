@@ -1,0 +1,95 @@
+// History: a record's audit entries, newest first, with its last editor (step 3 of the CLI plan).
+import { describe, expect, it, vi } from 'vitest';
+import { History } from '../../src/app/actions/readAudit';
+import { EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
+import { AttachDocumentToFinding, SetFindingStatus } from '../../src/app/commands/findings';
+import { dealFindings, dealQuestions } from '../../src/app/state';
+import { largeDeal, make, refusal } from './dealKit';
+
+const read = (made: ReturnType<typeof make>, deal: string, kind: string, record: string, page?: number) =>
+  History.run(made.store, History.input.parse({ deal, kind, record, page }));
+
+describe('History', () => {
+  it('lists a question by its number, newest first, with the person who changed it last', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const question = dealQuestions(made.store.get(), dealId)[41];
+    const base = { dealId, questionId: question.id };
+    const edited = await made.store.dispatch(EditQuestionField, { ...base, field: 'workstream', value: 'Tax' });
+    expect(edited.ok).toBe(true);
+    expect((await made.store.dispatch(SetQuestionStatus, { ...base, status: 'closed' })).ok).toBe(true);
+    const history = await read(made, dealId, 'question', String(question.n));
+    expect(history.ok).toBe(true);
+    if (!history.ok) return;
+    const kinds = history.value.items.map((entry) => entry.kind);
+    expect(kinds.slice(0, 2)).toEqual(['status', 'edited']);
+    expect(history.value.items[0]).toMatchObject({ field: 'status', to: 'closed' });
+    expect(history.value.lastEditor).toBe(history.value.items[0].actor);
+    const times = history.value.items.map((entry) => entry.at);
+    expect([...times].sort().reverse()).toEqual(times);
+  });
+
+  it('lists a finding by its id after it is closed and reopened', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const finding = dealFindings(made.store.get(), dealId)[3];
+    for (const status of ['closed', 'open'] as const) {
+      await made.store.dispatch(SetFindingStatus, { dealId, findingId: finding.id, status });
+    }
+    const history = await read(made, dealId, 'finding', finding.id);
+    expect(history.ok && history.value.items.filter((entry) => entry.kind === 'status')).toHaveLength(2);
+  });
+
+  it('reads the history again each time, as another PC may have added to it', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const question = dealQuestions(made.store.get(), dealId)[9];
+    const audit = vi.spyOn(made.repo, 'audit');
+    await read(made, dealId, 'question', question.id);
+    await read(made, dealId, 'question', question.id);
+    expect(audit).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the document an entry refers to', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const finding = dealFindings(made.store.get(), dealId)[5];
+    const attach = { dealId, findingId: finding.id, doc: 'Side letter.pdf', docId: 'side-letter' };
+    expect((await made.store.dispatch(AttachDocumentToFinding, attach)).ok).toBe(true);
+    const history = await read(made, dealId, 'finding', finding.id);
+    expect(history.ok && history.value.items[0]).toMatchObject({
+      kind: 'document', recordId: finding.id, ref: { doc: 'Side letter.pdf' },
+    });
+  });
+
+  it('pages a long history and gives a record with no history an empty page', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const question = dealQuestions(made.store.get(), dealId)[7];
+    for (let index = 0; index < 60; index++) {
+      const value = index % 2 ? 'Tax' : 'Legal';
+      await made.store.dispatch(EditQuestionField, { dealId, questionId: question.id, field: 'workstream', value });
+    }
+    const first = await read(made, dealId, 'question', question.id);
+    expect(first.ok && [first.value.pages, first.value.total, first.value.items.length]).toEqual([3, 61, 25]);
+    const quiet = dealQuestions(made.store.get(), dealId)[500];
+    const none = await read(made, dealId, 'question', quiet.id);
+    expect(none.ok && none.value.items.every((entry) => entry.kind === 'created')).toBe(true);
+  });
+
+  it('refuses a record the deal does not have, and a kind that is not a record', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    expect(refusal(await read(made, dealId, 'finding', 'f_nope'))?.kind).toBe('notFound');
+    expect(refusal(await read(made, dealId, 'question', '99999'))?.kind).toBe('notFound');
+    expect(History.input.safeParse({ deal: dealId, kind: 'doc', record: 'x' }).success).toBe(false);
+  });
+
+  it('is a failed read, not an empty history, when the audit cannot be read', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    made.repo.audit = (async () => ({ ok: false, error: { kind: 'failed', message: 'disk on fire' } })) as never;
+    const question = dealQuestions(made.store.get(), dealId)[1];
+    expect(refusal(await read(made, dealId, 'question', question.id))).toMatchObject({ message: 'disk on fire' });
+  });
+});

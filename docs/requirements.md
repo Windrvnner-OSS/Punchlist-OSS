@@ -38,8 +38,8 @@ The three original connectors follow these references. The other routes cite the
 - Anthropic: the [Claude API documentation](https://platform.claude.com/docs/en/api/overview).
 - North (Cohere): see the [product overview](https://cohere.com/north). The setup section below names the relevant guide pages.
 
-The control file turns on API key sign-in with `signIn.apiKey` and single sign-on with `signIn.sso`. The first sign-in
-page and **Settings** offer the enabled methods for the selected provider. Direct Anthropic and OpenAI require the API key
+The control file turns on API key sign-in with `signIn.apiKey` and single sign-on with `signIn.sso`. Catalog
+sign-in status reports the enabled methods. Direct Anthropic and OpenAI require the API key
 option. North, custom model gateways, Azure OpenAI, Bedrock and Vertex support either or both. Each PC keeps its
 credential encrypted on that PC, outside the shared folder. A refused or expired credential pauses model calls until the
 person signs in again. The gateway, Azure, Bedrock and Vertex use the PC's browser for sign-in and repeat the sign-in flow
@@ -334,18 +334,11 @@ Set the following in the control file:
   edit access to the same folder.
   1. In OneDrive, create a folder named `Punchlist` (the name set in `desktop.sharedFolder`).
   2. Share the folder with everyone on the team, with the permission set to **Can edit**.
-  3. Select the folder, click **Share**, then click **Copy link**. Paste the link into the control file as `desktop.teamFolderLink`.
-
-  The [README](../README.md) describes each step in detail.
-
-  If a team folder link is configured, **Open the Team Folder** opens it in OneDrive in the browser. Choose
-  **Add shortcut to My files** there and let OneDrive sync the folder. Punchlist connects automatically when it
-  discovers exactly one folder containing Punchlist records. For a new, empty folder, confirm the suggested path
-  or choose the folder manually.
-  If Punchlist finds several folders, select one and click **Use This Folder**. Change the folder in **Settings**.
-- **Select a folder outside OneDrive:** Use the folder picker and confirm with **Use It Anyway**. Check that each
-  PC can read and write the same records through the chosen storage. With OneDrive closed, Windows can report a
-  reachable folder as out of sync and pause this PC's work on shared checks. NAS and SMB support is tracked in #111.
+  Use OneDrive's **Add shortcut to My files** and wait for the folder to sync. The `TeamFolder` catalog
+  action lists discovered folders and takes the path of the folder to use. See the [README](../README.md).
+- **Select a folder outside OneDrive:** Check that each PC can read and write the same records through the
+  chosen storage. With OneDrive closed, Windows can report a reachable folder as out of sync and pause this
+  PC's work on shared checks. NAS and SMB support is tracked in #111.
 
 ## 4. Checks after the first install
 

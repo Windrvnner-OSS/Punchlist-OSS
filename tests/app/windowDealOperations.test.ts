@@ -104,8 +104,7 @@ test('a polled deep restart waits for the active quick check and starts once', a
   try {
     const checking = session.dispatch({ name: 'CheckEverything', input: { dealId } });
     await quickStarted.promise;
-    const poll = { name: 'PollDealCheck', input: { dealId } };
-    await Promise.all([session.dispatch(poll), session.dispatch(poll)]);
+    await Promise.all([store.refreshChecked(dealId), store.refreshChecked(dealId)]);
     const pollsWhileBusy = checked.mock.calls.length;
     quickResult.resolve(ok(summary));
     await checking;

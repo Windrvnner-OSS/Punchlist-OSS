@@ -11,7 +11,7 @@ export const ExportQuestions = defineAction({
   input: z.object({
     dealId: z.string().min(1).describe('The deal to export'),
     to: z.string().min(1).describe('The full destination path'),
-    status: z.enum(['open', 'answered', 'closed', 'all', 'changed', 'versions']).optional()
+    status: z.enum(['open', 'answered', 'closed', 'all', 'changed']).optional()
       .describe('Only questions with this status; all when left out'),
     workstream: z.string().optional().describe('Only this workstream\'s questions'),
     text: z.string().optional().describe('Only questions with words starting with this text'),

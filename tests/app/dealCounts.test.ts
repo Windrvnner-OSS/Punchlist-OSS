@@ -329,7 +329,7 @@ it('merges missing folders for this deal and preserves the first two reported ma
     { dealId, docs: 120, of: 185 },
   ];
   const progress = folderProgress(state, deal);
-  expect(progress).toMatchObject({ stopped: true, folderCount: 3, showLocate: true, showFolders: false });
+  expect(progress).toMatchObject({ stopped: true, folderCount: 3 });
   expect(progress.total?.notice).toEqual({ kind: 'away', label: { count: 1, all: false } });
   expect(progress.rows.map(({ key, notice }) => ({ key, notice }))).toEqual([
     { key: legal, notice: { kind: 'away' } },
@@ -375,7 +375,6 @@ it('assigns a single summary notice when all folders are away or only empty fold
   };
 
   const away = folderProgress(state, deal);
-  expect(away).toMatchObject({ showLocate: true, showFolders: false });
   expect(away.total?.notice).toEqual({ kind: 'away', label: { count: 3, all: true } });
   expect(away.rows.map(({ notice }) => notice)).toEqual([
     { kind: 'away' }, { kind: 'away' }, { kind: 'away' },
@@ -383,7 +382,6 @@ it('assigns a single summary notice when all folders are away or only empty fold
 
   state.ui.missingFolders = { placed: 1, missing: 2, tops: [], empty: locations.slice(0, 2) };
   const empty = folderProgress(state, deal);
-  expect(empty).toMatchObject({ showLocate: true, showFolders: true });
   expect(empty.total?.notice).toEqual({ kind: 'empty', label: { count: 2, all: false } });
   expect(empty.rows.map(({ notice }) => notice)).toEqual([{ kind: 'empty' }, { kind: 'empty' }, undefined]);
 
