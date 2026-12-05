@@ -114,4 +114,21 @@ describe('ListOfferedItems', () => {
     const after = await read();
     expect(after.ok && after.value.total).toBe(6);
   });
+
+  it('groups items of one section together, as the Checklist screen does, before it pages', async () => {
+    const rows: ChecklistRow[] = ['A', 'B', 'C'].map((id) => (
+      { id, text: `Item ${id}`, result: 'satisfied', docs: [] }
+    ));
+    const made = make({ ai: { checklist: async () => ok(rows) } });
+    const dealId = await emptyDeal(made);
+    await made.store.loadDeal(dealId);
+    const sections = { A: 'Legal', B: 'Tax', C: 'Legal' };
+    for (const row of rows) {
+      const section = sections[row.id as keyof typeof sections];
+      const from = [{ layer: 'broad', value: 'x' }];
+      made.store.get().items[row.id] = { id: row.id, dealId, text: row.text, section, subsection: '', from } as never;
+    }
+    const result = await ChecklistStanding.run(made.store, ChecklistStanding.input.parse({ dealId }));
+    expect(result.ok && result.value.items.map((row) => row.id)).toEqual(['A', 'C', 'B']);
+  });
 });
