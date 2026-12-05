@@ -21,8 +21,7 @@ const privateNames = [
   'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport', 'RestoreFolder',
   'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs', 'RestoreQaVersion',
   'RestoreIssuesList', 'RestoreList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
-  'UndoChecklistImport', 'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions',
-  'WriteFamilyLinks', 'Chat', 'Chats', 'AttachChatFile',
+  'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions', 'WriteFamilyLinks', 'Chat', 'Chats', 'AttachChatFile',
 ];
 const confirming = [
   'CreateDeal', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList',
@@ -30,7 +29,7 @@ const confirming = [
 ];
 const fileNames = [
   'AddFolders', 'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ReadCitedPage', 'PreviewIssuesList',
-  'ApplyIssuesList', 'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
+  'ApplyIssuesList',
 ];
 const sharedNames = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
@@ -46,6 +45,8 @@ const sharedNames = [
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
   'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'ReadDocumentFile', 'ReadSheet', 'MakeDealMemo',
   'ExportQuestions', 'ExportFindings',
+  'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
+  'UndoChecklistImport',
 ];
 
 const cases = [

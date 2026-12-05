@@ -94,13 +94,15 @@ export async function readImportBytes(
   });
 }
 
+export const isImportTableFile = (name: string) => /\.(xlsx|xlsm|xls|xlsb|ods|csv)$/i.test(name);
+
 /** Read a chosen file into a table of strings with a suggested column mapping. Nothing is changed. */
 export async function readImportFile(
   store: Store,
   file: ImportSource,
   options?: ImportLocation,
 ): Promise<Result<ImportTable>> {
-  if (!/\.(xlsx|xlsm|xls|xlsb|ods|csv)$/i.test(importSourceName(file))) {
+  if (!isImportTableFile(importSourceName(file))) {
     return fail({ kind: 'invalid', message: 'Choose a spreadsheet: .xlsx, .xls, .ods or .csv' });
   }
   const opened = await openImportFile(store, file, 'The file could not be opened');

@@ -168,8 +168,8 @@ export interface UiState extends HostActivity {
   addDeal: boolean;
   /** the deal whose "Remove from my deals" is being confirmed */
   removeDeal: DealId | null;
-  /** the firm's checklist dialog (from Settings): its lists, or bringing one in, from scratch or in place of a list it has */
-  firmChecklist: null | { step: 'lists' } | { step: 'import'; layer?: import('../domain/checklist').Layer; name?: string };
+  /** The firm checklist shelf opened from Settings. */
+  firmChecklist: boolean;
   palette: boolean;
   /** The open dialog, if any. Form state lives in the dialog. */
   dialog: null | { dealId: DealId;
@@ -321,7 +321,7 @@ export const initialState = (can = capabilities()): State => ({
     settings: false,
     addDeal: false,
     removeDeal: null,
-    firmChecklist: null,
+    firmChecklist: false,
     palette: false,
     dialog: null,
     ...freshDealUi(),

@@ -6,8 +6,6 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { PreviewQaImport, ApplyQaImport, HostedQaApplyInput } from '../../src/app/actions/qaImport';
 import { PreviewIssuesList, ApplyIssuesList } from '../../src/app/actions/issuesList';
 import { PreviewChecklistImport, ApplyChecklistImport } from '../../src/app/actions/checklistImport';
-import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
-import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
 import { readFileAtPath } from '../../src/backend/importFile';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
@@ -184,25 +182,38 @@ it('previews and applies the issues and checklist files with the original file t
   expect((await ApplyChecklistImport.run(store, reviewed)).ok).toBe(true);
 });
 
-it('reviews the captured file text after the file changes', async () => {
+it('reads and reviews the captured checklist through the public catalog after the file changes', async () => {
   const { store } = importApp();
   const text = 'Lease documents\r\n  1. Check the signed lease  \r\nExhibit\tRent roll';
   const file = inputFile('Leases.txt', `\uFEFF${text}`);
   store.services.ai.readList = async () => ok({ lines: [
     { n: 1, k: 'section' }, { n: 2, k: 'left' }, { n: 3, k: 'left' },
   ] });
-  const { reading, left } = value(await ReadChecklistImport.run(store, { path: file }));
-  expect(reading.source).toEqual({ kind: 'file', file: 'Leases.txt', text });
-  expect(left).toEqual([{ line: 2, text: '  1. Check the signed lease  ' }, { line: 3, text: 'Exhibit\tRent roll' }]);
-  fs.writeFileSync(file, 'Unrelated replacement text');
-  const result = value(await ReviewChecklistImport.run(store, {
-    layer: 'broad', reading, bringIn: [3, 2], askSame: false, askReword: false,
-  }));
-  expect(result.left).toEqual([]);
-  expect(result.review.items).toEqual([
-    { text: '  1. Check the signed lease  ', section: 'Lease documents' },
-    { text: 'Exhibit\tRent roll', section: 'Lease documents' },
-  ]);
+  const controller = new AbortController();
+  const peer = createCatalogPeer('outside', controller.signal);
+  const runtime = { store, retired: controller.signal } as FolderRuntime;
+  const dispatch = async (name: string, input: unknown, grant?: object) => value(await peer(runtime, {
+    method: 'catalog.dispatch', payload: { name, input, ...grant },
+  }) as Result<{ kind: 'action'; data: unknown }>);
+  try {
+    const staged = await peer(runtime, {
+      method: 'catalog.stageFile', payload: { name: 'Leases.txt' }, bytes: fs.readFileSync(file),
+    }) as Result<{ fileGrant: string }>;
+    const read = await dispatch('ReadChecklistImport', { path: file }, value(staged));
+    if (read.kind !== 'action') throw new Error('Expected a checklist reading');
+    const { reading, left } = read.data as { reading: unknown; left: unknown };
+    expect(reading).toMatchObject({ source: { kind: 'file', file: 'Leases.txt', text } });
+    expect(left).toEqual([{ line: 2, text: '  1. Check the signed lease  ' }, { line: 3, text: 'Exhibit\tRent roll' }]);
+    fs.writeFileSync(file, 'Unrelated replacement text');
+    const input = { layer: 'broad', reading, bringIn: [3, 2], askSame: false, askReword: false };
+    const result = await dispatch('ReviewChecklistImport', input);
+    expect(result).toMatchObject({ kind: 'action', data: { left: [], review: { items: [
+      { text: '  1. Check the signed lease  ', section: 'Lease documents' },
+      { text: 'Exhibit\tRent roll', section: 'Lease documents' },
+    ] } } });
+  } finally {
+    controller.abort();
+  }
 });
 
 it('returns unread cells when a Q&A file contains only skipped rows', async () => {

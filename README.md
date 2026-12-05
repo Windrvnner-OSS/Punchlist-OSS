@@ -37,9 +37,9 @@ a counterparty response bears on an open finding, the finding is marked **May be
 
 ### Checklist
 
-The master checklist supplies a general list and lists by structure, sector, and technology. To manage those lists,
-choose **Open** in the **Checklist** row in **Settings**. In **Firm’s Checklist**, use **Import a List…** to
-paste a list or choose a Word, RTF, OpenDocument text (`.odt`), or plain text file.
+The master checklist supplies a general list and lists by structure, sector, and technology. To see the lists,
+choose **Open** in the **Checklist** row in **Settings**. Use `import items --preview` to review a pasted list or
+file, then `import items --preview-handle <handle>` to apply the review.
 
 Deal checklist results include:
 
