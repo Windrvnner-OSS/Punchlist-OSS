@@ -171,13 +171,17 @@ export interface UiState extends HostActivity {
   firmChecklist: null | { step: 'lists' } | { step: 'import'; layer?: import('../domain/checklist').Layer; name?: string };
   palette: boolean;
   /** the import or export dialog that is open, if any (or the confirmation of Undo last import); its form state lives in the dialog */
-  dialog: null | { kind: 'importQa' | 'exportQa' | 'exportFindings' | 'deleted' | 'importIssues' | 'placeKept' | 'closeSettled' | 'addUnresolved' | 'undoImport'; dealId: DealId } | { kind: 'resolveQa'; dealId: DealId; questionId: QuestionId };
+  dialog: null | {
+    kind: 'importQa' | 'exportQa' | 'exportFindings' | 'deleted' | 'importIssues' | 'placeKept'
+      | 'closeSettled' | 'addUnresolved' | 'undoImport';
+    dealId: DealId;
+  };
   selectedQuestion: QuestionId | null;
   searchFocus: string | null;
   /** the checklist item open beside the list on the Checklist page */
   selectedChecklist: string | null;
-  /** `changed` and `versions`: only the questions changed in the Q&A log, or in two versions (shown while there are any) */
-  qaFilter: { status: 'open' | 'answered' | 'closed' | 'all' | 'changed' | 'versions'; workstream: string; text: string };
+  /** `changed`: only questions with unseen changes taken from the Q&A log */
+  qaFilter: { status: 'open' | 'answered' | 'closed' | 'all' | 'changed'; workstream: string; text: string };
   toasts: Toast[];
   newDeal: null | {
     name: string;
@@ -358,28 +362,8 @@ export type BucketKind = Exclude<RecordKind, 'op' | 'audit'>;
 export const versionsWord = (n: number) => (n === 2 ? 'Two versions' : `${n} versions`);
 
 /**
- * A question in two versions (option A), as the Q&A list marks it: changed on two PCs (`conflicts`), or changed
- * both in the app and in the deal's Q&A log since the app last wrote it (the log's `kept`). The words the list shows, or ''.
- */
-export function qaVersions(s: Pick<State, 'conflicts' | 'deals'>, q: Question): string {
-  if (s.conflicts[q.id]) return versionsWord(s.conflicts[q.id].versions.length);
-  return Object.keys(qaKept(s, q)).length ? versionsWord(2) : '';
-}
-/**
- * The cells of a question in two versions with the Q&A log (the last update's `kept`): each field and what the log says.
- * A cell the app has since been brought to say the same (a person typed it, or an import took it in) is left out.
- */
-export function qaKept(s: Pick<State, 'deals'>, q: Question): Record<string, string> {
-  const last = s.deals[q.dealId]?.qaLogs[0]?.last; const kept = last?.kept?.[q.id]; if (!kept) return {};
-  // a cell a person has chosen for since that update (Resolve; the question's own logPick) is settled
-  const chosen = q.logPick?.of === last!.at ? q.logPick.sent : {};
-  // compared in the app's terms, so a log that writes Open as "Outstanding" or a date as 11/20/2026 is not taken for a difference
-  const read = readLogCells(q, kept);
-  return Object.fromEntries(Object.entries(kept).filter(([k]) => !(k in chosen) && !holds(q, k, read[k])));
-}
-/**
  * The fields of a question the app took in from the Q&A log at its last update (the log's `changed`) that this person has not
- * seen yet: opening the question is seeing them (`seen`: per question, the update it was last opened after).
+ * seen yet: `qaSeen` records the last update marked seen for each question on this PC.
  */
 export function qaChanged(s: Pick<State, 'deals' | 'prefs'>, q: Question): string[] {
   const last = s.deals[q.dealId]?.qaLogs[0]?.last; const f = last?.changed?.[q.id];
@@ -395,18 +379,18 @@ export const qaWorkstreamChoices = (rows: Pick<Question, 'workstream'>[]) =>
 export const workstreamForNew = (chosen: string) => (chosen === NO_WORKSTREAM ? '' : chosen);
 /** whether a question is in the Q&A list under the filter `F` (the open one is shown besides: see qa.tsx) */
 export function qaListed(s: Pick<State, 'conflicts' | 'deals' | 'prefs'>, r: Question, F: State['ui']['qaFilter']): boolean {
-  const st = F.status === 'all' || (F.status === 'changed' ? qaChanged(s, r).length > 0 : F.status === 'versions' ? !!qaVersions(s, r) : statusesOf(s, r).includes(F.status));
+  const st = F.status === 'all' || (F.status === 'changed'
+    ? qaChanged(s, r).length > 0 : statusesOf(s, r).includes(F.status));
   const words = wordStartMatcher(F.text)(`${r.text} ${r.response} ${r.askedBy} ${r.n}`);
   return st && (!F.workstream || namesMatch(qaWorkstream(r), F.workstream)) && words;
 }
 /** a question's statuses: its own, and while it is in two versions, each version's too, so it is listed under either version's status */
 function statusesOf(s: Pick<State, 'conflicts' | 'deals'>, r: Question): string[] {
   const pc = s.conflicts[r.id]?.versions.map((v) => (v.data as Question | null)?.status ?? '') ?? [];
-  const kept = qaKept(s, r); const log = kept.status ? readLogCells(r, { status: kept.status }).status.toLowerCase() : undefined;   // the log's status in the app's terms
-  return [r.status, ...pc, ...(log ? [log] : [])];
+  return [r.status, ...pc];
 }
 /** a Q&A filter choice as a plain status filter, for what filters by status only (export, the conversation's queue) */
-export const qaStatusOnly = (status: State['ui']['qaFilter']['status']) => (status === 'changed' || status === 'versions' ? 'all' : status);
+export const qaStatusOnly = (status: State['ui']['qaFilter']['status']) => (status === 'changed' ? 'all' : status);
 
 /**
  * Two PCs that have not yet seen each other's changes can each give a new question the same number. Both records are

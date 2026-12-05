@@ -11,11 +11,11 @@ import { questionFieldCommit, type EditableQuestionField } from '../app/question
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
 import { PageTop } from './deal';
-import { sharedNumbers, nextQuestionNumber, qaVersions, qaChanged, showsResponder, workstreamForNew, type State }
+import { sharedNumbers, nextQuestionNumber, qaChanged, showsResponder, workstreamForNew, type State }
   from '../app/state';
 import {
-  changedColumnCells, hasLogVersion, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
-  qaPageView, qaRowDraft, qaRowMark, selectedRowId, selectedRowIndex, undoKeptLine,
+  changedColumnCells, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
+  qaConflictLabel, qaPageView, qaRowDraft, qaRowMark, selectedRowId, selectedRowIndex, undoKeptLine,
 } from '../app/qaView';
 import { shownWorkstream } from '../app/workstreamPick';
 import { settledQuestion } from '../app/settledView';
@@ -38,18 +38,17 @@ import { WORKSTREAMS, type Question, type QuestionStatus } from '../domain/model
 import { AI_LABEL } from '../control';
 import { MenuChoice, workstreamOptions } from './filterMenu';
 import { wholeRows } from './pickList';
-import { chooseLogFolder, logOf, markQaLogSeen } from '../app/qaLog';
+import { chooseLogFolder, logOf } from '../app/qaLog';
 import { UndoLastImport, lastImport, undoLastImportPlan } from '../app/commands/importQuestions';
 import { Modal } from './dialogs';
 import { showQaLogUpdate } from './qaLogNotice';
 import { showTip, hideTip } from './tip';
-import { openResolve } from './resolve';
 import { focusSearchResult } from './nav';
 
 export { WORKSTREAMS };
 const PRIORITIES = ['High', 'Medium', 'Low'];
 export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
-const QA_FILTER_LABEL = { ...STATUS_LABEL, all: 'All', changed: 'Changed', versions: 'Two Versions' };
+const QA_FILTER_LABEL = { ...STATUS_LABEL, all: 'All', changed: 'Changed' };
 export function QaPage({ dealId }: { dealId: string }) {
   const store = useStore(); const s = useAppState();
   const ro = useContext(ReadOnlyContext);                 // why nothing on this deal can be changed just now, if it cannot: what cannot be used is shown as off, with the reason on hover
@@ -100,8 +99,11 @@ export function QaPage({ dealId }: { dealId: string }) {
     void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { dealId, questionId: sel?.id ?? null } });
   }, [ready, sel?.id, dealId]);
   useEffect(() => {
-    if (sel) markQaLogSeen(store, sel.id);
-  }, [sel?.id]);
+    if (!sel) return;
+    void windowCatalog(store).dispatch({
+      name: 'MarkQuestionsSeen', input: { dealId, questions: [sel.id] },
+    });
+  }, [store, dealId, sel?.id]);
   const twice = sharedNumbers(s, dealId);                 // numbers two questions hold: both rows are marked
   const mark = (r: Question) => qaRowMark(s, r, twice, outsideFilter);
   const tip = (r: Question) => {
@@ -227,16 +229,16 @@ export function QaPage({ dealId }: { dealId: string }) {
               : list.length ? [...(shownFrom ? [<div key="vtop" aria-hidden="true" style={{ height: `${shownFrom * rowH.current}px` }} />] : []), ...list.slice(shownFrom, shownTo).map((r) => (
                 <button type="button" key={r.id} role="option" data-q={r.id}
                   class={`li ${sel?.id === r.id ? 'on' : ''} ${r.id === outsideFilter ? 'offfilter' : ''} `
-                    + (qaVersions(s, r) ? 'cfrow' : '')}
+                    + (s.conflicts[r.id] ? 'cfrow' : '')}
                   title={tip(r) || undefined} aria-description={tip(r) || undefined}
                   data-conflict={s.conflicts[r.id] ? '' : undefined}
                   data-samenumber={!s.conflicts[r.id] && twice.has(r.n) ? '' : undefined}
                   tabIndex={at === r.id ? 0 : -1} aria-selected={sel?.id === r.id} onClick={(e) => {
-                    if (!s.conflicts[r.id] && hasLogVersion(s, r)) openResolve(store, dealId, r.id);
-                    else if (sel?.id === r.id && e.detail === 0) intoPanel();
+                    if (sel?.id === r.id && e.detail === 0) intoPanel();
                     else select(r.id);
                   }}>
-                  <QaRow r={r} hide={hide} wide={wide} versions={qaVersions(s, r)} changed={qaChanged(s, r)}
+                  <QaRow r={r} hide={hide} wide={wide} changed={qaChanged(s, r)}
+                    versions={qaConflictLabel(s, r)}
                     was={d.qaLogs[0]?.last?.changed?.[r.id]} mark={mark(r)} {...rowDraftProps(r)} />
                 </button>)), ...(big ? [<div key="vend" aria-hidden="true" style={{ height: `${(list.length - shownTo) * rowH.current}px` }} />, <Sizer key="vsize" list={list} wide={wide} hide={hide} />] : [])]
               : <p class="emptyline" id="qa-empty" style="padding:28px 12px">{view.hasQuestions ? <>Nothing matches
@@ -292,9 +294,8 @@ function useQaFocus(
 }
 
 /**
- * The row of controls over the Q&A list. The filter shows Changed and Two versions while there are any (option
- * A). One row, never two (design.md): once the select and the Filter have shrunk as far as the design lets them and the
- * controls still run past the edge, it gives way a step at a time, as measured, in this order: the
+ * The Q&A toolbar shows Changed while there are unseen changes. It stays on one row (design.md). Once the
+ * select and Filter have shrunk as far as they can and the controls still run past the edge, the
  * workstream select narrows, the buttons take their short words, the select narrows again, the filter labels drop their counts
  * (each count goes to its label's tooltip), and the Filter field folds to a search button that opens it in a small menu.
  */
@@ -335,10 +336,8 @@ function QaTools({ dealId, view, ro, onAdd }: {
         <button type="button" class={`btn sm ico ${find || F.text ? 'on' : ''}`} id="qa-find" aria-label="Filter" title={F.text ? `Filter: ${F.text}` : 'Filter'} aria-haspopup="menu" aria-expanded={find} onClick={() => setFind(!find)}><Icon name="search" size={16} /></button>
         {find && <div class="colmenu glass findmenu" data-menu>{field('qa-findtext')}</div>}
       </span>}
-      <span class="qacts">{view.showResolve ? <button type="button"
-        class="btn sm" id="qa-resolve" title="Choose a version for each, one after another"
-        onClick={() => openResolve(store, dealId)}>Resolve</button> : <DraftAllButton dealId={dealId}
-        eligible={view.draftable} />}<span class="needs"
+      <span class="qacts"><DraftAllButton dealId={dealId}
+        eligible={view.draftable} /><span class="needs"
         title={ro ?? undefined}><button class="btn sm" type="button" id="qa-add" disabled={!!ro} title={ro ?? undefined}
         onClick={onAdd}><span class="long">Add Question</span><span class="short">Add</span></button></span><MoreMenu
         dealId={dealId} hasQuestions={view.hasQuestions} /></span>
@@ -450,7 +449,7 @@ export function UndoImportDialog({ dealId }: { dealId: string }) {
 
 /** where the log is, as the folder writes its paths */
 const logPath = (l: { folder: string; file: string }) => `${l.folder}${l.folder.includes('\\') ? '\\' : '/'}${l.file}`;
-/** a question in two versions, in the panel's place: its number over its title, as in the Resolve dialog, and the
+/** a question in two versions, in the panel's place: its number over its title, with the
  * stepper through the deal's other questions in two versions */
 function ConflictPanel({ q, busy, onClose, onKeyDown }: {
   q: Question; busy: boolean; onClose: () => void; onKeyDown: (e: KeyboardEvent) => void;

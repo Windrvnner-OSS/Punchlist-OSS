@@ -24,7 +24,7 @@ export const BRIDGED = {
   repo: ['get', 'list', 'transaction', 'audit', 'sync', 'recover', 'seen', 'checkLocalSeen'],
   ai: [
     'answer', 'research', 'stop', 'draft', 'reassess', 'dealBrief', 'memo', 'gaps', 'addresses', 'suggestQuestion',
-    'covers', 'merge', 'layout', 'reword', 'sameMeaning', 'phrase', 'issuesList', 'checkAll', 'checked', 'responses',
+    'covers', 'layout', 'reword', 'sameMeaning', 'phrase', 'issuesList', 'checkAll', 'checked', 'responses',
     'progress', 'checklist', 'readList', 'rankDocuments',
   ],
   docs: [

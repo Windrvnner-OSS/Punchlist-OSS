@@ -10,7 +10,7 @@ import { QaImportLayout } from '../../src/app/qaImportLayout';
 import { SetResponse } from '../../src/app/commands/questions';
 import { ImportQuestions, UndoLastImport, undoLastImportPlan } from '../../src/app/commands/importQuestions';
 import { logOf, updateQaLog } from '../../src/app/qaLog';
-import { dealQuestions, qaChanged, qaKept, qaVersions } from '../../src/app/state';
+import { dealQuestions, qaChanged } from '../../src/app/state';
 import { ok } from '../../src/domain/result';
 import { tableFrom } from '../../src/domain/sheets';
 import { suggestMapping } from '../../src/domain/importExport';
@@ -394,7 +394,7 @@ it('takes all 25 first responses typed only in a 2,376-question log (#1392)', as
     const edited = rows.map((row, at) => [...row.slice(0, 3), responses.get(at + 1) ?? '']);
     const save = mockLogUpdate(app, edited);
     expect(await updateQaLog(app.store, dealId)).toMatchObject({
-      kind: 'updated', counts: { changed: 25, added: 0, answered: 0, updated: 0 }, versions: 0,
+      kind: 'updated', counts: { changed: 25, added: 0, answered: 0, updated: 0 },
     });
     expect(save).not.toHaveBeenCalled();
 
@@ -407,44 +407,6 @@ it('takes all 25 first responses typed only in a 2,376-question log (#1392)', as
       expect(qaChanged(state, question), `Changed fields for Q${n}`).toEqual(response ? ['response'] : []);
       expect(last.changed[id]).toEqual(response ? { response: '' } : undefined);
       expect(last.sent[id].response).toBe(response);
-    }
-  } finally {
-    app.store.closing();
-    await app.repo.close();
-  }
-});
-
-it('keeps both exact responses in 120 conflicts on a 2,376-question log', async () => {
-  await useKeptPort();
-  const app = recoveryApp();
-  try {
-    const dealId = await recoveryDeal(app);
-    const original = 'The data room holds the draft.';
-    const rows = portfolioLogRows((at) => at < 120 ? original : '');
-    await importPortfolioLog(app, dealId, rows);
-
-    const conflicts = dealQuestions(app.store.get(), dealId).filter(({ n }) => n <= 120);
-    expect(conflicts).toHaveLength(120);
-    const appResponse = 'Counsel is reviewing the draft.';
-    const logResponse = 'The signed copy supersedes the draft.';
-    for (const { id } of conflicts) {
-      expect((await app.store.dispatch(SetResponse, { dealId, questionId: id, response: appResponse })).ok).toBe(true);
-    }
-    const edited = rows.map((row, at) => at < 120 ? [...row.slice(0, 3), logResponse] : row);
-    const save = mockLogUpdate(app, edited);
-    expect(await updateQaLog(app.store, dealId)).toMatchObject({
-      kind: 'updated', counts: { changed: 0, added: 0, answered: 0, updated: 0 }, versions: 120,
-    });
-    expect(save).not.toHaveBeenCalled();
-
-    const state = app.store.get();
-    const last = logOf(app.store, dealId)!.last!;
-    for (const { id } of conflicts) {
-      const question = state.questions[id];
-      expect(question.response).toBe(appResponse);
-      expect(qaVersions(state, question)).toBe('Two versions');
-      expect(qaKept(state, question)).toEqual({ response: logResponse });
-      expect(last.sent[id].response).toBe(original);
     }
   } finally {
     app.store.closing();

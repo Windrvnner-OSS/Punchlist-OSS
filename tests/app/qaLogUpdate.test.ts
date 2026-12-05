@@ -95,7 +95,7 @@ function holdSave(save: Mock<QaLogFiles['save']>, result: Awaited<ReturnType<QaL
 it('writes the change and records what the log holds for a full portfolio', async () => {
   const { store, dealId, save, questions, response } = await fixture(QUESTIONS.length);
   const outcome = await updateQaLog(store, dealId);
-  expect(outcome).toMatchObject({ kind: 'updated', counts: { answered: 1, added: 0, changed: 0 }, versions: 0 });
+  expect(outcome).toMatchObject({ kind: 'updated', counts: { answered: 1, added: 0, changed: 0 } });
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ file: NAME, steps: [cell(1, 2, response)] }));
   expect(logOf(store, dealId)?.last).toMatchObject({ sent: { [questions[0].id]: { response } } });
 });
@@ -133,7 +133,7 @@ it('finishes an update when a first log response arrives for a question deleted 
     held.finish();
   }
 
-  expect(await update).toMatchObject({ kind: 'updated', counts: { answered: 1, changed: 0 }, versions: 0 });
+  expect(await update).toMatchObject({ kind: 'updated', counts: { answered: 1, changed: 0 } });
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ steps: [cell(1, 2, response)] }));
   expect(store.get().questions[deleted.id]).toBeUndefined();
   expect(store.get().tombstones[deleted.id]?.snapshot).toMatchObject({ response: '' });
@@ -154,7 +154,7 @@ it('keeps the competing app response under Deleted when the log withdraws its fi
   const revised = 'See the executed agreement, section 4.1.';
   expect((await store.dispatch(SetResponse, { dealId, questionId: question.id, response: revised })).ok).toBe(true);
   expect(await updateQaLog(store, dealId)).toMatchObject({
-    kind: 'updated', counts: { changed: 1 }, versions: 0,
+    kind: 'updated', counts: { changed: 1 },
   });
   const state = store.get();
   expect(state.questions[question.id].response).toBe('');
@@ -168,7 +168,7 @@ it('takes a first log response containing only spaces and a tab exactly as writt
   const logResponse = ' \t ';
   table.rows[0][2] = logResponse;
   expect(await updateQaLog(store, dealId)).toMatchObject({
-    kind: 'updated', counts: { changed: 1 }, versions: 0,
+    kind: 'updated', counts: { changed: 1 },
   });
   const state = store.get();
   const question = state.questions[questions[0].id];
@@ -190,7 +190,7 @@ it.each(['', 'The executed agreement is in Financing.'])(
   table.rows[1][2] = '';
   save.mockClear();
   if (edit) expect((await store.dispatch(SetResponse, { dealId, questionId, response: edit })).ok).toBe(true);
-  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 1 }, versions: 0 });
+  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 1 } });
   const state = store.get();
   expect(state.questions[questionId].response).toBe('');
   expect(entriesOf(state, questionId)).toMatchObject(edit ? [{ snapshot: { response: edit } }] : []);

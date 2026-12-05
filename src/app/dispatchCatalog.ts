@@ -49,7 +49,6 @@ export type ActionOutcome =
   | ComposerSent
   | WindowUnresolvedOutcome | import('./windowDraftAcceptance').WindowDraftRefusal
   | QaImportReopened | import('./windowCloseSettled').WindowCloseRefusal
-  | import('./windowResponseMerge').WindowMergeOutcome
   | ConfirmationPreview;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
@@ -339,7 +338,10 @@ async function dispatchWindowAction(
   const windowOutcome = dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live)
     ?? dispatchWindowConversation(store, request, live);
   if (windowOutcome) return windowOutcome;
-  if (!['Retry', 'Undo', 'DiscardOperation', 'CheckSuggestion', 'DismissSuggestion'].includes(request.name)) {
+  const sharedActions = [
+    'Retry', 'Undo', 'DiscardOperation', 'CheckSuggestion', 'DismissSuggestion', 'MarkQuestionsSeen',
+  ];
+  if (!sharedActions.includes(request.name)) {
     return fail(notFound('Catalog entry not found', request.name));
   }
   const parsed = parseHostedRequest(store, request);

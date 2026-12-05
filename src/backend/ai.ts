@@ -138,7 +138,7 @@ import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import {
   addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPairsPrompt, issuesListPrompt,
-  jsonRepairPrompt, memoRatingsPrompt, mergePrompt, phrasePrompt, priorResponses, questionAbout,
+  jsonRepairPrompt, memoRatingsPrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
   spreadsheetLayoutPrompt, suggestPrompt, withoutMarks, type Redo, type RiskDefinitions,
 } from './fencedPrompts';
@@ -508,10 +508,6 @@ function verdictOf(reply: { verdict?: unknown } | null): 'yes' | 'partly' | 'no'
 }
 
 /** A reconciled answer exactly as the model wrote it, or '' when the reply is empty. */
-function mergedText(reply: { text?: unknown } | null): string {
-  return prose(reply?.text)[0] ?? '';
-}
-
 async function readCorrection(
   prompt: string, reply: Record<string, unknown> | null, again: Pick<ReadAgain, 'wrong'>,
 ): Promise<string> {
@@ -2987,20 +2983,6 @@ export function nodeAi(o: AiOptions) {
         if (named.length || done.stopped === undefined) return ok(named);
         return failure(done.stopped, UNREACHED);
       } catch (e) { return failure(e, UNREACHED); }
-    },
-    /** One answer from two versions. An empty reply is sent back once (#1058). */
-    async merge(i) {
-      const prompt = mergePrompt(i.question, i.app, i.log, modelTextCells());
-      const wrong = `"text" is empty or over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters`;
-      const usable = (r: { text?: unknown } | null) => !!mergedText(r) && !overTarget(mergedText(r));
-      let reply: { text?: unknown } | null;
-      try {
-        const ask = { kind: 'merge', model: (await models()).fast, system: JSON_ONLY, prompt } as const;
-        reply = await askSentBack(ask, ['text'], usable, wrong);
-      } catch (e) { return failure(e, UNREACHED); }
-      const text = mergedText(reply);
-      if (!text || overTarget(text)) return fail({ kind: 'failed', message: UNUSABLE_REPLY });
-      return ok({ text });
     },
     async reword(i) {
       // in parts of up to `limits.checklistBatch`, fewer when the output is small, halved after a cut-off (parts.ts); a

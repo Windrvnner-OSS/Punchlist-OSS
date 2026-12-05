@@ -89,7 +89,7 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     await store.dispatch(SetResponse, { dealId, questionId: q5.id, response: 'Answer v2 (corrected)' });
     later();
     const second = await exportQaLog(store, dealId);
-    expect(second.ok && second.value).toMatchObject({ status: 'written', updated: 1, kept: [] });
+    expect(second.ok && second.value).toMatchObject({ status: 'written', updated: 1 });
     expect(row(folder, 5)).toBe('5,Question 5: please confirm item 5.,Answer v2 (corrected)');
     expect(leftovers(folder)).toEqual([]);
     expect(fs.readdirSync(path.join(folder, '01. Archive'))).toHaveLength(2);   // both versions replaced are kept, dated

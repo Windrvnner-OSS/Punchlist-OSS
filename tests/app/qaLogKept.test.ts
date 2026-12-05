@@ -171,7 +171,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     await raced(folder, store, dealId, sroe, sroe);   // the new file is sroe's again (saved twice)
     later();
     const r = await exportQaLog(store, dealId);
-    expect(r.ok && r.value).toMatchObject({ status: 'written', kept: [] });
+    expect(r.ok && r.value).toMatchObject({ status: 'written' });
     const l = lines(path.join(folder, FILE));
     expect(l[3]).toBe(`3,${text(3)},sroe on 3,`); expect(l.filter((x) => x.includes('sroe\'s own question'))).toHaveLength(1);
     expect(kept(folder)).toEqual([]);
@@ -182,7 +182,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     await raced(folder, store, dealId, (s) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''] }), (s) => s + 'x,y,,\r\n');
     await store.dispatch(SetResponse, { dealId, questionId: q(4).id, response: 'Answer 4' });
     const r = await exportQaLog(store, dealId);
-    expect(r.ok && r.value).toMatchObject({ status: 'written', kept: [] });
+    expect(r.ok && r.value).toMatchObject({ status: 'written' });
     expect(lines(path.join(folder, FILE))[3]).toBe(`3,${text(3)},,`);
     expect(kept(folder)).toHaveLength(1);
   }, 120_000);
@@ -194,7 +194,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     const samsBytes = fs.readFileSync(path.join(folder, kept(folder)[0]), 'utf8');
     later();
     const r = await exportQaLog(store, dealId);
-    expect(r.ok && r.value).toMatchObject({ status: 'written', kept: [], unmerged: 1 });   // the notice says so
+    expect(r.ok && r.value).toMatchObject({ status: 'written', unmerged: 1 });   // the notice says so
     expect(lines(path.join(folder, FILE))[3]).toBe(`3,${text(3)},,`);
     expect(kept(folder)).toEqual([]); expect(archive(folder).filter((a) => a.n.includes('saved meanwhile')).map((a) => a.s)).toEqual([samsBytes]);
   }, 120_000);
@@ -213,7 +213,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     expect(kept(folder)).toHaveLength(1);
     expect(asked.map((a) => a.rows.map((x) => x.line))).toEqual([[101, 901]]);   // sheet lines, counted from 1
     r = await exportQaLog(store, dealId, async (ask) => ask.map((a) => a.rows.findIndex((x) => x.line === 901)));
-    expect(r.ok && r.value).toMatchObject({ status: 'written', kept: [], unmerged: 0 });
+    expect(r.ok && r.value).toMatchObject({ status: 'written', unmerged: 0 });
     const l = lines(log); expect([l[100], l[900]]).toEqual([`,${CAP},,`, `,${CAP},Final answer from sroe,`]);
     expect(kept(folder)).toEqual([]);
   }, 120_000);
@@ -251,12 +251,14 @@ describe('an edit kept aside in the log\'s folder', () => {
       if (where(p).includes('saved meanwhile')) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return write(p, data, o);
     }) as typeof fs.writeFileSync);
     refuse();
-    const r = await exportQaLog(store, dealId); expect(r.ok && r.value).toMatchObject({ status: 'written', unmerged: 0 });
+    const r = await exportQaLog(store, dealId);
+    expect(r.ok && r.value).toMatchObject({ status: 'written', unmerged: 0 });
     const log = path.join(folder, FILE); expect(lines(log)[3]).toBe(`3,${text(3)},sroe on 3,`); expect(kept(folder)).toEqual([expect.stringMatching(/\.kept$/)]);
     expect(q(3).response).toBe('sroe on 3');
     write(log, fs.readFileSync(log, 'utf8').replace(`3,${text(3)},sroe on 3,`, `3,${text(3)},,`));   // ldoe clears sroe's answer in Excel
     await store.dispatch(SetResponse, { dealId, questionId: q(4).id, response: 'Answer 4' });
-    const again = await exportQaLog(store, dealId); expect(again.ok && again.value).toMatchObject({ status: 'written', kept: [] });
+    const again = await exportQaLog(store, dealId);
+    expect(again.ok && again.value).toMatchObject({ status: 'written' });
     expect(lines(log)[3]).toBe(`3,${text(3)},,`); expect(kept(folder)).toHaveLength(1);
     expect(q(3).response).toBe('');
     vi.mocked(fs.writeFileSync).mockRestore();                                         // the archive takes it now
@@ -274,10 +276,13 @@ describe('an edit kept aside in the log\'s folder', () => {
     const write = fs.writeFileSync; const where = trackPaths(); vi.spyOn(fs, 'writeFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, data: Uint8Array, o?: fs.WriteFileOptions) => {
       if (where(p).includes('saved meanwhile')) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return write(p, data, o);
     }) as typeof fs.writeFileSync);
-    const r = await exportQaLog(store, dealId); expect(r.ok && r.value).toMatchObject({ status: 'written', unmerged: 0 });   // not filed yet: it is still in the folder
+    const r = await exportQaLog(store, dealId);
+    // Not filed yet: it is still in the folder.
+    expect(r.ok && r.value).toMatchObject({ status: 'written', unmerged: 0 });
     const log = path.join(folder, FILE); expect(lines(log)[3]).toBe(`3,${text(3)},sroe on 3,`); expect(kept(folder)).toEqual([expect.stringMatching(/\.left$/)]);
     vi.mocked(fs.writeFileSync).mockRestore();                                         // the archive takes it now
-    const again = await exportQaLog(store, dealId); expect(again.ok && again.value).toMatchObject({ status: 'written', unmerged: 1 });
+    const again = await exportQaLog(store, dealId);
+    expect(again.ok && again.value).toMatchObject({ status: 'written', unmerged: 1 });
     expect(kept(folder)).toEqual([]); expect(archive(folder).filter((a) => a.n.includes('saved meanwhile')).map((a) => a.s.split('\r\n')[20])).toEqual([`20,${text(20)},sroe on 20,`]);
     expect(lines(log).some((x) => x.includes('sroe on 20'))).toBe(false);
   }, 120_000);
@@ -288,7 +293,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     const wait = Date.now() + 30; while (Date.now() < wait) { /* a moment after: a copy made in the same tick of the file system's clock can't be told apart */ }
     fs.writeFileSync(path.join(folder, ARC, 'Proseware Q&A log 2026-11-17 1001.csv'), lroe);   // another PC's update, archiving ldoe's file
     later();
-    const r = await exportQaLog(store, dealId); expect(r.ok && r.value).toMatchObject({ status: 'written', kept: [] });
+    const r = await exportQaLog(store, dealId); expect(r.ok && r.value).toMatchObject({ status: 'written' });
     const l = lines(path.join(folder, FILE)); expect([l[3], l[11]]).toEqual([`3,${text(3)},sroe on 3,`, `11,${text(11)},ldoe on 11,`]);
   }, 120_000);
 
@@ -301,7 +306,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     const real = vi.mocked(fs.statSync).getMockImplementation()!; const t0 = Date.now() + 20; while (Date.now() < t0) { /* the next files are later */ }
     vi.mocked(fs.statSync).mockImplementation(((f: fs.PathLike, o?: never) => { const s = real(f, o) as fs.Stats; return s && s.ctimeMs > t ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 }) : s; }) as never);
     const r = await exportQaLog(store, dealId);
-    expect(r.ok && r.value).toMatchObject({ status: 'written', kept: [], unmerged: 0 });
+    expect(r.ok && r.value).toMatchObject({ status: 'written', unmerged: 0 });
     const l = lines(path.join(folder, FILE));
     expect([l[3], l[11]]).toEqual([`3,${text(3)},sroe on 3,`, `11,${text(11)},ldoe on 11,`]);
     expect(kept(folder)).toEqual([]);
@@ -315,7 +320,8 @@ describe('an edit kept aside in the log\'s folder', () => {
     vi.spyOn(fs, 'statSync').mockImplementation(((f: fs.PathLike, o?: never) => { const s = st(f, o) as fs.Stats; return s && s.ctimeMs <= t ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: t }) : s; }) as never);
     const real = vi.mocked(fs.statSync).getMockImplementation()!; const t0 = Date.now() + 20; while (Date.now() < t0) { /* the next files are later */ }
     vi.mocked(fs.statSync).mockImplementation(((f: fs.PathLike, o?: never) => { const s = real(f, o) as fs.Stats; return s && s.ctimeMs > t ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 }) : s; }) as never);
-    const r = await exportQaLog(store, dealId); expect(r.ok && r.value).toMatchObject({ status: 'written', kept: [], unmerged: 0 });
+    const r = await exportQaLog(store, dealId);
+    expect(r.ok && r.value).toMatchObject({ status: 'written', unmerged: 0 });
     const l = lines(path.join(folder, FILE)); expect([l[3], l[11]]).toEqual([`3,${text(3)},sroe on 3,`, `11,${text(11)},ldoe on 11,`]);
     expect(kept(folder)).toEqual([]);
   }, 120_000);

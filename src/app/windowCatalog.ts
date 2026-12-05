@@ -26,6 +26,7 @@ import { savePreferenceChange } from './localSettings';
 
 type Session = ReturnType<typeof createCatalogSession>;
 export type WindowRequest =
+  | { name: 'MarkQuestionsSeen'; input: { dealId: string; questions: string[] } }
   | WindowRecordRequest
   | WindowDealOperation
   | WindowDealRead

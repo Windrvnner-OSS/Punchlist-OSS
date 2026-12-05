@@ -82,7 +82,7 @@ it('exports matching firms at deal scale while showing every original spelling',
 
 it('keeps screen-only Q&A filters out of the export and shows zero counts for firms without matching rows', () => {
   const state = portfolioState();
-  for (const status of ['changed', 'versions'] as const) {
+  for (const status of ['changed'] as const) {
     state.ui.qaFilter = { status, workstream: 'Technical', text: 'unlisted transfer agent' };
     const filter = qaFilterFromPage(state, deal.id);
     expect(filter).toEqual({ status: 'all', workstream: 'Technical', askedBy: firms });

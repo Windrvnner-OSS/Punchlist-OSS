@@ -9,7 +9,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
 import { KeepQaLog, SetQaLogFolder, RestoreQaLogs } from '../../src/app/commands/qaLogs';
 import { Undo } from '../../src/app/commands/undo';
-import { dealQuestions, qaVersions, qaChanged } from '../../src/app/state';
+import { dealQuestions, qaChanged } from '../../src/app/state';
 import { entriesOf } from '../../src/app/commands/keptVersions';
 import {
   keepImportedLog, chooseLogFolder, exportQaLog, updateQaLog, logName, logOf, logChoice, logTakenBy,
@@ -132,7 +132,7 @@ describe('a deal\'s Q&A log', () => {
       response: 'Fabrikam',
     });
     await store.dispatch(SetResponse, { dealId, questionId: q2.id, response: 'Fabrikam Construction, fixed price' });
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', updated: 1, kept: [] } });
+    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', updated: 1 } });
     expect(saves[0].steps).toEqual([{ kind: 'cell', row: 2, col: 2, value: 'Fabrikam Construction, fixed price' }]);
   });
   it('clears a response erased in the app, when the file still holds what it took in (#39)', async () => {
@@ -140,7 +140,7 @@ describe('a deal\'s Q&A log', () => {
     const { store, dealId } = await make(f);
     const q2 = dealQuestions(store.get(), dealId)[1];
     await store.dispatch(SetResponse, { dealId, questionId: q2.id, response: '' });
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', updated: 1, kept: [] } });
+    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', updated: 1 } });
     expect(saves[0].steps).toEqual([{ kind: 'cell', row: 2, col: 2, value: '' }]);
     expect(logOf(store, dealId)!.last!.sent[q2.id].response).toBe('');
   });
@@ -171,16 +171,17 @@ describe('a deal\'s Q&A log', () => {
     const { store, dealId } = await make(f); const q2 = dealQuestions(store.get(), dealId)[1];
     // changed in the file; the app's still says Fabrikam
     box.file = at('Fabrikam SA, signed November 14');
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 1, kept: [] } }); expect(saves).toEqual([]);
+    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 1 } });
+    expect(saves).toEqual([]);
     const q = store.get().questions[q2.id];
     expect([
       q.response,
-      qaVersions(store.get(), q),
       qaChanged(store.get(), q),
       logOf(store, dealId)!.last!.changed[q2.id],
-    ]).toEqual(['Fabrikam SA, signed November 14', '', ['response'], { response: 'Fabrikam' }]);
+    ]).toEqual(['Fabrikam SA, signed November 14', ['response'], { response: 'Fabrikam' }]);
     // the next update finds nothing to write, and the question no longer counts as changed then
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 0, updated: 0, kept: [] } }); expect(saves).toEqual([]);
+    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 0, updated: 0 } });
+    expect(saves).toEqual([]);
   });
   it('re-reads after a competing app edit during the workbook save', async () => {
     const rows = (r: string) => [['1', 'What is the DSCR?', ''], ['2', 'Who is the EPC contractor?', r]];
@@ -233,9 +234,11 @@ describe('a deal\'s Q&A log', () => {
       mapping: suggestMapping(cols4), make: true, rows: box.file.rows,
     });
     box.file = at('Outstanding', '11/20/2026');
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 1, kept: [] } }); expect(saves).toEqual([]);
+    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 1 } });
+    expect(saves).toEqual([]);
     const q = store.get().questions[q2.id];
-    expect([q.status, q.responded, qaVersions(store.get(), q), qaChanged(store.get(), q).sort()]).toEqual(['open', '2026-11-20', '', ['responded', 'status']]);
+    expect([q.status, q.responded, qaChanged(store.get(), q).sort()])
+      .toEqual(['open', '2026-11-20', ['responded', 'status']]);
   });
   it('takes the workbook response on the first update after adoption', async () => {
     const { f, saves } = files({
@@ -303,7 +306,10 @@ describe('a deal\'s Q&A log', () => {
   });
   it('leaves the file alone when it already holds everything', async () => {
     const { f, saves } = files(); const { store, dealId } = await make(f);
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', added: 0, answered: 0, updated: 0 } }); expect(saves).toEqual([]);
+    expect(await exportQaLog(store, dealId)).toMatchObject({
+      value: { status: 'written', added: 0, answered: 0, updated: 0 },
+    });
+    expect(saves).toEqual([]);
   });
   it('says so when the file is not where it was, and can be found again in another folder', async () => {
     const gone = fail({ kind: 'notFound', message: 'The Q&A log isn’t at X:\\Deals\\Proseware\\Q&A\\Lender A Q&A.xlsx any more' });

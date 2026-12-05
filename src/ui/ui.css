@@ -1410,59 +1410,18 @@ select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--opti
 @media (max-width:1100px){.cfl-v{padding:10px 12px;row-gap:8px}.qpanel.conflict{padding-bottom:12px}.cfl .cfl-f .lbl{margin-bottom:2px}}
 .delrow.twin .dtext b{display:block;-webkit-line-clamp:none;overflow:visible}
 .delrow.nocode .dtext{grid-template-columns:minmax(0,1fr)}.delrow.nocode .dtext>*{grid-column:1}   /* a finding has no number: its title starts at the edge */
-/* Resolve: a question in two versions with the Q&A log, side by side (the conflict-screen design). The title
-   and the buttons stay; the body between them scrolls as one, so a long response is read whole at 1024x640 too. */
-.scrim .dlg.rsvdlg{width:720px;height:min(612px,calc(100vh - 32px - var(--notices-h,0px)));display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}   /* one height: the arrows and buttons stay put while stepping */
-/* edge to edge, as the footer's rule */
-.rsvdlg .shead{flex:none;gap:8px;margin:0 -26px 6px;padding:0 26px 10px;border-bottom:1px solid var(--line)}
-.rsvdlg .shead h2{margin-right:auto}
-/* the stepper (choiceCards.tsx): "3 of 112", then Previous and Next */
 .rsv-nav{display:flex;gap:8px}.rsv-nav .btn.sm.ico{width:28px;height:28px;padding:0;display:inline-grid;place-items:center}
 .stp-pos{margin:0 2px 0 0;font-size:12.5px;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
-.rsv-body{flex:1 1 auto;min-height:0;overflow-y:auto;scroll-padding:26px 0 16px;margin:0 -28px;padding:0 28px 16px;scrollbar-width:thin;scrollbar-color:var(--ink-3) transparent}
-.rsv-q{margin:20px 0 16px}
 .rsv-k{font-size:13px;font-weight:600;color:var(--ink);margin:0 0 4px}
-.rsv-qt{font-size:13px;line-height:1.6;color:var(--ink)}
-.rsv-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:16px}
-.rsv-c,.rsv-m{display:flex;flex-direction:column;min-width:0}
-.rsv-m{margin-top:16px}
-/* the third choice, under the two and the same card as a version: unpicked it offers the merge with the AI mark, and a
-   merge already drafted shows its text with the AI draft's dashed edge (--ink-3; the accent is for what is picked) */
-/* the AI mark sits on the words' baseline so it reads centered (it sat high) */
-.rsv-offer{display:flex;align-items:baseline;gap:8px;flex:none}
-.rsv-offer .aim{color:var(--accent);font-size:11px;font-weight:600;letter-spacing:.4px}
-.rsv-r.rsv-draft{outline:1px dashed var(--ink-3);outline-offset:-1px}.rsv-r[aria-disabled="true"]{opacity:.45;cursor:default}
 .rsv-l{display:flex;gap:8px;align-items:center;min-width:0;height:20px;margin:0 0 6px;font-size:13px;white-space:nowrap}
-/* the two versions' headings stay at the top while the body scrolls, so a picked card always has its name and dot */
-.rsv-two .rsv-l{position:sticky;top:0;z-index:1;box-sizing:border-box;height:26px;margin:0;padding-bottom:6px;background:var(--menu-solid)}
-/* once the body has scrolled, the cards pass under them through a short fade, not a hard cut through a line of text */
-.rsv-body.scrolled .rsv-two .rsv-l::after{content:'';position:absolute;left:0;right:0;top:100%;height:22px;background:linear-gradient(var(--menu-solid) 40%,transparent);pointer-events:none}   /* a line tall (13px × 1.6), solid first, so no half line shows */
 .rsv-l b{font-weight:600;color:var(--ink)}.rsv-l span{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis}
 .rsv-dot{flex:none;width:14px;height:14px;box-sizing:border-box;border-radius:50%;border:1.5px solid var(--ink-3)}
-/* picked: a gray check mark in place of the dot (a selection is marked in gray, not the accent) */
 .rsv-dot.on{border:0;color:var(--ink-2);display:inline-grid;place-items:center}
 .rsv-dot.on svg{display:block}
-.rsv-r{flex:1 1 auto;box-sizing:border-box;margin:0;padding:10px 12px;border-radius:var(--r-ctl);background:var(--card);outline:1px solid var(--line);outline-offset:-1px;font-size:13px;line-height:1.6;color:var(--ink);cursor:pointer;white-space:pre-wrap;overflow-wrap:anywhere}
-.rsv-r:not([aria-disabled="true"]):hover{background:var(--card-hover)}
-.rsv-r[aria-checked="true"]{outline:2px solid var(--ink-2);outline-offset:-2px}
-/* the keyboard's place: a ring outside the card's own edge (an outline too, which would otherwise hide the app's focus ring), so focus and picked read apart */
-.rsv-r:focus-visible{box-shadow:0 0 0 2px var(--menu-solid),0 0 0 4px var(--accent)}
-/* cells that differ sit at the foot of each card, so they line up across the two */
-.rsv-c .rsv-r{display:flex;flex-direction:column}.rsv-c .rsv-t{flex:1 1 auto}
-.rsv-f{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:12px;row-gap:2px;font-size:12.5px}
-.rsv-t+.rsv-f{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
-.rsv-f>div{display:contents}.rsv-f dt{color:var(--ink-2)}.rsv-f dd{margin:0;color:var(--ink)}
-textarea.rsv-r.draftbox.atlimit{outline:2px solid var(--high)}   /* at the Excel cell limit */
-textarea.rsv-r.draftbox{field-sizing:content;min-height:calc(5 * 1.6em + 20px);resize:none;cursor:text;outline:2px dashed var(--accent);outline-offset:-2px;border:0;font:inherit;font-size:13px;line-height:1.6}
-.rsv-keep{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:10px;font-size:12.5px;color:var(--ink-2)}
-.rsv-kf{display:flex;align-items:center;gap:8px}
-.rsvdlg .xfoot{flex:none;display:flex;align-items:center;gap:8px;margin:0 -28px;padding:14px 28px 22px;
-  border-top:1px solid var(--line)}
-.rsvdlg #rsv-keep{min-width:128px;justify-content:center}
 @media (forced-colors:active){
-  .rsv-r[aria-checked="true"]{outline-color:Highlight}
   .rsv-dot.on{color:Highlight}
 }
+
 /* "Where does this edit go?": a kept edit's row that reads like several of the log's, placed by the person */
 .pkdlg{width:620px;max-width:calc(100vw - 48px)}
 .pkdlg .shead{border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:0}
@@ -1604,16 +1563,22 @@ textarea.rsv-r.draftbox{field-sizing:content;min-height:calc(5 * 1.6em + 20px);r
 .scrim::before{content:"";position:fixed;inset:0;z-index:-1;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);pointer-events:none}
 /* a dialog's parts that stay put while its body scrolls take the dialog's own glass: what scrolls under them is blurred, not cut;
    the blur goes on only while something is under them (dialogs.tsx), since over nothing it shows as a band */
-.imdlg .shead,.imdlg .xfoot,.dlg>.acts,.rsv-two .rsv-l,.lnkdlg .lgrp{background:transparent}
-.dlg.under-top .shead,.dlg.under-foot .xfoot,.dlg.under-foot>.acts,.rsv-two .rsv-l,.lnkdlg .lgrp{-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
-.rsv-body.scrolled .rsv-two .rsv-l::after{content:none}
+.imdlg .shead,.imdlg .xfoot,.dlg>.acts,.lnkdlg .lgrp{background:transparent}
+.dlg.under-top .shead,.dlg.under-foot .xfoot,.dlg.under-foot>.acts,.lnkdlg .lgrp{
+  -webkit-backdrop-filter:blur(12px);
+  backdrop-filter:blur(12px)
+}
 /* in light, the grays under ink fall below 4.5:1 on this glass: a footer line and a review's old wording go one step darker */
 :root[data-theme="light"] .dlg .xfoot,:root[data-theme="light"] .dlg .xfoot .err{color:var(--ink)}
 :root[data-theme="light"] .dlg .rv-was{color:var(--ink-2)}
 @media (forced-colors:active){
   .colmenu,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,.sdrop,.rsearch.float,.ref .pop,.dlg{
     background:Canvas;-webkit-backdrop-filter:none;backdrop-filter:none}
-  .imdlg .shead,.imdlg .xfoot,.dlg>.acts,.rsv-two .rsv-l,.lnkdlg .lgrp{background:Canvas;-webkit-backdrop-filter:none;backdrop-filter:none}
+  .imdlg .shead,.imdlg .xfoot,.dlg>.acts,.lnkdlg .lgrp{
+    background:Canvas;
+    -webkit-backdrop-filter:none;
+    backdrop-filter:none
+  }
   .scrim::before{-webkit-backdrop-filter:none;backdrop-filter:none}
 }
 /* an item no longer in the firm's list (linking design, section 5): a small icon at the end of its words' column, the same place on every row, kept in sight when they run to two lines */

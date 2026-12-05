@@ -132,86 +132,7 @@ export const RestoreQaLogs = define({
   },
 });
 
-/**
- * A person chooses between the two versions of a question's cells (the app's, and the Q&A log's, as the last update left
- * them in `kept`). `set`: the fields the app takes, in its own terms (the log's version, or a merged response); empty when
- * the app's version is kept. `sent`: what the log's cells are to be recorded as holding of the app's, so the next update
- * writes the choice into the file (or leaves it, where the log already says it). The choice is kept on the question
- * (`logPick`, for the update `of`), so it writes that one record and its finding, never the deal's log record. One step,
- * so one Undo puts the question back.
- */
-export const ChooseQaVersion = define({
-  name: 'ChooseQaVersion',
-  description: 'Choose between a question\'s version and the Q&A log\'s version of the cells where both changed',
-  confirms: false,
-  input: z.object({
-    dealId: DealId,
-    questionId: QuestionId,
-    /** the update the choice answers: its `last.at` */
-    of: z.string().describe('The update of the log that the choice answers'),
-    set: z.record(z.string(), z.string())
-      .describe('By field, the values the app takes; empty to keep the app\'s version'),
-    sent: z.record(z.string(), z.string()).describe('By field, the values to record as the app\'s in the next update'),
-    /** 'ai': the response is a merged draft used as the AI wrote it */
-    origin: z.enum(['ai', 'human']).default('human')
-      .describe('Whether the response is a merged draft used as written, or a person\'s'),
-  }),
-  targets: (s, i) => { const q = s.questions[i.questionId]; return [i.questionId, ...(q?.linkedFinding ? [q.linkedFinding] : [])]; },
-  plan(state, input, ctx) {
-    const d = state.deals[input.dealId]; const log = d?.qaLogs[0]; if (!d || !log?.last) return fail(notFound('This deal has no Q&A log yet', input.dealId));
-    // a choice made against an update that another has replaced since is about cells the person no longer sees
-    if (log.last.at !== input.of) return fail(rejected('The Q&A log was updated since. Open the question again'));
-    const q = state.questions[input.questionId]; if (!q || q.dealId !== d.id) return fail(notFound('Question not found', input.questionId));
-    const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
-    const r = applyVersion(q, input.set, ctx, linked, input.origin);
-    if (!r.ok) return r;
-    const { finding } = r.value;
-    const had = q.logPick?.of === input.of ? q.logPick.sent : {};
-    const next: Question = { ...r.value.next, logPick: { of: input.of, sent: { ...had, ...input.sent } }, updatedAt: ctx.at };
-    // nothing is thrown away: the app's version, when the log's or a merged one is taken over it, is listed
-    // under Deleted, "Superseded by" the person who chose, and can be restored there (keptVersions). The log's version, when
-    // the app's is kept, is not lost either: the update saves the file it replaces to the folder's archive first.
-    // the same words with only the AI label changed (a merge used as drafted that repeats the app's) set nothing aside
-    const aside = keepAside('question', d.id, q.id, [{ snapshot: q, by: ctx.actor, from: 'In the app', at: q.updatedAt, edited: true }], [{ ...r.value.next, provenance: q.provenance }], state.tombstones);
-    const upserts: any[] = [{ kind: 'question', record: next, expectedRev: q.rev }, ...aside.upserts];
-    if (finding && linked) upserts.push({ kind: 'finding', record: finding, expectedRev: linked.rev });
-    return ok({ dealId: d.id, upserts, ...(aside.ids.length ? { index: { dealId: d.id, add: aside.ids.map((id) => ({ kind: 'tombstone' as const, id })) } } : {}),
-      audit: [{ kind: 'edited', recordId: q.id, dealId: d.id, text: 'Version chosen' }],
-      inverse: { command: 'RestoreQaVersion', input: { dealId: d.id, questionId: q.id, of: input.of, snapshot: q, finding: finding && linked ? linked : null, entries: aside.ids } } });
-  },
-});
-
-/** Undo of a choice between versions: the question (its choice with it) and its finding's mark as they were */
-export const RestoreQaVersion = define({
-  name: 'RestoreQaVersion',
-  description: 'Take back a choice between versions: the question and its finding go back as they were',
-  confirms: false,
-  input: z.object({
-    dealId: DealId,
-    questionId: QuestionId,
-    /** the update the choice answered */
-    of: z.string().describe('The update of the log that the choice answered'),
-    snapshot: Question.describe('The question as it was'),
-    finding: Finding.nullable().describe('The linked finding as it was, or null when it was left alone'),
-    /** the Deleted entries the choice made */
-    entries: z.array(z.string()).default([]).describe('The Deleted entries the choice made, which go again'),
-  }),
-  targets: (s, i) => { const q = s.questions[i.questionId]; return [i.questionId, ...(q?.linkedFinding ? [q.linkedFinding] : []), ...i.entries]; },
-  plan(state, input, ctx) {
-    const q = state.questions[input.questionId]; if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
-    // once an update has written the choice into the file, putting the question back would not bring the two versions back
-    if (state.deals[input.dealId]?.qaLogs[0]?.last?.at !== input.of) return fail(rejected('The Q&A log was updated since, with this choice in it. Change the question instead'));
-    const upserts: any[] = [{ kind: 'question', record: { ...input.snapshot, rev: q.rev, updatedAt: ctx.at }, expectedRev: q.rev }];
-    const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
-    if (input.finding && linked) upserts.push({ kind: 'finding', record: { ...input.finding, rev: linked.rev, updatedAt: ctx.at }, expectedRev: linked.rev });
-    // the version the choice set aside is the question again: its entry under Deleted goes (one restored meanwhile is gone already)
-    const entries = input.entries.filter((id) => state.tombstones[id]);
-    return ok({ dealId: input.dealId, upserts, ...(entries.length ? { removes: entries.map((id) => ({ kind: 'tombstone' as const, id, rev: null })), index: { dealId: input.dealId, remove: entries.map((id) => ({ kind: 'tombstone' as const, id })) } } : {}),
-      audit: [{ kind: 'edited', recordId: q.id, dealId: input.dealId, text: 'Restored' }] });
-  },
-});
-
-function applyVersionField(
+function applyLogField(
   question: Question,
   field: string,
   value: string,
@@ -228,23 +149,18 @@ function applyVersionField(
   return edited.ok ? ok(edited.value.record) : edited;
 }
 
-/**
- * A question with a version's fields set (`set`, in the app's own terms), as ChooseQaVersion and TakeFromQaLog set them: the
- * response first (`origin`: 'ai' for a merged draft used as the AI wrote it, as AcceptDraft labels one), so a status of
- * Answered taken with it finds one, its finding's mark with it; a status is taken as it is,
- * as a version is put back. Fails when the result is not a valid question.
- */
-function applyVersion(
+/** Apply the log’s response first so a taken Answered status has a response. */
+function applyLogCells(
   question: Question,
   set: Record<string, string>,
   ctx: { at: string; actor: string },
   linked: Finding | undefined,
-  origin: 'ai' | 'human' = 'human',
 ): Result<{ next: Question; finding?: Finding }> {
   let next = question;
   let finding: Finding | undefined;
   if (set.response !== undefined) {
-    const provenance = set.response.trim() ? { origin, sources: [], actor: ctx.actor, at: ctx.at } : undefined;
+    const provenance = set.response.trim()
+      ? { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at } : undefined;
     const response = setResponse(next, set.response, provenance, linked, ctx);
     if (!response.ok) return response;
     next = response.value.question.record;
@@ -252,19 +168,18 @@ function applyVersion(
   }
   for (const [field, value] of Object.entries(set)) {
     if (field === 'response') continue;
-    const edited = applyVersionField(next, field, value, ctx);
+    const edited = applyLogField(next, field, value, ctx);
     if (!edited.ok) return edited;
     next = edited.value;
   }
-  if (!Question.safeParse(next).success) return fail(rejected(`Q${question.n}: that version cannot be used as it is`));
+  if (!Question.safeParse(next).success) {
+    return fail(rejected(`Q${question.n}: the log’s changes cannot be used as they are`));
+  }
   const checked = checkQuestion(next); if (!checked.ok) return checked;
   return ok({ next, ...(finding ? { finding } : {}) });
 }
 
-/**
- * The log's cells for a question, without any the app changed after the update compared it: that is the person's newer
- * edit, so the cell is left for two versions (#40)
- */
+/** Refuse the take if a question or the linked log changed after comparison (#1739). */
 function logTakeRevisions(
   dealId: string, dealRev: number | undefined, questions: Record<string, number>,
 ): NonNullable<Plan['expects']> {
@@ -335,7 +250,7 @@ export const TakeFromQaLog = define({
       if (!Object.keys(set).length) continue;
       const original = findingForLogTake(question, state.findings);
       const linked = original && (findingEdits.get(original.id)?.latest ?? original);
-      const applied = applyVersion(question, set, ctx, linked);
+      const applied = applyLogCells(question, set, ctx, linked);
       if (!applied.ok || applied.value.next === question) continue;
       upserts.push({ kind: 'question', record: applied.value.next, expectedRev: question.rev });
       snapshots.push(question);

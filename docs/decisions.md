@@ -89,9 +89,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - While the response is empty, a waiting draft stands in its place, labeled "Draft Response"; beside a response or typed text, the draft appears under the box.
 - The table has no Draft column; when there is no response, a draft appears in the Response cell after the AI mark.
 - Responded By and its date appear beside the Response label when filled, and only on hover or focus when empty.
-- Changes from the Q&A log are marked in the row with Changed, Two Versions, and **Resolve**. While any such rows exist, Changed and Two Versions are also filters. A row in two versions has a 3px stripe, and its Response cell says only "Two versions". A changed cell shows the log's icon, with the old value in its tooltip, until the question is opened (option A).
-- **Resolve** shows the app's version and the log's version side by side, with **Keep Selected** and **Merge Both Versions** (which writes an AI draft; **Draft Again** redoes it). A choice belongs to its own question. The app's version, if not kept, goes to Deleted; the log's version stays in the archived file.
-- A merged response typed or edited in **Resolve** whose question is resolved elsewhere moves to the question's response box, unsaved and marked Changed elsewhere, until **Keep Mine** or **Take Theirs**. Unsaved text already in the box stays first, with the merge after it; there is no dialog to choose between them. An untouched AI merge is dropped (#939).
+- Changes taken from the Q&A log show the log icon, with the old value on hover, and appear under Changed.
+  Opening a question or running `mark questions <numbers> seen` clears its mark on this PC until a later update (#1739).
+- A two-PC question conflict keeps its stripe and version count in the Response cell, or Status when Response is hidden.
 - The workstream filter is a filter button that opens the app's own menu: "All workstreams", the workstreams from A to Z, and "No workstream".
 - The table shows two lines of each response. **More** picks the columns shown (Responded By and Response Date start hidden), which never changes what Export or the log carries. Status is left out while every row shown has the same status. The page returns as it was left, per deal.
 - Scrolling down tucks the deal's header row away, and scrolling up brings it back. Column heads stay in place (#593).
@@ -122,7 +122,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   when it names no one and differs from the question's sender (#1779).
 - The CLI preview lists changes to retained cells apart from its field changes. It quotes headings and values if the
   plain summaries match (#1779).
-- Export and Update Q&A Log use the question's own fields (#1779).
+- Export and Q&A log updates use the question's own fields (#1779).
 - A later import replaces a retained mapped cell with its new text and leaves it alone when blank or unmapped.
   It clears a retained sender cell when the incoming value names someone or matches the stored sender (#1779).
 - Q&A import keeps non-blank unmapped cells with their headings verbatim, in file order. A row with such cells
@@ -134,16 +134,16 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   never count as changes on their own. Replacing a different retained value with an export value counts as a change.
   The import keeps them when it creates, restores, or otherwise changes the question (#1779).
 - Marking imported questions that have a response as Answered is optional and off by default.
-- Q&A import, its preview, and Update Q&A Log find each row’s question by number, exact text and matching sender, then
-  by exact text and matching sender (Submitted by, under the name rule below). A blank sender matches any sender, the
-  same sender first. A matched deleted question
-  is restored. Update Q&A Log also checks the last sender it wrote. Counts and field changes come from the import plan
+- Q&A import, its preview, and Q&A log updates find each row’s question by number, exact text and matching sender,
+  then by exact text and matching sender (Submitted by, under the name rule below). A blank sender matches any sender,
+  the same sender first. A matched deleted question is restored. A log update also checks the last sender it wrote.
+  Counts and field changes come from the import plan
   (#1080). For unmatched rows, the preview can suggest a question with the same words after setting aside capitals,
   spacing and punctuation. Suggestions apply only when accepted. An unmatched row becomes a new question.
 - New imported questions take the next main-log numbers in file order, after every live and deleted number (#1770).
 - A row's number is preferred, as in an XLOOKUP, and rows the number does not settle match in file order. A lender
   file's own numbers can differ from the log's, so a row with a number matches the question of the same words and sender that holds it (#1770).
-- A question number is read one way, by the import and by Update Q&A Log: digits with an optional prefix and a closing
+- A question number is read one way, by the import and by log updates: digits with an optional prefix and a closing
   dot or parenthesis, such as 4, Q4, #004, A-4 and 4. (#1770).
 - A Q&A import has one behavior: update what matches and add the rest. The command line and MCP get the same full
   preview as the window, one list at a time and a page at a time: every row with its outcome (updated with each field
@@ -165,13 +165,16 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - An import can make a spreadsheet the deal's log ("Make this the deal's Q&A log", checked for a file with two or more parties). If there is no log, the first update creates one in the app's layout, in a folder a person picks. A later party's file only adds and updates questions and is never written to.
 - Updates add no columns and never write to a formula cell. To reply to one party, use Export filtered by Submitted By.
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
-  and review in Import Q&A Log before Update Q&A Log writes to the file. Update Q&A Log also asks for review if a saved
+  and review in Import Q&A Log before a log update writes to the file. An update also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
-- **Update Q&A Log** brings every column up to date and first saves the old version to the folder's archive; it never deletes anything else. A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), `limits.logRetries` times (default 40, 20 minutes); the notice names who has it open only when the lock file does.
+- A Q&A log update first archives the file it replaces and never deletes anything else.
+  A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
+  times (default 40, 20 minutes). The notice names who has it open only when the lock file does.
 - An edit made in the log wins over the app's value, exactly as written. Party names and workstreams use the name
   rule (#262). Every other cell is compared character for character as the file holds it, so a "?" stays a "?".
   Each format keeps its own storage, including line breaks and Excel's "_xHHHH_" control characters (#1149).
-  Matching a row to a question only picks its row and never changes text. Where both changed, two versions are kept.
+  Matching a row to a question only picks its row and never changes text. When both changed,
+  the log’s value wins and the displaced app value is recoverable from Deleted or by Undo (#1739).
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
 - An edit saved to the log just before an update moved the log is merged in. Where its row is unclear, the person places it, and what can't be merged stays in the archive. "Not fully merged" comes first in the notice, which stays until dismissed.
 
@@ -683,7 +686,6 @@ These decisions are built and wait to be confirmed:
 - In the Q&A panel, the response box and a draft each show up to four lines, then scroll.
 - A draft that arrives while an empty response box has focus waits until the box loses focus.
 - The Q&A toolbar gives way in steps when its filters don't fit (built with option A).
-- Two versions and kept log edits share the update notice.
 - Once two PCs' imports of one list have synced, the second PC's Undo of its import is refused.
 - The recovered copy of a deal deleted elsewhere is built, including who sees it, what it holds, and its notice's wording (#220).
 - Reports with a named cadence in their title or folder stay independent across periods. Dated revisions of

@@ -15,7 +15,6 @@ import { StoreContext } from '../../src/ui/hooks';
 import { useSaveOut } from '../../src/ui/saveOut';
 import { AddUnresolvedDialog } from '../../src/ui/addUnresolved';
 import { CloseSettledDialog } from '../../src/ui/closeSettled';
-import { ResolveDialog } from '../../src/ui/resolve';
 import { IssuesListDialog } from '../../src/ui/issuesList';
 import { ImportDialog } from '../../src/ui/qaImport';
 import { ExportQaDialog } from '../../src/ui/transfer';
@@ -43,9 +42,6 @@ vi.mock('../../src/app/addUnresolved', async (original) =>
   swapped.wrap(await original(), ['prepareUnresolved', 'retryUnresolved', 'submitUnresolved']));
 vi.mock('../../src/app/settledView', async (original) =>
   swapped.wrap(await original(), ['settledPreview', 'settledChecklistAvailable']));
-vi.mock('../../src/app/drafting', async (original) => swapped.wrap(await original(), ['keepResponseVersion']));
-vi.mock('../../src/app/state', async (original) => swapped.wrap(await original(), ['qaKept']));
-vi.mock('../../src/app/qaLog', async (original) => swapped.wrap(await original(), ['logOf']));
 vi.mock('../../src/app/issuesList', async (original) =>
   swapped.wrap(await original(), ['readIssuesList', 'readPastedIssuesList', 'submitIssuesList']));
 vi.mock('../../src/app/qaImport', async (original) =>
@@ -53,9 +49,8 @@ vi.mock('../../src/app/qaImport', async (original) =>
 vi.mock('../../src/app/transfer', async (original) => swapped.wrap(await original(), ['exportQuestions']));
 
 const screens: HTMLDivElement[] = [];
-// Three tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
-// ignored here, not asserted: 'Close settled' rejects the catalog request, 'Resolve two versions' rejects
-// keepResponseVersion, and 'Start-up failure' rejects retryBoot.
+// Two tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
+// ignored here, not asserted: 'Close settled' rejects the catalog request and 'Start-up failure' rejects retryBoot.
 // Every rejection a port can produce is tested at the port, with its text shown.
 const ignoreRejection = () => {};
 beforeAll(() => {
@@ -196,27 +191,6 @@ describe('Close settled questions', () => {
     } finally {
       mock.mockRestore();
     }
-  });
-});
-
-describe('Resolve two versions', () => {
-  it('enables Keep again when the service rejects, and Keep works on the next click', async () => {
-    const { store, dealId } = await bigDeal();
-    const question = Object.values(store.get().questions)[0]!;
-    plan.qaKept = () => ({ response: 'The log’s reply' });
-    plan.logOf = () => ({ last: { at: 'update-1' } });
-    const calls = { count: 0 };
-    plan.keepResponseVersion = reject(calls, 'keepResponseVersion');
-    const host = await mount(store, <ResolveDialog dealId={dealId} questionId={question.id} />);
-    await inAct(() => host.querySelector<HTMLElement>('[data-pick="log"]')!.click());
-    const keep = () => host.querySelector<HTMLButtonElement>('.rsvdlg .btn.pri')!;
-    expect(keep().disabled).toBe(false);
-    await click(keep());
-    expect(calls.count).toBe(1);
-    expect(keep().disabled).toBe(false);
-    await click(keep());
-    expect(calls.count).toBe(2);
-    expect(keep().disabled).toBe(false);
   });
 });
 

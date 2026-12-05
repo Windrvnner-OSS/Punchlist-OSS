@@ -13,7 +13,6 @@ const aiOffered = {
   memo: true,
   issuesList: true,
   addresses: true,
-  merge: true,
   layout: true,
   research: true,
   stop: true,

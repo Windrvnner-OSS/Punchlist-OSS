@@ -394,14 +394,14 @@ try {
     await page.click('#qa-cols');
     await page.click('#qa-import');
     await page.waitForSelector('.immap');
-    const qaKept = await page.evaluate(() => ({
+    const keptQaForm = await page.evaluate(() => ({
       ws: document.querySelector('[data-immap="workstream"]').value,
       answered: document.querySelector('#im-answered')?.checked,
     }));
     say(
       'a failed Q&A import keeps its columns and answered choice, which cannot change while it runs',
-      locked && qaKept.ws === '' && qaKept.answered,
-      JSON.stringify({ locked, qaKept }),
+      locked && keptQaForm.ws === '' && keptQaForm.answered,
+      JSON.stringify({ locked, keptQaForm }),
     );
     say('no page errors', !page.errors.length, JSON.stringify(page.errors));
     await ctx.close();

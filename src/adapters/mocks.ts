@@ -475,14 +475,6 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const listed = (globalThis as { __addressed?: string[] }).__addressed ?? [];
     return i.questions.filter((q) => listed.includes(q.text)).map((q) => q.id);
   }),
-  // Stand-in for the model's merged response: the first version's sentences, then each of the second's that says something
-  // the first does not (fewer than half its telling words already said), so no fact is said twice. The real one rewrites.
-  merge: (i) => gate(opts, 'merge', () => {
-    const sentences = (t: string) => t.split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean);
-    const said = tellingWords(i.app);
-    const more = sentences(i.log).filter((x) => { const w = [...tellingWords(x)]; return w.length && w.filter((y) => said.has(y)).length < w.length / 2; });
-    return { text: [...sentences(i.app), ...more].join(' ') };
-  }),
   // Stand-ins for the fast model as a checklist is brought in. Rewording spells out a few common abbreviations and turns
   // "a / b" into a sentence; the real one is a model's judgment. Same meaning is two items sharing most of
   // their telling words and the same figures.

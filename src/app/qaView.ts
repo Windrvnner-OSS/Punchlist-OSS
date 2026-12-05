@@ -3,29 +3,25 @@ import { selectedWorkstream } from '../domain/order';
 import { workstreamPickList } from './workstreamPick';
 import { wordStartMatcher } from '../domain/words';
 import type { Scope } from './conversations';
-import { eligibleForDraft, hasLogVersion } from './drafting';
+import { eligibleForDraft } from './drafting';
 import {
-  dealQuestions, findingListed, listedFindings, qaChanged, qaListed, qaVersions, qaWorkstreamChoices,
+  dealQuestions, findingListed, listedFindings, qaChanged, qaListed, versionsWord, qaWorkstreamChoices,
   type Conflict, type State,
 } from './state';
-export { hasLogVersion } from './drafting';
 
 type QaFilter = State['ui']['qaFilter'];
 type StatusChoice = { status: QaFilter['status']; count: number | null };
 const STATUS_ORDER: QuestionStatus[] = ['open', 'answered', 'closed'];
 
 function statusChoices(state: State, rows: Question[], active: QaFilter['status']): StatusChoice[] {
-  const counts = { open: 0, answered: 0, closed: 0, changed: 0, versions: 0 };
+  const counts = { open: 0, answered: 0, closed: 0, changed: 0 };
   for (const question of rows) {
     counts[question.status]++;
     if (qaChanged(state, question).length) counts.changed++;
-    if (qaVersions(state, question)) counts.versions++;
   }
   const choices: StatusChoice[] = STATUS_ORDER.map((status) => ({ status, count: counts[status] }));
   choices.push({ status: 'all', count: null });
-  for (const status of ['changed', 'versions'] as const) {
-    if (counts[status] || active === status) choices.push({ status, count: counts[status] });
-  }
+  if (counts.changed || active === 'changed') choices.push({ status: 'changed', count: counts.changed });
   return choices;
 }
 
@@ -45,17 +41,21 @@ export function qaPageView(state: State, dealId: string, hasHeldResponse: (quest
     hasQuestions: rows.length > 0,
     // Status is shown for a row in two versions even if every row has the same saved status.
     oneStatus: list.length > 0
-      && list.every((question) => question.status === list[0].status && !qaVersions(state, question)),
+      && list.every((question) => question.status === list[0].status && !state.conflicts[question.id]),
     statuses: statusChoices(state, rows, qaFilter.status),
     workstreams,
     filter: { ...qaFilter, workstream },
     draftable: rows.filter((question) => eligibleForDraft(question) && !hasHeldResponse(question)).length,
-    showResolve: qaFilter.status === 'versions' && rows.some((question) => hasLogVersion(state, question)),
   };
 }
 
+export function qaConflictLabel(state: Pick<State, 'conflicts'>, question: Question): string {
+  const conflict = state.conflicts[question.id];
+  return conflict ? versionsWord(conflict.versions.length) : '';
+}
+
 export function qaRowMark(state: State, question: Question, shared: Set<number>, outsideFilter?: string) {
-  const versions = qaVersions(state, question);
+  const versions = qaConflictLabel(state, question);
   if (versions) return `${versions}: open it to choose one`;
   if (shared.has(question.n)) return 'Same number';
   return question.id === outsideFilter ? 'Outside this filter' : '';
@@ -71,23 +71,6 @@ export function qaRowDraft(question: Question, responseHidden: boolean) {
 /** Editing a question can keep a workstream named in the imported log. */
 export function qaEditorWorkstreams(state: State, dealId: string): string[] {
   return workstreamPickList(dealQuestions(state, dealId).map((question) => question.workstream));
-}
-
-/** Only unresolved differences with the log belong to Resolve, in question number order. */
-export function inTwoVersions(state: State, dealId: string): Question[] {
-  return dealQuestions(state, dealId).filter((question) => hasLogVersion(state, question));
-}
-
-/** Fix Resolve's stepper positions when it opens, including an explicitly opened question. */
-export function logVersionQueue(state: State, dealId: string, questionId: string): string[] {
-  const ids = inTwoVersions(state, dealId).map((question) => question.id);
-  return ids.includes(questionId) ? ids : [questionId, ...ids];
-}
-
-/** Advance in the original queue, skipping any question whose log differences have since been settled. */
-export function nextLogVersion(state: State, queue: string[], at: number): string | undefined {
-  const stillOpen = (id: string) => hasLogVersion(state, state.questions[id]);
-  return queue.slice(at + 1).find(stillOpen) ?? queue.slice(0, at).find(stillOpen);
 }
 
 /** Each record kind keeps its page order in the two-PC versions stepper. */

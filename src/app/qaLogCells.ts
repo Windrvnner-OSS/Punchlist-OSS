@@ -16,7 +16,7 @@ export async function takeLogEdits(
   questions: Question[],
   { taken, displaced }: Pick<LogWrite, 'taken' | 'displaced'>,
   dealRev: number,
-  tracking: Record<'held' | 'now' | 'kept' | 'changed', LogWrite['sent']>,
+  tracking: Record<'held' | 'now' | 'changed', LogWrite['sent']>,
 ) {
   const before = questions.filter((question) => taken[question.id]);
   const set = Object.fromEntries(before.map((question) => [
@@ -28,16 +28,15 @@ export async function takeLogEdits(
   const result = await store.dispatch(TakeFromQaLog, { dealId, set, source, displaced, dealRev }, { quiet: true });
   if (!result.ok) return result;
 
-  const { held, now, kept, changed } = tracking;
+  const { held, now, changed } = tracking;
   for (const previous of before) {
     const id = previous.id;
     const question = store.get().questions[id];
-    for (const [field, value] of Object.entries(taken[id])) {
+    for (const field of Object.keys(taken[id])) {
       if (question && holds(question, field, set[id][field])) {
         (changed[id] ??= {})[field] = cellValue(previous, field as ImportField);
         continue;
       }
-      if (question) (kept[id] ??= {})[field] = value;
       // Only applied takes become the last-written value. A deleted question can be restored later.
       const prior = held[id]?.[field];
       now[id] = { ...now[id] };
@@ -46,31 +45,6 @@ export async function takeLogEdits(
     }
   }
   return result;
-}
-
-/** A choice made while saving counts toward the update it answers. */
-export function includeLateLogPicks(
-  questions: Question[], chosen: Set<string>, at: string | undefined, sent: LogWrite['sent'], kept: LogWrite['sent'],
-) {
-  for (const question of questions) {
-    const { id, logPick } = question;
-    if (chosen.has(id) || !logPick || logPick.of !== at) continue;
-    includePickedCells(id, logPick.sent, sent, kept);
-  }
-}
-
-function includePickedCells(
-  id: string, picks: Record<string, string>, sent: LogWrite['sent'], kept: LogWrite['sent'],
-) {
-  for (const [field, value] of Object.entries(picks)) {
-    // A cell changed in the file since the person chose still belongs to the file.
-    const held = kept[id]?.[field];
-    if (held !== undefined && held !== value) continue;
-    sent[id] = { ...sent[id], [field]: value };
-    if (!kept[id]) continue;
-    delete kept[id][field];
-    if (!Object.keys(kept[id]).length) delete kept[id];
-  }
 }
 
 /** A clash in the file is reported against the matching app question. */

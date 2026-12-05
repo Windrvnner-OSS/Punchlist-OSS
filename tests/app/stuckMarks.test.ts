@@ -11,7 +11,6 @@ import { ask, convKey, loadPage, type Scope } from '../../src/app/conversations'
 import { attachFiles, chipsSendable } from '../../src/app/attachments';
 import { openNewDeal, readDealFolder } from '../../src/app/dealFolders';
 import { submitDealForm } from '../../src/app/dealSetup';
-import { responseMergeView, selectResponseMerge, watchResponseMerges } from '../../src/app/drafting';
 import { importKey, initializeKeptImports, keepImport, keptImportsReady } from '../../src/app/keptImports';
 import { initializeKeptText } from '../../src/app/keptText';
 import { windowCatalog } from '../../src/app/windowCatalog';
@@ -154,30 +153,6 @@ describe('a new-deal folder read', () => {
     vi.spyOn(made.store.services.docs, 'scanFolder').mockResolvedValue(ok({ files: 40, size: '0.2 GB' }));
     expect(await readDealFolder(made.store, draft, form, path)).toBe(true);
     expect(made.store.get().ui.newDeal?.folders.map((folder) => folder.path)).toEqual([path]);
-  });
-});
-
-describe('a response merge', () => {
-  it('stops being busy, tells its listener, and drafts again on the next press', async () => {
-    const made = make();
-    const dealId = await largeDeal(made);
-    const question = Object.values(made.store.get().questions).find((q) => q.dealId === dealId)!;
-    const told: (string | undefined)[] = [];
-    const stop = watchResponseMerges((_id, error) => { told.push(error); });
-    const ai = made.store.services.ai;
-    ai.merge = async () => {
-      throw new Error('merge rejected');
-    };
-    selectResponseMerge(made.store, question, 'The log says the lender consented.');
-    await vi.waitFor(() => expect(told).toHaveLength(1));
-    expect(told[0]).toContain('merge rejected');
-    expect(responseMergeView(question.id)).toMatchObject({ busy: false, hasDraft: false });
-    ai.merge = async () => ok({ text: 'Merged reply' });
-    selectResponseMerge(made.store, question, 'The log says the lender consented.');
-    await vi.waitFor(() => expect(told).toHaveLength(2));
-    expect(told[1]).toBeUndefined();
-    expect(unhandled).toEqual([]);
-    stop();
   });
 });
 

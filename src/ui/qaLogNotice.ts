@@ -2,7 +2,6 @@ import { noticeEffect } from '../app/noticeIntents';
 import { updateQaLog, type QaLogUpdateOutcome } from '../app/qaLog';
 import type { Store } from '../app/store';
 import { placeKept } from './placeKept';
-import { openResolve } from './resolve';
 
 const count = (value: number) => value.toLocaleString('en-US');
 const filed = (value: number) => value
@@ -10,19 +9,16 @@ const filed = (value: number) => value
   : '';
 const summary = (...parts: (string | 0)[]) => parts.filter(Boolean).join(' · ');
 
-function showUpdated(store: Store, dealId: string, outcome: Extract<QaLogUpdateOutcome, { kind: 'updated' }>) {
-  const { counts, versions, clashed, action } = outcome;
+function showUpdated(store: Store, outcome: Extract<QaLogUpdateOutcome, { kind: 'updated' }>) {
+  const { counts, clashed, action } = outcome;
   const did = [
     counts.changed && `${count(counts.changed)} changed in the log`,
     counts.added && `${count(counts.added)} added`,
     counts.answered && `${count(counts.answered)} answered`,
     counts.updated && `${count(counts.updated)} updated`,
   ].filter(Boolean).join(', ');
-  const text = summary(filed(counts.unmerged), versions && `${count(versions)} in two versions`,
-    clashed && `${count(clashed)} kept as in the file`, did);
-  if (action?.kind === 'resolve') {
-    store.toast(text, 'warn', noticeEffect(store, 'Resolve', 'local', () => openResolve(store, dealId)), true);
-  } else if (action?.kind === 'show') {
+  const text = summary(filed(counts.unmerged), clashed && `${count(clashed)} kept as in the file`, did);
+  if (action?.kind === 'show') {
     const show = () => store.ui({ selectedQuestion: action.questionId });
     store.toast(text, 'warn', noticeEffect(store, 'Show', 'local', show), true);
   } else if (counts.unmerged) store.toast(text, 'warn', undefined, true);
@@ -64,7 +60,7 @@ export function showQaLogUpdate(store: Store, dealId: string) {
             outcome.unmerged ? 'warn' : 'done', undefined, !!outcome.unmerged);
           break;
         case 'updated':
-          showUpdated(store, dealId, outcome);
+          showUpdated(store, outcome);
           break;
         case 'canceled':
           showCanceled(store, outcome);

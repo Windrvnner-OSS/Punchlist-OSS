@@ -27,7 +27,6 @@ import { IssuesListDialog } from './issuesList';
 import { CloseSettledDialog } from './closeSettled';
 import { AddUnresolvedDialog } from './addUnresolved';
 import { DeletedDialog } from './deleted';
-import { ResolveDialog } from './resolve';
 import { SettingsDialog } from './settings';
 import { FirmChecklistDialog } from './firmChecklist';
 import { LocateDialog } from './relink';
@@ -140,7 +139,6 @@ function DealDialog({ dialog }: { dialog: NonNullable<State['ui']['dialog']> }) 
     case 'closeSettled': return <CloseSettledDialog dealId={dealId} />;
     case 'undoImport': return <UndoImportDialog dealId={dealId} />;
     case 'addUnresolved': return <AddUnresolvedDialog dealId={dealId} />;
-    case 'resolveQa': return <ResolveDialog key="rsv" dealId={dealId} questionId={dialog.questionId} />;
     default: return <ExportFindingsDialog dealId={dealId} />;
   }
 }

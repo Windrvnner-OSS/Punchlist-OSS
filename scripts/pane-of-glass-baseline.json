@@ -1064,20 +1064,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/resolve.tsx",
-    "kind": "list",
-    "line": "const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role=\"radio\"]')]; const to = all[(all.indexOf(from as HTMLElement) + step + all.length) % all.length]; if (!to) return;",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/resolve.tsx",
-    "kind": "list",
-    "line": "const appWhen = [editor, fmtDateTime(q.updatedAt)].filter(Boolean).join(' · ');",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
     "file": "src/ui/search.tsx",
     "kind": "limit",
     "line": "const clipAt = bare.split(/\\s+/)[0].length > 15 ? name.length - bare.length : undefined;",

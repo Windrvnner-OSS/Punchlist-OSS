@@ -171,13 +171,6 @@ export interface AiService {
     input: { dealId: string; checks: { point: string; question: string }[] },
   ): Promise<Result<(boolean | null)[]>>;
   /**
-   * Optional. One response that reconciles two versions of a question's response (the app's and the Q&A log's):
-   * every fact from both, said once, as one answer. Where they disagree, the more specific (a date, a figure, a document
-   * reference) stands. Never the two pasted together, and never a note, bracket or placeholder for a person to fill in. It
-   * is a draft only: the person reads it, can change it, and chooses whether to use it. No model is named: the fast model's job.
-   */
-  merge?(input: { dealId: string; question: string; app: string; log: string }): Promise<Result<{ text: string }>>;
-  /**
    * Optional. Given the top of each sheet of a spreadsheet, propose where the Q&A table is: which sheet, which row holds the
    * headings, and which heading is which field (by the heading's own text). It is a proposal only: the app checks it against
    * the file, shows it in the import dialog, and the person can change every part before importing.

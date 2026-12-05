@@ -8,18 +8,18 @@
  * Submitted by, not a write into their file.
  */
 import { control } from '../control';
-import { readCells } from './qaLogCells';
 import { changedLog, finishLogWrite, type ExportOutcome, type ExportResult } from './qaLogCommit';
 import { dialogReportsFailure, resumeQaImportStep, type QaStepAdmission } from './qaImportJournal';
 import { settled } from './settled';
 import { loadedDeal } from './actions/loadedDeal';
+import { savePreferenceChange } from './localSettings';
 import type { Store } from './store';
 import { sameContent } from '../domain/versions';
-import { type QaLog, type Question } from '../domain/model';
-import { dealQuestions, dealTwin, qaChanged, qaKept } from './state';
+import { type QaLog } from '../domain/model';
+import { dealQuestions, dealTwin, qaChanged } from './state';
 import { logHolds } from '../domain/logWrite';
 import {
-  KeepQaLog, SetQaLogFolder, RecordQaLogExport, ChooseQaVersion, fileTaken,
+  KeepQaLog, SetQaLogFolder, RecordQaLogExport, fileTaken,
 } from './commands/qaLogs';
 import { CSV_SHEET, windowsPath } from '../domain/sheets';
 import { qaLogFolderKey, qaLogPlace } from '../domain/qaLogPath';
@@ -40,15 +40,15 @@ export const logName = (file: string) => {
 /** the deal's log, if it has one */
 export const logOf = (store: Store, dealId: string): QaLog | undefined => store.get().deals[dealId]?.qaLogs[0];
 
-/** Opening a changed question marks its current log update seen and forgets marks from older updates. */
-export function markQaLogSeen(store: Store, questionId: string) {
+/** Mark this question’s current log update seen and forget marks from older updates. */
+export function markQaLogSeen(store: Store, questionId: string): Result<void> {
   const state = store.get();
   const updateOf = (id: string) => state.deals[state.questions[id]?.dealId]?.qaLogs[0]?.last?.at;
   const at = updateOf(questionId);
   const question = state.questions[questionId];
-  if (at === undefined || !question || !qaChanged(state, question).length) return;
+  if (at === undefined || !question || !qaChanged(state, question).length) return ok(undefined);
   const stale = Object.entries(state.prefs.qaSeen).filter(([id, when]) => updateOf(id) !== when);
-  store.setPrefs(({ qaSeen }) => {
+  return savePreferenceChange(store, ({ qaSeen }) => {
     const next = { ...qaSeen, [questionId]: at };
     for (const [id, when] of stale) {
       if (next[id] === when && id !== questionId) delete next[id];
@@ -118,64 +118,18 @@ export async function keepImportedLog(
     if (!log || logChoice(store, dealId, t.path) !== 'same') return ok(undefined);
     const questions = dealQuestions(state, dealId);
     const holds = logHolds({ rows: t.rows }, t.mapping, questions);
-    // The new snapshot includes cell choices made since the previous update.
-    const now = withPicks(log, questions);
-    const savedCells = Object.entries(holds).map(([id, cells]) => [id, { ...now.sent[id], ...cells }]);
-    const sent = { ...now.sent, ...Object.fromEntries(savedCells) };
+    const previous = log.last?.sent ?? {};
+    const savedCells = Object.entries(holds).map(([id, cells]) => [id, { ...previous[id], ...cells }]);
+    const sent = { ...previous, ...Object.fromEntries(savedCells) };
     const last = {
       archive: log.last?.archive ?? '', at: store.services.clock.now(), by: store.get().user?.name ?? '',
-      sent, kept: now.kept, changed: log.last?.changed ?? {},
+      sent, changed: log.last?.changed ?? {},
     };
-    // A retained snapshot includes the Resolve choices on these questions.
     const source = key ? {
       dealRev: deal.rev, questions: Object.fromEntries(questions.map(({ id, rev }) => [id, rev])),
     } : undefined;
     return store.dispatch(RecordQaLogExport, { dealId, name: log.name, last, source }, opts);
   }, admit);
-}
-
-/**
- * What the log holds of the app's (the last update's `sent`), with each choice made since in Resolve folded in (a
- * question's `logPick` for that update), and the cells still in two versions (`kept`) less those chosen for: the record
- * as it stands once the choices are counted.
- */
-export function withPicks(log: QaLog, qs: Question[]): { sent: Record<string, Record<string, string>>; kept: Record<string, Record<string, string>> } {
-  const sent: Record<string, Record<string, string>> = { ...(log.last?.sent ?? {}) }; const kept: Record<string, Record<string, string>> = { ...(log.last?.kept ?? {}) };
-  for (const q of qs) {
-    if (!q.logPick || q.logPick.of !== log.last?.at) continue;
-    sent[q.id] = { ...sent[q.id], ...q.logPick.sent };
-    if (kept[q.id]) { const rest = Object.fromEntries(Object.entries(kept[q.id]).filter(([k]) => !(k in q.logPick!.sent))); if (Object.keys(rest).length) kept[q.id] = rest; else delete kept[q.id]; }
-  }
-  return { sent, kept };
-}
-
-/** which of a question's cells in two versions the person picked: the app's, the log's, or a merged response (with the app's other cells) */
-export type VersionPick = 'app' | 'log' | 'merged';
-
-/**
- * A person resolves a question in two versions: the app's version, the log's, or a merged response. The
- * log's version is taken into the app as the import reads it (a status of "Outstanding" as Open, say), and recorded as
- * what the log holds of the app's, so the next update leaves those cells alone. The app's version (or the merged
- * response) is written into the log at the next update, where the log still says what the person was shown; a cell
- * changed in the file again since stays in two versions, as the person never saw that change. A merged response used as
- * the AI drafted it (`drafted`) keeps the AI's label; once a person changes its words it is theirs. `pick` may name
- * a version per field (`fields`: Status or Priority, say, where the person chose the other side's). One step with Undo.
- */
-export async function chooseVersion(store: Store, dealId: string, questionId: string, pick: VersionPick, o: { merged?: string; drafted?: string; fields?: Record<string, 'app' | 'log'>; /** the update whose versions the person was shown (its `last.at`) */ seen?: string } = {}): Promise<Result<{ opId: string }>> {
-  const s = store.get(); const q = s.questions[questionId]; const log = logOf(store, dealId);
-  if (!q || q.dealId !== dealId || !log) return fail({ kind: 'notFound', message: 'Question not found' });
-  const shown = qaKept(s, q); if (!Object.keys(shown).length) return fail({ kind: 'rejected', message: `Q${q.n} is no longer in two versions` });
-  // an update since the person was shown the versions may have changed them: they look again before choosing
-  if (o.seen !== undefined && o.seen !== log.last?.at) return fail({ kind: 'rejected', message: 'The Q&A log was updated since. Look at the versions again' });
-  const side = (k: string) => o.fields?.[k] ?? (pick === 'log' ? 'log' : 'app');
-  const theirs = Object.fromEntries(Object.entries(shown).filter(([k]) => side(k) === 'log' && !(pick === 'merged' && k === 'response')));
-  const set = readCells(store, q, theirs);
-  if (pick === 'merged') set.response = o.merged ?? '';
-  // Every cell shown is recorded as what the log holds of the app's. The file is not read again here (a full read of the
-  // workbook per choice, and none at all while the drive is out of reach): the next update settles it. Where the cell still
-  // says what was shown, the app's goes in; where someone changed it again since, it is neither, and stays in two versions.
-  const r = await store.dispatch(ChooseQaVersion, { dealId, questionId, of: log.last!.at, set, sent: shown, ...(pick === 'merged' && o.drafted !== undefined && o.merged === o.drafted ? { origin: 'ai' as const } : {}) }, { quiet: true });
-  return r.ok ? ok({ opId: r.value.opId }) : r;
 }
 
 /** a folder, from the folder picker; null when the person cancels */
@@ -273,7 +227,7 @@ async function writeLogFile(
   const read = await readLinkedLog(files, log, true);
   if (!read.ok) return read;
   const qs = dealQuestions(store.get(), dealId);
-  const held = withPicks(log, qs).sent;
+  const held = log.last?.sent ?? {};
   const sent = new Map(Object.entries(held));
   const current = () => sameContent(logOf(store, dealId), log);
   const written = await writeLinkedLog(files, log, read.value, qs, sent, place, current);
@@ -299,8 +253,8 @@ export type QaLogUpdateOutcome =
   | { kind: 'retrying'; by?: string; retry: RetryLog }
   | { kind: 'retryLimit'; minutes: number; retry: RetryLog }
   | { kind: 'created'; path: string; unmerged: number }
-  | { kind: 'updated'; path: string; counts: UpdateCounts; versions: number; clashed: number;
-      action?: { kind: 'resolve' } | { kind: 'show'; questionId: string } };
+  | { kind: 'updated'; path: string; counts: UpdateCounts; clashed: number;
+      action?: { kind: 'show'; questionId: string } };
 
 type UpdateOptions = {
   place?: PlaceKept;
@@ -329,14 +283,12 @@ async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (upda
 }
 
 function writtenOutcome(store: Store, dealId: string, written: WrittenLog): QaLogUpdateOutcome {
-  const { created, path, unmerged, changed, added, answered, updated, kept, clashed } = written;
+  const { created, path, unmerged, changed, added, answered, updated, clashed } = written;
   if (created) return { kind: 'created', path, unmerged };
   const questions = dealQuestions(store.get(), dealId);
   const clash = questions.find((question) => clashed.includes(question.n));
-  const versions = questions.some((question) => kept.includes(question.n)) ? kept.length : 0;
-  const action = versions ? { kind: 'resolve' as const }
-    : clash ? { kind: 'show' as const, questionId: clash.id } : undefined;
-  return { kind: 'updated', path, counts: { unmerged, changed, added, answered, updated }, versions,
+  const action = clash ? { kind: 'show' as const, questionId: clash.id } : undefined;
+  return { kind: 'updated', path, counts: { unmerged, changed, added, answered, updated },
     clashed: clash ? clashed.length : 0, action };
 }
 

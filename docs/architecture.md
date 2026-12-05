@@ -601,7 +601,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
   The link stores the chosen mapping and headings with their worksheet positions. The update resolves the mapping on
   the file it read before planning writes (`src/domain/qaLogLayout.ts`). A selected unnamed column prompts for
   remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
-  before retained edits are applied.
+  before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
+  displaced app snapshot share one commit and one Undo. `MarkQuestionsSeen` writes only local preferences, so it
+  does not clear a Changed mark on another PC.
 - **Q&A import** reads and proposes a table layout through `src/app/transfer.ts`. Its preview uses prepared dates
   where available. `src/app/qaImportLayout.ts` publishes the selected table and its accepted matches together. The
   preview and `src/app/qaImport.ts` both send the accepted matches and prepared rows to `ImportQuestions`. The

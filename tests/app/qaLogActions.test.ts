@@ -75,7 +75,6 @@ describe('UpdateQaLog', () => {
       kind: 'updated',
       path: PATH,
       counts: { unmerged: 0, changed: 0, added: QUESTIONS - LOGGED_QUESTIONS, answered: 0, updated: 0 },
-      versions: 0,
       clashed: 0,
     });
     expect(saves).toHaveLength(1);

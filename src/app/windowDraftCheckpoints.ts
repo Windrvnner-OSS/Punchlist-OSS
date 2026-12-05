@@ -7,7 +7,6 @@ import {
   checkpointField, fieldDraftInput, findingEditCheckpoints, findingEditInput, findingDraftInput,
   nameCheckpoints, nameDraftInput, newFindingCheckpoints, retainDraft,
 } from './draftCheckpointKeepers';
-import { dispatchMergeCheckpoint, type MergeCheckpointRequest } from './windowMergeCheckpoints';
 import type { CatalogRequest } from './dispatchCatalog';
 import { keepNewDeal, newDealDraftInput } from './newDealDraft';
 import type { Store } from './store';
@@ -24,10 +23,10 @@ const checkpoint = z.discriminatedUnion('kind', [
 ]);
 
 export type DraftCheckpoint = z.input<typeof checkpoint>;
-export type WindowDraftRequest = { name: 'CheckpointDraft'; input: DraftCheckpoint } | MergeCheckpointRequest;
+export type WindowDraftRequest = { name: 'CheckpointDraft'; input: DraftCheckpoint };
 
 export function dispatchDraftCheckpoint(store: Store, request: CatalogRequest) {
-  if (request.name !== 'CheckpointDraft') return dispatchMergeCheckpoint(store, request);
+  if (request.name !== 'CheckpointDraft') return undefined;
   const parsed = checkpoint.safeParse(request.input);
   if (!parsed.success) return actionParseFailure(parsed.error);
   const input = parsed.data;
