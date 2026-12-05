@@ -308,6 +308,16 @@ describe('request retries', () => {
     expect(retryDroppedRequest(new DOMException('Timed out', 'TimeoutError'), 'GET')).toBe(false);
   });
 
+  it.each([
+    new DOMException('Timed out', 'TimeoutError'),
+    new DOMException('Aborted', 'AbortError'),
+    Object.assign(new Error('Headers timed out'), { code: 'UND_ERR_HEADERS_TIMEOUT' }),
+  ])('excludes wrapped %s from retryable GET and inference failures', (error) => {
+    const wrapped = new TypeError('fetch failed', { cause: new Error('request failed', { cause: error }) });
+    expect(retryDroppedRequest(wrapped, 'GET')).toBe(false);
+    expect(retryDroppedRequest(wrapped, 'POST', true)).toBe(false);
+  });
+
   it('retries connections that failed before sending the request', async () => {
     const api = fakeApi();
     let attempts = 0;

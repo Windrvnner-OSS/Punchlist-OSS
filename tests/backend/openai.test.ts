@@ -273,6 +273,31 @@ describe('the OpenAI-compatible connector', () => {
     expect(attempts).toBe(2);
   });
 
+  it.each([
+    {
+      failure: 'a rejected redirect',
+      error: new TypeError('fetch failed', { cause: new Error('unexpected redirect') }),
+    },
+    { failure: 'invalid gzip', error: new TypeError('terminated', { cause: { code: 'Z_DATA_ERROR' } }), body: true },
+    {
+      failure: 'a wrapped timeout',
+      error: new TypeError('fetch failed', { cause: new DOMException('Timed out', 'TimeoutError') }),
+    },
+    { failure: 'an abort', error: new DOMException('Aborted', 'AbortError') },
+    { failure: 'an Undici header timeout', error: networkFailure('UND_ERR_HEADERS_TIMEOUT') },
+  ])('does not replay Azure inference after $failure with a live signal', async ({ error, body }) => {
+    const signals: (boolean | undefined)[] = [];
+    const fetch: typeof globalThis.fetch = async (_url, init) => {
+      expect(init?.redirect).toBe('error');
+      signals.push(init?.signal?.aborted);
+      if (body) return failedBody(error, new Response(null, { headers: { 'content-encoding': 'gzip' } }));
+      throw error;
+    };
+    const s = svc(fakeServer(), { route: 'azure', fetch, maxRetries: 2 });
+    await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
+    expect(signals).toEqual([false]);
+  });
+
   it('does not resubmit a turn linked to a stored response when its successful body drops', async () => {
     const api = fakeServer();
     const first = await svc(api).converse!({ model: 'fast', prompt: 'first' });
