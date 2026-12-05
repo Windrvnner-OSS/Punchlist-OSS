@@ -20,7 +20,6 @@ import { navigate } from './nav';
 import { ReadOnlyContext } from './editField';
 import { MoreMenu, MenuItem, ChoiceCheck } from './moreMenu';
 import { logLinkedQuestion } from '../app/windowLinkedQuestion';
-import { findingHistory } from '../app/findings';
 import { localYmd, type Finding } from '../domain/model';
 import { askedAbout, askedAtGap, checklistAsk } from '../app/asking';
 import { AskCard, AskedList, STATUS } from './askCounterparty';
@@ -294,10 +293,6 @@ function Row({ r, dealId, wide, flaggedAbove, unlisted, on, off, tab, group, ope
     open: () => void }) {
   const store = useStore(); const s = useAppState(); const st = itemStanding(s, dealId, r); const k = st.kind; const f = r.findingId ? s.findings[r.findingId] : undefined;
   const asked = askedAbout(s, dealId, r.id, f).map((q) => `Q${q.n} ${STATUS[q.status]}`).join(' · ');
-  useEffect(() => {
-    if (k === 'person' && f) void windowCatalog(store).dispatch({ name: 'LoadAudit', input: { recordId: f.id } });
-  }, [k, f?.id]);
-  const by = k === 'person' && f ? findingHistory(s, f.id).closedBy : '';
   const { parts, more } = checklistSourcePreview(r);
   const where = parts.join(', ') + (more ? ` and ${more} more` : '');
   return (
@@ -305,7 +300,8 @@ function Row({ r, dealId, wide, flaggedAbove, unlisted, on, off, tab, group, ope
       <span class={`mk ${off ? 'k-off' : `k-${k}`}`}>{!off && (k === 'satisfied' || k === 'person') && <Icon name="check" size={14} />}</span>
       {unlisted ? <span class="it unl"><span class="tx">{r.text}</span><span class="unli" title={UNLISTED}><Icon name="unlisted" size={16} /></span></span> : <span class="it">{r.text}</span>}
       <span class="sr-only">{unlisted && `, ${UNLISTED}`}, {off ? 'Turned off' : ONE[k]}</span>{/* how it stands in words, which the mark alone says only to the eye */}
-      <span class={`oc ${k === 'person' && wide ? 'cl' : ''}`}>{off ? 'Turned off' : k === 'person' && f ? (wide ? <>Raised “<span class="ft">{f.title}</span>” · closed{by && ` by ${by}`}</> : null)
+      <span class={`oc ${k === 'person' && wide ? 'cl' : ''}`}>{off ? 'Turned off'
+        : k === 'person' && f ? (wide ? <>Raised “<span class="ft">{f.title}</span>” · closed</> : null)
         : st.gone ? (wide ? 'Its finding was deleted' : 'Finding deleted')
         : st.versions ? <>{wide && !flaggedAbove && 'Flagged · '}<span
           class="cf">{versionsWord(st.versions.versions.length)}</span>{wide && asked && <> · {asked}</>}</>

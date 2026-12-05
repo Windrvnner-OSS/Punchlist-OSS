@@ -51,7 +51,6 @@ export type ActionOutcome =
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
   | { kind: 'reloadWindow' }
-  | { kind: 'questionEditor'; actor: string }
   | WindowUnresolvedOutcome | import('./windowDraftAcceptance').WindowDraftRefusal
   | import('./windowCloseSettled').WindowCloseRefusal
   | ConfirmationPreview;

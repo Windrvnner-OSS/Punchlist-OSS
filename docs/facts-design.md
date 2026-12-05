@@ -33,7 +33,7 @@ it goes to a person first and is built only if they agree. The rule on what the 
   (section 8).
 - Recorded already in decisions.md (section "Deal facts"): a fact is reviewed with the same Reviewed mark as a
   finding, and a deleted fact that a later document states again comes back as a new fact.
-- "An update that replaces the finding's words clears Reviewed and keeps the earlier text under 'Previous version'"
+- "An update that replaces the finding's words clears Reviewed and keeps the earlier text as its previous version"
   (decisions.md) stays as it is: an automatic update never reaches a finding a person marked Reviewed (section 6).
 - Rules the build also checks and amends where they name what the design changes: "Only documents that are read get a
   description" (decisions.md; the survey reads documents so that it can describe them); "the standard model confirming

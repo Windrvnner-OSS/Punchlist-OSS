@@ -132,8 +132,8 @@ it('LinkDocuments writes one record per document and Undo restores the earlier s
 it('a document already opened shows its family afresh after a link write and after Undo', async () => {
   const { store, dealId } = await setup();
   const current = async () => {
-    await store.loadDrafts(dealId, 'draft_0');
-    return store.get().drafts[`${dealId}|draft_0`].filter(({ current }) => current).map(({ docId }) => docId);
+    const drafts = resultValue(await store.services.docs.drafts(dealId, 'draft_0'));
+    return drafts.filter(({ current }) => current).map(({ docId }) => docId);
   };
   expect(await current()).toEqual([]);
   const result = resultValue(await run(store, 'SetCurrentDraft', dealId, 'draft_1'));
@@ -398,11 +398,10 @@ it('shows the drafts of an opened document afresh after another PC changes its f
   const both = await twoPcs();
   const { first, second, store, dealId } = both;
   await shareDeal(both);
-  await store.loadDrafts(dealId, 'draft_0');
-  expect(store.get().drafts[`${dealId}|draft_0`].some(({ current }) => current)).toBe(false);
+  const before = resultValue(await store.services.docs.drafts(dealId, 'draft_0'));
+  expect(before.some(({ current }) => current)).toBe(false);
   resultValue(await run(second.store, 'SetCurrentDraft', dealId, 'draft_1'));
   await syncAll(first, second);
-  await store.loadDrafts(dealId, 'draft_0');
-  expect(store.get().drafts[`${dealId}|draft_0`].filter(({ current }) => current).map(({ docId }) => docId))
-    .toEqual(['draft_1']);
+  const after = resultValue(await store.services.docs.drafts(dealId, 'draft_0'));
+  expect(after.filter(({ current }) => current).map(({ docId }) => docId)).toEqual(['draft_1']);
 });

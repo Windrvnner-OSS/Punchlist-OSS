@@ -122,20 +122,6 @@ describe('a deal’s gaps', () => {
   });
 });
 
-describe('a document’s drafts and places', () => {
-  it.each(['drafts', 'places'] as const)('are asked for again after the %s read rejects', async (which) => {
-    const made = make();
-    const dealId = await largeDeal(made);
-    const docs = made.store.services.docs;
-    const load = (which === 'drafts' ? made.store.loadDrafts : made.store.loadPlaces).bind(made.store);
-    const read = rejecting(docs, which);
-    await load(dealId, 'doc-1');
-    expect(read.calls.count).toBe(1);
-    await load(dealId, 'doc-1');
-    expect(read.calls.count).toBe(2);
-  });
-});
-
 describe('a checklist or review read that rejects', () => {
   it('is a failed result with its own text when the checklist rejects', async () => {
     const made = make();

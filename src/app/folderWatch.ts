@@ -174,7 +174,6 @@ async function record(
     await store.wait(control.timings.recordWait);
     if (store.quiescing) break;
   }
-  store.forgetDrafts(dealId);
   if (!store.quiescing) store.track(store.refreshProgress(dealId));
   return refusal;
 }

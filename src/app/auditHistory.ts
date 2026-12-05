@@ -25,27 +25,23 @@ export class AuditHistory {
 
   private readonly pending = new Map<string, Promise<Result<AuditEntry[]>>>();
 
-  load(
-    recordId: string, refresh = false, version?: { rev: number; current: () => boolean },
-  ): Promise<Result<AuditEntry[]>> {
-    const key = `${recordId}|${version?.rev ?? (refresh ? 'fresh' : 'cached')}`;
+  load(recordId: string, refresh = false): Promise<Result<AuditEntry[]>> {
+    const key = `${recordId}|${refresh ? 'fresh' : 'cached'}`;
     const pending = this.pending.get(key);
     if (pending) return pending;
-    const request = Promise.resolve().then(() => this.read(recordId, refresh, version?.current)).finally(() => {
+    const request = Promise.resolve().then(() => this.read(recordId, refresh)).finally(() => {
       this.pending.delete(key);
     });
     this.pending.set(key, request);
     return request;
   }
 
-  private async read(recordId: string, refresh: boolean, current = () => true): Promise<Result<AuditEntry[]>> {
+  private async read(recordId: string, refresh: boolean): Promise<Result<AuditEntry[]>> {
     while (refresh || !this.getAudit()[recordId]) {
-      if (!current()) break;
       const before = this.getAudit();
       const history = await settled(() => this.repo.audit(recordId));
       // #1739: An audited receipt can overtake a read even while its history is unloaded.
       if (this.getAudit() !== before) continue;
-      if (!current()) break;
       if (!history.ok) return history;
       const pending = history.value.flatMap(({ opId }) => this.receipts.get(opId) ?? []);
       if (pending.length) {
@@ -55,7 +51,6 @@ export class AuditHistory {
       this.setAudit({ ...before, [recordId]: history.value });
       return history;
     }
-    return current() ? ok(this.getAudit()[recordId])
-      : fail({ kind: 'conflict', message: 'The record changed while its history was read.' });
+    return ok(this.getAudit()[recordId]);
   }
 }
