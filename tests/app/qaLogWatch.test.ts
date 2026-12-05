@@ -126,6 +126,53 @@ it('reads once for a changed stamp and not again for the same bytes', async () =
   expect(port.stamp).toHaveBeenCalledTimes(2);
 });
 
+it('takes a response placed on an existing row on the next poll', async () => {
+  const { dealId, edit, port, question, rows, store } = await fixture();
+  await edit('A');
+  await tick();
+  expect(rows[0][2]).toBe('A');
+
+  const read = port.read.getMockImplementation()!;
+  port.read.mockImplementationOnce(async (...args) => {
+    const result = await read(...args);
+    if (!result.ok) return result;
+    return ok({ ...result.value, kept: {
+      files: [{ name: 'retained.xlsx', hash: 'retained' }], steps: [], clashes: [],
+      ask: [{
+        file: 'retained.xlsx', question: question.text, cells: [], add: [],
+        rows: [{ row: 0, line: 2, clash: false, steps: [{ kind: 'cell', row: 1, col: 2, value: 'B' }] }],
+      }],
+    } });
+  });
+  const session = createCatalogSession(store, { kind: 'outside' });
+  expect(await session.dispatch({
+    name: 'PlaceKeptEdit', input: { dealId, choices: [{ file: 'retained.xlsx', hash: 'retained', row: 2 }] },
+  })).toMatchObject({ ok: true, value: { data: { kind: 'updated' } } });
+  expect(rows[0][2]).toBe('B');
+
+  await tick();
+  expect(store.get().questions[question.id].response).toBe('B');
+  expect(logOf(store, dealId)?.last?.sent[question.id].response).toBe('B');
+  expect(logOf(store, dealId)?.last?.stamp).toBe(val(await port.stamp()));
+  expect(port.save).toHaveBeenCalledTimes(2);
+});
+
+it('takes the same workbook edit on the next poll after the converter recovers', async () => {
+  const { dealId, direct, port, question, store } = await fixture();
+  await tick();
+  direct('Workbook response');
+  port.read.mockResolvedValueOnce(fail({ kind: 'failed', message: 'Converter unavailable' }));
+  await tick();
+  expect(qaLogStatus(store, dealId).outcome).toMatchObject({ kind: 'failed', error: { kind: 'failed' } });
+  expect(store.get().questions[question.id].response).not.toBe('Workbook response');
+
+  await tick();
+  expect(store.get().questions[question.id].response).toBe('Workbook response');
+  expect(qaLogStatus(store, dealId).outcome?.kind).toBe('updated');
+  await tick();
+  expect(port.read).toHaveBeenCalledTimes(3);
+});
+
 it('takes a workbook edit on the next poll after its question conflict is resolved', async () => {
   const { app, dealId, direct, edit, port, question, store } = await fixture();
   const base = app.repo.peek('question', question.id)!.envelope.data as Question;
@@ -341,7 +388,7 @@ it.each(['stamp', 'app edit'])('resumes after the retry limit on a new %s', asyn
   expect(qaLogStatus(store, dealId).outcome?.kind).toBe(trigger === 'stamp' ? 'updated' : 'retrying');
 });
 
-it('does not parse failed workbook bytes again until the stamp or an app edit changes', async () => {
+it('does not parse rejected workbook bytes again until the stamp or an app edit changes', async () => {
   const { dealId, direct, edit, port, store } = await fixture();
   port.read.mockResolvedValue(fail(rejected('Cannot read workbook')));
   await tick();

@@ -145,7 +145,8 @@ export async function writeLinkedLog(
   if (!saved.ok && saved.error.kind === 'rejected' && kept?.steps.length && !place) {
     return writeWithoutKeptEdits(files, log, questions, sent, kept, save, currentLink);
   }
-  return writtenTable(saved, current, plan, kept);
+  // #1739: Picked cells were not in the plan. Leave the saved bytes eligible for the next poll.
+  return writtenTable(saved, current, plan, kept, picked.length ? table.stamp : undefined);
 }
 
 type SaveLog = (steps: SheetEdit[], stamp: string) => ReturnType<QaLogFiles['save']>;
@@ -168,11 +169,12 @@ async function writeWithoutKeptEdits(
 
 function writtenTable(
   saved: Awaited<ReturnType<SaveLog>>, current: LinkedRead, plan: LogWrite, kept: KeptLogEdits | undefined,
+  observedStamp?: string,
 ): Result<WrittenTable> {
   if (!saved.ok) return saved;
   if (saved.value.status === 'later') {
     return ok({ status: 'later', ...(saved.value.by ? { by: saved.value.by } : {}) });
   }
   const { archive, stamp } = saved.value;
-  return ok({ status: 'written', ...current, plan, kept, archive, stamp });
+  return ok({ status: 'written', ...current, plan, kept, archive, stamp: observedStamp ?? stamp });
 }

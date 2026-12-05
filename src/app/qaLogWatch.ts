@@ -117,8 +117,10 @@ export function watchQaLogs(store: Store): () => void {
       const status = qaLogStatus(store, deal.id);
       const seen = status.stamp ?? log.last?.stamp;
       const retainedDue = status.retainedRetryAt !== undefined && Date.now() >= status.retainedRetryAt;
+      // #1739: A failed read or save leaves work for the next poll even if the bytes are unchanged.
+      const failed = status.outcome?.kind === 'failed' && status.outcome.error.kind === 'failed';
       // An unknown initial stamp must not send an app burst before it settles.
-      const changed = stamp.ok && (conflictResolved(store.get(), status.outcome)
+      const changed = stamp.ok && (failed || conflictResolved(store.get(), status.outcome)
         || (stamp.value !== seen && (seen || !edits.pending.has(deal.id))));
       if (stamp.ok && (changed || retainedDue)) {
         await updateQaLog(store, deal.id, { observedStamp: stamp.value, retainedFollowUp: !changed });
