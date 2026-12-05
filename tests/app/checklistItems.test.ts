@@ -621,7 +621,9 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     const s = { ...s0, items };
     expect(Object.keys(items).length).toBe(20000);
     const time = (q: string) => { const t0 = performance.now(); const n = allHits(s, q).length; return [performance.now() - t0, n] as const; };
-    const [first] = time('l'); expect(first).toBeLessThan(1500);                               // includes grouping the checklist items
+    // This includes grouping the checklist items.
+    const [first] = time('l');
+    expect(first).toBeLessThan(1500);
     const [ms, n] = time('lease term');
     expect(n).toBe(10 * parts.length * ITEMS.filter((x) => /lease term/i.test(x.t)).length);
     expect(ms).toBeLessThan(150);
