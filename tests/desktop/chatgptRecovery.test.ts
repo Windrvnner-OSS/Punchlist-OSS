@@ -66,13 +66,12 @@ function identity() {
   };
 }
 
-function desktop(provider: 'chatgpt' | 'gateway' = 'chatgpt') {
+function desktop(provider: 'chatgpt' | 'gateway' = 'chatgpt', expiresInMs = -1) {
   const source = identity();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'account-'));
   cleanup.push(() => fs.rmSync(dir, { recursive: true, force: true }));
-  // The desktop has signed in before, but the persisted access credential is now expired.
-  const expired = { token: 'expired', kind: 'sso', expiresAt: Date.now() - 1 };
-  fs.writeFileSync(path.join(dir, `${provider}-token.bin`), 'punchlist-credential-v1\n' + JSON.stringify(expired));
+  const saved = { token: 'saved', kind: 'sso', expiresAt: Date.now() + expiresInMs };
+  fs.writeFileSync(path.join(dir, `${provider}-token.bin`), 'punchlist-credential-v1\n' + JSON.stringify(saved));
   const desktop = aiSignIn({
     provider, dir, parent: () => null, address: '', ssoSite: '', sso: true, apiKey: provider === 'gateway',
     browserSignIn: (io) => chatgptSignIn(source.deps, io),
@@ -121,6 +120,25 @@ it('recovers a desktop renewal when its response body hangs until the exchange d
   expect(t.holder.signedIn()).toBe(true);
 });
 
+it('recovers the desktop at expiry and keeps model calls waiting for the scheduled attempt', async () => {
+  const t = desktop('chatgpt', 1000);
+  t.start();
+  expect(await t.holder.get()).toBe('saved');
+  t.mode('busy');
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(t.forms).toHaveLength(1);
+  expect((await t.status()).problem).toBeUndefined();
+  t.mode('ready');
+  const waiting = t.holder.get();
+  expect(t.holder.waiting()).toBe(true);
+  await vi.advanceTimersByTimeAsync(99);
+  expect(t.forms).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(t.forms).toHaveLength(2);
+  expect(await waiting).toBe('fresh');
+  expect(browser).not.toHaveBeenCalled();
+});
+
 it('recovers the host at expiry and does not let model calls bypass the scheduled wait', async () => {
   const t = headless();
   t.lifetime(1);
@@ -166,8 +184,10 @@ it.each([['desktop', desktop], ['host', headless]] as const)(
     expect((await t.status()).problem).toBeUndefined();
     t.mode('ready');
     expect((await t.service.signIn()).ok).toBe(true);
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.forms).toHaveLength(2);
     expect(t.holder.signedIn()).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
     expect(t.forms).toHaveLength(2);
   },
 );
