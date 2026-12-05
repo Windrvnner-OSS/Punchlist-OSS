@@ -351,8 +351,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Punchlist reads linked data-room files in place. An empty folder is never taken as a deal folder. Each PC finds a deal's folders by itself where it can; otherwise it asks once, with **Locate…**.
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
 - ListDocuments and GetDocument cover every document in the deal's data room, with the findings that cite each, and each cited document no longer in it under its cited name (#1616).
-- Indexing builds each PC's word index and, when enabled, its local meaning index from the same extraction.
-  It calls no shared model service, uploads nothing, and resumes when the data room is available again (#1823).
+- Indexing builds each PC's word index and, when enabled, its local meaning index using the same readers.
+  Spreadsheet words are saved before inference starts. Indexing calls no shared model service, uploads nothing,
+  and resumes when the data room is available again (#1823).
 - Meaning indexing uses three-line windows with a two-line step within each native extraction unit, including
   the final nonblank window (#1823).
 - Meaning inference slices source token IDs to fit 512 tokens including the prefix and special tokens.
@@ -376,6 +377,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   pause meaning extraction for the session (#1823).
 - A replacement serves after a complete listing and a complete frame or a reported extraction failure for each
   eligible document. Documents with failed extraction remain unembedded and are retried (#1823).
+- An empty eligible inventory preserves the current meaning index. Pruning requires a complete, non-empty listing (#1823).
+- A byte count that differs from the listed size leaves the listing unconfirmed for meaning publication (#1823).
 - A deal whose word index file of the current version is missing has its folders read again at the next check, once
   (#1023).
 - A PDF, or a document converted to one, any page of whose text cannot be read keeps its pages and is listed without

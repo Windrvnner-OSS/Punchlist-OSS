@@ -382,7 +382,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   two-line step, keeping the final nonblank window of each PDF page and the converter's annotation text in a
   separate unit. Direct Office reads use each slide, the unpaginated Word body and its auxiliary parts, and
   individual notes and comments as separate units. Spreadsheets use one unit per worksheet with its name, cell
-  lines in grid order, and separate comment units. CSV cells stream through the same splitter as citation reads.
+  lines in grid order, and separate comment units. Word indexing and the spreadsheet read record finish before
+  inference. CSV cells stream through the same splitter as citation reads, once for words and again for meaning.
   For attachments that need a PDF for viewing, successful direct Office text supplies the meaning index when
   the direct reader handles the file. The worker writes and acknowledges each vector batch before requesting the
   next batch. A final record commits a document's batches. Reopening an index verifies its frames and recovers
@@ -390,6 +391,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   Oversized documents or rows beyond the cache budget stream through a bounded read buffer.
   Desktop meaning search runs inference, vector storage, and cosine scans in a worker tied to the open backend.
   The worker loads weights from local files on demand and handles ranks between ingestion batches.
+  After a worker exits, subsequent requests can restart it with a fixed delay and the existing inference retry budget.
+  A successful put or rank restores that budget. Shutdown gives pending calls time to finish before it terminates
+  a worker that cannot close.
 - **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
   threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
   grid, labeled by sheet and cell. Cited cells use grid values.
@@ -400,6 +404,7 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   failure for each document. Documents with failed extraction remain unembedded and are retried. A successful read
   without text commits zero vectors. Inference failures leave work pending and missing model files pause meaning
   extraction for the session. A corrupt manifest recovers from a verified complete generation when one exists.
+  An empty eligible inventory keeps the current index. A complete non-empty inventory prunes departed documents.
   The pass releases the encoder when it settles, and backend close closes the meaning index.
 - **A document leaves a deal only when a PC sees that it has gone** (`spot` in `documents.ts`):
   - A folder that is out of reach, empty, or closed to this person removes nothing.
