@@ -126,7 +126,11 @@ export async function providerProof(
   } finally {
     const pids = await readFile(path.join(home, 'pids'), 'utf8').catch(() => '');
     for (const pid of pids.trim().split(/\s+/).filter(Boolean)) {
-      try { process.kill(Number(pid)); } catch { /* already stopped */ }
+      try {
+        process.kill(Number(pid));
+      } catch {
+        // The host has already stopped.
+      }
     }
     server.closeAllConnections();
     server.close();

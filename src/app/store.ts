@@ -27,7 +27,7 @@ import { observeServices, projectCapabilities } from './serviceCapabilities';
 import { folderAdmission, trackFolderWrite } from './folderReplacement';
 import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
-import { readSignInRevision } from './actions/signIn';
+import { StoreSignIn } from './storeSignIn';
 import { listDealRecords, settled as settleResult } from './settled';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
@@ -2127,77 +2127,25 @@ export class Store {
     const can = projectCapabilities(this.services, this.state.can);
     if (can !== this.state.can) this.set({ ...this.state, can });
   };
-  /**
-   * Intelligence sign-in, looked at every 2 seconds while the app is open (desktop): while nobody is signed in the app
-   * is read-only (decisions: "Intelligence sign-in"). When someone signs in after the app opened signed out, the session
-   * is loaded again, so the models on offer and the person's name from the service come in.
-   */
+  private readonly signInSession = new StoreSignIn({
+    signin: () => this.services.signin,
+    state: () => this.state,
+    publish: (signin) => this.set({ ...this.state, signin }),
+    reload: () => this.track(this.reloadSession()),
+  });
+
+  /** While open, look at sign-in even when a provider changes it outside a catalog command. */
   watchSignIn(every = 2000) {
-    const { signin } = this.services;
-    if (!signin) return () => undefined;
-    let busy = false;
-    const look = async () => {
-      if (busy) return; busy = true;
-      try {
-        const r = await readSignInRevision(signin);
-        if (!r.ok) return;
-        const next = { ...this.state.signin, out: !r.value.signedIn, sso: r.value.sso, apiKey: r.value.apiKey };
-        const was = this.state.signin;
-        if (!was || was.out !== next.out || was.sso !== next.sso || was.apiKey !== next.apiKey) {
-          this.set({ ...this.state, signin: next });
-        }
-        if (!next.out) this.reloadAfterSignIn(r.value.revision);
-      } catch { /* looked at again on the next round */ } finally { busy = false; }
-    };
+    if (!this.services.signin) return () => undefined;
+    const look = () => this.signInSession.look();
     this.lifetime.run(look);
     return this.repeat(every, look);
   }
-  /** the sign-in revision the session on screen was loaded under; undefined until the first look at a signed-in app */
-  private loadedRevision: number | undefined;
-  private reloadingSession = false;
-  /** the newest sign-in revision looked at, which can move on while a reload for an older one is under way */
-  private latestRevision: number | undefined;
-  /**
-   * Loads the session again when the sign-in changed since it was loaded (a new key or account), or when it never
-   * brought models in. Until a new sign-in's session has loaded the app stays read-only (readOnly()): a change must not
-   * be saved under the previous account. The reload runs beside the look, so a sign-out meanwhile still makes the app
-   * read-only.
-   */
-  private reloadAfterSignIn(revision: number | undefined) {
-    this.latestRevision = revision;
-    if (this.reloadingSession) return;
-    const unseen = this.loadedRevision === undefined && this.state.models.length > 0;
-    if (unseen) {
-      this.loadedRevision = revision;
-      return;
-    }
-    const changed = revision !== undefined && revision !== this.loadedRevision;
-    if (!changed && (this.state.models.length || !this.state.user)) return;
-    this.reloadingSession = true;
-    if (changed) this.setSessionStale(true);
-    // tracked, so closing the app waits for a reload that is under way instead of leaving it to write after close
-    void this.track(this.reloadSession())
-      .then((loaded) => { if (loaded) this.loadedRevision = revision; })
-      .catch(() => undefined)
-      .finally(() => this.reloadFinished(revision));
+
+  refreshSignIn() {
+    return this.signInSession.refresh();
   }
-  /**
-   * A reload ended. A newer key seen meanwhile means loading again; the app stays read-only until the latest key's
-   * session has loaded.
-   */
-  private reloadFinished(revision: number | undefined) {
-    this.reloadingSession = false;
-    if (this.latestRevision !== revision) {
-      this.reloadAfterSignIn(this.latestRevision);
-      return;
-    }
-    if (this.loadedRevision === revision) this.setSessionStale(false);
-  }
-  /** a new sign-in's session has not loaded yet (or has): read-only meanwhile; screens see it in state */
-  private setSessionStale(stale: boolean) {
-    const signin = this.state.signin;
-    if (signin && !!signin.stale !== stale) this.set({ ...this.state, signin: { ...signin, stale } });
-  }
+
   /** the session again after a sign-in: the models on offer, and the person as the service names them */
   private async reloadSession(): Promise<boolean> {
     const sess = await settleResult(() => this.services.session.load());

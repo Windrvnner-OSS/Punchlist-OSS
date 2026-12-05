@@ -28,11 +28,11 @@ it.each(['bedrock', 'vertex'] as const)('keeps the %s sign-in when a model is fo
   const key = tokenHolder({ token: 'fixture-key', waitMs: 0 });
   const route = provider === 'bedrock' ? { provider, region: 'us-west-2' } as const : { provider };
   const fetcher: typeof fetch = async () => provider === 'bedrock'
-    ? Response.json({ message: 'Model access denied' }, {
+    ? Response.json({ message: 'Permission denied for an ExpiredTokenException audit rule' }, {
       status: 403, headers: { 'x-amzn-errortype': 'AccessDeniedException' },
     })
     : Response.json({
-      error: { code: 403, status: 'PERMISSION_DENIED', message: 'Permission denied' },
+      error: { code: 403, status: 'PERMISSION_DENIED', message: 'Permission denied for the API_KEY_INVALID log' },
     }, { status: 403 });
   const service = cloudClaudeService({ route, address: 'https://cloud.example', key, models: MODELS, fetch: fetcher });
   await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ status: 403 });
@@ -68,10 +68,14 @@ it.each(['bedrock', 'vertex'] as const)('uses the %s SSO wire auth and reads mod
   expect(service.use).toMatchObject({ input: 47, output: 13 });
 });
 
-it('still clears an expired Bedrock session reported as a 403', async () => {
+it.each([
+  'ExpiredTokenException', 'UnrecognizedClientException', 'InvalidClientTokenId',
+  'InvalidSignatureException', 'IncompleteSignature', 'IncompleteSignatureException',
+  'MissingAuthenticationToken', 'MissingAuthenticationTokenException',
+])('clears the Bedrock credential on a 403 %s', async (code) => {
   const key = tokenHolder({ token: 'fixture-key', waitMs: 0 });
-  const fetcher: typeof fetch = async () => Response.json({ message: 'Expired session' }, {
-    status: 403, headers: { 'x-amzn-errortype': 'ExpiredTokenException' },
+  const fetcher: typeof fetch = async () => Response.json({ message: 'Authentication failed' }, {
+    status: 403, headers: { 'x-amzn-errortype': code },
   });
   const service = cloudClaudeService({
     route: { provider: 'bedrock', region: 'us-west-2' },
@@ -102,4 +106,30 @@ it.each(['bedrock', 'vertex'] as const)('retries %s before send, then classifies
     code: 'toolong', status: 400,
   });
   expect(attempts).toBe(3);
+});
+
+it.each([
+  [401, { status: 'UNAUTHENTICATED' }],
+  [403, { status: 'UNAUTHENTICATED' }],
+  [400, { status: 'INVALID_ARGUMENT', details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+    reason: 'API_KEY_INVALID', domain: 'googleapis.com' }] }],
+] as const)('clears the Vertex credential on an authentication failure (%s)', async (status, error) => {
+  const key = tokenHolder({ token: 'fixture-key', waitMs: 0 });
+  const fetcher: typeof fetch = async () => Response.json({ error: { code: status, ...error } }, { status });
+  const service = cloudClaudeService({
+    route: { provider: 'vertex' }, address: 'https://cloud.example', key, models: MODELS, fetch: fetcher,
+  });
+  await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ signedOut: true });
+  expect(key.signedIn()).toBe(false);
+});
+
+it('keeps the Bedrock credential for a NotAuthorized permission response on 401', async () => {
+  const key = tokenHolder({ token: 'fixture-key', waitMs: 0 });
+  const fetcher: typeof fetch = async () => Response.json({ __type: 'com.amazonaws#NotAuthorized' }, { status: 401 });
+  const service = cloudClaudeService({
+    route: { provider: 'bedrock', region: 'us-west-2' },
+    address: 'https://bedrock-runtime.us-west-2.amazonaws.com', key, models: MODELS, fetch: fetcher,
+  });
+  await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ status: 401 });
+  expect(key.signedIn()).toBe(true);
 });

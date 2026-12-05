@@ -54,11 +54,38 @@ function modelError(provider: ClaudeProvider, fault: keyof typeof statusOf, atte
   return Response.json(body, { status, headers });
 }
 
+function countProbe(path: string) {
+  if (path.endsWith('/count-tokens')) return Response.json({ inputTokens: 19 });
+  if (path.endsWith('/count-tokens:rawPredict')) return Response.json({ input_tokens: 19 });
+}
+
+function claudeMessage(api: ReturnType<typeof fakeApi>, body: string) {
+  return api.fetch('https://api.anthropic.com/v1/messages', { method: 'POST', body });
+}
+
+function inferenceFault(provider: ClaudeProvider, fault: Exclude<Fault, 'disconnect'>, attempt: number, body: string) {
+  if (fault === 'busy' && attempt <= 2) return modelError(provider, fault, attempt);
+  if (fault === 'unauthorized' || fault === 'forbidden' || fault === 'context') {
+    return modelError(provider, fault, attempt);
+  }
+  if ((fault === 'empty' || fault === 'cutoff') && attempt === 1) {
+    return claudeMessage(fakeApi([{ text: '', stop: fault === 'cutoff' ? 'max_tokens' : 'end_turn' }]), body);
+  }
+}
+
+function inferenceRequest(path: string) {
+  return /\/(messages|invoke)$|:rawPredict$/.test(path);
+}
+
 export function claudeProofServer(provider: ClaudeProvider) {
   const api = fakeApi({ answer: (turn) => ({ text: JSON.stringify(modelReply(turn.said)) }) });
   const seen: Request[] = [];
   const attempts: { at: number; auth: string | null }[] = [];
   let fault: Fault | undefined;
+  function captureAttempt(request: Request) {
+    const auth = request.headers.get('authorization') ?? request.headers.get('x-goog-api-key');
+    attempts.push({ at: Date.now(), auth });
+  }
   return {
     ...api, seen, attempts,
     inject(next?: Fault) {
@@ -68,27 +95,17 @@ export function claudeProofServer(provider: ClaudeProvider) {
     async serve(request: Request) {
       seen.push(request.clone());
       const url = new URL(request.url);
-      if (url.pathname.endsWith('/count-tokens')) return Response.json({ inputTokens: 19 });
-      if (url.pathname.endsWith('/count-tokens:rawPredict')) return Response.json({ input_tokens: 19 });
-      if (!/\/(messages|invoke)$|:rawPredict$/.test(url.pathname)) return api.fetch(request);
+      const probe = countProbe(url.pathname);
+      if (probe) return probe;
+      if (!inferenceRequest(url.pathname)) return api.fetch(request);
       const body = await request.clone().text();
       if (fault && body.includes(QUESTION)) {
-        attempts.push({
-          at: Date.now(), auth: request.headers.get('authorization') ?? request.headers.get('x-goog-api-key'),
-        });
-        const attempt = attempts.length;
-        if (fault === 'busy' && attempt <= 2) return modelError(provider, fault, attempt);
-        if (fault === 'unauthorized' || fault === 'forbidden' || fault === 'context') {
-          return modelError(provider, fault, attempt);
-        }
+        captureAttempt(request);
         if (fault === 'disconnect') return undefined;
-        if ((fault === 'empty' || fault === 'cutoff') && attempt === 1) {
-          return fakeApi([{ text: '', stop: fault === 'cutoff' ? 'max_tokens' : 'end_turn' }])
-            .fetch('https://api.anthropic.com/v1/messages', { method: 'POST', body });
-        }
+        const injected = inferenceFault(provider, fault, attempts.length, body);
+        if (injected) return injected;
       }
-      return provider === 'claude' ? api.fetch(request)
-        : api.fetch('https://api.anthropic.com/v1/messages', { method: 'POST', body });
+      return provider === 'claude' ? api.fetch(request) : claudeMessage(api, body);
     },
   };
 }

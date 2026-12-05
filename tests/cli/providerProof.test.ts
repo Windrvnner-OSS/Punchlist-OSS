@@ -22,8 +22,6 @@ test('built Claude CLI signs in through Models with the API key and version', as
   expect(seen[0].headers.get('anthropic-version')).toBe('2026-10-21');
 }, 30_000);
 
-
-
 async function prepareDeal(run: (argv: string[]) => Promise<string>, home: string) {
   await mkdir(path.join(home, 'team'));
   await writeFile(path.join(home, 'team', 'changes-fixture.jsonl'), '');

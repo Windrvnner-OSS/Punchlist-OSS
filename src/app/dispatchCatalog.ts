@@ -433,6 +433,7 @@ async function guardHostedRequest(
 async function executeHostedRequest(store: Store, { entry, policy, input, submissionId, base }: ParsedRequest) {
   if (entry.kind === 'action' && 'runParsed' in entry) {
     const result = await entry.runParsed(store, input, 'hosted');
+    if (entry.name === 'SignIn' && result.ok && !('status' in (input as object))) await store.refreshSignIn();
     return result.ok ? ok({ kind: 'action' as const, data: result.value }) : result;
   }
   if (entry.kind !== 'command') return fail(notFound('Catalog entry not found'));
