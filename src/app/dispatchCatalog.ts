@@ -18,6 +18,7 @@ import { dispatchWindowDealRead, windowDealRead } from './actions/windowDealRead
 import { loadedDeal } from './actions/loadedDeal';
 import { dispatchWindowDealOperation, windowDealOperation } from './actions/windowDealOperations';
 import { prepareHostedQaImport } from './actions/qaImport';
+import { checklistImportFix, checklistPreviewRegistry } from './actions/checklistImportHeld';
 import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './actions/qaMaintenance';
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
@@ -214,7 +215,7 @@ function parsePeerRequest(store: Store, request: CatalogRequest, takeIntake?: Ta
   const file = takeIntake(request.fileGrant);
   if (!file.ok) return file;
   const input = parsed.value.input as object;
-  if (request.name === 'PreviewQaImport') Object.assign(input, { path: file.value.name });
+  if (request.name !== 'AttachSelectedFile') Object.assign(input, { path: file.value.name });
   attachIntake(input, file.value);
   return parsed;
 }
@@ -241,6 +242,8 @@ export function createCatalogSession(
     if (!live()) return dispatchLateWindowCheckpoint(store, request);
   }
   const cleanup = new Set<() => void>();
+  const checklists = checklistPreviewRegistry(live);
+  cleanup.add(checklists.dispose);
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -258,19 +261,28 @@ export function createCatalogSession(
       return keepSuggestionProposal('window', store, request.input);
     }
   }
-  async function dispatch(request: CatalogRequest, takeIntake?: TakeIntake): Promise<Result<ActionOutcome>> {
+  // #1739: A request may carry its connection's signal, for a session shared by several outside connections.
+  async function dispatch(
+    request: CatalogRequest, takeIntake?: TakeIntake, connection?: AbortSignal,
+  ): Promise<Result<ActionOutcome>> {
     const exit = drainedProposal(request) ?? localExit(request) ?? lateCheckpoint(request);
     if (exit) return exit;
     const refused = refusal();
     if (refused) return refused;
-    if (!admitted()) return staleWindow();
+    if (!admitted() || connection?.aborted) return staleWindow();
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
     if (isWindow) {
       return dispatchWindowAction(store, request, dispatch, confirmations, live, context, cleanup);
     }
     const parsed = parsePeerRequest(store, request, takeIntake);
-    if (!parsed.ok) return parsed;
-    return runHostedRequest(store, parsed.value, confirmations, context);
+    if (!parsed.ok) return checklistImportFix(request.name, parsed);
+    const owned = ownedBy(confirmations, connection);
+    const run = () => runHostedRequest(store, parsed.value, owned.registry, context);
+    try {
+      return await checklists.route(store, parsed.value, request.name, owned.registry.live, run);
+    } finally {
+      owned.release();
+    }
   }
 
   return {
@@ -361,6 +373,23 @@ async function dispatchWindowAction(
   }
   const parsed = parseHostedRequest(store, request);
   return parsed.ok ? runHostedRequest(store, parsed.value, confirmations, context) : parsed;
+}
+
+/**
+ * The registry as one connection sees it while its request runs: shared receipts, but nothing is live or published
+ * once that connection has closed. After the request settles, `release` hands back the plain registry, because a
+ * later stage of a receipt (the next step of a deal delete) belongs to whichever connection answers it.
+ */
+function ownedBy(confirmations: ConfirmationRegistry, connection?: AbortSignal) {
+  let released = false;
+  const open = () => released || !connection?.aborted;
+  const registry: ConfirmationRegistry = {
+    ...confirmations,
+    live: () => confirmations.live() && open(),
+    publish: (...args) => open()
+      ? confirmations.publish(...args) : fail(notFound('Confirmation is no longer available')),
+  };
+  return { registry, release: () => { released = true; } };
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];

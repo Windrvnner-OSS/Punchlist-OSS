@@ -296,6 +296,18 @@ The tests in `tests/app/hostedFolderScan.test.ts` exercise hosted dispatch direc
 Rows files#3 and files#9 were window-only form controls and are removed. The stored folders and indexing counts
 from files#10 remain available through `GetDeal` and `IndexingProgress`.
 
+### Checklist import coverage
+
+Checklist imports use the public catalog with the mock backend. The command tests cover these paths.
+
+| Workflow | Public command |
+| --- | --- |
+| Read a file or paste, map worksheet columns, and review omissions, repeats, and wording | `import items --preview` |
+| Apply selected removals and rewordings from a held preview | `import items --preview-handle <handle>` |
+| Revert the list and unchanged deal operations | `undo imports <handles>` |
+
+The browser tests cover the firm checklist shelf in Settings and the deal screens that use its lists.
+
 ### Test hooks
 
 Browser suites that need a deal seed it with the shared `createDeal` fixture, which scans the supplied paths with

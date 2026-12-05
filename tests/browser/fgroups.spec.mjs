@@ -142,18 +142,6 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) for (const scheme of ['dark', '
   await page.waitForFunction(() => document.querySelectorAll('.fgroup').length === 1);
   const legal = await read(page);
   say(`${T} a workstream filter shows that one heading with its count`, legal.groups.length === 1 && legal.groups[0].head === 'Legal' && legal.groups[0].n === legal.rows && legal.rows > 5, JSON.stringify(legal.groups.map((g) => [g.head, g.n, legal.rows])));
-  // Export, opened from the filtered list, holds what the list shows: for a workstream, and for "No workstream"
-  for (const ws of ['Legal', 'No workstream']) {
-    await page.click('#f-filter');
-    await page.click(`.fmenu label:has(input[name="f-ws"][value="${ws}"])`);
-    await page.keyboard.press('Escape');
-    await page.waitForFunction((w) => document.querySelector('.fgroup')?.firstChild.textContent === w && document.querySelectorAll('.fgroup').length === 1, ws);
-    const shown = await page.evaluate(() => document.querySelectorAll('.flagrow').length);
-    await page.click('#f-more'); await page.click('#f-export'); await page.waitForSelector('#fx-count');
-    const x = await page.evaluate(() => ({ ws: document.getElementById('fx-ws').value, count: document.getElementById('fx-count').textContent, off: document.getElementById('fx-go').disabled }));
-    say(`${T} Export from the "${ws}" filter holds the ${shown} findings the list shows`, x.ws === ws && x.count === `${shown} findings` && !x.off, JSON.stringify({ shown, x }));
-    await page.keyboard.press('Escape'); await page.waitForSelector('#fx-count', { state: 'detached' });
-  }
   await page.click('#f-filter');
   await page.click(`.fmenu label:has(input[name="f-ws"][value="Legal"])`);
   await page.keyboard.press('Escape');

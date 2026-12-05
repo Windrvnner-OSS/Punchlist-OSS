@@ -198,14 +198,14 @@ it('retains file cells when the import brings a deleted question back', async ()
 
 async function exportRows(store: Store, dealId: string) {
   let bytes = new Uint8Array();
-  store.services.fs.save = async (_name, file) => {
+  store.services.fs.writePath = async (path, file) => {
     bytes = new Uint8Array(file);
-    return { ok: true, value: 'saved' };
+    return { ok: true, value: { path } };
   };
-  const exported = await exportQuestions(store, dealId, { status: 'all', workstream: '', askedBy: ['Lender'] });
+  const exported = await exportQuestions(store, dealId, { to: '/log.csv', from: 'Lender' });
   if (!exported.ok) throw new Error(exported.error.message);
   expect(exported.value.rows).toBe(2000);
-  const table = await readImportBytes(store, exported.value.fileName, bytes);
+  const table = await readImportBytes(store, exported.value.path, bytes);
   if (!table.ok) throw new Error(table.error.message);
   return prepareQaImport(table.value, table.value.mapping).prepared.rows;
 }

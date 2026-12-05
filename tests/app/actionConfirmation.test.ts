@@ -16,6 +16,7 @@ import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness'
 import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 
 const shared = [
+  'ExportQuestions', 'ExportFindings', 'MakeDealMemo',
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
   'PreviewCloseSettledQuestions', 'PreviewUndoLastImport', 'AddUnresolved', 'SetResponse', 'RestoreQuestion',
   'RequestDraft', 'DiscardDraft',
@@ -30,6 +31,8 @@ const shared = [
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'Undo',
   'Retry', 'ReadDocumentFile', 'ReadSheet',
   'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
+  'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
+  'UndoChecklistImport',
 ];
 
 const confirmed = [
@@ -83,7 +86,7 @@ test('hosted input transforms once', async () => {
         ok: false, error: { kind: 'invalid' },
       });
     }
-    for (const name of ['ReadChecklistImport', 'ImportQuestions']) {
+    for (const name of ['RestoreList', 'ImportQuestions']) {
       expect(dispatch.parseHostedRequest(store, {
         name,
         get input(): never { throw new Error('Unexpected input access'); },

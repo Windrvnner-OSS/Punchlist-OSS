@@ -316,14 +316,14 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
     await page.click('#qa-import');
   };
   await open();
-  const fixture = await headingWorkbook(page, 'im');
+  const fixture = await headingWorkbook(page);
   await page.waitForSelector('#im-header');
   const manualLayout = await checkManualLayout(page, fixture);
-  const recovery = await checkHeadingRecovery(page, 'im', fixture);
-  const mouseStep = await checkMouseStep(page, 'im', fixture);
-  const pendingSheetStep = await checkPendingSheetStep(page, 'im');
-  const { invalid, ...checks } = await checkHeadingRow(page, 'im', fixture, '#im-answered');
-  const kept = await checkKeptHeading(page, 'im', fixture, open, `qa:${id}`);
+  const recovery = await checkHeadingRecovery(page, fixture);
+  const mouseStep = await checkMouseStep(page, fixture);
+  const pendingSheetStep = await checkPendingSheetStep(page);
+  const { invalid, ...checks } = await checkHeadingRow(page, fixture, '#im-answered');
+  const kept = await checkKeptHeading(page, fixture, open, `qa:${id}`);
   const result = { ...checks, ...recovery, ...kept, mouseStep, pendingSheetStep, manualLayout };
   say('Q&A heading-row edits preserve typed text and the accepted preview',
     fixture.lastRow >= 2000 && invalid.every(Boolean) && Object.values(result).every(Boolean) && !page.errors.length,

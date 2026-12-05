@@ -20,17 +20,15 @@ const privateNames = [
   'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport',
   'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs', 'RestoreQaVersion',
   'RestoreIssuesList', 'RestoreList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
-  'UndoChecklistImport', 'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions',
-  'WriteFamilyLinks',
+  'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions', 'WriteFamilyLinks',
 ];
 const confirming = [
   'CreateDeal', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList',
   'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll',
 ];
 const fileNames = [
-  'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ExportQuestions', 'ExportFindings',
-  'ReadCitedPage', 'PreviewIssuesList', 'ApplyIssuesList', 'ReadChecklistImport',
-  'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport', 'MakeDealMemo',
+  'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ReadCitedPage', 'PreviewIssuesList',
+  'ApplyIssuesList',
 ];
 const sharedNames = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
@@ -44,8 +42,11 @@ const sharedNames = [
   'ListDeals', 'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems',
   'GetChecklistItem', 'ListDocuments', 'GetDocument', 'ReadSuggestions', 'RankDocuments', 'ListFamilies',
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
-  'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'ReadDocumentFile', 'ReadSheet',
+  'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'ReadDocumentFile', 'ReadSheet', 'MakeDealMemo',
+  'ExportQuestions', 'ExportFindings',
   'AddFolders', 'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
+  'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
+  'UndoChecklistImport',
 ];
 
 const cases = [

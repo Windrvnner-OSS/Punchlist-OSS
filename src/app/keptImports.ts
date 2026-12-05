@@ -190,7 +190,6 @@ export function dropSavedImport(key: string) { return imports.dropSaved(key); }
 export const importKey = {
   qa: (dealId: string) => `qa:${dealId}`,
   issues: (dealId: string) => `issues:${dealId}`,
-  checklist: (layer?: string, name?: string) => (layer ? `checklist:${layer}:${name ?? ''}` : 'checklist'),
 } as const;
 
 interface SubmissionActions<Submission> {

@@ -28,7 +28,17 @@ The look is defined in these files: `src/styles.css` (tokens, the shell, and con
 
 - **Shell:** The window is a grid of the sidebar (236px; 208px at 1180px wide and narrower) and the page, 12px apart and 12px from the window edge (`--gap`). Any screenshot shows it.
 - **Sidebar** (`.rail`): The sidebar is one glass pane with a 22px radius. From the top, it holds the app's mark and the + button, Search (Ctrl K) as a field, Home, the deal groups (Live, Monitoring, Pitches, and Closed) with their counts, each shown only once it has a deal, and the account row at the foot. It lists only deals: a deal's pages are its tabs. On finding and question pages, it folds to a slim rail of icons (06).
-- **Page:** Content sits on the surface, not in a pane, in a column up to 900px wide. The deal pages (Overview, Findings, Checklist, and Q&A) use a wider column, up to 1,240px, and everything on them shares its edges: the trail, the header row, the ask box, and the content. There, the ask box runs the full width, stays one line until it is used, and grows in place (option A). A deal page opens with the trail, the breadcrumb path at the top (Home › deal › page · facts), with the counterparty alone at the top right. Then comes one header row: the deal name in the heading weight (see Type); the tabs (Overview, Findings, Checklist, and Q&A, each with its count in `--ink-3`); and, at the right, Deal status and one ⋯ menu. The ⋯ menu holds Check Again with its last-checked date, Deal Memo…, Rename, and, set apart, Delete Deal… While the memo is being made, ⋯ spins and its memo item reads "Making the deal memo…" and is turned off. A 1px `--line` rule runs under the header row, and the open tab has a 2px `--accent` underline. On Q&A, scrolling down the list tucks the header row away and the list takes its height; scrolling up, or reaching the top, brings it back. The trail, ask box, controls, and column heads stay, and the trail's page name is then `--ink`, 500, standing in for the tabs (design C).
+- **Page:** Content sits on the surface, not in a pane, in a column up to 900px wide. The deal pages (Overview,
+  Findings, Checklist, and Q&A) use a wider column, up to 1,240px, and everything on them shares its edges: the
+  trail, the header row, the ask box, and the content. There, the ask box runs the full width, stays one line until
+  it is used, and grows in place (option A). A deal page opens with the trail, the breadcrumb path at the top (Home
+  › deal › page · facts), with the counterparty alone at the top right. Then comes one header row: the deal name in
+  the heading weight (see Type); the tabs (Overview, Findings, Checklist, and Q&A, each with its count in
+  `--ink-3`); and, at the right, Deal status and one ⋯ menu. The ⋯ menu holds Check Again with its last-checked
+  date, Rename, and, set apart, Delete Deal… A 1px `--line` rule runs under the header row, and the open tab has a
+  2px `--accent` underline. On Q&A, scrolling down the list tucks the header row away and the list takes its height;
+  scrolling up, or reaching the top, brings it back. The trail, ask box, controls, and column heads stay, and the
+  trail's page name is then `--ink`, 500, standing in for the tabs (design C).
 - **Ask box:** The ask box sits under the header on every deal page. Until it is used, it is one line with a 999px radius
   (03). On Q&A, an open question's panel takes its place. Once open, it is the same composer as Home's (04) and a
   conversation's (06), with a 22px radius, 14px padding all around, 15px text on one line until more is typed, and 32px
@@ -218,7 +228,7 @@ See reference screenshots 11 and 12.
 - **Form rows:** Rows in a form dialog are a label column and a value column, divided by 1px `--line` rules (Settings).
 - **Checklist wording review:** The Wording heading puts the 14px `.xcheck` checkbox 8px before the suggestion count.
   The label has a 24px target. The checkbox is checked when every available suggestion is checked.
-- **Import headings:** The Row field in Q&A and checklist spreadsheet imports shows “Not used” beside an unused entry
+- **Import headings:** The Row field in Q&A spreadsheet import shows “Not used” beside an unused entry
   (`.efstate.fail`, `--ink` in light for contrast). A tooltip gives the allowed range or the row in the preview.
 - **Drop areas** (`.dropzone`, the `FileDrop` component, every file drop area in the app): A drop area is a
   12px-radius area with a 1px dashed `--dash` edge on `--dash-bg`, the import icon at 20px in `--ink-3` centered

@@ -63,81 +63,13 @@
     "group": "File workflows, imports, logs and exports outside the migrated recovery path",
     "symbols": [
       "src/app/action.ts#Action.run",
-      "src/app/actions/checklistImport.ts#ApplyChecklistImport",
       "src/app/actions/loadedDeal.ts#loadedDeal",
-      "src/app/checklistImport.ts#bringIn",
-      "src/app/checklistImport.ts#bringInReviewed",
-      "src/app/checklistImport.ts#checklistReviewSession",
-      "src/app/checklistImport.ts#undoBringIn",
-      "src/app/checklistImportPayload.ts#checklistApplyInput",
-      "src/app/checklistImportPayload.ts#reviewChecklistSource",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.acceptSource",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.activity",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.backToList",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.bringIn",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.buildView",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.change",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.choose",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.chooseColumns",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.chooseHere",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.constructor",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.flipBringIn",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.flipRemove",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.flipReword",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.keep",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.load",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.loadDropped",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.next",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.notify",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.pasted",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.pickColumn",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.readNow",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.readSource",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.readTable",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.readingEvents",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.remapChecklistSections",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.reread",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.retry",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.retryWording",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.setAllWording",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.setAskReword",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.setAskSame",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.setLayer",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.setName",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.setPaste",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.showReview",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.source",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.start",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.startOver",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.stopChoosing",
-      "src/app/checklistImportSession.ts#ChecklistImportSession.view",
-      "src/app/checklistImportSession.ts#backToList",
-      "src/app/checklistImportSession.ts#bringItIn",
-      "src/app/checklistImportSession.ts#chooseColumns",
-      "src/app/checklistImportSession.ts#chooseHere",
-      "src/app/checklistImportSession.ts#flipBringIn",
-      "src/app/checklistImportSession.ts#flipRemove",
-      "src/app/checklistImportSession.ts#flipReword",
-      "src/app/checklistImportSession.ts#load",
-      "src/app/checklistImportSession.ts#next",
-      "src/app/checklistImportSession.ts#pasted",
-      "src/app/checklistImportSession.ts#pickColumn",
-      "src/app/checklistImportSession.ts#readNow",
-      "src/app/checklistImportSession.ts#reread",
-      "src/app/checklistImportSession.ts#retry",
-      "src/app/checklistImportSession.ts#retryWording",
-      "src/app/checklistImportSession.ts#setAllWording",
-      "src/app/checklistImportSession.ts#setAskReword",
-      "src/app/checklistImportSession.ts#setAskSame",
-      "src/app/checklistImportSession.ts#setLayer",
-      "src/app/checklistImportSession.ts#setName",
-      "src/app/checklistImportSession.ts#setPaste",
-      "src/app/checklistImportSession.ts#source",
-      "src/app/checklistImportSession.ts#stopChoosing",
-      "src/app/checklistImportSession.ts#waiting",
-      "src/app/checklistKept.ts#keepChecklistImport",
-      "src/app/checklistKept.ts#submitChecklist",
-      "src/app/checklistOutcome.ts#showChecklistOutcome",
+      "src/app/capabilities.ts#issuesList",
+      "src/app/capabilities.ts#layout",
+      "src/app/capabilities.ts#memo",
+      "src/app/capabilities.ts#qaLogs",
+      "src/app/capabilities.ts#reword",
+      "src/app/capabilities.ts#sameMeaning",
       "src/app/command.ts#Command.plan",
       "src/app/commands/importQuestions.ts#ImportQuestions",
       "src/app/commands/importQuestions.ts#UndoLastImport",
@@ -150,8 +82,25 @@
       "src/app/commands/undo.ts#changedSince",
       "src/app/commands/undo.ts#planUndo",
       "src/app/commands/undo.ts#undoBaseRefusal",
+      "src/app/dealFolders.ts#addDealFolders",
+      "src/app/dealFolders.ts#chosenDealFolder",
+      "src/app/dealFolders.ts#droppedFolderPaths",
+      "src/app/dealFolders.ts#pickDealFolders",
+      "src/app/dealFolders.ts#readDealFolder",
+      "src/app/dealFolders.ts#restoreDealFolder",
+      "src/app/dealSetup.ts#findDealTwin",
+      "src/app/dealSetup.ts#submitDealForm",
+      "src/app/dealSetup.ts#submitSteps",
       "src/app/drafting.ts#keepResponseVersion",
       "src/app/importFile.ts#openImportFile",
+      "src/app/indexing.ts#beginIndexing",
+      "src/app/indexing.ts#followIndexing",
+      "src/app/indexing.ts#pollIndexing",
+      "src/app/indexing.ts#publishIndexingProgress",
+      "src/app/indexing.ts#recordFinishedIndexing",
+      "src/app/indexing.ts#retryStoppedIndexing",
+      "src/app/indexing.ts#startIndexing",
+      "src/app/indexing.ts#watchIndexing",
       "src/app/issuesList.ts#importIssuesList",
       "src/app/issuesList.ts#keepIssuesPaste",
       "src/app/issuesList.ts#readIssuesList",
@@ -168,15 +117,8 @@
       "src/app/keptImports.ts#saveImport",
       "src/app/listRead.ts#HeadingRowDraft.pick",
       "src/app/listRead.ts#HeadingRowDraft.update",
-      "src/app/listRead.ts#checklistReading",
-      "src/app/listRead.ts#checklistText",
-      "src/app/listRead.ts#clearChecklistHeading",
       "src/app/listRead.ts#keepHeadingDraft",
-      "src/app/listRead.ts#loadChecklistSource",
-      "src/app/listRead.ts#readChecklistColumns",
-      "src/app/listRead.ts#readChecklistSource",
       "src/app/listRead.ts#readList",
-      "src/app/listRead.ts#rereadChecklistTable",
       "src/app/memo.ts#makeMemo",
       "src/app/memo.ts#memoNotSaved",
       "src/app/memo.ts#memoOnce",
@@ -221,20 +163,30 @@
       "src/app/qaLogFile.ts#readLinkedLog",
       "src/app/qaLogFile.ts#settleKeptLogEdits",
       "src/app/qaLogFile.ts#writeLinkedLog",
+      "src/app/relink.ts#closeLocate",
+      "src/app/relink.ts#locate",
+      "src/app/relink.ts#lookAgain",
+      "src/app/relink.ts#notice",
+      "src/app/relink.ts#openLocate",
+      "src/app/relink.ts#useLocated",
       "src/app/store.ts#Store.activity",
       "src/app/store.ts#Store.after",
       "src/app/store.ts#Store.commandAdmission",
       "src/app/store.ts#Store.dismissToast",
       "src/app/store.ts#Store.dispatch",
+      "src/app/store.ts#Store.forgetDrafts",
       "src/app/store.ts#Store.loadDeal",
       "src/app/store.ts#Store.planContext",
       "src/app/store.ts#Store.quiescing",
       "src/app/store.ts#Store.refreshChecklist",
       "src/app/store.ts#Store.refreshCommittedImportStep",
+      "src/app/store.ts#Store.refreshProgress",
       "src/app/store.ts#Store.releaseImportResult",
       "src/app/store.ts#Store.retryOp",
+      "src/app/store.ts#Store.setIndexing",
       "src/app/store.ts#Store.setPrefs",
       "src/app/store.ts#Store.track",
+      "src/app/store.ts#Store.wait",
       "src/app/transfer.ts#exportFindings",
       "src/app/transfer.ts#exportQuestions",
       "src/app/transfer.ts#previewImport",
@@ -259,6 +211,13 @@
       "src/ports/index.ts#AiService.sameMeaning",
       "src/ports/index.ts#Clock.now",
       "src/ports/index.ts#DocumentService.attach",
+      "src/ports/index.ts#DocumentService.findFolders",
+      "src/ports/index.ts#DocumentService.index",
+      "src/ports/index.ts#DocumentService.locateTop",
+      "src/ports/index.ts#DocumentService.placeFolders",
+      "src/ports/index.ts#DocumentService.poll",
+      "src/ports/index.ts#DocumentService.sameRoom",
+      "src/ports/index.ts#DocumentService.scanFolder",
       "src/ports/index.ts#Ids.next",
       "src/ports/index.ts#Repository.get",
       "src/ports/index.ts#Repository.list",
@@ -279,36 +238,16 @@
       "src/ports/qaLogs.ts#QaLogFiles.read",
       "src/ports/qaLogs.ts#QaLogFiles.save",
       "src/ports/qaLogs.ts#QaLogFiles.settle",
-      "src/ui/firmChecklist.tsx#current",
-      "src/ui/firmChecklist.tsx#view",
-      "src/ui/firmChecklistRead.tsx#chosen",
-      "src/ui/firmChecklistRead.tsx#columnPicker",
-      "src/ui/firmChecklistRead.tsx#columnsStep",
-      "src/ui/firmChecklistRead.tsx#headingsRow",
-      "src/ui/firmChecklistRead.tsx#leftOutRow",
-      "src/ui/firmChecklistRead.tsx#listRow",
-      "src/ui/firmChecklistRead.tsx#nextFooter",
-      "src/ui/firmChecklistRead.tsx#notReadLine",
-      "src/ui/firmChecklistRead.tsx#pickColumn",
-      "src/ui/firmChecklistRead.tsx#readStep",
-      "src/ui/firmChecklistRead.tsx#reviewChoices",
-      "src/ui/firmChecklistRead.tsx#setLayer",
-      "src/ui/firmChecklistRead.tsx#setName",
-      "src/ui/firmChecklistRead.tsx#status",
-      "src/ui/firmChecklistRead.tsx#waiting",
-      "src/ui/firmChecklistSteps.tsx#chooseButton",
-      "src/ui/firmChecklistSteps.tsx#chooseStep",
-      "src/ui/firmChecklistSteps.tsx#dropZone",
-      "src/ui/firmChecklistSteps.tsx#duplicatesRow",
-      "src/ui/firmChecklistSteps.tsx#pairRow",
-      "src/ui/firmChecklistSteps.tsx#pickFooter",
-      "src/ui/firmChecklistSteps.tsx#pickStep",
-      "src/ui/firmChecklistSteps.tsx#removeBox",
-      "src/ui/firmChecklistSteps.tsx#reviewFooter",
-      "src/ui/firmChecklistSteps.tsx#reviewStep",
-      "src/ui/firmChecklistSteps.tsx#rewordingRow",
-      "src/ui/firmChecklistSteps.tsx#wordingRow",
-      "src/ui/firmChecklistSteps.tsx#wordingSelection",
+      "src/ui/dialogs.tsx#addPath",
+      "src/ui/dialogs.tsx#addTyped",
+      "src/ui/dialogs.tsx#browse",
+      "src/ui/dialogs.tsx#create",
+      "src/ui/dialogs.tsx#folder",
+      "src/ui/dialogs.tsx#folders",
+      "src/ui/dialogs.tsx#onDrop",
+      "src/ui/dialogs.tsx#onFiles",
+      "src/ui/dialogs.tsx#pasteField",
+      "src/ui/dialogs.tsx#submit",
       "src/ui/headingRowField.tsx#pick",
       "src/ui/issuesList.tsx#keep",
       "src/ui/issuesList.tsx#pasted",
@@ -318,6 +257,7 @@
       "src/ui/qa.tsx#go",
       "src/ui/qaImport.tsx#actions",
       "src/ui/qaImport.tsx#askAi",
+      "src/ui/qaImport.tsx#canAsk",
       "src/ui/qaImport.tsx#dry",
       "src/ui/qaImport.tsx#fileReading",
       "src/ui/qaImport.tsx#load",
@@ -331,1487 +271,34 @@
       "src/ui/qaImport.tsx#useKeepAsItChanges",
       "src/ui/qaImport.tsx#useQaImportActions",
       "src/ui/qaLogNotice.ts#showQaLogUpdate",
+      "src/ui/relink.tsx#button",
+      "src/ui/relink.tsx#close",
       "src/ui/resolve.tsx#keep",
       "src/ui/transfer.tsx#exporting",
       "unchecked cast",
-      "unresolved capability access",
-      "src/app/checklistImport.ts#retryChecklistDuplicates",
-      "src/app/checklistImport.ts#retryChecklistWording"
+      "unresolved capability access"
     ],
     "files": {
-      "src/ui/deal.tsx": [
-        {
-          "source": "onClick={() => act(done, () => void runMemo(store, d.id))}>{busy ? `${busy}…` : 'Deal Memo…'}</MenuItem>}",
-          "column": 43,
-          "chains": [
-            [1, 120, 116, 121, 162],
-            [1, 120, 117, 115, 119, 164],
-            [1, 120, 117, 115, 119, 167],
-            [1, 120, 117, 115, 185],
-            [1, 120, 117, 115, 187],
-            [1, 120, 117, 115, 188],
-            [1, 120, 117, 115, 191],
-            [1, 120, 117, 115, 195],
-            [1, 120, 117, 115, 200],
-            [1, 120, 117, 115, 201],
-            [1, 120, 117, 115, 207],
-            [1, 120, 117, 115, 208],
-            [1, 120, 118, 182],
-            [1, 120, 118, 203],
-            [1, 120, 159]
-          ]
-        }
-      ],
-      "src/ui/firmChecklist.tsx": [
-        {
-          "source": "const [session] = useState(() => new ChecklistImportSession(store, props));",
-          "column": 36,
-          "chains": [
-            [1, 18, 26, 13, 12, 0],
-            [1, 18, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 18, 26, 13, 12, 74, 100, 95, 98, 96, 212],
-            [1, 18, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 18, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 18, 26, 13, 12, 75, 6, 163],
-            [1, 18, 26, 13, 12, 75, 6, 198],
-            [1, 18, 26, 13, 12, 75, 6, 206],
-            [1, 18, 26, 13, 44, 23, 110, 89, 183],
-            [1, 18, 26, 13, 44, 23, 110, 89, 186],
-            [1, 18, 26, 13, 44, 23, 110, 89, 203],
-            [1, 18, 26, 13, 44, 23, 110, 107, 207],
-            [1, 18, 26, 13, 44, 23, 110, 107, 210],
-            [1, 18, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 18, 106, 112, 113, 192],
-            [1, 18, 106, 112, 200],
-            [1, 18, 5, 273, 194],
-            [1, 18, 5, 274, 193]
-          ]
-        },
-        {
-          "source": "void session.start();",
-          "column": 10,
-          "chains": [
-            [1, 45, 26, 13, 12, 0],
-            [1, 45, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 45, 26, 13, 12, 74, 100, 95, 98, 96, 212],
-            [1, 45, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 45, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 45, 26, 13, 12, 75, 6, 163],
-            [1, 45, 26, 13, 12, 75, 6, 198],
-            [1, 45, 26, 13, 12, 75, 6, 206],
-            [1, 45, 26, 13, 44, 23, 110, 89, 183],
-            [1, 45, 26, 13, 44, 23, 110, 89, 186],
-            [1, 45, 26, 13, 44, 23, 110, 89, 203],
-            [1, 45, 26, 13, 44, 23, 110, 107, 207],
-            [1, 45, 26, 13, 44, 23, 110, 107, 210],
-            [1, 45, 26, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "void session.loadDropped(dropped);",
-          "column": 12,
-          "chains": [
-            [1, 24, 23, 9, 108, 102, 97, 98, 96, 212],
-            [1, 24, 23, 10, 26, 13, 12, 0],
-            [1, 24, 23, 10, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 24, 23, 10, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 24, 23, 10, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 24, 23, 10, 26, 13, 12, 75, 6, 163],
-            [1, 24, 23, 10, 26, 13, 12, 75, 6, 198],
-            [1, 24, 23, 10, 26, 13, 12, 75, 6, 206],
-            [1, 24, 23, 10, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 24, 23, 110, 89, 183],
-            [1, 24, 23, 110, 89, 186],
-            [1, 24, 23, 110, 89, 203],
-            [1, 24, 23, 110, 107, 207],
-            [1, 24, 23, 110, 107, 210]
-          ]
-        },
-        {
-          "source": "const current = session.view;",
-          "column": 19,
-          "chains": [
-            [1, 48, 13, 12, 0],
-            [1, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 48, 13, 12, 74, 100, 95, 98, 96, 212],
-            [1, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 48, 13, 12, 75, 6, 163],
-            [1, 48, 13, 12, 75, 6, 198],
-            [1, 48, 13, 12, 75, 6, 206],
-            [1, 48, 13, 44, 23, 110, 89, 183],
-            [1, 48, 13, 44, 23, 110, 89, 186],
-            [1, 48, 13, 44, 23, 110, 89, 203],
-            [1, 48, 13, 44, 23, 110, 107, 207],
-            [1, 48, 13, 44, 23, 110, 107, 210],
-            [1, 48, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "const { target, step, source, listReview } = current;",
-          "column": 48,
-          "chains": [
-            [1, 217, 48, 13, 12, 0],
-            [1, 217, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 217, 48, 13, 12, 74, 100, 95, 98, 96, 212],
-            [1, 217, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 217, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 217, 48, 13, 12, 75, 6, 163],
-            [1, 217, 48, 13, 12, 75, 6, 198],
-            [1, 217, 48, 13, 12, 75, 6, 206],
-            [1, 217, 48, 13, 44, 23, 110, 89, 183],
-            [1, 217, 48, 13, 44, 23, 110, 89, 186],
-            [1, 217, 48, 13, 44, 23, 110, 89, 203],
-            [1, 217, 48, 13, 44, 23, 110, 107, 207],
-            [1, 217, 48, 13, 44, 23, 110, 107, 210],
-            [1, 217, 48, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "...current, title: listReview.review ? `Import a Checklist · ${list}` : 'Import a Checklist',",
-          "column": 8,
-          "chains": [
-            [1, 217, 48, 13, 12, 0],
-            [1, 217, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 217, 48, 13, 12, 74, 100, 95, 98, 96, 212],
-            [1, 217, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 217, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 217, 48, 13, 12, 75, 6, 163],
-            [1, 217, 48, 13, 12, 75, 6, 198],
-            [1, 217, 48, 13, 12, 75, 6, 206],
-            [1, 217, 48, 13, 44, 23, 110, 89, 183],
-            [1, 217, 48, 13, 44, 23, 110, 89, 186],
-            [1, 217, 48, 13, 44, 23, 110, 89, 203],
-            [1, 217, 48, 13, 44, 23, 110, 107, 207],
-            [1, 217, 48, 13, 44, 23, 110, 107, 210],
-            [1, 217, 48, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "session.change();",
-          "column": 7,
-          "chains": [
-            [1, 14, 22, 26, 13, 12, 0],
-            [1, 14, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 14, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 14, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 14, 22, 26, 13, 12, 75, 6, 163],
-            [1, 14, 22, 26, 13, 12, 75, 6, 198],
-            [1, 14, 22, 26, 13, 12, 75, 6, 206],
-            [1, 14, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 14, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 14, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 14, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 14, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 14, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 14, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "session.startOver();",
-          "column": 7,
-          "chains": [
-            [1, 46, 14, 22, 26, 13, 12, 0],
-            [1, 46, 14, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 46, 14, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 46, 14, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 46, 14, 22, 26, 13, 12, 75, 6, 163],
-            [1, 46, 14, 22, 26, 13, 12, 75, 6, 198],
-            [1, 46, 14, 22, 26, 13, 12, 75, 6, 206],
-            [1, 46, 14, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 46, 14, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 46, 14, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 46, 14, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 46, 14, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 46, 14, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 46, 100, 95, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "case 'pick': return pickStep(view);",
-          "column": 25,
-          "chains": [
-            [1, 240, 69, 42, 22, 26, 13, 12, 0],
-            [1, 240, 69, 42, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 240, 69, 42, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 240, 69, 42, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 240, 69, 42, 22, 26, 13, 12, 75, 6, 163],
-            [1, 240, 69, 42, 22, 26, 13, 12, 75, 6, 198],
-            [1, 240, 69, 42, 22, 26, 13, 12, 75, 6, 206],
-            [1, 240, 69, 42, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 240, 69, 42, 22, 73, 102, 97, 98, 96, 212],
-            [1, 240, 236, 56, 23, 110, 89, 183],
-            [1, 240, 236, 56, 23, 110, 89, 186],
-            [1, 240, 236, 56, 23, 110, 89, 203],
-            [1, 240, 236, 56, 23, 110, 107, 207],
-            [1, 240, 236, 56, 23, 110, 107, 210]
-          ]
-        },
-        {
-          "source": "case 'pick': return pickStep(view);",
-          "column": 34,
-          "chains": [
-            [1, 218, 46, 100, 95, 98, 96, 212],
-            [1, 218, 217, 48, 13, 12, 0],
-            [1, 218, 217, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 218, 217, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 218, 217, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 218, 217, 48, 13, 12, 75, 6, 163],
-            [1, 218, 217, 48, 13, 12, 75, 6, 198],
-            [1, 218, 217, 48, 13, 12, 75, 6, 206],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 183],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 186],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 203],
-            [1, 218, 217, 48, 13, 44, 23, 110, 107, 207],
-            [1, 218, 217, 48, 13, 44, 23, 110, 107, 210],
-            [1, 218, 217, 48, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "case 'choose': return chooseStep(view, target.split!);",
-          "column": 27,
-          "chains": [
-            [1, 235, 71, 47, 26, 13, 12, 0],
-            [1, 235, 71, 47, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 235, 71, 47, 26, 13, 12, 74, 100, 95, 98, 96, 212],
-            [1, 235, 71, 47, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 235, 71, 47, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 235, 71, 47, 26, 13, 12, 75, 6, 163],
-            [1, 235, 71, 47, 26, 13, 12, 75, 6, 198],
-            [1, 235, 71, 47, 26, 13, 12, 75, 6, 206],
-            [1, 235, 71, 47, 26, 13, 44, 23, 110, 89, 183],
-            [1, 235, 71, 47, 26, 13, 44, 23, 110, 89, 186],
-            [1, 235, 71, 47, 26, 13, 44, 23, 110, 89, 203],
-            [1, 235, 71, 47, 26, 13, 44, 23, 110, 107, 207],
-            [1, 235, 71, 47, 26, 13, 44, 23, 110, 107, 210],
-            [1, 235, 71, 47, 26, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "case 'choose': return chooseStep(view, target.split!);",
-          "column": 38,
-          "chains": [
-            [1, 218, 46, 100, 95, 98, 96, 212],
-            [1, 218, 217, 48, 13, 12, 0],
-            [1, 218, 217, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 218, 217, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 218, 217, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 218, 217, 48, 13, 12, 75, 6, 163],
-            [1, 218, 217, 48, 13, 12, 75, 6, 198],
-            [1, 218, 217, 48, 13, 12, 75, 6, 206],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 183],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 186],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 203],
-            [1, 218, 217, 48, 13, 44, 23, 110, 107, 207],
-            [1, 218, 217, 48, 13, 44, 23, 110, 107, 210],
-            [1, 218, 217, 48, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "case 'review': return reviewStep(view, listReview.review!);",
-          "column": 27,
-          "chains": [
-            [1, 243, 242, 50, 12, 0],
-            [1, 243, 242, 50, 12, 7, 1, 4, 3, 164],
-            [1, 243, 242, 50, 12, 48, 13, 44, 23, 110, 89, 183],
-            [1, 243, 242, 50, 12, 48, 13, 44, 23, 110, 89, 186],
-            [1, 243, 242, 50, 12, 48, 13, 44, 23, 110, 89, 203],
-            [1, 243, 242, 50, 12, 48, 13, 44, 23, 110, 107, 207],
-            [1, 243, 242, 50, 12, 48, 13, 44, 23, 110, 107, 210],
-            [1, 243, 242, 50, 12, 48, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 243, 242, 50, 12, 74, 100, 95, 98, 96, 212],
-            [1, 243, 242, 50, 12, 75, 6, 84, 86, 76],
-            [1, 243, 242, 50, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 243, 242, 50, 12, 75, 6, 163],
-            [1, 243, 242, 50, 12, 75, 6, 198],
-            [1, 243, 242, 50, 12, 75, 6, 206]
-          ]
-        },
-        {
-          "source": "case 'review': return reviewStep(view, listReview.review!);",
-          "column": 38,
-          "chains": [
-            [1, 218, 46, 100, 95, 98, 96, 212],
-            [1, 218, 217, 48, 13, 12, 0],
-            [1, 218, 217, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 218, 217, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 218, 217, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 218, 217, 48, 13, 12, 75, 6, 163],
-            [1, 218, 217, 48, 13, 12, 75, 6, 198],
-            [1, 218, 217, 48, 13, 12, 75, 6, 206],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 183],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 186],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 203],
-            [1, 218, 217, 48, 13, 44, 23, 110, 107, 207],
-            [1, 218, 217, 48, 13, 44, 23, 110, 107, 210],
-            [1, 218, 217, 48, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "case 'read': return readStep(view);",
-          "column": 25,
-          "chains": [
-            [1, 228, 61, 34, 31, 22, 73, 102, 97, 98, 96, 212],
-            [1, 228, 61, 34, 31, 114, 111, 177, 207],
-            [1, 228, 61, 34, 31, 114, 111, 177, 209],
-            [1, 228, 225, 57, 25, 8, 0],
-            [1, 228, 225, 57, 25, 44, 23, 110, 89, 183],
-            [1, 228, 225, 57, 25, 44, 23, 110, 89, 186],
-            [1, 228, 225, 57, 25, 44, 23, 110, 89, 203],
-            [1, 228, 225, 57, 25, 44, 23, 110, 107, 210],
-            [1, 228, 225, 57, 25, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 228, 225, 57, 25, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 228, 225, 57, 25, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 228, 225, 57, 25, 48, 13, 12, 75, 6, 163],
-            [1, 228, 225, 57, 25, 48, 13, 12, 75, 6, 198],
-            [1, 228, 225, 57, 25, 48, 13, 12, 75, 6, 206]
-          ]
-        },
-        {
-          "source": "case 'read': return readStep(view);",
-          "column": 34,
-          "chains": [
-            [1, 218, 46, 100, 95, 98, 96, 212],
-            [1, 218, 217, 48, 13, 12, 0],
-            [1, 218, 217, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 218, 217, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 218, 217, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 218, 217, 48, 13, 12, 75, 6, 163],
-            [1, 218, 217, 48, 13, 12, 75, 6, 198],
-            [1, 218, 217, 48, 13, 12, 75, 6, 206],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 183],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 186],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 203],
-            [1, 218, 217, 48, 13, 44, 23, 110, 107, 207],
-            [1, 218, 217, 48, 13, 44, 23, 110, 107, 210],
-            [1, 218, 217, 48, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "case 'columns': return columnsStep(view, source.table!);",
-          "column": 28,
-          "chains": [
-            [1, 221, 222, 61, 34, 31, 22, 73, 102, 97, 98, 96, 212],
-            [1, 221, 222, 61, 34, 31, 114, 111, 177, 207],
-            [1, 221, 222, 61, 34, 31, 114, 111, 177, 209],
-            [1, 221, 225, 57, 25, 8, 0],
-            [1, 221, 225, 57, 25, 44, 23, 110, 89, 183],
-            [1, 221, 225, 57, 25, 44, 23, 110, 89, 186],
-            [1, 221, 225, 57, 25, 44, 23, 110, 89, 203],
-            [1, 221, 225, 57, 25, 44, 23, 110, 107, 210],
-            [1, 221, 225, 57, 25, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 221, 225, 57, 25, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 221, 225, 57, 25, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 221, 225, 57, 25, 48, 13, 12, 75, 6, 163],
-            [1, 221, 225, 57, 25, 48, 13, 12, 75, 6, 198],
-            [1, 221, 225, 57, 25, 48, 13, 12, 75, 6, 206]
-          ]
-        },
-        {
-          "source": "case 'columns': return columnsStep(view, source.table!);",
-          "column": 40,
-          "chains": [
-            [1, 218, 46, 100, 95, 98, 96, 212],
-            [1, 218, 217, 48, 13, 12, 0],
-            [1, 218, 217, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 218, 217, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 218, 217, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 218, 217, 48, 13, 12, 75, 6, 163],
-            [1, 218, 217, 48, 13, 12, 75, 6, 198],
-            [1, 218, 217, 48, 13, 12, 75, 6, 206],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 183],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 186],
-            [1, 218, 217, 48, 13, 44, 23, 110, 89, 203],
-            [1, 218, 217, 48, 13, 44, 23, 110, 107, 207],
-            [1, 218, 217, 48, 13, 44, 23, 110, 107, 210],
-            [1, 218, 217, 48, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        }
-      ],
-      "src/ui/firmChecklistRead.tsx": [
-        {
-          "source": "const { waiting } = listReview;",
-          "column": 11,
-          "chains": [
-            [1, 72, 72, 70, 44, 23, 110, 89, 183],
-            [1, 72, 72, 70, 44, 23, 110, 89, 186],
-            [1, 72, 72, 70, 44, 23, 110, 89, 203],
-            [1, 72, 72, 70, 44, 23, 110, 107, 207],
-            [1, 72, 72, 70, 44, 23, 110, 107, 210],
-            [1, 72, 72, 70, 44, 34, 31, 114, 111, 177, 209],
-            [1, 72, 72, 70, 44, 42, 22, 26, 13, 12, 0],
-            [1, 72, 72, 70, 44, 42, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 163],
-            [1, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 198],
-            [1, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 206],
-            [1, 72, 72, 70, 44, 42, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "const status = waiting && !work.busy && !work.error ? `Asking ${SERVICE}` : line;",
-          "column": 18,
-          "chains": [
-            [1, 233, 72, 72, 70, 44, 23, 110, 89, 183],
-            [1, 233, 72, 72, 70, 44, 23, 110, 89, 186],
-            [1, 233, 72, 72, 70, 44, 23, 110, 89, 203],
-            [1, 233, 72, 72, 70, 44, 23, 110, 107, 207],
-            [1, 233, 72, 72, 70, 44, 23, 110, 107, 210],
-            [1, 233, 72, 72, 70, 44, 34, 31, 114, 111, 177, 209],
-            [1, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 0],
-            [1, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 163],
-            [1, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 198],
-            [1, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 206],
-            [1, 233, 72, 72, 70, 44, 42, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "<div class=\"xfoot\">{statusLine(view, status, tip)}<span class=\"grow\" />",
-          "column": 42,
-          "chains": [
-            [1, 232, 233, 72, 72, 70, 44, 23, 110, 89, 183],
-            [1, 232, 233, 72, 72, 70, 44, 23, 110, 89, 186],
-            [1, 232, 233, 72, 72, 70, 44, 23, 110, 89, 203],
-            [1, 232, 233, 72, 72, 70, 44, 23, 110, 107, 207],
-            [1, 232, 233, 72, 72, 70, 44, 23, 110, 107, 210],
-            [1, 232, 233, 72, 72, 70, 44, 34, 31, 114, 111, 177, 209],
-            [1, 232, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 0],
-            [1, 232, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 232, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 232, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 232, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 163],
-            [1, 232, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 198],
-            [1, 232, 233, 72, 72, 70, 44, 42, 22, 26, 13, 12, 75, 6, 206],
-            [1, 232, 233, 72, 72, 70, 44, 42, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "{split && chooseButton(view)}",
-          "column": 17,
-          "chains": [
-            [1, 234, 52, 17, 10, 26, 13, 12, 0],
-            [1, 234, 52, 17, 10, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 234, 52, 17, 10, 26, 13, 12, 74, 100, 95, 98, 96, 212],
-            [1, 234, 52, 17, 10, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 234, 52, 17, 10, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 234, 52, 17, 10, 26, 13, 12, 75, 6, 163],
-            [1, 234, 52, 17, 10, 26, 13, 12, 75, 6, 198],
-            [1, 234, 52, 17, 10, 26, 13, 12, 75, 6, 206],
-            [1, 234, 52, 17, 10, 26, 13, 44, 23, 110, 89, 183],
-            [1, 234, 52, 17, 10, 26, 13, 44, 23, 110, 89, 186],
-            [1, 234, 52, 17, 10, 26, 13, 44, 23, 110, 89, 203],
-            [1, 234, 52, 17, 10, 26, 13, 44, 23, 110, 107, 207],
-            [1, 234, 52, 17, 10, 26, 13, 44, 23, 110, 107, 210],
-            [1, 234, 52, 17, 10, 26, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "onClick={() => void listReview.next()}>Next</button>",
-          "column": 31,
-          "chains": [
-            [1, 57, 25, 8, 0],
-            [1, 57, 25, 44, 23, 110, 89, 183],
-            [1, 57, 25, 44, 23, 110, 89, 186],
-            [1, 57, 25, 44, 23, 110, 89, 203],
-            [1, 57, 25, 44, 23, 110, 107, 207],
-            [1, 57, 25, 44, 23, 110, 107, 210],
-            [1, 57, 25, 44, 34, 31, 114, 111, 177, 209],
-            [1, 57, 25, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 57, 25, 48, 13, 12, 74, 100, 95, 98, 96, 212],
-            [1, 57, 25, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 57, 25, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 57, 25, 48, 13, 12, 75, 6, 163],
-            [1, 57, 25, 48, 13, 12, 75, 6, 198],
-            [1, 57, 25, 48, 13, 12, 75, 6, 206]
-          ]
-        },
-        {
-          "source": "function listRow({ target, setLayer, setName }: ImportView) {",
-          "column": 28,
-          "chains": [
-            [1, 67, 40, 15, 22, 26, 13, 12, 0],
-            [1, 67, 40, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 67, 40, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 67, 40, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 67, 40, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 67, 40, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 67, 40, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 67, 40, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 67, 40, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 67, 40, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 67, 40, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 67, 40, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 67, 40, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 67, 40, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "function listRow({ target, setLayer, setName }: ImportView) {",
-          "column": 38,
-          "chains": [
-            [1, 68, 41, 15, 22, 26, 13, 12, 0],
-            [1, 68, 41, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 68, 41, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 68, 41, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 68, 41, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 68, 41, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 68, 41, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 68, 41, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 68, 41, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 68, 41, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 68, 41, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 68, 41, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 68, 41, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 68, 41, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "onClick={() => setLayer(each)}>{LAYER_NAMES[each].one}</button>))}</div>",
-          "column": 26,
-          "chains": [
-            [1, 230, 67, 40, 15, 22, 26, 13, 12, 0],
-            [1, 230, 67, 40, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 230, 67, 40, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 230, 67, 40, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />",
-          "column": 27,
-          "chains": [
-            [1, 231, 68, 41, 15, 22, 26, 13, 12, 0],
-            [1, 231, 68, 41, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 231, 68, 41, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 231, 68, 41, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 231, 68, 41, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 231, 68, 41, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 231, 68, 41, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 231, 68, 41, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 231, 68, 41, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 231, 68, 41, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 231, 68, 41, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 231, 68, 41, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 231, 68, 41, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 231, 68, 41, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "onChange={(e) => listReview.setAskReword((e.currentTarget as HTMLInputElement).checked)} />",
-          "column": 28,
-          "chains": [
-            [1, 65, 38, 15, 22, 26, 13, 12, 0],
-            [1, 65, 38, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 65, 38, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 65, 38, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 65, 38, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 65, 38, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 65, 38, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 65, 38, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 65, 38, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 65, 38, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 65, 38, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 65, 38, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 65, 38, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 65, 38, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "onChange={(e) => listReview.setAskSame((e.currentTarget as HTMLInputElement).checked)} />",
-          "column": 28,
-          "chains": [
-            [1, 66, 39, 15, 22, 26, 13, 12, 0],
-            [1, 66, 39, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 66, 39, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 66, 39, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 66, 39, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 66, 39, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 66, 39, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 66, 39, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 66, 39, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 66, 39, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 66, 39, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 66, 39, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 66, 39, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 66, 39, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "onChange={(e) => void source.reread({ sheet: (e.currentTarget as HTMLSelectElement).value })}>",
-          "column": 33,
-          "chains": [
-            [1, 61, 34, 31, 10, 26, 13, 12, 0],
-            [1, 61, 34, 31, 10, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 61, 34, 31, 10, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 61, 34, 31, 10, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 61, 34, 31, 10, 26, 13, 12, 75, 6, 163],
-            [1, 61, 34, 31, 10, 26, 13, 12, 75, 6, 198],
-            [1, 61, 34, 31, 10, 26, 13, 12, 75, 6, 206],
-            [1, 61, 34, 31, 10, 26, 13, 44, 23, 110, 89, 183],
-            [1, 61, 34, 31, 10, 26, 13, 44, 23, 110, 89, 186],
-            [1, 61, 34, 31, 10, 26, 13, 44, 23, 110, 89, 203],
-            [1, 61, 34, 31, 10, 26, 13, 44, 23, 110, 107, 210],
-            [1, 61, 34, 31, 22, 73, 102, 97, 98, 96, 212],
-            [1, 61, 34, 31, 114, 111, 177, 207],
-            [1, 61, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "{listRow(view)}",
-          "column": 8,
-          "chains": [
-            [1, 224, 230, 67, 40, 15, 22, 26, 13, 12, 0],
-            [1, 224, 230, 67, 40, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 224, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 224, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 224, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 224, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 224, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 224, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 224, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 224, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 224, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 224, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 224, 230, 67, 40, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 224, 230, 67, 40, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "{readFailed ? notReadLine(view, readFailed) : readPreview(source, reading)}",
-          "column": 23,
-          "chains": [
-            [1, 226, 51, 16, 31, 10, 26, 13, 12, 0],
-            [1, 226, 51, 16, 31, 10, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 226, 51, 16, 31, 10, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 226, 51, 16, 31, 10, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 226, 51, 16, 31, 10, 26, 13, 12, 75, 6, 163],
-            [1, 226, 51, 16, 31, 10, 26, 13, 12, 75, 6, 198],
-            [1, 226, 51, 16, 31, 10, 26, 13, 12, 75, 6, 206],
-            [1, 226, 51, 16, 31, 10, 26, 13, 44, 23, 110, 89, 183],
-            [1, 226, 51, 16, 31, 10, 26, 13, 44, 23, 110, 89, 186],
-            [1, 226, 51, 16, 31, 10, 26, 13, 44, 23, 110, 89, 203],
-            [1, 226, 51, 16, 31, 10, 26, 13, 44, 23, 110, 107, 210],
-            [1, 226, 51, 16, 31, 22, 73, 102, 97, 98, 96, 212],
-            [1, 226, 51, 16, 31, 114, 111, 177, 207],
-            [1, 226, 51, 16, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "{leftOutRow(source)}",
-          "column": 8,
-          "chains": [
-            [1, 223, 53, 19, 15, 22, 26, 13, 12, 0],
-            [1, 223, 53, 19, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 223, 53, 19, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 223, 53, 19, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 223, 53, 19, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 223, 53, 19, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 223, 53, 19, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 223, 53, 19, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 223, 53, 19, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 223, 53, 19, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 223, 53, 19, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 223, 53, 19, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 223, 53, 19, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 223, 53, 19, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "{reviewChoices(view)}",
-          "column": 8,
-          "chains": [
-            [1, 229, 65, 38, 15, 22, 26, 13, 12, 0],
-            [1, 229, 65, 38, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 229, 65, 38, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 229, 65, 38, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 229, 65, 38, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 229, 65, 38, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 229, 65, 38, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 229, 65, 38, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 229, 65, 38, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 229, 65, 38, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 229, 65, 38, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 229, 65, 38, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 229, 65, 38, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 229, 65, 38, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "{nextFooter(view, readLine(view, reading), count ? tieOutTip(count) : undefined)}",
-          "column": 8,
-          "chains": [
-            [1, 225, 57, 25, 8, 0],
-            [1, 225, 57, 25, 44, 23, 110, 89, 183],
-            [1, 225, 57, 25, 44, 23, 110, 89, 186],
-            [1, 225, 57, 25, 44, 23, 110, 89, 203],
-            [1, 225, 57, 25, 44, 23, 110, 107, 207],
-            [1, 225, 57, 25, 44, 23, 110, 107, 210],
-            [1, 225, 57, 25, 44, 34, 31, 114, 111, 177, 209],
-            [1, 225, 57, 25, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 225, 57, 25, 48, 13, 12, 74, 100, 95, 98, 96, 212],
-            [1, 225, 57, 25, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 225, 57, 25, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 225, 57, 25, 48, 13, 12, 75, 6, 163],
-            [1, 225, 57, 25, 48, 13, 12, 75, 6, 198],
-            [1, 225, 57, 25, 48, 13, 12, 75, 6, 206]
-          ]
-        },
-        {
-          "source": "onClick={() => void source.readNow()}>Retry</button>",
-          "column": 29,
-          "chains": [
-            [1, 60, 29, 32, 15, 22, 26, 13, 12, 0],
-            [1, 60, 29, 32, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 60, 29, 32, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 60, 29, 32, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 60, 29, 32, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 60, 29, 32, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 60, 29, 32, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 60, 29, 32, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 60, 29, 32, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 60, 29, 32, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 60, 29, 32, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 60, 29, 32, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 60, 29, 32, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 60, 29, 32, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "disabled={!!work.busy} onClick={source.chooseColumns}>Choose Columns</button>}",
-          "column": 41,
-          "chains": [
-            [1, 51, 16, 31, 10, 26, 13, 12, 0],
-            [1, 51, 16, 31, 10, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 51, 16, 31, 10, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 51, 16, 31, 10, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 51, 16, 31, 10, 26, 13, 12, 75, 6, 163],
-            [1, 51, 16, 31, 10, 26, 13, 12, 75, 6, 198],
-            [1, 51, 16, 31, 10, 26, 13, 12, 75, 6, 206],
-            [1, 51, 16, 31, 10, 26, 13, 44, 23, 110, 89, 183],
-            [1, 51, 16, 31, 10, 26, 13, 44, 23, 110, 89, 186],
-            [1, 51, 16, 31, 10, 26, 13, 44, 23, 110, 89, 203],
-            [1, 51, 16, 31, 10, 26, 13, 44, 23, 110, 107, 210],
-            [1, 51, 16, 31, 22, 73, 102, 97, 98, 96, 212],
-            [1, 51, 16, 31, 114, 111, 177, 207],
-            [1, 51, 16, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "onChange={() => source.flipBringIn(line)} />",
-          "column": 29,
-          "chains": [
-            [1, 53, 19, 15, 22, 26, 13, 12, 0],
-            [1, 53, 19, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 53, 19, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 53, 19, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 53, 19, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 53, 19, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 53, 19, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 53, 19, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 53, 19, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 53, 19, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 53, 19, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 53, 19, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 53, 19, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 53, 19, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "{listRow(view)}",
-          "column": 8,
-          "chains": [
-            [2, 224, 230, 67, 40, 15, 22, 26, 13, 12, 0],
-            [2, 224, 230, 67, 40, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [2, 224, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [2, 224, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [2, 224, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 163],
-            [2, 224, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 198],
-            [2, 224, 230, 67, 40, 15, 22, 26, 13, 12, 75, 6, 206],
-            [2, 224, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [2, 224, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [2, 224, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [2, 224, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [2, 224, 230, 67, 40, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [2, 224, 230, 67, 40, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [2, 224, 230, 67, 40, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "{headingsRow(source, table)}",
-          "column": 8,
-          "chains": [
-            [1, 222, 61, 34, 31, 10, 26, 13, 12, 0],
-            [1, 222, 61, 34, 31, 10, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 222, 61, 34, 31, 10, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 222, 61, 34, 31, 10, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 222, 61, 34, 31, 10, 26, 13, 12, 75, 6, 163],
-            [1, 222, 61, 34, 31, 10, 26, 13, 12, 75, 6, 198],
-            [1, 222, 61, 34, 31, 10, 26, 13, 12, 75, 6, 206],
-            [1, 222, 61, 34, 31, 10, 26, 13, 44, 23, 110, 89, 183],
-            [1, 222, 61, 34, 31, 10, 26, 13, 44, 23, 110, 89, 186],
-            [1, 222, 61, 34, 31, 10, 26, 13, 44, 23, 110, 89, 203],
-            [1, 222, 61, 34, 31, 10, 26, 13, 44, 23, 110, 107, 210],
-            [1, 222, 61, 34, 31, 22, 73, 102, 97, 98, 96, 212],
-            [1, 222, 61, 34, 31, 114, 111, 177, 207],
-            [1, 222, 61, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "{COLUMNS.map(([column, label]) => columnPicker(view, table, column, label))}",
-          "column": 43,
-          "chains": [
-            [1, 220, 59, 28, 15, 22, 26, 13, 12, 0],
-            [1, 220, 59, 28, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 220, 59, 28, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 220, 59, 28, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 220, 59, 28, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 220, 59, 28, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 220, 59, 28, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 220, 59, 28, 15, 22, 73, 102, 97, 98, 96, 212],
-            [1, 220, 59, 28, 33, 44, 23, 110, 89, 183],
-            [1, 220, 59, 28, 33, 44, 23, 110, 89, 186],
-            [1, 220, 59, 28, 33, 44, 23, 110, 89, 203],
-            [1, 220, 59, 28, 33, 44, 23, 110, 107, 207],
-            [1, 220, 59, 28, 33, 44, 23, 110, 107, 210],
-            [1, 220, 59, 28, 33, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "{reviewChoices(view)}",
-          "column": 8,
-          "chains": [
-            [2, 229, 65, 38, 15, 22, 26, 13, 12, 0],
-            [2, 229, 65, 38, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [2, 229, 65, 38, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [2, 229, 65, 38, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [2, 229, 65, 38, 15, 22, 26, 13, 12, 75, 6, 163],
-            [2, 229, 65, 38, 15, 22, 26, 13, 12, 75, 6, 198],
-            [2, 229, 65, 38, 15, 22, 26, 13, 12, 75, 6, 206],
-            [2, 229, 65, 38, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [2, 229, 65, 38, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [2, 229, 65, 38, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [2, 229, 65, 38, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [2, 229, 65, 38, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [2, 229, 65, 38, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [2, 229, 65, 38, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "{nextFooter(view, columnsLine(view))}",
-          "column": 8,
-          "chains": [
-            [1, 225, 57, 25, 8, 0],
-            [1, 225, 57, 25, 44, 23, 110, 89, 183],
-            [1, 225, 57, 25, 44, 23, 110, 89, 186],
-            [1, 225, 57, 25, 44, 23, 110, 89, 203],
-            [1, 225, 57, 25, 44, 23, 110, 107, 207],
-            [1, 225, 57, 25, 44, 23, 110, 107, 210],
-            [1, 225, 57, 25, 44, 34, 31, 114, 111, 177, 209],
-            [1, 225, 57, 25, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 225, 57, 25, 48, 13, 12, 74, 100, 95, 98, 96, 212],
-            [1, 225, 57, 25, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 225, 57, 25, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 225, 57, 25, 48, 13, 12, 75, 6, 163],
-            [1, 225, 57, 25, 48, 13, 12, 75, 6, 198],
-            [1, 225, 57, 25, 48, 13, 12, 75, 6, 206]
-          ]
-        },
-        {
-          "source": "onChange={(e) => void source.reread({ sheet: (e.currentTarget as HTMLSelectElement).value })}>",
-          "column": 33,
-          "chains": [
-            [2, 61, 34, 31, 10, 26, 13, 12, 0],
-            [2, 61, 34, 31, 10, 26, 13, 12, 7, 1, 4, 3, 164],
-            [2, 61, 34, 31, 10, 26, 13, 12, 75, 6, 84, 86, 76],
-            [2, 61, 34, 31, 10, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [2, 61, 34, 31, 10, 26, 13, 12, 75, 6, 163],
-            [2, 61, 34, 31, 10, 26, 13, 12, 75, 6, 198],
-            [2, 61, 34, 31, 10, 26, 13, 12, 75, 6, 206],
-            [2, 61, 34, 31, 10, 26, 13, 44, 23, 110, 89, 183],
-            [2, 61, 34, 31, 10, 26, 13, 44, 23, 110, 89, 186],
-            [2, 61, 34, 31, 10, 26, 13, 44, 23, 110, 89, 203],
-            [2, 61, 34, 31, 10, 26, 13, 44, 23, 110, 107, 210],
-            [2, 61, 34, 31, 22, 73, 102, 97, 98, 96, 212],
-            [2, 61, 34, 31, 114, 111, 177, 207],
-            [2, 61, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "read={(headerRow, accept) => source.reread({ sheet, headerRow }, accept)} />",
-          "column": 38,
-          "chains": [
-            [1, 61, 34, 31, 10, 26, 13, 12, 0],
-            [1, 61, 34, 31, 10, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 61, 34, 31, 10, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 61, 34, 31, 10, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 61, 34, 31, 10, 26, 13, 12, 75, 6, 163],
-            [1, 61, 34, 31, 10, 26, 13, 12, 75, 6, 198],
-            [1, 61, 34, 31, 10, 26, 13, 12, 75, 6, 206],
-            [1, 61, 34, 31, 10, 26, 13, 44, 23, 110, 89, 183],
-            [1, 61, 34, 31, 10, 26, 13, 44, 23, 110, 89, 186],
-            [1, 61, 34, 31, 10, 26, 13, 44, 23, 110, 89, 203],
-            [1, 61, 34, 31, 10, 26, 13, 44, 23, 110, 107, 210],
-            [1, 61, 34, 31, 22, 73, 102, 97, 98, 96, 212],
-            [1, 61, 34, 31, 114, 111, 177, 207],
-            [1, 61, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "const { mapping, pickColumn } = view.source;",
-          "column": 20,
-          "chains": [
-            [1, 59, 28, 15, 22, 26, 13, 12, 0],
-            [1, 59, 28, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 59, 28, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 59, 28, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 59, 28, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 59, 28, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 59, 28, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 59, 28, 15, 22, 73, 102, 97, 98, 96, 212],
-            [1, 59, 28, 33, 44, 23, 110, 89, 183],
-            [1, 59, 28, 33, 44, 23, 110, 89, 186],
-            [1, 59, 28, 33, 44, 23, 110, 89, 203],
-            [1, 59, 28, 33, 44, 23, 110, 107, 207],
-            [1, 59, 28, 33, 44, 23, 110, 107, 210],
-            [1, 59, 28, 33, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "const chosen = (value: string) => pickColumn(column, value === '' ? null : +value);",
-          "column": 37,
-          "chains": [
-            [1, 227, 59, 28, 15, 22, 26, 13, 12, 0],
-            [1, 227, 59, 28, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 227, 59, 28, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 227, 59, 28, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 227, 59, 28, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 227, 59, 28, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 227, 59, 28, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 227, 59, 28, 15, 22, 73, 102, 97, 98, 96, 212],
-            [1, 227, 59, 28, 33, 44, 23, 110, 89, 183],
-            [1, 227, 59, 28, 33, 44, 23, 110, 89, 186],
-            [1, 227, 59, 28, 33, 44, 23, 110, 89, 203],
-            [1, 227, 59, 28, 33, 44, 23, 110, 107, 207],
-            [1, 227, 59, 28, 33, 44, 23, 110, 107, 210],
-            [1, 227, 59, 28, 33, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "onChange={(e) => chosen((e.currentTarget as HTMLSelectElement).value)}>",
-          "column": 26,
-          "chains": [
-            [1, 219, 227, 59, 28, 15, 22, 26, 13, 12, 0],
-            [1, 219, 227, 59, 28, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 219, 227, 59, 28, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 219, 227, 59, 28, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 219, 227, 59, 28, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 219, 227, 59, 28, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 219, 227, 59, 28, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 219, 227, 59, 28, 15, 22, 73, 102, 97, 98, 96, 212],
-            [1, 219, 227, 59, 28, 33, 44, 23, 110, 89, 183],
-            [1, 219, 227, 59, 28, 33, 44, 23, 110, 89, 186],
-            [1, 219, 227, 59, 28, 33, 44, 23, 110, 89, 203],
-            [1, 219, 227, 59, 28, 33, 44, 23, 110, 107, 207],
-            [1, 219, 227, 59, 28, 33, 44, 23, 110, 107, 210],
-            [1, 219, 227, 59, 28, 33, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        }
-      ],
-      "src/ui/firmChecklistSteps.tsx": [
-        {
-          "source": "{dropZone(source)}",
-          "column": 10,
-          "chains": [
-            [1, 236, 56, 23, 9, 108, 102, 97, 98, 96, 212],
-            [1, 236, 56, 23, 10, 26, 13, 12, 0],
-            [1, 236, 56, 23, 10, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 236, 56, 23, 10, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 236, 56, 23, 10, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 236, 56, 23, 10, 26, 13, 12, 75, 6, 163],
-            [1, 236, 56, 23, 10, 26, 13, 12, 75, 6, 198],
-            [1, 236, 56, 23, 10, 26, 13, 12, 75, 6, 206],
-            [1, 236, 56, 23, 10, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 236, 56, 23, 110, 89, 183],
-            [1, 236, 56, 23, 110, 89, 186],
-            [1, 236, 56, 23, 110, 89, 203],
-            [1, 236, 56, 23, 110, 107, 207],
-            [1, 236, 56, 23, 110, 107, 210]
-          ]
-        },
-        {
-          "source": "<PasteRow id=\"cl-paste\" value={source.paste} onInput={source.setPaste} />",
-          "column": 61,
-          "chains": [
-            [1, 69, 42, 22, 26, 13, 12, 0],
-            [1, 69, 42, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 69, 42, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 69, 42, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 69, 42, 22, 26, 13, 12, 75, 6, 163],
-            [1, 69, 42, 22, 26, 13, 12, 75, 6, 198],
-            [1, 69, 42, 22, 26, 13, 12, 75, 6, 206],
-            [1, 69, 42, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 69, 42, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 69, 42, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 69, 42, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 69, 42, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 69, 42, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 69, 42, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "{pickFooter(view)}",
-          "column": 8,
-          "chains": [
-            [1, 239, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 0],
-            [1, 239, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 239, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 239, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 239, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 239, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 239, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 239, 58, 27, 9, 30, 32, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 239, 58, 27, 9, 30, 32, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 239, 58, 27, 9, 30, 32, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 239, 58, 27, 9, 30, 32, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 239, 58, 27, 9, 30, 32, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 239, 58, 27, 9, 30, 32, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 239, 58, 27, 9, 108, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "words=\"Drop a file here, or\" browseTitle={LIST_TIP} onFile={(file) => void source.load(file)} />;",
-          "column": 80,
-          "chains": [
-            [1, 56, 23, 9, 108, 102, 97, 98, 96, 212],
-            [1, 56, 23, 10, 26, 13, 12, 0],
-            [1, 56, 23, 10, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 56, 23, 10, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 56, 23, 10, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 56, 23, 10, 26, 13, 12, 75, 6, 163],
-            [1, 56, 23, 10, 26, 13, 12, 75, 6, 198],
-            [1, 56, 23, 10, 26, 13, 12, 75, 6, 206],
-            [1, 56, 23, 10, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 56, 23, 110, 89, 183],
-            [1, 56, 23, 110, 89, 186],
-            [1, 56, 23, 110, 89, 203],
-            [1, 56, 23, 110, 107, 207],
-            [1, 56, 23, 110, 107, 210]
-          ]
-        },
-        {
-          "source": "<PasteNext id=\"cl-paste-next\" lines={typed} busy={!!work.busy} onNext={source.pasted} />",
-          "column": 78,
-          "chains": [
-            [1, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 0],
-            [1, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 58, 27, 9, 30, 32, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 58, 27, 9, 30, 32, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 58, 27, 9, 30, 32, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 58, 27, 9, 30, 32, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 58, 27, 9, 30, 32, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 58, 27, 9, 30, 32, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 58, 27, 9, 30, 32, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 58, 27, 9, 108, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "<button class=\"btn sm\" type=\"button\" id=\"cl-choose-back\" onClick={view.stopChoosing}>Back</button>",
-          "column": 75,
-          "chains": [
-            [1, 71, 47, 26, 13, 12, 0],
-            [1, 71, 47, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 71, 47, 26, 13, 12, 74, 100, 95, 98, 96, 212],
-            [1, 71, 47, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 71, 47, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 71, 47, 26, 13, 12, 75, 6, 163],
-            [1, 71, 47, 26, 13, 12, 75, 6, 198],
-            [1, 71, 47, 26, 13, 12, 75, 6, 206],
-            [1, 71, 47, 26, 13, 44, 23, 110, 89, 183],
-            [1, 71, 47, 26, 13, 44, 23, 110, 89, 186],
-            [1, 71, 47, 26, 13, 44, 23, 110, 89, 203],
-            [1, 71, 47, 26, 13, 44, 23, 110, 107, 207],
-            [1, 71, 47, 26, 13, 44, 23, 110, 107, 210],
-            [1, 71, 47, 26, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "{shownWording && wordingRow(view, review, counts.suggestions)}",
-          "column": 24,
-          "chains": [
-            [1, 245, 246, 64, 37, 15, 22, 73, 102, 97, 98, 96, 212],
-            [1, 245, 246, 64, 37, 48, 13, 12, 0],
-            [1, 245, 246, 64, 37, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 245, 246, 64, 37, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 245, 246, 64, 37, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 245, 246, 64, 37, 48, 13, 12, 75, 6, 163],
-            [1, 245, 246, 64, 37, 48, 13, 12, 75, 6, 198],
-            [1, 245, 246, 64, 37, 48, 13, 12, 75, 6, 206],
-            [1, 245, 246, 64, 37, 48, 13, 44, 23, 110, 89, 183],
-            [1, 245, 246, 64, 37, 48, 13, 44, 23, 110, 89, 186],
-            [1, 245, 246, 64, 37, 48, 13, 44, 23, 110, 89, 203],
-            [1, 245, 246, 64, 37, 48, 13, 44, 23, 110, 107, 207],
-            [1, 245, 246, 64, 37, 48, 13, 44, 23, 110, 107, 210],
-            [1, 245, 246, 64, 37, 48, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "{shownSame && duplicatesRow(view, review, counts)}",
-          "column": 21,
-          "chains": [
-            [1, 237, 62, 35, 43, 15, 22, 26, 13, 12, 0],
-            [1, 237, 62, 35, 43, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 237, 62, 35, 43, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 237, 62, 35, 43, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 237, 62, 35, 43, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 237, 62, 35, 43, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 237, 62, 35, 43, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 237, 62, 35, 43, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 237, 62, 35, 43, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 237, 62, 35, 43, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 237, 62, 35, 43, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 237, 62, 35, 43, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 237, 62, 35, 43, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 237, 62, 35, 43, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "{reviewFooter(view)}",
-          "column": 8,
-          "chains": [
-            [1, 242, 50, 12, 0],
-            [1, 242, 50, 12, 7, 1, 4, 3, 164],
-            [1, 242, 50, 12, 48, 13, 44, 23, 110, 89, 183],
-            [1, 242, 50, 12, 48, 13, 44, 23, 110, 89, 186],
-            [1, 242, 50, 12, 48, 13, 44, 23, 110, 89, 203],
-            [1, 242, 50, 12, 48, 13, 44, 23, 110, 107, 207],
-            [1, 242, 50, 12, 48, 13, 44, 23, 110, 107, 210],
-            [1, 242, 50, 12, 48, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 242, 50, 12, 74, 100, 95, 98, 96, 212],
-            [1, 242, 50, 12, 75, 6, 84, 86, 76],
-            [1, 242, 50, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 242, 50, 12, 75, 6, 163],
-            [1, 242, 50, 12, 75, 6, 198],
-            [1, 242, 50, 12, 75, 6, 206]
-          ]
-        },
-        {
-          "source": "{count > 0 && wordingSelection(view, count)}",
-          "column": 23,
-          "chains": [
-            [1, 246, 64, 37, 15, 22, 73, 102, 97, 98, 96, 212],
-            [1, 246, 64, 37, 48, 13, 12, 0],
-            [1, 246, 64, 37, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 246, 64, 37, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 246, 64, 37, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 246, 64, 37, 48, 13, 12, 75, 6, 163],
-            [1, 246, 64, 37, 48, 13, 12, 75, 6, 198],
-            [1, 246, 64, 37, 48, 13, 12, 75, 6, 206],
-            [1, 246, 64, 37, 48, 13, 44, 23, 110, 89, 183],
-            [1, 246, 64, 37, 48, 13, 44, 23, 110, 89, 186],
-            [1, 246, 64, 37, 48, 13, 44, 23, 110, 89, 203],
-            [1, 246, 64, 37, 48, 13, 44, 23, 110, 107, 207],
-            [1, 246, 64, 37, 48, 13, 44, 23, 110, 107, 210],
-            [1, 246, 64, 37, 48, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "onClick={() => void view.listReview.retryWording()}>Retry</button>}",
-          "column": 31,
-          "chains": [
-            [1, 63, 36, 43, 15, 22, 26, 13, 12, 0],
-            [1, 63, 36, 43, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 63, 36, 43, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 63, 36, 43, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 63, 36, 43, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 63, 36, 43, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 63, 36, 43, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 63, 36, 43, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 63, 36, 43, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 63, 36, 43, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 63, 36, 43, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 63, 36, 43, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 63, 36, 43, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 63, 36, 43, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "{review.rewords.map((rewording) => rewordingRow(view, review, rewording))}",
-          "column": 44,
-          "chains": [
-            [1, 244, 55, 21, 15, 22, 26, 13, 12, 0],
-            [1, 244, 55, 21, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 244, 55, 21, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 244, 55, 21, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 244, 55, 21, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 244, 55, 21, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 244, 55, 21, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 244, 55, 21, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 244, 55, 21, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 244, 55, 21, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 244, 55, 21, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 244, 55, 21, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 244, 55, 21, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 244, 55, 21, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "onChange={(event) => view.listReview.setAllWording(event.currentTarget.checked)} />",
-          "column": 30,
-          "chains": [
-            [1, 64, 37, 15, 22, 73, 102, 97, 98, 96, 212],
-            [1, 64, 37, 48, 13, 12, 0],
-            [1, 64, 37, 48, 13, 12, 7, 1, 4, 3, 164],
-            [1, 64, 37, 48, 13, 12, 75, 6, 84, 86, 76],
-            [1, 64, 37, 48, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 64, 37, 48, 13, 12, 75, 6, 163],
-            [1, 64, 37, 48, 13, 12, 75, 6, 198],
-            [1, 64, 37, 48, 13, 12, 75, 6, 206],
-            [1, 64, 37, 48, 13, 44, 23, 110, 89, 183],
-            [1, 64, 37, 48, 13, 44, 23, 110, 89, 186],
-            [1, 64, 37, 48, 13, 44, 23, 110, 89, 203],
-            [1, 64, 37, 48, 13, 44, 23, 110, 107, 207],
-            [1, 64, 37, 48, 13, 44, 23, 110, 107, 210],
-            [1, 64, 37, 48, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "disabled={listReview.wording!.locked(at)} onChange={() => listReview.flipReword(at)} />",
-          "column": 67,
-          "chains": [
-            [1, 55, 21, 15, 22, 26, 13, 12, 0],
-            [1, 55, 21, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 55, 21, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 55, 21, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 55, 21, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 55, 21, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 55, 21, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 55, 21, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 55, 21, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 55, 21, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 55, 21, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 55, 21, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 55, 21, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 55, 21, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "onClick={() => void view.listReview.retry()}>Retry</button>}",
-          "column": 31,
-          "chains": [
-            [1, 62, 35, 43, 15, 22, 26, 13, 12, 0],
-            [1, 62, 35, 43, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 62, 35, 43, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 62, 35, 43, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 62, 35, 43, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 62, 35, 43, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 62, 35, 43, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 62, 35, 43, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 62, 35, 43, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 62, 35, 43, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 62, 35, 43, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 62, 35, 43, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 62, 35, 43, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 62, 35, 43, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "{duplicates > 0 && <div class=\"rv-list\" id=\"cl-pairs\">{pairs.map((pair) => pairRow(view, review, pair))}</div>}",
-          "column": 82,
-          "chains": [
-            [1, 238, 241, 54, 20, 15, 22, 26, 13, 12, 0],
-            [1, 238, 241, 54, 20, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 238, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 238, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 238, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 238, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 238, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 238, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 238, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 238, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 238, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 238, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 238, 241, 54, 20, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 238, 241, 54, 20, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "{removeBox(view, review, pair.a)}",
-          "column": 8,
-          "chains": [
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 0],
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 241, 54, 20, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 241, 54, 20, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": ": removeBox(view, review, pair.b)}",
-          "column": 11,
-          "chains": [
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 0],
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 241, 54, 20, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 241, 54, 20, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 241, 54, 20, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 241, 54, 20, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "onChange={() => listReview.flipRemove(at)} />",
-          "column": 25,
-          "chains": [
-            [1, 54, 20, 15, 22, 26, 13, 12, 0],
-            [1, 54, 20, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 54, 20, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 54, 20, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 54, 20, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 54, 20, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 54, 20, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 54, 20, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 54, 20, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 54, 20, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 54, 20, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 54, 20, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 54, 20, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 54, 20, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "onClick={view.listReview.backToList}>Back</button>",
-          "column": 18,
-          "chains": [
-            [1, 49, 11, 15, 22, 26, 13, 12, 0],
-            [1, 49, 11, 15, 22, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 49, 11, 15, 22, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 49, 11, 15, 22, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 49, 11, 15, 22, 26, 13, 12, 75, 6, 163],
-            [1, 49, 11, 15, 22, 26, 13, 12, 75, 6, 198],
-            [1, 49, 11, 15, 22, 26, 13, 12, 75, 6, 206],
-            [1, 49, 11, 15, 22, 26, 13, 44, 23, 110, 89, 183],
-            [1, 49, 11, 15, 22, 26, 13, 44, 23, 110, 89, 186],
-            [1, 49, 11, 15, 22, 26, 13, 44, 23, 110, 89, 203],
-            [1, 49, 11, 15, 22, 26, 13, 44, 23, 110, 107, 207],
-            [1, 49, 11, 15, 22, 26, 13, 44, 23, 110, 107, 210],
-            [1, 49, 11, 15, 22, 26, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 49, 11, 15, 22, 73, 102, 97, 98, 96, 212]
-          ]
-        },
-        {
-          "source": "{split && chooseButton(view)}",
-          "column": 17,
-          "chains": [
-            [1, 234, 52, 17, 10, 26, 13, 12, 0],
-            [1, 234, 52, 17, 10, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 234, 52, 17, 10, 26, 13, 12, 74, 100, 95, 98, 96, 212],
-            [1, 234, 52, 17, 10, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 234, 52, 17, 10, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 234, 52, 17, 10, 26, 13, 12, 75, 6, 163],
-            [1, 234, 52, 17, 10, 26, 13, 12, 75, 6, 198],
-            [1, 234, 52, 17, 10, 26, 13, 12, 75, 6, 206],
-            [1, 234, 52, 17, 10, 26, 13, 44, 23, 110, 89, 183],
-            [1, 234, 52, 17, 10, 26, 13, 44, 23, 110, 89, 186],
-            [1, 234, 52, 17, 10, 26, 13, 44, 23, 110, 89, 203],
-            [1, 234, 52, 17, 10, 26, 13, 44, 23, 110, 107, 207],
-            [1, 234, 52, 17, 10, 26, 13, 44, 23, 110, 107, 210],
-            [1, 234, 52, 17, 10, 26, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        },
-        {
-          "source": "disabled={!view.canBringIn} onClick={view.bringItIn}>Import</button>",
-          "column": 48,
-          "chains": [
-            [1, 50, 12, 0],
-            [1, 50, 12, 7, 1, 4, 3, 164],
-            [1, 50, 12, 48, 13, 44, 23, 110, 89, 183],
-            [1, 50, 12, 48, 13, 44, 23, 110, 89, 186],
-            [1, 50, 12, 48, 13, 44, 23, 110, 89, 203],
-            [1, 50, 12, 48, 13, 44, 23, 110, 107, 207],
-            [1, 50, 12, 48, 13, 44, 23, 110, 107, 210],
-            [1, 50, 12, 48, 13, 44, 34, 31, 114, 111, 177, 209],
-            [1, 50, 12, 74, 100, 95, 98, 96, 212],
-            [1, 50, 12, 75, 6, 84, 86, 76],
-            [1, 50, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 50, 12, 75, 6, 163],
-            [1, 50, 12, 75, 6, 198],
-            [1, 50, 12, 75, 6, 206]
-          ]
-        },
-        {
-          "source": "onClick={view.chooseHere}>Choose…</button>",
-          "column": 16,
-          "chains": [
-            [1, 52, 17, 10, 26, 13, 12, 0],
-            [1, 52, 17, 10, 26, 13, 12, 7, 1, 4, 3, 164],
-            [1, 52, 17, 10, 26, 13, 12, 74, 100, 95, 98, 96, 212],
-            [1, 52, 17, 10, 26, 13, 12, 75, 6, 84, 86, 76],
-            [1, 52, 17, 10, 26, 13, 12, 75, 6, 84, 86, 87, 85, 272],
-            [1, 52, 17, 10, 26, 13, 12, 75, 6, 163],
-            [1, 52, 17, 10, 26, 13, 12, 75, 6, 198],
-            [1, 52, 17, 10, 26, 13, 12, 75, 6, 206],
-            [1, 52, 17, 10, 26, 13, 44, 23, 110, 89, 183],
-            [1, 52, 17, 10, 26, 13, 44, 23, 110, 89, 186],
-            [1, 52, 17, 10, 26, 13, 44, 23, 110, 89, 203],
-            [1, 52, 17, 10, 26, 13, 44, 23, 110, 107, 207],
-            [1, 52, 17, 10, 26, 13, 44, 23, 110, 107, 210],
-            [1, 52, 17, 10, 26, 13, 44, 34, 31, 114, 111, 177, 209]
-          ]
-        }
-      ],
       "src/ui/headingRowField.tsx": [
         {
           "source": "useLayoutEffect(() => draft.update(table, sheet, read, onEdit));",
           "column": 25,
           "chains": [
-            [1, 105, 109, 102, 97, 98, 96, 212]
+            [1, 54, 55, 51, 46, 47, 45, 171]
           ]
         },
         {
           "source": "void draft.pick(value, read);",
           "column": 10,
           "chains": [
-            [1, 104, 109, 102, 97, 98, 96, 212]
+            [1, 53, 55, 51, 46, 47, 45, 171]
           ]
         },
         {
           "source": "disabled={disabled} onInput={(e) => void pick(e.currentTarget.value)}",
           "column": 50,
           "chains": [
-            [1, 247, 104, 109, 102, 97, 98, 96, 212]
+            [1, 186, 53, 55, 51, 46, 47, 45, 171]
           ]
         }
       ],
@@ -1820,116 +307,116 @@
           "source": "const keep = () => { if (list && !holding.current) keepImport(KEY, { list, kept }); };",
           "column": 54,
           "chains": [
-            [1, 102, 97, 98, 96, 212]
+            [1, 51, 46, 47, 45, 171]
           ]
         },
         {
           "source": "useLayoutEffect(keep, [list, kept]);",
           "column": 19,
           "chains": [
-            [1, 248, 102, 97, 98, 96, 212]
+            [1, 187, 51, 46, 47, 45, 171]
           ]
         },
         {
           "source": "const startOver = () => { token.current++; dropImport(KEY); setRestart(false); setSwapping(false); setBusy(''); setError(''); setList(null); setKept(new Set()); };",
           "column": 46,
           "chains": [
-            [1, 100, 95, 98, 96, 212]
+            [1, 49, 44, 47, 45, 171]
           ]
         },
         {
           "source": "type Reader = (current: () => boolean) => ReturnType<typeof readIssuesList>;",
           "column": 63,
           "chains": [
-            [1, 92, 89, 183],
-            [1, 92, 89, 186],
-            [1, 92, 89, 203],
-            [1, 92, 189],
-            [1, 92, 196],
-            [1, 92, 200],
-            [1, 92, 202]
+            [1, 41, 30, 135],
+            [1, 41, 30, 138],
+            [1, 41, 30, 162],
+            [1, 41, 141],
+            [1, 41, 148],
+            [1, 41, 159],
+            [1, 41, 161]
           ]
         },
         {
           "source": "const read = (file: File) => void load(file.name, (current) => readIssuesList(store, dealId, file, current));",
           "column": 66,
           "chains": [
-            [1, 92, 89, 183],
-            [1, 92, 89, 186],
-            [1, 92, 89, 203],
-            [1, 92, 189],
-            [1, 92, 196],
-            [1, 92, 200],
-            [1, 92, 202]
+            [1, 41, 30, 135],
+            [1, 41, 30, 138],
+            [1, 41, 30, 162],
+            [1, 41, 141],
+            [1, 41, 148],
+            [1, 41, 159],
+            [1, 41, 161]
           ]
         },
         {
           "source": "(current) => readPastedIssuesList(store, dealId, text, current));",
           "column": 18,
           "chains": [
-            [1, 93, 92, 89, 183],
-            [1, 93, 92, 89, 186],
-            [1, 93, 92, 89, 203],
-            [1, 93, 92, 189],
-            [1, 93, 92, 196],
-            [1, 93, 92, 200],
-            [1, 93, 92, 202]
+            [1, 42, 41, 30, 135],
+            [1, 42, 41, 30, 138],
+            [1, 42, 41, 30, 162],
+            [1, 42, 41, 141],
+            [1, 42, 41, 148],
+            [1, 42, 41, 159],
+            [1, 42, 41, 161]
           ]
         },
         {
           "source": "if (!list) return <PickStep keyName={KEY} fresh={afresh} error={error} reading={busy === 'reading'} onFile={read}",
           "column": 111,
           "chains": [
-            [1, 250, 92, 89, 183],
-            [1, 250, 92, 89, 186],
-            [1, 250, 92, 89, 203],
-            [1, 250, 92, 189],
-            [1, 250, 92, 196],
-            [1, 250, 92, 200],
-            [1, 250, 92, 202]
+            [1, 189, 41, 30, 135],
+            [1, 189, 41, 30, 138],
+            [1, 189, 41, 30, 162],
+            [1, 189, 41, 141],
+            [1, 189, 41, 148],
+            [1, 189, 41, 159],
+            [1, 189, 41, 161]
           ]
         },
         {
           "source": "onPaste={pasted} onClose={close} />;",
           "column": 14,
           "chains": [
-            [1, 249, 93, 92, 89, 183],
-            [1, 249, 93, 92, 89, 186],
-            [1, 249, 93, 92, 89, 203],
-            [1, 249, 93, 92, 189],
-            [1, 249, 93, 92, 196],
-            [1, 249, 93, 92, 200],
-            [1, 249, 93, 92, 202]
+            [1, 188, 42, 41, 30, 135],
+            [1, 188, 42, 41, 30, 138],
+            [1, 188, 42, 41, 30, 162],
+            [1, 188, 42, 41, 141],
+            [1, 188, 42, 41, 148],
+            [1, 188, 42, 41, 159],
+            [1, 188, 42, 41, 161]
           ]
         },
         {
           "source": "const result = await submitIssuesList(store, KEY, { dealId, list, points: input }, () => nowKept.current)",
           "column": 26,
           "chains": [
-            [1, 94, 90, 163],
-            [1, 94, 100, 95, 98, 96, 212]
+            [1, 43, 39, 111],
+            [1, 43, 49, 44, 47, 45, 171]
           ]
         },
         {
           "source": "keep={() => setRestart(false)} leave={startOver} />",
           "column": 49,
           "chains": [
-            [1, 252, 100, 95, 98, 96, 212]
+            [1, 191, 49, 44, 47, 45, 171]
           ]
         },
         {
           "source": ": <div class=\"xfoot\"><span id=\"il-line\" class={error ? 'err' : ''} role={error ? 'alert' : undefined}>{error || (busy === 'reading' ? 'Reading the list' : busy === 'importing' ? 'Importing' : plural(fresh.length, 'new finding'))}</span><span class=\"grow\" /><button class=\"btn sm pri\" type=\"button\" id=\"il-go\" disabled={!!busy} onClick={() => void run()}>Import</button></div>}",
           "column": 356,
           "chains": [
-            [1, 251, 94, 90, 163],
-            [1, 251, 94, 100, 95, 98, 96, 212]
+            [1, 190, 43, 39, 111],
+            [1, 190, 43, 49, 44, 47, 45, 171]
           ]
         },
         {
           "source": "useLayoutEffect(() => keepIssuesPaste(keyName, paste, fresh), [keyName, fresh, paste]);",
           "column": 25,
           "chains": [
-            [1, 91, 102, 97, 98, 96, 212]
+            [1, 40, 51, 46, 47, 45, 171]
           ]
         }
       ],
@@ -1938,71 +425,71 @@
           "source": "if (sel) markQaLogSeen(store, sel.id);",
           "column": 14,
           "chains": [
-            [1, 142, 171]
+            [1, 84, 122]
           ]
         },
         {
           "source": "void showQaLogUpdate(store, dealId);",
           "column": 18,
           "chains": [
-            [1, 268, 147, 137, 144, 172],
-            [1, 268, 147, 137, 152, 151, 150, 2, 164],
-            [1, 268, 147, 137, 152, 151, 150, 145, 143, 184],
-            [1, 268, 147, 137, 152, 151, 150, 145, 143, 203],
-            [1, 268, 147, 137, 152, 151, 150, 145, 163],
-            [1, 268, 147, 137, 152, 151, 150, 145, 207],
-            [1, 268, 147, 137, 152, 151, 150, 145, 211],
-            [1, 268, 147, 137, 152, 151, 150, 145, 213],
-            [1, 268, 147, 137, 152, 151, 150, 149, 155, 154, 81, 82, 83, 181, 271],
-            [1, 268, 147, 137, 152, 151, 150, 149, 155, 154, 81, 82, 83, 181, 272],
-            [1, 268, 147, 137, 152, 151, 150, 149, 155, 157, 216],
-            [1, 268, 147, 137, 152, 151, 150, 149, 155, 195],
-            [1, 268, 147, 137, 152, 151, 150, 149, 155, 201],
-            [1, 268, 147, 137, 152, 151, 150, 149, 156, 214],
-            [1, 268, 147, 137, 152, 151, 150, 149, 158, 215],
-            [1, 268, 147, 137, 152, 151, 150, 205],
-            [1, 268, 147, 137, 152, 166],
-            [1, 268, 162]
+            [1, 208, 89, 79, 86, 123],
+            [1, 208, 89, 79, 94, 93, 92, 1, 113],
+            [1, 208, 89, 79, 94, 93, 92, 87, 85, 136],
+            [1, 208, 89, 79, 94, 93, 92, 87, 85, 162],
+            [1, 208, 89, 79, 94, 93, 92, 87, 111],
+            [1, 208, 89, 79, 94, 93, 92, 87, 166],
+            [1, 208, 89, 79, 94, 93, 92, 87, 170],
+            [1, 208, 89, 79, 94, 93, 92, 87, 172],
+            [1, 208, 89, 79, 94, 93, 92, 91, 97, 96, 13, 14, 15, 133, 213],
+            [1, 208, 89, 79, 94, 93, 92, 91, 97, 96, 13, 14, 15, 133, 214],
+            [1, 208, 89, 79, 94, 93, 92, 91, 97, 99, 175],
+            [1, 208, 89, 79, 94, 93, 92, 91, 97, 147],
+            [1, 208, 89, 79, 94, 93, 92, 91, 97, 160],
+            [1, 208, 89, 79, 94, 93, 92, 91, 98, 173],
+            [1, 208, 89, 79, 94, 93, 92, 91, 100, 174],
+            [1, 208, 89, 79, 94, 93, 92, 164],
+            [1, 208, 89, 79, 94, 115],
+            [1, 208, 110]
           ]
         },
         {
           "source": "void chooseLogFolder(store, dealId).then((r) => {",
           "column": 20,
           "chains": [
-            [1, 138, 143, 184],
-            [1, 138, 143, 203],
-            [1, 138, 163]
+            [1, 80, 85, 136],
+            [1, 80, 85, 162],
+            [1, 80, 111]
           ]
         },
         {
           "source": "const w = undoLastImportPlan(s, dealId);",
           "column": 13,
           "chains": [
-            [1, 79, 85, 272]
+            [1, 11, 17, 214]
           ]
         },
         {
           "source": "const go = async () => { close(); await store.dispatch(UndoLastImport, { dealId }, { idempotencyKey: 'unimport-' + dealId }); };",
           "column": 43,
           "chains": [
-            [1, 163]
+            [1, 111]
           ]
         },
         {
           "source": "const go = async () => { close(); await store.dispatch(UndoLastImport, { dealId }, { idempotencyKey: 'unimport-' + dealId }); };",
           "column": 58,
           "chains": [
-            [1, 78, 76],
-            [1, 78, 79, 85, 272]
+            [1, 10, 8],
+            [1, 10, 11, 17, 214]
           ]
         },
         {
           "source": "<button type=\"button\" class=\"btn sm pri\" id=\"ui-go\" onClick={() => void go()}>Undo Import</button>",
           "column": 81,
           "chains": [
-            [1, 253, 78, 76],
-            [1, 253, 78, 79, 85, 272],
-            [1, 253, 163]
+            [1, 192, 10, 8],
+            [1, 192, 10, 11, 17, 214],
+            [1, 192, 111]
           ]
         }
       ],
@@ -2011,342 +498,342 @@
           "source": "const plan = useImportPlan(store, dealId, qa);",
           "column": 16,
           "chains": [
-            [1, 265, 175, 76],
-            [1, 265, 175, 165]
+            [1, 205, 127, 8],
+            [1, 205, 127, 114]
           ]
         },
         {
           "source": "const actions = useQaImportActions(store, dealId, qa, plan);",
           "column": 19,
           "chains": [
-            [1, 267, 123, 100, 95, 98, 96, 212],
-            [1, 267, 123, 128, 169],
-            [1, 267, 257, 126, 183],
-            [1, 267, 257, 126, 186],
-            [1, 267, 257, 126, 203],
-            [1, 267, 257, 136, 177, 207],
-            [1, 267, 257, 136, 177, 209],
-            [1, 267, 262, 180, 132, 122, 133, 199],
-            [1, 267, 262, 180, 132, 122, 133, 206],
-            [1, 267, 262, 180, 132, 122, 197],
-            [1, 267, 262, 180, 132, 122, 204],
-            [1, 267, 262, 180, 132, 127, 140, 141, 205],
-            [1, 267, 262, 180, 132, 127, 140, 195],
-            [1, 267, 262, 180, 132, 127, 140, 201],
-            [1, 267, 262, 180, 132, 127, 164],
-            [1, 267, 262, 180, 132, 130, 124, 77, 271],
-            [1, 267, 262, 180, 132, 130, 124, 163],
-            [1, 267, 262, 180, 132, 130, 134, 168],
-            [1, 267, 262, 180, 132, 130, 134, 170],
-            [1, 267, 262, 180, 132, 131, 161],
-            [1, 267, 257, 135, 176, 190],
-            [1, 267, 257, 135, 176, 200]
+            [1, 207, 65, 49, 44, 47, 45, 171],
+            [1, 207, 65, 70, 119],
+            [1, 207, 197, 68, 135],
+            [1, 207, 197, 68, 138],
+            [1, 207, 197, 68, 162],
+            [1, 207, 197, 78, 129, 166],
+            [1, 207, 197, 78, 129, 168],
+            [1, 207, 202, 132, 74, 64, 75, 158],
+            [1, 207, 202, 132, 74, 64, 75, 165],
+            [1, 207, 202, 132, 74, 64, 156],
+            [1, 207, 202, 132, 74, 64, 163],
+            [1, 207, 202, 132, 74, 69, 82, 83, 164],
+            [1, 207, 202, 132, 74, 69, 82, 147],
+            [1, 207, 202, 132, 74, 69, 82, 160],
+            [1, 207, 202, 132, 74, 69, 113],
+            [1, 207, 202, 132, 74, 72, 66, 9, 213],
+            [1, 207, 202, 132, 74, 72, 66, 111],
+            [1, 207, 202, 132, 74, 72, 76, 117],
+            [1, 207, 202, 132, 74, 72, 76, 120],
+            [1, 207, 202, 132, 74, 73, 109],
+            [1, 207, 197, 77, 128, 142],
+            [1, 207, 197, 77, 128, 159]
           ]
         },
         {
           "source": "const actions = useQaImportActions(store, dealId, qa, plan);",
           "column": 57,
           "chains": [
-            [1, 259, 265, 175, 76],
-            [1, 259, 265, 175, 165]
+            [1, 199, 205, 127, 8],
+            [1, 199, 205, 127, 114]
           ]
         },
         {
           "source": "? <QaImportForm store={store} dealId={dealId} qa={{ ...qa, table, mapping }} plan={plan} actions={actions} />",
           "column": 92,
           "chains": [
-            [1, 259, 265, 175, 76],
-            [1, 259, 265, 175, 165]
+            [1, 199, 205, 127, 8],
+            [1, 199, 205, 127, 114]
           ]
         },
         {
           "source": "? <QaImportForm store={store} dealId={dealId} qa={{ ...qa, table, mapping }} plan={plan} actions={actions} />",
           "column": 107,
           "chains": [
-            [1, 254, 259, 265, 175, 76],
-            [1, 254, 259, 265, 175, 165],
-            [1, 254, 267, 123, 100, 95, 98, 96, 212],
-            [1, 254, 267, 123, 128, 169],
-            [1, 254, 267, 257, 126, 183],
-            [1, 254, 267, 257, 126, 186],
-            [1, 254, 267, 257, 126, 203],
-            [1, 254, 267, 257, 136, 177, 207],
-            [1, 254, 267, 257, 136, 177, 209],
-            [1, 254, 267, 262, 180, 132, 122, 133, 199],
-            [1, 254, 267, 262, 180, 132, 122, 133, 206],
-            [1, 254, 267, 262, 180, 132, 122, 197],
-            [1, 254, 267, 262, 180, 132, 122, 204],
-            [1, 254, 267, 262, 180, 132, 127, 140, 141, 205],
-            [1, 254, 267, 262, 180, 132, 127, 140, 195],
-            [1, 254, 267, 262, 180, 132, 127, 140, 201],
-            [1, 254, 267, 262, 180, 132, 127, 164],
-            [1, 254, 267, 262, 180, 132, 130, 124, 77, 271],
-            [1, 254, 267, 262, 180, 132, 130, 124, 163],
-            [1, 254, 267, 262, 180, 132, 130, 134, 168],
-            [1, 254, 267, 262, 180, 132, 130, 134, 170],
-            [1, 254, 267, 262, 180, 132, 131, 161],
-            [1, 254, 267, 257, 135, 176, 190],
-            [1, 254, 267, 257, 135, 176, 200]
+            [1, 193, 199, 205, 127, 8],
+            [1, 193, 199, 205, 127, 114],
+            [1, 193, 207, 65, 49, 44, 47, 45, 171],
+            [1, 193, 207, 65, 70, 119],
+            [1, 193, 207, 197, 68, 135],
+            [1, 193, 207, 197, 68, 138],
+            [1, 193, 207, 197, 68, 162],
+            [1, 193, 207, 197, 78, 129, 166],
+            [1, 193, 207, 197, 78, 129, 168],
+            [1, 193, 207, 202, 132, 74, 64, 75, 158],
+            [1, 193, 207, 202, 132, 74, 64, 75, 165],
+            [1, 193, 207, 202, 132, 74, 64, 156],
+            [1, 193, 207, 202, 132, 74, 64, 163],
+            [1, 193, 207, 202, 132, 74, 69, 82, 83, 164],
+            [1, 193, 207, 202, 132, 74, 69, 82, 147],
+            [1, 193, 207, 202, 132, 74, 69, 82, 160],
+            [1, 193, 207, 202, 132, 74, 69, 113],
+            [1, 193, 207, 202, 132, 74, 72, 66, 9, 213],
+            [1, 193, 207, 202, 132, 74, 72, 66, 111],
+            [1, 193, 207, 202, 132, 74, 72, 76, 117],
+            [1, 193, 207, 202, 132, 74, 72, 76, 120],
+            [1, 193, 207, 202, 132, 74, 73, 109],
+            [1, 193, 207, 197, 77, 128, 142],
+            [1, 193, 207, 197, 77, 128, 159]
           ]
         },
         {
           "source": "() => (prepared?.rows.length ? previewImport(store, dealId, mode, prepared.rows, answered, accepted) : null),",
           "column": 36,
           "chains": [
-            [1, 175, 76],
-            [1, 175, 165]
+            [1, 127, 8],
+            [1, 127, 114]
           ]
         },
         {
           "source": "...summarizeQaImport(qa.key, prepared, dry),",
           "column": 44,
           "chains": [
-            [1, 256, 175, 76],
-            [1, 256, 175, 165]
+            [1, 196, 127, 8],
+            [1, 196, 127, 114]
           ]
         },
         {
           "source": "export type ImportPlan = ReturnType<typeof useImportPlan>;",
           "column": 44,
           "chains": [
-            [1, 265, 175, 76],
-            [1, 265, 175, 165]
+            [1, 205, 127, 8],
+            [1, 205, 127, 114]
           ]
         },
         {
           "source": "keepQaImport(key, table, { mapping, path, mode, answered, makeLog, touched: touched.current, accepted });",
           "column": 7,
           "chains": [
-            [1, 125, 102, 97, 98, 96, 212]
+            [1, 67, 51, 46, 47, 45, 171]
           ]
         },
         {
           "source": "useKeepAsItChanges(qa);",
           "column": 3,
           "chains": [
-            [1, 266, 125, 102, 97, 98, 96, 212]
+            [1, 206, 67, 51, 46, 47, 45, 171]
           ]
         },
         {
           "source": "const cleared = await clearQaImport(store, qa.key).finally(() => setBusy(''));",
           "column": 27,
           "chains": [
-            [1, 123, 100, 95, 98, 96, 212],
-            [1, 123, 128, 169]
+            [1, 65, 49, 44, 47, 45, 171],
+            [1, 65, 70, 119]
           ]
         },
         {
           "source": "const run = () => runImport(store, dealId, qa, plan);",
           "column": 21,
           "chains": [
-            [1, 262, 180, 132, 101, 103, 99, 98, 96, 212],
-            [1, 262, 180, 132, 122, 133, 199],
-            [1, 262, 180, 132, 122, 133, 206],
-            [1, 262, 180, 132, 122, 197],
-            [1, 262, 180, 132, 122, 204],
-            [1, 262, 180, 132, 127, 140, 141, 205],
-            [1, 262, 180, 132, 127, 140, 195],
-            [1, 262, 180, 132, 127, 140, 201],
-            [1, 262, 180, 132, 127, 164],
-            [1, 262, 180, 132, 130, 124, 77, 271],
-            [1, 262, 180, 132, 130, 124, 163],
-            [1, 262, 180, 132, 130, 134, 168],
-            [1, 262, 180, 132, 130, 134, 170],
-            [1, 262, 180, 132, 131, 161],
-            [1, 262, 180, 132, 169]
+            [1, 202, 132, 74, 50, 52, 48, 47, 45, 171],
+            [1, 202, 132, 74, 64, 75, 158],
+            [1, 202, 132, 74, 64, 75, 165],
+            [1, 202, 132, 74, 64, 156],
+            [1, 202, 132, 74, 64, 163],
+            [1, 202, 132, 74, 69, 82, 83, 164],
+            [1, 202, 132, 74, 69, 82, 147],
+            [1, 202, 132, 74, 69, 82, 160],
+            [1, 202, 132, 74, 69, 113],
+            [1, 202, 132, 74, 72, 66, 9, 213],
+            [1, 202, 132, 74, 72, 66, 111],
+            [1, 202, 132, 74, 72, 76, 117],
+            [1, 202, 132, 74, 72, 76, 120],
+            [1, 202, 132, 74, 73, 109],
+            [1, 202, 132, 74, 119]
           ]
         },
         {
           "source": "return { close, startOver, changeFile, run, pickColumn, ...fileReading(store, dealId, qa) };",
           "column": 19,
           "chains": [
-            [1, 264, 123, 100, 95, 98, 96, 212],
-            [1, 264, 123, 128, 169]
+            [1, 204, 65, 49, 44, 47, 45, 171],
+            [1, 204, 65, 70, 119]
           ]
         },
         {
           "source": "return { close, startOver, changeFile, run, pickColumn, ...fileReading(store, dealId, qa) };",
           "column": 42,
           "chains": [
-            [1, 261, 262, 180, 132, 101, 103, 99, 98, 96, 212],
-            [1, 261, 262, 180, 132, 122, 133, 199],
-            [1, 261, 262, 180, 132, 122, 133, 206],
-            [1, 261, 262, 180, 132, 122, 197],
-            [1, 261, 262, 180, 132, 122, 204],
-            [1, 261, 262, 180, 132, 127, 140, 141, 205],
-            [1, 261, 262, 180, 132, 127, 140, 195],
-            [1, 261, 262, 180, 132, 127, 140, 201],
-            [1, 261, 262, 180, 132, 127, 164],
-            [1, 261, 262, 180, 132, 130, 124, 77, 271],
-            [1, 261, 262, 180, 132, 130, 124, 163],
-            [1, 261, 262, 180, 132, 130, 134, 168],
-            [1, 261, 262, 180, 132, 130, 134, 170],
-            [1, 261, 262, 180, 132, 131, 161],
-            [1, 261, 262, 180, 132, 169]
+            [1, 201, 202, 132, 74, 50, 52, 48, 47, 45, 171],
+            [1, 201, 202, 132, 74, 64, 75, 158],
+            [1, 201, 202, 132, 74, 64, 75, 165],
+            [1, 201, 202, 132, 74, 64, 156],
+            [1, 201, 202, 132, 74, 64, 163],
+            [1, 201, 202, 132, 74, 69, 82, 83, 164],
+            [1, 201, 202, 132, 74, 69, 82, 147],
+            [1, 201, 202, 132, 74, 69, 82, 160],
+            [1, 201, 202, 132, 74, 69, 113],
+            [1, 201, 202, 132, 74, 72, 66, 9, 213],
+            [1, 201, 202, 132, 74, 72, 66, 111],
+            [1, 201, 202, 132, 74, 72, 76, 117],
+            [1, 201, 202, 132, 74, 72, 76, 120],
+            [1, 201, 202, 132, 74, 73, 109],
+            [1, 201, 202, 132, 74, 119]
           ]
         },
         {
           "source": "return { close, startOver, changeFile, run, pickColumn, ...fileReading(store, dealId, qa) };",
           "column": 62,
           "chains": [
-            [1, 257, 126, 183],
-            [1, 257, 126, 186],
-            [1, 257, 126, 203],
-            [1, 257, 129, 102, 97, 98, 96, 212],
-            [1, 257, 129, 128, 169],
-            [1, 257, 136, 177, 207],
-            [1, 257, 136, 177, 209],
-            [1, 257, 135, 176, 190],
-            [1, 257, 135, 176, 200]
+            [1, 197, 68, 135],
+            [1, 197, 68, 138],
+            [1, 197, 68, 162],
+            [1, 197, 71, 51, 46, 47, 45, 171],
+            [1, 197, 71, 70, 119],
+            [1, 197, 78, 129, 166],
+            [1, 197, 78, 129, 168],
+            [1, 197, 77, 128, 142],
+            [1, 197, 77, 128, 159]
           ]
         },
         {
           "source": "export type QaImportActions = ReturnType<typeof useQaImportActions>;",
           "column": 49,
           "chains": [
-            [1, 267, 123, 100, 95, 98, 96, 212],
-            [1, 267, 123, 128, 169],
-            [1, 267, 257, 126, 183],
-            [1, 267, 257, 126, 186],
-            [1, 267, 257, 126, 203],
-            [1, 267, 257, 136, 177, 207],
-            [1, 267, 257, 136, 177, 209],
-            [1, 267, 262, 180, 132, 122, 133, 199],
-            [1, 267, 262, 180, 132, 122, 133, 206],
-            [1, 267, 262, 180, 132, 122, 197],
-            [1, 267, 262, 180, 132, 122, 204],
-            [1, 267, 262, 180, 132, 127, 140, 141, 205],
-            [1, 267, 262, 180, 132, 127, 140, 195],
-            [1, 267, 262, 180, 132, 127, 140, 201],
-            [1, 267, 262, 180, 132, 127, 164],
-            [1, 267, 262, 180, 132, 130, 124, 77, 271],
-            [1, 267, 262, 180, 132, 130, 124, 163],
-            [1, 267, 262, 180, 132, 130, 134, 168],
-            [1, 267, 262, 180, 132, 130, 134, 170],
-            [1, 267, 262, 180, 132, 131, 161],
-            [2, 267, 257, 135, 176, 190],
-            [2, 267, 257, 135, 176, 200]
+            [1, 207, 65, 49, 44, 47, 45, 171],
+            [1, 207, 65, 70, 119],
+            [1, 207, 197, 68, 135],
+            [1, 207, 197, 68, 138],
+            [1, 207, 197, 68, 162],
+            [1, 207, 197, 78, 129, 166],
+            [1, 207, 197, 78, 129, 168],
+            [1, 207, 202, 132, 74, 64, 75, 158],
+            [1, 207, 202, 132, 74, 64, 75, 165],
+            [1, 207, 202, 132, 74, 64, 156],
+            [1, 207, 202, 132, 74, 64, 163],
+            [1, 207, 202, 132, 74, 69, 82, 83, 164],
+            [1, 207, 202, 132, 74, 69, 82, 147],
+            [1, 207, 202, 132, 74, 69, 82, 160],
+            [1, 207, 202, 132, 74, 69, 113],
+            [1, 207, 202, 132, 74, 72, 66, 9, 213],
+            [1, 207, 202, 132, 74, 72, 66, 111],
+            [1, 207, 202, 132, 74, 72, 76, 117],
+            [1, 207, 202, 132, 74, 72, 76, 120],
+            [1, 207, 202, 132, 74, 73, 109],
+            [2, 207, 197, 77, 128, 142],
+            [2, 207, 197, 77, 128, 159]
           ]
         },
         {
           "source": "const read = await loadQaImport(store, dealId, file);",
           "column": 24,
           "chains": [
-            [1, 126, 178, 177, 207],
-            [1, 126, 178, 177, 209],
-            [1, 126, 183],
-            [1, 126, 186],
-            [1, 126, 203]
+            [1, 68, 130, 129, 166],
+            [1, 68, 130, 129, 168],
+            [1, 68, 135],
+            [1, 68, 138],
+            [1, 68, 162]
           ]
         },
         {
           "source": "const replaced = await replaceQaImport(store, qa.key).finally(() => setBusy(''));",
           "column": 28,
           "chains": [
-            [1, 129, 102, 97, 98, 96, 212],
-            [1, 129, 128, 169]
+            [1, 71, 51, 46, 47, 45, 171],
+            [1, 71, 70, 119]
           ]
         },
         {
           "source": "if (askForLayout) void askAi(table);",
           "column": 28,
           "chains": [
-            [1, 255, 135, 176, 177, 207],
-            [1, 255, 135, 176, 177, 209],
-            [1, 255, 135, 176, 190],
-            [1, 255, 135, 176, 200]
+            [1, 194, 77, 128, 129, 166],
+            [1, 194, 77, 128, 129, 168],
+            [1, 194, 77, 128, 142],
+            [1, 194, 77, 128, 159]
           ]
         },
         {
           "source": "const shown = await reader.ask(asked);",
           "column": 25,
           "chains": [
-            [1, 135, 176, 177, 207],
-            [1, 135, 176, 177, 209],
-            [1, 135, 176, 190],
-            [1, 135, 176, 200]
+            [1, 77, 128, 129, 166],
+            [1, 77, 128, 129, 168],
+            [1, 77, 128, 142],
+            [1, 77, 128, 159]
           ]
         },
         {
           "source": "if (shown !== undefined) setError(shown);",
           "column": 9,
           "chains": [
-            [1, 263, 135, 176, 177, 207],
-            [1, 263, 135, 176, 177, 209],
-            [1, 263, 135, 176, 190],
-            [1, 263, 135, 176, 200]
+            [1, 203, 77, 128, 129, 166],
+            [1, 203, 77, 128, 129, 168],
+            [1, 203, 77, 128, 142],
+            [1, 203, 77, 128, 159]
           ]
         },
         {
           "source": "if (shown !== undefined) setError(shown);",
           "column": 39,
           "chains": [
-            [1, 263, 135, 176, 177, 207],
-            [1, 263, 135, 176, 177, 209],
-            [1, 263, 135, 176, 190],
-            [1, 263, 135, 176, 200]
+            [1, 203, 77, 128, 129, 166],
+            [1, 203, 77, 128, 129, 168],
+            [1, 203, 77, 128, 142],
+            [1, 203, 77, 128, 159]
           ]
         },
         {
           "source": "await reader.reread(where, accept);",
           "column": 11,
           "chains": [
-            [1, 136, 177, 207],
-            [1, 136, 177, 209]
+            [1, 78, 129, 166],
+            [1, 78, 129, 168]
           ]
         },
         {
           "source": "return { load, canAsk, askAi, reread, cancelProposal: () => reader.cancelAsk() };",
           "column": 12,
           "chains": [
-            [1, 258, 126, 178, 177, 207],
-            [1, 258, 126, 178, 177, 209],
-            [1, 258, 126, 183],
-            [1, 258, 126, 186],
-            [1, 258, 126, 203],
-            [1, 258, 129, 102, 97, 98, 96, 212],
-            [1, 258, 129, 128, 169],
-            [1, 258, 255, 135, 176, 190],
-            [1, 258, 255, 135, 176, 200]
+            [1, 198, 68, 130, 129, 166],
+            [1, 198, 68, 130, 129, 168],
+            [1, 198, 68, 135],
+            [1, 198, 68, 138],
+            [1, 198, 68, 162],
+            [1, 198, 71, 51, 46, 47, 45, 171],
+            [1, 198, 71, 70, 119],
+            [1, 198, 194, 77, 128, 142],
+            [1, 198, 194, 77, 128, 159]
           ]
         },
         {
           "source": "return { load, canAsk, askAi, reread, cancelProposal: () => reader.cancelAsk() };",
           "column": 26,
           "chains": [
-            [1, 255, 135, 176, 177, 207],
-            [1, 255, 135, 176, 177, 209],
-            [2, 255, 135, 176, 190],
-            [2, 255, 135, 176, 200]
+            [1, 194, 77, 128, 129, 166],
+            [1, 194, 77, 128, 129, 168],
+            [2, 194, 77, 128, 142],
+            [2, 194, 77, 128, 159]
           ]
         },
         {
           "source": "return { load, canAsk, askAi, reread, cancelProposal: () => reader.cancelAsk() };",
           "column": 33,
           "chains": [
-            [1, 260, 136, 177, 207],
-            [1, 260, 136, 177, 209]
+            [1, 200, 78, 129, 166],
+            [1, 200, 78, 129, 168]
           ]
         },
         {
           "source": "const result = await submitWindowQaImport(",
           "column": 26,
           "chains": [
-            [1, 180, 132, 101, 103, 99, 98, 96, 212],
-            [1, 180, 132, 122, 133, 199],
-            [1, 180, 132, 122, 133, 206],
-            [1, 180, 132, 122, 197],
-            [1, 180, 132, 122, 204],
-            [1, 180, 132, 127, 140, 141, 205],
-            [1, 180, 132, 127, 140, 195],
-            [1, 180, 132, 127, 140, 201],
-            [1, 180, 132, 127, 164],
-            [1, 180, 132, 130, 124, 77, 271],
-            [1, 180, 132, 130, 124, 163],
-            [1, 180, 132, 130, 134, 168],
-            [1, 180, 132, 130, 134, 170],
-            [1, 180, 132, 131, 161],
-            [1, 180, 132, 169]
+            [1, 132, 74, 50, 52, 48, 47, 45, 171],
+            [1, 132, 74, 64, 75, 158],
+            [1, 132, 74, 64, 75, 165],
+            [1, 132, 74, 64, 156],
+            [1, 132, 74, 64, 163],
+            [1, 132, 74, 69, 82, 83, 164],
+            [1, 132, 74, 69, 82, 147],
+            [1, 132, 74, 69, 82, 160],
+            [1, 132, 74, 69, 113],
+            [1, 132, 74, 72, 66, 9, 213],
+            [1, 132, 74, 72, 66, 111],
+            [1, 132, 74, 72, 76, 117],
+            [1, 132, 74, 72, 76, 120],
+            [1, 132, 74, 73, 109],
+            [1, 132, 74, 119]
           ]
         }
       ],
@@ -2355,7 +842,7 @@
           "source": "{logChoice(store, dealId, qa.path) === 'new' && (",
           "column": 8,
           "chains": [
-            [1, 141, 205]
+            [1, 83, 164]
           ]
         }
       ],
@@ -2364,31 +851,31 @@
           "source": "return updateQaLog(store, dealId, {",
           "column": 10,
           "chains": [
-            [1, 147, 137, 144, 172],
-            [1, 147, 137, 146, 148, 160],
-            [1, 147, 137, 152, 151, 150, 2, 164],
-            [1, 147, 137, 152, 151, 150, 145, 143, 184],
-            [1, 147, 137, 152, 151, 150, 145, 143, 203],
-            [1, 147, 137, 152, 151, 150, 145, 163],
-            [1, 147, 137, 152, 151, 150, 145, 207],
-            [1, 147, 137, 152, 151, 150, 145, 211],
-            [1, 147, 137, 152, 151, 150, 145, 213],
-            [1, 147, 137, 152, 151, 150, 149, 155, 154, 81, 82, 83, 181, 271],
-            [1, 147, 137, 152, 151, 150, 149, 155, 154, 81, 82, 83, 181, 272],
-            [1, 147, 137, 152, 151, 150, 149, 155, 157, 216],
-            [1, 147, 137, 152, 151, 150, 149, 155, 195],
-            [1, 147, 137, 152, 151, 150, 149, 155, 201],
-            [1, 147, 137, 152, 151, 150, 149, 156, 214],
-            [1, 147, 137, 152, 151, 150, 149, 158, 215],
-            [1, 147, 137, 152, 151, 150, 205],
-            [1, 147, 137, 152, 166]
+            [1, 89, 79, 86, 123],
+            [1, 89, 79, 88, 90, 108],
+            [1, 89, 79, 94, 93, 92, 1, 113],
+            [1, 89, 79, 94, 93, 92, 87, 85, 136],
+            [1, 89, 79, 94, 93, 92, 87, 85, 162],
+            [1, 89, 79, 94, 93, 92, 87, 111],
+            [1, 89, 79, 94, 93, 92, 87, 166],
+            [1, 89, 79, 94, 93, 92, 87, 170],
+            [1, 89, 79, 94, 93, 92, 87, 172],
+            [1, 89, 79, 94, 93, 92, 91, 97, 96, 13, 14, 15, 133, 213],
+            [1, 89, 79, 94, 93, 92, 91, 97, 96, 13, 14, 15, 133, 214],
+            [1, 89, 79, 94, 93, 92, 91, 97, 99, 175],
+            [1, 89, 79, 94, 93, 92, 91, 97, 147],
+            [1, 89, 79, 94, 93, 92, 91, 97, 160],
+            [1, 89, 79, 94, 93, 92, 91, 98, 173],
+            [1, 89, 79, 94, 93, 92, 91, 100, 174],
+            [1, 89, 79, 94, 93, 92, 164],
+            [1, 89, 79, 94, 115]
           ]
         },
         {
           "source": "return () => store.dismissToast(toast);",
           "column": 24,
           "chains": [
-            [1, 162]
+            [1, 110]
           ]
         }
       ],
@@ -2397,64 +884,22 @@
           "source": "const r = await keepResponseVersion(store, dealId, q.id, pick, {",
           "column": 21,
           "chains": [
-            [1, 88, 139, 80, 82, 83, 181, 271],
-            [1, 88, 139, 80, 82, 83, 181, 272],
-            [1, 88, 139, 153, 195],
-            [1, 88, 139, 153, 201],
-            [1, 88, 139, 163]
+            [1, 29, 81, 12, 14, 15, 133, 213],
+            [1, 29, 81, 12, 14, 15, 133, 214],
+            [1, 29, 81, 95, 147],
+            [1, 29, 81, 95, 160],
+            [1, 29, 81, 111]
           ]
         },
         {
           "source": "againOff={merged.busy || busy} canKeep={canKeep} picked={!!pick} onKeep={() => void keep()} />",
           "column": 93,
           "chains": [
-            [1, 269, 88, 139, 80, 82, 83, 181, 271],
-            [1, 269, 88, 139, 80, 82, 83, 181, 272],
-            [1, 269, 88, 139, 153, 195],
-            [1, 269, 88, 139, 153, 201],
-            [1, 269, 88, 139, 163]
-          ]
-        }
-      ],
-      "src/ui/transfer.tsx": [
-        {
-          "source": "const exporting = useExport(store, () => exportQuestions(store, dealId, filter), 'question');",
-          "column": 44,
-          "chains": [
-            [1, 174, 179, 187],
-            [1, 174, 179, 203],
-            [1, 174, 179, 207],
-            [1, 174, 179, 211]
-          ]
-        },
-        {
-          "source": "<ExportFoot countId=\"x-count\" goId=\"x-go\" word=\"question\" total={total} exporting={exporting} />",
-          "column": 90,
-          "chains": [
-            [1, 270, 174, 179, 187],
-            [1, 270, 174, 179, 203],
-            [1, 270, 174, 179, 207],
-            [1, 270, 174, 179, 211]
-          ]
-        },
-        {
-          "source": "const exporting = useExport(store, () => exportFindings(store, dealId, filter), 'finding');",
-          "column": 44,
-          "chains": [
-            [1, 173, 179, 187],
-            [1, 173, 179, 203],
-            [1, 173, 179, 207],
-            [1, 173, 179, 211]
-          ]
-        },
-        {
-          "source": "<ExportFoot countId=\"fx-count\" goId=\"fx-go\" word=\"finding\" total={total} exporting={exporting} />",
-          "column": 91,
-          "chains": [
-            [1, 270, 173, 179, 187],
-            [1, 270, 173, 179, 203],
-            [1, 270, 173, 179, 207],
-            [1, 270, 173, 179, 211]
+            [1, 211, 29, 81, 12, 14, 15, 133, 213],
+            [1, 211, 29, 81, 12, 14, 15, 133, 214],
+            [1, 211, 29, 81, 95, 147],
+            [1, 211, 29, 81, 95, 160],
+            [1, 211, 29, 81, 111]
           ]
         }
       ]

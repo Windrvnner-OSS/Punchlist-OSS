@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Action } from './action';
 import { HostedQaApplyInput, HostedQaPreviewInput } from './actions/qaImport';
 import { ACTIONS } from './actions/all';
+import { hostedChecklistImportInput } from './actions/checklistImportHeld';
 import { admittedPolicy, hostedPolicy, type ReferenceSlot } from './catalogPolicy';
 import { inputSchemaOf } from './commandSchema';
 import { nonblankDealReference } from './dealReference';
@@ -45,6 +46,8 @@ const replacement = z.strictObject({
 }).optional().describe('The saved base and typed response when replacing editor text');
 
 export function hostedInput(entry: HostedEntry): z.ZodType {
+  const checklist = hostedChecklistImportInput(entry.name);
+  if (checklist) return checklist;
   if (entry.name === 'PreviewQaImport') return HostedQaPreviewInput;
   if (entry.name === 'ApplyQaImport') return HostedQaApplyInput;
   if (!(entry.input instanceof z.ZodObject)) return entry.input;

@@ -23,7 +23,7 @@ async function person(name: string, shared?: ReturnType<typeof memRepo>['shared'
     repo,
     ai: mockAi(opts, repo),
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    fs: { pickFolders: null, pathFor: null },
     sheets: csvCodec,
     session,
     local: new MemoryLocal(),
