@@ -172,7 +172,7 @@ Every size below was measured in the built app, in dark and light, at 1280×736 
 |---|---|---|---|---|---|
 | Button `.btn` | 32px | 13px | 999px | 13px / 500, `--ink` | 7px gap to the words |
 | Small button `.btn.sm` (page headers, panes, Q&A panel) | 28px | 10px | 999px | 12px / 500 | 14px where it has one (Folders) |
-| Small button in a section-label row (Findings' New finding and ⋯, Overview's Check again line; Folders is 28px) | 26px | 10px | 999px | 12px / 500 | 14px, 6px gap |
+| Small button in a section-label row (Findings' New finding and ⋯; Folders is 28px) | 26px | 10px | 999px | 12px / 500 | 14px, 6px gap |
 | Composer button (`.scopebtn`: Attach, Standard, Past conversations) | 32px; 30px in a closed deal-page ask box | 11px | 999px | 12.5px / 400, `--ink-2` | 13px, 6px gap |
 | Send | 36×36 in a closed ask box; 32×32 in an open composer | none set; icon centered by grid | 999px | | 16px, `--accent-ink` on `--accent` |
 | Main action `.btn.pri` | as its size above | as above | 999px | `--accent-ink` | |

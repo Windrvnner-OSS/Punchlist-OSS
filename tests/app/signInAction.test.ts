@@ -161,7 +161,7 @@ test('a malformed status field never exposes the key in public or window status'
 async function signInView(runtime: FolderRuntime) {
   const stop = runtime.store.watchSignIn();
   try {
-    await vi.waitFor(() => expect(runtime.snapshot().view.status.signin).toEqual({
+    await vi.waitFor(() => expect(runtime.snapshot().view.status.signin).toMatchObject({
       out: false,
     }));
     return runtime.snapshot().view;

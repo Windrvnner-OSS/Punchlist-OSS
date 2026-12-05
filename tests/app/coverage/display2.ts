@@ -7,8 +7,7 @@ export const display2: CoverageRow[] = [
     what: 'Search shows results grouped as deals, findings, checklist, questions and documents across all my '
       + 'deals, with place, document, page and a count of more.',
     command: 'search',
-    step: 3,
-    gap: 'the all-deals flag, hits grouped by kind with each hit\'s deal',
+    step: 'public',
   },
   {
     id: 'display#41',
@@ -64,13 +63,13 @@ export const display2: CoverageRow[] = [
     id: 'display#48',
     what: 'Audit history shows each entry: kind, actor, time, field, from, to, text and what it undoes.',
     command: 'history',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#49a',
     what: 'The interrupted-operations bar lists each interrupted operation with its command and place.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#49b',
@@ -88,26 +87,26 @@ export const display2: CoverageRow[] = [
     id: 'display#50',
     what: 'Notices and toasts show what was done, warnings, kept notices and undo offers.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#51',
     what: 'The account row and connection card show the user, network state, sync peers, waiting changes, '
       + 'sign-in state and models.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#52',
     what: 'A deal shows why it is read-only: sign in, or two versions to choose between first.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#53a',
     what: 'Settings shows the account name and the app version.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#53b',
@@ -125,25 +124,25 @@ export const display2: CoverageRow[] = [
     id: 'display#53d',
     what: 'Settings summarizes the checklist as General and a number of lists and items.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#54',
     what: 'The firm checklist dialog shows the lists by layer, the items in each and their counts.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#55',
     what: 'The window shows the boot state, a failed boot, and what the app can do now.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#56',
     what: 'Task progress shows Draft All, reassessing, memo and check work in progress.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#57a',

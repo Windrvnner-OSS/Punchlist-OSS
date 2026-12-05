@@ -2,6 +2,7 @@ import type { Question, QuestionStatus } from '../domain/model';
 import { selectedWorkstream } from '../domain/order';
 import { workstreamPickList } from './workstreamPick';
 import { wordStartMatcher } from '../domain/words';
+import { qaStatusCounts } from './questionRows';
 import type { Scope } from './conversations';
 import { eligibleForDraft, hasLogVersion } from './drafting';
 import {
@@ -15,12 +16,7 @@ type StatusChoice = { status: QaFilter['status']; count: number | null };
 const STATUS_ORDER: QuestionStatus[] = ['open', 'answered', 'closed'];
 
 function statusChoices(state: State, rows: Question[], active: QaFilter['status']): StatusChoice[] {
-  const counts = { open: 0, answered: 0, closed: 0, changed: 0, versions: 0 };
-  for (const question of rows) {
-    counts[question.status]++;
-    if (qaChanged(state, question).length) counts.changed++;
-    if (qaVersions(state, question)) counts.versions++;
-  }
+  const counts = qaStatusCounts(state, rows);
   const choices: StatusChoice[] = STATUS_ORDER.map((status) => ({ status, count: counts[status] }));
   choices.push({ status: 'all', count: null });
   for (const status of ['changed', 'versions'] as const) {

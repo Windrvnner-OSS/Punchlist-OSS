@@ -123,7 +123,7 @@ it.each([
   const host = {
     ...state,
     boot: { stage: 'ready' as const },
-    signin: { out: true },
+    signin: { out: true, apiKey: true, sso: false },
     models: [{ id: 'preferred', name: 'Preferred' }],
     sessionDefaultModel: 'session-model',
     net: { down: true },

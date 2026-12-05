@@ -113,7 +113,7 @@ export const shellRequests: CoverageRow[] = [
     id: 'shell#B19',
     what: 'Read whether signed in, first setup, single sign-on and API key are on, and any problem.',
     command: 'status',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#B20',
@@ -215,7 +215,7 @@ export const shellRequests: CoverageRow[] = [
     id: 'shell#B34',
     what: 'Refresh last checked, check running and ended state of a deal.',
     command: 'status',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#B35',

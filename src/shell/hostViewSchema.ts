@@ -80,7 +80,7 @@ export const statusSchema: Record<keyof ViewStatus, z.ZodType> = {
   can: z.strictObject(Object.fromEntries(Object.keys(capabilities()).map((key) => [key, flag]))),
   boot: z.object({ stage: z.enum(['session', 'deals', 'journal', 'ready']), error: text.optional() }),
   net: z.object({ down: flag, model: flag.optional() }),
-  signin: z.object({ out: flag }).nullable(),
+  signin: z.object({ out: flag, sso: flag, apiKey: flag }).nullable(),
   user: z.object({ name: text, initials: text }).nullable(),
   models: z.array(named), sessionDefaultModel: text, sync: sync.nullable(),
   indexStalled: names, missingFolders: z.object({

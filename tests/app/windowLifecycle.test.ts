@@ -212,7 +212,7 @@ it('retries PatchPreferences locally while signed out and consumes the intent on
   const persisted = windowLocal(memFolder(), vi.fn());
   const store = await localWindow(persisted);
   const other = await localWindow(persisted);
-  store.get().signin = { out: true };
+  store.get().signin = { out: true, sso: true, apiKey: false };
   expect(store.readOnly()).toBeTruthy();
   const journal = vi.spyOn(store.services.repo, 'transaction');
   const catalog = createCatalogSession(store, { kind: 'desktop', window: true });

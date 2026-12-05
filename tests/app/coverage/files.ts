@@ -3,9 +3,8 @@ import type { CoverageRow } from './types';
 // Files, imports, logs and exports; a split row keeps its number with a letter.
 export const files: CoverageRow[] = [
   {
-    id: 'files#1', command: 'deals', step: 3,
+    id: 'files#1', command: 'deals', step: 'public',
     what: 'The Add Deal list shows every deal in the shared folder, with search and an "In your deals" mark.',
-    gap: 'the --available filter listing shared deals the person has not joined, with a membership mark',
   },
   {
     id: 'files#2', command: 'join deals', step: 'public',
@@ -26,7 +25,7 @@ export const files: CoverageRow[] = [
     reason: 'Unsent typed text stays in the window.',
   },
   {
-    id: 'files#5b', command: 'status', step: 3,
+    id: 'files#5b', command: 'status', step: 'public',
     what: 'The Structure, Sector and Technology pickers offer the choices from the firm\'s checklist lists.',
   },
   {
@@ -51,7 +50,7 @@ export const files: CoverageRow[] = [
     what: 'The Folders dialog lists the deal\'s folders and its removed folders.',
   },
   {
-    id: 'files#10b', command: 'status', step: 3,
+    id: 'files#10b', command: 'status', step: 'public',
     what: 'Each folder shows its file count and how many of them are indexed ("n of m indexed").',
   },
   {
@@ -83,7 +82,7 @@ export const files: CoverageRow[] = [
     what: 'Delete a deal: type its name, confirm a second time, with no Undo.',
   },
   {
-    id: 'files#17', command: 'status', step: 3,
+    id: 'files#17', command: 'status', step: 'public',
     what: 'The firm checklist shelf: lists by layer with item counts, who and when, and "in two versions".',
   },
   {
@@ -152,9 +151,8 @@ export const files: CoverageRow[] = [
     reason: 'It clears an unsent form held by the window.',
   },
   {
-    id: 'files#32b', command: 'retry', step: 3,
+    id: 'files#32b', command: 'retry', step: 'public',
     what: 'Recover an interrupted import: retry it or discard it.',
-    gap: 'the interrupted import is listed by status so it can be found',
   },
   {
     id: 'files#33', command: 'log', step: 2,
@@ -186,9 +184,8 @@ export const files: CoverageRow[] = [
     what: 'Export the Q&A log to Excel by status, submitted by and workstream, with a note for cut cells.',
   },
   {
-    id: 'files#39', command: 'questions', step: 3,
+    id: 'files#39', command: 'questions', step: 'public',
     what: 'The export dialog shows per-firm counts, workstream choices and the total for the chosen filters.',
-    gap: 'the counts that follow the filters, returned with the list',
   },
   {
     id: 'files#40', command: 'export findings', step: 'public',

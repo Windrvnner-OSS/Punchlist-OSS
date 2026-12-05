@@ -59,8 +59,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
 
   // #1739: The remaining file workflows stay on the in-process path until selected-file intake is available.
   ...policyEntries({ disposition: 'desktop', reference: 'dealId' }, [
-    'KeepQaLog', 'SetQaLogFolder',
-    'ReadCitedPage', 'PreviewIssuesList',
+    'KeepQaLog', 'SetQaLogFolder', 'PreviewIssuesList',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
     'EditDeal',
@@ -91,14 +90,17 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved', 'AddFolders', 'RestoreFolder',
     'MissingFolders', 'LocateDealFolder',
-    'ReadDocumentFile', 'ReadSheet', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings', 'MakeDealMemo',
+    'ReadDocumentFile', 'ReadSheet', 'ReadCitedPage', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings',
+    'MakeDealMemo',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'deal' }, [
-    'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem',
-    'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies',
+    'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems',
+    'GetChecklistItem', 'ListOfferedItems',
+    'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies', 'History',
+    'Conflicts', 'Deleted', 'DealStatus',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'deal', writeAction: true }, [
     'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
@@ -107,7 +109,9 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', writeAction: true, windowFallback: true }, [
     'CheckSuggestion', 'DismissSuggestion',
   ]),
-  ...policyEntries({ disposition: 'both' }, ['BringInList', 'ListDeals', 'ReadSuggestions']),
+  ...policyEntries({ disposition: 'both' }, [
+    'BringInList', 'ListDeals', 'ListAvailableDeals', 'ReadSuggestions', 'AppStatus', 'SearchAllDeals',
+  ]),
   // #1739: A pasted key and a folder switch stay off the MCP server; the default model is a harmless read and set.
   ...policyEntries({ disposition: 'both', windowFallback: true, mcp: false }, ['SignIn', 'TeamFolder']),
   ...policyEntries({ disposition: 'both', windowFallback: true }, ['Model']),
