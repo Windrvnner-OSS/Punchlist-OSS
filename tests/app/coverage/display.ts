@@ -169,8 +169,8 @@ const firstHalf: CoverageRow[] = [
   {
     id: 'display#20b',
     what: 'A question row marks cells where the app\'s value and the log\'s value were both kept.',
-    step: 3,
-    ruling: 'A cell changed in both the app and the log takes the log\'s value and keeps the app\'s aside.',
+    command: 'questions',
+    step: 'public',
   },
   {
     id: 'display#21a',

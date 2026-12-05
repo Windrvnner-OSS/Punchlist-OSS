@@ -124,7 +124,8 @@ updates to the next animation frame (#359).
   record and list the matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`).
   `ListQuestions` and `ListFindings` take the filters the screens had (`status`, `workstream`, `text`, `from`,
   `reviewed`; `src/app/questionRows.ts`, `src/app/findingRows.ts`, over `qaListed` and `findingListed`), list in the
-  screen's order and return each row's marks and the status counts. `ChecklistStanding` takes the checklist's filter and
+  screen's order and return each row's marks (a question's marks include what the Q&A log's change replaced, the
+  app's value kept aside) and the status counts. `ChecklistStanding` takes the checklist's filter and
   returns each item's standing; `ListOfferedItems` lists the firm items a deal lacks. `History`, `Conflicts`, `Deleted`,
   `DealStatus`, `AppStatus`, `ListAvailableDeals` and `SearchAllDeals` read what the screens showed from the store and
   the audit log: a record's history, records in two versions, deleted records, a deal's progress and work in flight,
