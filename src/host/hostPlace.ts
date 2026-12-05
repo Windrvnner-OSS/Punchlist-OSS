@@ -12,7 +12,8 @@ type ChangeFolder = (folder: string) => Promise<Result<void>>;
 export function teamFolderProblem(folder: string): string | null {
   try {
     const entries = readdirSync(folder, { withFileTypes: true });
-    if (!hasTeamRecords(entries)) return 'it does not hold Punchlist records';
+    // A new team's first folder is empty; any other folder must already hold Punchlist records.
+    if (entries.length > 0 && !hasTeamRecords(entries)) return 'it does not hold Punchlist records';
     return unusable(folder);
   } catch (error) {
     return plainReason(error);

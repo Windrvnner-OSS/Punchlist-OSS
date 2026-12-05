@@ -514,10 +514,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   disabled until the model can read the original PDF during import (#118). If a service refuses a PDF as too large,
   the planned fallback is to send sections of up to 200 pages with a 10-page overlap (#119).
 - The model service sits behind one connector interface, chosen by `models.service`.
-- Decision: `SignIn` accepts a key, starts a supported account sign-in, or reports status. A refused or
-  unreachable key check keeps the current key (#1739).
-- Decision: The ChatGPT account service signs in through the account flow for open-source apps. The host
-  keeps encrypted registration and refresh state on Windows and tries refresh before reopening the browser (#1739).
+- Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
+  check keeps the current key (#1739).
+- Decision: ChatGPT account sign-in returns an approval link. A loopback callback or a URL read through hidden input
+  completes it. The host keeps registration and refresh state only in memory and tries refresh before sign-in (#1739).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
@@ -525,7 +525,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (#1739).
 - Decision: API keys stay in the host’s memory. When signed out, model calls fail without waiting and the Store
   keeps submitted work (#1739).
-- Decision: Changing model IDs does not clear the saved ChatGPT account registration or refresh state (#1018).
 - Live tests run through the Claude connector on Haiku 5.5 by default (with model routing only to test the full document pipeline), and only when asked for (`npm run e2e:live`, or `npm run ai:check` for one service).
 
 ## Testing and packaging

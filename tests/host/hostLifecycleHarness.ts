@@ -202,7 +202,7 @@ function instrumentConnector(source: string) {
   `);
 }
 
-const SIGNED_OUT_HOLDER = 'const holder = tokenHolder({ waitMs: 0 });';
+const SIGNED_OUT_HOLDER = 'const holder = tokenHolder({ waitMs: 0, needed: () => asked.renew?.() });';
 
 /**
  * Fixture hosts start signed in, because nobody signed in leaves a host read-only (decisions: Intelligence sign-in);

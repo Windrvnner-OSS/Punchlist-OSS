@@ -25,7 +25,10 @@ export function propertiesOf(schema: object): Record<string, Property> {
 
 const DEAL_SLOTS = ['deal', 'dealId'];
 /** Read from a hidden prompt or a pipe, never typed as a flag where it would sit in the shell history (#1739). */
-const SECRETS = ['key'];
+const SECRETS = ['key', 'callback'];
+/** A secret's flag only says one is coming and takes no value; the secret itself comes from the prompt (#1739). */
+const SECRET_SWITCHES = ['callback'];
+export const isSecretSwitch = (property: string) => SECRET_SWITCHES.includes(property);
 const notFlag = (property: string) => DEAL_SLOTS.includes(property) || SECRETS.includes(property);
 
 export const kebab = (property: string) => property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
@@ -35,7 +38,7 @@ export function allowedFlagNames(schemas: readonly object[]): Set<string> {
   const names = new Set<string>();
   for (const schema of schemas) {
     for (const property of Object.keys(propertiesOf(schema))) {
-      if (!notFlag(property)) names.add(kebab(property));
+      if (!notFlag(property) || SECRET_SWITCHES.includes(property)) names.add(kebab(property));
     }
   }
   return names;
@@ -46,7 +49,9 @@ export function booleanFlagNames(schemas: readonly object[]): Set<string> {
   const names = new Set<string>();
   for (const schema of schemas) {
     for (const [property, schemaOfProperty] of Object.entries(propertiesOf(schema))) {
-      if (typeOfProperty(schemaOfProperty) === 'boolean') names.add(kebab(property));
+      if (typeOfProperty(schemaOfProperty) === 'boolean' || SECRET_SWITCHES.includes(property)) {
+        names.add(kebab(property));
+      }
     }
   }
   return names;

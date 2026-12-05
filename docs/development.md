@@ -55,9 +55,21 @@ another. The host suites verify install ownership, reconnects, operation recover
 bytes, and what happens when a connection closes before or after a write is admitted. The Windows job also tests
 actual named-pipe authorization and a second Windows user. No test requires a production account.
 
+Run `npx vitest run tests/host/cliProof` for the end-to-end proof. It builds the program with the scripted stand-in
+in `tests/cli/proof/standIn.ts` and runs commands in separate processes against temporary installs. It covers a
+2,376-question Q&A log, document and checklist work, drafting, exports and two PCs with 120 conflicts. The proof
+guard requires a scenario or a stated reason for every public typed name. The workbook cases require LibreOffice.
+
+For ChatGPT account setup, `login --sso` starts an attempt and prints the link, `login --status` checks it, and
+`login --callback` reads the completed browser address through hidden input or stdin if loopback did not reach the
+host. The account is kept for the life of the host.
+
 The workflow checks on GitHub cover static checks, the test shards and the built CLI on Linux, plus the Windows CLI
 and host. `check` and `pr-body-attribution` gate merges. A local `check:all` is optional. Re-run a failing Vitest file
 on its own before treating a timing failure under load as real.
+
+Run one `check:all` at a time on a shared runner. If CPU contention pushes a test past Vitest's 30-second default,
+retry that file with one worker on an idle runner.
 
 `check:all` records stage times and Vitest results under `out/gate/`. Compare two runs with
 `node scripts/gate-compare.mjs <before> <after>`. `scripts/check-skipped-tests.mjs` reports unlisted skips and files

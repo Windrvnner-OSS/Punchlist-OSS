@@ -61,33 +61,6 @@ it('offers no SSO when no browser sign-in is configured', async () => {
   });
 });
 
-it('renews an expired account and does not let the renewal replace a later pasted key', async () => {
-  vi.useFakeTimers();
-  const holder = tokenHolder({ waitMs: 0 });
-  const renew = vi.fn(async () => ({ token: 'renewed-token', kind: 'sso' as const, expiresAt: Date.now() + 1000 }));
-  const signin = hostSignIn({
-    holder, validate: async () => ok(undefined), renew,
-    browserSignIn: async () => ({ token: 'first-token', kind: 'sso', expiresAt: Date.now() + 1000 }),
-  });
-  try {
-    resultValue(await signin.signIn());
-    await vi.advanceTimersByTimeAsync(999);
-    expect(renew).not.toHaveBeenCalled();
-    expect(await holder.get()).toBe('first-token');
-    await vi.advanceTimersByTimeAsync(101);
-    expect(renew).toHaveBeenCalledOnce();
-    expect(await holder.get()).toBe('renewed-token');
-
-    resultValue(await signin.paste(canary));
-    await vi.advanceTimersByTimeAsync(1200);
-    expect(renew).toHaveBeenCalledOnce();
-    expect(await holder.get()).toBe(canary);
-  } finally {
-    signin.close();
-    vi.useRealTimers();
-  }
-});
-
 it('starts signed out on restart and fails model calls without waiting', async () => {
   vi.useFakeTimers();
   try {

@@ -233,11 +233,14 @@ The local Store saves a heartbeat while it has work to recover. On startup it lo
 or retained draft replies. Unattended workers continue indexing, folder discovery, document refresh and Q&A log
 updates without an attached CLI. Shutdown stops intake, drains pending writes and effects, and releases ownership.
 
-`SignIn` reports available methods, validates a pasted key, or starts the configured account flow. The host and model
-service share a token holder across folder changes. A refused or unreachable key check keeps the previous key. Keys
-are in memory, never command-line arguments, catalog replies, or journal entries. Supported account flows use a
-system browser. On Windows, the account provider's refresh state is stored with per-user OS encryption. `Model`
-reports available tiers or saves a preferred tier locally.
+`SignIn` accepts exactly one of `status`, `key`, `sso`, or `callback`. The CLI reads keys and pasted callback URLs
+from hidden input or stdin. The host shares one token holder with the model connector across folder changes. A refused
+key check keeps the active credential, and catalog results and the journal never retain either secret.
+
+For a ChatGPT account, `login --sso` starts one pending authorization and returns its link. A newer attempt replaces
+it. The loopback callback or `login --callback` can complete the attempt. The host keeps the account session in memory
+only and renews it from the refresh token. When a sign-in succeeds, the caller waits for the Store to load the session
+before another command can use it. `Model` reports the available tiers and saves a preferred tier locally.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.

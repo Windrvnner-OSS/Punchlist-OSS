@@ -240,6 +240,17 @@ describe('the control file', () => {
       expect(checkControl(route(provider, address, clientId)), `${provider} ${address}`).toHaveLength(1);
     }
   });
+  it('requires a North endpoint on an HTTPS host without a path', () => {
+    for (const address of ['https://north.example.com', 'https://north.example.com:8443']) {
+      const north = edited((c) => {
+        c.models.service = 'north';
+        c.models.address = address;
+        c.signIn.sso = false;
+      });
+      expect(checkControl(north)).toEqual([]);
+    }
+  });
+
   it('checks lists entry by entry, and takes each base color as #rrggbb', () => {
     expect(checkControl(edited((c) => { c.lists.searchFiller = ['the', 'The']; }))).toEqual(["lists.searchFiller lists 'The' twice."]);
     expect(checkControl(edited((c) => { c.lists.indexFiller = ['the', ' ']; }))[0]).toMatch(/empty entry/);
@@ -298,8 +309,12 @@ describe('the control file', () => {
         }),
       ),
     ).toEqual([]);
-    expect(checkControl(edited((c) => { c.models.service = 'openai'; }))).toEqual(["models.service 'openai' needs models.address set."]);
-    expect(checkControl(edited((c) => { c.models.service = 'openai'; c.models.address = 'https://models.example.com/v1'; }))).toEqual([]);
+    const openAi = (address: string) => edited((c) => {
+      c.models.service = 'openai';
+      c.models.address = address;
+    });
+    expect(checkControl(openAi(''))).toEqual(["models.service 'openai' needs models.address set."]);
+    expect(checkControl(openAi('https://models.example.com/v1'))).toEqual([]);
     const openAiWithoutKey = edited((c) => {
       c.models.service = 'openai';
       c.models.address = 'https://models.example.com/v1';

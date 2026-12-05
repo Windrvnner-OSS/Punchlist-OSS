@@ -135,9 +135,7 @@ it('exchanges AWS device approval for the configured account and role', async ()
 
 describe('the ChatGPT account service', () => {
   const chatgpt: Control = { ...control, models: { ...control.models, service: 'chatgpt' } };
-  it('signs in through the account flow once it has somewhere to keep its session', () => {
+  it('does not use the system-browser provider adapter', () => {
     expect(providerSignIn(chatgpt)).toBeUndefined();
-    const store = { read: () => undefined, write: () => undefined };
-    expect(providerSignIn(chatgpt, { store })).toBeTypeOf('function');
   });
 });

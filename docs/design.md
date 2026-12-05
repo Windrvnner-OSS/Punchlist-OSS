@@ -30,7 +30,9 @@ returned.
 ## Sign-in and files
 
 `login` reads a key through hidden input or stdin, never from an argument. A provider that uses account
-authorization without an API key opens the system browser. Keys never appear in command results.
+authorization can be selected with `login --sso`. For a ChatGPT account, open the returned link and use
+`login --callback` to enter the final browser address if loopback cannot reach the host. Keys and callback URLs never
+appear in command results.
 
 A path passed to the CLI for file intake is read by the caller. The host consumes a one-use file grant before
 applying the operation. File-producing commands accept paths explicitly, and source reads can return paths, file

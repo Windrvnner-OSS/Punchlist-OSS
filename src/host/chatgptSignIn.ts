@@ -54,15 +54,6 @@ export function chatgptSignIn(deps: ChatgptDeps, io: BrowserSignIn): Promise<Cre
   return takeTurn(deps.store, () => signIn(deps, io));
 }
 
-/** Boot and access-token expiry may renew a saved account without opening a browser (#1739). */
-export function renewChatgptSignIn(deps: ChatgptDeps, signal: AbortSignal): Promise<Credential | undefined> {
-  return takeTurn(deps.store, async () => {
-    signal.throwIfAborted();
-    const session = deps.store.read();
-    if (session?.refreshToken && session.clientId) return refresh(deps, signal, session);
-  });
-}
-
 async function signIn(deps: ChatgptDeps, io: BrowserSignIn): Promise<Credential> {
   const session = deps.store.read() ?? chooseHostId(deps.store);
   if (session.refreshToken && session.clientId) {

@@ -9,6 +9,7 @@ import { fail, invalid, type Result } from '../domain/result';
 import type { RecordKind, AuditKind } from '../domain/model';
 import type { Seen, Services, Transaction } from '../ports';
 import type { Store } from './store';
+import { closestIssues } from './parseIssues';
 
 export interface PlanCtx {
   at: string;
@@ -97,12 +98,13 @@ export const define = <I, In>(c: Omit<Command<I, In>, 'kind'>): Command<I, In> =
 
 export function commandParseFailure(error: z.ZodError): Result<never> {
   const fields: Record<string, string> = {};
-  for (const issue of error.issues) {
+  const issues = closestIssues(error.issues);
+  for (const issue of issues) {
     if (issue.code === 'unrecognized_keys') {
       for (const key of issue.keys) fields[[...issue.path, key].join('.')] = 'Unexpected input field';
     } else {
       fields[issue.path.join('.')] = issue.message;
     }
   }
-  return fail(invalid(error.issues[0]?.message ?? 'Invalid input', fields));
+  return fail(invalid(issues[0]?.message ?? 'Invalid input', fields));
 }

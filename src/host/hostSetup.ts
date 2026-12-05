@@ -14,8 +14,9 @@ const noFolder = () => unavailable('No Punchlist folder is set. Run `punchlist t
  * folder work; the actions' own checks and safe errors apply, and everything else says to set the folder first.
  */
 export function hostSetup({ place, signin }: { place: SharedPlace; signin: AiSignIn }) {
-  // Both actions read only `services`; the folder switch finds no runtime for a store it does not know.
-  const setupStore = { services: { place, signin } } as unknown as Store;
+  // Both actions read only `services` (and SignIn waits for a session, of which there is none yet); the folder
+  // switch finds no runtime for a store it does not know.
+  const setupStore = { services: { place, signin }, settleSignIn: async () => null } as unknown as Store;
   const actions = { SignIn, TeamFolder } as const;
   // One folder choice at a time, so a reply never reports another client's folder.
   let choosing = false;

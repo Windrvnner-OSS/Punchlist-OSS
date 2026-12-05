@@ -1,6 +1,6 @@
 /** Native OAuth uses the system browser and a one-use loopback callback (RFC 8252). */
 import { createHash, randomBytes } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import type { Credential } from '../backend/signInToken';
@@ -9,6 +9,8 @@ export interface BrowserSignIn {
   openBrowser: (url: string) => Promise<void>;
   signal: AbortSignal;
   fetch?: typeof fetch;
+  /** Supplies the one-use callback for a browser that cannot reach the host's loopback (#1739). */
+  pasted?: (submit: (address: string) => boolean) => void;
 }
 
 interface OAuthOptions {
@@ -28,6 +30,9 @@ interface OAuthOptions {
 
 /** what the loopback callback delivered: the code, where it came back to, and a client id the provider issued */
 interface Authorization { code: string; redirectUri: string; clientId: string | null }
+
+/** how long a browser sign-in waits for the person to finish it */
+export const SIGN_IN_WAIT_MS = 10 * 60_000;
 
 const HOST = '127.0.0.1';
 export const nonce = () => randomBytes(32).toString('base64url');
@@ -56,12 +61,8 @@ export async function oauthSignIn(o: OAuthOptions, io: BrowserSignIn): Promise<C
   return { token, kind: 'sso', expiresAt };
 }
 
-export async function authorize(
-  o: OAuthOptions, io: BrowserSignIn, verifier: string, state: string,
-): Promise<Authorization> {
-  io.signal.throwIfAborted();
-  const path = o.redirectPath ?? '/';
-  let origin = '';
+/** Shares one callback between the local browser and pasted remote-browser addresses (#1875). */
+function authorizationCallback(path: string, state: string) {
   let deliver!: (result: Delivered) => void;
   let failed!: (reason: unknown) => void;
   type Delivered = Omit<Authorization, 'redirectUri'>;
@@ -80,7 +81,7 @@ export async function authorize(
       failed(new Error('Sign-in was declined.'));
     }
   };
-  const server = createServer((req, res) => {
+  function serve(req: IncomingMessage, res: ServerResponse, origin: string) {
     if (!origin || req.method !== 'GET' || req.headers.host !== new URL(origin).host
       || !req.url?.startsWith('/')) { res.writeHead(404).end(); return; }
     const url = new URL(`${origin}${req.url}`);
@@ -96,8 +97,32 @@ export async function authorize(
       ? 'Return to Punchlist to finish signing in.'
       : 'Sign-in was declined. Return to Punchlist to retry.');
     if (!settled) finish(url, outcome);
-  });
-  const cancel = () => failed(new Error('Sign-in was closed or timed out.'));
+  }
+  function submit(address: string) {
+    // A remote browser can display a different host and port, but must return this path and state.
+    const url = parsed(address);
+    if (!url || settled) return false;
+    const outcome = read(url);
+    if (outcome === 'foreign' || (outcome === 'declined' && !url.searchParams.has('error'))) return false;
+    finish(url, outcome);
+    return true;
+  }
+  function cancel() {
+    settled = true;
+    failed(new Error('Sign-in was closed or timed out.'));
+  }
+  return { result, serve, submit, cancel, failed };
+}
+
+export async function authorize(
+  o: OAuthOptions, io: BrowserSignIn, verifier: string, state: string,
+): Promise<Authorization> {
+  io.signal.throwIfAborted();
+  const path = o.redirectPath ?? '/';
+  let origin = '';
+  const { result, serve, submit, cancel, failed } = authorizationCallback(path, state);
+  const server = createServer((req, res) => serve(req, res, origin));
+  io.pasted?.((address) => !io.signal.aborted && submit(address));
   io.signal.addEventListener('abort', cancel, { once: true });
   // The callback or cancellation can arrive while the OS is still opening the browser.
   void result.catch(() => {});
@@ -119,6 +144,16 @@ export async function authorize(
     io.signal.removeEventListener('abort', cancel);
     server.close();
     if (io.signal.aborted) server.closeAllConnections();
+  }
+}
+
+/** an address as a URL, or undefined for text that is not one; a browser may show it without its `http://` start */
+function parsed(address: string): URL | undefined {
+  const typed = address.trim();
+  try {
+    return new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`);
+  } catch {
+    return undefined;
   }
 }
 

@@ -246,25 +246,48 @@ async function loadDeals(client: CatalogClient, home: string): Promise<Result<Nu
   return listed.ok ? stableNumbers(home, listed.value) : listed;
 }
 
+/** `login`: the key, or the pasted sign-in address, comes from a hidden prompt or a pipe, never an argument (#1739). */
 async function login(context: Context): Promise<number> {
-  const { client, report, row } = context;
-  const name = row.entries[0];
-  const status = await client.dispatch({ name, input: { status: true } });
-  if (!status.ok) return report.show(row.name, null, status);
-  const methods = status.value.kind === 'action' ? status.value.data as { apiKey?: boolean; sso?: boolean } : undefined;
-  if (methods?.apiKey) return promptForKey(context);
-  if (methods?.sso) return report.show(row.name, null, await client.dispatch({ name, input: { sso: true } }));
+  const { client, report, row, args } = context;
+  const sso = args.booleans.has('sso');
+  const callback = args.booleans.has('callback');
+  const status = args.booleans.has('status');
+  if ([sso, callback, status].filter(Boolean).length > 1) {
+    return report.usage(row.name, 'Use one of --sso, --callback or --status.');
+  }
+  if (status) {
+    return report.show(row.name, null, await client.dispatch({ name: row.entries[0], input: { status: true } }));
+  }
+  if (sso) return startAccountSignIn(context);
+  if (callback) return submitSignInSecret(context, true);
+  const result = await client.dispatch({ name: row.entries[0], input: { status: true } });
+  if (!result.ok) return report.show(row.name, null, result);
+  const methods = result.value.kind === 'action' ? result.value.data as { apiKey?: boolean; sso?: boolean } : undefined;
+  if (methods?.apiKey) return submitSignInSecret(context, false);
+  if (methods?.sso) return startAccountSignIn(context);
   return report.show(row.name, null, fail(invalid('No sign-in method is available.')));
 }
 
-/** The key comes from a hidden prompt or a pipe, never an argument, and is never printed back (#1739). */
-async function promptForKey({ deps, client, report, row }: Context): Promise<number> {
-  const key = await readSecret(deps.io.stdin, deps.io.stderr, 'API key: ');
-  if (!key.ok) return report.show(row.name, null, key);
-  const result = await client.dispatch({ name: row.entries[0], input: { key: key.value } });
+async function submitSignInSecret({ deps, client, report, row }: Context, callback: boolean): Promise<number> {
+  const label = callback ? 'Sign-in address: ' : 'API key: ';
+  const secret = await readSecret(deps.io.stdin, deps.io.stderr, label);
+  if (!secret.ok) return report.show(row.name, null, secret);
+  const input = callback ? { callback: secret.value } : { key: secret.value };
+  const result = await client.dispatch({ name: row.entries[0], input });
   if (result.ok) return report.show(row.name, null, result);
-  const scrubbed = { ...result.error, message: result.error.message.split(key.value).join('***') };
+  const scrubbed = { ...result.error, message: result.error.message.split(secret.value).join('***') };
   return report.show(row.name, null, fail(scrubbed));
+}
+
+/** `login --sso`: starts the account sign-in; the link is in the result, the next step is said on stderr (#1739). */
+async function startAccountSignIn(context: Context): Promise<number> {
+  const { deps, client, report, row } = context;
+  const result = await client.dispatch({ name: row.entries[0], input: { sso: true } });
+  const link = result.ok ? (result.value as { data?: { link?: unknown } }).data?.link : undefined;
+  if (typeof link === 'string') {
+    deps.io.stderr.write('Open the link, approve, then run `punchlist login --callback` and paste the address.\n');
+  }
+  return report.show(row.name, null, result);
 }
 
 /** The deal a list number names; or the exit code of a refusal. */
@@ -445,8 +468,9 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   const context: Context = { ...command, deps, report, client: connected.value };
   const { args } = command;
   const given = [command.deal, command.base, command.file].some((value) => value !== undefined);
-  if (command.row.name === 'login' && (args.words.length + args.flags.size + args.booleans.size > 0 || given)) {
-    return report.usage('login', 'login takes no arguments');
+  const loginSwitches = [...args.booleans].filter((name) => !['sso', 'callback', 'status'].includes(name));
+  if (command.row.name === 'login' && (args.words.length + args.flags.size + loginSwitches.length > 0 || given)) {
+    return report.usage('login', 'Pass the key or sign-in address through the prompt or stdin, not as an argument.');
   }
   if (command.row.name === 'login') return login(context);
   if (command.row.name === 'open') return openDeal(context);

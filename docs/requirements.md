@@ -42,10 +42,8 @@ The three original connectors follow these references. The other routes cite the
 
 `signIn.apiKey` enables the key prompt. `signIn.sso` enables account authorization for providers that offer it.
 Run `punchlist login`. When the key method is enabled, the command accepts a key through a hidden prompt or stdin.
-To use account authorization for a provider with both methods, enable SSO and turn the key method off before building.
-Only the ChatGPT account flow keeps registration and refresh state across host restarts. On Windows this state is
-protected for the current user and saved outside the shared folder. Elsewhere it is kept in memory. Access tokens and
-pasted keys are in memory, not arguments or output. A refused or expired credential requires a valid sign-in again.
+Use `punchlist login --sso` to choose enabled account authorization explicitly. Access tokens, pasted keys, and
+ChatGPT account state are kept in memory only. A refused or expired credential needs renewal or a valid sign-in.
 
 For OAuth with a custom model gateway, Azure OpenAI, or Google Vertex AI, register a public native client for
 authorization code with PKCE (S256). Use `http://127.0.0.1` as the loopback redirect with an ephemeral port
@@ -268,12 +266,13 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 - **Account:** An eligible ChatGPT plan (Go, Plus, Pro, or Business). Business workspaces enable plan usage for apps in
   their admin settings. Calls count toward the plan's own limits. See the
   [sign-in documentation for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source).
-- **Sign-in:** Single sign-on only: `signIn.sso` on and `signIn.apiKey` off. The app registers itself once per PC, then
+- **Sign-in:** Single sign-on only: `signIn.sso` on and `signIn.apiKey` off. The host registers itself, then
   signs in with authorization code and PKCE (S256), asking for the scopes `openid profile email offline_access
   resource.invoke chatgpt.tokens.use.direct`, on `http://127.0.0.1:1455/auth/callback`, or another free port. It
   checks the ID token's signature, issuer, audience, expiry and nonce, and requires that the person allowed plan usage.
-  The host id, issued client id and refresh token are kept encrypted on that PC, apart from the access token. A refresh
-  token the service no longer accepts starts the browser sign-in again with the same client.
+  Run `punchlist login --sso` and open the link it prints. If the loopback callback cannot reach the host, paste the
+  browser's final address into `punchlist login --callback`. Check progress with `punchlist login --status`. A refused
+  refresh token starts a new approval attempt with the same client while the host is running.
 - **Endpoints:** `POST https://api.openai.com/v1/responses` (the address is fixed in code, not a setting), sent with `store: false` and
   `stream: true`, with the whole conversation and any documents inline in `input`. The service keeps nothing, takes
   no native tool calls (the app calls tools in the reply text), and takes none of the sampling or length fields. A
@@ -335,9 +334,9 @@ Other files in a provider's store are left alone.
 | --- | --- |
 | `names.service` | The name command output uses for the model service (default "Intelligence"). |
 | `names.aiContent` | The label that marks text the model wrote (default "AI"). |
-| `models.fast`, `models.standard`, `models.thorough` | The model names for the three tiers, the same settings for every provider (default Claude Haiku, Sonnet and Opus). |
+| `models.fast`, `models.standard`, `models.thorough` | The model names for the three tiers, the same settings for every provider. They default to Claude Haiku, Sonnet and Opus; any other service needs its own names set. |
 | `models.address` | The API root for North, OpenAI-compatible servers, gateways, Azure, Bedrock and Vertex AI; not used by Claude or a ChatGPT account. |
-| `models.api` | `'responses'` or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
+| `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
 | `signIn.clientId` | The public OAuth client ID for gateway, Azure and Vertex AI single sign-on. |
 | `models.toolCalls` | How the chat agent calls its tools: `'inline'` (the default), `'hybrid'`, or `'native'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |

@@ -556,6 +556,8 @@ export interface SignInStatus {
   problem?: string;
   /** Changes whenever a sign-in or key replaces the one in use; the app loads the session again when it does. */
   revision?: number;
+  /** where to approve an account sign-in that waits for the person */
+  link?: string;
 }
 
 /**
@@ -565,11 +567,14 @@ export interface SignInStatus {
 export interface AiSignIn {
   /** Whether credentials are present, available methods and any SSO problem. */
   status(): Promise<Result<SignInStatus>>;
-  /** Start the provider's browser sign-in, canceled if the requesting client disconnects. */
+  /** Start browser sign-in. Account attempts return a link and stay pending across client connections.
+   * Other browser sign-ins are canceled if the requesting client disconnects. */
   signIn(connection?: AbortSignal): Promise<Result<void>>;
   /** Use an API key the person pasted, once the service has accepted it.
    *  A refused key fails as `invalid`, no answer as `unreachable`; either way the key in use stays. */
   paste(token: string): Promise<Result<void>>;
+  /** finish a waiting account sign-in with the address the browser ended on; absent where not offered */
+  complete?(address: string): Promise<Result<void>>;
 }
 
 export interface Clock { now(): string }

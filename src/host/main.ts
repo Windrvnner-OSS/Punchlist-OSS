@@ -7,6 +7,8 @@ import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
 import { errorText, failedWith, ok, resultValue, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer } from './catalogPeer';
+import { accountSignInOn, chatgptHost } from './chatgptHostSignIn';
+import { memorySession } from './chatgptSession';
 import { hostAccount } from './hostAccount';
 import { hostKeyProbe, hostModelOptions, realBuild } from './hostModel';
 import { hostSetup } from './hostSetup';
@@ -91,6 +93,17 @@ function reportFailure(error: unknown) {
   }
 }
 
+function hostModelAccess(real: boolean) {
+  const asked: { renew?: () => void } = {};
+  const holder = tokenHolder({ waitMs: 0, needed: () => asked.renew?.() });
+  // #1875: The ChatGPT account session is kept in this host's memory only.
+  const account = real && accountSignInOn(control) ? chatgptHost({ holder, store: memorySession() }) : undefined;
+  asked.renew = () => { void account?.renew(); };
+  const validate = (key: string) => validateKey(key, (token) => hostKeyProbe(token));
+  const methods = account ? { chatgpt: account } : hostAccount(real);
+  return { holder, signin: hostSignIn({ holder, validate, ...methods }) };
+}
+
 async function main() {
   assertControl();
   if (!process.send) throw new Error('The Punchlist host requires inherited bootstrap IPC.');
@@ -103,10 +116,8 @@ async function main() {
   const local: Hello = {
     kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: randomUUID(),
   };
-  const holder = tokenHolder({ waitMs: 0 });
-  const validate = (key: string) => validateKey(key, (token) => hostKeyProbe(token));
   const real = realBuild();
-  const signin = hostSignIn({ holder, validate, ...hostAccount(install.places().localPath, real) });
+  const { holder, signin } = hostModelAccess(real);
   const machine = real ? machineIdentity() : '';
   const peers = new Set<Duplex>();
   // #1739: Ownership can accept connections while the backend is still starting.
@@ -148,7 +159,6 @@ async function main() {
     }
   }
   try {
-    void signin.restore();
     const setup = hostSetup({ place: host.place, signin });
     if (control.host.outsideAccess) accept = (peer) => {
       peers.add(peer);

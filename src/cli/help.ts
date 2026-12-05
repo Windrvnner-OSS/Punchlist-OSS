@@ -2,7 +2,7 @@ import type { CatalogDescription } from '../app/catalog';
 
 /** What the runner needs of a catalog description: the host's `mcp` mark is not its concern. */
 export type EntryDescription = Pick<CatalogDescription, 'name' | 'description' | 'inputSchema'>;
-import { allowedFlagNames, kebab, propertiesOf } from './input';
+import { allowedFlagNames, isSecretSwitch, kebab, propertiesOf } from './input';
 import { EXIT } from './output';
 import type { TypedName } from '../app/typedNames';
 import type { TypedRow } from './resolve';
@@ -33,7 +33,7 @@ const EXIT_LINE = `Exit codes: ${EXIT.done} done, ${EXIT.failed} refused or fail
 
 function flagLabel(property: string, { type }: Property): string {
   const name = `--${kebab(property)}`;
-  if (type === 'boolean') return name;
+  if (type === 'boolean' || isSecretSwitch(property)) return name;
   return `${name} <${type === 'integer' || type === 'number' ? 'number' : 'text'}>`;
 }
 
