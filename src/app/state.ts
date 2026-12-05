@@ -13,7 +13,9 @@ import type { AnswerOffer, CheckState, ModelThread, Research } from '../ports';
 import type { PageView, SyncState } from '../ports';
 import { control } from '../control';
 // the one A to Z order every list a person picks from uses
-import { byWorkstream, groupedWorkstreams, NO_WORKSTREAM, workstreamGrouper, workstreamLabel } from '../domain/order';
+import {
+  byWorkstream, distinctWorkstreams, groupedWorkstreams, NO_WORKSTREAM, workstreamGrouper, workstreamLabel,
+} from '../domain/order';
 import { wordStartMatcher } from '../domain/words';
 import { capabilities, type Capabilities } from './capabilities';
 import { askBlock } from './asking';
@@ -339,7 +341,7 @@ export const qaWorkstream = (r: Pick<Question, 'workstream'>) =>
   workstreamLabel(r.workstream);
 /** The Q&A workstream filter's choices: the workstreams A to Z, then "No workstream" once, last. */
 export const qaWorkstreamChoices = (rows: Pick<Question, 'workstream'>[]) =>
-  groupedWorkstreams([...WORKSTREAMS, ...rows.map(qaWorkstream), NO_WORKSTREAM]);
+  groupedWorkstreams([...WORKSTREAMS, ...distinctWorkstreams(rows).map(qaWorkstream), NO_WORKSTREAM]);
 /** The workstream a question added under the Q&A filter `chosen` takes: that one, or none under "No workstream". */
 export const workstreamForNew = (chosen: string) => (chosen === NO_WORKSTREAM ? '' : chosen);
 /** The words for a question that two PCs each changed, or '' when it has one version. */
@@ -384,7 +386,7 @@ export { NO_WORKSTREAM };
 export const workstreamHead = (f: Pick<Finding, 'workstream'>) => workstreamLabel(f.workstream);
 /** The headings offered by the Findings and export filters. */
 export const findingWorkstreams = (findings: Pick<Finding, 'workstream'>[]) =>
-  groupedWorkstreams(findings.map(workstreamHead));
+  groupedWorkstreams(distinctWorkstreams(findings).map(workstreamHead));
 
 /**
  * A deal's findings in the order the Findings list shows them: grouped by workstream, and in each group those

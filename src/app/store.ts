@@ -10,6 +10,7 @@
  * Undo is itself an ordinary operation.
  */
 import { samePerson } from '../domain/names';
+import { heldExpects } from './heldExpects';
 import { DocumentRead, withoutDocumentReads } from './documentReads';
 import { AuditHistory } from './auditHistory';
 import {
@@ -607,7 +608,7 @@ export class Store {
     const blocked = this.blockedBy(plan);
     if (blocked) return this.refuse(blocked, opts, blocked.message, namedDeals(plan));
     if (!plan.upserts.length && !plan.removes?.length) {
-      return this.finishUnchanged(command, input, plan, opId, opts, at, previousRev);
+      return this.finishUnchanged(command, input, plan, opId, opts, at, previousRev, targets);
     }
     const pending = await this.journalPending(command, input, opId, targets, plan, opts, at, previousRev);
     if (!pending.ok) return pending;
@@ -1496,11 +1497,12 @@ export class Store {
 
   private async finishUnchanged<I, In>(
     command: Command<I, In>, input: I, plan: Plan, opId: string, opts: ExecuteOptions,
-    at: string, previousRev: number | null,
+    at: string, previousRev: number | null, targets: string[],
   ): Promise<Result<{ opId: string; unchanged: true }>> {
-    if (plan.expects?.length || plan.expectsMembers) {
+    const expects = plan.expects ?? heldExpects(this.state, targets);
+    if (expects.length || plan.expectsMembers) {
       const checked = await settleResult(() => this.services.repo.transaction({
-        writes: [], expects: plan.expects, expectsMembers: plan.expectsMembers,
+        writes: [], expects, expectsMembers: plan.expectsMembers,
       }));
       if (!checked.ok) return this.refuse(checked.error, opts);
     }

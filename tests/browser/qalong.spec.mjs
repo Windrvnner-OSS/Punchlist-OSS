@@ -48,7 +48,17 @@ await page.keyboard.press('Home'); await page.waitForTimeout(150); const home = 
 say('end-and-home-reach-the-last-and-first-rows', end === String(N) && home === '1', JSON.stringify({ end, home }));
 // opening a question and stepping on: timed, as the person would feel it (a frame after the key)
 const timed = async (act) => { const t = await page.evaluate(() => performance.now()); await act(); await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))); return (await page.evaluate(() => performance.now())) - t; };
-const open = await timed(() => page.keyboard.press('Enter'));
+// the middle of five opens: one press on a busy runner can spike, the 200 ms budget stays
+const opens = [];
+for (let i = 0; i < 5; i++) {
+  opens.push(await timed(() => page.keyboard.press('Enter')));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  await page.focus('.md .li[tabindex="0"]');
+}
+const open = opens.sort((a, b) => a - b)[2];
+await page.keyboard.press('Enter');
+await page.waitForTimeout(150);
 const steps = []; for (let i = 0; i < 5; i++) steps.push(await timed(() => page.keyboard.press('ArrowDown')));
 const at = await page.evaluate(() => document.querySelector('.md .li.on .n')?.textContent);
 say('the-open-question-is-drawn-as-the-arrows-step', at === '6', at);
