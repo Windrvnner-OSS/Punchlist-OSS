@@ -26,7 +26,7 @@ it('a hosted preview names every sheet and says the model proposed the layout', 
       { name: 'PreviewQaImport', input: { dealId }, fileGrant: 'staged' }, () => ok(staged),
     );
     expect(preview).toMatchObject({ ok: true, value: { kind: 'action', data: {
-      sheets: ['Cover', 'Log'], proposedByAi: true, total: 1,
+      file: 'odd.xlsx', sheets: ['Cover', 'Log'], proposedByAi: true, total: 1,
     } } });
   } finally {
     peer.dispose();

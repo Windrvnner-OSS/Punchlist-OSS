@@ -1,6 +1,6 @@
 /** A page a source cites, read from its document, kept for the window, and handed back as data (#1629). */
 import { z } from 'zod';
-import type { Result } from '../../domain/result';
+import { ok, type Result } from '../../domain/result';
 import type { PageView } from '../../ports';
 import { dealMissing, defineAction } from '../action';
 import { pageKeyFor } from '../conversations';
@@ -53,6 +53,8 @@ export const citedPageInput = z.object({
   doc: z.string().min(1).describe('The name of the document'),
   docId: z.string().min(1).describe('The permanent id of the document'),
   loc: z.string().describe('Where in the document, such as "p. 7" or "Reserves!C14"; empty for the first page'),
+  reuse: z.boolean().optional()
+    .describe('True to hand back the page already held for this place instead of reading the document again'),
 });
 
 export const ReadCitedPage = defineAction({
@@ -60,5 +62,10 @@ export const ReadCitedPage = defineAction({
   description: 'Read the page of a document that a source cites',
   confirms: false,
   input: citedPageInput,
-  run: async (store, input) => dealMissing(store, input.dealId) ?? readPage(store, input.dealId, input),
+  async run(store, input) {
+    const missing = dealMissing(store, input.dealId);
+    if (missing) return missing;
+    const held = input.reuse ? shownPage(store, pageKeyFor(input.dealId, input)) : null;
+    return held ? ok(held) : readPage(store, input.dealId, input);
+  },
 });

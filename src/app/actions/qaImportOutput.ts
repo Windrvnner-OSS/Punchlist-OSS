@@ -28,6 +28,7 @@ export const qaImportPreviewOutput = z.object({
   pages: z.number(),
   total: z.number(),
   items: z.array(z.union([row, change, suggestion, z.string(), skippedRow])),
+  file: z.string().optional(),
   sheets: z.array(z.string()).optional(),
   proposedByAi: z.boolean().optional(),
   skipped: z.number().optional(),

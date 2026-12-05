@@ -7,7 +7,7 @@ import { prepareQaImport } from '../qaImport';
 import { settled } from '../settled';
 import { proposeLayout, readImportFile, type ImportTable } from '../transfer';
 import { intakeSource } from '../intakeFile';
-import type { ImportSource } from '../importFile';
+import { importSourceName, type ImportSource } from '../importFile';
 import type { Store } from '../store';
 import { ImportPath, isPosition } from './importParts';
 
@@ -69,6 +69,6 @@ export async function readQaPath(store: Store, dealId: string, input: QaPath) {
   const { rows: preparedRows, unread, skipped, skippedRows, badDates, unknownValues } = prepared;
   return ok({
     source, preparedRows, unread, skipped, skippedRows, badDates, unknownValues,
-    sheets: table.sheets, proposedByAi: table.proposedByAi ?? false,
+    file: importSourceName(file), sheets: table.sheets, proposedByAi: table.proposedByAi ?? false,
   });
 }

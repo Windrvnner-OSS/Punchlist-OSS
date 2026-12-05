@@ -32,7 +32,8 @@ export function hostedIntakeRequired(request: { name: string; input: unknown; fi
   const issues = request.name === 'PreviewIssuesList' || request.name === 'ApplyIssuesList';
   const checklist = CHECKLIST_FILE_READS.includes(request.name);
   // the input is read only for the requests that can take a file: a refused request never has its input touched
-  if (!checklist && !issues && request.name !== 'PreviewQaImport') return false;
+  const qaImport = request.name === 'PreviewQaImport' || request.name === 'ApplyQaImport';
+  if (!checklist && !issues && !qaImport) return false;
   const { input } = request;
   const object = !!input && typeof input === 'object' && !Array.isArray(input);
   if (issues) return !!request.fileGrant && object && Object.hasOwn(input, 'path');

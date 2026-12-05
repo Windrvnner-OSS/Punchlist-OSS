@@ -97,7 +97,8 @@ updates to the next animation frame (#359).
   `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
   operation and returns what would change. The three file previews accept a path. `ApplyQaImport` takes the
-  reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` reads a spreadsheet
+  reviewed rows, or a staged file it reads itself, and can check a source path against other deals' logs.
+  `KeepImportedLog` reads a spreadsheet
   by path and links its table to the deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
   a checklist reading and a review that includes selected omissions, or that prepares a worksheet's manually
   chosen columns. A hosted checklist apply uses a one-use handle to the review held by that connection and refuses
@@ -322,8 +323,9 @@ with a `path`, consume the grant after input validation, even if the action then
 files. `Chat` checks the references before saving the turn and keeps them in history and for retry.
 
 `PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
-put the prepared input on each outcome row. Each page of a file preview stages the file again. Hosted `ApplyQaImport` takes only reviewed rows and returns counts
-and the first page for approval, binding the matching and numbering records. A new confirmation for the same deal
+put the prepared input on each outcome row. Each page of a file preview stages the file again. Hosted
+`ApplyQaImport` takes the reviewed rows or a staged file (`fileGrant`, read as the preview reads it) and returns
+counts and the first page for approval, binding the matching and numbering records. A new confirmation for the same deal
 replaces the earlier one of the same peer (of every outside connection, which share receipts). A caller sends accepted suggestions with the apply request and approves once
 (#1772, #1773).
 `PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to
