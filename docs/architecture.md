@@ -307,8 +307,9 @@ Both writes scan any supplied paths before saving and ask for approval if the pa
 `CreateDeal` also accepts a header without folders. `RemoveFolder` requires approval and supports Undo.
 `RestoreFolder` uses the saved removed row. `MissingFolders` lists missing or empty paths, `LocateDealFolder`
 looks for local copies, and `UseLocatedFolders` applies placements. The terminal resolves new local folder selections
-against its working directory. The host checks all such paths are fully qualified on its OS before scanning, locating
-or placing any folder. Recorded folder references are passed unchanged (#1885).
+against its working directory. On POSIX, it follows symbolic links before traversing a relative path's parent segments.
+The host checks all such paths are fully qualified on its OS before scanning, locating or placing any folder.
+Recorded folder references are passed unchanged (#1885).
 The window shows indexing and missing-folder status but has no deal-creation or folder-management dialog.
 A preview keeps parsed input, observed records and proposed writes private to one peer and runtime, except that the
 outside peers of one runtime share their receipts, so a later run of the command-line program can approve an earlier

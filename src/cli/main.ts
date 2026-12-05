@@ -380,7 +380,11 @@ async function sendRequest(
     return report.show(row.name, shown, fail(rejected(message)));
   }
   const resolved = resolveFolderInput(name, input, deps.cwd, deps.pathStyle);
-  if (!resolved.ok) return report.usage(row.name, resolved.error.message);
+  if (!resolved.ok) {
+    return resolved.error.kind === 'invalid'
+      ? report.usage(row.name, resolved.error.message)
+      : report.show(row.name, shown, resolved);
+  }
   const request: CatalogRequest = { name, input: resolved.value };
   if (context.base !== undefined) request.base = context.base;
   const withFile = await attachFile(context, request);

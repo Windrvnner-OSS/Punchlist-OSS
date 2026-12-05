@@ -1,13 +1,30 @@
+import { realpathSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
 import { dataRoomPathPattern, fullDataRoomPathMessage, isFullDataRoomPath } from '../domain/dataRoomPath';
-import { fail, invalid, ok, type Result } from '../domain/result';
+import { fail, failedAs, invalid, ok, type Result } from '../domain/result';
 
 export type PathStyle = 'win32' | 'posix';
 type PathResolver = (value: unknown) => Result<unknown>;
 
+function resolvePosixFolderPath(value: string, cwd: string): Result<string> {
+  if (dataRoomPathPattern.test(value)) return ok(value);
+  const parts = value.split('/');
+  const parent = parts.lastIndexOf('..');
+  if (parent < 0) return ok(posix.resolve(cwd, value));
+  // #1885: Follow symlinks before traversing parents. The host still checks whether the resulting folder exists.
+  const prefix = parts.slice(0, parent + 1).join('/');
+  const fromCwd = cwd.endsWith('/') ? `${cwd}${prefix}` : `${cwd}/${prefix}`;
+  try {
+    const physicalParent = realpathSync.native(fromCwd);
+    return ok(posix.resolve(physicalParent, parts.slice(parent + 1).join('/')));
+  } catch (error) {
+    return failedAs('notFound', `${value} could not be opened`, error);
+  }
+}
+
 function resolveFolderPath(value: unknown, cwd: string, style: PathStyle): Result<unknown> {
   if (typeof value !== 'string' || value === '') return ok(value);
-  if (style === 'posix') return ok(dataRoomPathPattern.test(value) ? value : posix.resolve(cwd, value));
+  if (style === 'posix') return resolvePosixFolderPath(value, cwd);
   // An incomplete UNC path is not resolved onto the current drive. The host refuses it as supplied.
   if (isFullDataRoomPath(value, 'win32') || /^[\\/]{2}/.test(value)) return ok(value);
   const drive = /^[a-z]:/i.exec(value)?.[0];

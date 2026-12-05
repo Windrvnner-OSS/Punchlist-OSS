@@ -61,7 +61,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Search ellipsizes an oversized single counterparty word (#494) and keeps the start of right-to-left deal names (#490).
 - Search uses the usual separator spacing after an ellipsized single-word counterparty (#790).
 - `CreateDeal` requires a name and accepts a counterparty, structure, sector, technology, and folder paths.
-  The planned typed name is `add deals` (#1739).
+  The typed name is `add deals` (#1739).
 - `CreateDeal` asks for approval when the supplied folders hold a team deal's room, or when the name and
   non-blank counterparty both match an existing deal under the app's name rule (#262, #1739).
 - The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files attached in the app are not counted. (#1018)
@@ -368,7 +368,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A folder can be removed from a deal after a confirmation, with Undo, and restored later; new checks stop reading it, and existing citations still open.
 - Punchlist reads linked data-room files in place. Each PC finds deal folders automatically where it can and reports
   missing folders without a notice action. `LocateDealFolder` finds local copies and `UseLocatedFolders` applies
-  the chosen nonempty copies. The planned typed name for discovery is `locate folders` (#1739).
+  the chosen nonempty copies. The typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
 - ListDocuments and GetDocument cover every document in the deal's data room, with the findings that cite each, and each cited document no longer in it under its cited name (#1616).
 - Indexing builds each PC's word index and, when enabled, its local meaning index using the same readers.

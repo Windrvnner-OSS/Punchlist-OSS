@@ -1,8 +1,10 @@
 // @vitest-environment node
+import { readFileSync, realpathSync, symlinkSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
 import { POSITIONALS } from '../../src/cli/positionals';
+import { put, tmp } from '../backend/docsKit';
 import { setup } from './runnerHarness';
 
 const descriptions = describeCatalog('outside');
@@ -10,14 +12,14 @@ const folderCli = (cwd = '/Terminal/Project', pathStyle: 'win32' | 'posix' = 'po
   cwd, pathStyle, rows: TYPED_NAMES, descriptions, positionals: POSITIONALS,
 });
 
-const given = '../Data Room';
+const given = './Data Room';
 const absolute = '/Archive/./Contracts/';
 const folders = JSON.stringify([{ path: given, label: 'Signed agreements' }, { path: absolute }]);
-const resolved = [{ path: '/Terminal/Data Room', label: 'Signed agreements' }, { path: absolute }];
+const resolved = [{ path: '/Terminal/Project/Data Room', label: 'Signed agreements' }, { path: absolute }];
 
 it.each([
   ['ScanDealFolder', ['add', 'folders', '--preview', '--paths', given, '--paths', absolute],
-    { paths: ['/Terminal/Data Room', absolute] }],
+    { paths: ['/Terminal/Project/Data Room', absolute] }],
   ['AddFolders', ['add', 'folders', '--deal', '1', '--folders', folders], { dealId: 'd_a', folders: resolved }],
   ['CreateDeal', ['add', 'deals', '--name', 'Birch', '--folders', folders], { name: 'Birch', folders: resolved }],
 ] as const)('%s resolves newly typed folders from the terminal cwd', async (entry, args, input) => {
@@ -74,4 +76,39 @@ it('leaves missing, empty and malformed fields for catalog validation', async ()
   const folders = [{ path: '' }, { label: 'Unspecified' }, { path: 42 }, 'Room'];
   expect(await cli.go('add', 'deals', '--name', 'Birch', '--folders', JSON.stringify(folders))).toBe(0);
   expect(cli.wrote('CreateDeal')[0]?.input).toEqual({ name: 'Birch', folders });
+});
+
+function symlinkedRoom() {
+  const root = realpathSync.native(tmp());
+  const cwd = `${root}/caller`;
+  const parent = `${root}/physical`;
+  put(cwd, 'contents.txt', 'Wrong folder');
+  put(parent, 'contents.txt', 'Chosen folder');
+  put(parent, 'child/contents.txt', 'Child folder');
+  symlinkSync(`${parent}/child`, `${cwd}/link`, 'dir');
+  return { root, cwd, parent, cli: folderCli(cwd) };
+}
+
+it.skipIf(process.platform === 'win32')('follows a POSIX symlink before resolving its parent', async () => {
+  const { cwd, parent, cli } = symlinkedRoom();
+  const selected = 'link/..';
+  expect(readFileSync(`${cwd}/${selected}/contents.txt`, 'utf8')).toBe('Chosen folder');
+  expect(await cli.go('add', 'folders', '--preview', '--paths', selected)).toBe(0);
+  const input = cli.wrote('ScanDealFolder')[0]?.input as { paths: string[] };
+  expect(readFileSync(`${input.paths[0]}/contents.txt`, 'utf8')).toBe('Chosen folder');
+  expect(input.paths).toEqual([parent]);
+});
+
+it.skipIf(process.platform === 'win32')('refuses a missing POSIX prefix instead of skipping it', async () => {
+  const { cli } = symlinkedRoom();
+  expect(await cli.go('add', 'folders', '--preview', '--paths', 'missing/..')).toBe(1);
+  expect(cli.wrote('ScanDealFolder')).toEqual([]);
+  expect(cli.err.join('')).toContain('missing/..');
+});
+
+it.skipIf(process.platform === 'win32')('leaves a missing leaf after POSIX parent traversal for the host', async () => {
+  const { root, parent, cli } = symlinkedRoom();
+  const paths = JSON.stringify(['link/../missing', '../unlisted']);
+  expect(await cli.go('add', 'folders', '--preview', '--paths', paths)).toBe(0);
+  expect(cli.wrote('ScanDealFolder')[0]?.input).toEqual({ paths: [`${parent}/missing`, `${root}/unlisted`] });
 });
