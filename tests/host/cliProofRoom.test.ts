@@ -62,10 +62,17 @@ test('a file is attached, folders are added, removed, restored and located, and 
   expect(preview).toEqual([expect.objectContaining({ path: second, files: 1, alreadyListed: false })]);
   done(await pc.json('add', 'folders', '--folders', JSON.stringify([{ path: second, label: 'Second room' }]),
     '--deal', '1'));
-  expect(done(await pc.json('index', '--deal', '1'))).toEqual({ started: true });
   await until('the second room to be indexed', docsOf, (docs) => docs.some((d) => d.doc === 'Permit.pdf'));
   await until('indexing to settle', () => pc.json('status', '--deal', '1'),
     (r) => r.body?.data?.indexing?.indexed === r.body?.data?.indexing?.files);
+  // `index` starts a pass only while the deal is indexing; once it is ready the command says so and names the way on
+  const indexed = await pc.json('index', '--deal', '1');
+  if (indexed.body.ok) expect(indexed.body.data).toEqual({ started: true });
+  else {
+    expect(indexed.body.error).toMatchObject({
+      code: 'rejected', message: expect.stringMatching(/^The deal is not being indexed/),
+    });
+  }
   done(await pc.json('edit', 'deals', '--folder', JSON.stringify({ path: second, label: 'Permits' }), '--deal', '1'));
   await approved(pc, 'remove', 'folders', '--path', second, '--deal', '1');
   done(await pc.json('restore', 'folders', '--path', second, '--deal', '1'));
