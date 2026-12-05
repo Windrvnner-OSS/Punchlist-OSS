@@ -48,9 +48,14 @@ async function applyOnePortfolioChoice(store: Store, dealId: string) {
   if (prepared.kind !== 'unresolvedPrepared') throw new Error('Expected a prepared preview');
   const { preview } = prepared;
   expect(preview.out).toHaveLength(1);
-  const retried = resultValue(await window.dispatch({ name: 'RetryUnresolved', input: { dealId, out: preview.out } }));
-  if (retried.kind !== 'unresolvedRetried') throw new Error('Expected a retried preview');
-  const ready = retried.update(preview)!;
+  const retried = resultValue(await window.dispatch({
+    name: 'RetryUnresolved',
+    input: {
+      dealId, points: preview.points.map(({ key, text }) => ({ key, text })), keys: preview.out.map(({ key }) => key),
+    },
+  }));
+  if (retried.kind !== 'action') throw new Error('Expected a retried preview');
+  const ready = { ...preview, ...(retried.data as Pick<typeof preview, 'points' | 'out'>) };
   expect(phrases.mock.calls[1][0].items.map(({ id }) => id)).toEqual([preview.out[0].findingId]);
   const kept = ready.points.find((point) => point.key === preview.out[0].key)!;
   resultValue(await window.dispatch({
@@ -96,7 +101,7 @@ test('window Draft All, Stop and retained Apply preserve unrelated portfolio rec
 test('diligence intents are private to the window session', async () => {
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
-    const names = ['ConfirmDraftAll', 'StopDraftAll', 'KeepUnresolvedChoices'];
+    const names = ['ConfirmDraftAll', 'KeepUnresolvedChoices'];
     const outside = createCatalogSession(store, { kind: 'outside' });
     const desktop = createCatalogSession(store, { kind: 'desktop' });
     for (const name of names) {

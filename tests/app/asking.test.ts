@@ -119,16 +119,16 @@ it('refuses stale single and bulk closes, and closes and undoes a fresh selectio
   const { store, dealId, ids, statuses, rows } = await closeFixture();
   const run = (questionIds: string[]) =>
     closeSettledQuestions(store, dealId, questionIds, `close-settled-${dealId}`);
-  const offered = settledQuestionIds(store.get(), dealId);
-  expect([...offered]).toEqual(ids);
+  expect([...settledQuestionIds(store.get(), dealId)]).toEqual(ids);
   rows([agreement, asGap(insurance)]);
   const direct = await store.dispatch(CloseSettledQuestions, { dealId, questionIds: ids }, { quiet: true });
   expect(direct).toMatchObject({ ok: false, error: { message: '1 question changed since, so nothing was closed' } });
   expect(await run(ids)).toEqual({ kind: 'changed', count: 1 });
   expect(await run([ids[1]])).toEqual({ kind: 'changed', count: 1 });
-  const preview = settledPreview(store.get(), dealId, offered, new Set());
+  // the screen lists only what the public preview returns: a question whose item stopped being settled is not listed
+  const preview = settledPreview(store.get(), dealId, new Set());
   expect(preview.pickedIds).toEqual([ids[0]]);
-  expect(preview.out.map(({ q, why }) => [q.id, why])).toEqual([[ids[1], 'Its item is no longer settled']]);
+  expect(preview.out).toEqual([]);
   expect(statuses()).toEqual(['open', 'open']);
 
   store.services.ai.checklist = async () => fail({ kind: 'failed', message: 'The checklist could not be read' });

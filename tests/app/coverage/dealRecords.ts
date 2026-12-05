@@ -26,8 +26,8 @@ export const dealRecords: CoverageRow[] = [
     step: 'public',
   },
   {
-    id: 'dealRecords#5b', what: 'Retry the unresolved points the model could not phrase', command: 'add unresolved',
-    step: 5, gap: 'retry of the unphrased points (retry unresolved)',
+    id: 'dealRecords#5b', what: 'Retry the unresolved points the model could not phrase', command: 'retry unresolved',
+    step: 'public',
   },
   {
     id: 'dealRecords#5c', what: 'Add the reviewed unresolved points to the Q&A', command: 'add unresolved',
@@ -38,7 +38,7 @@ export const dealRecords: CoverageRow[] = [
     step: 'public',
   },
   {
-    id: 'dealRecords#6b', what: 'Stop a running Draft All batch', command: 'stop drafting', step: 5,
+    id: 'dealRecords#6b', what: 'Stop a running Draft All batch', command: 'stop drafting', step: 'public',
   },
   {
     id: 'dealRecords#7a', what: 'Read a record\'s history lines and who closed it', command: 'history', step: 'public',
@@ -258,7 +258,7 @@ export const dealRecords: CoverageRow[] = [
     id: 'dealRecords#55b', what: 'See Drafting N of M progress', command: 'status', step: 'public',
   },
   {
-    id: 'dealRecords#55c', what: 'Stop a running Draft All', command: 'stop drafting', step: 5,
+    id: 'dealRecords#55c', what: 'Stop a running Draft All', command: 'stop drafting', step: 'public',
   },
   {
     id: 'dealRecords#56', what: 'Close one settled question', command: 'close settled', step: 'public',

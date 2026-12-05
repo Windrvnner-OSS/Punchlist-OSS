@@ -174,12 +174,12 @@ test('an object flag whose schema is an anyOf is sent as an object, and integer 
   expect(build(schemaOf('PreviewChecklistImport'), ['--bring-in', 'x'])).toMatchObject({ ok: false });
 });
 
-test('undo imports takes the checklist handles as words', () => {
-  const parsed = parseArgv(['h_1', 'h_2'], { booleans: names, short: {} });
+test('undo imports takes the checklist handle as one word', () => {
+  const parsed = parseArgv(['h_1,h_2'], { booleans: names, short: {} });
   if (!parsed.ok) throw new Error('parse');
   const entries = [{ name: 'UndoChecklistImport', inputSchema: schemaOf('UndoChecklistImport') }];
-  const result = chooseRequest(entries, parsed.value, { UndoChecklistImport: ['opIds'] }, {});
-  expect(result).toEqual({ ok: true, value: { name: 'UndoChecklistImport', input: { opIds: ['h_1', 'h_2'] } } });
+  const result = chooseRequest(entries, parsed.value, { UndoChecklistImport: ['handle'] }, {});
+  expect(result).toEqual({ ok: true, value: { name: 'UndoChecklistImport', input: { handle: 'h_1,h_2' } } });
 });
 
 test('a list of numbers refuses JSON values that are not numbers', () => {

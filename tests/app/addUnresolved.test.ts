@@ -2,8 +2,9 @@
 import { beforeAll, expect, it } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import {
-  narrowUnresolved, retryUnresolved, selectUnresolved, type UnresolvedPreview,
+  narrowUnresolved, retriedPreview, retryRequest, retryUnresolved, selectUnresolved, type UnresolvedPreview,
 } from '../../src/app/addUnresolved';
+import { RetryUnresolved } from '../../src/app/actions/unresolved';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { initializeKeptText } from '../../src/app/keptText';
@@ -99,19 +100,19 @@ it('retries only the missing question and keeps the selected link, unchecked poi
   const selection = preview.links[0];
   const linked = new Map([[selection.point.key, linkApproval(selection)]]);
   const old = selectUnresolved(preview, off, linked);
-  const retry = () => windowCatalog(store).dispatch({
-    name: 'RetryUnresolved', input: { dealId, out: preview.out },
+  const retry = () => RetryUnresolved.run(store, {
+    dealId, points: preview.points.map(({ key, text }) => ({ key, text })), keys: preview.out.map(({ key }) => key),
   });
   const refused = await retry();
   expect(refused.ok === false && refused.error.message).toContain('left a point without a question');
   expect(selectUnresolved(preview, off, linked)).toEqual(old);
   available = true;
-  const update = val(await retry());
-  const ready = update.kind === 'unresolvedRetried' ? update.update(preview) : undefined;
+  const retried = val(await retry());
+  const ready = { ...preview, ...retried };
   expect(requested.at(-1)).toEqual([missing]);
-  expect(ready?.out).toEqual([]);
-  expect(ready?.points[4].text).toBe(missing);
-  const selected = selectUnresolved(ready ?? null, off, linked);
+  expect(ready.out).toEqual([]);
+  expect(ready.points[4].text).toBe(missing);
+  const selected = selectUnresolved(ready, off, linked);
   expect(selected.links).toEqual(old.links);
   expect(selected.points.filter((p) => p.text !== missing)).toEqual(old.points);
   expect(await apply(env, selected)).toEqual({ kind: 'added', opId: expect.any(String) });
@@ -121,6 +122,51 @@ it('retries only the missing question and keeps the selected link, unchecked poi
     text: existingText, linkedItem: { id: rows[1].id },
   });
   expect(questions.some((q) => q.linkedItem?.id === rows[2].id)).toBe(false);
+});
+
+it('retries the unphrased points after a phrased one settled, and keeps what the screen dropped', async () => {
+  const missing = questionFor(ITEMS[4].t);
+  let available = false;
+  const env = await fixture((call) => {
+    const items = reply(call);
+    return { items: items.filter((item) => available || item.text !== missing) };
+  });
+  const { store, dealId, rows } = env;
+  const { preview } = await previewOf(env);
+  rows[0] = { ...rows[0], result: 'satisfied' };
+  await store.refreshChecklist(dealId);
+  available = true;
+  const answer = val(await RetryUnresolved.run(store, retryRequest(dealId, preview)));
+  const dropped = preview.points[1].key;
+  const shown = { ...preview, points: preview.points.filter(({ key }) => key !== dropped) };
+  const ready = retriedPreview(shown, answer);
+  expect(ready.out).toEqual([]);
+  expect(ready.points.map(({ key }) => key)).not.toContain(dropped);
+  expect(ready.points.some(({ text }) => text === missing)).toBe(true);
+});
+
+it('reads the checklist before it checks the points to retry, so a saved preview still retries', async () => {
+  const missing = questionFor(ITEMS[4].t);
+  let available = false;
+  const env = await fixture((call) => {
+    const items = reply(call);
+    return { items: items.filter((item) => available || item.text !== missing) };
+  });
+  const { store, dealId } = env;
+  const { preview } = await previewOf(env);
+  (store as any).set({ ...store.get(), checklists: {} });
+  available = true;
+  const answer = val(await RetryUnresolved.run(store, retryRequest(dealId, preview)));
+  expect(retriedPreview(preview, answer).out).toEqual([]);
+});
+
+it('refuses a retry for a point that is no longer unresolved, and changes nothing', async () => {
+  const env = await fixture((call) => ({ items: reply(call) }));
+  const { store, dealId } = env;
+  const before = structuredClone(store.get().questions);
+  const refused = await RetryUnresolved.run(store, { dealId, points: [], keys: ['i:gone'] });
+  expect(refused).toMatchObject({ ok: false, error: { kind: 'rejected' } });
+  expect(store.get().questions).toEqual(before);
 });
 
 it('writes nothing if a selected gap settles after the preview and narrows the still-open preview', async () => {

@@ -18,7 +18,7 @@ import { Chat } from '../../src/app/actions/chat';
 import { CheckAnswer } from '../../src/app/actions/checkAnswer';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { DealBrief } from '../../src/app/actions/dealBrief';
-import { DraftAll } from '../../src/app/actions/draftAll';
+import { DraftAll, StopDraftAll } from '../../src/app/actions/draftAll';
 import { ExportFindings } from '../../src/app/actions/exportFindings';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from '../../src/app/actions/familyLinks';
@@ -33,7 +33,7 @@ import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
 import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from '../../src/app/actions/qaMaintenance';
-import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
+import { ApplyUnresolved, PreviewUnresolved, RetryUnresolved } from '../../src/app/actions/unresolved';
 import { LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { IndexingProgress } from '../../src/app/actions/indexingProgress';
@@ -272,6 +272,8 @@ const rows = (): Row[] => {
     noDeal(Chats, { deal: gone.dealId }),
     noDeal(CheckAnswer, { ...gone, question: 'Who signs?', answer: 'The CEO' }),
     noDeal(DraftAll, gone),
+    onDeal(StopDraftAll, 'no batch is running', { kind: 'notFound' }, async ({ made, dealId }) =>
+      refusal(await StopDraftAll.run(made.store, { dealId }))),
     ...documentRows(),
     invalidConversation(CheckSuggestion, badSuggestion),
     invalidConversation(DismissSuggestion, badSuggestion),
@@ -291,6 +293,7 @@ const rows = (): Row[] => {
     noDeal(PreviewIssuesList, { ...gone, text: 'Change of control' }),
     noDeal(ApplyIssuesList, { ...gone, doc: { doc: 'List.txt', docId: 'doc' }, points: [ISSUE_POINT] }),
     noDeal(PreviewUnresolved, gone),
+    noDeal(RetryUnresolved, { ...gone, points: [], keys: ['i:x'] }),
     noDeal(ApplyUnresolved, { ...gone, points: [{ key: 'i:x', text: 'Who signs?' }], links: [] }),
     onDeal(PreviewChecklistImport, 'reading a list is not offered', NOT_OFFERED, async ({ made }) =>
       refusal(await PreviewChecklistImport.run(made.store, { layer: 'broad', text: 'Audited accounts' })),
@@ -310,7 +313,7 @@ const rows = (): Row[] => {
       return refused;
     }),
     onDeal(UndoChecklistImport, 'an operation that is not there', NOT_OFFERED, async ({ made }) =>
-      refusal(await UndoChecklistImport.run(made.store, { opIds: ['op_none'] }))),
+      refusal(await UndoChecklistImport.run(made.store, { handle: 'op_none' }))),
     onDeal(ApplyChecklistImport, 'a list of no items', NOT_OFFERED, async ({ made }) => {
       const refused = refusal(await ApplyChecklistImport.run(made.store, {
         layer: 'broad', items: [], file: '', revisions: REVIEWED,
