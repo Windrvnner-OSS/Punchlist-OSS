@@ -26,6 +26,7 @@ import {
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { Repository } from '../../src/ports';
+import { processTimeout } from '../desktop/hostLifecycleHarness';
 
 /** A folder in memory. Each PC has its own copy of the shared folder; `carry` is the sync client. */
 class Mem implements Folder {
@@ -853,7 +854,7 @@ describe('change files on one PC', () => {
     ]);
     expect(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'local', 'ops.json'), 'utf8')))).toEqual(['dil/1/op/op1']);   // the journal's one format: each entry under dil/1/op/<id>
     fs.rmSync(dir, { recursive: true, force: true });
-  });
+  }, processTimeout);
 });
 
 describe('change files split by deal and by size', () => {
