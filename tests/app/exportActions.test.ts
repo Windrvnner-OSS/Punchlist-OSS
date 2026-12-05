@@ -7,6 +7,7 @@ import { ExportFindings } from '../../src/app/actions/exportFindings';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { admittedPolicy, hostedPolicy } from '../../src/app/catalogPolicy';
+import { entryFor, TYPED_NAMES } from '../../src/app/typedNames';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import type { SpreadsheetCodec } from '../../src/ports';
 import { hasOffice, soffice } from '../backend/officePrerequisites';
@@ -120,4 +121,13 @@ const publicExports = ['ExportQuestions', 'ExportFindings', 'MakeDealMemo'];
 it.each(publicExports)('admits %s for both hosted and outside callers', (name) => {
   expect(admittedPolicy(name, 'outside')).toMatchObject({ disposition: 'both', reference: 'dealId' });
   expect(hostedPolicy(name)).toMatchObject({ reference: 'dealId' });
+});
+
+it.each([
+  ['export questions', 'ExportQuestions'], ['export question', 'ExportQuestions'],
+  ['export findings', 'ExportFindings'], ['export finding', 'ExportFindings'],
+  ['memo', 'MakeDealMemo'],
+])('the typed name `%s` runs %s', (spelling, entry) => {
+  const named = TYPED_NAMES.find(({ name, aliases }) => name === spelling || aliases.includes(spelling));
+  expect(named && entryFor(named, { ids: 'none', flags: ['to'] })).toBe(entry);
 });

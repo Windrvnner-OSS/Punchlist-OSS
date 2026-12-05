@@ -128,7 +128,7 @@ it('reports the missed deal and counts only records that were written', async ()
   const result = actionData<Applied>(await app.apply(preview));
   restore();
   expect(result).toMatchObject({ items: 3, deals: 1, missed: [{ deal: second.name, why: 'Deal is read-only' }], undo: {
-    command: 'undo imports', target: generalId, count: 4,
+    command: 'undo imports --checklist', target: generalId, count: 4,
   } });
   expect(result.undo.handles).toHaveLength(2);
   expect(Object.values(app.store.get().items).map((item) => item.dealId)).toEqual(Array(3).fill(first.id));
