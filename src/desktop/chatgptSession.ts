@@ -6,6 +6,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { replaceFile } from '../backend/temporaryFile.mjs';
 import type { Crypt } from './token';
 
 export interface ChatgptSession {
@@ -37,14 +38,7 @@ export function sessionFile(dir: string, crypt: Crypt, name = 'chatgpt-session.b
     write(session) {
       if (!crypt.available()) throw new Error('This PC cannot keep the sign-in encrypted.');
       fs.mkdirSync(dir, { recursive: true });
-      const temporary = `${file}.${process.pid}.tmp`;
-      try {
-        fs.writeFileSync(temporary, crypt.encrypt(PREFIX + JSON.stringify(session)), { mode: 0o600 });
-        fs.renameSync(temporary, file);
-      } catch (error) {
-        fs.rmSync(temporary, { force: true });
-        throw error;
-      }
+      replaceFile(file, crypt.encrypt(PREFIX + JSON.stringify(session)), { mode: 0o600 });
     },
   };
 }

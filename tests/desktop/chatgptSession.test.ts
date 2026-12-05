@@ -26,7 +26,10 @@ vi.mock('node:http', async (actual) => {
 
 const dirs: string[] = [];
 const scratch = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'session-')); dirs.push(d); return d; };
-afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
 
 /** a stand-in for the PC's encryption that is not a no-op: the bytes are reversed */
 const crypt = (available = true) => ({
@@ -44,6 +47,57 @@ describe('the kept ChatGPT account session', () => {
     expect(sessionFile(dir, crypt()).read()).toEqual(SESSION);
     expect(fs.readFileSync(path.join(dir, 'chatgpt-session.bin')).toString()).not.toContain('refresh-secret');
     expect(fs.readdirSync(dir)).toEqual(['chatgpt-session.bin']);
+  });
+
+  it('flushes each private working file before publishing it under the session name', () => {
+    const dir = scratch();
+    const store = sessionFile(dir, crypt());
+    const stages: string[] = [];
+    const steps: string[] = [];
+    const sync = fs.fsyncSync.bind(fs);
+    const rename = fs.renameSync.bind(fs);
+    vi.spyOn(fs, 'fsyncSync').mockImplementation((fd) => {
+      steps.push('flush');
+      sync(fd);
+    });
+    vi.spyOn(fs, 'renameSync').mockImplementation((stage, target) => {
+      const file = String(stage);
+      steps.push('rename');
+      stages.push(file);
+      expect(path.dirname(file)).toBe(dir);
+      if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+      rename(stage, target);
+    });
+    store.write(SESSION);
+    const next = { ...SESSION, refreshToken: 'rotated-refresh' };
+    store.write(next);
+    expect.soft(steps).toEqual(['flush', 'rename', 'flush', 'rename']);
+    expect(new Set(stages).size).toBe(2);
+    expect(store.read()).toEqual(next);
+    expect(fs.readdirSync(dir)).toEqual(['chatgpt-session.bin']);
+  });
+
+  it.each([false, true])('keeps the old encrypted session when rename fails (cleanup refused: %s)', (held) => {
+    const dir = scratch();
+    const store = sessionFile(dir, crypt());
+    const file = path.join(dir, 'chatgpt-session.bin');
+    store.write(SESSION);
+    const encrypted = fs.readFileSync(file);
+    const refusal = new Error('Session rename refused');
+    let workingFile: string | undefined;
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce((stage) => {
+      workingFile = String(stage);
+      expect(fs.existsSync(stage)).toBe(true);
+      throw refusal;
+    });
+    if (held) {
+      vi.spyOn(fs, 'rmSync').mockImplementationOnce(() => { throw new Error('Working file held'); });
+    }
+    expect(() => store.write({ ...SESSION, refreshToken: 'rotated-refresh' })).toThrow(refusal);
+    expect(fs.readFileSync(file)).toEqual(encrypted);
+    expect(store.read()).toEqual(SESSION);
+    expect(fs.existsSync(workingFile!)).toBe(held);
+    if (!held) expect(fs.readdirSync(dir)).toEqual(['chatgpt-session.bin']);
   });
 
   it.each([false, true])('stores only refresh credentials after browser sign-in (spent refresh: %s)', async (spent) => {
