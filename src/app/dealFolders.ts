@@ -67,8 +67,7 @@ function restoreOff(deal: Deal, waiting: FolderName[], gone: Removed, locked?: s
 }
 
 export async function restoreDealFolder(store: Store, dealId: string, removed: Removed) {
-  const { at, ...folder } = removed;
-  const result = await store.dispatch(RestoreFolder, { dealId, folder, at, indexHere: true });
+  const result = await store.dispatch(RestoreFolder, { dealId, path: removed.path, indexHere: true });
   return result.ok;
 }
 

@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
 import { confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry } from './actionConfirmation';
 import {
-  prepareCreation, prepareMembership, prepareEdit, prepareFolderRemoval, prepareQuestionDelete,
+  prepareHostedFolderAddition, prepareHostedCreation, prepareMembership, prepareEdit,
+  prepareFolderRemoval, prepareQuestionDelete,
   prepareFindingDelete, prepareChatResponse, prepareListRemoval, prepareConflict, previewDealDeletion,
   previewDraftBatch, prepareDraftAcceptance,
 } from './confirmationPolicy';
@@ -104,13 +105,9 @@ function parseCatalogRequest(store: Store, request: CatalogRequest, selection: C
   const policy = hosted ? hostedPolicy(name) : admittedPolicy(name, selection.context.kind);
   const entry = hosted ? hostedEntry(name) : CATALOG.find((candidate) => candidate.name === name);
   if (!entry || !policy) return fail(notFound('Catalog entry not found', request.name));
-  // #1739: Folder selection belongs to the separate file intake workflow.
-  const creation = hosted && name === 'CreateDeal' ? { input: request.input } : undefined;
-  if (creation && isFolderCreation(creation.input)) return fail(notFound('Catalog entry not found', name));
   const refused = catalogAdmission(store, entry, policy, hosted);
   if (refused) return refused;
-  const input = creation ? creation.input : request.input;
-  const parsed = parseCatalogInput(store, entry, input, policy.reference, hosted);
+  const parsed = parseCatalogInput(store, entry, request.input, policy.reference, hosted);
   return parsed.ok ? ok({ entry, policy, input: parsed.value, submissionId: request.submissionId }) : parsed;
 }
 
@@ -135,11 +132,6 @@ function catalogAdmission(
     const quiet = hosted && (entry.name === 'Retry' || entry.name === 'DiscardOperation');
     return store.commandAdmission(entry.name, { quiet });
   }
-}
-
-function isFolderCreation(input: unknown): boolean {
-  const folders = (input as { folders?: unknown } | undefined)?.folders;
-  return Array.isArray(folders) && folders.length > 0;
 }
 
 function recordsLoader(selection: 'checklistEdit' | true | undefined) {
@@ -422,7 +414,8 @@ async function executeHostedRequest(store: Store, { entry, policy, input, submis
 const guardedWorkflows = new Map<string, (
   store: Store, input: any, submissionId?: string,
 ) => ReturnType<typeof prepareMembership> | Promise<ReturnType<typeof prepareMembership>>>([
-  ['CreateDeal', prepareCreation],
+  ['CreateDeal', prepareHostedCreation],
+  ['AddFolders', prepareHostedFolderAddition],
   ['SetDealMember', prepareMembership],
   ['EditDeal', prepareEdit],
   ['RemoveFolder', prepareFolderRemoval],

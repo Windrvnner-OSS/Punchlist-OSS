@@ -5,10 +5,10 @@ import { noCatalogEffects, withCatalogHost } from './dispatchCatalogFixture';
 import { processTimeout } from './hostLifecycleHarness';
 
 const deferred = [
-  'AddFolders', 'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ExportQuestions', 'ExportFindings',
+  'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ExportQuestions', 'ExportFindings',
   'MakeDealMemo', 'ReadCitedPage', 'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
   'ApplyChecklistImport', 'ImportQuestions', 'PreviewIssuesList', 'ApplyIssuesList',
-  'UndoChecklistImport', 'RestoreFolder', 'RunNotice', 'DismissNotice',
+  'UndoChecklistImport', 'RunNotice', 'DismissNotice',
   'SubmitRetainedQaImport', 'constructor',
 ];
 
@@ -24,9 +24,6 @@ test('both hosted peers refuse deferred and private inputs before accessing them
           get input(): never { throw new Error('Unexpected input access'); },
         })).toMatchObject({ ok: false, error: { kind: 'notFound', recordId: name } });
       }
-      expect(await peer.dispatch({
-        name: 'CreateDeal', input: { name: 'Files', folders: [{ path: 'unselected' }] },
-      })).toMatchObject({ ok: false, error: { kind: 'notFound', recordId: 'CreateDeal' } });
       peer.dispose();
     }
   }));

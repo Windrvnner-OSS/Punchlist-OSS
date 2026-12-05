@@ -17,7 +17,7 @@ const desktop = { kind: 'desktop' } as const;
 const getDeal = (store: Store, deal: string) => dispatchCatalog(store, { name: 'GetDeal', input: { deal } }, outside);
 
 const privateNames = [
-  'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport', 'RestoreFolder',
+  'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport',
   'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs', 'RestoreQaVersion',
   'RestoreIssuesList', 'RestoreList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
   'UndoChecklistImport', 'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions',
@@ -28,7 +28,7 @@ const confirming = [
   'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll',
 ];
 const fileNames = [
-  'AddFolders', 'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ExportQuestions', 'ExportFindings',
+  'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ExportQuestions', 'ExportFindings',
   'ReadCitedPage', 'PreviewIssuesList', 'ApplyIssuesList', 'ReadChecklistImport',
   'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport', 'MakeDealMemo',
 ];
@@ -44,6 +44,7 @@ const sharedNames = [
   'GetChecklistItem', 'ListDocuments', 'GetDocument', 'ReadSuggestions', 'RankDocuments', 'ListFamilies',
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
   'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'ReadDocumentFile', 'ReadSheet',
+  'AddFolders', 'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
 ];
 
 const cases = [
@@ -84,7 +85,7 @@ test('the in-process catalog and hosted control policy list each entry once', ()
   expect(catalogPolicy.map(([name]) => name).sort())
     .toEqual([...cases.map(({ name }) => name), 'Undo', 'DiscardOperation', 'Retry'].sort());
   expect(catalog.CATALOG.filter(({ confirms }) => confirms).map(({ name }) => name).sort())
-    .toEqual([...confirming, 'UndoLastImport', 'ApplyQaImport', 'CloseSettledQuestions'].sort());
+    .toEqual([...confirming, 'AddFolders', 'UndoLastImport', 'ApplyQaImport', 'CloseSettledQuestions'].sort());
 }, processTimeout);
 
 test('catalog policy selects exactly the commands that prepare deal records', () => {

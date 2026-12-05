@@ -183,7 +183,7 @@ function uiSources(dir = 'src/ui'): Record<string, string> {
   return Object.fromEntries(files.map((file) => [file, readFileSync(file, 'utf8')]));
 }
 
-const HOSTED_CONFIRMATIONS = ['ApplyQaImport', 'CloseSettledQuestions'];
+const HOSTED_CONFIRMATIONS = ['AddFolders', 'ApplyQaImport', 'CloseSettledQuestions'];
 
 describe('entries that ask first', () => {
   it('are exactly the commands marked as confirming', () => {

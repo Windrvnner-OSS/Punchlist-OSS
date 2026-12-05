@@ -7,6 +7,7 @@ import { admittedPolicy, hostedPolicy, type ReferenceSlot } from './catalogPolic
 import { inputSchemaOf } from './commandSchema';
 import { nonblankDealReference } from './dealReference';
 import type { Command } from './command';
+import { TypedFolderInput } from './commands/deals';
 import { COMMANDS } from './commands/all';
 import { Undo } from './commands/undo';
 import { DiscardOperation, Retry } from './operationControls';
@@ -26,6 +27,8 @@ export function hostedEntry(name: string): HostedEntry | undefined {
 // #1739: The hosted caller supplies intent. Authority and internal follow-up fields come from the host.
 const internalFields: Record<string, string[]> = {
   CreateDeal: ['indexHere'],
+  AddFolders: ['indexHere'],
+  RestoreFolder: ['indexHere'],
   DeleteDeal: ['seen', 'typedName'],
   UseAsResponse: ['over'],
   AcceptDraft: ['replace', 'over'],
@@ -46,7 +49,8 @@ export function hostedInput(entry: HostedEntry): z.ZodType {
   if (!omitted) return entry.input.strict();
   const shape: Record<string, z.ZodType> = { ...entry.input.shape };
   for (const field of omitted) delete shape[field];
-  if (entry.name === 'CreateDeal' && shape.folders instanceof z.ZodArray) shape.folders = shape.folders.length(0);
+  if (entry.name === 'CreateDeal') shape.folders = z.array(TypedFolderInput).default([]);
+  if (entry.name === 'AddFolders') shape.folders = z.array(TypedFolderInput).min(1);
   if (entry.name === 'AcceptDraft') shape.replacement = replacement;
   return z.strictObject(shape);
 }

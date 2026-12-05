@@ -266,6 +266,10 @@ Reference lookup uses deal headers. A command that needs deal records loads them
 before planning. Deal edits that can change checklist items use that preparation. A rename compares the new name with
 the exact name in the header. Read actions load through their existing workflows. Commands return their Store
 operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
+Hosted callers preview typed data-room paths with `ScanDealFolder`, then use `AddFolders` or `CreateDeal`.
+Both writes scan before saving and ask for approval if the paths hold another deal's room. `RemoveFolder`
+requires approval and supports Undo. `RestoreFolder` uses the saved removed row. `MissingFolders` lists
+missing or empty paths, `LocateDealFolder` looks for local copies, and `UseLocatedFolders` applies placements.
 A preview keeps parsed input, observed records and proposed writes private to one peer and runtime. An answer consumes
 the receipt. Detach or retirement invalidates it. The Store reserves targets and rechecks the approved records and
 writes in its queue. Repository preconditions check read and write revisions at commit.

@@ -74,8 +74,8 @@ describe('removing a folder from a deal', () => {
     const kept = () => store.get().deals[dealId].removed;
     await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Tech' });
     expect(kept()).toEqual([{ path: 'C:\\VDR\\Tech', label: 'Tech', files: 10, size: '1 MB', indexed: 0, reviewed: 0, at: 1 }]);
-    const { at, ...folder } = kept()[0];
-    const r = await store.dispatch(RestoreFolder, { dealId, folder, at }); expect(r.ok).toBe(true);
+    const folder = kept()[0];
+    const r = await store.dispatch(RestoreFolder, { dealId, path: folder.path }); expect(r.ok).toBe(true);
     expect(paths()).toEqual(['C:\\VDR\\Legal', 'C:\\VDR\\Tech', 'C:\\VDR\\Old']);
     expect(store.get().deals[dealId].folders[1]).toMatchObject({ indexed: 0, files: 10 });
     expect(kept()).toEqual([]);
@@ -101,8 +101,8 @@ describe('removing a folder from a deal', () => {
     const { store, dealId } = await setup();
     await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Tech' });
     await store.dispatch(AddFolders, { dealId, folders: [{ path: 'C:\\VDR\\Tech\\Grid', label: 'Grid', files: 3, size: '1 MB' }] });
-    const { at, ...folder } = store.get().deals[dealId].removed[0];
-    const r = await store.dispatch(RestoreFolder, { dealId, folder, at }, { quiet: true });
+    const folder = store.get().deals[dealId].removed[0];
+    const r = await store.dispatch(RestoreFolder, { dealId, path: folder.path }, { quiet: true });
     expect(!r.ok && r.error.message).toBe('Grid, already on this deal, is inside Tech');
     expect(store.get().deals[dealId].removed.map((f) => f.path)).toEqual(['C:\\VDR\\Tech']);   // still listed, nothing lost
   });
@@ -136,8 +136,11 @@ describe('removing a folder from a deal', () => {
     const all = order(); let seed = 7; const rnd = (n: number) => (seed = (seed * 16807) % 2147483647) % n;
     for (let step = 0; step < 120; step++) {
       const rows = foldersWithRemoved(store.get().deals[dealId]); const r = rows[rnd(rows.length)];
-      if (r.gone) { const { at, ...folder } = r.gone; expect((await store.dispatch(RestoreFolder, { dealId, folder, at }, { quiet: true })).ok).toBe(true); }
-      else expect((await store.dispatch(RemoveFolder, { dealId, path: r.f.path }, { quiet: true })).ok).toBe(true);
+      const input = { dealId, path: r.f.path };
+      const result = r.gone
+        ? await store.dispatch(RestoreFolder, input, { quiet: true })
+        : await store.dispatch(RemoveFolder, input, { quiet: true });
+      expect(result.ok).toBe(true);
       expect(order()).toEqual(all);
     }
   });
@@ -160,8 +163,8 @@ describe('removing a folder from a deal', () => {
     const polled = store.get().deals[dealId].folders.map((f) => ({ ...f, indexed: f.files }));
     await store.dispatch(RecordIndexingProgress, { dealId, folders: polled, log: [], done: true }, { quiet: true });
     expect(store.get().deals[dealId].stage).toBe('ready');
-    const { at, ...folder } = store.get().deals[dealId].removed[0];
-    expect((await store.dispatch(RestoreFolder, { dealId, folder, at })).ok).toBe(true);
+    const folder = store.get().deals[dealId].removed[0];
+    expect((await store.dispatch(RestoreFolder, { dealId, path: folder.path })).ok).toBe(true);
     expect(store.get().deals[dealId].stage).toBe('indexing');
   });
   it('a fully indexed folder put back leaves a finished deal finished', async () => {
@@ -169,8 +172,8 @@ describe('removing a folder from a deal', () => {
     const polled = store.get().deals[dealId].folders.map((f) => ({ ...f, indexed: f.files }));
     await store.dispatch(RecordIndexingProgress, { dealId, folders: polled, log: [], done: true }, { quiet: true });
     await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Tech' });
-    const { at, ...folder } = store.get().deals[dealId].removed[0];
-    await store.dispatch(RestoreFolder, { dealId, folder, at });
+    const folder = store.get().deals[dealId].removed[0];
+    await store.dispatch(RestoreFolder, { dealId, path: folder.path });
     expect(store.get().deals[dealId].stage).toBe('ready');
   });
   it('a removed folder added again by its path goes back in its own row, and no other row moves', async () => {
