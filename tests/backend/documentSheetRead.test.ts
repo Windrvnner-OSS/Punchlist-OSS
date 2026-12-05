@@ -47,7 +47,7 @@ it('both public sheet reads preserve a cited worksheet containing literal middle
   const sheet = "Owner's  Costs · Net";
   const doc = 'Capital model.xlsx';
   const convert = Object.assign(standInConverter().convert, {
-    sheets: async () => [{ name: sheet, grid: [['Capex', '150']] }],
+    sheets: async () => [{ name: sheet, grid: [['Entry A1', 'Entry B1']] }],
   });
   const { docId, docs } = indexedSheet(doc, pagingWorkbook(1, 2, sheet), tmp(), convert, dealId);
   store.services.docs.page = docs.page;
@@ -56,9 +56,9 @@ it('both public sheet reads preserve a cited worksheet containing literal middle
   const loc = "'OWNER''S  COSTS · NET'!$B$1";
   const page = resultValue(await ReadCitedPage.run(store, { ...ref, loc }));
   expect(page).toMatchObject({ kind: 'sheet', cell: 'B1' });
-  expect(page.kind === 'sheet' && page.rows[0].cells).toEqual(['Capex', '150']);
+  expect(page.kind === 'sheet' && page.rows[0].cells).toEqual(['Entry A1', 'Entry B1']);
   expect(resultValue(await ReadSheet.run(store, { ...ref, loc: loc + ' · cost line' }))).toMatchObject({
-    sheet, cited: { row: 1, column: 2, text: '150' },
+    sheet, cited: { row: 1, column: 2, text: 'Entry B1' },
   });
   expect(resultValue(await ReadSheet.run(store, { ...ref, sheet }))).toMatchObject({ sheet });
   expect(await ReadSheet.run(store, { ...ref, sheet: 'Unknown' })).toMatchObject({
@@ -74,8 +74,9 @@ it('the public page action reads a PDF page before its citation suffix', async (
   const doc = 'Financing terms.pdf';
   const { docId, docs } = indexedSheet(doc, pdf('Financing terms', 10), tmp(), null, dealId);
   store.services.docs.page = docs.page;
-  const page = await ReadCitedPage.run(store, { dealId, doc, docId, loc: 'p. 7 · p. 9' });
-  expect(resultValue(page)).toMatchObject({ kind: 'pdf', page: 7 });
+  const read = (loc: string) => ReadCitedPage.run(store, { dealId, doc, docId, loc });
+  expect(resultValue(await read('p. 7 · p. 9'))).toMatchObject({ kind: 'pdf', page: 7 });
+  expect(resultValue(await read('cl. 4 · p. 9'))).toMatchObject({ kind: 'pdf', page: 1 });
 });
 
 it('reads complete CSV sheets and caller-selected ranges at deal scale', async () => {

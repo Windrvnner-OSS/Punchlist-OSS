@@ -125,9 +125,9 @@ export function citedCellPlace(loc: string): SheetCellPlace | null {
 }
 
 /** Cell evidence must name a worksheet, even though a preview can open an unqualified address. */
-export function cellPlace(loc: string): (SheetCellPlace & { sheet: string }) | null {
+export function cellPlace(loc: string): { sheet: string; row: number; column: number } | null {
   const place = citedCellPlace(loc);
-  return place?.sheet === undefined ? null : { ...place, sheet: place.sheet };
+  return place?.sheet === undefined ? null : { sheet: place.sheet, row: place.row, column: place.column };
 }
 
 /** The text of the one cell a citation names; null when the sheet or cell is missing. */
