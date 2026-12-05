@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
+import { Chats } from '../../src/app/actions/chats';
+import { ReadSuggestions } from '../../src/app/actions/readSuggestions';
 import { CheckSuggestion } from '../../src/app/actions/checkSuggestion';
 import { CreateQuestion, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
 import { convKey } from '../../src/app/conversations';
@@ -8,7 +10,7 @@ import type { Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { suggestedCards } from '../../src/app/suggestedQuestion';
 import { localConversations } from '../../src/app/threads';
-import { fail, ok } from '../../src/domain/result';
+import { fail, ok, signedOut } from '../../src/domain/result';
 import { val } from '../backend/reviewKit';
 import { deferred } from '../fixtures/deferred';
 import { deal, make } from './importKit';
@@ -104,14 +106,105 @@ it.each(['before the call', 'during the call'])('refuses to save a hosted check 
   expect(saved[conversation]).toEqual([proposal(questionId)]);
 });
 
-it('keeps a failed model check transient so the person can retry it', async () => {
-  const { store, addresses, conversation, questionId } = await setup();
-  addresses.mockResolvedValueOnce(fail({ kind: 'failed', message: 'Model offline' }));
-  await checkSuggestion(store, conversation, questionId, answer.id);
+async function suggestionReads(fixture: Awaited<ReturnType<typeof setup>>) {
+  const { store, dealId, conversation, answerId } = fixture;
+  const chat = val(await Chats.run(store, { deal: dealId, chat: conversation }));
+  if (!('suggestions' in chat)) throw new Error('Expected a chat transcript');
+  const suggestions = val(await ReadSuggestions.run(store, { conversation }));
+  return [chat.suggestions[answerId][0], suggestions[answerId][0]];
+}
+
+function holdCheck(fixture: Awaited<ReturnType<typeof setup>>) {
+  const { store, addresses, conversation, questionId, answerId } = fixture;
+  const called = deferred<void>();
+  const reply = deferred<Awaited<ReturnType<typeof addresses>>>();
+  addresses.mockImplementationOnce(() => {
+    called.resolve();
+    return reply.promise;
+  });
+  return { called: called.promise, reply, result: checkSuggestion(store, conversation, questionId, answerId) };
+}
+
+it('reads a running check and rejects a duplicate while it waits for a verdict', async () => {
+  const fixture = await setup();
+  const { store, conversation, questionId, answerId, addresses } = fixture;
+  const running = holdCheck(fixture);
+  await running.called;
+  try {
+    for (const row of await suggestionReads(fixture)) expect(row).toMatchObject({ check: 'asking' });
+    await expect(checkSuggestion(store, conversation, questionId, answerId)).resolves.toMatchObject({
+      ok: false, error: { message: 'This check is already running' },
+    });
+    expect(addresses).toHaveBeenCalledTimes(1);
+  } finally {
+    running.reply.resolve(ok(verdict));
+    await running.result;
+  }
+  for (const row of await suggestionReads(fixture)) {
+    expect(row.verdict).toEqual(verdict);
+    expect(row).not.toHaveProperty('check');
+  }
+});
+
+it.each(['returned', 'thrown'])('shows a %s model failure and clears it after retry', async (failure) => {
+  const fixture = await setup();
+  const { store, addresses, conversation, questionId, answerId } = fixture;
+  if (failure === 'returned') addresses.mockResolvedValueOnce(fail({ kind: 'failed', message: 'Model offline' }));
+  else addresses.mockRejectedValueOnce(new Error('Model offline'));
+  expect(await checkSuggestion(store, conversation, questionId, answerId)).toMatchObject({
+    ok: false, error: { message: 'Model offline' },
+  });
+  for (const row of await suggestionReads(fixture)) expect(row).toMatchObject({ check: 'failed' });
   const port = localConversations(store.services.local);
   expect(val(await port.loadSuggested())[conversation]).toEqual([proposal(questionId)]);
-  await checkSuggestion(store, conversation, questionId, answer.id);
+  const retry = holdCheck(fixture);
+  await retry.called;
+  try {
+    for (const row of await suggestionReads(fixture)) expect(row).toMatchObject({ check: 'asking' });
+  } finally {
+    retry.reply.resolve(ok(verdict));
+    await retry.result;
+  }
+  for (const row of await suggestionReads(fixture)) {
+    expect(row.verdict).toEqual(verdict);
+    expect(row).not.toHaveProperty('check');
+  }
   expect(val(await port.loadSuggested())[conversation]).toEqual([{ ...proposal(questionId), verdict }]);
+});
+
+const exits = {
+  stale: { ok: true, value: null },
+  identity: { ok: false, error: { reason: 'signedOut' } },
+  refused: { ok: false, error: { reason: 'signedOut' } },
+  savePending: { ok: false, suggestionSavePending: true },
+} as const;
+
+it.each(Object.entries(exits))('clears a running check on %s', async (exit, expected) => {
+  const fixture = await setup();
+  const { store, conversation, dealId, answerId, questionId, addresses } = fixture;
+  const original = store.get();
+  const ready = store.get.bind(store);
+  addresses.mockImplementationOnce(async () => {
+    for (const row of await suggestionReads(fixture)) expect(row).toMatchObject({ check: 'asking' });
+    if (exit === 'stale') {
+      const [prompt] = store.get().threads[conversation];
+      store.setThread(conversation, [prompt, { ...answer, text: 'The May version was signed.' }]);
+    }
+    if (exit === 'identity') {
+      vi.spyOn(store, 'get').mockImplementation(() => ({ ...ready(), user: null }));
+    }
+    if (exit === 'refused') vi.spyOn(store, 'commandAdmission').mockReturnValue(fail(signedOut('Sign in')));
+    if (exit === 'savePending') {
+      vi.spyOn(store, 'keepSuggested').mockResolvedValueOnce(fail({ kind: 'storageFull', message: 'Disk full' }));
+    }
+    return ok(verdict);
+  });
+  const result = await CheckSuggestion.run(store, { conversation, answerId, questionId });
+  expect(result).toMatchObject(expected);
+  expect(store.get().activity).toMatchObject({ suggestionChecks: {} });
+  vi.restoreAllMocks();
+  expect(store.get().user).toEqual(original.user);
+  expect(store.get().deals[dealId]).toBeDefined();
 });
 
 it('retries the exact verdict when local storage refuses it, without checking again', async () => {
