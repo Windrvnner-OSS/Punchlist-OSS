@@ -23,17 +23,17 @@ export async function allDeals(read: ReadDeals): Promise<Result<NumberedDeal[]>>
 }
 
 /**
- * A number is the deal at that place in `deals`; anything else goes to the host as an id or an exact name, which its
+ * A number is the deal that holds it in `deals`; anything else goes to the host as an id or an exact name, which its
  * resolver matches (decisions #1739). The label is known only when the list shows that deal.
  */
 export function resolveDealArg(
   arg: string, deals: readonly NumberedDeal[],
 ): Result<{ id: string; label: DealLabel | null }> {
   if (/^\d+$/.test(arg)) {
-    const deal = deals[Number(arg) - 1];
+    const deal = deals.find((candidate) => candidate.number === Number(arg));
     return deal
       ? ok({ id: deal.id, label: { number: deal.number, name: deal.name, id: deal.id } })
-      : fail(notFound(`There is no deal number ${arg}. Run \`punchlist deals\` to see the numbers.`));
+      : fail(notFound(`There is no deal number ${arg} now. Run \`punchlist deals\` to see the numbers.`));
   }
   const known = deals.find((deal) => deal.id === arg || deal.name === arg);
   return ok({ id: arg, label: known ? { number: known.number, name: known.name, id: known.id } : null });
@@ -50,16 +50,32 @@ function removeQuietly(file: string): void {
   }
 }
 
-/**
- * The deal `open` chose, an id alone saved in the install's home so later commands in this program use it. The file
- * is written whole and renamed into place, so a failed save leaves the earlier choice (#1739).
- */
-export function saveOpenedDeal(home: string, id: string): Result<void> {
+interface State { deal?: string; deals: string[] }
+
+function readState(home: string): Result<State> {
+  let text: string;
+  try {
+    text = readFileSync(path.join(home, STATE_FILE), 'utf8');
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? ok({ deals: [] }) : damaged();
+  }
+  try {
+    const { deal, deals } = JSON.parse(text) as { deal?: unknown; deals?: unknown };
+    const known = Array.isArray(deals) && deals.every((id) => typeof id === 'string');
+    const chosen = deal === undefined || typeof deal === 'string';
+    return chosen && known ? ok({ deal, deals } as State) : damaged();
+  } catch {
+    return damaged();
+  }
+}
+
+/** The state is written whole and renamed into place, so a failed save leaves the earlier state (#1739). */
+function writeState(home: string, state: State): Result<void> {
   const file = path.join(home, STATE_FILE);
   const temporary = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(home, { recursive: true });
-    writeFileSync(temporary, JSON.stringify({ deal: id }), { mode: 0o600 });
+    writeFileSync(temporary, JSON.stringify(state), { mode: 0o600 });
     renameSync(temporary, file);
     return ok(undefined);
   } catch (error) {
@@ -68,17 +84,36 @@ export function saveOpenedDeal(home: string, id: string): Result<void> {
   }
 }
 
+/** `open` replaces a damaged state file, as its error tells the person to do. */
+export function healState(home: string): Result<void> {
+  return readState(home).ok ? ok(undefined) : writeState(home, { deals: [] });
+}
+
+/** The deal `open` chose, saved in the install's home so later commands in this program use it. */
+export function saveOpenedDeal(home: string, id: string): Result<void> {
+  const state = readState(home);
+  return writeState(home, { deals: state.ok ? state.value.deals : [], deal: id });
+}
+
+/**
+ * Decision (#1739): a deal's number is its place in the install's append-only record of deals seen. A new deal
+ * takes the next number and a deleted deal's number stays unused, so a number never names another deal later.
+ */
+export function stableNumbers(home: string, listed: readonly NumberedDeal[]): Result<NumberedDeal[]> {
+  const state = readState(home);
+  if (!state.ok) return state;
+  const known = state.value.deals;
+  const added = listed.filter((deal) => !known.includes(deal.id)).map((deal) => deal.id);
+  if (added.length > 0) {
+    const saved = writeState(home, { ...state.value, deals: [...known, ...added] });
+    if (!saved.ok) return saved;
+  }
+  const order = [...known, ...added];
+  const numbered = listed.map((deal) => ({ ...deal, number: order.indexOf(deal.id) + 1 }));
+  return ok(numbered.sort((a, b) => a.number - b.number));
+}
+
 export function openedDeal(home: string): Result<string | undefined> {
-  let text: string;
-  try {
-    text = readFileSync(path.join(home, STATE_FILE), 'utf8');
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? ok(undefined) : damaged();
-  }
-  try {
-    const { deal } = JSON.parse(text) as { deal?: unknown };
-    return typeof deal === 'string' ? ok(deal) : damaged();
-  } catch {
-    return damaged();
-  }
+  const state = readState(home);
+  return state.ok ? ok(state.value.deal) : state;
 }

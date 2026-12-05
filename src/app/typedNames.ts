@@ -91,7 +91,11 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('delete questions', ['DeleteQuestion']),
   row('restore questions', ['RestoreQuestion']),
   row('mark questions', ['SetQuestionStatus', 'SetQuestionsStatus'], {
-    by: [{ entry: 'SetQuestionsStatus', when: { ids: 'many' } }, { entry: 'SetQuestionStatus' }],
+    by: [
+      { entry: 'SetQuestionsStatus', when: { ids: 'many' } },
+      { entry: 'SetQuestionsStatus', when: { flag: 'set' } },
+      { entry: 'SetQuestionStatus' },
+    ],
     aliases: ['close questions', 'reopen questions'],
     flags: { 'close questions': '--status closed', 'reopen questions': '--status open' },
   }),

@@ -122,7 +122,7 @@ test('deals pages like any list, with each deal numbered by its place in the who
 test('open takes a list number, saves the id, and later commands use it', async () => {
   const { go, calls, home } = setup();
   expect(await go('open', '2')).toBe(0);
-  expect(JSON.parse(readFileSync(path.join(home, 'cli.json'), 'utf8'))).toEqual({ deal: 'd_b' });
+  expect(JSON.parse(readFileSync(path.join(home, 'cli.json'), 'utf8'))).toMatchObject({ deal: 'd_b' });
   expect(await go('questions')).toBe(0);
   expect(calls.at(-1)).toEqual({ name: 'ListQuestions', input: { deal: 'd_b' } });
 });
@@ -150,7 +150,7 @@ test('open replaces a damaged state file and a failed save is reported', async (
   writeFileSync(path.join(home, 'cli.json'), '{"deal":17}');
   expect(await go('questions')).toBe(1);
   expect(await go('open', '1')).toBe(0);
-  expect(JSON.parse(readFileSync(path.join(home, 'cli.json'), 'utf8'))).toEqual({ deal: 'd_a' });
+  expect(JSON.parse(readFileSync(path.join(home, 'cli.json'), 'utf8'))).toMatchObject({ deal: 'd_a' });
   const blocked = setup();
   mkdirSync(path.join(blocked.home, 'cli.json'));
   expect(await blocked.go('open', '1')).toBe(1);

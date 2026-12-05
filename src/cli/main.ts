@@ -7,7 +7,7 @@ import { fail, invalid, ok, rejected, type Result } from '../domain/result';
 import { parseArgv, type Parsed } from './argv';
 import { confirmHere } from './confirm';
 import {
-  allDeals, openedDeal, resolveDealArg, saveOpenedDeal, type DealRow, type NumberedDeal,
+  allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers, healState, type DealRow, type NumberedDeal,
 } from './current';
 import { commandHelp, topHelp, type EntryDescription } from './help';
 import { allowedFlagNames, booleanFlagNames, chooseRequest } from './input';
@@ -163,11 +163,12 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   return { kind: asked ? 'help' : 'run', command };
 }
 
-async function loadDeals(client: CatalogClient): Promise<Result<NumberedDeal[]>> {
-  return allDeals(async (page) => {
+async function loadDeals(client: CatalogClient, home: string): Promise<Result<NumberedDeal[]>> {
+  const listed = await allDeals(async (page) => {
     const result = await client.dispatch({ name: 'ListDeals', input: { page } });
     return result.ok ? ok((result.value as unknown as { data: Page<DealRow> }).data) : result;
   });
+  return listed.ok ? stableNumbers(home, listed.value) : listed;
 }
 
 /** `login`: the key comes from a hidden prompt or a pipe, never an argument, and is never printed back (#1739). */
@@ -188,11 +189,14 @@ async function openDeal(context: Context): Promise<number> {
   if (word === undefined) return report.usage(row.name, 'Name the deal: `punchlist open <number or name>`.');
   let opened: NumberedDeal | { id: string; name: string } | undefined;
   if (/^\d+$/.test(word)) {
-    const deals = await loadDeals(client);
+    const healed = healState(deps.home);
+    if (!healed.ok) return report.show(row.name, null, healed);
+    const deals = await loadDeals(client, deps.home);
     if (!deals.ok) return report.show(row.name, null, deals);
     const found = resolveDealArg(word, deals.value);
     if (!found.ok) return report.show(row.name, null, found);
-    opened = deals.value[Number(word) - 1];
+    opened = deals.value.find((deal) => deal.id === found.value.id);
+    if (!opened) return report.usage(row.name, 'That deal is not in `punchlist deals`.');
   } else {
     const found = await client.dispatch({ name: 'GetDeal', input: { deal: word } });
     if (!found.ok) return report.show(row.name, null, found);
@@ -250,7 +254,8 @@ async function runEntry(context: Context): Promise<number> {
   const wordOf = (name: string) => deps.positionals[name]?.find((property) => DEAL_SLOTS.includes(property));
   const dealWord = entries.some(({ name }) => wordOf(name) !== undefined);
   const scoped = entries.every(({ inputSchema }) => dealSlot(inputSchema) !== undefined);
-  const deals = scoped || dealWord || row.name === 'deals' ? await loadDeals(client) : ok<NumberedDeal[]>([]);
+  const needsDeals = scoped || dealWord || row.name === 'deals';
+  const deals = needsDeals ? await loadDeals(client, deps.home) : ok<NumberedDeal[]>([]);
   if (!deals.ok) return report.show(row.name, null, deals);
   const chosen = chosenDeal(context, deals.value, scoped && !dealWord);
   if (!chosen.ok) return report.show(row.name, null, chosen);

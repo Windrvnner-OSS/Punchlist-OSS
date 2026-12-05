@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { ok } from '../../src/domain/result';
-import { allDeals, openedDeal, resolveDealArg, saveOpenedDeal } from '../../src/cli/current';
+import { allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers } from '../../src/cli/current';
 
 const rows = Array.from({ length: 60 }, (_, at) => ({ id: `d_${at}`, name: `Deal ${at}` }));
 const read = async (page: number) => ok({ items: rows.slice((page - 1) * 25, page * 25), page, pages: 3, total: 60 });
@@ -44,7 +44,7 @@ test('a name or id is passed to the host to resolve and labeled when it is in th
 test('the opened deal is saved as an id alone, readable only by its owner', () => {
   const home = mkdtempSync(path.join(tmpdir(), 'cli-current-'));
   expect(saveOpenedDeal(home, 'd_7')).toEqual({ ok: true, value: undefined });
-  expect(JSON.parse(readFileSync(path.join(home, 'cli.json'), 'utf8'))).toEqual({ deal: 'd_7' });
+  expect(JSON.parse(readFileSync(path.join(home, 'cli.json'), 'utf8'))).toMatchObject({ deal: 'd_7' });
   if (process.platform !== 'win32') expect(statSync(path.join(home, 'cli.json')).mode & 0o077).toBe(0);
   expect(openedDeal(home)).toEqual({ ok: true, value: 'd_7' });
 });
@@ -81,4 +81,18 @@ test('a home that is not a folder is refused, not thrown', () => {
   const file = path.join(mkdtempSync(path.join(tmpdir(), 'cli-current-')), 'plain');
   writeFileSync(file, 'x');
   expect(saveOpenedDeal(file, 'd_1')).toMatchObject({ ok: false });
+});
+
+test('a number keeps naming its deal when deals are added or removed, and is never reused', () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'cli-current-'));
+  const row = (id: string) => ({ id, name: id, number: 0 });
+  const first = stableNumbers(home, [row('a'), row('b')]);
+  expect(first).toMatchObject({ ok: true, value: [{ id: 'a', number: 1 }, { id: 'b', number: 2 }] });
+  const later = stableNumbers(home, [row('c'), row('b')]);
+  expect(later).toMatchObject({ ok: true, value: [{ id: 'b', number: 2 }, { id: 'c', number: 3 }] });
+  const deals = later.ok ? later.value : [];
+  expect(resolveDealArg('1', deals)).toMatchObject({ ok: false });
+  expect(resolveDealArg('2', deals)).toMatchObject({ ok: true, value: { id: 'b' } });
+  saveOpenedDeal(home, 'b');
+  expect(stableNumbers(home, [row('b')])).toMatchObject({ ok: true, value: [{ id: 'b', number: 2 }] });
 });
