@@ -3,6 +3,7 @@ import { fail, notFound, ok, rejected } from '../../domain/result';
 import { windowsPath } from '../../domain/sheets';
 import { dealMissing, defineAction } from '../action';
 import { startIndexing } from '../indexing';
+import { refreshMissingFolders } from '../relink';
 import type { Store } from '../store';
 
 async function missingRows(store: Store, dealId: string) {
@@ -81,7 +82,10 @@ export const UseLocatedFolders = defineAction({
       if (result.ok && result.value) indexed.push(folder);
       results.push({ ...place, placed: result.ok && result.value > 0, ...(!result.ok ? { error: result.error } : {}) });
     }
-    if (indexed.length) void startIndexing(store, dealId, indexed);
+    if (indexed.length) {
+      void startIndexing(store, dealId, indexed);
+      await refreshMissingFolders(store);
+    }
     return ok(results);
   },
 });

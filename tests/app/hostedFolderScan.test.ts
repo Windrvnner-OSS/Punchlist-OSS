@@ -355,3 +355,19 @@ it('refuses to locate a path not reported missing or empty', async () => {
     .toMatchObject({ ok: false, error: { kind: 'notFound', recordId: folder } });
   expect(locate).not.toHaveBeenCalled();
 });
+
+it('looks for missing folders again after placing one, so the Overview and notice follow', async () => {
+  const { store, dealId, session } = await fixture();
+  const folder = 'D:/Deals/Atlas/Contracts';
+  expect(await session.dispatch({ name: 'AddFolders', input: { dealId, folders: [{ path: folder }] } }))
+    .toMatchObject({ ok: true });
+  const missing = { placed: 0, missing: 1, tops: [{ top: 'D:/Deals', folders: [{ dealId, folder }] }] };
+  store.activity({ missingFolders: missing });
+  store.services.docs.placeFolders = async (placements) => ok(placements.length);
+  const find = vi.spyOn(store.services.docs, 'findFolders').mockResolvedValue(ok({ placed: 1, missing: 0, tops: [] }));
+  const placements = [{ folder, local: 'E:/Rooms/Atlas/Contracts' }];
+  expect(await session.dispatch({ name: 'UseLocatedFolders', input: { dealId, placements } }))
+    .toMatchObject({ ok: true });
+  expect(find).toHaveBeenCalledOnce();
+  expect(store.get().ui.missingFolders).toBeNull();
+});

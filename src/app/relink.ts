@@ -30,6 +30,12 @@ export async function lookAgain(store: Store): Promise<FolderSearch | null> {
   return r.value;
 }
 
+/** After folders are placed: look again, so the Overview and the notice say what is still missing (#1739). */
+export async function refreshMissingFolders(store: Store) {
+  const now = await lookAgain(store);
+  notice(store, now?.missing ?? store.get().ui.missingFolders?.missing ?? 0);
+}
+
 /** The notice that stays while folders are missing: shown again with the count now, or taken away at none. */
 function notice(store: Store, missing: number) {
   const n = notices.get(store); if (n !== undefined) { store.dismissToast(n); notices.delete(store); }
