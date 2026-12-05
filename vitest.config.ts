@@ -18,11 +18,7 @@ const serialFiles = [
   'tests/backend/searchRelevance.test.ts', // ranks 2,000 questions, about 90 seconds on its own
   'tests/desktop/localSocket.test.ts',
 ];
-// A real-disk test ran 6.9 s on a busy runner against vitest's 5 s default: tests and hooks get a deadline that load
-// cannot reach (tests/scripts/testDeadlines.test.ts). A test that needs longer still passes its own.
-const LOAD_PROOF_MS = 30_000;
 export default defineConfig({ plugins: [preact()], test: { environment: 'jsdom',
-  testTimeout: LOAD_PROOF_MS, hookTimeout: LOAD_PROOF_MS,
   ...(gateDir ? { cache: false, projects: [
     {
       extends: true,
