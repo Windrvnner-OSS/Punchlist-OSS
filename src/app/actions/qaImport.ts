@@ -11,9 +11,9 @@ import { fail, ok, rejected, type Result } from '../../domain/result';
 import type { Store } from '../store';
 import { dealQuestions, type State } from '../state';
 import type { Tombstone } from '../../domain/model';
-import { ImportPath, recordedUndo } from './importParts';
+import { ImportPath, pagedPreview, recordedUndo } from './importParts';
 import { loadedDeal } from './loadedDeal';
-import { pageField, paged } from './reads';
+import { pageField } from './reads';
 import { QaPath, qaPathRefusal, readQaPath } from './qaImportPath';
 
 /** The import command's input, with deal name lookup and optional choices. */
@@ -81,7 +81,7 @@ async function previewOf(store: Store, input: z.infer<typeof PreviewInput>): Pro
   return preview.ok ? ok({ ...preview.value, ...read.value }) : preview;
 }
 
-function pagedPreview(
+function qaPreviewPage(
   preview: QaPreview, list: NonNullable<z.output<typeof previewList>>, page?: number, hosted = false,
 ) {
   const { rows, changes, suggestions, created, updated, restored, skippedRows, ...rest } = preview;
@@ -99,7 +99,7 @@ function pagedPreview(
   const fields: Partial<PathRead> = hosted ? { skipped, badDates, unknownValues, ...kept } : file;
   return {
     ...fields, created, updated, restored, list,
-    ...paged<(typeof lists)[keyof typeof lists][number]>(lists[list], page),
+    ...pagedPreview<(typeof lists)[keyof typeof lists][number]>(lists[list], page),
   };
 }
 
@@ -110,7 +110,7 @@ export const PreviewQaImport = defineAction({
   input: PreviewInput,
   async run(store, input, transport) {
     const preview = await previewOf(store, input);
-    return preview.ok ? ok(pagedPreview(preview.value, input.list ?? 'rows', input.page, transport === 'hosted'))
+    return preview.ok ? ok(qaPreviewPage(preview.value, input.list ?? 'rows', input.page, transport === 'hosted'))
       : preview;
   },
 });
@@ -191,7 +191,7 @@ export async function prepareHostedQaImport(
         kind: 'question' as const, id: record.id, label: String(record.text),
         rev: expectedRev === 'any' ? null : expectedRev,
       })),
-    impact: (plan) => pagedPreview(importPreviewOf(state, canonical, plan as ImportPlan), 'rows'),
+    impact: (plan) => qaPreviewPage(importPreviewOf(state, canonical, plan as ImportPlan), 'rows'),
   });
   if (!pending.ok) return pending;
   return ok({

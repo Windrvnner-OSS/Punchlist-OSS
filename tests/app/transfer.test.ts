@@ -15,7 +15,7 @@ import { dealQuestions } from '../../src/app/state';
 import {
   exportQuestions, readImportFile, previewImport,
 } from '../../src/app/transfer';
-import { readListFile } from '../../src/app/listRead';
+import { loadChecklistSource } from '../../src/app/listRead';
 import { search, loadAllForSearch } from '../../src/app/search';
 import { prepareImport, suggestMapping, TEXT_MAX } from '../../src/domain/importExport';
 
@@ -271,7 +271,7 @@ describe('files of any size are read (#1060)', () => {
     const { store } = make();
     const bytes = bigLog();
     expect(bytes.length).toBeGreaterThan(20 * 1024 * 1024);
-    const back = await readListFile(store, fileOf('list.txt', bytes));
+    const back = await loadChecklistSource(store, fileOf('list.txt', bytes));
     if (!back.ok) throw new Error(back.error.message);
     expect(back.value.lines).toHaveLength(2501);
   }, 30_000);
@@ -280,7 +280,7 @@ describe('files of any size are read (#1060)', () => {
     const { store } = make();
     const arrayBuffer = async (): Promise<ArrayBuffer> => { throw new Error('gone'); };
     const qa = await readImportFile(store, { name: 'log.csv', arrayBuffer });
-    const checklist = await readListFile(store, { name: 'list.txt', arrayBuffer });
+    const checklist = await loadChecklistSource(store, { name: 'list.txt', arrayBuffer });
     expect(qa.ok ? '' : qa.error.message).toBe('The file could not be opened: gone');
     expect(checklist.ok ? '' : checklist.error.message).toBe('The file could not be opened: gone');
   });
@@ -341,7 +341,7 @@ describe('a port that rejects gives a failed result with its own text', () => {
   it('reads a checklist document when sheets.text rejects', async () => {
     const { store } = make();
     store.services.sheets = { ...store.services.sheets, text: boom };
-    expect(text(await readListFile(store, fileOf('list.docx', new Uint8Array([1]))))).toBe('boom');
+    expect(text(await loadChecklistSource(store, fileOf('list.docx', new Uint8Array([1]))))).toBe('boom');
   });
 });
 

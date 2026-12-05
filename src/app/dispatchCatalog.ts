@@ -17,6 +17,7 @@ import { dispatchWindowDealRead, windowDealRead } from './actions/windowDealRead
 import { loadedDeal } from './actions/loadedDeal';
 import { dispatchWindowDealOperation, windowDealOperation } from './actions/windowDealOperations';
 import { prepareHostedQaImport } from './actions/qaImport';
+import { checklistImportFix, checklistPreviewRegistry } from './actions/checklistImportHeld';
 import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './actions/qaMaintenance';
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
@@ -222,7 +223,7 @@ function parsePeerRequest(store: Store, request: CatalogRequest, takeIntake?: Ta
   const file = takeIntake(request.fileGrant);
   if (!file.ok) return file;
   const input = parsed.value.input as object;
-  if (request.name === 'PreviewQaImport') Object.assign(input, { path: file.value.name });
+  if (request.name !== 'AttachSelectedFile') Object.assign(input, { path: file.value.name });
   attachIntake(input, file.value);
   return parsed;
 }
@@ -249,6 +250,8 @@ export function createCatalogSession(
     if (!live()) return dispatchLateWindowCheckpoint(store, request);
   }
   const cleanup = new Set<() => void>();
+  const checklists = checklistPreviewRegistry(live);
+  cleanup.add(checklists.dispose);
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -280,10 +283,11 @@ export function createCatalogSession(
       return dispatchWindowAction(store, request, dispatch, confirmations, live, context, cleanup);
     }
     const parsed = parsePeerRequest(store, request, takeIntake);
-    if (!parsed.ok) return parsed;
+    if (!parsed.ok) return checklistImportFix(request.name, parsed);
     const owned = ownedBy(confirmations, connection);
+    const run = () => runHostedRequest(store, parsed.value, owned.registry, context);
     try {
-      return await runHostedRequest(store, parsed.value, owned.registry, context);
+      return await checklists.route(store, parsed.value, request.name, owned.registry.live, run);
     } finally {
       owned.release();
     }
