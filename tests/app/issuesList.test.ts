@@ -19,6 +19,7 @@ import { Undo } from '../../src/app/commands/undo';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import { dealFindings } from '../../src/app/state';
+import { Deleted } from '../../src/app/actions/readRecordVersions';
 import { deletedIssuesLists, issuesListRemoval, removalTargetPresent } from '../../src/app/deletedView';
 import { fail } from '../../src/domain/result';
 import { Finding, Question } from '../../src/domain/model';
@@ -349,6 +350,11 @@ describe('importing an issues list', () => {
     await store.dispatch(CreateQuestion, { dealId, text: 'Is this agreed?', linkedFinding: c.id });
     await store.dispatch(DeleteFinding, { dealId, findingId: gone.id });
     expect(removable(store.get(), dealId, DOC)).toMatchObject({ kept: 3 });
+    // the public Deleted read hands back what the Deleted dialog showed for the list
+    const shown = await Deleted.run(store, Deleted.input.parse({ deal: dealId }));
+    expect(shown.ok && shown.value.lists[0]).toMatchObject({ doc: DOC, kept: 3, twin: false });
+    expect(shown.ok && shown.value.lists[0].raised).toBe(removable(store.get(), dealId, DOC)!.raised);
+    expect(shown.ok && shown.value.lists[0].findingsDeleted).toHaveLength(133);
     const r = await store.dispatch(RemoveIssuesList, { dealId, doc: DOC });
     expect(r.ok).toBe(true);
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Removed 133 findings · 3 findings kept, changed since');

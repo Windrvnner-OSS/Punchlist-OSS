@@ -2,7 +2,10 @@
 import { z } from 'zod';
 import { ok } from '../../domain/result';
 import { defineAction } from '../action';
-import { deletedIssuesLists, deletedRows, visibleDeletedNotes } from '../deletedView';
+import type { Finding, Question } from '../../domain/model';
+import {
+  deletedIssuesLists, deletedRows, deletedVersionText, visibleDeletedNotes, type DeletedRow,
+} from '../deletedView';
 import { storedConflict, type Conflict } from '../state';
 import { dealField, pageField, paged, readDeal } from './reads';
 
@@ -39,6 +42,42 @@ export const Conflicts = defineAction({
   },
 });
 
+/** A deleted record as the Deleted dialog showed it: its words, a question's number, and what tells versions apart. */
+function deletedRowView(row: DeletedRow) {
+  const question = row.t.kind === 'question' ? (row.snapshot as Question | undefined) : undefined;
+  const finding = row.t.kind === 'finding' ? (row.snapshot as Finding | undefined) : undefined;
+  const words = question?.text ?? finding?.title ?? '';
+  return {
+    kind: row.t.kind,
+    id: row.t.id,
+    title: row.t.title,
+    text: words || row.t.title,
+    ...(question?.n !== undefined && { number: String(question.n) }),
+    at: row.at,
+    actor: row.actor,
+    ...(row.from && { from: row.from, detail: deletedVersionText(row), superseded: !!row.t.edited }),
+    ...(!row.from && { superseded: false }),
+    ...(row.copy && { copy: row.copy.ver }),
+    snapshot: row.snapshot,
+  };
+}
+
+/** An issues list in Deleted as the dialog showed it: its import, revision and what removing it would do. */
+function deletedListView(list: ReturnType<typeof deletedIssuesLists>[number]) {
+  return {
+    doc: list.doc,
+    list: list.list,
+    title: list.title,
+    imported: list.when,
+    revision: list.revision,
+    twin: list.twin,
+    raised: list.raised,
+    kept: list.kept,
+    findingsDeleted: list.made.map(({ id }) => id),
+    findingsUnmarked: list.joined.map(({ id }) => id),
+  };
+}
+
 export const Deleted = defineAction({
   name: 'Deleted',
   description: 'List the deleted questions and findings, newest first, with each copy a PC kept, a page at a time',
@@ -48,25 +87,8 @@ export const Deleted = defineAction({
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
     const state = store.get();
-    const rows = deletedRows(visibleDeletedNotes(state, deal.value.id)).map((row) => ({
-      kind: row.t.kind,
-      id: row.t.id,
-      title: row.t.title,
-      at: row.at,
-      actor: row.actor,
-      ...(row.from && { from: row.from }),
-      ...(row.copy && { copy: row.copy.ver }),
-      snapshot: row.snapshot,
-    }));
-    const lists = deletedIssuesLists(state, deal.value.id).map((list) => ({
-      doc: list.doc,
-      list: list.list,
-      title: list.title,
-      imported: list.when,
-      revision: list.revision,
-      findingsDeleted: list.made.map(({ id }) => id),
-      findingsUnmarked: list.joined.map(({ id }) => id),
-    }));
+    const rows = deletedRows(visibleDeletedNotes(state, deal.value.id)).map(deletedRowView);
+    const lists = deletedIssuesLists(state, deal.value.id).map(deletedListView);
     return ok({ ...paged(rows, input.page), lists });
   },
 });

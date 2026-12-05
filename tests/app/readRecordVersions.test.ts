@@ -105,4 +105,30 @@ describe('Deleted', () => {
     const times = rows.map((row) => row.at);
     expect([...times].sort().reverse()).toEqual(times);
   });
+
+  it('hands back what the Deleted dialog showed for each row: text, number, version words, superseded or deleted', async () => {
+    const made: Made = make();
+    const dealId = await largeDeal(made);
+    const state = made.store.get();
+    const base = { dealId, at: '2026-11-02T10:00:00.000Z', actor: 'Pat · PC A' };
+    state.tombstones.q1 = { ...base, kind: 'question', id: 'q1', title: '', from: 'PC B', edited: true,
+      snapshot: { id: 'q1', n: 7, text: 'What is the rate?', response: 'Two percent.' } } as never;
+    state.tombstones.f1 = { ...base, at: '2026-11-03T10:00:00.000Z', kind: 'finding', id: 'f1', title: 'Old title',
+      snapshot: { id: 'f1', title: 'Snapshot title', body: ['First line.', 'Second line.'] } } as never;
+    const result = await Deleted.run(made.store, Deleted.input.parse({ deal: dealId }));
+    const rows = result.ok ? result.value.items : [];
+    expect(rows.find((row) => row.id === 'q1')).toMatchObject({
+      text: 'What is the rate?', number: '7', detail: 'Two percent.', superseded: true,
+    });
+    expect(rows.find((row) => row.id === 'f1')).toMatchObject({
+      text: 'Snapshot title', superseded: false,
+    });
+    expect(rows.find((row) => row.id === 'f1')).not.toHaveProperty('detail'); // the dialog showed words for versions only
+  });
+  it('says so when nothing is deleted on a deal', async () => {
+    const made: Made = make();
+    const dealId = await largeDeal(made);
+    const result = await Deleted.run(made.store, Deleted.input.parse({ deal: dealId }));
+    expect(result.ok && [result.value.total, result.value.lists.length]).toEqual([0, 0]);
+  });
 });
