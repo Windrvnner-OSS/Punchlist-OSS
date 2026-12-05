@@ -4,10 +4,10 @@
 // against a real service. No network and no key: real services are never reached from here.
 import { it, expect, vi } from 'vitest';
 
-// North's model names have no default (an end user sets them), so the check names the stand-in's models
+// the check names the stand-in's models
 vi.mock('../../src/control', async (orig) => {
   const m = await orig<typeof import('../../src/control')>();
-  const names = { northFast: 'model-fast', northStandard: 'model-standard', northThorough: 'model-thorough' };
+  const names = { fast: 'model-fast', standard: 'model-standard', thorough: 'model-thorough' };
   return { ...m, control: { ...m.control, models: { ...m.control.models, ...names } } };
 });
 const { modelService } = await import('../../src/desktop/model');
