@@ -25,7 +25,8 @@ import { Conflicts, Deleted } from './readRecordVersions';
 import { ApplyQaImport, PreviewQaImport } from './qaImport';
 import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from './qaMaintenance';
 import { AppStatus, DealStatus } from './readStatus';
-import { GetDeal, ListDeals } from './readDeals';
+import { GetDeal, ListAvailableDeals, ListDeals } from './readDeals';
+import { SearchAllDeals } from './searchAllDeals';
 import { RankDocuments } from './rankDocuments';
 import { ListFamilies } from './readFamilies';
 import { GetDocument, ListDocuments } from './readDocuments';
@@ -42,12 +43,12 @@ import { ApplyUnresolved, PreviewUnresolved } from './unresolved';
 import { UpdateQaLog } from './updateQaLog';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
-  CheckSuggestion, DismissSuggestion, RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
+  CheckSuggestion, DismissSuggestion, RequestQuestionDraft, DraftAll, ListDeals, ListAvailableDeals, GetDeal, ListQuestions, GetQuestion,
   ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListOfferedItems, ListDocuments, GetDocument,
   RankDocuments,
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
   ReadDocumentFile, ReadSheet,
-  ReadCitedPage, ReadSuggestions, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
+  ReadCitedPage, ReadSuggestions, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal, SearchAllDeals,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,

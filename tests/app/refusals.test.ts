@@ -68,7 +68,7 @@ type Row = {
 };
 
 /** ListDeals takes only a page, which its schema checks, and AppStatus takes nothing: neither can refuse. */
-const CANNOT_REFUSE = ['ListDeals', 'AppStatus'];
+const CANNOT_REFUSE = ['ListDeals', 'AppStatus', 'ListAvailableDeals', 'SearchAllDeals'];
 
 const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
