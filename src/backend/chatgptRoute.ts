@@ -14,8 +14,6 @@ const REFUSED_FIELDS = [
 ];
 /** where the plan's calls go; fixed, so a bearer token and deal documents never go anywhere else */
 export const PLAN_ADDRESS = 'https://api.openai.com/v1';
-/** the codes this route's own refusals carry */
-const ROUTE_CODE = /^(subscription_sharing|chatpass_v2)_/;
 const USAGE_LIMIT = 'subscription_sharing_usage_limit_exceeded';
 /** failures that end the call: repeating it, or signing in again, would not help */
 const STOPS: Record<string, string> = {
@@ -55,12 +53,13 @@ async function planFailure(response: Response): Promise<PlanAttempt | undefined>
   const body = await response.clone().text().catch(() => '');
   const code = errorCode(body);
   if (code === USAGE_LIMIT) throw new Error("the plan's usage limit is reached");
-  // Busy, sign-in and other failures are the connector's usual handling. A refusal of this route (403, or one of
-  // its own codes) ends the call and is told in neutral words: the service's text is never quoted.
-  const refusal = response.status === 403 || (response.status < 500 && ROUTE_CODE.test(code ?? ''));
-  if (!refusal || response.status === 401 || response.status === 429) return undefined;
+  // Busy, sign-in and other failures are the connector's usual handling. Any other refusal ends the call and is
+  // told in neutral words, keeping its status, plain code and field: the service's text is never quoted.
+  // Sign-in (401) and busy (408, 429) failures stay with the connector, which does not read their text.
+  const refusal = response.status >= 400 && response.status < 500 && ![401, 408, 429].includes(response.status);
+  if (!refusal) return undefined;
   void response.body?.cancel().catch(() => undefined);
-  const message = (code && STOPS[code]) || 'this request is not allowed on the plan';
+  const message = (code && STOPS[code]) || 'this request was refused';
   const text = JSON.stringify({ error: { message, code, param: fieldOf(body) } });
   return { kind: 'reply', reply: { ok: false, status: response.status, text } };
 }

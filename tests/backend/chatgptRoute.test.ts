@@ -118,6 +118,17 @@ describe('how a call to the ChatGPT account route ends', () => {
     expect(String((failure as Error).message)).not.toMatch(/sentinel/);
   });
 
+  it('words an ordinary refusal in neutral terms and keeps its status, so a too-long request is still told apart', async () => {
+    const ordinary = service([{ status: 400, error: { code: 'invalid_request_error', message: 'sentinel service text' } }]);
+    const failure = await ordinary.s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
+    expect(failure).toMatchObject({ status: 400 });
+    expect(String((failure as Error).message)).not.toMatch(/sentinel/);
+    const long = service([{ status: 413, error: { code: 'request_too_large', message: 'sentinel service text' } }]);
+    await expect(long.s.complete({ model: 'standard', prompt: 'q' })).rejects.toMatchObject({ code: 'toolong' });
+    const tokens = service([{ status: 400, error: { code: 'context_length_exceeded', message: 'sentinel service text' } }]);
+    await expect(tokens.s.complete({ model: 'standard', prompt: 'q' })).rejects.toMatchObject({ code: 'toolong' });
+  });
+
   it('waits out a usage limit through the app\'s own recovery, keeping the sign-in and naming no vendor', async () => {
     const { server, key, s } = service([{ status: 429, error: { code: 'subscription_sharing_usage_limit_exceeded' } }]);
     const failure = await s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
