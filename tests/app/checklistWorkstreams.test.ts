@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { ApplyQaImport } from '../../src/app/actions/qaImport';
 import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
+import { AddUnresolved } from '../../src/app/commands/addUnresolved';
 import { AddDealItems, RegroupDealItems } from '../../src/app/commands/checklist';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { EditFinding } from '../../src/app/commands/findings';
@@ -188,4 +189,14 @@ it('prints the inherited workstream and takes a differing workstream from a re-i
   }
   expect(store.get().questions[question.id]).toMatchObject({ workstream: 'External Financing', linkedItem: { id } });
   session.dispose();
+});
+
+it('refuses a new question whose workstream changed after it was previewed, even inside the command', async () => {
+  const { store, dealId, id } = await checkedDeal();
+  resultValue(await store.dispatch(RegroupDealItems, { dealId, groups: [{ id, section: 'Legal' }] }));
+  const result = await store.dispatch(AddUnresolved, {
+    dealId, link: [], add: [{ text, workstream: 'Financial', linkedItem: id }],
+  });
+  expect(result).toMatchObject({ ok: false, error: { reason: 'linkChanged' } });
+  expect(Object.values(store.get().questions)).toHaveLength(0);
 });
