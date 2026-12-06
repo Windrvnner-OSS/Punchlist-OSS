@@ -7,11 +7,20 @@ export interface InputSpec {
   flags?: Readonly<Record<string, string>>;
 }
 
-interface Property { type?: string; anyOf?: Property[]; items?: Property }
-interface ObjectSchema { properties?: Record<string, Property>; anyOf?: ObjectSchema[] }
+export interface Property {
+  type?: string;
+  description?: string;
+  anyOf?: Property[];
+  items?: Property;
+  properties?: Record<string, Property>;
+  additionalProperties?: Property | boolean;
+  required?: string[];
+  enum?: unknown[];
+  const?: unknown;
+}
 
 /** A property's type: its own, or the one every `anyOf` choice shares (the host validates which choice fits). */
-function typeOfProperty({ type, anyOf }: Property): string | undefined {
+export function typeOfProperty({ type, anyOf }: Property): string | undefined {
   if (type) return type;
   const types = new Set((anyOf ?? []).map(typeOfProperty));
   return types.size === 1 ? [...types][0] : undefined;
@@ -19,11 +28,26 @@ function typeOfProperty({ type, anyOf }: Property): string | undefined {
 
 /** The properties a schema takes, including those of each `anyOf` choice (the host validates which choice fits). */
 export function propertiesOf(schema: object): Record<string, Property> {
-  const { properties, anyOf } = schema as ObjectSchema;
+  const { properties, anyOf } = schema as Property;
   return Object.assign({}, ...(anyOf ?? []).map(propertiesOf), properties);
 }
 
-const DEAL_SLOTS = ['deal', 'dealId'];
+/** A union only requires properties that every alternative requires. */
+export function requiredProperties(schema: object): string[] {
+  const { required = [], anyOf } = schema as Property;
+  const choices = (anyOf ?? []).map(requiredProperties);
+  const common = choices[0]?.filter((name) => choices.every((choice) => choice.includes(name))) ?? [];
+  return [...new Set([...required, ...common])];
+}
+
+export const DEAL_SLOTS = ['deal', 'dealId'];
+/** Whether the schema insists on a deal: its deal slot is required, in every `anyOf` choice when there are some. */
+export function dealRequired(schema: object): boolean {
+  const { required = [], anyOf } = schema as { required?: string[]; anyOf?: object[] };
+  if (DEAL_SLOTS.some((slot) => required.includes(slot))) return true;
+  return anyOf !== undefined && anyOf.length > 0 && anyOf.every(dealRequired);
+}
+
 /** Read from a hidden prompt or a pipe, never typed as a flag where it would sit in the shell history (#1739). */
 const SECRETS = ['key', 'callback'];
 /** A secret's flag only says one is coming and takes no value; the secret itself comes from the prompt (#1739). */
@@ -57,15 +81,20 @@ export function booleanFlagNames(schemas: readonly object[]): Set<string> {
   return names;
 }
 
-/** A value written as JSON (`[]`, `{"id":"q1"}`) is that JSON; a JSON array supplies several values at once. */
-function jsonValues(value: string): unknown[] {
-  if (!/^\s*[[{]/.test(value)) return [value];
+/** Only a value written as a JSON container is interpreted as JSON. */
+function jsonContainer(value: string): unknown {
+  if (!/^\s*[[{]/.test(value)) return value;
   try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed : [parsed];
+    return JSON.parse(value) as unknown;
   } catch {
-    return [value];
+    return value;
   }
+}
+
+/** A JSON array supplies several values at once. */
+function jsonValues(value: string): unknown[] {
+  const parsed = jsonContainer(value);
+  return Array.isArray(parsed) ? parsed : [parsed];
 }
 
 /** A number typed as text, refused when it is not one (or not whole for an integer). */
@@ -98,8 +127,13 @@ function coerceArray(property: string, items: Property | undefined, values: stri
 function coerce(property: string, schema: Property, values: string[]): Result<unknown> {
   const type = typeOfProperty(schema);
   if (type === 'array') return coerceArray(property, schema.items, values);
-  if (type === 'object') return ok(jsonValues(values[values.length - 1])[0]);
   const value = values[values.length - 1];
+  if (type === 'object') {
+    const parsed = jsonContainer(value);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? ok(parsed)
+      : fail(invalid(`--${kebab(property)} needs a JSON object`));
+  }
   if (type === 'boolean') return ok(value !== 'false');
   if (type !== 'integer' && type !== 'number') return ok(value);
   return toNumber(kebab(property), type, value);
@@ -143,6 +177,20 @@ function setFlag(
   return ok(undefined);
 }
 
+/** Numeric positional properties use the same conversion as numeric flags. */
+function coercePositionalNumbers(
+  value: Record<string, unknown>, properties: Record<string, Property>,
+): Result<void> {
+  for (const [name, word] of Object.entries(value)) {
+    const type = typeOfProperty(properties[name] ?? {});
+    if (type !== 'integer' && type !== 'number') continue;
+    const parsed = toNumber(kebab(name), type, word);
+    if (!parsed.ok) return parsed;
+    value[name] = parsed.value;
+  }
+  return ok(undefined);
+}
+
 /** Turn what was typed into the entry's input; the host validates the values against its own schema (#1739). */
 export function buildInput(
   schema: object, parsed: Parsed, spec: InputSpec = {}, deal?: string,
@@ -153,6 +201,8 @@ export function buildInput(
   const value: Record<string, unknown> = { ...positional.value };
   const slot = DEAL_SLOTS.find((name) => name in properties);
   if (slot && deal !== undefined && !(slot in value)) value[slot] = deal;
+  const numbers = coercePositionalNumbers(value, properties);
+  if (!numbers.ok) return numbers;
   const flags = new Map<string, string[]>(Object.entries(spec.flags ?? {}).map(([name, v]) => [name, [v]]));
   for (const [name, values] of parsed.flags) flags.set(name, values);
   for (const name of parsed.booleans) flags.set(name, ['true']);
@@ -218,10 +268,12 @@ export function chooseRequest(
       refusal = built;
       continue;
     }
-    const required = (inputSchema as { required?: string[] }).required ?? [];
+    const required = (inputSchema as Property).required ?? [];
     const missing = required.filter((property) => !(property in built.value));
     if (missing.length === 0) return ok({ name, input: built.value });
-    refusal = fail(invalid(`Missing ${missing.join(', ')}`));
+    const allowed = allowedFlagNames([inputSchema]);
+    const labels = missing.map((name) => allowed.has(kebab(name)) ? `--${kebab(name)}` : name);
+    refusal = fail(invalid(`Missing ${labels.join(', ')}`));
   }
   return refusal;
 }

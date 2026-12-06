@@ -51,7 +51,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 ## Q&A
 
 - Every question follows one path: answer it from what the firm already has, then send what can't be resolved to the counterparty. A question created in the app is submitted by the firm.
-- Changes taken from the Q&A log keep the old value and appear under Changed. `mark questions <numbers> seen`
+- Changes taken from the Q&A log keep the old value and appear under Changed. `mark questions <numbers> --seen`
   clears the mark on this PC until a later update (#1739).
 - `check answers` reports whether an answer addresses the question, with a reason.
 - `use drafts` marks a question Answered, or leaves it Closed. Closing the question never discards its draft.
