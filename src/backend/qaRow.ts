@@ -4,6 +4,7 @@
  */
 import { cellValue, FIELDS } from '../domain/logWrite';
 import { ULID, type Question } from '../domain/model';
+import { oneLine } from '../domain/whitespace';
 
 /** a question as it is read from the store, with its permanent record id: any of its other fields may be missing */
 export type QaRecord = Partial<Pick<Question, (typeof FIELDS)[number]>>
@@ -14,7 +15,7 @@ const DETAILS = [['askedBy', 'asked by'], ['received', 'received'], ['workstream
   ['priority', 'priority']] as const;
 
 /** a field as the log writes it, as one line */
-const cell = (q: QaRecord, k: (typeof FIELDS)[number]) => cellValue(q as Question, k).replace(/\s+/g, ' ').trim();
+const cell = (q: QaRecord, k: (typeof FIELDS)[number]) => oneLine(cellValue(q as Question, k));
 
 /** what a response drafted by AI is marked with, so that it is never taken for one received */
 export const AI_DRAFTED = ' (drafted by AI from the data room, not received from anyone)';

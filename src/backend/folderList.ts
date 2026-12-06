@@ -5,6 +5,7 @@
  */
 
 import { tokens } from './words';
+import { oneLine } from '../domain/whitespace';
 
 /** a folder's name as a person says it: lower case, without a leading number, "the" or the word "folder", spaces collapsed */
 export const folderKey = (s: string) => plain(s).replace(/^\d+(?: \d+)* /, '').replace(/^the /, '').trim();
@@ -17,11 +18,9 @@ const plain = (s: string) => withoutTheAndFolder(` ${tokens(s).join(' ')} `);
  * a space-padded name without the word "folder" and a leading "the", spaces collapsed. A "folder" inside a name goes
  * too, as it does in the words
  */
-const withoutTheAndFolder = (padded: string) => padded
+const withoutTheAndFolder = (padded: string) => oneLine(padded
   .replace(/ folders? /g, ' ')
-  .replace(/^ the /, ' ')
-  .replace(/\s+/g, ' ')
-  .trim();
+  .replace(/^ the /, ' '));
 
 /** every folder that holds a document, given the documents' paths from the data room ("VDR/Permits/A.pdf" gives "VDR" and "VDR/Permits") */
 export function foldersOf(paths: string[]): string[] {

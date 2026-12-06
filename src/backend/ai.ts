@@ -38,6 +38,7 @@
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
 import { namesMatch } from '../domain/names';
+import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { personWrote } from '../domain/pastedQuestions';
 import { withoutDraftCredits } from './draftReply';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
@@ -862,7 +863,7 @@ export function nodeAi(o: AiOptions) {
   const phraseKey = (x: PhrasePoint) => JSON.stringify([x.kind, x.what, x.need]);
   /** a point as one line of a `phrase` call: its kind, what is unresolved, and what would settle it */
   const phraseLine = (x: PhrasePoint) =>
-    `[${x.kind}] ${x.what.replace(/\s+/g, ' ')}${x.need ? ` — needed: ${x.need.replace(/\s+/g, ' ')}` : ''}`;
+    `[${x.kind}] ${foldWhitespace(x.what)}${x.need ? ` — needed: ${foldWhitespace(x.need)}` : ''}`;
   /** a point as a `phrase` call lists it: by its record id, never a per-prompt label, so parts count the id (#1162) */
   const phrasePromptLine = (x: PhrasePoint) => `${x.id}: ${phraseLine(x)}`;
   /** what `reword` asks for a part of a checklist (#1162) */
@@ -1019,7 +1020,7 @@ export function nodeAi(o: AiOptions) {
     run.leftOut = [];
   };
   /** a reply's text with its white space collapsed */
-  const clean = (t: unknown) => String(t ?? '').replace(/\s+/g, ' ').trim();
+  const clean = (t: unknown) => oneLine(String(t ?? ''));
   // #1739: Preview supplies the source bytes without adding an attachment to the deal.
   async function issuesListFile(input: Parameters<NonNullable<AiService['issuesList']>>[0]) {
     const { dealId, doc, bytes } = input;
@@ -3075,7 +3076,7 @@ export function nodeAi(o: AiOptions) {
       const n = i.items.length; const total = n + i.against.length;
       const asked = i.only ? [...new Set(i.only)].filter((a) => Number.isInteger(a) && a >= 0 && a < n).sort((a, b) => a - b) : range(0, n);
       const parts = inBatches(asked, control.limits.sameBatch).map((mine) => ({ mine, rest: unasked(mine, total) }));
-      const text = (g: number) => (g < n ? i.items[g] : i.against[g - n]).replace(/\s+/g, ' ');
+      const text = (g: number) => foldWhitespace(g < n ? i.items[g] : i.against[g - n]);
       const out: { a: number; b: number; inAgainst: boolean; why: string }[] = []; const seen = new Set<string>();
       let answered = false, stop: 'unreachable' | 'failed' | null = null;
       const lost = new LostItems();
@@ -3160,7 +3161,9 @@ export function nodeAi(o: AiOptions) {
       if (!read.length) return fail({ kind: 'failed', message: 'No points were found in it' });
       // a point the list numbers nothing is known by its place
       const points = read.map((p, k) => ({ ...p, n: p.n.trim() ? p.n : String(k + 1) }));
-      const fs = i.findings.map((f) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`);
+      const full = (f: { title: string; text?: string }) =>
+        `${foldWhitespace(f.title)}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`;
+      const fs = i.findings.map(full);
       const sorted = new Map<number, { title: string; workstream: string; same?: { finding: string } | { point: number } }>();
       // A part's call holds its own points, every point before them (an earlier point it may repeat) and the findings, so
       // it grows with the list and the deal. It is sized to the input limit, in steps taken only when the fuller
@@ -3169,7 +3172,7 @@ export function nodeAi(o: AiOptions) {
       // leaves too little room. The part's own points are always given whole, so a part fits whatever the list's length
       // and the deal's, and the calls grow only with the words sent.
       const budget = Math.floor((inLimit(fast) * control.limits.partShare) / 100);
-      const titles = i.findings.map((f) => f.title.replace(/\s+/g, ' '));
+      const titles = i.findings.map((f) => foldWhitespace(f.title));
       const opening = (t: string) => { const w = t.split(' '); return w.length > 12 ? `${w.slice(0, 12).join(' ')}…` : t; };
       type Share = [number, number];                                                       // findings from, to (level 3)
       const promptOf = (mine: number[], level: number, share?: Share) => {
@@ -3255,7 +3258,6 @@ export function nodeAi(o: AiOptions) {
       // A "same" named from opening words or titles may be the wrong one: two points can open
       // alike and ask opposite things, as can a revised point and the finding its first version made. Each is confirmed in a call that shows both in full, a part at a time (parts.ts); one not confirmed, or
       // cut off even alone, is not joined, and its point becomes a finding of its own. A call that fails fails the import.
-      const full = (f: { title: string; text?: string }) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`;
       const byId = new Map(i.findings.map((f) => [f.id, f]));
       const pairs = [...loose].sort((a, b) => a - b).map((k) => { const same = sorted.get(k)!.same!; return { k, a: points[k].text, b: 'finding' in same ? `the finding ${full(byId.get(same.finding)!)}` : `the earlier point ${points[same.point].text}` }; });
       if (pairs.length) {
@@ -3274,11 +3276,12 @@ export function nodeAi(o: AiOptions) {
   };
 
   type Asked = { id: string; n?: number; text?: string; response?: string; respondedBy?: string; responded?: string; linkedFinding?: string; provenance?: { origin?: string } };
-  const saidOf = (q: Asked) => createHash('sha256').update(String(q.response ?? '').replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16);
+  const saidOf = (q: Asked) =>
+    createHash('sha256').update(oneLine(String(q.response ?? ''))).digest('hex').slice(0, 16);
   /** the questions with their responses, each labeled by its id, never its number (#1105) */
   const responseLines = (qs: Asked[]) => qs.map((q) => {
-    const asked = `${q.id}: ${String(q.text ?? '').replace(/\s+/g, ' ').trim()}`;
-    return `${asked}\n${responseHeader(q)}: ${q.response!.replace(/\s+/g, ' ').trim()}`;
+    const asked = `${q.id}: ${oneLine(String(q.text ?? ''))}`;
+    return `${asked}\n${responseHeader(q)}: ${oneLine(q.response!)}`;
   }).join('\n');
   /** A deal's answered questions, by number, for a deal whose findings were already read. */
   async function answered(dealId: string): Promise<Asked[]> {
@@ -3570,7 +3573,9 @@ export function nodeAi(o: AiOptions) {
     // An item whose id has changed but whose wording has not (the checklist was brought in again) is the same item. What was
     // recorded under the old id is carried to the new one, without asking anything, so that it is not checked again and
     // cannot raise its finding a second time. Only an old id that is no longer on the list is carried from.
-    { const ids = new Set(list.map((it) => it.id)); const same = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ');
+    {
+      const ids = new Set(list.map((it) => it.id));
+      const same = (t: string) => foldWhitespace(t.trim().toLowerCase());
       const left = new Map<string, CheckLine>(); for (const [id, l] of latest) if (!ids.has(id) && l.text && l.result) left.set(same(l.text), l);
       for (const it of list) { if (latest.has(it.id)) continue; const l = left.get(same(it.text)); if (!l) continue; left.delete(same(it.text));
         const { v: _v, at: _at, n: _n, ...rest } = l; const line = { ...rest, item: it.id, text: it.text };
@@ -4196,7 +4201,7 @@ export function nodeAi(o: AiOptions) {
   function arrivalLines(dealId: string, part: DocRecord[]): string[] {
     const path = whereIn(dealId);
     return part.map((rec) => {
-      const detail = rec.summary ? ` — ${rec.summary.replace(/\s+/g, ' ')}`
+      const detail = rec.summary ? ` — ${foldWhitespace(rec.summary)}`
         : rec.words?.length ? ` — words: ${rec.words.join(', ')}` : '';
       return `${rec.docId}: ${path(rec)}${detail}`;
     });
