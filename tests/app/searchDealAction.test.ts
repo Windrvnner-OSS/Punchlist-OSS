@@ -24,7 +24,11 @@ type Made = Awaited<ReturnType<typeof twoDeals>>;
 const search = (made: Made, input: { query: string; page?: number }, dealId = made.first) =>
   SearchDeal.run(made.store, { dealId, ...input });
 
-describe('the search deal action', () => {
+// Every test builds two deals of 150 findings and 2,000 questions: 1.7 to 2.5 s of CPU on a quiet machine, and 5.2 s on
+// a loaded CI runner against vitest's 5 s default (#131). Only this file waits longer.
+const BUILD_TWO_DEALS_DEADLINE_MS = 20_000;
+
+describe('the search deal action', { timeout: BUILD_TWO_DEALS_DEADLINE_MS }, () => {
   it('is in the catalog as an action that the window does not ask about', () => {
     const found = CATALOG.find((entry) => entry.name === 'SearchDeal');
     expect(found).toBe(SearchDeal);
