@@ -38,10 +38,14 @@ function run(cmd: string, args: string[], timeoutMs: number): Promise<void> {
       killTree(child.pid);
       failed(new Error('it took too long'));
     }, timeoutMs);
-    child.on('error', (e) => { clearTimeout(stop); failed(e); });
+    child.on('error', (error) => {
+      clearTimeout(stop);
+      failed(error);
+    });
     child.on('exit', (code) => {
       clearTimeout(stop);
-      if (code === 0) done(); else failed(new Error(`exit ${code}`));
+      if (code === 0) done();
+      else failed(new Error(`exit ${code}`));
     });
   });
 }
@@ -143,8 +147,8 @@ function sweepCopies(dir: string): void {
   }
 }
 
-/** the settings folders beside `profile` (`profile`, `profile-2`, …) with no lock beside them */
-function unlockedFolders(profile: string): string[] {
+/** the settings folders beside `profile`: `profile`, `profile-2`, … */
+function siblingFolders(profile: string): string[] {
   const parent = path.dirname(profile);
   const base = path.basename(profile);
   let names: string[] = [];
@@ -153,9 +157,7 @@ function unlockedFolders(profile: string): string[] {
   } catch { return []; }
   const isOurs = (name: string) =>
     name === base || (name.startsWith(`${base}-`) && /^\d+$/.test(name.slice(base.length + 1)));
-  return names
-    .filter((name) => isOurs(name) && !fs.existsSync(path.join(parent, `${name}.lock`)))
-    .map((name) => path.join(parent, name));
+  return names.filter(isOurs).map((name) => path.join(parent, name));
 }
 
 /** One way to run LibreOffice in a settings folder of its own, one piece of work at a time. */
@@ -195,7 +197,10 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
   const sweepAll = () => {
     if (swept) return;
     swept = true;
-    for (const dir of unlockedFolders(profile)) sweepCopies(path.join(dir, 'user'));
+    for (const dir of siblingFolders(profile)) {
+      // checked just before each sweep, so a run that takes the folder meanwhile keeps its copy
+      if (!fs.existsSync(`${dir}.lock`)) sweepCopies(path.join(dir, 'user'));
+    }
   };
   const one = <T>(work: () => Promise<T>): Promise<T> => {
     const next = queue.then(async () => {

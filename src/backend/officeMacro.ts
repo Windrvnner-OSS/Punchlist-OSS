@@ -27,10 +27,14 @@ Sub Run
   tin = createUnoService("com.sun.star.io.TextInputStream")
   tin.setInputStream(sfa.openFileRead(userUrl & "/punchlist-job.txt"))
   tin.setEncoding("UTF-8")
-  src = tin.readLine() : out = tin.readLine() : list = tin.readLine() : shown = tin.readLine()
+  src = tin.readLine()
+  out = tin.readLine()
+  list = tin.readLine()
+  shown = tin.readLine()
   tin.closeInput()
   Dim a(0) As New com.sun.star.beans.PropertyValue
-  a(0).Name = "Hidden" : a(0).Value = True
+  a(0).Name = "Hidden"
+  a(0).Value = True
   doc = StarDesktop.loadComponentFromURL(src, "_blank", 0, a())
   filter = "writer_pdf_Export"
   If doc.supportsService("com.sun.star.presentation.PresentationDocument") Then filter = "impress_pdf_Export"
@@ -52,7 +56,8 @@ Sub Run
   End If
   If Left(out, 1) <> "-" Then
     Dim f(0) As New com.sun.star.beans.PropertyValue
-    f(0).Name = "FilterName" : f(0).Value = filter
+    f(0).Name = "FilterName"
+    f(0).Value = filter
     doc.storeToURL(out, f())
   End If
   doc.close(True)
@@ -126,7 +131,8 @@ Sub Done(note As String, userUrl As String, sfa As Object)
   t = createUnoService("com.sun.star.io.TextOutputStream")
   t.setOutputStream(sfa.openFileWrite(userUrl & "/punchlist-done.txt"))
   t.setEncoding("UTF-8")
-  t.writeString(note) : t.closeOutput()
+  t.writeString(note)
+  t.closeOutput()
   StarDesktop.terminate()
 End Sub
 
@@ -215,7 +221,10 @@ Sub WalkPara(p As Object, t As Object)
     If kind = "Redline" Then
       touched = True
       If r.IsStart Then
-        gType = r.RedlineType : gBy = r.RedlineAuthor : gAt = Stamp(r.RedlineDateTime) : gText = ""
+        gType = r.RedlineType
+        gBy = r.RedlineAuthor
+        gAt = Stamp(r.RedlineDateTime)
+        gText = ""
       Else
         t.writeString("C" & Chr(9) & gType & Chr(9) & Flat(gBy) & Chr(9) & gAt & Chr(9) & Flat(gText) & Chr(10))
         gType = ""
@@ -223,11 +232,14 @@ Sub WalkPara(p As Object, t As Object)
     ElseIf kind = "Text" Then
       s = r.getString()
       If gType = "Delete" Then
-        was = was & s : gText = gText & s
+        was = was & s
+        gText = gText & s
       ElseIf gType = "Insert" Then
-        now = now & s : gText = gText & s
+        now = now & s
+        gText = gText & s
       Else
-        was = was & s : now = now & s
+        was = was & s
+        now = now & s
         If gType <> "" Then gText = gText & s
       End If
     ElseIf kind = "Annotation" Then
@@ -255,7 +267,8 @@ Sub Edit
   tin.setEncoding("UTF-8")
   src = tin.readLine()
   Dim a(0) As New com.sun.star.beans.PropertyValue
-  a(0).Name = "Hidden" : a(0).Value = True
+  a(0).Name = "Hidden"
+  a(0).Value = True
   doc = StarDesktop.loadComponentFromURL(src, "_blank", 0, a())
   sh = doc.Sheets.getByName(Unescape(tin.readLine()))
   Do While Not tin.isEOF()
@@ -309,7 +322,8 @@ Function Unescape(s As String) As String
   Do While i <= Len(s)
     c = Mid(s, i, 1)
     If c = "\" And i < Len(s) Then
-      i = i + 1 : c = Mid(s, i, 1)
+      i = i + 1
+      c = Mid(s, i, 1)
       If c = "n" Then
         r = r & Chr(10)
       ElseIf c = "t" Then

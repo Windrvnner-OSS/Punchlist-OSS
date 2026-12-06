@@ -73,6 +73,11 @@ describe('findSoffice', () => {
     expect(found(['/opt/link/../soffice'], { env: { PATH: entry } })).toBe('/opt/link/../soffice');
   });
 
+  it('keeps a backslash that ends a Linux folder name', () => {
+    const entry = '/opt/office\\';
+    expect(found(['/opt/office\\/soffice'], { env: { PATH: entry } })).toBe('/opt/office\\/soffice');
+  });
+
   it('skips a Windows entry that depends on the current drive', () => {
     expect(found(['\\Tools\\soffice.exe'], { platform: 'win32', env: { PATH: '\\Tools' } })).toBeNull();
   });

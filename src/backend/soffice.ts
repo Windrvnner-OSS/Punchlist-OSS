@@ -48,7 +48,8 @@ export function findSoffice(search: SofficeSearch = {}): string | null {
   const bundled = bundledRoot ? [paths.join(bundledRoot, 'program', program)] : [];
   const absolute = windows ? /^([A-Za-z]:[\\/]|\\\\)/ : /^\//;
   const onPath = pathFolders(platform, env).filter((folder) => absolute.test(folder));
-  const inFolder = (folder: string) => `${folder.replace(/[\\/]+$/, '')}${windows ? '\\' : '/'}${program}`;
+  const trailing = windows ? /[\\/]+$/ : /\/+$/;
+  const inFolder = (folder: string) => `${folder.replace(trailing, '')}${windows ? '\\' : '/'}${program}`;
   const candidates = [...bundled, ...installedPaths(platform), ...onPath.map(inFolder)];
   return candidates.find((candidate) => exists(candidate)) ?? null;
 }
