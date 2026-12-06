@@ -16,7 +16,8 @@ import { standInForLoopback } from './oauthStandIn';
 const saved = { hostId: 'urn:uuid:test', clientId: ISSUED, refreshToken: 'saved-refresh' };
 let folder: string;
 const open: AccountHost[] = [];
-const file = () => path.join(folder, 'chatgpt-session.json');
+const validate = async () => ({ ok: true as const, value: undefined });
+const file = () => path.join(folder, 'account-session.json');
 const onDisk = () => JSON.parse(fs.readFileSync(file(), 'utf8')) as Record<string, string>;
 
 beforeEach(() => {
@@ -42,7 +43,7 @@ function startHost(gate?: Promise<void>) {
   const holder = tokenHolder({ waitMs: 0 });
   const host = chatgptHost({ holder, store: fileSession(file()), fetch: fetcher, issuer: ISSUER, port: 0 });
   open.push(host);
-  const signin = hostSignIn({ holder, account: host, apiKey: true, validate: async () => ({ ok: true, value: undefined }) });
+  const signin = hostSignIn({ holder, account: host, apiKey: true, validate });
   const status = async () => resultValue(await signin.status());
   return { identity, holder, host, signin, status };
 }
@@ -58,12 +59,14 @@ describe('a saved account sign-in', () => {
     expect(onDisk()).toEqual({ ...saved, refreshToken: 'refresh-2' });
   });
 
-  it('is kept when the host stops, so the next run still has it', () => {
+  it('is kept when the host stops, so the next run still has it', async () => {
     fs.writeFileSync(file(), JSON.stringify(saved));
     const { host } = startHost();
     host.close();
+    // the removal on sign-out waits behind a running renewal, so give a wrongly queued one time to land
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(onDisk()).toEqual(saved);
-    expect(startHost().host).toBeDefined();
+    expect(fileSession(file()).read()?.refreshToken).toBe('saved-refresh');
   });
 
   it('starts a new browser sign-in with its link when the saved token is spent', async () => {
@@ -106,15 +109,39 @@ describe('a saved account sign-in', () => {
     expect(onDisk().refreshToken).toBeUndefined();
   });
 
+  it('does not apply a pasted key, and says why, when the saved sign-in cannot be replaced', async () => {
+    const { store } = memoryStore(saved);
+    const holder = tokenHolder({ waitMs: 0 });
+    const account = chatgptHost({ holder, store, fetch: standIn().fetch, issuer: ISSUER, port: 0 });
+    open.push(account);
+    const signin = hostSignIn({ holder, account, apiKey: true, validate });
+    store.fail = true;
+    const pasted = await signin.paste('sk-key');
+    expect(pasted).toMatchObject({ ok: false, error: { message: 'The saved sign-in could not be replaced.' } });
+    expect(holder.signedIn()).toBe(false);
+  });
+
   it('says so when the saved sign-in cannot be removed, and keeps the person signed in', async () => {
     const { store } = memoryStore(saved);
     const holder = tokenHolder({ waitMs: 0 });
     holder.set('access-1');
     const account = chatgptHost({ holder, store, fetch: standIn().fetch, issuer: ISSUER, port: 0 });
     open.push(account);
-    const signin = hostSignIn({ holder, account, apiKey: true, validate: async () => ({ ok: true, value: undefined }) });
+    const signin = hostSignIn({ holder, account, apiKey: true, validate });
     store.fail = true;
     expect((await signin.signOut!()).ok).toBe(false);
     expect(store.read()?.refreshToken).toBe('saved-refresh');
+    expect(holder.signedIn()).toBe(true);
+  });
+});
+
+describe('signing out of a sign-in that is not saved', () => {
+  it('drops a pasted key held by a host with no account', async () => {
+    const holder = tokenHolder({ waitMs: 0 });
+    const signin = hostSignIn({ holder, apiKey: true, validate });
+    expect((await signin.paste('sk-key')).ok).toBe(true);
+    expect(holder.signedIn()).toBe(true);
+    expect((await signin.signOut!()).ok).toBe(true);
+    expect(holder.signedIn()).toBe(false);
   });
 });

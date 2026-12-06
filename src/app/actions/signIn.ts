@@ -103,7 +103,7 @@ async function signOutOfService(signin: AiSignIn | undefined): Promise<Result<vo
 
 export const SignIn = defineAction({
   name: 'SignIn',
-  description: 'Sign in or read sign-in status. Example: { "status": true }.',
+  description: 'Sign in, sign out or read sign-in status. Example: { "status": true }.',
   confirms: false,
   // #1739: Unknown property names can also contain a pasted key. Never include them in a parse failure.
   input: z.strictObject({

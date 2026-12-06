@@ -549,13 +549,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
 - Decision: ChatGPT and configured North account sign-in return an approval link and accept a loopback or pasted
-  callback. The host tries refresh before browser sign-in. A refresh exchange uses the existing foreground service wait (`timings.modelWait`), independently of the browser deadline (#1739).
+  callback. The host tries refresh before browser sign-in. A refresh exchange uses the existing foreground service
+  wait (`timings.modelWait`), independently of the browser deadline (#1739).
 - Decision: The ChatGPT account sign-in (host id, client id and refresh token) is saved in this PC's own app folder
-  (`local/chatgpt-session.json`), owner-only where the system supports it, never in the shared folder, so each PC
+  (`local/account-session.json`), owner-only where the system supports it, never in the shared folder, so each PC
   signs in once and the host renews it at start. Closing the host keeps it. `login --logout` and a pasted API key
-  remove the refresh token and keep the host and client ids, so a new sign-in registers no second agent. A write
-  that fails after a rotation keeps the new token in memory for the running host. A missing or unusable file means
-  signed out. Access tokens, pasted keys and North account state stay in memory (#1739).
+  remove the refresh token and keep the host and client ids, so a new sign-in registers no second agent. A save
+  that fails after a rotation fails that sign-in, and the running host keeps the new token in memory for the next
+  one. A missing or unusable file means signed out. Access tokens, pasted keys and North account state stay in memory (#1739).
 - Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
   persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
   A request waiting on that renewal stays paused until the renewal succeeds, the caller disconnects, the host stops

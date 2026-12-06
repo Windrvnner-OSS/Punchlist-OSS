@@ -32,7 +32,7 @@ function setup() {
     signIn: { ...control.signIn, sso: true, apiKey: false },
   };
 
-  const sessionFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'chatgpt-e2e-')), 'chatgpt-session.json');
+  const sessionFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'chatgpt-e2e-')), 'account-session.json');
 
   function host() {
     let account: AccountHost;
@@ -79,7 +79,7 @@ async function finishInSecondClient(signin: ReturnType<typeof hostSignIn>, appro
   }, undefined, (backend) => ({ ...hostServices(backend), signin }));
 }
 
-it('signs in by command, asks the model, renews at expiry, and is signed in again after restart from the saved sign-in', async () => {
+it('signs in by command, asks, renews at expiry, and is signed in again after a restart from the saved sign-in', async () => {
   const { identity, model, host, approved } = setup();
   const first = host();
   try {

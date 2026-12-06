@@ -66,7 +66,10 @@ test('one peer can paste a key and another can read the same status', async () =
   });
 });
 
-test.each([{}, { key, status: true }, { sso: true, status: true }, { key, sso: true }, { logout: true, status: true }, { logout: true, sso: true }])(
+test.each([
+  {}, { key, status: true }, { sso: true, status: true }, { key, sso: true },
+  { logout: true, status: true }, { logout: true, sso: true },
+])(
   'requires exactly one sign-in operation, case %#',
   async (input) => {
     await withSignIn(headlessSignIn(), async (session) => {

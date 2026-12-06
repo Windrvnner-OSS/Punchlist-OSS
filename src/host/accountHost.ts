@@ -1,9 +1,10 @@
 /**
  * A configured account sign-in has one pending attempt at a time (#1739). It shows its link
  * and ends when the loopback callback arrives, when the person pastes the address their browser ended on (a machine
- * with no browser of its own), when it times out, or when a newer attempt replaces it. The session lives in memory
- * only, like a pasted key. The access token goes to the shared holder, and is renewed from the kept refresh token
- * when it runs out; a refresh the account refuses starts a new sign-in whose link shows in the status.
+ * with no browser of its own), when it times out, or when a newer attempt replaces it. The ChatGPT session is saved
+ * on this PC (./chatgptSession.ts) and North's lives in memory only. The access token goes to the shared holder,
+ * and is renewed from the kept refresh token when it runs out; a refresh the account refuses starts a new sign-in
+ * whose link shows in the status.
  */
 import type { Credential, TokenHolder } from '../backend/signInToken';
 import { control, SERVICE } from '../control';

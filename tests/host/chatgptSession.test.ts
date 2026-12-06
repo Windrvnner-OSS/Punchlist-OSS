@@ -13,7 +13,7 @@ describe('file session', () => {
   let folder: string;
   beforeEach(() => { folder = fs.mkdtempSync(path.join(os.tmpdir(), 'session-')); });
   afterEach(() => fs.rmSync(folder, { recursive: true, force: true }));
-  const file = () => path.join(folder, 'nested', 'chatgpt-session.json');
+  const file = () => path.join(folder, 'nested', 'account-session.json');
 
   it('is read back by a new store on the same file, as after a host restart', () => {
     fileSession(file()).write(session);
@@ -29,19 +29,14 @@ describe('file session', () => {
     const store = fileSession(file());
     store.write(session);
     store.write({ ...session, refreshToken: 'next' });
-    expect(fs.readdirSync(path.dirname(file()))).toEqual(['chatgpt-session.json']);
+    expect(fs.readdirSync(path.dirname(file()))).toEqual(['account-session.json']);
   });
 
-  it('reads nothing when there is no file, and clearing twice is fine', () => {
-    const store = fileSession(file());
-    expect(store.read()).toBeUndefined();
-    store.write(session);
-    store.clear();
-    store.clear();
+  it('reads nothing when there is no file', () => {
     expect(fileSession(file()).read()).toBeUndefined();
   });
 
-  it.each(['', 'not json', '{}', '{"hostId":5}', '{"hostId":"urn:uuid:x","refreshToken":7}'])(
+  it.each(['', 'not json', '{}', '{"hostId":5}', '{"hostId":""}', '{"hostId":"urn:uuid:x","refreshToken":7}'])(
     'treats an unusable file (%j) as signed out and replaces it on the next write', (content) => {
       fs.mkdirSync(path.dirname(file()));
       fs.writeFileSync(file(), content);

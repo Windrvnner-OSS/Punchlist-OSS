@@ -200,8 +200,8 @@ it('cancels the pending attempt when a developer token is accepted', async () =>
 it('does not offer North account sign-in without a client ID or when SSO is off', () => {
   const holder = tokenHolder({ waitMs: 0 });
   for (const settings of [{ clientId: '' }, { sso: false }]) {
-    expect(configuredAccount(true, { ...config, signIn: { ...config.signIn, ...settings } }, holder, memoryStore().store))
-      .toBeUndefined();
+    const changed = { ...config, signIn: { ...config.signIn, ...settings } };
+    expect(configuredAccount(true, changed, holder, memoryStore().store)).toBeUndefined();
   }
 });
 

@@ -119,7 +119,12 @@ function keyPaste(options: HostSignInOptions, cancel: () => void | Promise<void>
   return async (token: string) => {
     const key = await pastedKey(token, { apiKey, validate });
     if (!key.ok) return key;
-    await cancel();
+    // The saved account sign-in goes first; if it stays, the key is not applied, so a restart cannot undo it.
+    try {
+      await cancel();
+    } catch {
+      return fail({ kind: 'failed', message: 'The saved sign-in could not be replaced.' });
+    }
     holder.set(key.value);
     return ok(undefined);
   };

@@ -14,7 +14,6 @@ export interface SessionStore {
   read(): ChatgptSession | undefined;
   /** throws when the session could not be kept */
   write(session: ChatgptSession): void;
-  clear(): void;
 }
 
 /**
@@ -31,10 +30,6 @@ export function fileSession(file: string): SessionStore {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       replaceFile(file, JSON.stringify(session), { mode: 0o600 });
     },
-    clear() {
-      kept = undefined;
-      fs.rmSync(file, { force: true });
-    },
   };
 }
 
@@ -49,7 +44,8 @@ function readSessionFile(file: string): ChatgptSession | undefined {
     const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
     const clientId = optionalText(saved.clientId);
     const refreshToken = optionalText(saved.refreshToken);
-    if (typeof saved.hostId !== 'string' || clientId === null || refreshToken === null) return undefined;
+    if (typeof saved.hostId !== 'string' || !saved.hostId) return undefined;
+    if (clientId === null || refreshToken === null) return undefined;
     return { hostId: saved.hostId, ...(clientId ? { clientId } : {}), ...(refreshToken ? { refreshToken } : {}) };
   } catch {
     return undefined;

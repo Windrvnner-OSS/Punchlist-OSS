@@ -69,8 +69,9 @@ guard requires a scenario or a stated reason for every public typed name. The wo
 `login` checks sign-in status first. It reads a key from hidden input or stdin only if the host enables key sign-in.
 If only single sign-on is enabled, `login` starts it. `login --sso` starts single sign-on explicitly and
 `login --status` reports status without starting it. For a ChatGPT or North account, `login --callback` reads the
-completed browser address through hidden input or stdin if loopback did not reach the host. The account is kept for
-the life of the host. `login --status` exposes the host’s `waiting` flag when a request is paused on credential
+completed browser address through hidden input or stdin if loopback did not reach the host. A ChatGPT account
+sign-in is saved on this PC and renewed at start; North's lives for the life of the host. `login --logout` signs out
+and removes it. `login --status` exposes the host’s `waiting` flag when a request is paused on credential
 replacement. `tests/host/signInShared.test.ts` exercises replacement from a second connection, disconnect, and host
 shutdown. See [North setup](requirements.md#north-cohere) for client registration. `tests/host/northAccount.test.ts`
 uses a stand-in for the token endpoint.

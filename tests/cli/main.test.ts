@@ -251,7 +251,8 @@ test('login takes one way at a time, and the address is never an argument', asyn
 
 test('what cannot be understood is a usage error and sends nothing', async () => {
   const cases = [
-    ['questions', '--help', '--bogus=x'], ['deals', '--bogus=x'], ['login', '--key', 'dummy'], ['login', '--callback', 'not-an-argument'],
+    ['questions', '--help', '--bogus=x'], ['deals', '--bogus=x'], ['login', '--key', 'dummy'],
+    ['login', '--callback', 'not-an-argument'],
     ['questions', '--bogus', 'x', '--deal', '1'], ['questions', '--format', 'xml'], ['questions', '--deal'],
     ['questions', '--from', '--deal', '1'],
   ];

@@ -143,10 +143,11 @@ function hostModelAccess(real: boolean, session: SessionStore) {
   const asked: { renew?: () => void } = {};
   const holder = tokenHolder({ waitMs: 0, needed: () => asked.renew?.() });
   const account = configuredAccount(real, control, holder, session);
-  asked.renew = () => { void account?.renew(); };
+  const renew = () => { void account?.renew(); };
+  asked.renew = renew;
   const validate = (key: string) => validateKey(key, (token) => hostKeyProbe(token));
   const methods = account ? { account } : hostAccount(real);
-  return { holder, signin: hostSignIn({ holder, validate, ...methods }), renewSaved: () => { void account?.renew(); } };
+  return { holder, signin: hostSignIn({ holder, validate, ...methods }), renewSaved: renew };
 }
 
 interface BackendStart {
@@ -196,7 +197,7 @@ async function main() {
   } satisfies Hello;
   const real = realBuild();
   // The ChatGPT sign-in is saved in this PC's own folder, outside the shared one (#1739).
-  const session = fileSession(path.join(install.places().localPath, 'chatgpt-session.json'));
+  const session = fileSession(path.join(install.places().localPath, 'account-session.json'));
   const { holder, signin, renewSaved } = hostModelAccess(real, session);
   const machine = real ? machineIdentity() : '';
   const peers = new Set<Duplex>();
