@@ -229,7 +229,20 @@ const agents = [
     ],
   },
   { id: 'ag_2', name: 'Web', tools: [{ type: 'north_tool', north_tool: { name: 'web_search' } }] },
+  // more agents than one page of List Agents holds, the last using a tool only the third page shows
+  ...Array.from({ length: 248 }, (_, i) => ({
+    id: `ag_f${i}`,
+    name: `Filler ${i}`,
+    tools: i === 247 ? [{ type: 'north_tool', north_tool: { name: 'late_tool' } }] : [],
+  })),
 ];
+
+/** one page of List Agents: `offset` and `limit` as the reference gives them (defaults 0 and 100) */
+function agentsPage(url: URL) {
+  const offset = Number(url.searchParams.get('offset') ?? 0);
+  const limit = Number(url.searchParams.get('limit') ?? 100);
+  return agents.slice(offset, offset + limit);
+}
 
 async function uploadFile(s: StandIn, { req, body, reply }: Call) {
   const headers = { 'content-type': req.headers['content-type'] ?? '' };
@@ -371,7 +384,7 @@ async function apiRoutes(s: StandIn, call: Call) {
   if (get && p === '/v1/models') return reply.send(200, s.models.map((m) => ({ id: m.name })));
   if (await fileRoutes(s, call)) return;
   // the person's agents (List Agents), with North's own tools by name
-  if (get && p === '/v1/agents') return reply.send(200, agents);
+  if (get && p === '/v1/agents') return reply.send(200, agentsPage(url));
   if (req.method === 'POST' && p === '/v1/chat') return chat(s, call);
   return reply.error(404, 'NOT_FOUND', 'Not found.');
 }

@@ -261,8 +261,18 @@ export function northService(o: NorthOptions): NorthService {
      * for north.hostedTools
      */
     async agentTools() {
-      const agents = await call<{ tools?: { type?: string; north_tool?: { name?: string } }[] | null }[]>('GET', '/v1/agents?limit=100');
-      return [...new Set(agents.flatMap((a) => (a.tools ?? []).flatMap((t) => (t.type === 'north_tool' && t.north_tool?.name ? [t.north_tool.name] : []))))].sort();
+      const names = new Set<string>();
+      const limit = 100;
+      for (let offset = 0; ; offset += limit) {
+        // List Agents pages with `offset` and `limit`; a page shorter than the limit is the last one
+        const agents = await call<AgentTools[]>('GET', `/v1/agents?offset=${offset}&limit=${limit}`);
+        for (const agent of agents) {
+          for (const tool of agent.tools ?? []) {
+            if (tool.type === 'north_tool' && tool.north_tool?.name) names.add(tool.north_tool.name);
+          }
+        }
+        if (agents.length < limit) return [...names].sort();
+      }
     },
     async list() {
       const out: { id: string; name: string }[] = []; let next: string | null | undefined;
@@ -275,6 +285,11 @@ export function northService(o: NorthOptions): NorthService {
       return out;
     },
   };
+}
+
+/** the part of an agent in List Agents that names its tools */
+interface AgentTools {
+  tools?: { type?: string; north_tool?: { name?: string } }[] | null;
 }
 
 /** the text of an assistant message: a plain string, or the `text` parts of a list (thinking and other parts left out) */

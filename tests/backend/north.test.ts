@@ -131,7 +131,7 @@ describe('asking', () => {
     await svc.converse!({ model: 'standard', prompt: 'q', tools: [{ name: 'search', description: 'Search.', parameters: { type: 'object' } }] }); await svc.complete({ model: 'standard', prompt: 'one-off' });
     expect(north.chats[0].tools).toEqual([{ type: 'function', function: { name: 'search', description: 'Search.', parameters: { type: 'object' } } }, { type: 'north_tool', north_tool: { name: 'file_reader' } }]);
     expect(north.chats[1].tools).toBeUndefined();                                                                                             // a one-off call names no tools, so North's default ones read its files
-    expect(await svc.agentTools()).toEqual(['file_reader', 'web_search']);
+    expect(await svc.agentTools()).toEqual(['file_reader', 'late_tool', 'web_search']);   // late_tool is on the third page of agents
   });
 
   /** the chat agent on the stand-in North, which fails a role:tool result with a 500 and reads files on a call with tools only through its file tool */
