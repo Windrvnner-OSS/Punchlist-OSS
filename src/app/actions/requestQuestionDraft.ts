@@ -16,6 +16,17 @@ const OUTCOMES = { found: 'drafted', none: 'noAnswer', failed: 'failed', pending
 export const draftOutcome = (question: Pick<Question, 'draft'> | undefined): DraftOutcome =>
   (question?.draft ? OUTCOMES[question.draft.status] : 'gone');
 
+/** A question's draft ending, with why when it failed. */
+export type DraftEnding = { questionId: string; outcome: DraftOutcome; error?: string };
+
+/** How one draft ended, with why when it failed. */
+export function endedEntry(questionId: string, question: Pick<Question, 'draft'> | undefined): DraftEnding {
+  const outcome = draftOutcome(question);
+  return question?.draft?.error && outcome === 'failed'
+    ? { questionId, outcome, error: question.draft.error }
+    : { questionId, outcome };
+}
+
 /** A reply that came back and could not be saved is written again, not asked of the model again. */
 export function retryKeptDraft(store: Store, opId: string | undefined): boolean {
   if (!opId || !store.hasKeptReply(opId)) return false;
@@ -68,6 +79,6 @@ export const RequestQuestionDraft = defineAction({
     const started = await startQuestionDraft(store, input);
     if (!started.ok) return started;
     await store.settled(started.value.opId);
-    return ok({ questionId: input.questionId, outcome: draftOutcome(ownQuestion(store, input.questionId)) });
+    return ok(endedEntry(input.questionId, ownQuestion(store, input.questionId)));
   },
 });

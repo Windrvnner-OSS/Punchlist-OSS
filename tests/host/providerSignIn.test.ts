@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { control, type Control } from '../../src/control';
 import { providerSignIn } from '../../src/host/providerSignIn';
+import { standInForLoopback } from './oauthStandIn';
 
 const GATEWAY = {
   ...control.gateway,
@@ -89,15 +90,70 @@ it.each([
     .rejects.toThrow('The identity provider did not return a usable access token.');
 });
 
+describe('provider OAuth guards', () => {
+  const c: Control = { ...control, models: { ...control.models, service: 'gateway' }, gateway: GATEWAY };
+  let server: ReturnType<typeof standInForLoopback>;
+
+  beforeEach(() => {
+    server = standInForLoopback();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  function callback(address: string, code: string, host?: string) {
+    const approval = new URL(address);
+    const target = new URL(approval.searchParams.get('redirect_uri')!);
+    target.search = new URLSearchParams({ state: approval.searchParams.get('state')!, code }).toString();
+    let status: number | undefined;
+    const response = {
+      writeHead(statusCode: number) {
+        status = statusCode;
+        return response;
+      },
+      end() {},
+    };
+    const request = { method: 'GET', headers: { host: host ?? target.host }, url: target.pathname + target.search };
+    server().emit('request', request, response);
+    return status;
+  }
+
+  it('rejects the wrong HTTP Host without consuming the callback', async () => {
+    const statuses: (number | undefined)[] = [];
+    const codes: (string | null)[] = [];
+    const openBrowser = async (address: string) => {
+      statuses.push(callback(address, 'wrong-host-code', 'other.example.test:49152'));
+      statuses.push(callback(address, 'valid-code'));
+    };
+    const exchange: typeof fetch = async (_url, init) => {
+      codes.push(new URLSearchParams(init?.body as URLSearchParams).get('code'));
+      return Response.json({ access_token: 'test-token', token_type: 'Bearer', expires_in: 3600 });
+    };
+    const result = await providerSignIn(c)!({ openBrowser, fetch: exchange, signal: AbortSignal.timeout(4000) });
+    expect(statuses).toEqual([404, 200]);
+    expect(codes).toEqual(['valid-code']);
+    expect(result).toMatchObject({ token: 'test-token', kind: 'sso' });
+  });
+
+  it('rejects a matching OAuth callback exchange that returns a non-bearer token', async () => {
+    let status: number | undefined;
+    const openBrowser = async (address: string) => { status = callback(address, 'valid-code'); };
+    const exchange = vi.fn(async () =>
+      Response.json({ access_token: 'test-token', token_type: 'MAC', expires_in: 3600 }));
+    const signIn = providerSignIn(c)!({ openBrowser, fetch: exchange, signal: AbortSignal.timeout(4000) });
+    await expect(signIn).rejects.toThrow('The identity provider did not return a usable access token.');
+    expect(status).toBe(200);
+    expect(exchange).toHaveBeenCalledOnce();
+  });
+});
+
+const BEDROCK: Control = {
+  ...control, models: { ...control.models, service: 'bedrock' },
+  bedrock: {
+    ...control.bedrock, ssoRegion: 'us-east-1', startUrl: 'https://example.awsapps.com/start',
+    account: '000000000001', role: 'ModelUser',
+  },
+};
+
 it('exchanges AWS device approval for the configured account and role', async () => {
-  const service = 'bedrock';
-  const c: Control = {
-    ...control, models: { ...control.models, service },
-    bedrock: {
-      ...control.bedrock, ssoRegion: 'us-east-1', startUrl: 'https://example.awsapps.com/start',
-      account: '000000000001', role: 'ModelUser',
-    },
-  };
   const expiry = Date.now() + 900_000;
   const role = { accessKeyId: 'role-id', secretAccessKey: 'role-secret', sessionToken: 'role-session' };
   const verify = 'https://device.sso.us-east-1.amazonaws.com/?user_code=example';
@@ -112,7 +168,7 @@ it('exchanges AWS device approval for the configured account and role', async ()
       return Response.json({ clientId: 'device-client', clientSecret: 'device-client-secret' });
     }
     if (url.pathname === '/device_authorization') {
-      expect(body.startUrl).toBe(c.bedrock.startUrl);
+      expect(body.startUrl).toBe(BEDROCK.bedrock.startUrl);
       return Response.json({
         deviceCode: 'device-code', verificationUriComplete: verify, expiresIn: 60, interval: 0.01,
       });
@@ -124,13 +180,21 @@ it('exchanges AWS device approval for the configured account and role', async ()
       return Response.json({ accessToken: 'portal-token' });
     }
     expect(url.origin + url.pathname).toBe('https://portal.sso.us-east-1.amazonaws.com/federation/credentials');
-    expect(url.searchParams.get('account_id')).toBe(c.bedrock.account);
-    expect(url.searchParams.get('role_name')).toBe(c.bedrock.role);
+    expect(url.searchParams.get('account_id')).toBe(BEDROCK.bedrock.account);
+    expect(url.searchParams.get('role_name')).toBe(BEDROCK.bedrock.role);
     expect(new Headers(init?.headers).get('x-amz-sso_bearer_token')).toBe('portal-token');
     return Response.json({ roleCredentials: { ...role, expiration: expiry } });
   };
-  const result = await providerSignIn(c)!({ fetch: standIn, openBrowser, signal: AbortSignal.timeout(4000) });
+  const result = await providerSignIn(BEDROCK)!({ fetch: standIn, openBrowser, signal: AbortSignal.timeout(4000) });
   expect(result).toEqual({ token: JSON.stringify(role), kind: 'sso', expiresAt: expiry });
+});
+
+it('uses a provider-neutral error when device registration is refused', async () => {
+  const openBrowser = vi.fn(async (_url: string) => {});
+  const refuse = async () => Response.json({ error: 'invalid_client' }, { status: 400 });
+  const signIn = providerSignIn(BEDROCK)!({ fetch: refuse, openBrowser, signal: AbortSignal.timeout(4000) });
+  await expect(signIn).rejects.toThrow('The identity provider refused sign-in.');
+  expect(openBrowser).not.toHaveBeenCalled();
 });
 
 describe('the ChatGPT account service', () => {
