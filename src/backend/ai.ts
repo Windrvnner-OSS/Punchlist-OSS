@@ -39,6 +39,7 @@
  */
 import { namesMatch } from '../domain/names';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
+import { sleep as wait } from './sleep';
 import { personWrote } from '../domain/pastedQuestions';
 import { withoutDraftCredits } from './draftReply';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
@@ -4642,7 +4643,8 @@ export function nodeAi(o: AiOptions) {
   const nowMs = o.now ?? (() => Date.parse(clock()));
   /** how often a PC waiting on the log looks again */
   const poll = Math.min(T.watch, 500);
-  const sleep = (ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); (t as { unref?: () => void }).unref?.(); });
+  // A round waiting on other PCs must not hold this process open.
+  const sleep = (ms: number) => wait(ms, false);
   const STALE = Object.assign(new Error('This PC slept or rejoined since it took this work'), { kind: 'stale' });
   const NOT_SYNCING = 'This PC is not syncing with the Punchlist folder, so it has stopped its part of the check. You will be told how the check ended once syncing resumes.';
   const NOT_STARTED = 'This PC is not syncing with the Punchlist folder, so the check has not started yet. It starts once syncing resumes.';
