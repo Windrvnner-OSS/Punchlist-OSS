@@ -1,7 +1,7 @@
 /** Per-process document IDs for APIs that take complete PDFs and text inline. */
 import { randomUUID } from 'node:crypto';
 import { SERVICE } from '../control';
-import { storable } from './claude';
+import { storable } from './modelDocuments';
 import type { ModelUpload } from './service';
 import type { Converter } from './convert';
 

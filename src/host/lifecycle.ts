@@ -62,12 +62,20 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   let startupError: unknown;
   let stopping = false;
   const active = (): FolderRuntime | null => stopping ? null : keeper.backend();
-  const changeFolder = (folder: string, existing?: typeof teamFolderProblem) => keeper.use(folder, existing);
-  const requests = hostFolderRequests(active, (folder) => changeFolder(folder, teamFolderProblem));
+  const inSetup = () => allowNoFolder === true && !active() && keeper.state().path === null;
+  const selectExisting = (folder: string) => keeper.use(folder, { check: teamFolderProblem });
+  const requests = hostFolderRequests(active, selectExisting);
+
+  // #1929: Only setup may create a team's first folder; a saved but unavailable folder is not setup.
+  function selectTeamFolder(folder: string): Promise<Result<void>> {
+    if (inSetup()) return keeper.use(folder, { create: true, check: (target) => teamFolderProblem(target, true) });
+    return active() ? requests.use(folder) : selectExisting(folder);
+  }
+
   const place = hostPlace(install, () => {
     const path = requests.pendingFolder();
     return path ? { path } : keeper.state();
-  }, (folder) => active() ? requests.use(folder) : changeFolder(folder, teamFolderProblem));
+  }, selectTeamFolder);
   const keeper = folderKeeper<FolderRuntime>({
     localPath: install.places().localPath,
     async startReady(folder, from) {
@@ -101,10 +109,10 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   return ok<RunningHost>({
     active,
     place,
-    inSetup: () => allowNoFolder === true && !active() && keeper.state().path === null,
+    inSetup,
     accept,
     withReply: requests.withReply,
-    changeFolder,
+    changeFolder: keeper.use,
     close() {
       stopping = true;
       closing.abort();

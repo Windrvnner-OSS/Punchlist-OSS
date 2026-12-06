@@ -65,7 +65,7 @@ interface StandInOptions {
   pageSize?: number;
   models?: ModelNames;
   failFile?: RegExp;
-  rejectToolResults?: boolean;
+  toolResultStatus?: number;
   fileTool?: string;
 }
 
@@ -367,9 +367,9 @@ function chat(s: StandIn, { body, reply }: Call) {
   if (b.conversation?.id && !s.conversations.has(b.conversation.id)) {
     return reply.error(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found.');
   }
-  // as North does: a client tool's result sent back as a role:tool message fails with a 500
-  if (s.o.rejectToolResults && b.messages?.some((m) => m.role === 'tool')) {
-    return reply.error(500, 'INTERNAL_ERROR', 'An internal error occurred.');
+  // North can reject a client tool's result sent back as a role:tool message with a 500.
+  if (s.o.toolResultStatus && b.messages?.some((m) => m.role === 'tool')) {
+    return reply.error(s.o.toolResultStatus, 'TOOL_RESULT_ERROR', 'The tool result failed.');
   }
   s.chats.push(b);
   chatAnswer(s, b, given, reply);

@@ -113,9 +113,10 @@ test('built ChatGPT account CLI exchanges a callback, refreshes, and reads a cit
         }
       } else {
         expect(JSON.parse(result).data.state).toBe('failed');
-        expect(attempts).toHaveLength(1);
+        expect(attempts).toHaveLength(scenario === 'disconnect' ? 3 : 1);
       }
     }
+    expect(account.refreshes()).toBe(1);
     account.inject('unauthorized');
     verifyAnswer(await ask());
     expect(attempts).toHaveLength(2);
@@ -153,7 +154,7 @@ test.each(claudeProviders)('built %s CLI classifies inference failures', async (
     for (const fault of ['forbidden', 'disconnect', 'context'] as const) {
       api.inject(fault);
       expect(JSON.parse(await ask()).data.state).toBe('failed');
-      expect(api.attempts).toHaveLength(1);
+      expect(api.attempts).toHaveLength(fault === 'disconnect' ? 3 : 1);
       expect(JSON.parse(await run(['login', '--status', '--format', 'json'])).data.signedIn).toBe(true);
     }
 
