@@ -153,7 +153,7 @@ class Account implements AccountHost {
     this.attempt = mine;
     this.failure = undefined;
     const finish = (credential?: Credential, error?: unknown) => this.finishAttempt(mine, credential, error);
-    // A browser approval means no saved token could renew the sign-in: it is not renewing while the link is shown.
+    // A browser approval shows once a spent refresh token is removed: renewal is expected only while one is kept.
     const onLink = () => this.holder.expectRenewal(this.flow.hasRefresh());
     return openAttempt(mine, this.flow, this.deadline(), finish, onLink);
   };
