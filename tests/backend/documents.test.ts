@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { packFingerprints, unpackFingerprints } from '../../src/backend/fingerprintFile';
 import { commentWorkbook } from './fixtures/commentWorkbook';
 import { deckWithNotes, wordWithComments, zipOf } from './fixtures/zipOf';
 import { ownFilesId } from '../../src/domain/model';
@@ -1867,15 +1868,15 @@ describe('a data room that cannot be reached for a while', () => {
       }
     }
     const hashesFile = path.join(root, 'local-office', 'hashes.json');
-    const hashes = JSON.parse(fs.readFileSync(hashesFile, 'utf8'));
-    const prints = Object.entries<{ size: number; mtimeMs: number; hash: string }>(hashes);
+    const hashes = unpackFingerprints(fs.readFileSync(hashesFile, 'utf8'));
+    const prints = Object.entries(hashes);
     expect(prints.length).toBe(N);
     for (const [file, print] of prints) {
       const copied = fs.statSync(file);
       expect([copied.size, hashBytes(new Uint8Array(fs.readFileSync(file)))]).toEqual([print.size, print.hash]);
       print.mtimeMs = copied.mtimeMs;
     }
-    fs.writeFileSync(hashesFile, JSON.stringify(hashes));
+    fs.writeFileSync(hashesFile, packFingerprints(hashes, Number.MAX_SAFE_INTEGER).text);
     // no fingerprint waits to be merged in over the refreshed ones
     const pendingPrints = path.join(root, 'local-office', 'hashes-new.jsonl');
     expect(fs.existsSync(pendingPrints) ? fs.readFileSync(pendingPrints, 'utf8').trim() : '').toBe('');
