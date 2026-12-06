@@ -6,6 +6,11 @@ import { key, type ListItem } from './checklist';
 
 export interface ChecklistMapping { item: number | null; section: number | null; subsection?: number | null }
 
+/** #1895: The headings shared by the export and the exact-template reader. */
+export function checklistTemplateHeadings(hasSubsections: boolean) {
+  return hasSubsections ? ['No.', 'Section', 'Subsection', 'Request'] : ['No.', 'Section', 'Request'];
+}
+
 const squash = (c: string) => String(c ?? '').toLowerCase().replace(/[^a-z]/g, '');
 const ITEM_HEADINGS = ['item', 'items', 'checklistitem', 'requirement', 'requirements', 'description', 'diligenceitem', 'request', 'requested', 'documentrequested', 'question', 'check', 'criterion', 'criteria', 'condition', 'text'];
 const SECTION_HEADINGS = ['section', 'area', 'category', 'workstream', 'topic', 'heading', 'group', 'subject'];
@@ -60,6 +65,42 @@ export function prepareChecklist(rows: string[][], mapping: ChecklistMapping): {
   return { items, skipped };
 }
 
+/** #1896: Blank group cells mean no group, and a section with no request is padding. */
+export function prepareChecklistTemplate(rows: string[][], mapping: ChecklistMapping) {
+  const cell = (row: string[], column?: number | null) => column == null ? '' : row[column] ?? '';
+  const items: ListItem[] = [];
+  const omitted: number[] = [];
+  for (const [at, row] of rows.entries()) {
+    const text = checklistColumnItem(row, mapping.item) ?? '';
+    const section = cell(row, mapping.section);
+    const subsection = cell(row, mapping.subsection);
+    if (text) items.push({ text, ...(section ? { section } : {}), ...(subsection ? { subsection } : {}) });
+    else if (!section) omitted.push(at);
+  }
+  return { items, skipped: rows.length - items.length, omitted };
+}
+
+const templateItemKey = ({ text, section, subsection }: ListItem) =>
+  JSON.stringify([text, section ?? '', subsection ?? '']);
+
+/** #1896: Keep earlier wording by exact text. For repeated text, distinguish rows by their exact groups and order. */
+export function keepChecklistTemplateWording(items: ListItem[], current: ListItem[] = []) {
+  const byText = new Map<string, ListItem | null>();
+  const byGroup = new Map<string, ListItem[]>();
+  for (let at = current.length - 1; at >= 0; at--) {
+    const item = current[at];
+    byText.set(item.text, byText.has(item.text) ? null : item);
+    const group = templateItemKey(item);
+    const same = byGroup.get(group) ?? [];
+    same.push(item);
+    byGroup.set(group, same);
+  }
+  return items.map((item) => {
+    const before = byText.get(item.text) ?? byGroup.get(templateItemKey(item))?.pop();
+    return before?.was === undefined ? item : { ...item, was: before.was };
+  });
+}
+
 /** Items worded the same (by key: case, spacing and a final period do not count), as groups of their places, each in order. */
 export function sameWording(items: { text: string }[]): number[][] {
   const by = new Map<string, number[]>();
@@ -86,8 +127,10 @@ export function earlierRewordings(
     if (seen !== undefined && key(seen) !== key(it.text)) several.add(key(it.was));
     if (seen === undefined) by.set(key(it.was), it.text);
   }
+  // a row that reads exactly as an item the list holds now is that item, not an old wording of another
+  const current = new Set((before ?? []).map((it) => key(it.text)));
   return items.flatMap((it, at) => {
-    const text = several.has(key(it.text)) ? undefined : by.get(key(it.text));
+    const text = several.has(key(it.text)) || current.has(key(it.text)) ? undefined : by.get(key(it.text));
     return text === undefined ? [] : [{ at, text }];
   });
 }

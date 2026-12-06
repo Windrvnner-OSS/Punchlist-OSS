@@ -159,6 +159,23 @@ it.skipIf(!hasOffice)('reads complete workbooks and caller-selected ranges with 
   expect(covered).toBe(whole.cells.length);
 }, 60_000);
 
+it.skipIf(!hasOffice)('converts a workbook for its display text once, however many rectangles read it', async () => {
+  const root = tmp();
+  const real = libreOfficeConverter({ soffice, profile: path.join(root, 'profile') });
+  let conversions = 0;
+  const counting = (...args: Parameters<NonNullable<Converter['sheets']>>) => {
+    conversions += 1;
+    return real.sheets!(...args);
+  };
+  const run = (...args: Parameters<Converter>) => real(...args);
+  const convert: Converter = Object.assign(run, real, { sheets: counting });
+  const { read } = indexedSheet('Large.xlsx', pagingWorkbook(64, 4), root, convert);
+  const columns = { first: 1, last: 4 };
+  const rectangles = [{ first: 1, last: 32 }, { first: 33, last: 64 }].map((rows) => ({ rows, columns }));
+  for (const rectangle of rectangles) resultValue(await read(rectangle));
+  expect(conversions).toBe(1);
+}, 60_000);
+
 it.skipIf(!hasOffice)('opens sheets by file order, exact name and citation with LibreOffice', async () => {
   const root = tmp();
   const convert = libreOfficeConverter({ soffice, profile: path.join(root, 'profile') });

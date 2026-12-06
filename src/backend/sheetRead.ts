@@ -2,10 +2,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
-import { citedCellPlace, CSV_SHEET, findSheet, parseCsv } from '../domain/sheets';
+import { citedCellPlace, CSV_SHEET, findSheet, parseCsv, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import type { SheetCell, SheetPreviewOptions, SheetRange, SheetReadResult, SheetRectangle } from '../ports/sheetRead';
 import { shortExt, type Converter } from './convert';
+import { convertedOnce } from './convertedOnce';
 import { sheetNames } from './xlsxParts';
 import { displayGridCells, joinDisplayText, readWorkbookSheet, type WorkbookSheet } from './xlsxPreview';
 import { readZip } from './zipParts';
@@ -144,6 +145,13 @@ export async function openSheet(
   }
 }
 
+/** The display text of a workbook is converted once for the rectangles read from it, per converter (#1739). */
+const displayConversions = new WeakMap<Converter, ReturnType<typeof convertedOnce<Sheet[]>>>();
+function displayOnce(converter: Converter) {
+  if (!displayConversions.has(converter)) displayConversions.set(converter, convertedOnce<Sheet[]>(2));
+  return displayConversions.get(converter)!;
+}
+
 async function openWorkbook(
   bytes: Uint8Array, ext: string, options: SheetPreviewOptions, legacy: boolean, converter: Converter,
 ): Promise<Result<WorkbookSheet>> {
@@ -160,7 +168,7 @@ async function openWorkbook(
     if (!sheet.ok) return sheet;
     const data = readWorkbookSheet(bytes, sheet.value);
     if (data.cells.length === 0) return ok(data);
-    const display = await converter.sheets!(staged, true);
+    const display = await displayOnce(converter)(bytes, 'display', () => converter.sheets!(staged, true));
     const exported = display.find(({ name }) => name === sheet.value);
     if (!exported) return fail({ kind: 'failed', message: `Could not read display text for ${sheet.value}.` });
     return ok(joinDisplayText(data, displayGridCells(exported.grid)));

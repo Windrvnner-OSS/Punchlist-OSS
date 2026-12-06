@@ -233,9 +233,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   deal. It refuses if the list changed and names any deal operations left alone (#1739).
 - A deal has no "Add an item": the checklist stays based on the master checklist.
 - **Turn Off Item** is in an item's ⋯ menu; a turned-off item stays in place, dimmed.
-- Decision: `import items` takes pasted text or a Word, RTF, OpenDocument text (`.odt`), or plain text file
-  (#1393, #118, #1739).
-  The model reads it, every line is accounted for, and lines left out are listed for selection with `--bring-in`.
+- Decision: `import items` takes pasted text, a Word, RTF, OpenDocument text (`.odt`), or plain text file,
+  or the exported Excel template (#1393, #118, #1739, #1896).
+  For pasted text and text documents, and for worksheets that are not the template, the model reads every line,
+  and omitted lines are listed for selection with `--bring-in`.
   A line brought in comes in exactly as written, its bullet or number included. The app keeps every item's wording
   as written and stores every line the model reads with its edge spaces and tabs. Here accuracy comes
   before cost: the standard model reads the whole list in one call and names each line's kind by a handle that no line's
@@ -244,6 +245,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   columns. Only a line the app built from cells (a table's rows, a paste's tab-separated lines) is read as a row of
   cells; any other line is text and is never split or altered, even where it holds " | " or a backslash. A list
   the service refuses as too long, or answers with a reply cut off, is read in halves, down to one line (#1227).
+- Decision: Checklists import from Excel through a designated template that the app exports (#1896).
+- Decision: The template export leaves five blank rows under each section to fill in (#1895).
 - A spreadsheet row brought in keeps every cell, separated by tabs, as a spreadsheet copies a row (#1061).
 - Findings is the worklist and the Checklist is the coverage record; nothing is opened or closed on the Checklist.
 - An opened gap says what is needed and which documents were read, naming any that couldn't be read.
@@ -365,7 +368,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   bytes for the same deal and destination until a successful write or a different destination (#1739).
 - Decision: `export questions --to` and `export findings --to` use the list order and filters, including
   Changed, Versions, and Reassess. Conflicts follow the list rules and question text matches word starts (#1739).
-- Decision: Hosted and MCP callers can use any absolute path on the host for all three commands. An existing file
+- Decision: Hosted and MCP callers can use any absolute path on the host for the four export commands. An existing file
   is never replaced; a destination that exists is refused (#1739).
 - The memo has no text in capitals, headings included.
 - Risks are rated High, Medium, or Low, only in the memo, by the model against the control file's definitions. A finding keeps its rating until the finding changes, so two memos agree. The memo carries no AI mark, only one disclaimer at the end. High prints in red; Medium and Low print in the text color.
