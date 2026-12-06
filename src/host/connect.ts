@@ -209,7 +209,8 @@ export async function launchArgs(install: Install): Promise<string[] | null> {
     if (sharedPath) await (await opendir(sharedPath)).close();
     const soffice = install.soffice();
     if (!soffice) return null;
-    const args = [path.resolve(install.home), path.resolve(soffice)];
+    // A found path is already absolute; resolving it as text would rewrite a `..` that follows a link.
+    const args = [path.resolve(install.home), path.isAbsolute(soffice) ? soffice : path.resolve(soffice)];
     return sharedPath ? args : [...args, 'setup'];
   } catch {
     return null;
