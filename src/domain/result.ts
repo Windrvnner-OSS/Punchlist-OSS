@@ -54,7 +54,7 @@ export type Failure =
     matches?: { id: string; name: string }[];
   }
   | { kind: 'storageFull'; message: string }
-  | { kind: 'unreachable'; message: string }
+  | { kind: 'unreachable'; message: string; cause?: string }
   // The service failed for this call. Meaning ranks can report the coverage they reached.
   | {
     kind: 'failed'; message: string; reason?: Reason; meaningIndex?: MeaningIndexStatus;

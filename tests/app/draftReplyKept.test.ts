@@ -593,6 +593,7 @@ describe('every reply gets its own five tries, start-up waits its turn, and two 
     await until(() => !w.store.liveRequests.has(opId), 5000);
     expect(w.now(q.id).draft?.status).toBe('failed');
     expect(w.store.hasKeptReply(opId)).toBe(true);
+    expect(w.now(q.id).draft?.error).toMatch(/could not be saved: .+/);        // the refusal's own words, not 'session ended'
     expect(pendingApply(w)).toBe(1);                                               // kept for the next start too
     await until(() => w.store.get().ui.toasts.some((t) => t.text === `Draft not saved: Q${q.n} has versions to choose between`));
     // the refusal says by its type, not by its words, that the cause is the open choice between versions

@@ -902,7 +902,7 @@ export class Store {
       return true;
     }
     if (result.error.kind !== 'rejected') return false;
-    await this.holdReply(opId, command, follow.input, result.error.kind);
+    await this.holdReply(opId, command, follow.input, result.error);
     this.sayHeld(opId, follow.input, result.error); // Said once held, so the notice counts it.
     return true;
   }
@@ -1121,14 +1121,15 @@ export class Store {
    * this text once the question is settled, and the reply's entry stays pending in this PC's journal for the next start
    * (written here if no try of it got one).
    */
-  private async holdReply(requestOpId: string, cmd: Command<any>, input: unknown, last: Failure['kind']) {
+  private async holdReply(requestOpId: string, cmd: Command<any>, input: unknown, error: Failure) {
     await this.keepReply(cmd, input);
-    if (!this.waitingReplies.has(requestOpId)) this.waitingReplies.set(requestOpId, { cmd, input, last, tries: 0, due: Infinity, gap: 0 });
-    else this.waitingReplies.get(requestOpId)!.last = last;
+    const refusal = { last: error.kind, why: error.message };
+    if (!this.waitingReplies.has(requestOpId)) this.waitingReplies.set(requestOpId, { cmd, input, ...refusal, tries: 0, due: Infinity, gap: 0 });
+    else Object.assign(this.waitingReplies.get(requestOpId)!, refusal);
     this.stopReply(requestOpId);
   }
   private async holdWaitingReply(id: string, reply: WaitingReply, error: Failure) {
-    await this.holdReply(id, reply.cmd, reply.input, error.kind);
+    await this.holdReply(id, reply.cmd, reply.input, error);
     this.sayHeld(id, reply.input, error);
   }
 
