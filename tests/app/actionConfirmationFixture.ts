@@ -5,7 +5,9 @@ import { resultValue } from '../../src/domain/result';
 import { seed } from '../host/hostLifecycleHarness';
 import { withCatalogHost } from '../host/dispatchCatalogFixture';
 
-export async function withSeededQuestion(work: (store: Store, input: Awaited<ReturnType<typeof seed>>) => Promise<void>) {
+export async function withSeededQuestion(
+  work: (store: Store, input: Awaited<ReturnType<typeof seed>>) => Promise<void>,
+) {
   let input!: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost((host) => work(host.active()!.store, input), async (options) => {
     input = await seed(options);
