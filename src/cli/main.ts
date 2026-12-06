@@ -12,6 +12,7 @@ import {
   allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers, type DealRow, type NumberedDeal,
 } from './current';
 import { commandHelp, topHelp, type EntryDescription } from './help';
+import { resolveFolderInput, type PathStyle } from './folderPaths';
 import { allowedFlagNames, booleanFlagNames, chooseRequest, kebab, propertiesOf } from './input';
 import { stageFileAtPath } from '../host/stageFile';
 import { hostedIntakeRequired } from '../app/intakeFile';
@@ -30,6 +31,8 @@ export interface CatalogClient {
 interface Deps {
   argv: string[];
   home: string;
+  cwd?: string;
+  pathStyle?: PathStyle;
   pageSize: number;
   rows: readonly TypedRow[];
   descriptions: readonly EntryDescription[];
@@ -407,12 +410,19 @@ async function sendRequest(
   context: Context, { name, input }: { name: string; input: Record<string, unknown> },
   shown: DealLabel | null, deals: readonly NumberedDeal[],
 ): Promise<number> {
-  const { client, report, row } = context;
+  const { client, report, row, deps } = context;
   if (TERMINAL_ONLY.includes(name) && !interactive(context)) {
     const message = 'Deleting a deal needs you at a terminal: run this command there and type the deal\'s name.';
     return report.show(row.name, shown, fail(rejected(message)));
   }
-  const request: CatalogRequest = context.base === undefined ? { name, input } : { name, input, base: context.base };
+  const resolved = resolveFolderInput(name, input, deps.cwd, deps.pathStyle);
+  if (!resolved.ok) {
+    return resolved.error.kind === 'invalid'
+      ? report.usage(row.name, resolved.error.message)
+      : report.show(row.name, shown, resolved);
+  }
+  const request: CatalogRequest = { name, input: resolved.value };
+  if (context.base !== undefined) request.base = context.base;
   const withFile = await attachFile(context, request);
   if (typeof withFile === 'number') return withFile;
   const sent = await finish(context, await client.dispatch(withFile));
