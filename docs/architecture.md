@@ -223,7 +223,18 @@ unusable one fails and the chat asks it again in a new conversation, as it does 
 The CLI starts `host.mjs` only if it cannot connect to its install's local endpoint. The host reserves ownership
 before composing the backend and booting the Store. Inherited process IPC reports startup success or failure.
 Commands then use the local catalog endpoint, with a user-scoped named pipe on Windows or a private Unix socket
-on Linux. The handshake checks the protocol version and install identity. Each host process has its own epoch.
+on Linux. The handshake checks the protocol version and canonical install ID. Each host process has its own epoch.
+
+The caller sends a fresh challenge and checks the host's proof before opening the catalog channel. The owning host
+with outside access enabled replaces the per-start key in the canonical install home. Linux restricts the file to
+the current user and Windows protects it with current-user DPAPI bound to the install ID. The key is never sent
+over either transport (#1884).
+
+Both ends bound the public hello to 4 KiB before the line feed and close the peer if the exchange exceeds
+`control.timings.hostHello`. A connector timeout before proof verification reports the endpoint busy without
+starting another host. An invalid proof or unreadable key refuses the connection. Later public requests allow
+48 MiB per frame before the line feed. File staging sends the whole file in decoded chunks of up to 32 MiB, and
+replies keep their existing payloads, including the full worksheet for `ReadSheet` without a range (#1884).
 
 `src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. `team` uses the configured
 shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
