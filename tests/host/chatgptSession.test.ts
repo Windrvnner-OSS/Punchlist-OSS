@@ -1,16 +1,74 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { memorySession } from '../../src/host/chatgptSession';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fileSession } from '../../src/host/chatgptSession';
 import { chatgptSignIn } from '../../src/host/chatgptSignIn';
-import { ISSUED, ISSUER, standIn, tokenReply } from './chatgptStandIn';
+import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
 import { standInForLoopback } from './oauthStandIn';
 
-it('holds account state for one host run only', () => {
-  const first = memorySession();
+describe('file session', () => {
   const session = { hostId: 'urn:uuid:test', clientId: 'oaiapp_test', refreshToken: 'test-refresh' };
-  first.write(session);
-  expect(first.read()).toEqual(session);
-  expect(memorySession().read()).toBeUndefined();
+  let folder: string;
+  beforeEach(() => { folder = fs.mkdtempSync(path.join(os.tmpdir(), 'session-')); });
+  afterEach(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const file = () => path.join(folder, 'nested', 'chatgpt-session.json');
+
+  it('is read back by a new store on the same file, as after a host restart', () => {
+    fileSession(file()).write(session);
+    expect(fileSession(file()).read()).toEqual(session);
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps the file for its owner only', () => {
+    fileSession(file()).write(session);
+    expect(fs.statSync(file()).mode & 0o777).toBe(0o600);
+  });
+
+  it('leaves no working files beside the saved one', () => {
+    const store = fileSession(file());
+    store.write(session);
+    store.write({ ...session, refreshToken: 'next' });
+    expect(fs.readdirSync(path.dirname(file()))).toEqual(['chatgpt-session.json']);
+  });
+
+  it('reads nothing when there is no file, and clearing twice is fine', () => {
+    const store = fileSession(file());
+    expect(store.read()).toBeUndefined();
+    store.write(session);
+    store.clear();
+    store.clear();
+    expect(fileSession(file()).read()).toBeUndefined();
+  });
+
+  it.each(['', 'not json', '{}', '{"hostId":5}', '{"hostId":"urn:uuid:x","refreshToken":7}'])(
+    'treats an unusable file (%j) as signed out and replaces it on the next write', (content) => {
+      fs.mkdirSync(path.dirname(file()));
+      fs.writeFileSync(file(), content);
+      const store = fileSession(file());
+      expect(store.read()).toBeUndefined();
+      store.write(session);
+      expect(fileSession(file()).read()).toEqual(session);
+    });
+
+  it('keeps only the three session fields', () => {
+    fs.mkdirSync(path.dirname(file()));
+    fs.writeFileSync(file(), JSON.stringify({ ...session, extra: 'x' }));
+    expect(fileSession(file()).read()).toEqual(session);
+  });
+
+  it('refuses a write it cannot save, but the running host keeps the session in memory', () => {
+    fs.writeFileSync(path.join(folder, 'nested'), 'a file where the folder should be');
+    const store = fileSession(file());
+    expect(() => store.write(session)).toThrow();
+    expect(store.read()).toEqual(session);
+    expect(fileSession(file()).read()).toBeUndefined();
+  });
+
+  it('does not put the saved tokens in a write error', () => {
+    fs.writeFileSync(path.join(folder, 'nested'), 'blocked');
+    expect(() => fileSession(file()).write(session)).toThrow(/^(?!.*test-refresh)/s);
+  });
 });
 
 describe('account session after pasted approval', () => {
@@ -18,7 +76,7 @@ describe('account session after pasted approval', () => {
 
   function setup(spent: boolean) {
     standInForLoopback();
-    const store = memorySession();
+    const { store } = memoryStore();
     const identity = standIn();
     const controller = new AbortController();
     if (spent) {
