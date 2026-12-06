@@ -142,6 +142,7 @@ it('passes a clean pull request with ordinary role prose and allowed addresses',
 it.each([
   'Once the user confirmed the dialog, the app deletes it.',
   'If the user approved the merge, retry.',
+  'when the user said no',
   'The end user confirms the import before the app writes any records.',
   `${request} email only`,
 ])('allows ordinary workflow wording in a pull request: %s', async (body) => {

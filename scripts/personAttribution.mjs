@@ -4,10 +4,11 @@
 
 const CREDIT_VERBS = 'wants?|wanted|asks?|asked|says?|said|decides?|decided|prefers?|preferred|requested';
 const OWNER_ROLE = '(?:(?:app|project|current|product)\\s+)?(?:owner|maintainer)';
-// A role followed by say, says, or said credits speech, even a bare refusal; no documented workflow uses it.
-// Descriptions of an approval or confirmation remain ordinary product prose.
+// The bare refusal in the workflow fixtures describes an app event, not a decision credit (#1890).
+// Keep only that clause, not direct speech or a refusal of a particular proposal.
+const BARE_REFUSAL = '(?<=\\bwhen\\s+)the\\s+user\\s+said\\s+no(?=[.!?,:;\'")]|[ \\t]*$)';
 const ROLE_VERB = new RegExp(
-  `(?<!")\\bthe\\s+(?:${OWNER_ROLE}|user)(?:'s)?\\s+(?:${CREDIT_VERBS})\\b`,
+  `(?<!")\\b(?!${BARE_REFUSAL})the\\s+(?:${OWNER_ROLE}|user)(?:'s)?\\s+(?:${CREDIT_VERBS})\\b`,
   'gi',
 );
 const EMAIL = /[A-Za-z0-9._%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})/g;

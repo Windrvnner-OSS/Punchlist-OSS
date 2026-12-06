@@ -70,7 +70,8 @@ describe('credits to a person', () => {
   it.each([
     `The ${'user'} said to add this option.`,
     `The ${'user'} says the stripe must be red.`,
-    `when the ${'user'} said no`,
+    `The ${'user'} said no.`,
+    `When the ${'user'} said no to using glass, the draft changed.`,
   ])('flags direct speech credits: %s', (text) => {
     expect(personAttributionIn(text)).toEqual(['a decision credited to a person']);
   });
@@ -85,6 +86,8 @@ describe('credits to a person', () => {
   it.each([
     'Once the user confirmed the dialog, the app deletes it.',
     'If the user approved the merge, retry.',
+    'when the user said no',
+    'When the user said no, the app stopped.',
     'The user told the app to stop.',
     'The assigned user wants notifications.',
     'The record owner decides whether to share the file.',
