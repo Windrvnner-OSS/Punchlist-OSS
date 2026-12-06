@@ -49,3 +49,62 @@ it('the hosted catalog marks only the named questions seen', async () => {
     await app.repo.close();
   }
 });
+
+/** A deal of 200 questions whose log holds a recorded update that changed every response. */
+async function updatedLog() {
+  const app = recoveryApp();
+  const { store } = app;
+  const dealId = await recoveryDeal(app);
+  expect(await keepImportedLog(store, dealId, { ...importedLog, path: PATH })).toMatchObject({ ok: true });
+  const rows = Array.from({ length: 200 }, (_, index) => [String(index + 1), `Question ${index + 1}`, '']);
+  const prepared = prepareImport(rows, importedLog.mapping);
+  expect(await store.dispatch(ImportQuestions, { dealId, rows: prepared.rows }, { quiet: true }))
+    .toMatchObject({ ok: true });
+  const questions = dealQuestions(store.get(), dealId);
+  const changed = Object.fromEntries(questions.map(({ id }) => [id, { response: 'Previous response' }]));
+  const record = async (extra: { version?: string } = {}) => {
+    const log = logOf(store, dealId)!;
+    const last = { at: '2026-11-15T10:00:00.000Z', by: '', archive: '', sent: {}, changed, ...extra };
+    expect(await store.dispatch(RecordQaLogExport, { dealId, name: log.name, last }, { quiet: true }))
+      .toMatchObject({ ok: true });
+  };
+  const marked = () => questions.filter(({ id }) => qaChanged(store.get(), store.get().questions[id]).length);
+  return { app, store, dealId, questions, record, marked };
+}
+
+it('a second update stamped the same time is a new update, so its changes are not seen', async () => {
+  const { app, store, dealId, questions, record, marked } = await updatedLog();
+  try {
+    await record();
+    const first = logOf(store, dealId)!.last!.version;
+    expect(first).toEqual(expect.any(String));
+    const catalog = createCatalogSession(store);
+    const seen = await catalog.dispatch({
+      name: 'MarkQuestionsSeen', input: { dealId, questions: questions.map(({ id }) => id) },
+    });
+    expect(seen).toMatchObject({ ok: true });
+    expect(marked()).toHaveLength(0);
+    await record();
+    expect(logOf(store, dealId)!.last!.version).not.toBe(first);
+    expect(marked()).toHaveLength(questions.length);
+  } finally {
+    store.closing();
+    await app.repo.close();
+  }
+});
+
+it('an update that carries the version of the last one keeps the questions already seen', async () => {
+  const { app, store, dealId, questions, record, marked } = await updatedLog();
+  try {
+    await record();
+    const { version } = logOf(store, dealId)!.last!;
+    const catalog = createCatalogSession(store);
+    await catalog.dispatch({ name: 'MarkQuestionsSeen', input: { dealId, questions: [questions[0].id] } });
+    await record({ version });
+    expect(logOf(store, dealId)!.last!.version).toBe(version);
+    expect(marked()).toHaveLength(questions.length - 1);
+  } finally {
+    store.closing();
+    await app.repo.close();
+  }
+});

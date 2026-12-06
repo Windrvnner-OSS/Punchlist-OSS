@@ -120,13 +120,13 @@ describe('ListQuestions filters', () => {
     const state = made.store.get();
     const [first, second] = dealQuestions(state, dealId);
     const changed = { [first.id]: { response: 'Awaiting counsel', priority: 'Low' } };
-    state.deals[dealId].qaLogs = [{ last: { at: '2026-11-03', changed } } as never];
+    state.deals[dealId].qaLogs = [{ last: { at: '2026-11-03', version: 'op_update', changed } } as never];
     const marks = async (id: string) => (await list(made, dealId)).items.find((row) => row.id === id)?.marks;
     expect(await marks(first.id)).toMatchObject({
       changed: ['response', 'priority'], was: { response: 'Awaiting counsel', priority: 'Low' },
     });
     expect((await marks(second.id))?.was).toEqual({});
-    state.prefs.qaSeen[first.id] = '2026-11-03';
+    state.prefs.qaSeen[first.id] = 'op_update';
     expect([(await marks(first.id))?.changed, (await marks(first.id))?.was]).toEqual([[], {}]);
   });
 

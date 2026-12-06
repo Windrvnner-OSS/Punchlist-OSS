@@ -5,10 +5,10 @@ import { qaChanged, qaListed } from '../../src/app/state';
 import type { Question } from '../../src/domain/model';
 
 const q = (id: string, status: string) => ({ id, dealId: 'd', n: 1, text: 'Lock-up ratio?', response: '', askedBy: '', workstream: 'Legal', status }) as unknown as Question;
-const at = '2026-11-15T16:02:00.000Z';
+const at = 'op_01HZZZZZZZZZZZZZZZZ0000001';
 const state = (qaSeen: Record<string, string> = {}) => ({
   conflicts: { pc: { kind: 'question', id: 'pc', dealId: 'd', versions: [{ data: { status: 'open' } }, { data: { status: 'answered' } }] } },
-  deals: { d: { qaLogs: [{ last: { at, changed: { chg: { response: '1.25x' } } } }] } },
+  deals: { d: { qaLogs: [{ last: { version: at, changed: { chg: { response: '1.25x' } } } }] } },
   prefs: { qaSeen },
 }) as never;
 const F = (status: string) => ({ status, workstream: '', text: '' }) as never;
@@ -17,7 +17,7 @@ describe('Q&A marks', () => {
   it('Changed lists the fields taken in from the log until the question is opened after that update', () => {
     expect(qaChanged(state(), q('chg', 'open'))).toEqual(['response']);
     expect(qaChanged(state({ chg: at }), q('chg', 'open'))).toEqual([]);
-    expect(qaChanged(state({ chg: '2026-11-01T00:00:00.000Z' }), q('chg', 'open'))).toEqual(['response']);   // opened after an earlier update only
+    expect(qaChanged(state({ chg: 'op_earlier_update' }), q('chg', 'open'))).toEqual(['response']);   // seen after an earlier update only
   });
   it('a question in two versions is listed under either version’s status, and Changed lists unseen log edits', () => {
     const s = state(); const pc = q('pc', 'answered'), chg = q('chg', 'open'), plain = q('plain', 'closed');

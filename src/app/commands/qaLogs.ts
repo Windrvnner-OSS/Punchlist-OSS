@@ -25,7 +25,8 @@ export const KeepQaLog = define({
   input: z.object({
     dealId: DealId,
     log: QaLog.omit({ last: true }).describe('The log\'s file and where its table is'),
-    created: QaLog.shape.last.describe('The baseline written when creating the first workbook'),
+    created: QaLog.shape.last.unwrap().omit({ version: true }).optional()
+      .describe('The baseline written when creating the first workbook'),
   }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
@@ -36,7 +37,8 @@ export const KeepQaLog = define({
     if (linked && (input.created || !sameLogFile(linked, input.log))) {
       return fail(rejected('This deal already has a Q&A log'));
     }
-    const log = QaLog.parse({ ...linked, ...input.log, ...(input.created ? { last: input.created } : {}) });
+    const created = input.created && { last: { ...input.created, version: ctx.opId } };
+    const log = QaLog.parse({ ...linked, ...input.log, ...created });
     // one file is one deal's log, even when two PCs import it into two deals at once (#38)
     const taken = fileTaken(state, d.id, log.file, log.folder, 'Choose another file');
     if (taken) return fail(rejected(taken));
@@ -101,7 +103,8 @@ export const RecordQaLogExport = define({
   input: z.object({
     dealId: DealId,
     name: z.string().min(1).describe('The name of the log'),
-    last: QaLog.shape.last.unwrap().describe('What the update wrote to the log\'s file'),
+    last: QaLog.shape.last.unwrap().partial({ version: true })
+      .describe('What the update wrote to the log\'s file; its version only when it keeps the marks of the last update'),
     dealRev: z.number().int().optional()
       .describe('The deal revision when the linked Q&A log was checked for this write'),
     source: z.object({
@@ -114,7 +117,8 @@ export const RecordQaLogExport = define({
   plan(state, input, ctx) {
     const deal = state.deals[input.dealId];
     if (!deal) return fail(notFound('Deal not found', input.dealId));
-    const logs = deal.qaLogs.map((log) => (log.name === input.name ? { ...log, last: input.last } : log));
+    const last = { ...input.last, version: input.last.version ?? ctx.opId };
+    const logs = deal.qaLogs.map((log) => (log.name === input.name ? { ...log, last } : log));
     const expectedRev = input.source?.dealRev ?? input.dealRev ?? deal.rev;
     // #1739: A queued export must still be updating the association it read.
     if (input.dealRev !== undefined

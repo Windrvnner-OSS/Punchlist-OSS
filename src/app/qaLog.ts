@@ -41,13 +41,13 @@ export const logOf = (store: Store, dealId: string): QaLog | undefined => store.
 /** Mark this question’s current log update seen and forget marks from older updates. */
 export function markQaLogSeen(store: Store, questionId: string): Result<void> {
   const state = store.get();
-  const updateOf = (id: string) => state.deals[state.questions[id]?.dealId]?.qaLogs[0]?.last?.at;
-  const at = updateOf(questionId);
+  const updateOf = (id: string) => state.deals[state.questions[id]?.dealId]?.qaLogs[0]?.last?.version;
+  const version = updateOf(questionId);
   const question = state.questions[questionId];
-  if (at === undefined || !question || !qaChanged(state, question).length) return ok(undefined);
+  if (version === undefined || !question || !qaChanged(state, question).length) return ok(undefined);
   const stale = Object.entries(state.prefs.qaSeen).filter(([id, when]) => updateOf(id) !== when);
   return savePreferenceChange(store, ({ qaSeen }) => {
-    const next = { ...qaSeen, [questionId]: at };
+    const next = { ...qaSeen, [questionId]: version };
     for (const [id, when] of stale) {
       if (next[id] === when && id !== questionId) delete next[id];
     }
