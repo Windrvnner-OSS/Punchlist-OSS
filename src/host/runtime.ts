@@ -74,6 +74,8 @@ export function createFolderRuntime(
   let booted!: () => void;
   const bootEnded = new Promise<void>((resolve) => { booted = resolve; });
   backend.beforeIndexedFirstPass = (dealId) => bootEnded.then(() => indexedKeyInformation(store, dealId));
+  // a foreground check keeps its own folder-wait deadline, so it waits only for a lookup that is already running
+  backend.runningKeyInformation = (dealId) => pendingKeyInformation(store, dealId);
   // No pointer rests on a notice here, so a notice stays until it is dismissed or run (#1739).
   store.holdToasts();
   const work = new StoreLifetime(time);

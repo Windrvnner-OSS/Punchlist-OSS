@@ -17,6 +17,7 @@ export class IndexedFirstPass {
     private readonly local: Pick<Folder, 'read' | 'write'>,
     private readonly ai: () => FirstPassAi,
     private readonly beforePass: (dealId: string) => Promise<unknown> | undefined,
+    private readonly runningLookup: (dealId: string) => Promise<unknown> | undefined = () => undefined,
   ) {}
 
   /** What a deal's check or first pass waits for first: its key-information lookup, when one is due (#1739). */
@@ -38,8 +39,8 @@ export class IndexedFirstPass {
       const work = this.owed.get(input.dealId);
       if (work) work.checking = true;
       // a check of everything reads the parties once, so it too waits for the lookup that fills them (#1739)
-      // with no owed pass (indexing ended for another reason) it asks for the deal's lookup afresh
-      await (work ? work.ready : this.lookupEnded(input.dealId));
+      // with no owed pass it waits only for a lookup already running, never for a folder look past its own deadline
+      await (work ? work.ready : this.runningLookup(input.dealId)?.catch(() => undefined));
       try {
         return await checkAll(input);
       } finally {

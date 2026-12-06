@@ -63,9 +63,8 @@ it('holds a foreground check for a lookup running with no first pass owed (#1739
   const calls: string[] = [];
   const lookup = gate();
   const ai = fakeAi(calls) as { checkAll: (input: { dealId: string }) => Promise<unknown> };
-  const pass = new IndexedFirstPass(memoryFolder(), () => ai as never, () => lookup.promise.then(() => {
-    calls.push('lookup ended');
-  }));
+  const ended = () => lookup.promise.then(() => { calls.push('lookup ended'); });
+  const pass = new IndexedFirstPass(memoryFolder(), () => ai as never, () => { throw new Error('not asked'); }, ended);
   pass.start();
   const checking = ai.checkAll({ dealId: 'd1' });
   await Promise.resolve();

@@ -86,6 +86,8 @@ export interface Backend {
   person(): string | null;
   /** The host can hand off indexed documents to the Store before the first pass. */
   beforeIndexedFirstPass?: (dealId: string) => Promise<unknown> | undefined;
+  /** A lookup already running for the deal, which a foreground check with no first pass owed waits for (#1739). */
+  runningKeyInformation?: (dealId: string) => Promise<unknown> | undefined;
   /** look at the model service's file store and take out what is over its limit; the shell runs it on a timer. Returns how many were taken out. */
   trim(): Promise<number>;
   /** Wait until every first pass started by indexing has ended (for tests and an orderly close). */
@@ -136,7 +138,10 @@ export function composeBackend(o: BackendOptions): Backend {
   let ai: ReturnType<typeof nodeAi>;
   const meaning = control.search.meaningSearch ? o.meaning : undefined;
   const index = wordIndex(local);                 // each PC's own, in its local folder
-  const indexedPass = new IndexedFirstPass(local, () => ai, (dealId) => backend.beforeIndexedFirstPass?.(dealId));
+  const indexedPass = new IndexedFirstPass(
+    local, () => ai, (dealId) => backend.beforeIndexedFirstPass?.(dealId),
+    (dealId) => backend.runningKeyInformation?.(dealId),
+  );
   const docs = nodeDocuments({
     index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
     meaning, settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),
