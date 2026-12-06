@@ -58,6 +58,12 @@ test('the MCP flag is on unless a command turns it off', () => {
 
 const rowNamed = (name: string) => TYPED_NAMES.find((row) => row.name === name)!;
 
+test('open is available locally and does not name a catalog entry', () => {
+  const open = rowNamed('open');
+  expect(open.planned).toBeUndefined();
+  expect(open.entries).toEqual([]);
+});
+
 test('a row that names several public entries says which one each call runs, and none shadows another', () => {
   for (const row of TYPED_NAMES) {
     if (row.entries.length < 2 || row.planned) continue;

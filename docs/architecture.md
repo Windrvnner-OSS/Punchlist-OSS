@@ -721,7 +721,8 @@ dismissing suggestions. Checking keeps the verdict for that wording and dismissi
 
 `src/cli/` is a client of the host like any other. `run` (`main.ts`) parses the words and flags (`argv.ts`), resolves
 the typed name to a row of the typed-name table (`resolve.ts`), picks the entry the table names for the words and
-flags typed (`entryFor`), and builds its input (`input.ts`). A deal number from `deals` is the deal's place in an
+flags typed (`entryFor`), and builds its input (`input.ts`). The `open` row names no catalog entry. The CLI uses
+the existing deal lookup and saves the selected deal locally. A deal number from `deals` is the deal's place in an
 append-only record of the deals seen on this install (`current.ts`), so a number never names another deal; a deleted
 deal's number is refused until `deals` is run. Every request carries the deal explicitly. Results print through `output.ts` as text or the JSON envelope. The runner holds no business rule.
 
