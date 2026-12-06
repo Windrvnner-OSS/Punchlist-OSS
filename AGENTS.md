@@ -145,8 +145,9 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
 - Only `npm run e2e:live` (sets `PUNCHLIST_LIVE=1`) and `npm run ai:check` use the key;
   every other run ignores it. Never export `PUNCHLIST_LIVE=1` in a shell. Never export `PUNCHLIST_AI_CHECK` in a
   shell either: with it set, every plain test run includes the paid AI check (`vitest.config.ts`). `npm run ai:check`
-  reads `.env` only for the Claude backend. Live runs make paid calls, so they are rare. Claude sends every tier to
-  Haiku by default. `PUNCHLIST_LIVE_ROUTING=1` routes each tier to its configured Claude model.
+  reads `.env` only for the Claude backend. Live runs make paid calls, so they are rare. Only the live tests send every
+  Claude tier to Haiku by default (`PUNCHLIST_LIVE_ROUTING=1` routes each tier to its configured model); a real run
+  always uses each tier's own model.
 - A pre-commit check (`scripts/check-secrets.mjs`) blocks keys and `.env` files; with `--all` (CI) it also scans
   the text each branch commit adds.
 - The end user manages security around the app (network, sign-in, and devices). Don't over-engineer it. The app's own basics still hold: no secrets in the repo, careful input handling, robust error handling, and self-recovery.

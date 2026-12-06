@@ -83,8 +83,10 @@ describe('one model setting for every provider', () => {
     if (provider !== 'chatgpt') expect(await firstRequest(config, 'fast')).toContain('models.example.test');
   });
 
-  it('sends every Claude tier to models.fast unless live routing is on (the Haiku-by-default decision)', async () => {
-    expect(await firstRequest(configured('claude'), 'thorough')).toContain('shared-fast');
+  it('sends each Claude tier to its own shared model', async () => {
+    for (const tier of ['fast', 'standard', 'thorough'] as const) {
+      expect(await firstRequest(configured('claude'), tier)).toContain(`shared-${tier}`);
+    }
   });
 
   it('asks a gateway the way models.api says, and an OpenAI-compatible server too', async () => {
