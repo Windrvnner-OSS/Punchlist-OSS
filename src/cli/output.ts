@@ -1,3 +1,4 @@
+import { kebab } from './input';
 import type { ActionOutcome } from '../app/dispatchCatalog';
 import type { Failure, Result } from '../domain/result';
 import { singleLineDisplayText } from '../domain/displayText';
@@ -25,8 +26,19 @@ function fixFor(error: Failure): string {
   return (reason && FIXES[reason]) || FIXES[error.kind];
 }
 
+/** Hosted validation preserves the schema path, including the row and field inside a JSON flag. */
+function failureMessage(error: Failure): string {
+  if (error.kind !== 'invalid' || !error.fields) return error.message;
+  const path = Object.keys(error.fields).find(Boolean);
+  if (!path) return error.message;
+  const [name, ...nested] = path.split('.');
+  const flag = name === 'dealId' ? 'deal' : kebab(name);
+  const detail = nested.length ? ` (${nested.join('.')})` : '';
+  return `--${flag}${detail}: ${error.fields[path]}`;
+}
+
 function failureBody(error: Failure, fix?: string) {
-  const body: Record<string, unknown> = { code: error.kind, message: error.message, fix: fix ?? fixFor(error) };
+  const body: Record<string, unknown> = { code: error.kind, message: failureMessage(error), fix: fix ?? fixFor(error) };
   if ('reason' in error && error.reason) body.reason = error.reason;
   if ('matches' in error && error.matches) body.matches = error.matches;
   if ('meaningIndex' in error && error.meaningIndex) body.meaningIndex = error.meaningIndex;
@@ -37,7 +49,7 @@ function failureBody(error: Failure, fix?: string) {
 function dataOf(outcome: ActionOutcome, undoable: boolean): unknown {
   if (outcome.kind === 'action') return outcome.data;
   if (outcome.kind === 'command') {
-    const data: Record<string, unknown> = { opId: outcome.opId };
+    const data: Record<string, unknown> = { opId: outcome.opId, ...outcome.created };
     if (outcome.unchanged) data.unchanged = true;
     if (undoable && !outcome.unchanged) data.undo = { command: 'undo', handle: outcome.opId };
     return data;
@@ -49,7 +61,7 @@ function dataOf(outcome: ActionOutcome, undoable: boolean): unknown {
   return outcome;
 }
 
-const isPage = (data: unknown): data is { items: object[]; page: number; pages: number; total: number } =>
+const isPage = (data: unknown): data is { items: (object | string)[]; page: number; pages: number; total: number } =>
   typeof data === 'object' && data !== null && Array.isArray((data as { items?: unknown }).items)
   && typeof (data as { page?: unknown }).page === 'number';
 
@@ -62,7 +74,8 @@ export function textJson(value: unknown, indent = 0): string {
 }
 
 /** One record as `name=value` pairs; a nested value is kept as JSON, so nothing the host returned is dropped. */
-const recordLine = (record: object) => Object.entries(record)
+const recordLine = (record: object | string) => typeof record === 'string' ? singleLineDisplayText(record)
+  : Object.entries(record)
   .filter(([, value]) => value !== undefined && value !== null)
   .map(([name, value]) => {
     const shown = scalar(value) ? singleLineDisplayText(String(value)) : textJson(value);

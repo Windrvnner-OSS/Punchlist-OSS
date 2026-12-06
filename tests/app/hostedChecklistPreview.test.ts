@@ -81,7 +81,7 @@ it('includes selected source lines as written and applies both model toggles', a
   unchanged();
 });
 
-it('uses the exact worksheet, heading row and physical columns without a model read', async () => {
+it.each(['Diligence', 'dILIGENCE'])('uses worksheet %s, heading and columns without a model read', async (sheet) => {
   const { store, read, dispatch, unchanged } = await previewFixture();
   store.services.fs.readPath = async () => file('Checklist.xlsx', 'Workbook fixture');
   const sheets = [
@@ -95,7 +95,7 @@ it('uses the exact worksheet, heading row and physical columns without a model r
     return table ? ok(table) : fail({ kind: 'invalid', message: 'No table' });
   };
   const input = {
-    path: '/imports/Checklist.xlsx', layer: 'broad', sheet: 'Diligence', headerRow: 3,
+    path: '/imports/Checklist.xlsx', layer: 'broad', sheet, headerRow: 3,
     columns: { item: 3, section: 1, subsection: 4 }, askSame: false, askReword: false,
   };
   expect(previewData(await dispatch(input))).toMatchObject({

@@ -61,6 +61,7 @@ export const REOPEN_EVERY_MS = 30_000;
 type ClosableBackend = { close(): Promise<void> };
 type Starter<B, R = B> = (folder: string, from: B | null) => R;
 type FolderCheck = (folder: string) => string | null;
+type FolderSelection = { check: FolderCheck; create?: true };
 type KeeperOptions<B> = {
   localPath: string;
   committed?: () => void;
@@ -206,14 +207,14 @@ class FolderKeeper<B extends ClosableBackend> {
     return false;
   }
 
-  private async changeTo(next: string, existing?: FolderCheck): Promise<Result<void>> {
+  private async changeTo(next: string, selection?: FolderSelection): Promise<Result<void>> {
     let made: string | undefined;
     try {
-      if (!existing) made = fs.mkdirSync(next, { recursive: true });
+      if (!selection || selection.create) made = fs.mkdirSync(next, { recursive: true });
     } catch (error) {
       return refusedFolder(plainReason(error));
     }
-    const reason = (existing ?? this.options.usable ?? unusable)(next);
+    const reason = (selection?.check ?? this.options.usable ?? unusable)(next);
     if (reason) {
       if (made) unmake(next, made);
       return refusedFolder(reason);
@@ -224,7 +225,8 @@ class FolderKeeper<B extends ClosableBackend> {
       if (made) unmake(next, made);
       return fail({ kind: 'failed', message: STILL_SAVING });
     }
-    return this.finishSwitch(next, before, made, wasFailed, existing);
+    const recheck = selection?.create ? undefined : selection?.check;
+    return this.finishSwitch(next, before, made, wasFailed, recheck);
   }
 
   private async finishSwitch(
@@ -252,8 +254,8 @@ class FolderKeeper<B extends ClosableBackend> {
     return ok(undefined);
   }
 
-  /** With an existing-folder check, refuse an absent target instead of creating it (#1739). */
-  use = async (next: string, existing?: FolderCheck): Promise<Result<void>> => {
+  /** A supplied selection policy must explicitly allow directory creation (#1929). */
+  use = async (next: string, selection?: FolderSelection): Promise<Result<void>> => {
     if (typeof next !== 'string' || !path.isAbsolute(next)) {
       return fail({ kind: 'invalid', message: 'Choose a folder on this PC.' });
     }
@@ -264,7 +266,7 @@ class FolderKeeper<B extends ClosableBackend> {
     if (same && this.current) return ok(undefined);
     // #1739: Let rollback restore the original backend and its document tokens.
     if (this.lingering || (same && this.recovering)) return fail({ kind: 'failed', message: STILL_SAVING });
-    return this.transition(() => this.changeTo(next, existing));
+    return this.transition(() => this.changeTo(next, selection));
   };
 
   state(): { path: string | null; missing?: string } {

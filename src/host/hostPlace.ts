@@ -9,11 +9,10 @@ import type { FolderRuntime } from './runtime';
 
 type ChangeFolder = (folder: string) => Promise<Result<void>>;
 
-export function teamFolderProblem(folder: string): string | null {
+export function teamFolderProblem(folder: string, allowEmpty = false): string | null {
   try {
     const entries = readdirSync(folder, { withFileTypes: true });
-    // A new team's first folder is empty; any other folder must already hold Punchlist records.
-    if (entries.length > 0 && !hasTeamRecords(entries)) return 'it does not hold Punchlist records';
+    if (!(allowEmpty && entries.length === 0) && !hasTeamRecords(entries)) return 'it does not hold Punchlist records';
     return unusable(folder);
   } catch (error) {
     return plainReason(error);
@@ -31,7 +30,8 @@ export function hostPlace(
     async use(folder) {
       if (!path.isAbsolute(folder)) return fail(invalid('Choose a folder on this PC.'));
       const current = status().path;
-      if (current && sameFolder(current, folder)) return ok(undefined);
+      if (current === null) return use(folder);
+      if (sameFolder(current, folder)) return ok(undefined);
       const problem = teamFolderProblem(folder);
       return problem ? fail(invalid(`That folder can’t be used: ${problem}.`)) : use(folder);
     },

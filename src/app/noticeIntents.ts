@@ -21,7 +21,7 @@ export type NoticeWork = (
   retry: (opId: string) => Promise<Result<ActionOutcome>>, live: () => boolean,
 ) => Promise<Result<ActionOutcome> & { keepNotice?: boolean }>;
 
-type NoticeSignIn = 'local' | 'intelligence';
+type NoticeSignIn = 'local' | 'modelService';
 type NoticeIntent = {
   actor: string | undefined;
   running: boolean;
@@ -68,6 +68,13 @@ export class NoticeIntents {
     return { label, intentId };
   }
 
+  /** The notice stays for its words, but no longer offers an action that can run only once. */
+  private withdrawAction(noticeId: number) {
+    this.store.ui((ui) => ({
+      toasts: ui.toasts.map((toast) => (toast.id === noticeId ? { ...toast, action: undefined } : toast)),
+    }));
+  }
+
   prune(notices: Notice[]) {
     const visible = new Set(notices.map(({ action }) => action?.intentId));
     for (const id of this.intents.keys()) {
@@ -83,7 +90,7 @@ export class NoticeIntents {
       return fail(notFound('The notice action is no longer available'));
     }
     if (intent.running) return commandBusy();
-    const unavailable = intent.signIn === 'intelligence' ? this.store.readOnly() : null;
+    const unavailable = intent.signIn === 'modelService' ? this.store.readOnly() : null;
     if (unavailable) {
       this.store.toast(notice.text, notice.glyph, notice.action, true, notice.more, notice.cut, notice.dealIds);
       this.store.hideToast(notice.id);
@@ -93,7 +100,10 @@ export class NoticeIntents {
     intent.running = true;
     try {
       const result = await settled(() => intent.run(retry, live));
-      if (result.ok || !keepNoticeAfter(result)) this.intents.delete(intentId);
+      if (result.ok || !keepNoticeAfter(result)) {
+        this.intents.delete(intentId);
+        this.withdrawAction(notice.id);
+      }
       if (!result.ok) this.store.toast(result.error.message, 'warn');
       return result;
     } finally {

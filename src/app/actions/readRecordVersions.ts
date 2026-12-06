@@ -10,7 +10,7 @@ import { storedConflict, type Conflict } from '../state';
 import { dealField, pageField, paged, readDeal } from './reads';
 
 
-/** Family link clashes are read with `ListFamilies`; a firm checklist clash is in no deal, so every deal lists it. */
+/** ListFamilies reads family link clashes. Firm checklist clashes are listed with or without a deal. */
 const CONFLICT_KINDS = ['question', 'finding', 'deal', 'item', 'firmList'] as const;
 
 /** What names a record in a clash: the words of its first readable version, or nothing. */
@@ -22,19 +22,20 @@ function titleOf(conflict: Conflict): string {
 
 export const Conflicts = defineAction({
   name: 'Conflicts',
-  description: 'List the records in two versions, each with who wrote it, on which PC and when, a page at a time',
+  description: 'List records in two versions with who wrote them, on which PC and when. With no deal, list firm lists',
   confirms: false,
   input: z.object({
-    deal: dealField,
+    deal: dealField.optional(),
     page: pageField,
     kind: z.enum(CONFLICT_KINDS).optional().describe('Only this kind of record'),
   }),
   async run(store, input) {
-    const deal = await readDeal(store, input.deal);
+    const deal = input.deal === undefined ? ok(undefined) : await readDeal(store, input.deal);
     if (!deal.ok) return deal;
-    const { id } = deal.value;
+    const id = deal.value?.id;
     const rows = Object.values(store.get().conflicts)
-      .filter((conflict) => conflict.dealId === id || conflict.id === id || conflict.kind === 'firmList')
+      .filter((conflict) => conflict.kind === 'firmList' || (id !== undefined
+        && (conflict.dealId === id || conflict.id === id)))
       .filter((conflict) => !input.kind || conflict.kind === input.kind)
       .sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id))
       .map((conflict) => ({ kind: conflict.kind, title: titleOf(conflict), ...storedConflict(conflict) }));
@@ -87,7 +88,7 @@ export const Deleted = defineAction({
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
     const state = store.get();
-    const rows = deletedRows(visibleDeletedNotes(state, deal.value.id)).map(deletedRowView);
+    const rows = deletedRows(visibleDeletedNotes(state, deal.value.id), state.conflicts).map(deletedRowView);
     const lists = deletedIssuesLists(state, deal.value.id).map(deletedListView);
     const counts = { finding: 0, question: 0 };
     for (const row of rows) counts[row.kind === 'finding' ? 'finding' : 'question']++;

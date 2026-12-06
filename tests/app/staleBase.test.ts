@@ -85,6 +85,7 @@ test('a valid bulk write or undo with a base is refused, not applied without it'
 test('exactly the edits that name one record take a base', async () => {
   const takes = [
     'EditQuestionField', 'SetQuestionStatus', 'SetResponse', 'RenumberQuestion', 'SetFindingStatus', 'ReviewFinding',
+    'EditDeal',
   ];
   let input: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
@@ -98,5 +99,25 @@ test('exactly the edits that name one record take a base', async () => {
       const refusedBase = !result.ok && JSON.stringify(result.error).includes('leave it out');
       expect(refusedBase, name).toBe(!takes.includes(name));
     }
+  }, async (options) => { input = await seed(options); });
+}, processTimeout);
+
+test('a deal edit with an old base is refused as changed elsewhere, and a current base lands', async () => {
+  let input: Awaited<ReturnType<typeof seed>>;
+  await withCatalogHost(async (host) => {
+    const { store } = host.active()!;
+    const session = createCatalogSession(store);
+    const { dealId } = input;
+    const edit = (counterparty: string, base?: number) => session.dispatch({
+      name: 'EditDeal', input: { dealId, counterparty }, base,
+    });
+    const first = store.get().deals[dealId].rev;
+    expect(await edit('Acme', first)).toMatchObject({ ok: true });
+    expect(await edit('Beta', first))
+      .toMatchObject({ ok: false, error: { kind: 'conflict', reason: 'changedElsewhere' } });
+    expect(store.get().deals[dealId].counterparty).toBe('Acme');
+    expect(await edit('Beta', store.get().deals[dealId].rev)).toMatchObject({ ok: true });
+    expect(await edit('Gamma')).toMatchObject({ ok: true });
+    expect(store.get().deals[dealId].counterparty).toBe('Gamma');
   }, async (options) => { input = await seed(options); });
 }, processTimeout);

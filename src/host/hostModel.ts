@@ -11,9 +11,9 @@ export const realBuild = () => typeof __REAL_MODEL__ !== 'undefined' && __REAL_M
 export function hostModel(holder: SignInToken) {
   const service = new StandInService(() => '', '');
   const complete = service.complete.bind(service);
-  service.complete = async (input, report) => {
+  service.complete = async (...args) => {
     await holder.get();
-    return complete(input, report);
+    return complete(...args);
   };
   const converse = service.converse.bind(service);
   service.converse = async (input, report) => {
@@ -44,8 +44,8 @@ export function hostService(holder: SignInToken, convert?: Converter, real = rea
 /**
  * What the host's backend takes from the model side, the service and who is signed in. With
  * nobody signed in the app opens read-only with no models instead of asking the service for them with no key, and
- * loads them again once someone signs in. The host never shows a sign-in prompt itself, so waiting for a key is
- * always "signed out" here. `service` is a seam for tests.
+ * loads them again once someone signs in. Activity reads distinguish calls waiting for a replacement credential.
+ * `service` is a seam for tests.
  */
 export function hostModelOptions(holder: TokenHolder, convert?: Converter, service = hostService(holder, convert)) {
   return {

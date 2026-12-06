@@ -124,7 +124,7 @@ function instrumentRequests(source: string) {
       fixture.control.send('composed', sharedPath);
       return {
   `);
-  source = replace(source, '      }),\n      storeServices: hostServices,', `
+  source = replace(source, '    }),\n    storeServices: hostServices,', `
       };
     },
     time: fixture.time,
@@ -133,8 +133,7 @@ function instrumentRequests(source: string) {
       return { ...hostServices(backend), clock };
     },
   `);
-  const accept =
-    'await host.accept(async (runtime) => ok(await catalog(runtime, { method, payload, bytes })), peer.signal)';
+  const accept = 'await host.accept(dispatch, peer.signal, pause)';
   source = replace(source, accept, `await catalogGate(method, payload, () => ${accept.slice(6)}, peer.signal)`);
   source = replace(source, 'const detach = () => peer.abort();', `const detach = () => {
     if (peer.signal.aborted) return;
@@ -149,7 +148,7 @@ function instrumentShutdown(source: string) {
     process.once('disconnect', detach);
     return receive;
   `);
-  source = replace(source, 'await owner.close();', 'await owner.close(); fixture.control.stream.end();');
+  source = replace(source, 'resultValue(drained);', 'fixture.control.stream.end(); resultValue(drained);');
   source = replace(source, '    bindBootstrap(shutdown);', `
     const receive = bindBootstrap(shutdown);
     fixture.control.send('ready', local.epoch);

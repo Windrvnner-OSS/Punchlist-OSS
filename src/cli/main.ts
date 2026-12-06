@@ -1,22 +1,28 @@
 import type { Readable, Writable } from 'node:stream';
+import { StopHost, type HostStopOutcome } from '../app/actions/stopHost';
 import type { ConfirmationAnswer, ConfirmationPreview } from '../app/actionConfirmation';
 import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
 import type { HostConnection } from '../host/connect';
 import type { Page } from '../domain/page';
 import { entryFor, type Use } from '../app/typedNames';
 import { fail, invalid, ok, rejected, type Result } from '../domain/result';
+import { resolveQuestionInput } from './questionReferences';
 import { parseArgv, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
+import { findingEditCliSchema, prepareFindingEdit } from './editFinding';
 import {
   allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers, type DealRow, type NumberedDeal,
 } from './current';
 import { commandHelp, topHelp, type EntryDescription } from './help';
 import { resolveFolderInput, type PathStyle } from './folderPaths';
-import { allowedFlagNames, booleanFlagNames, chooseRequest, kebab, propertiesOf } from './input';
+import {
+  allowedFlagNames, booleanFlagNames, chooseRequest, DEAL_SLOTS, dealRequired, kebab, propertiesOf,
+} from './input';
 import { stageFileAtPath } from '../host/stageFile';
 import { hostedIntakeRequired } from '../app/intakeFile';
 import { EXIT, type DealLabel } from './output';
+import { runStopHost } from './stopHost';
 import { readSecret } from './prompt';
 import { reporter, wantsJson, type Reporter } from './report';
 import { indexRows, resolveWords, type TypedRow } from './resolve';
@@ -39,16 +45,16 @@ interface Deps {
   /** The property names each catalog entry's typed words fill, in order. */
   positionals: Readonly<Record<string, readonly string[]>>;
   io: { stdin: Readable & { isTTY?: boolean }; stdout: Writable; stderr: Writable };
-  connect(): Promise<Result<CatalogClient>>;
+  connect(onSignInWait: () => void): Promise<Result<CatalogClient>>;
+  stopHost?(restart: boolean): Promise<Result<HostStopOutcome>>;
 }
 
 const SHORT = { c: 'continue', f: 'file', h: 'help', m: 'model', s: 'chat' };
 const GLOBAL_FLAGS = ['deal', 'format', 'approve', 'base', 'file', 'help'];
-const DEAL_SLOTS = ['deal', 'dealId'];
 /** Deleting a deal needs a person at a terminal, and has no Undo (decisions #1739). */
 const TERMINAL_ONLY = ['DeleteDeal'];
 
-interface Command {
+export interface Command {
   row: TypedRow;
   args: Parsed;
   preset: Record<string, string>;
@@ -70,12 +76,6 @@ const flag = (parsed: Parsed, name: string) => parsed.flags.get(name)?.at(-1);
 const schemaOf = (deps: Deps, name: string): object =>
   deps.descriptions.find((entry) => entry.name === name)?.inputSchema ?? {};
 const dealSlot = (schema: object) => DEAL_SLOTS.find((property) => property in propertiesOf(schema));
-/** Whether the schema insists on a deal: its deal slot is required, in every `anyOf` choice when there are some. */
-function dealRequired(schema: object): boolean {
-  const { required = [], anyOf } = schema as { required?: string[]; anyOf?: object[] };
-  if (DEAL_SLOTS.some((slot) => required.includes(slot))) return true;
-  return anyOf !== undefined && anyOf.length > 0 && anyOf.every(dealRequired);
-}
 const label = ({ number, name, id }: NumberedDeal): DealLabel => ({ number, name, id });
 
 /** Flags that only choose which entry runs (`--preview`): in the table's picks, not a property of any entry. */
@@ -333,7 +333,7 @@ async function openDeal(context: Context): Promise<number> {
 const staleFix = 'Run the command again without --approve to get a new receipt.';
 
 async function approve(deps: Deps, receipt: string, report: Reporter): Promise<number> {
-  const connected = await deps.connect();
+  const connected = await deps.connect(report.signInWait);
   if (!connected.ok) return report.show('approve', null, connected);
   const result = await connected.value.confirm(receipt, { kind: 'approve' });
   const gone = !result.ok && result.error.kind === 'notFound';
@@ -372,7 +372,7 @@ async function runEntry(context: Context): Promise<number> {
   const { deps, client, report, row, args } = context;
   const picked = pickedEntries(context);
   if (typeof picked === 'string') return report.usage(row.name, picked);
-  const entries = picked.map((name) => ({ name, inputSchema: schemaOf(deps, name) }));
+  const entries = picked.map((name) => ({ name, inputSchema: findingEditCliSchema(name, schemaOf(deps, name)) }));
   const wordOf = (name: string) => deps.positionals[name]?.find((property) => DEAL_SLOTS.includes(property));
   const dealWord = entries.some(({ name }) => wordOf(name) !== undefined);
   const scoped = entries.every(({ inputSchema }) => dealSlot(inputSchema) !== undefined);
@@ -416,16 +416,19 @@ async function sendRequest(
     return report.show(row.name, shown, fail(rejected(message)));
   }
   const resolved = resolveFolderInput(name, input, deps.cwd, deps.pathStyle);
-  if (!resolved.ok) {
-    return resolved.error.kind === 'invalid'
-      ? report.usage(row.name, resolved.error.message)
-      : report.show(row.name, shown, resolved);
+  if (!resolved.ok) return report.inputFailure(row.name, shown, resolved.error);
+  const questions = await resolveQuestionInput((request) => client.dispatch(request), name, resolved.value);
+  if (!questions.ok) return report.show(row.name, shown, questions);
+  const request: CatalogRequest = { name, input: questions.value };
+  if (deps.descriptions.some((entry) => entry.name === name && entry.kind === 'action')) {
+    request.includeActionPaths = true;
   }
-  const request: CatalogRequest = { name, input: resolved.value };
   if (context.base !== undefined) request.base = context.base;
   const withFile = await attachFile(context, request);
   if (typeof withFile === 'number') return withFile;
-  const sent = await finish(context, await client.dispatch(withFile));
+  const prepared = await prepareFindingEdit(client, withFile, report, row.name, shown);
+  if (typeof prepared === 'number') return prepared;
+  const sent = await finish(context, await client.dispatch(prepared));
   const outcome = name === 'ListDeals' ? numbered(sent, deals) : sent;
   return report.show(row.name, shown, outcome, { undoable: !TERMINAL_ONLY.includes(name) });
 }
@@ -476,7 +479,10 @@ function withoutSelectors(deps: Deps, row: TypedRow, args: Parsed): Parsed {
 }
 
 async function execute(deps: Deps, command: Command, report: Reporter): Promise<number> {
-  const connected = await deps.connect();
+  if (command.row.entries.includes(StopHost.name)) {
+    return runStopHost(command, report, schemaOf(deps, StopHost.name), deps.stopHost);
+  }
+  const connected = await deps.connect(report.signInWait);
   if (!connected.ok) return report.show(command.row.name, null, connected);
   const context: Context = { ...command, deps, report, client: connected.value };
   const { args } = command;
