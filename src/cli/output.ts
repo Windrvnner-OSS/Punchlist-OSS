@@ -1,3 +1,4 @@
+import { kebab } from './input';
 import type { ActionOutcome } from '../app/dispatchCatalog';
 import type { Failure, Result } from '../domain/result';
 import { singleLineDisplayText } from '../domain/displayText';
@@ -25,8 +26,19 @@ function fixFor(error: Failure): string {
   return (reason && FIXES[reason]) || FIXES[error.kind];
 }
 
+/** Hosted validation preserves the schema path, including the row and field inside a JSON flag. */
+function failureMessage(error: Failure): string {
+  if (error.kind !== 'invalid' || !error.fields) return error.message;
+  const path = Object.keys(error.fields).find(Boolean);
+  if (!path) return error.message;
+  const [name, ...nested] = path.split('.');
+  const flag = name === 'dealId' ? 'deal' : kebab(name);
+  const detail = nested.length ? ` (${nested.join('.')})` : '';
+  return `--${flag}${detail}: ${error.fields[path]}`;
+}
+
 function failureBody(error: Failure, fix?: string) {
-  const body: Record<string, unknown> = { code: error.kind, message: error.message, fix: fix ?? fixFor(error) };
+  const body: Record<string, unknown> = { code: error.kind, message: failureMessage(error), fix: fix ?? fixFor(error) };
   if ('reason' in error && error.reason) body.reason = error.reason;
   if ('matches' in error && error.matches) body.matches = error.matches;
   if ('meaningIndex' in error && error.meaningIndex) body.meaningIndex = error.meaningIndex;
