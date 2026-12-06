@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { control } from '../../control';
 import { define, type PlanCtx } from '../command';
 import { typedDeleteNameMatches } from '../dealDeleteName';
-import { Deal, DealGroup, DealId, Folder, Tombstone, memberId } from '../../domain/model';
+import { Deal, DealGroup, DealId, DealMemory, Folder, Tombstone, memberId } from '../../domain/model';
 import { firstMember } from './members';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { ItemId, leftBehind, turnedOffIn } from '../../domain/checklist';
@@ -11,6 +11,7 @@ import { windowsPath } from '../../domain/sheets';
 import { addItems, missingItems, setOff, usableFirm } from './checklist';
 import type { State } from '../state';
 import { DataRoomFolderPath } from '../folderInput';
+import { editDealContext } from './dealContextFields';
 
 /** the longest a folder's label can be, on a new deal, on folders added later and when it is changed */
 export const FOLDER_LABEL_MAX = control.limits.folderLabelMax;
@@ -50,12 +51,14 @@ export const withProject = (n: string) => {
   if (!startsWithProject(n)) return `Project ${n}`;
   return `Project${n.slice('project'.length)}`;
 };
+export const CounterpartyInput = z.string().trim().optional().describe('The other party to the deal');
+
 const createDealInput = z.object({
   name: z.string().trim().min(1, 'Give the deal a name')
     .describe('The deal\'s name; "Project " is put in front when missing'),
   folders: z.array(FolderInput).min(0).describe('The data room folders to add to the deal'),
   indexHere: IndexHere,
-  counterparty: z.string().trim().optional().describe('The other party to the deal'),
+  counterparty: CounterpartyInput,
   product: z.string().trim().optional().describe('The deal\'s structure, as named in the firm\'s checklist lists'),
   sector: z.string().trim().optional().describe('The deal\'s sector, as named in the firm\'s checklist lists'),
   technology: z.string().trim().optional()
@@ -298,7 +301,10 @@ const DealEditInput = z.object({
     .optional()
     .describe('The new name; "Project " is put in front when missing'),
   group: DealGroup.optional().describe('The group the deal sits under: live, monitor, pitch or closed'),
-  counterparty: z.string().trim().optional().describe('The other party to the deal'),
+  // The hosted input trims typed names. Internal edits and Undo carry exact values (#1739).
+  counterparty: z.string().optional().describe('The other party to the deal'),
+  target: z.string().optional().describe('The target of the deal'),
+  memory: DealMemory.optional().describe('The full deal memory'),
   product: z.string().trim().optional().describe('The deal\'s structure, as named in the firm\'s checklist lists'),
   sector: z.string().trim().optional().describe('The deal\'s sector, as named in the firm\'s checklist lists'),
   technology: z.string().trim().optional()
@@ -370,8 +376,9 @@ function checklistAddedNotice(count: number, swap?: boolean): string {
 }
 
 type DealEdit = z.output<typeof DealEditInput>;
-type DealHeader = Partial<Pick<Deal, 'name' | 'group' | 'counterparty' | 'product' | 'sector' | 'technology'>>
-  & Pick<DealEdit, 'folder'>;
+type DealHeader = Partial<Pick<Deal,
+  'name' | 'group' | 'counterparty' | 'target' | 'memory' | 'product' | 'sector' | 'technology'
+>> & Pick<DealEdit, 'folder'>;
 
 const checklistLayers = ['product', 'sector', 'technology'] as const;
 const layerLabels = { product: 'Structure', sector: 'Sector', technology: 'Technology' };
@@ -389,11 +396,7 @@ function editDealHeader(deal: Deal, input: DealEdit, at: string) {
     next.group = input.group;
     said.push(`${next.name} moved to ${GROUP_HEADING[input.group]}`);
   }
-  if (input.counterparty !== undefined && input.counterparty !== deal.counterparty) {
-    before.counterparty = deal.counterparty;
-    next.counterparty = input.counterparty;
-    said.push(input.counterparty ? `Counterparty set to ${input.counterparty}` : 'Counterparty cleared');
-  }
+  editDealContext(input, next, before, said);
   editDealLayers(input, next, before, said);
   const relabeled = relabelDealFolder(deal, input.folder);
   if (!relabeled.ok) return relabeled;

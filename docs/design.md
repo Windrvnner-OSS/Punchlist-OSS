@@ -44,6 +44,28 @@ their numbers and actions. `dismiss notices <number>` clears a notice, including
 <intent id>` runs the action it offers, once. `status` also lists each firm checklist list with who brought it in,
 when, and how many versions it has.
 
+## Deal memory
+
+`memory` reads every topic in the selected deal, and `memory <topic>` reads just that topic. Text output numbers
+all lines, including non-bullet lines, without numbering the empty line after a final line break. JSON output
+keeps the original Markdown. Both formats show the deal revision (`rev`). `deals <deal>` includes the full
+memory array.
+
+```sh
+punchlist edit memory parties --text "# Deal parties"
+punchlist add parties --role Target --name "North-West Holdings"
+punchlist memory parties
+punchlist edit parties 2 --role Target --name "North-West Holdings" --note "Acquisition target"
+punchlist remove parties 2
+```
+
+`edit memory` replaces a topic in full. Party commands write one `- Role: Name` bullet, with an optional ` — note`.
+Only a bullet line can be edited or removed by number. Adding or editing a party with the Counterparty or Target
+role fills the corresponding deal field only if it is the empty string. Role matching ignores case, accents,
+and edge spaces, but keeps inner spaces significant. Pass the revision from your last read as `--base <rev>`
+when writing. If the deal has changed, the write is refused. Read the topic again before retrying. Each write
+and its field fill can be undone together.
+
 ## Host lifecycle
 
 `stop host` stops accepting work, waits for pending writes to be saved, and stops the local host.

@@ -46,7 +46,7 @@ export type Failure =
     /** The current record read by a queued confirmation guard (#1739). */
     current?: unknown;
   }
-  | { kind: 'notFound'; message: string; recordId?: string }
+  | { kind: 'notFound'; message: string; recordId?: string; reason?: 'memoryTopic' }
   // a business rule said no; `versions`: it is because a choice between versions is open
   | {
     kind: 'rejected'; message: string; versions?: true; reason?: Reason;

@@ -142,6 +142,11 @@ export const WORKSTREAMS: readonly string[] = control.firm.workstreams;
 export const DealGroup = z.enum(['live', 'monitor', 'pitch', 'closed']);
 const DealStage = z.enum(['indexing', 'ready']);
 
+export const DealMemory = z.array(z.object({
+  topic: z.string().min(1).describe('The memory topic name'),
+  text: z.string().describe('The full topic text'),
+}));
+
 /**
  * Deal, Question, Finding and Tombstone keep fields this build does not know (`loose`): a newer build on another PC may
  * have added some, and this build writes them back as they were whenever it changes the record.
@@ -151,6 +156,7 @@ export const Deal = Record.extend({
   name: z.string().min(1),
   counterparty: z.string().default(''),
   target: z.string().default(''),
+  memory: DealMemory.default([]),
   /** the kind of financing, in the firm's own words; with the sector it says which checklists apply */
   product: z.string().default(''),
   sector: z.string().default(''),

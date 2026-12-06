@@ -21,6 +21,11 @@ const EDITED: Readonly<Record<string, Edited>> = {
   ReviewFinding: { records: 'findings', field: 'findingId' },
   // A deal edit asks for approval first, so its base is compared when the preview observes the deal (#1739).
   EditDeal: { records: 'deals', field: 'dealId' },
+  // Memory belongs to the deal record and shares its revision (#1739).
+  EditMemory: { records: 'deals', field: 'dealId' },
+  AddParties: { records: 'deals', field: 'dealId' },
+  EditParties: { records: 'deals', field: 'dealId' },
+  RemoveParties: { records: 'deals', field: 'dealId' },
 };
 
 const BASE_FIX = `base is the rev a read returned for the record being edited: leave it out, or use it on ${

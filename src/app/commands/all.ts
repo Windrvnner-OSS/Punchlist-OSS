@@ -25,6 +25,8 @@ import { AddDealItems, SetItemsOff, RegroupDealItems, BringInList, RestoreList }
 import { SetDealMember } from './members';
 import { WriteFamilyLinks } from './familyLinks';
 
+import { AddParties, EditMemory, EditParties, RemoveParties } from './dealMemory';
+
 export const COMMANDS = [
   CreateDeal, AddFolders, RemoveFolder, RestoreFolder, DeleteDeal, EditDeal, EditFinding, RecordIndexingProgress,
   CreateQuestion, EditQuestionField, SetQuestionStatus, SetQuestionsStatus, CloseSettledQuestions, AddUnresolved,
@@ -36,4 +38,5 @@ export const COMMANDS = [
   BringInList, RestoreList, SetDealMember, KeepQaLog, MoveQaLogFolder, RecordQaLogExport, RestoreQaLogs,
   TakeFromQaLog, RestoreQuestionSnapshots,
   WriteFamilyLinks,
+  AddParties, EditMemory, EditParties, RemoveParties,
 ];

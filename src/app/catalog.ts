@@ -9,7 +9,7 @@ import { hostedPolicy, mcpEnabled, type ReferenceSlot } from './catalogPolicy';
 import { inputSchemaOf } from './commandSchema';
 import { nonblankDealReference } from './dealReference';
 import type { Command } from './command';
-import { TypedFolderInput } from './commands/deals';
+import { CounterpartyInput, TypedFolderInput } from './commands/deals';
 import { COMMANDS } from './commands/all';
 import { Undo } from './commands/undo';
 import { DismissNotice, RunNotice } from './noticeControls';
@@ -37,7 +37,7 @@ const internalFields: Record<string, string[]> = {
   UseAsResponse: ['over'],
   AcceptDraft: ['replace', 'over'],
   AddDealItems: ['fresh'],
-  EditDeal: ['offBySwap'],
+  EditDeal: ['offBySwap', 'memory', 'target'],
   SetItemsOff: ['offBySwap'],
 };
 
@@ -78,6 +78,7 @@ export function hostedInput(entry: HostedEntry): z.ZodType {
   if (entry.name === 'CreateDeal') {
     shape.folders = z.array(TypedFolderInput).default([]).describe(FOLDERS_FLAG.deal);
   }
+  if (entry.name === 'EditDeal') shape.counterparty = CounterpartyInput;
   if (entry.name === 'AddFolders') shape.folders = z.array(TypedFolderInput).min(1).describe(FOLDERS_FLAG.add);
   if (entry.name === 'AcceptDraft') shape.replacement = replacement;
   return z.strictObject(shape);

@@ -31,7 +31,7 @@ import { Conflicts, Deleted } from './readRecordVersions';
 import { ApplyQaImport, PreviewQaImport } from './qaImport';
 import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from './qaMaintenance';
 import { AppStatus, DealStatus } from './readStatus';
-import { GetDeal, ListAvailableDeals, ListDeals } from './readDeals';
+import { GetDeal, ListAvailableDeals, ListDeals, ReadMemory } from './readDeals';
 import { ListFailures } from './readFailures';
 import { SearchAllDeals } from './searchAllDeals';
 import { RankDocuments } from './rankDocuments';
@@ -61,7 +61,7 @@ import { RetryQaLog } from './retryQaLog';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Chat, CheckAnswer,
   CheckSuggestion, DismissSuggestion, RequestQuestionDraft, DraftAll, StopDraftAll,
-  ListDeals, ListAvailableDeals, GetDeal, ListFailures,
+  ListDeals, ListAvailableDeals, GetDeal, ReadMemory, ListFailures,
   ListQuestions, GetQuestion,
   ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListOfferedItems, ListDocuments, GetDocument,
   RankDocuments,

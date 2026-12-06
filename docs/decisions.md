@@ -649,6 +649,12 @@ decisions. Beyond it, these rules apply:
 - Same-PC source reads return local PDFs and page counts, and spreadsheet display text joined to native workbook
   coordinates and formatting. Older workbooks use one XLSX re-export for both text and formatting (#1766).
 
+## Deal memory
+
+- Decision: Deal memory uses the same structure on every deal, with one Markdown topic file per named entry (#1739).
+- Decision: The parties topic records every party and its role as structured Markdown. It is the first part of the
+  always-loaded deal context and is included in full in check and draft prompts (#1739).
+
 ## Deal facts
 
 The deal facts follow docs/facts-design.md, which covers only what is not yet built (#67).
