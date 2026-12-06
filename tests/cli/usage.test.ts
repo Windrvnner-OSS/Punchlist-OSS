@@ -45,6 +45,9 @@ it('lists usage and prints each full entry and every numeric total as JSON', asy
       confirm: async () => { throw new Error('No confirmation expected'); },
     }),
   });
+  expect(await catalog.dispatch({ name: 'Usage', input: { dealId: 'Ledger' } })).toMatchObject({ ok: true });
+  expect(usageLog).toHaveBeenLastCalledWith({ dealId, since: undefined });
+
   expect(await go('--help')).toBe(0);
   expect(out).toMatch(/^ +usage\b/m);
   out = '';

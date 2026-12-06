@@ -8,15 +8,17 @@ import { emptyDeal, failDealLoads, make, refusal, twoDealsOfOneName } from './de
 const meaningIndex = { serving: 'small' as const, indexed: 101, total: 1101, unembedded: 1001 };
 const row = { docId: 'credit', name: 'Credit.pdf', folder: 'Attachments', rank: 1 };
 
-it('looks up a deal by id or exact name and sends the original query', async () => {
+it('takes an ID directly or a name through the catalog and sends the original query', async () => {
   const made = make();
   const dealId = await emptyDeal(made);
   const name = made.store.get().deals[dealId].name;
   const rank = vi.fn().mockResolvedValue(ok({ items: [row], meaningIndex: null }));
   made.store.services.ai.rankDocuments = rank;
-  const expected = ok({ items: [row], page: 1, pages: 1, total: 1, meaningIndex: null });
-  expect(await RankDocuments.run(made.store, { deal: dealId, query: ' PPA  ' })).toEqual(expected);
-  expect(await RankDocuments.run(made.store, { deal: name, query: ' PPA  ' })).toEqual(expected);
+  const expected = { items: [row], page: 1, pages: 1, total: 1, meaningIndex: null };
+  expect(await RankDocuments.run(made.store, { deal: dealId, query: ' PPA  ' })).toEqual(ok(expected));
+  const catalog = createCatalogSession(made.store);
+  const hosted = await catalog.dispatch({ name: 'RankDocuments', input: { deal: name, query: ' PPA  ' } });
+  expect(hosted).toEqual(ok({ kind: 'action', data: expected }));
   expect(rank.mock.calls).toEqual([[dealId, ' PPA  '], [dealId, ' PPA  ']]);
 });
 
@@ -34,7 +36,8 @@ it('refuses an ambiguous or missing deal and a failed load before ranking', asyn
   const rank = vi.fn();
   made.store.services.ai.rankDocuments = rank;
   const read = (deal: string) => RankDocuments.run(made.store, { deal, query: 'q' });
-  const ambiguous = refusal(await read(name));
+  const catalog = createCatalogSession(made.store);
+  const ambiguous = refusal(await catalog.dispatch({ name: 'RankDocuments', input: { deal: name, query: 'q' } }));
   expect(ambiguous?.kind).toBe('rejected');
   for (const dealId of dealIds) expect(ambiguous?.message).toContain(dealId);
   expect(refusal(await read('unknown'))?.kind).toBe('notFound');

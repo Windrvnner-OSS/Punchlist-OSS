@@ -249,7 +249,7 @@ const rows = (): Row[] => {
       return refusal(await GetQuestion.run(again.store, { deal: dealId, question: '7' }));
     }),
     {
-      action: GetDeal, refusal: 'two deals of one name', expected: NOT_OFFERED,
+      action: GetDeal, refusal: 'a deal name instead of its ID', expected: MISSING,
       run: async () => {
         const made = make();
         const { name } = await twoDealsOfOneName(made);
