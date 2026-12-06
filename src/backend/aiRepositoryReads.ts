@@ -30,6 +30,7 @@ export async function readDealItems(repo: Repository, dealId: string) {
   });
   return orderItems(items.filter((item) => !item.off), firmOf(lists)).map((item) => {
     const heads = [item.section, item.subsection].filter(Boolean).join(' / ');
-    return { id: item.id, text: item.text, ...(heads ? { heads } : {}) };
+    const { id, text, dealId, section, subsection } = item;
+    return { id, text, ...(heads ? { heads, headings: { dealId, section, subsection } } : {}) };
   });
 }

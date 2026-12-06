@@ -310,8 +310,8 @@ export const Finding = Record.extend({
   ownWords: z.boolean().optional().describe('True when a person has rewritten the detail in their own words'),
   /** the title is the point's own words (a finding made from an issues list's point), until a person rewrites it */
   aiTitle: z.boolean().optional().describe('True while the title is the issues list point\'s own words'),
-  /** the model chose the workstream (the same import): bookkeeping between two PCs' imports until a person changes it */
-  aiWorkstream: z.boolean().optional().describe('True while the workstream was chosen by the model'),
+  /** The model or checklist supplied the workstream. A person's edit clears this marker. */
+  aiWorkstream: z.boolean().optional().describe('True while the workstream was supplied automatically'),
   /** the document id of the advisor report whose read raised it (an issue of that report) */
   report: z.string().optional().describe('The id of the advisor report whose read raised it'),
   /** a closed finding of the same title that this one was raised after: a person settled that one, and this is a new problem */

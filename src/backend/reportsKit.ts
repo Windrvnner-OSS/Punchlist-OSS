@@ -57,9 +57,10 @@ export async function knownFindings(repo: Repository, dealId: string): Promise<K
  */
 export async function raiseFinding(w: FindingWrites, dealId: string, id: string, f: Issue): Promise<boolean> {
   const now = w.clock();
+  // #1960: A new report issue has no checklist item to supply a workstream.
   const data = {
     id, dealId, rev: 0, createdAt: now, updatedAt: now,
-    title: f.title, workstream: f.workstream, status: 'open', raisedAt: now,
+    title: f.title, workstream: f.workstream, aiWorkstream: true, status: 'open', raisedAt: now,
     body: f.body, sources: f.sources, report: f.report,
     origin: 'ai', note: '', reviewed: null, updated: false,
     ...(f.earlier ? { earlier: f.earlier } : {}),

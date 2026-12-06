@@ -37,6 +37,7 @@
  *
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
+import { workstreamFor, workstreamOf, type ItemHeadings } from '../domain/workstreams';
 import { namesMatch } from '../domain/names';
 import { personWrote } from '../domain/pastedQuestions';
 import { withoutDraftCredits } from './draftReply';
@@ -153,6 +154,7 @@ export interface ChecklistItem {
   text: string;
   /** The item's section and subsection headings, when present. */
   heads?: string;
+  headings?: ItemHeadings;
 }
 /**
  * What a deal is checked against. It is written by the firm and supplied from outside this code, in four layers: one
@@ -418,12 +420,6 @@ const UNSAVED = 'The finding it raised could not be saved.';
 const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample && f.sample.size > 0 && f.sample.overturned / f.sample.size > OVERTURNED ? f.sample : null);
 /** `weak` is a reply on an item that cannot be used: `why` says what is wrong with it, in words fit to send back, and `said` is what was sent */
 /** `where` are the places an "ok" rests on (none when the fast model was only asked whether an item still stands). On a weak reply, `why` is what the model is told and `reason` what a person is told if the item ends up not settled. */
-/** A workstream the model proposes is taken only from the firm's list, in its spelling; anything else is left blank for
- * a person to fill. */
-export function workstreamOf(value: unknown): string {
-  if (typeof value !== 'string') return '';
-  return WORKSTREAMS.find((workstream) => namesMatch(workstream, value)) ?? '';
-}
 const JSON_ONLY = 'Reply with one JSON object and nothing else.';
 /** the id a reply names among the ids shown, or null for "none" (the reply was checked by `namesOneShown`) */
 const namedId = (text: string, shown: readonly string[]) =>
@@ -3704,7 +3700,9 @@ export function nodeAi(o: AiOptions) {
       const id = fixed ?? `f_${(o.newId ?? ulid)()}`; const now = clock();
       // a closed finding never takes a new problem; the new one names it
       const data = {
-        id, dealId, rev: 0, createdAt: now, updatedAt: now, title: f.title, workstream: f.workstream, status: 'open',
+        id, dealId, rev: 0, createdAt: now, updatedAt: now, title: f.title, status: 'open',
+        workstream: workstreamFor(dealId, it.headings, { workstream: f.workstream, aiWorkstream: true }),
+        aiWorkstream: true,
         raisedAt: now, body: f.body, sources: f.sources, origin: 'ai', note: '', reviewed: null, updated: false,
         itemId: it.id, ...(same?.state === 'closed' ? { earlier: same.id } : {}),
       };
