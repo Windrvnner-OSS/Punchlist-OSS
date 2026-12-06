@@ -379,7 +379,8 @@ Set the following in the control file:
 
 ## 3. Build and connect
 
-1. Install Node.js 22 and LibreOffice. On Windows use the standard LibreOffice installation path.
+1. Install Node.js 22. LibreOffice is used from the copy bundled in the install home when there is one; otherwise
+   install LibreOffice at its standard path (on Windows `C:\Program Files\LibreOffice`) or put `soffice` on PATH.
 2. Set `firm.name` and the model configuration in `src/control.ts`.
 3. Run `npm ci`, then `npm run cli:build`.
 4. Run `node dist-cli/punchlist.mjs --help` to check the build. For the commands below, use that entry point or set up
@@ -391,3 +392,10 @@ Set the following in the control file:
    test suite and required Office components.
 
 [vc-runtime]: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
+
+## Bundling LibreOffice
+
+LibreOffice is under the Mozilla Public License 2.0. An installer that bundles it places the unmodified program in
+`runtime/libreoffice` under the install home, with LibreOffice's own license files kept as shipped, because the license
+forbids removing or altering license notices (section 3.4). Distributing the program in executable form also requires
+telling recipients how to obtain its source (section 3.2); the installer's notices must say so.

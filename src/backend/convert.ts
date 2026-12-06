@@ -488,8 +488,8 @@ async function exportWorkbook(
  * them so. A document with no tracked changes converts as it is, so only a document that has some is marked up.
  * Comments are not printed.
  */
-export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; profile?: string } = {}): Converter {
-  const soffice = o.soffice ?? 'soffice'; const timeoutMs = o.timeoutMs ?? control.timings.convertWait;
+export function libreOfficeConverter(o: { soffice: string; timeoutMs?: number; profile?: string }): Converter {
+  const { soffice } = o; const timeoutMs = o.timeoutMs ?? control.timings.convertWait;
   const profile = o.profile ?? path.join(os.tmpdir(), 'punchlist-libreoffice');
   let folder = profile;                                                                               // the settings folder this run holds, set by `one`
   const start = (...args: string[]) => run(soffice, [`-env:UserInstallation=${pathToFileURL(folder).href}`, '--headless', '--norestore', '--nologo', ...args], timeoutMs);

@@ -1,5 +1,9 @@
 import path from 'node:path';
-import { findSoffice, placesFor, syncedFolders, teamFolders, type Places } from './platform';
+import { findSoffice } from '../backend/soffice';
+import { placesFor, syncedFolders, teamFolders, type Places } from './platform';
+
+/** Where the installer puts the LibreOffice copy it bundles, under the install home. */
+const BUNDLED_LIBREOFFICE = 'runtime/libreoffice';
 
 interface InstallOptions {
   appData: string;
@@ -30,6 +34,6 @@ export function resolveInstall(options: InstallOptions): Install {
     preferencesPath: paths.join(home, 'preferences'),
     places: () => placesFor(home, env, exists),
     findTeamFolders: async () => teamFolders(await syncedFolders(platform), env),
-    soffice: () => findSoffice(platform, exists),
+    soffice: () => findSoffice({ platform, env, exists, bundledRoot: paths.join(home, BUNDLED_LIBREOFFICE) }),
   };
 }
