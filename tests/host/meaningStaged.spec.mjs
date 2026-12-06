@@ -11,7 +11,7 @@ async function launch(models) {
   const scratch = mkdtempSync(resolve('out/meaning-staged-'));
   try {
     const program = join(scratch, 'dist-cli');
-    await buildCli(program, { realModel: false });
+    await buildCli(program, { realModel: false, models: {} });
     const runner = join(scratch, 'runner.mjs');
     const bundle = await rolldown({
       input: 'tests/host/meaningStagedWorker.ts',
@@ -22,7 +22,7 @@ async function launch(models) {
     } finally {
       await bundle.close();
     }
-    execFileSync(process.execPath, [runner, models, program, scratch], { stdio: 'inherit', timeout: 180_000 });
+    execFileSync(process.execPath, [runner, join(program, 'meaning-models'), program, scratch], { stdio: 'inherit', timeout: 180_000 });
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

@@ -16,8 +16,7 @@ function stage() {
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const sums = models.flatMap((model) => {
     mkdirSync(join(root, model, 'onnx'), { recursive: true });
-    writeFileSync(join(root, model, 'LICENSE'), 'License text');
-    return files.map((file) => {
+    return [...files, 'LICENSE'].map((file) => {
       const relative = model + '/' + file;
       mkdirSync(dirname(join(root, relative)), { recursive: true });
       writeFileSync(join(root, relative), relative);
@@ -42,7 +41,7 @@ it.each(['medium/onnx/model_quantized.onnx', 'small/tokenizer.json', 'medium/con
   },
 );
 
-it.each(['medium/tokenizer_config.json', 'small/extra.onnx'])('rejects changed or extra %s', async (file) => {
+it.each(['medium/tokenizer_config.json', 'small/extra.onnx', 'medium/LICENSE'])('rejects changed or extra %s', async (file) => {
   const root = stage();
   writeFileSync(join(root, file), 'different');
   await expect(verify(root)).rejects.toThrow(file);

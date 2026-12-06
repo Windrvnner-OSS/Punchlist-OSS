@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,7 +20,7 @@ function fakeModels() {
   const entries: Record<string, Uint8Array> = {};
   for (const name of [...files, ...licenses]) entries[name] = new TextEncoder().encode('content of ' + name);
   const manifest = join(root, 'SHA256SUMS');
-  writeFileSync(manifest, files.map(
+  writeFileSync(manifest, [...files, ...licenses].map(
     (name) => createHash('sha256').update(entries[name]).digest('hex') + '  ' + name,
   ).join('\n') + '\n');
   const fetchZip = async () => zipSync(entries);
@@ -41,13 +40,5 @@ it('a build without the models option writes no model folder and needs no networ
   const out = join(root, 'dist-cli');
   await buildCli(out);
   await buildCli(out, { realModel: false });
-  expect(existsSync(join(out, 'meaning-models'))).toBe(false);
-}, 120_000);
-
-it('the command line skips the models when asked to', () => {
-  const { root } = fakeModels();
-  const out = join(root, 'dist-cli');
-  execFileSync(process.execPath, ['scripts/cli-build.mjs', out, '--without-models'], { stdio: 'pipe' });
-  expect(existsSync(join(out, 'host.mjs'))).toBe(true);
   expect(existsSync(join(out, 'meaning-models'))).toBe(false);
 }, 120_000);

@@ -15,12 +15,12 @@ function checksums(manifest) {
   const entries = new Map();
   for (const line of readFileSync(manifest, 'utf8').trimEnd().split(/\r?\n/)) {
     const match = /^([a-f0-9]{64})  (.+)$/.exec(line);
-    if (!match || !runtimePaths.includes(match[2]) || entries.has(match[2])) {
+    if (!match || !bundledFiles.includes(match[2]) || entries.has(match[2])) {
       throw new Error('Invalid meaning model checksum entry: ' + line);
     }
     entries.set(match[2], match[1]);
   }
-  for (const file of runtimePaths) {
+  for (const file of bundledFiles) {
     if (!entries.has(file)) throw new Error('Missing meaning model checksum: ' + file);
   }
   return entries;
@@ -36,8 +36,7 @@ function* payload(root, folder = '') {
 
 export async function checkMeaningModels(root, { manifest = staging, licenses = true } = {}) {
   const hashes = checksums(manifest);
-  const notices = models.map((model) => model + '/LICENSE');
-  const required = licenses ? [...runtimePaths, ...notices] : runtimePaths;
+  const required = licenses ? bundledFiles : runtimePaths;
   const allowed = new Set([...required, ...stagingFiles]);
   for (const file of payload(root)) {
     if (!allowed.has(file)) throw new Error('Unexpected model file: ' + file);

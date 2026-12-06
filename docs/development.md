@@ -26,8 +26,7 @@ model-service details.
 `npm run cli:build` also bundles the two [meaning search models](../vendor/meaning-models/README.md) (about 145 MB)
 into `dist-cli/meaning-models/`. The first build downloads them from the pinned release and keeps them in
 `vendor/meaning-models/`; later builds reuse them after checking their checksums. A build that cannot fetch or verify
-them fails. `buildCli` bundles them only when given the `models` option, and `--without-models` skips them from the command
-line. To rank by keywords only, set `search.meaningSearch` to `false`. When search by meaning is on and the models
+them fails. `buildCli` bundles them only when given the `models` option, which the command passes. To rank by keywords only, set `search.meaningSearch` to `false`. When search by meaning is on and the models
 are missing, the meaning-index status reports it.
 
 ## Test and check

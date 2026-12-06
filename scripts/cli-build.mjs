@@ -78,10 +78,6 @@ export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn,
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  // Tests that build a program of their own pass --without-models so they never download the models.
-  const args = process.argv.slice(2);
-  const withModels = !args.includes('--without-models');
-  await buildCli(args.find((arg) => !arg.startsWith('--')), withModels ? { models: {} } : {});
-  const models = withModels ? ' and the meaning-models folder.' : '.';
-  console.log('Built punchlist.mjs, host.mjs, meaning-worker.mjs' + models);
+  await buildCli(process.argv[2], { models: {} });
+  console.log('Built punchlist.mjs, host.mjs, meaning-worker.mjs and the meaning-models folder.');
 }

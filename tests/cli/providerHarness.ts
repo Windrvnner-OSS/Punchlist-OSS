@@ -50,6 +50,9 @@ async function localHttps(root: string, target: URL) {
   return { origin, cert, close };
 }
 
+// The copy of the build script has no models to bundle; calling buildCli leaves them out (npm run cli:build bundles).
+const buildWithoutModels = "import { buildCli } from './scripts/cli-build.mjs'; await buildCli('dist-cli');";
+
 async function build(root: string, provider: Provider, address: string, api: Api, settings: FixtureSettings) {
   const source = path.join(root, 'src');
   await Promise.all([
@@ -58,7 +61,6 @@ async function build(root: string, provider: Provider, address: string, api: Api
     cp('scripts/bundle-meaning-models.mjs', path.join(root, 'scripts/bundle-meaning-models.mjs')),
     cp('scripts/check-meaning-models.mjs', path.join(root, 'scripts/check-meaning-models.mjs')),
     cp('scripts/fetch-meaning-models.mjs', path.join(root, 'scripts/fetch-meaning-models.mjs')),
-    cp('vendor/meaning-models/SHA256SUMS', path.join(root, 'vendor/meaning-models/SHA256SUMS')),
     cp('scripts/host-build.mjs', path.join(root, 'scripts/host-build.mjs')),
     cp('package.json', path.join(root, 'package.json')),
   ]);
@@ -84,7 +86,7 @@ async function build(root: string, provider: Provider, address: string, api: Api
   const sso = 'Object.assign(SPEC.signIn.sso, { value: false });';
   const configured = [...modelLines, ...timingLines, ...retryLines, ...tools, sso, anchor].join('\n');
   await writeFile(control, replaceFixtureSource(code, anchor, configured));
-  await execute(process.execPath, ['scripts/cli-build.mjs', 'dist-cli', '--without-models'], { cwd: root });
+  await execute(process.execPath, ['--input-type=module', '-e', buildWithoutModels], { cwd: root });
 }
 
 function run(root: string, env: NodeJS.ProcessEnv, args: string[], input = '', signal?: AbortSignal) {

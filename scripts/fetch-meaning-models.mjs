@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { unzipSync } from 'fflate';
-import { checkMeaningModels } from './check-meaning-models.mjs';
+import { bundledFiles, checkMeaningModels } from './check-meaning-models.mjs';
 
 export const releaseUrl =
   'https://github.com/Windrvnner-OSS/Punchlist-OSS/releases/download/Meaning-Models-1/meaning-models.zip';
@@ -24,16 +24,12 @@ export async function downloadZip(url = releaseUrl) {
   return body;
 }
 
-/** An entry name must stay inside the folder it is extracted into. */
-function unsafeName(name) {
-  return name.startsWith('/') || name.includes('\\') || /^[A-Za-z]:/.test(name) || name.split('/').includes('..');
-}
-
 function extract(zip, into) {
   const entries = unzipSync(zip);
   for (const [name, data] of Object.entries(entries)) {
-    if (unsafeName(name)) throw new Error('Refused a meaning model archive entry outside its folder: ' + name);
     if (name.endsWith('/')) continue;
+    // Only the pinned files are extracted; any other name, including one that climbs out of the folder, is refused.
+    if (!bundledFiles.includes(name)) throw new Error('Refused an unexpected meaning model archive entry: ' + name);
     const target = join(into, ...name.split('/'));
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, data);

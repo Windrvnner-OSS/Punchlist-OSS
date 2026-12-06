@@ -21,7 +21,7 @@ function payload(extra: Record<string, string> = {}) {
   const entries: Record<string, Uint8Array> = {};
   for (const name of names) entries[name] = bytes('content of ' + name);
   for (const [name, text] of Object.entries(extra)) entries[name] = bytes(text);
-  const sums = names.filter((name) => !name.endsWith('LICENSE')).map(
+  const sums = names.map(
     (name) => createHash('sha256').update(entries[name]).digest('hex') + '  ' + name,
   );
   return { zip: zipSync(entries), sums };
@@ -94,7 +94,7 @@ it('rejects a payload with a wrong checksum and leaves the cache as it was', asy
   expect(readdirSync(dir)).toEqual(['README.md']);
 });
 
-it.each(['../escape.txt', '/absolute.txt', 'C:/drive.txt', 'medium/../../escape.txt'])(
+it.each(['../escape.txt', '/absolute.txt', 'C:/drive.txt', 'medium/../../escape.txt', 'README.md', 'medium/extra.bin'])(
   'refuses the zip entry name %s', async (name) => {
     const { zip, sums } = payload({ [name]: 'bad' });
     const { dir, manifest } = workspace(sums);
