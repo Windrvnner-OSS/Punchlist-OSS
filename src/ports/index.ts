@@ -8,25 +8,19 @@ import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';
 import type { ConversationStore } from './conversations';
-import type { RecordKind, Envelope, Source, Folder, AuditEntry } from '../domain/model';
+import type { RecordKind, Source, Folder, AuditEntry } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
 import type { LocalStore } from './local';
 import type { FileSystem } from './files';
 import type { UsageEntry, UsageFilter } from './usage';
 import type { ModelThread } from './modelThread';
-import type { Seen, Transaction, Version } from './transactions';
+import type { Seen, Transaction } from './transactions';
+import type { Loaded } from './loaded';
 export type { AnswerOffer, ConversationStore, KeptMessage } from './conversations';
 export type { QaLogFiles } from './qaLogs';
 export type { Delete, ExpectedMembers, Seen, Transaction, Version, Write } from './transactions';
-
-/**
- * `conflict` is present only while the record has versions nobody has chosen between. It lists them in an order every PC
- * agrees on (oldest first), and `envelope.data` is then the first of them. A record in this state takes no write except
- * one that `resolves` every listed version. One record's versions never affect another record.
- */
-/** `alike`: where versions written on several PCs, each without knowing of the others, say the same and so are one, who wrote each */
-export interface Loaded { kind: RecordKind; id: string; rev: number; envelope: Envelope; conflict?: Version[]; alike?: { by: string; from: string; here?: true }[] }
+export type { Loaded } from './loaded';
 
 /** What a backend that shares records between PCs can say about the others. */
 export interface SyncState {
@@ -363,6 +357,8 @@ export interface IndexTiming { files: number; brought: number; known: number; by
 export type DocumentFileView = { path: string; pages: number; page: number };
 
 export interface DocumentService {
+  /** Refuse paths that are not fully qualified on this PC, before any folder is read or placed. */
+  checkFolderPaths?(paths: readonly string[]): Result<void>;
   scanFolder(path: string): Promise<Result<{ files: number; size: string }>>;
   /** start indexing; progress is read back through poll() */
   index(dealId: string, folders: Folder[]): Promise<Result<void>>;

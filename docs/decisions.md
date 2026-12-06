@@ -55,6 +55,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then shows as failed, with its text kept for **Retry** (#22).
 - `draft questions` requests a draft. `draft all` drafts only questions with no response. Replacing a response
   with a draft requires approval and supports Undo. An accepted draft records the firm as responder.
+- A draft that finds nothing leaves the answer blank; "no answer" is never written into the Q&A log or an export.
+- Draft all asks a question again whose last draft found nothing, so new documents reopen every no-answer question.
+- A failure keeps its reason: a failed draft stores why it failed (with what the service itself said) and every draft
+  command and Draft all entry shows it.
+- `debug.failureLog` (off by default) keeps each failed draft and what the service said on this PC; `debug.failureLogBytes`
+  caps it and the oldest lines are trimmed once it is over. `punchlist failures` lists them.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
 - Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
   documents say. Whether a question was already asked is decided only when a response is drafted: a model searches
@@ -329,7 +335,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A folder can be removed from a deal after a confirmation, with Undo, and restored later; new checks stop reading it, and existing citations still open.
 - Punchlist reads linked data-room files in place. Each PC finds deal folders automatically where it can and reports
   missing folders without a notice action. `LocateDealFolder` finds local copies and `UseLocatedFolders` applies
-  the chosen nonempty copies. The planned typed name for discovery is `locate folders` (#1739).
+  the chosen nonempty copies. The typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
 - ListDocuments and GetDocument cover every document in the deal's data room, with the findings that cite each, and each cited document no longer in it under its cited name (#1616).
 - Indexing builds each PC's word index and, when enabled, its local meaning index using the same readers.
@@ -428,8 +434,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Storage and sharing between PCs
 
-- Decision: A path typed in the terminal is the caller's own selection: the caller reads it and stages the bytes,
-  and the host grants them once per connection (#1739).
+- Decision: An intake file typed in the terminal is read by the caller, which stages the bytes for a one-use
+  grant from the host (#1739). Relative data-room folder paths resolve against the terminal's working directory (#1885).
 
 - For now, the app is designed around one person at a time on each deal, across any of their own PCs, syncing through
   a shared folder such as OneDrive. This is a design focus, not a restriction: new multi-person features wait for a
@@ -442,6 +448,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
 - `ScanDealFolder` previews supplied paths without saving them. `CreateDeal` and `AddFolders` scan paths before saving.
   `AddFolders` asks for approval if the paths hold another deal's room. Its typed name is `add folders` (#1739).
+- New data-room folder paths and selected local copies must be full paths on the host before any lookup or save
+  (#1885).
 - No design may lose or hide typed work. Every version not kept is listed under Deleted as "Superseded by" the person who chose, and can be restored.
 - A save that lands after its deal was deleted elsewhere goes to the recovered copy, removed fields included, unless the copy changed those fields or the save left out a field it never saw; then it is refused. A save to a deleted deal's member, or after its recovered copy was deleted, is refused (#664, #222).
 - A change that arrives before a change it builds on is held back without pausing the deal; one more than a day old is let go as a choice. A deal can't be deleted while such changes are on their way.
@@ -511,8 +519,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Local meaning inference uses the existing `limits.aiRetries` budget (#1823).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
-- A connector retries a busy or failing service up to `limits.aiRetries` times (default 2), honoring Retry-After, before it reports the service
-  unreachable (#1110).
+- Connectors retry busy responses (408, 429 and 5xx), honoring Retry-After, before reporting the service unreachable.
+  The budget is `limits.aiRetries` (default 2), except North uses `limits.busyTries` total attempts and
+  `limits.dropTries` additional attempts after connection drops (#1110, #1886).
 - Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets.
 - A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, at least 1,000),
   a temporary hold until real reply sizes are measured (#1079).
@@ -533,6 +542,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (#1739).
 - Decision: API keys stay in the host’s memory. When signed out, model calls fail without waiting and the Store
   keeps submitted work (#1739).
+- Decision: A Bedrock 403 signs out only for a recognized credential error type in the header or structured body.
+  Other 403s fail only the call (#1886, #1900).
 - Live tests run through the Claude connector on Haiku 5.5 by default (with model routing only to test the full document pipeline), and only when asked for (`npm run e2e:live`, or `npm run ai:check` for one service).
 
 ## Testing and packaging
@@ -572,7 +583,8 @@ decisions. Beyond it, these rules apply:
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
 - A `Co-authored-by` trailer already on `main` does not block work: the attribution check skips those commits by id and refuses every new AI co-author trailer (#877, #1560).
-- A pull request's title and description never carry AI or chat attribution: a read-only workflow fails on every pull request event and names each line to delete, and it never edits a description (#1808).
+- A pull request's title and description never carry AI-tool or person attribution. A read-only workflow names
+  each offending line and never edits the pull request (#1808).
 - Never guess identities. Never cite finding codes.
 - The unused references module is removed (#770).
 - Deleting a finding or a question requires approval, as do removing a folder and a list swap that turns items off;
@@ -595,11 +607,18 @@ decisions. Beyond it, these rules apply:
 - Permanent IDs key command-line reads and writes. Ambiguous deal names are refused with the matches listed (#1739).
 - Decision: Clients of a host share one sign-in session. The command line takes a pasted key through hidden input or
   stdin, never as an argument. Catalog replies, logs, journals, and retained submissions exclude the key (#1739).
+- The shipped command-line host uses the configured model service with the shared sign-in. Other builds use the
+  stand-in (#1884).
 - Command-line deal deletion requires interactive confirmation (#1739).
 - Outside access is off by default (#1739).
+- Public socket hellos allow 4 KiB before the line feed and have five seconds by default (minimum one) to finish.
+  Later incoming public frames allow 48 MiB before the line feed, enough for a 32 MiB staged chunk in base64
+  plus its envelope. Whole files have no new limit (#1884).
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
-  filesystem socket (#1739).
-  Another local user can squat on the abstract name and only deny host startup. macOS is unsupported.
+  filesystem socket. Reserving the abstract name can deny startup but does not prove the host's identity (#1739).
+  macOS is unsupported.
+- An outside caller verifies a fresh host proof against a per-start key in the install home before sending catalog
+  input. Only the outside-enabled host that owns the endpoint publishes the key, protected for the local user (#1884).
 - Same-PC source reads return local PDFs and page counts, and spreadsheet display text joined to native workbook
   coordinates and formatting. Older workbooks use one XLSX re-export for both text and formatting (#1766).
 

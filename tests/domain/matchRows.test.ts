@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { matchRows } from '../../src/domain/logWrite';
 import type { Question } from '../../src/domain/model';
 import type { Mapping } from '../../src/domain/importExport';
+import { scaleQuestionSender, scaleQuestionText } from '../fixtures/qaScale';
 
 const mapping = { n: 0, text: 1, askedBy: null, received: null, workstream: null, priority: null, response: null, respondedBy: null, responded: null, status: null } as Mapping;
 const q = (id: string, n: number, text: string, askedBy = '') => ({ id, n, text, askedBy }) as Question;
@@ -97,16 +98,16 @@ describe('the same lookup as the import (#1080)', () => {
     const sent = new Map([['a', { askedBy: 'Lendr A' }]]);
     expect(matchRows({ rows: [['5', 'X', 'Lendr A']] }, withParty, asked, sent)).toEqual(new Map([['a', 0]]));
   });
-  it('matches 2,000 rows by their place in the table, blank rows and headings between them shifting nothing', () => {
+  it('matches 2,400 varied questions to the actual log rows after reordering and renumbering', () => {
+    const questions = Array.from({ length: 2_400 }, (_, index) =>
+      q(`q${index}`, index + 1, scaleQuestionText(index), scaleQuestionSender(index)));
     const rows: string[][] = [];
-    const qs: Question[] = [];
-    for (let k = 0; k < 2000; k++) {
-      if (k % 100 === 0) rows.push(['', k % 200 ? '' : 'Section heading'], ['', '   ']);
-      rows.push([String(k + 1), `Question ${k % 50}`]);
-      qs.push(q(`q${k}`, k + 1, `Question ${k % 50}`));
+    const expected = new Map<string, number>();
+    for (const [index, question] of questions.slice().reverse().entries()) {
+      if (index % 100 === 0) rows.push(['', 'Section heading'], [], ['', '   ']);
+      expected.set(question.id, rows.length);
+      rows.push([String(question.n + 7), question.text, question.askedBy]);
     }
-    const m = matchRows({ rows }, mapping, qs);
-    expect(m.size).toBe(2000);
-    for (const x of qs) expect(rows[m.get(x.id)!][0]).toBe(String(x.n));
+    expect(matchRows({ rows }, { ...mapping, askedBy: 2 }, questions)).toEqual(expected);
   });
 });

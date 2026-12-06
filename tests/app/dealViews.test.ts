@@ -1,12 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
+import type { ShownNote } from '../../src/app/commands/keptVersions';
 import { dealRows } from '../../src/app/dealView';
 import { deletedIssuesLists, deletedRows, visibleDeletedNotes } from '../../src/app/deletedView';
 import { initialState, type Conflict } from '../../src/app/state';
 import { DeleteFinding } from '../../src/app/commands/findings';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
-import { Deal, firstMember } from '../../src/domain/model';
+import { Deal, Question, firstMember } from '../../src/domain/model';
 import { formatDateTime } from '../../src/domain/dateTime';
 import { PORTFOLIO_ASSETS, portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { pc } from './pcs';
@@ -56,6 +57,83 @@ const conflictVersion = (data: Conflict['versions'][number]['data'], id: string)
   id, from: 'Office', by: 'Reviewer', at: recent, data, raw: data,
 });
 
+function deletedQuestionFixture() {
+  const state = initialState();
+  const { id: dealId } = deal(1, 'Project Alpine');
+  const matching = Question.parse({
+    id: `q_${identify(1)}`, dealId, rev: 0, n: 1, text: 'Has the bond been posted?', response: 'Yes, in 2024.',
+    createdAt: old, updatedAt: old,
+  });
+  const distinct = { ...matching, response: 'Not until financial close.' };
+  const note: ShownNote = {
+    id: matching.id, kind: 'question', dealId, title: matching.text, snapshot: matching, at: old, actor: 'Casey',
+    from: 'First PC', copies: [{ ver: 'copy-2', snapshot: distinct, at: recent, actor: 'Jordan', from: 'Second PC' }],
+  };
+  state.questions[matching.id] = matching;
+  state.tombstones[note.id] = note;
+  return { state, dealId, matching, distinct, note };
+}
+
+describe('Deleted rows for an open conflict', () => {
+  it('retains an unmatched copy with the same restore selector when the primary matches parsed data', () => {
+    const { state, dealId, matching, distinct, note } = deletedQuestionFixture();
+    const unrelated = { ...note, id: `q_${identify(2)}`, copies: [] };
+    const entry = { ...note, id: `${note.id}~set-aside`, of: note.id, copies: [] };
+    state.tombstones[unrelated.id] = unrelated;
+    state.tombstones[entry.id] = entry;
+    state.conflicts[note.id] = {
+      id: note.id, dealId, kind: 'question', versions: [
+        { ...conflictVersion({ ...matching, rev: 2 }, 'edited'), raw: undefined },
+        conflictVersion(null, 'unreadable'),
+      ],
+    };
+    const rows = deletedRows(visibleDeletedNotes(state, dealId), state.conflicts);
+    expect(rows.map(({ key, t, copy, actor, at, from, snapshot }) => [key, t.id, copy?.ver, actor, at, from, snapshot]))
+      .toEqual([
+        [`${note.id}@copy-2`, note.id, 'copy-2', 'Jordan', recent, 'Second PC', distinct],
+        [unrelated.id, unrelated.id, undefined, 'Casey', old, 'First PC', matching],
+      ]);
+  });
+
+  it.each(['raw', 'held'] as const)('retains the original primary when a secondary copy matches %s', (source) => {
+    const { state, dealId, matching, distinct, note } = deletedQuestionFixture();
+    const [copy] = note.copies!;
+    const { priority: _default, ...raw } = matching;
+    const snapshot = source === 'raw' ? raw : matching;
+    const alternative = source === 'raw'
+      ? { ...conflictVersion(matching, 'edited'), raw }
+      : { ...conflictVersion(null, 'deleted'), deleted: true, raw: undefined, held: matching };
+    state.tombstones[note.id] = { ...note, snapshot: distinct, copies: [{ ...copy, snapshot }] };
+    state.conflicts[note.id] = {
+      id: note.id, dealId, kind: 'question', versions: [
+        { ...conflictVersion(null, 'unreadable'), raw: undefined },
+        alternative,
+      ],
+    };
+    const rows = deletedRows(visibleDeletedNotes(state, dealId), state.conflicts);
+    expect(rows.map(({ key, t, copy, actor, at, from, snapshot }) => [key, t.id, copy?.ver, actor, at, from, snapshot]))
+      .toEqual([[note.id, note.id, undefined, 'Casey', old, 'First PC', distinct]]);
+  });
+
+  it('does not hide a row on the strength of an unreadable conflict version without a snapshot', () => {
+    const { state, dealId, note } = deletedQuestionFixture();
+    state.tombstones[note.id] = { ...note, snapshot: null };
+    state.conflicts[note.id] = {
+      id: note.id, dealId, kind: 'question', versions: [
+        conflictVersion(null, 'unreadable'),
+        { ...conflictVersion(null, 'deleted'), deleted: true, raw: undefined, held: null },
+      ],
+    };
+    const rows = deletedRows(visibleDeletedNotes(state, dealId), state.conflicts);
+    expect(rows.map(({ key }) => key)).toEqual([`${note.id}@copy-2`, note.id]);
+  });
+
+  it('still hides a stale plain deletion note for a live record with no conflict', () => {
+    const { state, dealId } = deletedQuestionFixture();
+    expect(visibleDeletedNotes(state, dealId)).toEqual([]);
+  });
+});
+
 describe('kept records and list revisions', () => {
   it('keeps conflict copies separate and shows distinct imports of one list after a re-import', async () => {
     const { store } = pc('Deleted view fixture', 'reviewer');
@@ -90,7 +168,8 @@ describe('kept records and list revisions', () => {
       id: removed.id, dealId, kind: 'finding',
       versions: [conflictVersion(removed, 'edited'), conflictVersion(null, 'deleted')],
     };
-    expect(visibleDeletedNotes({ ...state, conflicts: { [removed.id]: conflict } }, dealId)).toEqual([]);
+    const conflicts = { [removed.id]: conflict };
+    expect(deletedRows(visibleDeletedNotes({ ...state, conflicts }, dealId), conflicts)).toEqual([]);
     expect(visibleDeletedNotes(stored, dealId)).toHaveLength(1);
 
     const finding = lists[1].made[0];

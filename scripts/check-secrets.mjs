@@ -28,10 +28,11 @@ const files = listedFiles();
 const KEY_SHAPES = [
   'sk-ant-[A-Za-z0-9_-]{16,}',
   'sk-(?:proj-)?[A-Za-z0-9_-]{32,}',
-  'AKIA[0-9A-Z]{16}',
+  'A[KS]IA[0-9A-Z]{16}',
   'gh[pousr]_[A-Za-z0-9]{30,}',
   'xox[baprs]-[A-Za-z0-9-]{10,}',
   'AIza[0-9A-Za-z_-]{35}',
+  'ya29\\.[A-Za-z0-9_-]{20,}',
   'eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}',
 ];
 const KEY = new RegExp(`\\b(${KEY_SHAPES.join('|')})`);
@@ -42,9 +43,13 @@ let own = '';
 try { own = /^PUNCHLIST_AI_KEY=(.+)$/m.exec(fs.readFileSync('.env', 'utf8'))?.[1].trim() ?? ''; } catch { /* no .env here (CI) */ }
 
 const isEnvFile = (name) => {
-  return /(^|\/)\.env($|\.)/.test(name) && !name.endsWith('.env.example');
+  return !name.endsWith('.env.example') && /(^|\/)\.env($|\.)|\.env(?:rc)?$/.test(name);
 };
-const looksLikeSecret = (text) => KEY.test(text) || PRIVATE_KEY.test(text) || (own.length >= 16 && text.includes(own));
+function looksLikeSecret(text) {
+  // The key shapes are ASCII, including when their bytes are interleaved with NULs in UTF-16 files.
+  const content = text.replaceAll('\0', '');
+  return KEY.test(content) || PRIVATE_KEY.test(content) || (own.length >= 16 && content.includes(own));
+}
 
 const bad = [];
 for (const f of files) {

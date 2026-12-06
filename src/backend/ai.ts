@@ -53,9 +53,7 @@ import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
-import {
-  replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService, type TokenUse,
-} from './service';
+import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
 import type { UsageRun } from '../ports/usage';
@@ -83,7 +81,7 @@ import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LONG_ASK,
   withFewerChanges, type ChangeShare } from './limits';
-import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
+import { UNREAD_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
 import type { Compare } from './sameSplit';
@@ -127,6 +125,7 @@ import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
+import { failure } from './aiFailure';
 import {
   view, openRounds, serves, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor, docsHash, isItem,
   itemOf, findingOf, counts, keptRound, resultGroups, isLatestCheck, Observer,
@@ -198,7 +197,7 @@ export interface AiDocs {
 export interface AiOptions {
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> &
-    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'cachesPrefix'>>;
+    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
@@ -314,7 +313,6 @@ const jsonEnd = (raw: string, key: string): 'closed' | 'open' | 'none' => {
   return 'open';
 };
 const UNMOORED = 'The documents it was settled on are no longer in this deal.';
-const failure = (e: unknown, what: string) => { const code = (e as { code?: string })?.code; return fail<never>(code === 'unreachable' ? { kind: 'unreachable', message: (e as { signedOut?: boolean }).signedOut ? (e as Error).message : `${SERVICE} could not be reached.` } : { kind: 'failed', message: code === 'spent' ? (e as Error).message.replace(/\.$/, '') : code === 'cutoff' ? TOO_LONG_REPLY : code === 'toolong' ? TOO_LONG_ASK : what }); };   // a search out of calls says so; signed out, it says that rather than blame the service
 /** A run in parts that stopped: a reply that could not be read says so, anything else is a failed call. */
 const stoppedOn = (stopped: unknown) => (stopped as { code?: string }).code === 'unread'
   ? fail<never>({ kind: 'failed', message: UNREAD_REPLY })
@@ -577,6 +575,15 @@ export function notation(text: string): string[] {
   return [...new Set(found)];
 }
 const unreachable = (e: unknown) => (e as { code?: string })?.code === 'unreachable';
+
+/** North can refuse a native tool result with a 500 even after the connector's busy retries (#1886). */
+function refusesToolMode(error: unknown, hasResults: boolean): boolean {
+  const { code, status } = (error ?? {}) as { code?: string; status?: number };
+  if (code === 'unreachable') return hasResults && status === 500;
+  if (code === 'gone' || code === 'toolong' || code === 'spent' || status === 403) return false;
+  return hasResults || status === 400 || status === 422;
+}
+
 /** a call that waited for a sign-in as long as it may (src/backend/signInToken.ts): the service may be fine, nobody is signed in to it */
 const signedOutErr = (e: unknown) => !!(e as { signedOut?: boolean } | undefined)?.signedOut;
 /** what a check asked for ends with when this PC is signed out: never that the service cannot be reached */
@@ -835,14 +842,16 @@ export function nodeAi(o: AiOptions) {
     return retried(async () => {
       spend(b);
       const asked = withDataRule(tries.prompted(input));
-      const sent = withJoinedShared(asked, o.service.cachesPrefix === true);
+      let sentChars: number | undefined;
       let reply = '';
       let use: TokenUse | undefined;
       try {
-        reply = await o.service.complete(sent, (u) => { use = addUse(use, u); });
+        reply = await o.service.complete(
+          asked, (reported) => { use = addUse(use, reported); }, (chars) => { sentChars = chars; },
+        );
         return reply;
       } finally {
-        count(kind, sent, String(reply ?? ''), use);
+        count(kind, asked, String(reply ?? ''), use, sentChars);
       }
     }, async (r) => {
       const text = String(r ?? '');
@@ -1205,10 +1214,9 @@ export function nodeAi(o: AiOptions) {
       try { r = await converse(shorter ? { ...input, prompt: `${input.prompt}\n\n${SHORTER}` } : input); }
       catch (e) {
         if (isCutOff(e)) { if (shorter) throw cutReply(e, keys); continue; }
-        // the way of calling tools is refused: tool results that fail (North answers a role:tool message with a 500), or tools
-        // refused as a bad request (400, 422). Any other error is the service's own and fails the turn as it is.
-        const { code, status } = (e ?? {}) as { code?: string; status?: number };
-        if (input.tools && !unreachable(e) && code !== 'gone' && code !== 'toolong' && code !== 'spent' && (input.results?.length || status === 400 || status === 422)) throw Object.assign(e as Error, { code: 'tools' });
+        if (input.tools && refusesToolMode(e, !!input.results?.length)) {
+          throw Object.assign(e as Error, { code: 'tools' });
+        }
         throw e;
       }
       if (!unfinished(r.text ?? '')) break;

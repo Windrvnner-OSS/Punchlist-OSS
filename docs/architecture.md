@@ -216,15 +216,28 @@ not shown), or for a failure that resending can fix (that is, not unreachable, c
 Every call gets these retries, however many calls before it failed. A reply still unusable when its tries run out,
 or a JSON repair of one that names such an id, is a failed reply and is never used: a draft or a reassessment then
 goes on to its next try where it has one (once more, then once to the thorough model) and fails after the last; a
-check of which responses a change affects fails. A chat turn inside a kept conversation is not retried there: an
-unusable one fails and the chat asks it again in a new conversation, as it does an empty one.
+check of which responses a change affects fails. An unusable or empty turn fails and the chat asks it again in a new
+conversation. The connector still retries busy HTTP responses in the kept conversation. If North still returns a
+500 for a native tool result after those retries, the chat sends the result as a user message in the same conversation.
+A 403 fails the turn without changing the tool mode.
 
 ### Process, setup and transport
 
 The CLI starts `host.mjs` only if it cannot connect to its install's local endpoint. The host reserves ownership
 before composing the backend and booting the Store. Inherited process IPC reports startup success or failure.
 Commands then use the local catalog endpoint, with a user-scoped named pipe on Windows or a private Unix socket
-on Linux. The handshake checks the protocol version and install identity. Each host process has its own epoch.
+on Linux. The handshake checks the protocol version and canonical install ID. Each host process has its own epoch.
+
+The caller sends a fresh challenge and checks the host's proof before opening the catalog channel. The owning host
+with outside access enabled replaces the per-start key in the canonical install home. Linux restricts the file to
+the current user and Windows protects it with current-user DPAPI bound to the install ID. The key is never sent
+over either transport (#1884).
+
+Both ends bound the public hello to 4 KiB before the line feed and close the peer if the exchange exceeds
+`control.timings.hostHello`. A connector timeout before proof verification reports the endpoint busy without
+starting another host. An invalid proof or unreadable key refuses the connection. Later public requests allow
+48 MiB per frame before the line feed. File staging sends the whole file in decoded chunks of up to 32 MiB, and
+replies keep their existing payloads, including the full worksheet for `ReadSheet` without a range (#1884).
 
 `src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. `team` uses the configured
 shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
@@ -256,9 +269,13 @@ the exact name in the header. Read actions load through their existing workflows
 operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
 Hosted callers preview typed data-room paths with `ScanDealFolder`, then use `AddFolders` or `CreateDeal`.
 Both writes scan any supplied paths before saving and ask for approval if the paths hold another deal's room.
-`CreateDeal` also accepts a header without folders. `RemoveFolder`
-requires approval and supports Undo. `RestoreFolder` uses the saved removed row. `MissingFolders` lists
-missing or empty paths, `LocateDealFolder` looks for local copies, and `UseLocatedFolders` applies placements.
+`CreateDeal` also accepts a header without folders. `RemoveFolder` requires approval and supports Undo.
+`RestoreFolder` uses the saved removed row. `MissingFolders` lists missing or empty paths, `LocateDealFolder`
+looks for local copies, and `UseLocatedFolders` applies placements. The terminal resolves new local folder selections
+against its working directory. The host checks all such paths are fully qualified on its OS before scanning, locating
+or placing any folder. On POSIX, folder reads follow symbolic links before traversing parent segments, whether the path
+was typed relative or absolute. Local POSIX paths use `/` as their only separator, including when they start with `//`.
+Authored absolute paths and recorded folder references keep their spelling (#1885).
 A preview keeps parsed input, observed records and proposed writes private to one peer and runtime, except that the
 outside peers of one runtime share their receipts, so a later run of the command-line program can approve an earlier
 one until `limits.receiptMinutes` has passed (an expired receipt is dropped when the next one is issued or looked up, not
@@ -334,7 +351,11 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   for the same content (a timestamp, who made the change, or the model's workstream choice) must be listed as a
   bookkeeping field in `src/domain/versions.ts`. Otherwise, records with derived IDs clash when they should not.
 - **Clashes stay local to one record.** A line built on a version that hasn't arrived yet is held back until that version arrives, without pausing the rest of the deal. A held line more than a day old is let go and shown as a choice (`letGoStuck`).
-- **Nothing is thrown away.** Every version that is not kept becomes a deletion entry under **Deleted** (`src/app/commands/keptVersions.ts`). When a deal is deleted on one PC, another PC keeps any changes the deleting PC hadn't seen, as a recovered copy (`src/domain/recovered.ts`).
+- **Nothing is thrown away.** Every distinct version that is not kept becomes an entry under **Deleted**
+  (`src/app/commands/keptVersions.ts`). Undo of a choice restores the deletion snapshots it displaced. While a
+  conflict is open, **Deleted** hides only entries or copies whose snapshots match a competing version. When a deal
+  is deleted on one PC, another PC keeps changes the deleting PC hadn't seen as a recovered copy
+  (`src/domain/recovered.ts`).
 - **A local copy guards against sync loss.** Each PC keeps its own files outside the synced folder, and restores any lines that the shared copy loses, even when the shared folder lost all of them and the PC lost its install files too.
 - **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.
 - **Files are written safely.** A file that is replaced in full is written beside the old file, flushed, and then moved over it. When a sync client or virus scanner holds a file, the app waits briefly for it.
@@ -342,7 +363,8 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 - At startup, the app reads the list of deals first and each deal's files in the background. A deal that a person opens moves to the front of the queue.
 
 The Store keeps clashing records in `state.conflicts`, returns the alternatives through `Conflicts`, and refuses any
-write except the person's choice (`ResolveConflict`). `sameContent` and `distinctVersions` in
+write except the person's choice (`ResolveConflict`). Restoring a set-aside entry beside a choice does not supersede
+the versions the choice joined, so they can stand again if the choice is undone. `sameContent` and `distinctVersions` in
 `src/domain/versions.ts` define what counts as "the same" and the order that every PC agrees on.
 
 Some things are left out on purpose: a coordinator, edit leases, host handover, and compaction. The design relies on OneDrive behavior that can't be tested here: programs can write in the synced folder, changes arrive within a minute, and a file changed in two places is kept as two files.
@@ -378,9 +400,14 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   Oversized documents or rows beyond the cache budget stream through a bounded read buffer.
   The local meaning worker runs inference, vector storage, and cosine scans in a worker tied to the open backend.
   The worker loads weights from local files on demand and handles ranks between ingestion batches.
-  After a worker exits, subsequent requests can restart it with a fixed delay and the existing inference retry budget.
-  A successful put or rank restores that budget. Shutdown gives pending calls time to finish before it terminates
-  a worker that cannot close.
+  Replies and batch acknowledgments reset a shared inactivity window (`timings.modelCall`). When all work is
+  waiting for the host to produce a document batch, the window pauses. If the worker stalls, the client fails
+  the waiting calls and requests termination.
+  Requests share a replacement that starts after the old worker exits and a fixed delay passes. Each caller waits
+  at most `timings.modelCall` for it without canceling that replacement. Each replayable request has its own restart
+  budget (`limits.aiRetries`). An interrupted document stream is not replayed, leaving the document pending for the
+  next indexing pass. Shutdown gives pending calls time to finish before it terminates a worker that cannot close,
+  and prevents any replacement from starting.
 - **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
   threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
   grid, labeled by sheet and cell. Cited cells use grid values.
