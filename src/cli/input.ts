@@ -57,15 +57,19 @@ export function booleanFlagNames(schemas: readonly object[]): Set<string> {
   return names;
 }
 
-/** A value written as JSON (`[]`, `{"id":"q1"}`) is that JSON; a JSON array supplies several values at once. */
-function jsonValues(value: string): unknown[] {
-  if (!/^\s*[[{]/.test(value)) return [value];
+/** A value written as a JSON object or array is that JSON, not shell text to reinterpret. */
+function jsonValue(value: string): unknown {
+  if (!/^\s*[[{]/.test(value)) return value;
   try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed : [parsed];
+    return JSON.parse(value);
   } catch {
-    return [value];
+    return value;
   }
+}
+
+function jsonValues(value: string): unknown[] {
+  const parsed = jsonValue(value);
+  return Array.isArray(parsed) ? parsed : [parsed];
 }
 
 /** A number typed as text, refused when it is not one (or not whole for an integer). */
@@ -98,7 +102,7 @@ function coerceArray(property: string, items: Property | undefined, values: stri
 function coerce(property: string, schema: Property, values: string[]): Result<unknown> {
   const type = typeOfProperty(schema);
   if (type === 'array') return coerceArray(property, schema.items, values);
-  if (type === 'object') return ok(jsonValues(values[values.length - 1])[0]);
+  if (type === 'object') return ok(jsonValue(values[values.length - 1]));
   const value = values[values.length - 1];
   if (type === 'boolean') return ok(value !== 'false');
   if (type !== 'integer' && type !== 'number') return ok(value);

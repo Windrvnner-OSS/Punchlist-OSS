@@ -122,6 +122,7 @@ export function commandHelp(
   const local = LOCAL.find(([name]) => name === row.name);
   const usage = local ? [`punchlist ${local[1]}`] : usageLines(row, entries, positionals);
   const own = [...flags].map(([name, property]) => [flagLabel(name, property), property.description ?? '']);
+  const globals = GLOBALS.filter(([label]) => !(flags.has('base') && label.startsWith('--base ')));
   const pages = flags.has('page') ? [`Lists show ${pageSize} rows a page; --page <number> reads another page.`] : [];
   return [
     ...usage.map((line, at) => `${at === 0 ? 'Usage' : '      '}: ${line}`),
@@ -131,7 +132,7 @@ export function commandHelp(
     ...pages,
     '',
     'Flags:',
-    ...columns([...own, ...GLOBALS]),
+    ...columns([...own, ...globals]),
     '',
     EXIT_LINE,
   ].filter((line, at, all) => line !== '' || all[at - 1] !== '').join('\n');
