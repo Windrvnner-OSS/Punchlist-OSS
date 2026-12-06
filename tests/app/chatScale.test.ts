@@ -9,7 +9,7 @@ import { deal, make } from './conversationsKit';
 test('pages 150 saved chats and reads every turn in a deal with more than 2,000 questions', async () => {
   const { store } = make();
   const dealId = await deal(store);
-  const session = createCatalogSession(store, { kind: 'desktop' });
+  const session = createCatalogSession(store);
   const rows = portfolioQuestions().slice(0, 2_001).map((text, index) => ({
     n: index + 1, text, response: '', askedBy: '', received: '', workstream: '',
     priority: '', respondedBy: '', responded: '', status: '',

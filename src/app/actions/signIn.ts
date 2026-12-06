@@ -24,7 +24,6 @@ function statusProblem(sso: boolean, apiKey: boolean) {
 // #1739: Validate the public flags without returning unexpected fields or data in a parse error.
 const signInFlags = z.object({
   signedIn: z.boolean(),
-  firstSetup: z.boolean().optional(),
   sso: z.boolean(),
   apiKey: z.boolean(),
   revision: z.number().int().optional(),
@@ -43,9 +42,9 @@ export async function readSignInRevision(signin: AiSignIn | undefined): Promise<
   if (!result.ok) return result;
   const flags = signInFlags.safeParse(result.value);
   if (!flags.success) return unreadableStatus('failed');
-  const { signedIn, firstSetup, sso, apiKey, revision, link } = flags.data;
+  const { signedIn, sso, apiKey, revision, link } = flags.data;
   const problem = result.value.problem ? statusProblem(sso, apiKey) : {};
-  return ok({ signedIn, firstSetup, sso, apiKey, revision, ...(link ? { link } : {}), ...problem });
+  return ok({ signedIn, sso, apiKey, revision, ...(link ? { link } : {}), ...problem });
 }
 
 /** Sign-in status for callers outside the app: the revision is the app's own business and is not passed on. */
@@ -71,14 +70,14 @@ async function pasteSignInKey(signin: AiSignIn | undefined, key: string): Promis
 
 function ssoFailure(error: Failure) {
   if (error.kind === 'rejected' && error.reason === 'unavailable') {
-    return unavailable('Single sign-on needs the desktop app.');
+    return unavailable('Single sign-on is not configured for this host.');
   }
   return fail({ kind: error.kind, message: 'Single sign-on did not work.' });
 }
 
-async function startSignInSso(signin: AiSignIn | undefined): Promise<Result<void>> {
+async function startSignInSso(signin: AiSignIn | undefined, connection?: AbortSignal): Promise<Result<void>> {
   if (!signin) return missingSignIn();
-  const result = await safeSignIn(() => signin.signIn(), ssoFailure);
+  const result = await safeSignIn(() => signin.signIn(connection), ssoFailure);
   return result.ok ? ok(undefined) : result;
 }
 
@@ -104,18 +103,21 @@ export const SignIn = defineAction({
     callback: z.string('The address must be a string.').min(1).optional()
       .describe('The address the browser ended on after approving the sign-in, supplied through hidden input'),
   }, { error: 'Invalid sign-in input.' }),
-  async run(store, { key, sso, status, callback }) {
+  async run(store, { key, sso, status, callback }, _mode, connection) {
     const { signin } = store.services;
     const choices = [key, sso, status, callback].filter((value) => value !== undefined);
     if (choices.length !== 1) return fail(invalid('Pass exactly one of key, sso, status, or callback.'));
     if (status) return readSignIn(signin);
     const result = callback !== undefined ? await finishSignIn(signin, callback)
-      : key !== undefined ? await pasteSignInKey(signin, key) : await startSignInSso(signin);
+      : key !== undefined ? await pasteSignInKey(signin, key) : await startSignInSso(signin, connection);
     if (!result.ok) return result;
     const stillReadOnly = await store.settleSignIn();
-    // single sign-on is finished in the browser, so only a key that was just accepted must show a session
+    // A pending account attempt may still await browser approval. A completed key or callback should be ready.
     if (key !== undefined && stillReadOnly) {
       return fail(rejected('The key was accepted, but the session did not load. Try again in a moment'));
+    }
+    if (callback !== undefined && stillReadOnly) {
+      return fail(rejected('Sign-in was accepted, but the session did not load. Try again in a moment.'));
     }
     return readSignIn(signin);
   },

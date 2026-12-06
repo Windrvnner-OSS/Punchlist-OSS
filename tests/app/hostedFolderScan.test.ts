@@ -11,7 +11,7 @@ async function fixture() {
   const existing = await store.dispatch(CreateDeal, { name: 'Atlas', folders: [] });
   if (!existing.ok) throw new Error(existing.error.message);
   const dealId = Object.keys(store.get().deals)[0];
-  return { store, dealId, session: createCatalogSession(store, { kind: 'outside' }) };
+  return { store, dealId, session: createCatalogSession(store) };
 }
 
 it('previews the same combined room twin that creation asks to approve', async () => {

@@ -18,7 +18,7 @@ function hostedFiles(root: string, service?: StandInService) {
   const { store } = make({ docs });
   const controller = new AbortController();
   const runtime = { store, retired: controller.signal } as FolderRuntime;
-  const peer = createCatalogPeer('outside', controller.signal);
+  const peer = createCatalogPeer(controller.signal);
   const client = { catalog: {
     async stageFile({ name, bytes }: { name: string; bytes: Uint8Array }) {
       return await peer(runtime, { method: 'catalog.stageFile', payload: { name }, bytes }) as

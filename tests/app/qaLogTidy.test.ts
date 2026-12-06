@@ -5,9 +5,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { entriesOf } from '../../src/app/commands/keptVersions';
 import { SetResponse } from '../../src/app/commands/questions';
@@ -35,7 +35,7 @@ async function setup() {
     repo,
     ai: mockAi(opts, repo),
     docs: mockDocuments(opts),
-    fs: { pickFolders: async () => ok([]), pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),

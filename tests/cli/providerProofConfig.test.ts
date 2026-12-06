@@ -1,23 +1,31 @@
 import { expect, test } from 'vitest';
-// @ts-expect-error the loader is plain JavaScript run by the built program's host
+// @ts-expect-error The provider fixture is a standalone Node loader.
 import { initialize, load } from './providerProofConfig.mjs';
 
-const bundleUrl = 'file:///bundle/assets/control.js';
-const reply = (source: string) => async () => ({ source: Buffer.from(source), format: 'module' });
+const bundle = 'file:///checkout/out/provider-proof';
+const source = { format: 'module', source: 'var control = valuesOf(SPEC);' };
+
+test.each(['host.mjs', 'assets/control.js'])('configures the provider in %s', async (file) => {
+  initialize({ bundle, control: { models: { service: 'vertex' }, signIn: { apiKey: true } } });
+  const configured = await load(`${bundle}/${file}`, {}, async () => source);
+  expect(configured.source).toContain('"models": {...base["models"], ...{"service":"vertex"}}');
+  expect(configured.source).toContain('"signIn": {...base["signIn"], ...{"apiKey":true}}');
+});
+
+test('does not rewrite a neighboring bundle with the same path prefix', async () => {
+  initialize({ bundle, control: { models: { service: 'vertex' } } });
+  const original = await load(`${bundle}-other/assets/control.js`, {}, async () => source);
+  expect(original).toBe(source);
+});
 
 test('a changed settings line is refused instead of left on the real settings', async () => {
-  initialize({ bundle: 'file:///bundle', control: { models: { service: 'north' } } });
-  await expect(load(bundleUrl, {}, reply('let control = valuesOf(SPEC);'))).rejects.toThrow('settings line');
+  initialize({ bundle, control: { models: { service: 'vertex' } } });
+  const changed = async () => ({ format: 'module', source: 'let control = valuesOf(SPEC);' });
+  await expect(load(`${bundle}/assets/control.js`, {}, changed)).rejects.toThrow('settings line');
 });
 
-test('the settings line is replaced with the test settings', async () => {
-  initialize({ bundle: 'file:///bundle', control: { models: { service: 'north' } } });
-  const result = await load(bundleUrl, {}, reply('var control = valuesOf(SPEC);'));
-  expect(Buffer.from(result.source).toString()).toContain('"service":"north"');
-});
-
-test('an asset that has no settings is passed through unchanged', async () => {
-  initialize({ bundle: 'file:///bundle', control: {} });
-  const result = await load(bundleUrl, {}, reply('export const nothing = 1;'));
-  expect(Buffer.from(result.source).toString()).toBe('export const nothing = 1;');
+test('a file that has no settings is passed through unchanged', async () => {
+  initialize({ bundle, control: {} });
+  const plain = { format: 'module', source: 'export const nothing = 1;' };
+  expect(await load(`${bundle}/assets/other.js`, {}, async () => plain)).toBe(plain);
 });

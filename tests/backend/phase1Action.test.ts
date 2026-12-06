@@ -23,26 +23,22 @@ it('validates the input and turns a rejected action into a failed result', async
   });
 });
 
-it('preserves valid preferences when stored preferences contain invalid values', () => {
+it('preserves valid Q&A marks when stored preferences contain invalid values', () => {
   expect(prefsFrom({
-    theme: 'light', model: 19, hideCols: { priority: true, response: 42 },
-    qaOpen: { deal: 'question', other: false },
-  })).toMatchObject({
-    theme: 'light', hideCols: { priority: true }, qaOpen: { deal: 'question' },
+    model: 19, qaSeen: { q_first: '2026-11-15T10:00:00.000Z', q_other: false },
+  })).toEqual({
+    model: null, qaSeen: { q_first: '2026-11-15T10:00:00.000Z' },
   });
 });
 
 it('preserves the valid stored values when a preference is changed', () => {
-  const stored = {
-    theme: 'light', hideCols: { priority: true, response: 42 }, qaOpen: { deal: 'question' }, model: 19,
-  };
-  expect(updatedPrefs(stored, { landing: 'qa' })).toMatchObject({
-    theme: 'light', hideCols: { priority: true }, qaOpen: { deal: 'question' }, landing: 'qa',
+  const stored = { model: 19, qaSeen: { q_first: '2026-11-15T10:00:00.000Z', q_other: false } };
+  expect(updatedPrefs(stored, { model: 'careful' })).toEqual({
+    model: 'careful', qaSeen: { q_first: '2026-11-15T10:00:00.000Z' },
   });
 });
 
-it('falls back for a malformed theme and keeps the other valid choices', () => {
-  expect(prefsFrom({ theme: 'sepia', hideCols: { priority: true }, qaOpen: { deal: 'question' } })).toMatchObject({
-    theme: 'system', hideCols: { priority: true }, qaOpen: { deal: 'question' },
-  });
+it('falls back for a malformed Q&A mark map while keeping the model choice', () => {
+  expect(prefsFrom({ model: 'fast', qaSeen: ['2026-11-15T10:00:00.000Z'] }))
+    .toEqual({ model: 'fast', qaSeen: {} });
 });

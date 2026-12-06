@@ -40,7 +40,7 @@ export interface ListReading extends ListLayout { reads: Map<number, LineRead> }
  * the app built from cells (a spreadsheet's rows, a paste's tab-separated lines). Only those lines are split at " | ";
  * every other line is text, taken as it is, whatever its characters (#1227).
  */
-export interface ListLayout { cells?: ListCells; cellRows?: ReadonlySet<number> }
+interface ListLayout { cells?: ListCells; cellRows?: ReadonlySet<number> }
 
 export const readingOf = (reply: ListReply, cellRows?: ReadonlySet<number>): ListReading => ({
   reads: new Map(reply.lines.map((r) => [r.n, r])),
@@ -49,7 +49,7 @@ export const readingOf = (reply: ListReply, cellRows?: ReadonlySet<number>): Lis
 });
 
 /** an item, with the lines it came from */
-export type ReadItem = ListItem & { lines: number[] };
+type ReadItem = ListItem & { lines: number[] };
 
 export interface TiedOut {
   /** the items, in the input's order */

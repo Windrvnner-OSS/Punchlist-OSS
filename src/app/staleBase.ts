@@ -1,7 +1,7 @@
 /**
  * The optional stale-edit check a caller can add to a write (#1739): `base` is the `rev` a read returned for the
- * record being edited. The edit is refused as changed elsewhere when the record has been written since, as the
- * window's edit is. Left out, the last write wins. Only an edit that names its one record in its input takes a base;
+ * record being edited. If the record was written since that read, the edit is refused as changed elsewhere.
+ * With no base, the last write wins. Only an edit naming one record in its input takes a base;
  * every other command refuses it with the fix, rather than ignore it.
  */
 import { fail, invalid, ok, type Result } from '../domain/result';

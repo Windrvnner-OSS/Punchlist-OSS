@@ -3,9 +3,9 @@ import { expect, it } from 'vitest';
 import { setup as kitSetup, earlierFinds, doc, val, nth } from './reviewKit';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { Store } from '../../src/app/store';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockDocuments, mockSession, ulidIds } from '../../src/adapters/mocks';
+import { mockDocuments, mockSession, ulidIds } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import {
   CreateQuestion, DeleteQuestion, RestoreQuestion, SetResponse, SetQuestionStatus,
@@ -34,7 +34,7 @@ function draftStore(repo: Repository, ai: AiService) {
     ai,
     docs: mockDocuments({ latency }),
     session: mockSession({ latency }),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     local: new MemoryLocal(),
     clock: { now: () => new Date().toISOString() },

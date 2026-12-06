@@ -17,7 +17,7 @@ import { deal, make } from './importKit';
 import { runNoticeAction } from './runNoticeAction';
 
 function checkSuggestion(store: Store, conversation: string, questionId: string, answerId: string) {
-  return createCatalogSession(store, { kind: 'desktop' }).dispatch({
+  return createCatalogSession(store).dispatch({
     name: 'CheckSuggestion', input: { conversation, questionId, answerId },
   });
 }
@@ -71,7 +71,7 @@ it('discovers and dispatches the hosted check on a cold Store without a window, 
   const cold = new Store(store.services);
   await cold.boot();
   expect(cold.get().dealLoad[dealId]).toBeUndefined();
-  const peer = createCatalogSession(cold, { kind: 'outside' });
+  const peer = createCatalogSession(cold);
   const request = { name: 'CheckSuggestion', input: { conversation, answerId, questionId } };
   expect(peer.describe().find(({ name }) => name === request.name)).toMatchObject({
     name: request.name,
@@ -97,7 +97,7 @@ it.each(['before the call', 'during the call'])('refuses to save a hosted check 
       return ok(verdict);
     });
   }
-  const peer = createCatalogSession(store, { kind: 'outside' });
+  const peer = createCatalogSession(store);
   const result = await peer.dispatch({ name: 'CheckSuggestion', input: { conversation, answerId, questionId } });
   peer.dispose();
   expect(result).toMatchObject({ ok: false, error: { reason: 'signedOut' } });

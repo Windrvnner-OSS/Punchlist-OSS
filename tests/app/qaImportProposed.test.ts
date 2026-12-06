@@ -19,7 +19,7 @@ it('a hosted preview names every sheet and says the model proposed the layout', 
   };
   const made = make({ read });
   const dealId = await emptyDeal(made);
-  const peer = createCatalogSession(made.store, { kind: 'outside' });
+  const peer = createCatalogSession(made.store);
   const staged = { name: 'odd.xlsx', arrayBuffer: async () => new Uint8Array([0x50, 0x4b, 3, 4]).buffer };
   try {
     const preview = await peer.dispatch(

@@ -142,7 +142,7 @@ export function reportCandidates(all: DocRecord[], c: Candidates, links: readonl
 }
 
 /** what running sweeps in the background needs */
-export interface SweepRunner {
+interface SweepRunner {
   /** run work in the background, as the backend's other background work runs */
   later: (work: () => Promise<void>) => void;
   /** one sweep of a deal; throws when it could not finish */

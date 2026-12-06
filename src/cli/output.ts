@@ -28,6 +28,7 @@ function failureBody(error: Failure, fix?: string) {
   const body: Record<string, unknown> = { code: error.kind, message: error.message, fix: fix ?? fixFor(error) };
   if ('reason' in error && error.reason) body.reason = error.reason;
   if ('matches' in error && error.matches) body.matches = error.matches;
+  if ('meaningIndex' in error && error.meaningIndex) body.meaningIndex = error.meaningIndex;
   return body;
 }
 

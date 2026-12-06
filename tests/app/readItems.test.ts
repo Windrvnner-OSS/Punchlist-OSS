@@ -1,7 +1,7 @@
 // ListChecklistItems and GetChecklistItem: a deal's checklist, in the app's order, read by id (#1616).
 import { describe, expect, it } from 'vitest';
 import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { emptyDeal, largeDeal, make, refusal } from './dealKit';

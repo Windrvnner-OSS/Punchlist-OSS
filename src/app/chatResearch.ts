@@ -3,7 +3,7 @@ import type { Result } from '../domain/result';
 import type { Store } from './store';
 import { settled } from './settled';
 
-/** how often the window asks the backend for the steps of an answer it is working on */
+/** How often the Store asks the backend for the steps of an answer it is working on */
 const FOLLOW_MS = 700;
 
 /**

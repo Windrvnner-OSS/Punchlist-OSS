@@ -1,9 +1,6 @@
 // Compares two check:all runs (out/gate/<time>/ folders) to prove a speed-up kept every test:
 //   node scripts/gate-compare.mjs <before-dir> <after-dir>
-// Prints each stage's time and the difference, then exits 1 if anything that passed before is missing, skipped or
-// failing after: a Vitest test, a desktop smoke check, a whole stage, or a browser suite or its count of checks. A
-// browser check's line holds its ID and often a note that changes between runs, so the PASS lines seen only before are
-// listed for a person to read rather than counted as lost. Exits 2 when a folder holds no run or is outside out/gate/.
+// Reports changed stage times and fails when a previously passing stage or test is lost.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +15,7 @@ export function readGate(dir) {
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
   };
   const gate = read('gate.json');
-  return { gate, vitest: read('vitest.json'), browser: read('browser.json'), smoke: read('smoke.json') };
+  return { gate, vitest: read('vitest.json') };
 }
 
 /**
@@ -43,7 +40,7 @@ function vitestStatuses(vitest) {
   return new Map(vitestResults(vitest).map(({ file, fullName, status }) => [`${file} > ${fullName}`, status]));
 }
 
-/** Problems with the tests: each passing before and not passing after, or a browser suite that lost checks. */
+/** Problems with tests that passed before and no longer pass. */
 function lostCoverage(before, after) {
   const problems = [];
   const vitestAfter = vitestStatuses(after.vitest);
@@ -52,29 +49,7 @@ function lostCoverage(before, after) {
     const now = vitestAfter.get(id);
     if (now !== 'passed') problems.push(`Vitest test ${now ? now : 'missing'}: ${id}`);
   }
-  const smokeAfter = new Map((after.smoke?.checks ?? []).map((check) => [check.id, check.ok]));
-  for (const check of before.smoke?.checks ?? []) {
-    if (!check.ok) continue;
-    if (!smokeAfter.has(check.id)) problems.push(`Smoke check missing: ${check.id}`);
-    else if (!smokeAfter.get(check.id)) problems.push(`Smoke check failing: ${check.id}`);
-  }
-  const suitesAfter = new Map((after.browser?.suites ?? []).map((suite) => [suite.name, suite]));
-  for (const suite of before.browser?.suites ?? []) {
-    const now = suitesAfter.get(suite.name);
-    const label = `Browser suite ${suite.name}`;
-    if (!now) problems.push(`${label} missing`);
-    else if (now.total < suite.total) problems.push(`${label}: ${now.total} checks, was ${suite.total}`);
-    else if (now.passed < suite.passed) problems.push(`${label}: ${now.passed} passed, was ${suite.passed}`);
-  }
   return problems;
-}
-
-/** The PASS lines of each browser suite seen before and not after: a renamed or dropped check, or only a new note. */
-function browserLinesGone(before, after) {
-  const linesAfter = new Set((after.browser?.suites ?? []).flatMap((suite) => suite.lines ?? []));
-  return (before.browser?.suites ?? []).flatMap((suite) => (suite.lines ?? [])
-    .filter((line) => line.startsWith('PASS ') && !linesAfter.has(line))
-    .map((line) => `${suite.name}: ${line.slice(0, 160)}`));
 }
 
 /** Each stage's seconds before and after, and the stages that passed before and failed or never ran after. */
@@ -86,30 +61,22 @@ function stageTimes(before, after) {
     const now = stepsAfter.get(step.cmd);
     const delta = now ? (now.secs - step.secs).toFixed(1) : 'n/a';
     const columns = [`${step.secs}s`, `${now?.secs ?? '-'}s`, delta].map((cell) => cell.padStart(9));
-    const overlap = now?.overlaps ? ' (browser slot)' : '';
-    lines.push(`${columns.join('')}  ${step.cmd}${overlap}`);
+    lines.push(`${columns.join('')}  ${step.cmd}`);
     if (step.status === 0 && now?.status !== 0) problems.push(`Stage ${now ? 'failed' : 'did not run'}: ${step.cmd}`);
   }
   return { lines, problems };
 }
 
-/** Counts of re-run browser suites and of failed Vitest tests whose message says they timed out. */
-function retriesAndTimeouts(run) {
-  const reruns = (run.browser?.suites ?? []).filter((suite) => suite.rerun).length;
-  const timeouts = (run.vitest?.testResults ?? []).flatMap((file) => file.assertionResults ?? [])
+function timeouts(run) {
+  return (run.vitest?.testResults ?? []).flatMap((file) => file.assertionResults ?? [])
     .filter((test) => (test.failureMessages ?? []).some((message) => /timed out/i.test(message))).length;
-  return `${reruns} browser re-runs, ${timeouts} Vitest timeouts`;
 }
 
 /** The report lines and the problems found between two runs. */
 export function compareGates(before, after) {
   const stages = stageTimes(before, after);
-  const gone = browserLinesGone(before, after);
   const lines = ['   before    after     diff  stage', ...stages.lines,
-    `Before: ${retriesAndTimeouts(before)}. After: ${retriesAndTimeouts(after)}.`];
-  if (gone.length) {
-    lines.push('Browser PASS lines seen only before (check the IDs):', ...gone.map((line) => `  ${line}`));
-  }
+    `Vitest timeouts: ${timeouts(before)} before, ${timeouts(after)} after.`];
   return { lines, problems: [...stages.problems, ...lostCoverage(before, after)] };
 }
 

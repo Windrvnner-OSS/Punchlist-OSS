@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, EditQuestionField, SetResponse, SetQuestionStatus } from '../../src/app/commands/questions';
 import { CreateFinding } from '../../src/app/commands/findings';
@@ -31,8 +31,8 @@ function make(kv = disk()) {
     ai: { ...ai, dealBrief: (id) => { calls.brief++; return ai.dealBrief(id); } },
     docs: mockDocuments(opts),
     fs: {
-      pickFolders: null,
-      pathFor: null,
+
+
       writePath: async (name, bytes) => {
         saved.push({ name, bytes });
         return ok({ path: name });
