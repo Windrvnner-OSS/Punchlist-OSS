@@ -48,7 +48,7 @@ const listRemovalByNumber = z.strictObject({
 });
 
 /** What the folders flag takes, since a caller types it as a JSON list. */
-const FOLDER_LIST = 'as a JSON list such as [{"path": "C:\\Deal\\Legal", "label": "Legal"}]';
+const FOLDER_LIST = 'as a JSON list such as [{"path": "C:/Deal/Legal", "label": "Legal"}]';
 const FOLDERS_FLAG = {
   deal: `The data room folders to add to the deal, ${FOLDER_LIST}`,
   add: `The folders to add, ${FOLDER_LIST}`,
