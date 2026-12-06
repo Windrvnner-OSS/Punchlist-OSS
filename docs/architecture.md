@@ -283,9 +283,11 @@ one stderr notice while the request is pending. The shared-check wait cap still 
 abort signal ends the wait.
 
 For a ChatGPT or configured North account, `login --sso` starts a pending authorization and returns its link. A newer
-browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host keeps the session
-in memory only and renews it from the refresh token. When sign-in succeeds, the caller waits for the Store to load
-the session before another command can use it. `Model` reports the available tiers and saves a preferred tier locally.
+browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host saves the ChatGPT
+session (`local/account-session.json` in this PC's app folder, outside the shared folder) and renews it from the
+refresh token at start and when the access token runs out. North account state stays in memory only. When sign-in
+succeeds, the caller waits for the Store to load the session before another command can use it. `Model` reports the
+available tiers and saves a preferred tier locally.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
@@ -751,15 +753,20 @@ deal's number is refused until `deals` is run. Every request carries the deal ex
 ### Model usage
 
 Each completed model run, including one that ends in failure after making calls, appends one line to
-`usage.jsonl` in the PC's local folder. The counts come from the model service, including those for retries and
-split calls. A call that no entry wraps as a run is logged as a run of its own kind. The log is not synced.
+the newest numbered usage file in the PC's local folder. The counts come from the model service, including those for
+retries and split calls. A call that no entry wraps as a run is logged as a run of its own kind. The log is not synced.
 One control-file switch, `debug.usageLog` (on by default), turns the log on or off. Off, nothing is appended and
 `punchlist usage` shows only the lines already there; the in-memory totals still count.
-Each call row of a line is written as a list of its eleven counts, without their names. The log is two files,
-`usage.jsonl` and `usage.old.jsonl`. When a run would take the two files past `debug.usageLogBytes` (20 MB
-by default), `usage.old.jsonl` is deleted and `usage.jsonl` becomes the older file, so the two stay within the cap
-(if the current file and the new run together pass the cap, the current file is deleted too).
-Nothing is rewritten, so a run another process adds meanwhile is kept. The oldest runs leave the totals once deleted.
+Each call row of a line is written as a list of its eleven counts, without their names. The log is numbered files
+(`usage.1.jsonl`, `usage.2.jsonl`, ...) and runs are added to the highest. When a run would take that file past half of
+`debug.usageLogBytes` (20 MB by default), or all the files past it, the next number is created exclusively, so
+of several processes that decide together exactly one succeeds and the others add to its file. Once the run is in the
+new file, every file but the previous one is deleted (the previous one too if it and the new run together pass
+the cap), so a run that cannot be added deletes nothing. Nothing is rewritten, so a run another process adds
+meanwhile is kept; a process that stops between choosing a file and adding to it while three or more rotations pass
+(tens of megabytes of runs) is the one case that can lose its run. Each run is written with a leading newline, so a
+torn line left by a stopped process stays a line of its own; blank lines are skipped and a damaged line is numbered among the non-blank lines of its file. A read that finds a listed file deleted lists again.
+The oldest runs leave the totals once deleted.
 
 The file fingerprint cache (`hashes.json`: a table of folders, and one entry per file pointing at its folder with
 the file name, size, date and a base64url hash) is capped by

@@ -232,6 +232,16 @@ test('login --callback reads the pasted address from the pipe and prints it nowh
   expect(refused.out.join('') + refused.err.join('')).not.toContain('secret-code-1');
 });
 
+test('login --logout signs out without reading a key', async () => {
+  const reply = () => ok({ kind: 'action' as const, data: { signedIn: false, sso: true } });
+  const { go, calls, out, err } = setup({ stdin: '', reply });
+  expect(await go('login', '--logout', '--format', 'json')).toBe(0);
+  expect(calls).toEqual([{ name: 'SignIn', input: { logout: true } }]);
+  expect(JSON.parse(out.join('')).data.signedIn).toBe(false);
+  expect(err.join('')).not.toContain('API key:');
+  expect(await go('login', '--logout', '--sso')).toBe(2);
+});
+
 test('login takes one way at a time, and the address is never an argument', async () => {
   const { go, calls } = setup({ stdin: '' });
   expect(await go('login', '--sso', '--callback')).toBe(2);
@@ -241,7 +251,8 @@ test('login takes one way at a time, and the address is never an argument', asyn
 
 test('what cannot be understood is a usage error and sends nothing', async () => {
   const cases = [
-    ['questions', '--help', '--bogus=x'], ['deals', '--bogus=x'], ['login', '--key', 'dummy'], ['login', '--callback', 'not-an-argument'],
+    ['questions', '--help', '--bogus=x'], ['deals', '--bogus=x'], ['login', '--key', 'dummy'],
+    ['login', '--callback', 'not-an-argument'],
     ['questions', '--bogus', 'x', '--deal', '1'], ['questions', '--format', 'xml'], ['questions', '--deal'],
     ['questions', '--from', '--deal', '1'],
   ];

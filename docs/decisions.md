@@ -485,7 +485,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   in a log kept on each PC; nothing is estimated and no price is applied. (#1739)
 - Decision: Token logging has one switch in the control file, `debug.usageLog`, on by default. Off, no run is written to
   the log. (#1739)
-- Decision: The usage log (`debug.usageLogBytes`, 20 MB, two files) and the file fingerprint cache
+- Decision: The usage log (`debug.usageLogBytes`, 20 MB, numbered files) and the file fingerprint cache
   (`limits.fingerprintBytes`, 100 MB) each have one global cap per PC and drop the oldest entries first; synced and
   undo records and damaged-file copies are never trimmed, and entries are stored shorter with every field kept. (#1739)
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
@@ -552,8 +552,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
 - Decision: ChatGPT and configured North account sign-in return an approval link and accept a loopback or pasted
-  callback. The host keeps session state in memory and tries refresh before browser sign-in. A refresh exchange
-  uses the existing foreground service wait (`timings.modelWait`), independently of the browser deadline (#1739).
+  callback. The host tries refresh before browser sign-in. A refresh exchange uses the existing foreground service
+  wait (`timings.modelWait`), independently of the browser deadline (#1739).
+- Decision: The ChatGPT account sign-in (host id, client id and refresh token) is saved in this PC's own app folder
+  (`local/account-session.json`), with an owner-only file mode on macOS and Linux (on Windows it takes the per-user
+  app folder's access rules), not in the shared folder, so each PC signs in once and the host renews it at start. Closing the host keeps it. `login --logout` and a pasted API key
+  remove the refresh token and keep the host and client ids, so a new sign-in registers no second agent. A save
+  that fails after a rotation fails that sign-in, and the running host keeps the new token in memory for the next
+  one. A missing or unusable file means signed out. Access tokens, pasted keys and North account state stay in memory (#1739).
 - Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
   persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
   A request waiting on that renewal stays paused until the renewal succeeds, the caller disconnects, the host stops

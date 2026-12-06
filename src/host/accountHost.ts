@@ -1,9 +1,10 @@
 /**
  * A configured account sign-in has one pending attempt at a time (#1739). It shows its link
  * and ends when the loopback callback arrives, when the person pastes the address their browser ended on (a machine
- * with no browser of its own), when it times out, or when a newer attempt replaces it. The session lives in memory
- * only, like a pasted key. The access token goes to the shared holder, and is renewed from the kept refresh token
- * when it runs out; a refresh the account refuses starts a new sign-in whose link shows in the status.
+ * with no browser of its own), when it times out, or when a newer attempt replaces it. The ChatGPT session is saved
+ * on this PC (./chatgptSession.ts) and North's lives in memory only. The access token goes to the shared holder,
+ * and is renewed from the kept refresh token when it runs out; a refresh the account refuses starts a new sign-in
+ * whose link shows in the status.
  */
 import type { Credential, TokenHolder } from '../backend/signInToken';
 import { control, SERVICE } from '../control';
@@ -20,7 +21,10 @@ export interface AccountHost {
   problem(): string | undefined;
   /** renews the access token now, from the kept refresh token; does nothing when none is kept */
   renew(): Promise<void>;
-  cancel(): void;
+  /** stops any attempt and drops the saved refresh token; rejects when the saved sign-in could not be removed */
+  cancel(): Promise<void>;
+  /** signs out: as `cancel`, and the access token goes too */
+  signOut(): Promise<void>;
   close(): void;
 }
 
@@ -52,7 +56,7 @@ export class RefreshUnavailable extends Error {
 export interface AccountFlow {
   signIn(io: BrowserSignIn): Promise<Credential>;
   hasRefresh(): boolean;
-  forget(): void;
+  forget(): void | Promise<void>;
 }
 
 function openAttempt(
@@ -91,6 +95,8 @@ class Account implements AccountHost {
   private renewal: ReturnType<typeof setTimeout> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
+  /** the credential last signed in or renewed, so its renewal can be set again */
+  private credential: Credential | undefined;
 
   constructor(
     private readonly holder: TokenHolder,
@@ -123,6 +129,7 @@ class Account implements AccountHost {
       this.holder.tryAgain();
       return false;
     }
+    this.credential = credential;
     this.holder.set(credential.token, credential);
     this.holder.expectRenewal(!this.closed && this.flow.hasRefresh());
     clearTimeout(this.renewal);
@@ -159,7 +166,8 @@ class Account implements AccountHost {
     if (!this.closed && !this.attempt && !this.retry && this.flow.hasRefresh()) await this.start();
   };
 
-  cancel = () => {
+  /** stops renewals and any pending attempt; the saved sign-in stays */
+  private stop() {
     this.holder.expectRenewal(false);
     clearTimeout(this.renewal);
     clearTimeout(this.retry);
@@ -167,11 +175,37 @@ class Account implements AccountHost {
     this.attempt?.controller.abort();
     this.attempt = undefined;
     this.failure = undefined;
-    this.flow.forget();
+  }
+
+  /**
+   * Stops first, so a pending browser attempt does not hold the session's turn. When the saved sign-in cannot be
+   * removed, the account in use goes on renewing.
+   */
+  cancel = async () => {
+    this.stop();
+    try {
+      await this.flow.forget();
+    } catch (error) {
+      this.resumeRenewal();
+      throw error;
+    }
   };
 
+  private resumeRenewal() {
+    if (this.closed) return;
+    this.holder.expectRenewal(this.flow.hasRefresh());
+    if (this.credential) this.renewal = renewAt(this.credential, () => void this.renew());
+  }
+
+  signOut = async () => {
+    await this.cancel();
+    this.credential = undefined;
+    this.holder.clear();
+  };
+
+  /** The host stops: the saved sign-in stays for the next run. */
   close = () => {
     this.closed = true;
-    this.cancel();
+    this.stop();
   };
 }

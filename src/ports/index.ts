@@ -587,6 +587,8 @@ export interface AiSignIn {
   paste(token: string): Promise<Result<void>>;
   /** finish a waiting account sign-in with the address the browser ended on; absent where not offered */
   complete?(address: string): Promise<Result<void>>;
+  /** sign out: the credential in use and any saved account sign-in go; absent where not offered */
+  signOut?(): Promise<Result<void>>;
 }
 
 export interface Clock { now(): string }
