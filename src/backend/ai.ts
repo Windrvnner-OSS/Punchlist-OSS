@@ -51,7 +51,6 @@ import {
 } from '../domain/result';
 import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
-  SheetPreview,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
 import {
@@ -105,7 +104,8 @@ import { changeLines, deckCommentLines, notesLines } from './commentLines';
 import type { ChangeList } from './convert';
 import type { DeckComment } from './deckComments';
 import { DIRECT_DECK } from './officeText';
-import { findSheet, isSheetName } from '../domain/sheets';
+import { isSheetName } from '../domain/sheets';
+import { validatedLayout, type LayoutReply } from './layoutReply';
 import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
@@ -424,32 +424,6 @@ export function workstreamOf(value: unknown, workstreams: readonly string[] = WO
   if (typeof value !== 'string') return '';
   return workstreams.find((workstream) => namesMatch(workstream, value)) ?? '';
 }
-/** Only accept mappings to headings that are really in the cited row. */
-function layoutFields(reply: unknown, headings: string[], requested: string[]): Record<string, string> {
-  const fields: Record<string, string> = {};
-  if (!reply || typeof reply !== 'object') return fields;
-  const present = new Set(headings.map((heading) => heading.trim()));
-  for (const [field, value] of Object.entries(reply)) {
-    if (!requested.includes(field) || typeof value !== 'string') continue;
-    const heading = value.trim();
-    if (present.has(heading)) fields[field] = heading;
-  }
-  return fields;
-}
-
-type LayoutReply = { sheet?: unknown; headerRow?: unknown; fields?: unknown };
-
-function validatedLayout(reply: LayoutReply | null, sheets: SheetPreview[], requested: string[]) {
-  const headerRow = int(reply?.headerRow);
-  const noTable = () => fail({ kind: 'failed', message: 'No table found' });
-  if (typeof reply?.sheet !== 'string' || headerRow === null) return noTable();
-  const sheet = findSheet(sheets, reply.sheet, ({ name }) => name);
-  const row = sheet?.rows[headerRow - sheet.first];
-  if (!sheet || !row) return noTable();
-  const fields = layoutFields(reply.fields, row, requested);
-  return Object.keys(fields).length ? ok({ sheet: sheet.name, headerRow, fields }) : noTable();
-}
-
 const JSON_ONLY = 'Reply with one JSON object and nothing else.';
 /** the id a reply names among the ids shown, or null for "none" (the reply was checked by `namesOneShown`) */
 const namedId = (text: string, shown: readonly string[]) =>
