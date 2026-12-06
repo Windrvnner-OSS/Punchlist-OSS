@@ -746,10 +746,11 @@ One control-file switch, `debug.usageLog` (on by default), turns the log on or o
 `punchlist usage` shows only the lines already there; the in-memory totals still count.
 Each call row of a line is written as a list of its eleven counts, without their names. The log is two files,
 `usage.jsonl` and `usage.old.jsonl`. When a run would take `usage.jsonl` past half of `debug.usageLogBytes` (20 MB
-by default), `usage.old.jsonl` is deleted and `usage.jsonl` becomes the older file, so the two never pass the cap.
+by default), `usage.old.jsonl` is deleted and `usage.jsonl` becomes the older file, so the two stay within the cap
+(a single run larger than half the cap is still kept whole).
 Nothing is rewritten, so a run another process adds meanwhile is kept. The oldest runs leave the totals once deleted.
 
-The file fingerprint cache (`hashes.json`, path to size, date and hash, with the hash in base64) is capped by
+The file fingerprint cache (`hashes.json`, path to size, date and hash, with the hash in base64url) is capped by
 `limits.fingerprintBytes` (100 MB by default). Over it, the oldest-learned fingerprints are left out when it is
 written, and their files are read and hashed again, and their folders indexed again, when next needed.
 

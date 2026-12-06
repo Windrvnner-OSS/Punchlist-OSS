@@ -47,8 +47,9 @@ for supported platforms, model providers, and offline meaning search setup.
   together. `memo` writes the deal memo as a Word file and a PDF, and `export findings` writes a spreadsheet.
 - `history`, `conflicts`, and `deleted` show what changed, competing versions, and what can be restored.
 - A failed draft keeps why it failed, shown by the draft commands. With `debug.failureLog` on in the control file,
-  `failures` lists each failed draft with what the service said; `debug.failureLogBytes` caps the log. `debug.usageLogBytes` caps the
-  token usage log and `limits.fingerprintBytes` caps the file fingerprint cache; the oldest go first.
+  `failures` lists each failed draft with what the service said; `debug.failureLogBytes` caps the log.
+  `debug.usageLogBytes` caps the token usage log and `limits.fingerprintBytes` the file fingerprint cache; the oldest go
+  first.
 
 Use `punchlist <command> --help` for each command's arguments. Commands accept `--format json` for structured
 results. A write that needs approval returns a receipt for `punchlist --approve <receipt>`.

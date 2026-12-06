@@ -473,7 +473,9 @@ export function nodeDocuments(o: DocumentsOptions) {
   // next start, and the file is emptied whenever the whole list is written. Over `limits.fingerprintBytes` the
   // oldest-learned fingerprints are left out, and are worked out again when needed.
   const prints = fingerprintStore(o.local, () => control.limits.fingerprintBytes);
-  const learned = (abs: string, size: number, mtimeMs: number, hash: string) => prints.learned(abs, { size, mtimeMs, hash });
+  const learned = (abs: string, size: number, mtimeMs: number, hash: string) => {
+    prints.learned(abs, { size, mtimeMs, hash });
+  };
   const saveHashes = prints.save;
   // ---- where indexing stopped: how far each folder of a deal had got, kept on this PC while a run is unfinished, so that a
   // session that ended part-way (or a run that failed) can still say where it left off. An entry goes when its folder finishes.

@@ -1,6 +1,6 @@
 /**
  * The file fingerprint cache as it is kept on disk (`hashes.json`, and `hashes-new.jsonl` between whole writes):
- * path → [size, modified time, hash]. A hash is written in base64 (43 characters, the same 32 bytes), so an entry is
+ * path → [size, modified time, hash]. A hash is written in base64url (43 characters, the same 32 bytes), so an entry is
  * about a fifth smaller than with names and hex. The whole file holds at most `limits.fingerprintBytes`; over that,
  * the entries learned longest ago are dropped (Decision: drop the oldest), and the files they were for are read again.
  */
@@ -19,7 +19,8 @@ function entryOf(value: unknown): Fingerprint | null {
   const [size, mtimeMs, hash] = value;
   if (typeof size !== 'number' || typeof mtimeMs !== 'number') return null;
   if (typeof hash !== 'string' || !packedHashShape.test(hash)) return null;
-  return { size, mtimeMs, hash: unpackedHash(hash) };
+  const hex = unpackedHash(hash);
+  return packedHash(hex) === hash ? { size, mtimeMs, hash: hex } : null;   // only the one spelling of a hash is a hash
 }
 
 /** One fingerprint learned just now, as the line added to `hashes-new.jsonl`. */
@@ -51,8 +52,8 @@ export function unpackFingerprints(text: string): Fingerprints {
 }
 
 /**
- * The text to write and the entries it holds: all of them when they fit `capBytes`, else the newest that do (the
- * newest always stays). Entries are in the order they were learned, so the dropped ones come from the front.
+ * The text to write and the entries it holds: all of them when they fit `capBytes`, else the newest that do.
+ * Entries are in the order they were learned, so the dropped ones come from the front.
  */
 export function packFingerprints(all: Fingerprints, capBytes: number): { text: string; kept: Fingerprints } {
   const paths = Object.keys(all);
@@ -60,8 +61,9 @@ export function packFingerprints(all: Fingerprints, capBytes: number): { text: s
   let size = 2;
   let first = paths.length;
   while (first > 0) {
-    const next = size + Buffer.byteLength(parts[first - 1] as string) + 1;
-    if (next > capBytes && first < paths.length) break;
+    const comma = first < paths.length ? 1 : 0;   // only between two entries
+    const next = size + Buffer.byteLength(parts[first - 1] as string) + comma;
+    if (next > capBytes) break;
     size = next;
     first--;
   }
@@ -94,6 +96,9 @@ export function fingerprintStore(local: FingerprintFolder, capBytes: () => numbe
     if (earlier) relearn(all, earlier[0], earlier[1]);
   }
   let unsaved = 0;
+  // A line cut short by a close has no newline: the next line starts apart from it instead of joining it.
+  const pending = local.read('hashes-new.jsonl') ?? '';
+  let lead = pending !== '' && !pending.endsWith('\n') ? '\n' : '';
   return {
     get: (abs: string): Fingerprint | undefined => all[abs],
     all: (): Fingerprints => all,
@@ -101,7 +106,8 @@ export function fingerprintStore(local: FingerprintFolder, capBytes: () => numbe
       relearn(all, abs, entry);
       unsaved++;
       try {
-        local.append('hashes-new.jsonl', fingerprintLine(abs, entry));
+        local.append('hashes-new.jsonl', lead + fingerprintLine(abs, entry));
+        lead = '';
       } catch { /* worked out again next time */ }
     },
     save(force = false): void {

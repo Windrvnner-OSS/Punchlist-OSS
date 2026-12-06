@@ -49,10 +49,19 @@ it('leaves everything alone when it is under the cap', () => {
   expect(packFingerprints(all, 100_000_000).kept).toBe(all);
 });
 
-it('keeps the newest entry even when one entry is bigger than the cap', () => {
-  const all = entries(5);
-  const { kept } = packFingerprints(all, 10);
-  expect(Object.keys(kept)).toEqual([Object.keys(all).at(-1)]);
+it('holds exactly what fits the cap, to the byte, and nothing when no entry fits', () => {
+  const all = entries(2);
+  const { text } = packFingerprints(all, 1_000_000);
+  const size = Buffer.byteLength(text);
+  expect(Object.keys(packFingerprints(all, size).kept)).toHaveLength(2);
+  expect(Object.keys(packFingerprints(all, size - 1).kept)).toHaveLength(1);
+  expect(packFingerprints(all, 10)).toEqual({ text: '{}', kept: {} });
+});
+
+it('rejects a hash spelled with stray trailing bits', () => {
+  const packed = JSON.parse(packFingerprints({ a: { size: 1, mtimeMs: 2, hash: '0'.repeat(64) } }, 1_000).text);
+  packed.a[2] = `${packed.a[2].slice(0, -1)}B`;
+  expect(unpackFingerprints(JSON.stringify(packed))).toEqual({});
 });
 
 it('reads a damaged file as nothing, to be worked out again', () => {
@@ -107,4 +116,12 @@ it('reads back the lines learned after the last whole write, newest last', () =>
   const again = fingerprintStore(local, () => 1_000_000);
   expect(Object.keys(again.all())).toEqual(['b', 'a']);
   expect(again.get('a')).toEqual({ size: 3, mtimeMs: 3, hash: hashOf(3) });
+});
+
+it('starts a line learned after a torn pending line apart from it', () => {
+  const local = memoryLocal();
+  local.append('hashes-new.jsonl', '["cut');
+  const store = fingerprintStore(local, () => 1_000_000);
+  store.learned('z', { size: 1, mtimeMs: 1, hash: hashOf(1) });
+  expect(Object.keys(fingerprintStore(local, () => 1_000_000).all())).toEqual(['z']);
 });

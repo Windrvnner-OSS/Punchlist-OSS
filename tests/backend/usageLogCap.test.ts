@@ -118,7 +118,8 @@ it('keeps the older file when the current one is empty and a single run is over 
 it('numbers a damaged line within its own file and names the older file', async () => {
   const folder = memoryFolder();
   const log = usageLog(folder as never);
-  folder.files.set('usage.old.jsonl', `${JSON.stringify({ run: 'a', at: '2026-12-06T16:00:00.000+00:00', calls: [] })}\n{"bad\n`);
+  const good = JSON.stringify({ run: 'a', at: '2026-12-06T16:00:00.000+00:00', calls: [] });
+  folder.files.set('usage.old.jsonl', `${good}\n{"bad\n`);
   folder.files.set('usage.jsonl', '{"bad\n');
   expect(await log.read()).toEqual([
     { run: 'a', at: '2026-12-06T16:00:00.000+00:00', calls: [] },
