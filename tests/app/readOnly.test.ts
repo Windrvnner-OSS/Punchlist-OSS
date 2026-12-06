@@ -102,6 +102,18 @@ describe('read-only while nobody is signed in', () => {
     expect(store.get().models.length).toBeGreaterThan(0);
     stop();
   });
+  it('a command that comes while a signed-in session is still loading waits for it instead of being refused', async () => {
+    const si = signIn(true);
+    const held = heldSession();
+    const store = makeStore(si.s, held.session); await store.boot();
+    const stop = store.watchSignIn(60_000); await tick(20);
+    expect(store.readOnly()).not.toBeNull();
+    const creating = store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }, { quiet: true });
+    await tick(20); held.release();
+    expect((await creating).ok).toBe(true);
+    expect(store.readOnly()).toBeNull();
+    stop();
+  });
   it('without a sign-in service nothing is ever read-only', async () => {
     const opts = { latency: [0, 0] as [number, number] };
     const store = new Store({
