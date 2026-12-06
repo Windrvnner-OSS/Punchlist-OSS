@@ -19,7 +19,8 @@ it('trims the one-line quotations of earlier questions and responses', () => {
 });
 
 it('keeps the folded edge spaces of worksheet cells in the layout prompt', () => {
-  const prompt = spreadsheetLayoutPrompt('log.xlsx', [{ name: 'Q&A', first: 2, rows: [['\tCafé\u00a0A\r\n', 'B']] }], []);
+  const sheet = { name: 'Q&A', first: 2, rows: [['\tCafé\u00a0A\r\n', 'B']] };
+  const prompt = spreadsheetLayoutPrompt('log.xlsx', [sheet], []);
 
   expect(prompt).toContain('Sheet "Q&A":\n2:  Café A  | B\n');
 });
