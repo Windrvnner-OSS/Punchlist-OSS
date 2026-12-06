@@ -225,3 +225,15 @@ export function chooseRequest(
   }
   return refusal;
 }
+
+export function fileConflict(typedFile: string | undefined, typedPath: string | undefined): string | undefined {
+  const differs = typedFile !== undefined && typedPath !== undefined && typedFile !== typedPath;
+  return differs ? '--file and --path name different files: give one' : undefined;
+}
+
+/** `--file` also names the `path` input of entries that require one, so the request is complete before staging. */
+export function withFilePath(args: Parsed, file: string | undefined, schemas: readonly object[]): Parsed {
+  const takesPath = schemas.every((schema) => 'path' in propertiesOf(schema));
+  if (file === undefined || !takesPath || args.flags.has('path')) return args;
+  return { ...args, flags: new Map([...args.flags, ['path', [file]]]) };
+}

@@ -13,13 +13,16 @@ import {
 } from './current';
 import { commandHelp, topHelp, type EntryDescription } from './help';
 import { resolveFolderInput, type PathStyle } from './folderPaths';
-import { allowedFlagNames, booleanFlagNames, chooseRequest, kebab, propertiesOf } from './input';
+import {
+  allowedFlagNames, booleanFlagNames, chooseRequest, fileConflict, kebab, propertiesOf, withFilePath,
+} from './input';
 import { stageFileAtPath } from '../host/stageFile';
 import { hostedIntakeRequired } from '../app/intakeFile';
 import { EXIT, type DealLabel } from './output';
 import { readSecret } from './prompt';
 import { reporter, wantsJson, type Reporter } from './report';
 import { indexRows, resolveWords, type TypedRow } from './resolve';
+import { autoUnresolved, dispatchUnresolved } from './unresolved';
 
 export interface CatalogClient {
   dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>>;
@@ -121,6 +124,7 @@ function flaggedIds(row: TypedRow, args: Parsed, positionals: Deps['positionals'
 /** The entries a call may run: the table's pick for what was typed, or all of a row that has no picks (#1739). */
 function pickedEntries(context: Context): readonly string[] | string {
   const { row, args, deal } = context;
+  if (autoUnresolved(row.name, args)) return ['PreviewUnresolved'];
   if (!row.by) return row.entries;
   const count = args.words.length + flaggedIds(row, args, context.deps.positionals);
   // `--deal` is a global flag, yet it is also what picks a deal's status over the app's
@@ -390,7 +394,8 @@ async function runEntry(context: Context): Promise<number> {
   if (needsDeal && !dealWord && chosen.value.id === undefined) {
     return report.usage(row.name, 'No deal chosen: pass --deal <number or name> or run `punchlist open <deal>`.');
   }
-  const typed = withFilePath(withoutSelectors(deps, row, args), context.file, entries);
+  const schemas = entries.map(({ inputSchema }) => inputSchema);
+  const typed = withFilePath(withoutSelectors(deps, row, args), context.file, schemas);
   const built = chooseRequest(entries, typed, deps.positionals, context.preset, chosen.value.id);
   if (!built.ok) return report.usage(row.name, built.error.message);
   const { name, input } = built.value;
@@ -425,7 +430,9 @@ async function sendRequest(
   if (context.base !== undefined) request.base = context.base;
   const withFile = await attachFile(context, request);
   if (typeof withFile === 'number') return withFile;
-  const sent = await finish(context, await client.dispatch(withFile));
+  const dispatched = autoUnresolved(row.name, context.args)
+    ? await dispatchUnresolved(client, withFile) : await client.dispatch(withFile);
+  const sent = await finish(context, dispatched);
   const outcome = name === 'ListDeals' ? numbered(sent, deals) : sent;
   return report.show(row.name, shown, outcome, { undoable: !TERMINAL_ONLY.includes(name) });
 }
@@ -455,18 +462,6 @@ async function attachFile(context: Context, request: CatalogRequest): Promise<Ca
   const staged = await stageFileAtPath({ catalog: client }, file);
   if (!staged.ok) return report.show(row.name, null, staged);
   return { ...request, input: candidate, fileGrant: staged.value.fileGrant };
-}
-
-function fileConflict(typedFile: string | undefined, typedPath: string | undefined): string | undefined {
-  const differs = typedFile !== undefined && typedPath !== undefined && typedFile !== typedPath;
-  return differs ? '--file and --path name different files: give one' : undefined;
-}
-
-/** `--file` also names the `path` input of entries that require one, so the request is complete before staging. */
-function withFilePath(args: Parsed, file: string | undefined, entries: readonly { inputSchema: object }[]): Parsed {
-  const takesPath = entries.every(({ inputSchema }) => 'path' in propertiesOf(inputSchema));
-  if (file === undefined || !takesPath || args.flags.has('path')) return args;
-  return { ...args, flags: new Map([...args.flags, ['path', [file]]]) };
 }
 
 /** Flags that only choose the entry are not input for it. */
