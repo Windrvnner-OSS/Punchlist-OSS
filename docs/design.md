@@ -59,6 +59,7 @@ punchlist edit parties 2 --role Target --name "North-West Holdings" --note "Acqu
 punchlist remove parties 2
 ```
 
+`remove parties` asks for approval first and prints a receipt, which `--approve <receipt>` accepts; Undo restores the party.
 `edit memory` replaces a topic in full. Party commands write one `- Role: Name` bullet, with an optional ` — note`.
 Only a bullet line can be edited or removed by number. Adding or editing a party with the Counterparty or Target
 role fills the corresponding deal field only if it is the empty string. Role matching ignores case, accents,

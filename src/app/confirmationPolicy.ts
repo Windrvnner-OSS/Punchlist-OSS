@@ -14,6 +14,7 @@ import { staleBaseRefusal } from './staleBase';
 import type { Command } from './command';
 import { ResolveConflict } from './commands/conflicts';
 import { AddFolders, CreateDeal, DeleteDeal, EditDeal, RemoveFolder } from './commands/deals';
+import { partyBulletAt, RemoveParties } from './commands/dealMemory';
 import { AcceptDraft } from './commands/drafts';
 import { entriesOf } from './commands/keptVersions';
 import { DeleteFinding } from './commands/findings';
@@ -172,6 +173,25 @@ export function prepareFolderRemoval(
       if (!folder) return fail(notFound('That folder is no longer on this deal'));
       return ok({ ...dealObservation(state, deal), impact: { path: folder.path, label: folder.label || folder.path } });
     }),
+    shouldConfirm: () => true,
+  });
+}
+
+/** Removing a party asks first, naming the line and the party as the read shows them (#1739). */
+export function preparePartyRemoval(
+  store: Store, input: z.output<typeof RemoveParties.input>, submissionId?: string, options?: GuardedOptions,
+) {
+  return prepareGuardedCommand(store, {
+    command: RemoveParties, input, submissionId, options,
+    observe: (state) => {
+      const stale = options?.base === undefined
+        ? undefined : staleBaseRefusal(state, 'RemoveParties', input, options.base);
+      return stale ?? withDeal(state, input.dealId, (deal) => {
+        const bullet = partyBulletAt(deal, input.line);
+        if (!bullet) return fail(notFound('That line is not a party; read memory parties for the line numbers'));
+        return ok({ ...dealObservation(state, deal), impact: { line: input.line, party: bullet.trim() } });
+      });
+    },
     shouldConfirm: () => true,
   });
 }

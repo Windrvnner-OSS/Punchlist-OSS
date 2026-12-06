@@ -41,7 +41,11 @@ it('edits and removes only the numbered party line and keeps all other text', as
     target: 'A-B: C — D',
     memory: [{ topic: 'parties', text: '# Parties\r\n\r\n- Target: A-B: C — D — note\r\nUnstructured  ' }],
   });
-  expect(await write('RemoveParties', { line: 3 })).toMatchObject({ ok: true });
+  const preview = await write('RemoveParties', { line: 3 });
+  expect(preview).toMatchObject({ ok: true, value: { kind: 'confirmation', impact: { line: 3 } } });
+  expect(held().memory[0].text).toContain('- Target: A-B: C — D — note');
+  if (!preview.ok || preview.value.kind !== 'confirmation') throw new Error('Expected an approval receipt');
+  expect(await session.confirm(preview.value.receipt, { kind: 'approve' })).toMatchObject({ ok: true });
   expect(held().memory).toEqual([{ topic: 'parties', text: '# Parties\r\n\r\nUnstructured  ' }]);
 });
 
