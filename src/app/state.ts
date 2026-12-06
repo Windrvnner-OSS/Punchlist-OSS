@@ -8,11 +8,11 @@ import { distinguishingWords, type TwinFocus } from './dealLabel';
 import { dealTwinGroups, dealTwins } from './dealNameKeys';
 import type { FamilyLink } from '../domain/familyLink';
 import type {
-  Deal, Question, Finding, Tombstone, Member, Operation, AuditEntry, Source, Folder, ClashKind,
+  Deal, Question, Finding, Tombstone, Member, Operation, AuditEntry, Folder, ClashKind,
 } from '../domain/model';
 import type { Item, ListRecord } from '../domain/checklist';
-import type { AnswerOffer, CheckState, ModelThread, Research } from '../ports';
-import type { PageView, SyncState } from '../ports';
+import type { CheckState, PageView, SyncState } from '../ports';
+import type { KeptMessage } from '../ports/conversations';
 import { control } from '../control';
 // the one A to Z order every list a person picks from uses
 import {
@@ -25,25 +25,8 @@ import { canLinkUnresolved } from './unresolvedLinks';
 
 type BootStage = 'session' | 'deals' | 'journal' | 'ready';
 
-export interface Message {
-  id: string;
-  role: 'me' | 'ai';
-  text: string;
-  sources?: Source[];
-  state: 'done' | 'pending' | 'failed';
-  at: string;
-  /** files sent with this message */
-  attached?: { doc: string; docId: string }[];
-  /** what the chat agent did to find this answer */
-  research?: Research;
-  /** the model service's conversation as this answer left it */
-  thread?: ModelThread;
-  model?: string;
-  /** The question message this reply answers, even when timestamps tie. */
-  replyTo?: string;
-  /** the action offered under it, checked (#1054) */
-  offer?: AnswerOffer;
-}
+export type Message = KeptMessage;
+
 /** The firm's name, which questions we ask and responses we give are stamped with: set in the control file (firm.name),
  * not in Settings. */
 export const FIRM = control.firm.name;
@@ -325,7 +308,14 @@ export const listedFindings = (s: State, dealId: string): Finding[] => groupedFi
  * are loaded, or when the finding cannot be found at all, the item stays as the check left it.
  */
 export type ItemKind = 'finding' | 'gone' | 'gap' | 'open' | 'person' | 'satisfied';
-export interface ItemStanding { kind: ItemKind; finding?: Finding; /** the finding's versions, when it has more than one */ versions?: Conflict; /** the deleted finding, which can be restored */ gone?: Tombstone }
+interface ItemStanding {
+  kind: ItemKind;
+  finding?: Finding;
+  /** The finding's versions, when it has more than one. */
+  versions?: Conflict;
+  /** The deleted finding, which can be restored. */
+  gone?: Tombstone;
+}
 export function itemStanding(s: Pick<State, 'findings' | 'tombstones' | 'conflicts' | 'dealLoad'>, dealId: string, r: import('../ports').ChecklistRow): ItemStanding {
   if (r.result !== 'finding') return { kind: r.result === 'unsettled' || r.result === 'unchecked' ? 'open' : r.result };
   const id = r.findingId; const finding = id ? s.findings[id] : undefined;

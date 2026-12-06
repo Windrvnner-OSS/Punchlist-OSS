@@ -34,7 +34,7 @@ import {
 } from './changeLogHeads';
 import { runsOf, sawWork, type IndexChange, type Line, type RecChange, type RecState, type Ver } from './changeLines';
 
-export { isLine, type IndexChange, type Line, type RecChange, type RecState, type Ver } from './changeLines';
+export { isLine, type Line, type RecChange, type RecState } from './changeLines';
 
 export const recKey = (kind: string, id: string) => `${kind}/${id}`;
 const stampOf = (l: { at: string; pc: string; seq: number }) => `${l.at}|${l.pc}|${String(l.seq).padStart(12, '0')}`;

@@ -10,6 +10,7 @@ import {
 import { eligibleForDraft, runDraftAll } from './actions/draftAll';
 import { editChecklistImpact } from './checklistImport';
 import { changedElsewhere } from './changedElsewhere';
+import { staleBaseRefusal } from './staleBase';
 import type { Command } from './command';
 import { ResolveConflict } from './commands/conflicts';
 import { AddFolders, CreateDeal, DeleteDeal, EditDeal, RemoveFolder } from './commands/deals';
@@ -55,7 +56,7 @@ function dealObservation(state: State, deal: Deal) {
   return { affected: [affectedDeal(state, deal)], expects: [{ kind: 'deal' as const, id: deal.id, rev: deal.rev }] };
 }
 
-export function prepareCreation(
+function prepareCreation(
   store: Store, input: z.output<typeof CreateDeal.input>, submissionId?: string, options?: GuardedOptions,
   room?: RoomMatch,
 ) {
@@ -121,7 +122,10 @@ export function prepareEdit(
 ) {
   return prepareGuardedCommand(store, {
     command: EditDeal, input, submissionId, options,
-    observe: (state) => withDeal(state, input.dealId, (deal) => editObservation(state, deal, input)),
+    observe: (state) => {
+      const stale = options?.base === undefined ? undefined : staleBaseRefusal(state, 'EditDeal', input, options.base);
+      return stale ?? withDeal(state, input.dealId, (deal) => editObservation(state, deal, input));
+    },
     shouldConfirm: (_observation, plan) => editChecklistImpact(plan).off > 0,
     impact: editChecklistImpact,
     affected: (observation, plan) => [

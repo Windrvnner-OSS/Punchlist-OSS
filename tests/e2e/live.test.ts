@@ -11,9 +11,9 @@ import path from 'node:path';
 import { tmp, put, pdf, pcApp, newDeal } from './kit';
 import { logOf } from './splitKit';
 import { claudeService } from '../../src/backend/claude';
-import { notation } from '../../src/backend/ai';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
+import { notation } from '../fixtures/notation';
 
 // only on a run that asks for live calls (npm run e2e:live sets PUNCHLIST_LIVE=1), never because a key is set
 const KEY = process.env.PUNCHLIST_LIVE === '1' ? process.env.PUNCHLIST_AI_KEY : undefined;

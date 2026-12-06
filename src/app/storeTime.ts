@@ -7,7 +7,7 @@
 export type After = (ms: number, fn: () => void, unref?: boolean) => () => void;
 
 /** Runs a function every `ms` until the returned function cancels it. */
-export type Repeat = (ms: number, fn: () => void, unref?: boolean) => () => void;
+type Repeat = (ms: number, fn: () => void, unref?: boolean) => () => void;
 
 export type Time = { after: After; repeat: Repeat; now: () => number };
 

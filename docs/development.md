@@ -17,8 +17,10 @@ own host for the current install when needed. The shipped build uses the configu
 use stand-ins and temporary profiles. The build uses Vite programmatically with no environment-file loading.
 
 Control settings come from `src/control.ts`. Rebuild after editing them. A newly started host uses the replacement
-build. A running host is not restarted
-by a CLI command. See [Requirements](requirements.md) for
+build. Run `punchlist stop host --restart` to drain a running host and start this build. The command can stop an
+older host that supports the lifecycle request even if its catalog wire version differs. If another launcher
+already started a compatible replacement, the command uses it.
+See [Requirements](requirements.md) for
 model-service details and the optional [pinned meaning models](../vendor/meaning-models/README.md). To build without
 them, set
 `search.meaningSearch` to `false` for keyword ranking. When it is enabled, missing model files are reported in
@@ -66,9 +68,12 @@ guard requires a scenario or a stated reason for every public typed name. The wo
 
 `login` checks sign-in status first. It reads a key from hidden input or stdin only if the host enables key sign-in.
 If only single sign-on is enabled, `login` starts it. `login --sso` starts single sign-on explicitly and
-`login --status` reports status without starting it. For a ChatGPT account, `login --callback` reads the completed
-browser address through hidden input or stdin if loopback did not reach the host. The account is kept for the life
-of the host.
+`login --status` reports status without starting it. For a ChatGPT or North account, `login --callback` reads the
+completed browser address through hidden input or stdin if loopback did not reach the host. The account is kept for
+the life of the host. `login --status` exposes the host’s `waiting` flag when a request is paused on credential
+replacement. `tests/host/signInShared.test.ts` exercises replacement from a second connection, disconnect, and host
+shutdown. See [North setup](requirements.md#north-cohere) for client registration. `tests/host/northAccount.test.ts`
+uses a stand-in for the token endpoint.
 
 The workflow checks on GitHub cover static checks, ten test shards weighted by `tests/unit-times.json`, a `scale` job
 that runs `tests/backend/check-agent-scale.test.ts` alone on its own runner (its 180 s wall-clock budget is not
@@ -93,7 +98,9 @@ sanitize runtime text. A separate assertion verifies that model labels use gener
 for routing.
 
 Vitest keeps its default test and hook deadlines. The real-folder test in `tests/backend/logRepository.test.ts`
-sets its own deadline because it flushes writes to disk. Run one `check:all` at a time on a shared runner. If CPU
+sets its own deadline because it flushes writes to disk. The issues-import undo proof waits up to 150 seconds for the
+import's follow-up work, which took over 60 seconds on a loaded runner, and the provider sign-in polls wait up to 30
+seconds for a request to reach the service. Run one `check:all` at a time on a shared runner. If CPU
 contention pushes a test past its deadline, retry that file with one worker on an idle runner.
 
 `check:all` records stage times and Vitest results under `out/gate/`. Compare two runs with

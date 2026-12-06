@@ -13,7 +13,7 @@ import type { Store } from '../store';
 import { ImportPath, isPosition } from './importParts';
 
 const column = z.number().int().nonnegative();
-export const QaColumnChoices = z.record(z.string(), column.nullable())
+const QaColumnChoices = z.record(z.string(), column.nullable())
   .describe('Table column indexes by import field, counted from zero, or null to leave a field out');
 
 export const QaPath = {

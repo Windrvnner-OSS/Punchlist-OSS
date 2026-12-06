@@ -5,8 +5,6 @@ import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/comman
 import { CreateFinding, EditFinding, typedParagraphs } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { previewImport } from '../../src/app/transfer';
-import type { Message } from '../../src/app/state';
-import type { Question } from '../../src/domain/model';
 
 describe('commands keep content as given', () => {
   it('a finding edited by its title keeps the edge spaces of a paragraph the model wrote', async () => {
@@ -18,6 +16,24 @@ describe('commands keep content as given', () => {
     const findingId = Object.keys(store.get().findings)[0];
     await store.dispatch(EditFinding, { dealId, findingId, title: 'Curtailment risk', workstream: 'Technical', body });
     expect(store.get().findings[findingId].body).toEqual(body);
+  });
+
+  it('snapshot edits keep untouched wording verbatim, including blank paragraphs', async () => {
+    const { store } = make();
+    const dealId = await deal(store);
+    const body = [' model paragraph\t', ' '];
+    await store.dispatch(CreateFinding, { dealId, title: 'Curtailment', workstream: 'Technical', body });
+    const findingId = Object.keys(store.get().findings)[0];
+    const base = { title: 'Curtailment', workstream: 'Technical', body };
+    const edited = await store.dispatch(EditFinding, { dealId, findingId, ...base, title: 'Curtailment risk', base });
+    expect(edited.ok).toBe(true);
+    expect(store.get().findings[findingId]).toMatchObject({ title: 'Curtailment risk', body });
+    expect(store.get().findings[findingId].ownWords).toBeUndefined();
+
+    const current = { ...base, title: 'Curtailment risk' };
+    const cleared = await store.dispatch(EditFinding, { dealId, findingId, ...current, body: [], base: current });
+    expect(cleared.ok).toBe(true);
+    expect(store.get().findings[findingId].body).toEqual([]);
   });
 
   it('a paragraph a person types is trimmed, and the model\'s paragraphs beside it stay as written', async () => {

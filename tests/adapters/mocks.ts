@@ -4,7 +4,7 @@ import { pageOf } from '../../src/domain/cite';
 import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule, deeper } from '../../src/domain/relink';
 import { ulid } from 'ulid';
 import type {
-  AiService, DocumentService, Session, Repository, ChecklistRow, Research, ResearchStep, CheckState, IssuePoint,
+  AiService, DocumentService, Session, Repository, ChecklistRow, ResearchStep, CheckState, IssuePoint,
 } from '../../src/ports';
 import { CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind } from '../../src/domain/model';
 import { ok, fail, resultValue, settled, signedOut, unavailable, type Result } from '../../src/domain/result';
@@ -158,7 +158,7 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
     }),
     readDocumentFile: async () => unavailable('Document file reads are unavailable in the mock service.'),
     readSheet: async () => unavailable('Spreadsheet source reads are unavailable in the mock service.'),
-    page: async (dealId, ref, loc) => {
+    page: async (_dealId, ref, loc) => {
       const doc = ref.doc; const id = ref.docId;
       // a document that has rotated out of the store is fetched from the data room again: slower, never refused
       if (!cachedIds(opts).includes(id) && (opts.latency?.[1] ?? 400) > 0) await wait(900);
@@ -595,7 +595,7 @@ const mockChecked = new Map<string, CheckState>();
  * the repository; the app only hears about them through the change feed. Here it writes three
  * AI findings once indexing finishes, skipping any whose title a person has deleted (tombstones).
  */
-export async function mockFirstPass(repo: Announcing, dealId: string, dealName: string, opts?: MockOptions) {
+export async function mockFirstPass(repo: Announcing, dealId: string, opts?: MockOptions) {
   const have = await settled(() => repo.list('finding', dealId));
   if (!have.ok) return have;
   const tombs = await settled(() => repo.list('tombstone', dealId));

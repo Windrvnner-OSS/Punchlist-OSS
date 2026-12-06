@@ -751,7 +751,7 @@ it('keeps a written report issue when a correction swaps it for another row of a
 it('keeps a draft own text backed by a document when the correction keeps only the reused responses', async () => {
   const ids = [qid(1), qid(2)];
   const own = 'The margin is five percent.';
-  const s = setup((call, attempt) => attempt > 1
+  const s = setup((_call, attempt) => attempt > 1
     ? { status: 'found', text: 'Nothing else applies. [absent]', sources: [], reused: ids }
     : { status: 'found', text: `${own} [1]`, sources: [source(invented)], reused: ids },
   { d1: [CREDIT] }, { pageText, earlier: earlierFinds('credit margin', /Credit margin/) });

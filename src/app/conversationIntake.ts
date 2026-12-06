@@ -10,13 +10,13 @@ let seq = 0;
 const mid = () => `m${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 type SentFile = { doc: string; docId: string };
-export type ConversationSubmission = {
+type ConversationSubmission = {
   scope: Scope;
   text: string;
   attachments?: SentFile[];
   model?: string;
 };
-export type ConversationReceipt = { key: string; messageId: string };
+type ConversationReceipt = { key: string; messageId: string };
 type Accepted = { receipt: ConversationReceipt; done: Promise<Result<void>> };
 const intakes = new WeakMap<Store, Map<string, Promise<Result<Accepted>>>>();
 

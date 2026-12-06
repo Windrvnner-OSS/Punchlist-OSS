@@ -49,7 +49,7 @@ test('North answers with a citation from the processed native file, not inline d
       expect(north.files.has('duplicate-next')).toBe(false);
       expect(north.files.has('personal')).toBe(true);
 
-      const uploaded = [...north.files.values()].find((item) => item.filename.endsWith('Cafe evidence.pdf'));
+      const uploaded = [...north.files.values()].find((item) => item.filename.endsWith('Café evidence.pdf'));
       expect(uploaded).toBeDefined();
       expect(uploaded!.bytes).toEqual(bytes);
       const turn = north.chats.find((chat) => chat.file_ids?.includes(uploaded!.id));
@@ -114,13 +114,12 @@ test.each([
   { outcome: 'processing lookup refusal', processAfter: 2, lookupStatus: 403, message: '403' },
 ])('North cleans up an upload after a $outcome', async ({ failFile, processAfter, lookupStatus, message }) => {
   const north = await northStandIn({ failFile, processAfter, answer: () => goodReply });
-  north.faults.push({ path: '/v2/models', status: 404 });
   if (lookupStatus) north.faults.push({ path: '/v1/files/file_1', status: lookupStatus });
   try {
     const cli = await providerHarness('north', north.address, 'responses', { processWait: 10_000 });
     try {
       await cli.setup('good-token');
-      expect(north.seen).toContainEqual(expect.objectContaining({ method: 'GET', path: '/v1/models' }));
+      expect(north.seen).toContainEqual(expect.objectContaining({ method: 'GET', path: '/v2/models' }));
       const file = path.join(cli.root, filename);
       await writeFile(file, bytes);
       const refused = await cli.invoke(['ask', '--message', 'What evidence is there?', '--file', file]);

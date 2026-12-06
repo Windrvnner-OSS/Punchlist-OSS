@@ -13,7 +13,7 @@ import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockSession } from '../adapters/mocks';
 import { CreateDeal, AddFolders, RemoveFolder } from '../../src/app/commands/deals';
-import { watchIndexing, startIndexing, liveFolders, RETRY, followDeals } from '../../src/app/indexing';
+import { startIndexing, liveFolders, RETRY, followDeals } from '../../src/app/indexing';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'r2-')); made.push(d); return d; };
@@ -247,7 +247,8 @@ describe('what a run reads and says of itself', () => {
 
   it('starts that arrive together make one run, announced once; a start for a folder the run does not cover waits, and the starts that wait make one more run between them', async () => {
     const root = tmp(); const A = path.join(root, 'vdr'); const B = path.join(root, 'more'); for (let i = 0; i < 6; i++) put(A, `f${i}.docx`, 'word file ' + i); for (let i = 0; i < 3; i++) put(B, `g${i}.docx`, 'another word file ' + i);
-    const x = pc(root, 'A', { folders: [A, B] }); const real = fs.createReadStream; let inFlight = 0, most = 0; const dirs = new Set<string>();
+    const x = pc(root, 'A', { folders: [A, B] });
+    const real = fs.createReadStream;
     (fs as any).createReadStream = (f: any, ...rest: any[]) => { if (typeof f !== 'string' || !(f.startsWith(A) || f.startsWith(B))) return (real as any)(f, ...rest); const pass = new PassThrough(); setTimeout(() => { const st = (real as any)(f, ...rest); st.on('error', (e: Error) => pass.destroy(e)); st.pipe(pass); }, 30); return pass; };
     try {
       const rs = await Promise.all([x.docs.index('d1', [folder(A)]), x.docs.index('d1', [folder(A)]), x.docs.index('d1', [folder(A)])]); expect(rs.map((r) => r.ok)).toEqual([true, true, true]);

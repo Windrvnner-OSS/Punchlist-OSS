@@ -10,6 +10,7 @@ import type { State } from '../state';
 import { Finding, DealId, FindingId, ListPoint, Tombstone } from '../../domain/model';
 import { checkFinding } from '../../domain/transitions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
+import { num, plural } from '../../domain/counts';
 import { derivedId } from '../../domain/derivedId';
 import { key as wording, sha256Hex } from '../../domain/checklist';
 import { issuesListDestinations } from '../issuesListJoins';
@@ -18,7 +19,6 @@ import { NOTHING_TO_IMPORT } from './importQuestions';
 
 /** what a finding's history says when an import marks it: its page leaves it out of the last change, as the mark itself says it */
 export const LISTED = 'Issues list imported';
-const plural = (n: number, w: string) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
 /** text kept as given, its edge spaces included; one that is all white space says nothing and is refused (#1059) */
 const Given = z.string().refine((value) => value.trim() !== '', 'Nothing written');
 const Point = z.object({
@@ -118,7 +118,7 @@ export const ImportIssuesList = define({
       dealId: d.id, upserts, audit,
       index: created.length ? { dealId: d.id, add: created.map((id) => ({ kind: 'finding' as const, id })) } : undefined,
       inverse: { command: 'RevertIssuesList', input: { dealId: d.id, created, marked } },
-      message: `Imported ${plural(created.length, 'finding')} · ${joined.toLocaleString('en-US')} already raised`
+      message: `Imported ${plural(created.length, 'finding')} · ${num(joined)} already raised`
         + (waiting ? ` · ${noChangeMessage(waiting)}` : ''),
     });
   },
@@ -158,7 +158,7 @@ export const RevertIssuesList = define({
   },
 });
 
-export const ISSUES_LIST_CHANGED = 'This issues list changed. Review it again before removing it.';
+const ISSUES_LIST_CHANGED = 'This issues list changed. Review it again before removing it.';
 
 /**
  * Remove an issues list from a deal, long after its notice has gone. Each finding the list made that
@@ -204,7 +204,8 @@ export const RemoveIssuesList = define({
       dealId: d.id, upserts, removes, audit, ...approvedSet(state, d.id, upserts),
       index: made.length ? { dealId: d.id, remove: made.map((id) => ({ kind: 'finding' as const, id })), add: made.map((id) => ({ kind: 'tombstone' as const, id })) } : undefined,
       inverse: { command: 'RestoreIssuesList', input: { dealId: d.id, made, marked, doc: input.doc } }, undoesSafely: true,
-      message: `Removed ${plural(made.length, 'finding')}${parts.kept ? ` · ${plural(parts.kept, 'finding')} kept, changed since` : ''}`,
+      message: `Removed ${plural(made.length, 'finding')}`
+        + (parts.kept ? ` · ${plural(parts.kept, 'finding')} kept, changed since` : ''),
     });
   },
 });
@@ -287,7 +288,8 @@ export const RestoreIssuesList = define({
       dealId: input.dealId, upserts, removes,
       index: back.length ? { dealId: input.dealId, add: back.map((id) => ({ kind: 'finding' as const, id })), remove: back.map((id) => ({ kind: 'tombstone' as const, id })) } : undefined,
       audit: [...back.map((id) => ({ kind: 'restored' as const, recordId: id, dealId: input.dealId })), ...remarked.map((id) => ({ kind: 'edited' as const, recordId: id, dealId: input.dealId, text: LISTED }))],
-      message: `Restored ${plural(back.length, 'finding')}${torn ? ` · ${plural(torn, 'finding')} in two versions, to choose first` : ''}`,
+      message: `Restored ${plural(back.length, 'finding')}`
+        + (torn ? ` · ${plural(torn, 'finding')} in two versions, to choose first` : ''),
     });
   },
 });

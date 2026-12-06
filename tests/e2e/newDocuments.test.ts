@@ -7,7 +7,7 @@ import path from 'node:path';
 import { tmp, put, pdf, pcApp, newDeal, until, StandInService } from './kit';
 import { logOf } from './splitKit';
 import {
-  isAgentAsk, agentWalks, isDescribeAsk, isAffectsAsk, itemsIn, listed, escapeRegExp,
+  isAgentAsk, agentWalks, isDescribeAsk, isAffectsAsk, itemsIn, escapeRegExp,
 } from '../backend/reviewKit';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { watchFolders, freshen, FOLDER_CHECK } from '../../src/app/folderWatch';

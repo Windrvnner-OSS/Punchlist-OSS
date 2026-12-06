@@ -12,7 +12,7 @@ import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { visibleFamily } from './familyClues';
 import { withFamilies, type DocLine } from './agentTree';
 
-export interface TreeKitInput {
+interface TreeKitInput {
   dealId: string;
   records: DocRecord[];
   gone?: DocRecord[];

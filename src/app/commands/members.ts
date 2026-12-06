@@ -23,7 +23,7 @@ function memberNotice(label: string, name: string, on: boolean) {
 }
 
 /** Add a deal to the person's list ("Add to my deals"), or take it off again; each is the other's Undo. */
-export const setDealMemberInput = z.object({
+const setDealMemberInput = z.object({
   dealId: DealId,
   on: z.boolean().describe('True to add the deal to the person\'s deals, false to take it off'),
 });

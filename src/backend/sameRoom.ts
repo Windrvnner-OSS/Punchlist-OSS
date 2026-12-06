@@ -17,7 +17,7 @@ import type { RoomMatch } from '../ports';
 export type { RoomMatch };
 
 /** a new folder's file: `room` is its path from the folder's own name, as `roomPath` gives a document's */
-export interface RoomFile { room: string; size: number }
+interface RoomFile { room: string; size: number }
 
 /** a file name and size as the match compares them */
 const nameAndSize = (name: string, size: number) => `${name.toLowerCase()}|${size}`;

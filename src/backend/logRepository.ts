@@ -41,7 +41,7 @@ const STUCK_AFTER = 24 * 60 * 60_000;
 /** and it must have been held in this run of the app this long, for what is still syncing to arrive */
 const SETTLE_FIRST = 15 * 60_000;
 /** why a deal cannot be deleted while changes to it are still to arrive */
-export const WAITING_DELETE = 'Changes to this deal from another PC are still arriving. Delete it once they have.';
+const WAITING_DELETE = 'Changes to this deal from another PC are still arriving. Delete it once they have.';
 /** why a change to a deal that has been deleted is not written: it would go with the deal, unseen */
 export const DEAL_DELETED = 'This deal has been deleted. Make the change in its recovered copy.';
 export const DEAL_GONE = 'This deal has been deleted.';

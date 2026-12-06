@@ -7,8 +7,9 @@ import { DEAL_LOAD_FAILED } from '../dealLoadFailed';
 import type { Store } from '../store';
 import { isMine } from '../commands/members';
 import { allHits, GROUP_PAGE, loadDealForSearch, type Hit, type HitKind } from '../search';
+import { paged } from './reads';
 
-export interface FoundHit {
+interface FoundHit {
   kind: HitKind;
   key: string;
   title: string;
@@ -80,11 +81,10 @@ export const SearchDeal = defineAction({
     if (needsRows && store.get().checklists[input.dealId] === 'failed') await store.refreshChecklist(input.dealId);
     const unread = unreadFailure(store, input.dealId);
     if (unread) return fail(unread);
-    const page = input.page ?? 1;
     // An empty deal search matches nothing.
     const hits = input.query.trim() ? allHits(store.get(), input.query, input.dealId) : [];
-    const first = (page - 1) * GROUP_PAGE;
-    const shown = hits.slice(first, first + GROUP_PAGE).map((hit) => foundHit(hit, store.get()));
-    return ok({ total: hits.length, counts: hitCounts(hits), page, pageSize: GROUP_PAGE, hits: shown });
+    const { items, page, total } = paged(hits, input.page, GROUP_PAGE);
+    const shown = items.map((hit) => foundHit(hit, store.get()));
+    return ok({ total, counts: hitCounts(hits), page, pageSize: GROUP_PAGE, hits: shown });
   },
 });

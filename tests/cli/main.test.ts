@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 import type { ActionOutcome, CatalogRequest } from '../../src/app/dispatchCatalog';
 import { fail, invalid, notFound, ok, unavailable, type Failure, type Result } from '../../src/domain/result';
 import { run } from '../../src/cli/main';
-import { action, dealPage, deals, descriptions, emptyPage, positionals, rows, setup } from './runnerHarness';
+import { action, descriptions, positionals, rows, setup } from './runnerHarness';
 
 test('a list runs against the deal named by number and prints the envelope with its label', async () => {
   const { go, calls, out } = setup();
@@ -272,7 +272,8 @@ test('help prints without connecting for the top, a command, help <command>, and
   const never = () => { throw new Error('connected'); };
   const base = { home: '/nonexistent', pageSize: 25, rows, descriptions, positionals, io, connect: never as never };
   expect(await run({ ...base, argv: ['--help'] })).toBe(0);
-  expect(out.join('')).toContain('open <deal>');
+  const openLines = out.join('').split('\n').filter((line) => /^ +open\b/.test(line));
+  expect(openLines).toEqual([expect.stringMatching(/^ +open <deal> +Use a deal/)]);
   out.length = 0;
   expect(await run({ ...base, argv: ['questions', '--help'] })).toBe(0);
   expect(out.join('')).toContain('Usage: punchlist questions');

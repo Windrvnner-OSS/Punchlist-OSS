@@ -32,7 +32,7 @@ export interface ReadLine {
 }
 
 /** pages of a report owed to a finding's sources */
-export interface Owed { finding: string; sources: Source[] }
+interface Owed { finding: string; sources: Source[] }
 
 /** what the sweep writes to the deal's check log, one kind per line */
 export interface ReportLine {
@@ -82,7 +82,7 @@ export interface Issue {
 }
 
 /** one call to the model */
-export interface AskInput {
+interface AskInput {
   kind: string;
   model: string;
   prompt: string;

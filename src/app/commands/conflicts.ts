@@ -4,15 +4,32 @@
  * history, and Undo puts the choice back as it was, with both versions standing.
  */
 import { z } from 'zod';
-import { define } from '../command';
+import { define, type PlanCtx } from '../command';
 import { DealId, Tombstone, CLASH_KINDS, type Question } from '../../domain/model';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { bucketOf, conflictFor } from '../recordBuckets';
 import type { RecordConflict, State } from '../state';
+import { snapshotTitle } from '../../domain/tombstoneTitle';
 import { sameContent } from '../../domain/versions';
 import { keepAside, otherCopies, sameAsKept, stored, type Aside, type ShownNote } from './keptVersions';
 
-const titleOf = (snap: unknown) => { const x = (snap ?? {}) as { text?: unknown; title?: unknown }; return typeof snap === 'string' ? snap : String(x.text ?? x.title ?? '').slice(0, 120); };
+/** Keep an existing string title as stored when there is no record to title. */
+function resolvedDeletionTitle(snapshot: unknown): string {
+  return typeof snapshot === 'string' ? snapshot : snapshotTitle(snapshot);
+}
+
+function resolvedDeletionNote(
+  conflict: RecordConflict, kept: Version, snapshot: unknown, tombstone: ShownNote | undefined, ctx: PlanCtx,
+): Tombstone {
+  return Tombstone.parse({
+    ...(tombstone ? stored(tombstone) : {}),
+    // A person chose this deletion. It is no import's Undo now.
+    undoesImport: undefined,
+    kind: conflict.kind, dealId: conflict.dealId, id: conflict.id,
+    title: resolvedDeletionTitle(snapshot ?? tombstone?.title),
+    at: tombstone?.at ?? ctx.at, actor: tombstone?.actor ?? ctx.actor, from: kept.from, snapshot,
+  });
+}
 
 const current = (s: State, kind: string, id: string) => bucketOf(s, kind)?.[id];
 /** the deal a choice is filed under: '' for the firm's list, which belongs to no deal and so keeps no history entry of its own */
@@ -129,7 +146,7 @@ export const ResolveConflict = define({
       if (kept.deleted) {
         // Kept deleted: the record goes, and its deletion note holds the words the deleting PC had, as it said
         const snap = kept.data ?? tomb?.snapshot ?? cur;
-        const note = Tombstone.parse({ ...(tomb ? stored(tomb) : {}), undoesImport: undefined, /* a person chose this deletion: it is no import's Undo now */ kind: c.kind, dealId: c.dealId, id: c.id, title: titleOf(snap ?? tomb?.title), at: tomb?.at ?? ctx.at, actor: tomb?.actor ?? ctx.actor, from: kept.from, snapshot: snap });
+        const note = resolvedDeletionNote(c, kept, snap, tomb, ctx);
         const made = keepAside(c.kind, c.dealId, c.id, [...aside.map(asideOf), ...notes], [snap], state.tombstones);
         const cleared = sameAsKept(state, c.id, snap).filter((e) => !made.ids.includes(e.id));
         const before = notesBeforeChoice(c.kind, tomb, made.ids, cleared, state.tombstones);

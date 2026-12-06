@@ -62,7 +62,7 @@ async function largeDeal(made: ReturnType<typeof make>) {
   await made.store.boot();
   await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(made.store.get().deals)[0].id;
-  await mockFirstPass(made.repo, dealId, 'Project Proseware', made.opts);
+  await mockFirstPass(made.repo, dealId, made.opts);
   await made.store.loadDeal(dealId);
   for (let i = 0; i < FINDINGS; i++) {
     const input = { dealId, title: `Finding ${i}`, workstream: 'Legal' };

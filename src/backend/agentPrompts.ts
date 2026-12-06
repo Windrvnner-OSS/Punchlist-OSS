@@ -5,9 +5,8 @@
  */
 import { asData } from './documentData';
 import type { ToolSpec } from './service';
+import { oneLine } from '../domain/whitespace';
 
-/** a text on one line, its runs of white space made single spaces */
-export const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** a text cut to at most `max` characters, ending in "…" when it was cut */
 export const shorten = (text: string, max: number) =>
   (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);

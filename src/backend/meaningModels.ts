@@ -3,7 +3,7 @@ import type { MeaningModel } from '../domain/meaningSearch';
 export const MEANING_PRECISION = 'q8';
 export const MEANING_TOKEN_LIMIT = 512;
 
-export interface MeaningModelSpec {
+interface MeaningModelSpec {
   dimensions: 384 | 768;
   pooling: 'cls' | 'mean';
   queryPrefix: string;

@@ -1,9 +1,10 @@
+import { plural } from '../domain/counts';
+
 export function indexLog(
   found: readonly { shut: string[] }[],
   skipped: { empty: string[]; unread: string[]; unpaged: string[]; wordless: string[] },
   indexed: number,
 ): string[] {
-  const plural = (count: number, noun: string) => `${count.toLocaleString('en-US')} ${noun}${count === 1 ? '' : 's'}`;
   const named = (list: string[]) => `: ${list.join(', ')}`;
   const shut = found.flatMap((folder) => folder.shut);
   const { empty, unread, unpaged, wordless } = skipped;

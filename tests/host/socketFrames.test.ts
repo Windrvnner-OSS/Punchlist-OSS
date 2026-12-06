@@ -254,3 +254,18 @@ test.each([0, FILE_CHUNK_BYTES])('round trips a staged file chunk with %i decode
     remote.destroy();
   }
 });
+
+test('a lifecycle hello is answered across wire versions and a catalog hello is not', async () => {
+  const [peer, remote] = duplexPair();
+  const [other, otherRemote] = duplexPair();
+  const older = { ...client, version: WIRE_VERSION - 1 };
+  try {
+    await writeFrame(remote, { ...older, lifecycle: true });
+    await expect(answerPublicHello(peer, readFrames(peer), hostProof)).resolves.toBe(true);
+    expect((await readFrames(remote).next()).value).toMatchObject({ kind: 'publicHostHello', version: WIRE_VERSION });
+    await writeFrame(otherRemote, older);
+    await expect(answerPublicHello(other, readFrames(other), hostProof)).rejects.toThrow('wire version');
+  } finally {
+    for (const end of [peer, remote, other, otherRemote]) end.destroy();
+  }
+});

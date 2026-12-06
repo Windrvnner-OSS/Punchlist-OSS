@@ -3,7 +3,7 @@ import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
 import {
-  confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry, type ReceiptLifetime,
+  confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry, type GuardedOptions, type ReceiptLifetime,
 } from './actionConfirmation';
 import {
   prepareHostedFolderAddition, prepareHostedCreation, prepareMembership, prepareEdit,
@@ -23,7 +23,7 @@ import { parseBase, staleBaseAdmission } from './staleBase';
 import { numberedIssuesLists } from './issuesList';
 import { dealFindings } from './state';
 import { EditDeal, RestoreFolder } from './commands/deals';
-import { commandParseFailure } from './command';
+import { commandParseFailure, type CommandReceipt } from './command';
 import { resolveDealReference } from './dealReference';
 import { previewDiscard, undoOperation } from './operationControls';
 import { attachIntake, hostedIntakeRequired, stageFirst, type TakeIntake } from './intakeFile';
@@ -39,7 +39,7 @@ export type CatalogRequest = {
   includeActionPaths?: true;
 };
 export type ActionOutcome =
-  | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string }
+  | ({ kind: 'command'; navigate?: string } & CommandReceipt)
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
   | ConfirmationPreview;
@@ -220,6 +220,10 @@ function runHostedRequest(
 ): Promise<Result<ActionOutcome>> {
   const { entry, input, submissionId } = request;
   if (entry.name === 'Retry') return retryOperation(store, input as { opId: string }, confirmations);
+  if (entry.name === 'DismissNotice') return Promise.resolve(dismissNotice(store, input as { noticeId: number }));
+  if (entry.name === 'RunNotice') {
+    return runNotice(store, input as { intentId: string }, confirmations, connection);
+  }
   if (entry.name === 'Undo') {
     return undoOperation(store, input as { opId: string }, confirmations.live, submissionId);
   }
@@ -238,6 +242,19 @@ function restoreHostedFolder(store: Store, request: ParsedRequest) {
   return executeHostedRequest(store, { ...request, input: { ...input, indexHere: true } });
 }
 
+function dismissNotice(store: Store, { noticeId }: { noticeId: number }): Result<ActionOutcome> {
+  const dismissed = store.dismissToast(noticeId);
+  return dismissed.ok ? ok({ kind: 'action', data: null }) : dismissed;
+}
+
+/** #1739: A notice's own retry of a saved operation goes through `Retry`, so it keeps its guards. */
+function runNotice(
+  store: Store, { intentId }: { intentId: string }, confirmations: ConfirmationRegistry, connection?: AbortSignal,
+) {
+  const live = () => confirmations.live() && !connection?.aborted;
+  return store.runNotice(intentId, (opId) => retryOperation(store, { opId }, confirmations), live);
+}
+
 async function retryOperation(
   store: Store, { opId }: { opId: string }, confirmations: ConfirmationRegistry,
 ): Promise<Result<ActionOutcome>> {
@@ -254,7 +271,7 @@ async function retryOperation(
 async function guardHostedRequest(
   store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry,
 ): Promise<Result<ActionOutcome>> {
-  const { entry, policy, input, submissionId } = request;
+  const { entry, policy, input, submissionId, base } = request;
   const actor = store.get().user?.name;
   if (policy.loadRecords || entry.name === 'DraftAll') {
     const load = recordsLoader(policy.loadRecords);
@@ -268,7 +285,7 @@ async function guardHostedRequest(
   if (entry.name === 'DraftAll') return previewDraftBatch(store, (input as { dealId: string }).dealId, confirmations);
   const handler = guardedWorkflows.get(entry.name);
   if (!handler) return fail(notFound('Catalog entry not found', entry.name));
-  const prepared = await handler(store, input, submissionId);
+  const prepared = await handler(store, input, submissionId, base === undefined ? undefined : { base });
   if (!prepared.ok) return prepared;
   if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
   if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
@@ -311,7 +328,7 @@ type PreparedWorkflow = Result<{
   run(): Promise<Result<ActionOutcome>>;
 }>;
 const guardedWorkflows = new Map<string, (
-  store: Store, input: any, submissionId?: string,
+  store: Store, input: any, submissionId?: string, options?: GuardedOptions,
 ) => PreparedWorkflow | Promise<PreparedWorkflow>>([
   ['CreateDeal', prepareHostedCreation],
   ['AddFolders', prepareHostedFolderAddition],

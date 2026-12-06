@@ -9,7 +9,7 @@ import { StandInService } from '../../src/backend/service';
 import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
 import {
-  setup, doc, val, ask, deal, finding, itemsIn, Mem, checkLines, type Call, OK, nth, affectedAs, agentReads, isAgentAsk,
+  setup, doc, val, ask, deal, finding, itemsIn, Mem, checkLines, OK, nth, affectedAs, agentReads, isAgentAsk,
 } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 
@@ -62,7 +62,11 @@ describe('the document service on real folders', () => {
     const root2 = tmp(); const vdr2 = path.join(root2, 'vdr'); put(vdr2, 'Side letter.pdf', pdf('side letter step-in rights')); const b = pc(root2, 'office'); await indexAll(b, vdr2);
     const ai = nodeAi({ service: svc, docs: b.docs, keeper, repo, shared, installId: 'office', clock, checklist: () => ({ broad: [{ id: 'k1', text: 'The side letter gives step-in rights' }], product: [], sector: [] }) });
     await deal(repo); await finding(repo, 'f_1', 'Side letter limits step-in', { sources: [{ doc: 'Side letter.pdf', loc: 'p. 1', docId: b.docs.records('d1')[0].docId }] });
-    val(await ai.firstPass('d1')); const n = svc.calls.length; gone = true; fs.rmSync(path.join(vdr2, 'Side letter.pdf')); put(vdr2, 'Other.pdf', pdf('canteen menu')); await indexAll(b, vdr2);
+    val(await ai.firstPass('d1'));
+    gone = true;
+    fs.rmSync(path.join(vdr2, 'Side letter.pdf'));
+    put(vdr2, 'Other.pdf', pdf('canteen menu'));
+    await indexAll(b, vdr2);
     const r = val(await ai.firstPass('d1')); const f = val(await repo.get('finding', 'f_1'))!.envelope.data as any;
     expect(r.marked).toEqual(['f_1']);
     expect(f).toMatchObject({ updated: true, updatedWhy: 'A document it cites is no longer in the data room' });
@@ -107,7 +111,7 @@ describe('other', () => {
       { shared, installId: 'office', repo, clock: ahead, checklist: LIST },
     );
     await deal(repo);
-    const r1 = val(await office.ai.firstPass('d1'));                                                          // office: a gap
+    val(await office.ai.firstPass('d1')); // Office: a gap.
     recs.d1.push(doc(2, 'Decommissioning bond.pdf', { words: ['decommissioning', 'bond'] }));                // the bond arrives; home, later in real time, follows it through and finds the item satisfied
     const home = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), recs, { shared,
       installId: 'home', repo, clock: behind, checklist: LIST, affects: (c) => affectedAs(c, 'C1'),
@@ -148,7 +152,8 @@ describe('other', () => {
 
   it('one document that cannot be sent costs only itself a failed try at being described', async () => {
     const recs: Record<string, DocRecord[]> = { d1: [doc(1, 'Too large.pdf', { words: ['facility'] }), doc(2, 'Credit Agreement.pdf', { words: ['facility'] }), doc(3, 'Term sheet.pdf', { words: ['term'] }), doc(4, 'Information memorandum.pdf', { words: ['information'] })] };
-    const tries = new Map<string, number>(); let now = Date.UTC(2026, 10, 10, 9, 0, 0); const at = () => new Date(now += 1).toISOString();
+    let now = Date.UTC(2026, 10, 10, 9, 0, 0);
+    const at = () => new Date(now += 1).toISOString();
     const s = setup((c) => (c.prompt.includes('This is turn 1 of')
       ? { tool: 'search', what: 'documents', query: 'facility term sheet information memorandum' }
       : { text: 'x', sources: [] }), recs, {

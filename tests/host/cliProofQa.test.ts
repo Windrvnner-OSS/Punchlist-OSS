@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The proof at scale (#1739): a 2,376-question Q&A log through the built program, in every way a screen shows it.
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { hasHostOffice } from './hostWorkData';

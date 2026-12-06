@@ -15,7 +15,8 @@ import { qaRow, qaText } from './qaRow';
 import type { AgentRun } from './agentRun';
 import { foundAt, withPlaces } from './agentRun';
 import type { ChatDocumentRanking, Cited, DealDoc } from './agentKit';
-import { findAsk, noun, oneLine, quoted, shorten } from './agentPrompts';
+import { findAsk, noun, quoted, shorten } from './agentPrompts';
+import { oneLine } from '../domain/whitespace';
 
 /** what each kind of search is called in its step and in what the main session is told */
 const LABEL = {

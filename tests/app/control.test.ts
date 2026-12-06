@@ -351,3 +351,13 @@ it('does not accept an account-only setup for a provider that needs a developer 
   });
   expect(checkControl(value).join('\n')).toContain('requires an API key');
 });
+
+it('accepts North account-only sign-in when the public client ID is configured', () => {
+  const value = edited((config) => {
+    config.models.service = 'north';
+    config.models.address = 'https://north.example.com';
+    config.signIn.apiKey = false;
+    config.signIn.clientId = 'public-client';
+  });
+  expect(checkControl(value)).toEqual([]);
+});

@@ -85,7 +85,7 @@ const sessionReadsAndActions: CoverageRow[] = [
   },
   {
     id: 'shell#A18',
-    what: 'See the sign-in state and sign in with an API key or single sign-on, or change it.',
+    what: 'See sign-in state and waiting requests, or sign in with an API key or single sign-on.',
     command: 'login',
   },
   {
@@ -122,6 +122,16 @@ const sessionReadsAndActions: CoverageRow[] = [
     id: 'shell#A27b',
     what: 'Discard an interrupted action after a confirmation.',
     command: 'discard',
+  },
+  {
+    id: 'shell#A28b',
+    what: 'Dismiss a notice, including a kept recovery notice saved on this PC.',
+    command: 'dismiss notices',
+  },
+  {
+    id: 'shell#A28c',
+    what: "Run the action a notice offers, such as Retry now or Reload.",
+    command: 'run notices',
   },
   {
     id: 'shell#A27c',
@@ -162,6 +172,11 @@ const sessionReadsAndActions: CoverageRow[] = [
     id: 'shell#A30',
     what: 'Read whether a document is cached.',
     command: 'docs',
+  },
+  {
+    id: 'shell#A31',
+    what: 'Stop the local host after saving work, optionally starting it again from this build.',
+    command: 'stop host',
   },
 ];
 

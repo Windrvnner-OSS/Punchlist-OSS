@@ -1,4 +1,4 @@
-import { fail, ok } from '../domain/result';
+import { fail } from '../domain/result';
 import type { Question } from '../domain/model';
 import { recordFailure } from './failureLog';
 import { settled } from './settled';

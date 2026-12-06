@@ -16,6 +16,7 @@
  *                 folders.json                                where a deal's folders are on this PC, when not where the deal says
  *                 folder-rules.json                           what folders located here taught: this start of a path is that one on this PC
  */
+import { withoutSignInRequest } from './signInToken';
 import { docIdFor } from '../domain/documentId';
 import { pageOf } from '../domain/cite';
 import fs from 'node:fs';
@@ -28,11 +29,12 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
 import type {
-  DocumentService, DocumentRef, PageView, IndexTiming, DocListing, DraftFamily,
+  DocumentService, DocumentRef, PageView, IndexTiming, DocListing,
 } from '../ports';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
-import { BUSY_WAITS } from './nodeFolder';
+import { BUSY_WAITS, REST_MS } from './nodeFolder';
+import { sleep } from './sleep';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
 import { pageTextReader } from './pageText';
@@ -43,7 +45,7 @@ import {
 } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import { topWords } from './words';
-import { countPages, countWords, type WordIndex } from './wordIndex';
+import { countPages, type WordIndex } from './wordIndex';
 import { indexedSheetText } from './indexedSheetText';
 import { indexLog } from './indexingLog';
 import { deckComments, DIRECT, officeNotes } from './officeText';
@@ -145,7 +147,7 @@ export interface DocLine extends Partial<Pick<DocRecord,
 }
 
 /** How a candidate folder on this PC compares with a folder the deal already has: of `checked` recorded documents, `matched` are there. */
-export interface FolderMatch { folder: string; matched: number; checked: number }
+interface FolderMatch { folder: string; matched: number; checked: number }
 
 export interface DocumentsOptions {
   linksNow?: (dealId: string) => LinkRead[] | null;
@@ -216,10 +218,6 @@ const NO_ENTRY = ['EACCES', 'EPERM'];
 type Lists = Map<string, string[] | 'file' | 'shut' | null>;
 /** errors that are one file's own trouble (it is locked, or may not be opened), not the data room's: as indexing takes them */
 const ONE_FILE = ['EACCES', 'EPERM', 'EBUSY'];
-// a locked file is waited for with BUSY_WAITS, a second or so in all, as a save waits for a busy file
-/** a file that stayed locked for the whole wait is read once each for this long, then waited for again, so it costs one wait every 10 seconds */
-const REST_MS = 10_000;
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
  * A file found under a folder: where it is, its place from the folder's top, and its size and date. `unreadable` is the
@@ -295,7 +293,7 @@ const shutIn = (dir: string, failed: { dir: string; code: string }[]) => {
   return failed.filter((x) => x.dir !== dir && NO_ENTRY.includes(x.code));
 };
 /** Fingerprint of the paths, sizes and times from one listing (#1800). */
-export function listingPrint(files: Pick<Listed, 'rel' | 'size' | 'mtimeMs' | 'birthtimeMs'>[]): string {
+function listingPrint(files: Pick<Listed, 'rel' | 'size' | 'mtimeMs' | 'birthtimeMs'>[]): string {
   const lines = files.map(({ rel, size, mtimeMs, birthtimeMs }) =>
     `${rel}\u0000${size}\u0000${mtimeMs}\u0000${birthtimeMs ?? 0}`);
   return createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 32);
@@ -1451,7 +1449,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         continue;
       }
       // something changed: it is read only once the folder has stopped changing, so a file still being copied in is left for the next look
-      await new Promise((r) => setTimeout(r, o.settleMs ?? 2000));
+      await sleep(o.settleMs ?? 2000);
       const fail2: { dir: string; code: string }[] = []; const twice = await walk(at, fail2); if (fail2.length > shutIn(at, fail2).length || listingPrint(twice) !== listingPrint(files)) continue;
       const { finished: _f, ...folder } = f; again.push(folder);
     }
@@ -1604,7 +1602,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         const job: Job = { folders: list.map((f) => ({ ...f, indexed: 0, reviewed: 0 })), log: [`Indexing ${list.length} folder${list.length === 1 ? '' : 's'}`], done: false, run: Promise.resolve() };
         brokeWhy.delete(dealId);
         jobs.set(dealId, job);
-        job.run = run(dealId, job).catch(async (error) => {
+        job.run = withoutSignInRequest(() => run(dealId, job)).catch(async (error) => {
           if (!job.done) await meaning.end();
           if (jobs.get(dealId) === job) jobs.delete(dealId);
           if (error instanceof Broken) brokeWhy.set(dealId, error.message);

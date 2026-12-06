@@ -113,15 +113,15 @@ async function seedRoom(runtime: FolderRuntime, root: string, folder: string, li
     expect(listings.length).toBeGreaterThan(before);
     return listings.at(-1)!;
   };
-  return { runtime, first, second, listing, settleDescriptions: backend.idle };
+  return { runtime, dealId, first, second, listing, settleDescriptions: backend.idle };
 }
 
 const task = 'links, unlinks and chooses the current draft, undoes each, and the agent listing follows';
 
 it(task, async () => {
-  const { runtime, first, second, listing, settleDescriptions } = await setup();
+  const { runtime, dealId, first, second, listing, settleDescriptions } = await setup();
   try {
-    const run = (name: string, input: object) => catalog(runtime, name, { deal: dealName, ...input });
+    const run = (name: string, input: object) => catalog(runtime, name, { deal: dealId, ...input });
     const link = () => run('LinkDocuments', { docs: [first.docId, second.docId] });
     const choose = () => run('SetCurrentDraft', { doc: second.docId });
     const undo = (opId: string) => catalog(runtime, 'Undo', { opId });

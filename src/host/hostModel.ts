@@ -44,8 +44,8 @@ export function hostService(holder: SignInToken, convert?: Converter, real = rea
 /**
  * What the host's backend takes from the model side, the service and who is signed in. With
  * nobody signed in the app opens read-only with no models instead of asking the service for them with no key, and
- * loads them again once someone signs in. The host never shows a sign-in prompt itself, so waiting for a key is
- * always "signed out" here. `service` is a seam for tests.
+ * loads them again once someone signs in. Activity reads distinguish calls waiting for a replacement credential.
+ * `service` is a seam for tests.
  */
 export function hostModelOptions(holder: TokenHolder, convert?: Converter, service = hostService(holder, convert)) {
   return {
