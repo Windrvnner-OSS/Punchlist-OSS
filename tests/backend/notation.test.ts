@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { notation } from '../../src/backend/ai';
+import { notation } from '../fixtures/notation';
 
 describe('LaTeX-style notation in an answer (plain symbols are fine)', () => {
   it('a calculation in words with plain symbols has none', () => {
