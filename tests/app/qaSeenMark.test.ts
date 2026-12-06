@@ -51,6 +51,9 @@ it('the hosted catalog marks only the named questions seen', async () => {
   }
 });
 
+/** Two thousand questions take longer than the default test time. */
+const LONG = { timeout: 60_000 };
+
 /** A deal of 2,000 questions whose log holds a recorded update that changed every response. */
 async function updatedLog() {
   const app = recoveryApp();
@@ -73,7 +76,7 @@ async function updatedLog() {
   return { app, store, dealId, questions, record, marked };
 }
 
-it('a second update stamped the same time is a new update, so its changes are not seen', async () => {
+it('a second update stamped the same time is a new update, so its changes are not seen', LONG, async () => {
   const { app, store, dealId, questions, record, marked } = await updatedLog();
   try {
     await record();
@@ -94,7 +97,7 @@ it('a second update stamped the same time is a new update, so its changes are no
   }
 });
 
-it('an update that carries the version of the last one keeps the questions already seen', async () => {
+it('an update that carries the version of the last one keeps the questions already seen', LONG, async () => {
   const { app, store, dealId, questions, record, marked } = await updatedLog();
   try {
     await record();
@@ -110,7 +113,7 @@ it('an update that carries the version of the last one keeps the questions alrea
   }
 });
 
-it('a retried take with nothing new keeps the last update\'s marks and version; a new update does not', async () => {
+it('a retried take keeps the last update\'s marks and version; a new update does not', LONG, async () => {
   const { app, store, dealId, questions, record } = await updatedLog();
   try {
     await record();
