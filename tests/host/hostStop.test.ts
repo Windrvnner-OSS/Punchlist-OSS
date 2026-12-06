@@ -1,0 +1,76 @@
+// @vitest-environment node
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { connectLocal } from '../../src/host/localSocket';
+import { installIdentity, ownershipEndpoint } from '../../src/host/ownership';
+import { handshake, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+import {
+  beginEdit, buildFixture, cleanFixture, fixture, fixtureConnector, output, processHost,
+  processTimeout, readDurable, seed,
+} from './hostLifecycleHarness';
+import { resultValue } from '../../src/domain/result';
+
+beforeAll(() => buildFixture(), processTimeout);
+afterAll(() => cleanFixture());
+
+async function stopSocket(options: ReturnType<typeof fixture>) {
+  const socket = await connectLocal(await ownershipEndpoint(options.install));
+  const frames = readFrames(socket);
+  await handshake(socket, frames, {
+    kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(options.install), epoch: null,
+  });
+  return {
+    async acknowledge() {
+      await writeFrame(socket, { kind: 'request', id: 'stop', method: 'host.stop', payload: null });
+      expect((await frames.next()).value).toEqual({ kind: 'response', id: 'stop', payload: null });
+    },
+    async finished() {
+      expect((await frames.next()).value).toMatchObject({
+        kind: 'response', id: 'stop', payload: { ok: true },
+      });
+    },
+    close: () => socket.destroy(),
+  };
+}
+
+test('a socket stop acknowledges before draining and completes only after saving an admitted edit', async () => {
+  const options = fixture();
+  const input = await seed(options);
+  const host = await processHost(options);
+  const socket = await stopSocket(options);
+  try {
+    await beginEdit(host, input, 'hold');
+    await socket.acknowledge();
+    expect((await readDurable(options, input.questionId)).text).toBe('Original');
+    host.control.send('release');
+    expect(await host.ipc.next('edit')).toMatchObject({ ok: true });
+    await socket.finished();
+    expect((await readDurable(options, input.questionId)).text).toBe(input.value);
+  } finally {
+    socket.close();
+    await host.close();
+    options.clean();
+  }
+}, processTimeout);
+
+test('a stop saves a folder choice whose successful reply was still being sent', async () => {
+  const options = fixture();
+  const replacement = fixture();
+  const host = await processHost(options);
+  const socket = await stopSocket(options);
+  const connect = await fixtureConnector(output);
+  const caller = resultValue(await connect(options.install));
+  try {
+    await host.command('hold public');
+    const changed = caller.catalog.dispatch({ name: 'TeamFolder', input: { folder: replacement.folder } });
+    await host.control.next('public request');
+    await socket.acknowledge();
+    host.control.send('release public');
+    expect(await changed).toMatchObject({ ok: true, value: { data: { path: replacement.folder } } });
+    await socket.finished();
+    expect(options.install.places().sharedPath).toBe(replacement.folder);
+  } finally {
+    socket.close();
+    await caller.close();
+    await host.close();
+  }
+}, processTimeout);

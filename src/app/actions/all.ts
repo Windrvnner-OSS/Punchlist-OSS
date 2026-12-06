@@ -46,6 +46,7 @@ import { Chats } from './chats';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 import { SearchDeal } from './searchDeal';
 import { SignIn } from './signIn';
+import { StopHost } from './stopHost';
 import { TeamFolder } from './teamFolder';
 import { LocateDealFolder, MissingFolders, UseLocatedFolders } from './locateFolders';
 import { ScanDealFolder } from './scanDealFolder';
@@ -72,5 +73,5 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, RetryUnresolved, ApplyUnresolved,
   ExportItems, ExportQuestions, ExportFindings, KeepImportedLog, RetryQaLog, MarkQuestionsSeen,
-  QaLogStatus, PlaceKeptEdit, SetQaLogFolder, SignIn, TeamFolder, Model,
+  QaLogStatus, PlaceKeptEdit, SetQaLogFolder, SignIn, TeamFolder, Model, StopHost,
 ];

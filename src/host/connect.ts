@@ -32,6 +32,7 @@ export interface HostConnection {
     dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>>;
     confirm(receipt: string, answer: ConfirmationAnswer): Promise<Result<ActionOutcome>>;
   };
+  stop(): Promise<Result<void>>;
   close(): Promise<void>;
 }
 
@@ -39,6 +40,7 @@ type Channel = {
   send(request: Request): Promise<void>;
   receive(response: (message: unknown) => void, lost: () => void): void;
   close(): void;
+  closed: Promise<void>;
 };
 
 const unreachable = () => fail({ kind: 'unreachable', message: 'The Punchlist host connection closed.' });
@@ -95,18 +97,21 @@ function fileStager(request: SendRequest): StageFile {
 
 function catalogConnection(remote: Hello, channel: Channel): HostConnection {
   let closed = false;
-  const pending = new Map<string, (response: unknown) => void>();
+  const pending = new Map<string, { settle(response: unknown): void; stop: boolean }>();
   const close = () => {
     if (closed) return;
     closed = true;
-    for (const settle of pending.values()) settle(unreachable());
+    for (const { settle } of pending.values()) settle(unreachable());
     pending.clear();
     channel.close();
   };
   channel.receive((message) => {
     const response = message as Partial<Extract<WireFrame, { kind: 'response' }>> | null;
     if (response?.kind !== 'response' || typeof response.id !== 'string') return;
-    pending.get(response.id)?.(response.payload);
+    // The stop request first acknowledges, then settles after the listener releases ownership.
+    const waiting = pending.get(response.id);
+    if (waiting?.stop && response.payload === null) return;
+    waiting?.settle(response.payload);
     pending.delete(response.id);
   }, close);
   const request: SendRequest = (method, payload, bytes) => {
@@ -116,7 +121,7 @@ function catalogConnection(remote: Hello, channel: Channel): HostConnection {
     }
     const id = randomUUID();
     return new Promise((resolve) => {
-      pending.set(id, resolve);
+      pending.set(id, { settle: resolve, stop: method === 'host.stop' });
       const frame = { kind: 'request' as const, id, method, payload, ...(bytes === undefined ? {} : { bytes }) };
       void channel.send(frame).catch(close);
     });
@@ -129,6 +134,12 @@ function catalogConnection(remote: Hello, channel: Channel): HostConnection {
       stageFile: fileStager(request),
       dispatch: (input) => request('catalog.dispatch', input) as Promise<Result<ActionOutcome>>,
       confirm: (receipt, answer) => request('catalog.confirm', { receipt, answer }) as Promise<Result<ActionOutcome>>,
+    },
+    async stop() {
+      const result = await request('host.stop', null) as Result<void>;
+      // On Windows the last pipe handle must close before a new first instance can bind.
+      if (result.ok) await channel.closed;
+      return result;
     },
     close: async () => close(),
   };
@@ -144,6 +155,7 @@ async function probe(endpoint: string, local: Hello): Promise<Result<HostConnect
     return unavailable('The host endpoint could not be accessed.');
   }
 
+  const closed = new Promise<void>((resolve) => { peer.once('close', resolve); });
   const frames = readFrames(peer);
   try {
     const remote = await handshake(peer, frames, local);
@@ -155,6 +167,7 @@ async function probe(endpoint: string, local: Hello): Promise<Result<HostConnect
         })().then(lost, lost);
       },
       close: () => { peer.destroy(); },
+      closed,
     }));
   } catch (error) {
     peer.destroy();
@@ -215,7 +228,9 @@ async function stopIncompatibleChild(child: ChildProcess): Promise<void> {
   await exited;
 }
 
-async function launch(args: string[], endpoint: string, local: Hello): Promise<Result<HostConnection>> {
+async function launch(
+  args: string[], endpoint: string, local: Hello, fresh: boolean,
+): Promise<Result<HostConnection>> {
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
   const child = childProcess.fork(entry, args, {
     execArgv: [],
@@ -230,33 +245,60 @@ async function launch(args: string[], endpoint: string, local: Hello): Promise<R
     const message = await bootstrap(child) as { kind: string; code?: string; message?: string };
     if (message.kind === 'startupFailed') {
       // #1739: Only the child's ownership failure authorizes a single contender probe.
-      if (message.code === 'EADDRINUSE') return (await probe(endpoint, local)) ?? busy();
+      if (message.code === 'EADDRINUSE') return fresh ? busy() : (await probe(endpoint, local)) ?? busy();
       return fail({ kind: 'failed', message: message.message ?? 'The Punchlist host failed during startup.' });
     }
+    let started: Hello;
     try {
-      validateHello(message, local);
+      started = validateHello(message, local);
     } catch {
       await stopIncompatibleChild(child);
       return unavailable('The started host did not provide a compatible hello.');
     }
-    return (await probe(endpoint, local)) ?? unavailable('The started host is no longer available.');
+    const connected = await probe(endpoint, local);
+    if (fresh && connected?.ok && connected.value.epoch !== started.epoch) {
+      await connected.value.close();
+      return busy();
+    }
+    return connected ?? unavailable('The started host is no longer available.');
   } finally {
     if (child.connected) child.disconnect();
   }
 }
 
-export async function connectOrStart(install: Install): Promise<Result<HostConnection>> {
+async function connectionAddress(install: Install) {
+  const endpoint = await ownershipEndpoint(install);
+  const local: Hello = {
+    kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: null,
+  };
+  return { endpoint, local };
+}
+
+/** Connect only to a running owner. An occupied or inaccessible endpoint is not an absent host. */
+export async function connectIfRunning(install: Install): Promise<Result<HostConnection> | null> {
   if (!control.host.outsideAccess) return unavailable('Outside access is disabled.');
   try {
-    const endpoint = await ownershipEndpoint(install);
-    const local: Hello = {
-      kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: null,
-    };
-    const attached = await probe(endpoint, local);
-    if (attached) return attached;
+    const { endpoint, local } = await connectionAddress(install);
+    return await probe(endpoint, local);
+  } catch (error) {
+    return failedWith('Could not connect to the Punchlist host', error);
+  }
+}
+
+export const connectOrStart = (install: Install) => startOrAttach(install, false);
+export const startFreshHost = (install: Install) => startOrAttach(install, true);
+
+async function startOrAttach(install: Install, fresh: boolean): Promise<Result<HostConnection>> {
+  if (!control.host.outsideAccess) return unavailable('Outside access is disabled.');
+  try {
+    const { endpoint, local } = await connectionAddress(install);
+    if (!fresh) {
+      const attached = await probe(endpoint, local);
+      if (attached) return attached;
+    }
     const args = await launchArgs(install);
     if (!args) return unavailable('Install LibreOffice and check that any saved Punchlist folder can be opened.');
-    return await launch(args, endpoint, local);
+    return await launch(args, endpoint, local, fresh);
   } catch (error) {
     return failedWith('Could not start the Punchlist host', error);
   }

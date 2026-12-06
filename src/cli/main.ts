@@ -1,4 +1,5 @@
 import type { Readable, Writable } from 'node:stream';
+import { StopHost, type HostStopOutcome } from '../app/actions/stopHost';
 import type { ConfirmationAnswer, ConfirmationPreview } from '../app/actionConfirmation';
 import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
 import type { HostConnection } from '../host/connect';
@@ -16,6 +17,7 @@ import { allowedFlagNames, booleanFlagNames, chooseRequest, kebab, propertiesOf 
 import { stageFileAtPath } from '../host/stageFile';
 import { hostedIntakeRequired } from '../app/intakeFile';
 import { EXIT, type DealLabel } from './output';
+import { runStopHost } from './stopHost';
 import { readSecret } from './prompt';
 import { reporter, wantsJson, type Reporter } from './report';
 import { indexRows, resolveWords, type TypedRow } from './resolve';
@@ -37,6 +39,7 @@ interface Deps {
   positionals: Readonly<Record<string, readonly string[]>>;
   io: { stdin: Readable & { isTTY?: boolean }; stdout: Writable; stderr: Writable };
   connect(): Promise<Result<CatalogClient>>;
+  stopHost?(restart: boolean): Promise<Result<HostStopOutcome>>;
 }
 
 const SHORT = { c: 'continue', f: 'file', h: 'help', m: 'model', s: 'chat' };
@@ -45,7 +48,7 @@ const DEAL_SLOTS = ['deal', 'dealId'];
 /** Deleting a deal needs a person at a terminal, and has no Undo (decisions #1739). */
 const TERMINAL_ONLY = ['DeleteDeal'];
 
-interface Command {
+export interface Command {
   row: TypedRow;
   args: Parsed;
   preset: Record<string, string>;
@@ -468,6 +471,9 @@ function withoutSelectors(deps: Deps, row: TypedRow, args: Parsed): Parsed {
 }
 
 async function execute(deps: Deps, command: Command, report: Reporter): Promise<number> {
+  if (command.row.entries.includes(StopHost.name)) {
+    return runStopHost(command, report, schemaOf(deps, StopHost.name), deps.stopHost);
+  }
   const connected = await deps.connect();
   if (!connected.ok) return report.show(command.row.name, null, connected);
   const context: Context = { ...command, deps, report, client: connected.value };

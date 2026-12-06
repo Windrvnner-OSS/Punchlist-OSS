@@ -594,6 +594,8 @@ decisions. Beyond it, these rules apply:
 - Decision: Clients of a host share one sign-in session. The command line takes a pasted key through hidden input or
   stdin, never as an argument. Catalog replies, logs, journals, and retained submissions exclude the key (#1739).
 - Command-line deal deletion requires interactive confirmation (#1739).
+- Decision: `stop host` drains work before releasing the local host. With `--restart` it starts the current build
+  after release. Neither form starts a host when none is running.
 - Outside access is off by default (#1739).
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
   filesystem socket (#1739).

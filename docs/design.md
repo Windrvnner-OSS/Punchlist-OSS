@@ -27,6 +27,12 @@ Successful writes that can be reversed return an operation identifier for `undo`
 work and `retry` or `discard` with its operation identifier. Records and operations are saved before success is
 returned.
 
+## Host lifecycle
+
+`stop host` stops accepting work, waits for pending writes to be saved, and stops the local host.
+The next command that needs a host starts one. Add `--restart` to start the host immediately from the current
+build. If no host is running, either form reports that and leaves it stopped.
+
 ## Sign-in and files
 
 `login` reads a key through hidden input or stdin, never from an argument. A provider that uses account

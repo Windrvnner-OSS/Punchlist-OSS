@@ -162,6 +162,11 @@ const sessionReadsAndActions: CoverageRow[] = [
     what: 'Read whether a document is cached.',
     command: 'docs',
   },
+  {
+    id: 'shell#A31',
+    what: 'Stop the local host after saving work, optionally starting it again from this build.',
+    command: 'stop host',
+  },
 ];
 
 /** Setup, deal membership, status and operation commands. */

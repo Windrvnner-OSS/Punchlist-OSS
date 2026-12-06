@@ -17,8 +17,8 @@ own host for the current install when needed. The shipped build uses the configu
 use stand-ins and temporary profiles. The build uses Vite programmatically with no environment-file loading.
 
 Control settings come from `src/control.ts`. Rebuild after editing them. A newly started host uses the replacement
-build. A running host is not restarted
-by a CLI command. See [Requirements](requirements.md) for
+build. Run `punchlist stop host --restart` to stop a running host and start it from this build.
+See [Requirements](requirements.md) for
 model-service details and the optional [pinned meaning models](../vendor/meaning-models/README.md). To build without
 them, set
 `search.meaningSearch` to `false` for keyword ranking. When it is enabled, missing model files are reported in
