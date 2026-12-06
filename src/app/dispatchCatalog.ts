@@ -117,7 +117,7 @@ function needsSignIn(entry: Pick<CatalogEntry, 'name' | 'kind'>, policy: { write
 async function waitForSavedSession(store: Store, request: CatalogRequest) {
   const entry = hostedEntry(request.name);
   const policy = hostedPolicy(request.name);
-  if (entry && policy && needsSignIn(entry, policy)) await store.waitForSessionLoad();
+  if (entry && policy && needsSignIn(entry, policy) && store.sessionLoadPending()) await store.waitForSessionLoad();
 }
 
 function catalogAdmission(
@@ -191,7 +191,8 @@ export function createCatalogSession(
     request: CatalogRequest, takeIntake?: TakeIntake, connection?: AbortSignal,
   ): Promise<Result<ActionOutcome>> {
     if (!confirmations.live() || connection?.aborted) return fail(notFound('Catalog session is no longer available'));
-    await waitForSavedSession(store, request);
+    // stays synchronous unless a saved session is loading, so a stop still lands in the same turn
+    if (store.sessionLoadPending()) await waitForSavedSession(store, request);
     const parsed = parsePeerRequest(store, request, takeIntake);
     if (!parsed.ok) return checklistImportFix(request.name, parsed);
     const owned = ownedBy(confirmations, connection);

@@ -451,7 +451,7 @@ export class Store {
     command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
     resume?: (input: I) => string | undefined,
   ): Promise<Result<CommandReceipt>> {
-    if (!opts.system) await this.waitForSessionLoad();
+    if (!opts.system && this.sessionLoadPending()) await this.waitForSessionLoad();
     const refused = this.commandAdmission(command.name, opts);
     if (refused) return refused;
     const parsed = command.input.safeParse(rawInput);
@@ -2239,9 +2239,11 @@ export class Store {
    * at once.
    */
   async waitForSessionLoad() {
-    while (this.reloading && this.loadedRevision === undefined && !this.sawSignedOut && !this.state.signin?.out) {
-      await this.reloading;
-    }
+    while (this.sessionLoadPending()) await this.reloading;
+  }
+  /** a saved sign-in's first session load is under way; a caller checks this to stay synchronous when it is not */
+  sessionLoadPending() {
+    return !!this.reloading && this.loadedRevision === undefined && !this.sawSignedOut && !this.state.signin?.out;
   }
   /** the sign-in has been seen out since the app opened, so a later sign-in is a new one, not a saved one resuming */
   private sawSignedOut = false;
