@@ -159,4 +159,9 @@ export const dealRecords2: CoverageRow[] = [
   {
     id: 'dealRecords#111b', what: 'Dismiss a suggested answer.', command: 'dismiss suggestions',
   },
+  {
+    id: 'dealRecords#112', what: 'Look up key information from the deal documents and undo the saved memory.',
+    command: 'look up',
+    test: 'tests/cli/dealMemory.test.ts > shows the lookup evidence and can undo both topics from one handle',
+  },
 ];

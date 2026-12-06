@@ -20,8 +20,9 @@ for supported platforms, model providers, and offline meaning search setup.
 1. Give the team read and write access to the same Punchlist folder. For OneDrive, add the shared folder to
    **My files** on each PC and wait for the shortcut to sync. The data room can stay in its existing folders.
 2. Run `punchlist login` to sign in. For a ChatGPT account, use `punchlist login --sso` and open the link it prints.
-   If the callback cannot reach the host, paste the final browser address into `punchlist login --callback`. Enter
-   keys and callback URLs through the prompt or stdin, never as arguments.
+   If the callback cannot reach the host, paste the final browser address into `punchlist login --callback` within
+   10 minutes, while the host that printed the link is still running. Enter keys and callback URLs through the
+   prompt or stdin, never as arguments.
 3. Run `punchlist team` to inspect local folder discovery. Use `punchlist team --folder <path>` to connect the
    team folder. On first setup, you can use an empty folder or a path Punchlist will create. To switch folders
    later, choose one that already contains Punchlist records.

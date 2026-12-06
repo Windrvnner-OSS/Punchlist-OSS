@@ -42,6 +42,7 @@ import { Usage } from '../../src/app/actions/usage';
 import { LocateDealFolder, MissingFolders, UseLocatedFolders } from '../../src/app/actions/locateFolders';
 import { ScanDealFolder } from '../../src/app/actions/scanDealFolder';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
+import { LookUpKeyInformation } from '../../src/app/actions/lookUpKeyInformation';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
 import { ReadDocumentFile } from '../../src/app/actions/readDocumentFile';
 import { ReadSheet } from '../../src/app/actions/readSheet';
@@ -377,6 +378,7 @@ const rows = (): Row[] => {
         return refusal(await RequestQuestionDraft.run(made.store, input));
       },
     },
+    noDeal(LookUpKeyInformation, { dealId: 'd_01HXXXXXXXXXXXXXXXXV000001' }),
     onDeal(RequestQuestionDraft, 'a question of another deal', MISSING, async ({ made, dealId, questionId }) => {
       const other = await largeDeal(made, 'Other');
       expect(other).not.toBe(dealId);

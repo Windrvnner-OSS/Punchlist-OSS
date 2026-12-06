@@ -19,7 +19,7 @@ import { nodeFolder } from '../../src/backend/nodeFolder';
 import { pdfText } from '../fixtures/pdfText';
 import { countWords, wordIndex } from '../../src/backend/wordIndex';
 import { tokens, fold, topWords } from '../../src/backend/words';
-import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
+import { StoreKeeper, fromStoreName, type WantedDoc } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
 import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
@@ -2456,4 +2456,75 @@ it('indexes comments from converter-only Word files without adding them to the c
   const page = await office.docs.pageText('d1', record.docId, 'p. 1');
   expect(page).toContain('Terms.odt');
   expect(page).not.toContain('Convertiblemargin');
+});
+
+describe('a document the service rejects, or whose file cannot be opened, is marked unreadable (#1661)', () => {
+  const refused = { ok: false, error: 'Provider could not read Scan.pdf: file is damaged' } as const;
+
+  async function scanRoom() {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    put(vdr, 'Legal/Scan.pdf', pdf('scan', 2));
+    const office = pc(root, 'office');
+    const home = pc(root, 'home');
+    await indexAll(office, vdr);
+    const docId = office.docs.records('d1')[0].docId;
+    const send = async (outcome: Parameters<NonNullable<WantedDoc['sent']>>[0]) => {
+      const [wanted] = await office.docs.wanted('d1', [docId]);
+      wanted.sent?.(outcome);
+    };
+    const listed = async (on: typeof office) => val(await on.docs.list!('d1')).find((d) => d.docId === docId)!;
+    return { root, office, home, send, listed };
+  }
+
+  it('is marked after limits.describeTries refusals in a row, on every PC, with the exact text', async () => {
+    const { office, home, send, listed } = await scanRoom();
+    for (let n = 1; n < control.limits.describeTries; n++) await send(refused);
+    expect((await listed(office)).unreadable).toBeUndefined();
+    await send(refused);
+    const mark = { error: refused.error, service: control.models.service };
+    expect((await listed(office)).unreadable).toMatchObject(mark);
+    expect((await listed(home)).unreadable).toMatchObject(mark);
+  });
+
+  it('a send that goes through clears the mark and the count', async () => {
+    const { office, send, listed } = await scanRoom();
+    for (let n = 0; n < control.limits.describeTries; n++) await send(refused);
+    await send({ ok: true });
+    expect((await listed(office)).unreadable).toBeUndefined();
+    await send(refused);
+    expect((await listed(office)).unreadable).toBeUndefined();
+  });
+
+  it('a send is journaled even where no failure is known, so failures that sync in later are ended by it', async () => {
+    const { root, office, home, send, listed } = await scanRoom();
+    const docId = office.docs.records('d1')[0].docId;
+    const journal = (pcName: string) => path.join(root, 'shared', `docs-${pcName}-d1.jsonl`);
+    const [wanted] = await home.docs.wanted('d1', [docId]);
+    wanted.sent?.({ ok: true });
+    expect(fs.readFileSync(journal('home'), 'utf8')).toContain('"sentOk":true');
+    for (let n = 0; n < control.limits.describeTries; n++) await send(refused);
+    expect((await listed(office)).unreadable).toBeDefined();
+  });
+
+  it('a stored file reused ends a rejection count, and routine reuse writes nothing', async () => {
+    const { root, office, send, listed } = await scanRoom();
+    const docId = office.docs.records('d1')[0].docId;
+    const journal = path.join(root, 'shared', 'docs-office-d1.jsonl');
+    const [wanted] = await office.docs.wanted('d1', [docId]);
+    wanted.sent?.({ ok: true, reused: true });
+    const quiet = fs.readFileSync(journal, 'utf8');
+    for (let n = 0; n < control.limits.describeTries; n++) await send(refused);
+    expect((await listed(office)).unreadable).toBeDefined();
+    wanted.sent?.({ ok: true, reused: true });
+    expect((await listed(office)).unreadable).toBeUndefined();
+    expect(quiet).not.toContain('sentOk');
+  });
+
+  it('a document with no local text is not marked', async () => {
+    const { office, send, listed } = await scanRoom();
+    office.docs.records('d1')[0].words = [];
+    await send({ ok: true });
+    expect((await listed(office)).unreadable).toBeUndefined();
+  });
 });

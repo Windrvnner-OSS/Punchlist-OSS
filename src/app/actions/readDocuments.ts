@@ -11,7 +11,15 @@ import type { Store } from '../store';
 import { dealField, pageField, paged, readDeal } from './reads';
 
 /** a document of the data room, with the folder and page count the backend lists and the findings that cite it */
-type DocumentRow = { docId: string; doc: string; folder?: string; pages?: number; findings: string[] };
+type DocumentRow = {
+  docId: string;
+  doc: string;
+  folder?: string;
+  pages?: number;
+  /** set when the service rejected the document on every try, or its file could not be opened (#1661) */
+  unreadable?: DocListing['unreadable'];
+  findings: string[];
+};
 
 /** The ids of the deal's findings that cite each document, once each, in the findings' order. */
 function citations(store: Store, dealId: string): Map<string, { doc: string; findings: Set<string> }> {
@@ -34,9 +42,11 @@ function mergeDocuments(store: Store, dealId: string, listed: DocListing[]): Doc
   const cited = citations(store, dealId);
   const rows = new Map<string, DocumentRow>();
   for (const entry of listed) {
-    const { docId, name: doc, folder, pages } = entry;
+    const { docId, name: doc, folder, pages, unreadable } = entry;
     const findings = [...(cited.get(docId)?.findings ?? [])];
-    rows.set(docId, { docId, doc, folder, ...(pages === undefined ? {} : { pages }), findings });
+    rows.set(docId, {
+      docId, doc, folder, ...(pages === undefined ? {} : { pages }), ...(unreadable ? { unreadable } : {}), findings,
+    });
   }
   for (const [docId, entry] of cited) {
     if (!rows.has(docId)) rows.set(docId, { docId, doc: entry.doc, findings: [...entry.findings] });

@@ -21,7 +21,28 @@ export const storeName = (docId: string, name: string) => `${docId}__${name}`;
 export const fromStoreName = (name: string): { docId: string; name: string } | null => { const m = OURS.exec(name); return m ? { docId: m[1], name: name.slice(m[0].length) } : null; };
 
 interface Kept { fileId: string; usedAt: string }
-export interface WantedDoc { docId: string; name: string; read: () => Uint8Array | Promise<Uint8Array> }
+/** what happened when one document was sent: it went, or the service rejected it (#1661) */
+/** `reused`: the file was already in the store, so nothing was sent this time */
+export type SendOutcome = { ok: true; reused?: true } | { ok: false; error: string };
+export interface WantedDoc {
+  docId: string;
+  name: string;
+  read: () => Uint8Array | Promise<Uint8Array>;
+  /** told what happened to this document, once its send has been tried (#1661) */
+  sent?: (outcome: SendOutcome) => void;
+}
+
+/**
+ * The service rejected this file, as against being busy, signed out or out of reach: a connector's own `rejected`
+ * (a file it could not process) or an HTTP 400, 413, 415 or 422 answer to the upload.
+ */
+const REJECTING_STATUS = [400, 413, 415, 422];
+const rejected = (e: unknown) => {
+  const { code, status } = e as { code?: string; status?: number };
+  // a connector's own word that the service is out of reach wins over any status it carries
+  if (code === 'unreachable') return false;
+  return code === 'rejected' || (status !== undefined && REJECTING_STATUS.includes(status));
+};
 
 export class StoreKeeper {
   private kept = new Map<string, Kept>();                   // docId → where it is in the store and when it was last used
@@ -68,6 +89,29 @@ export class StoreKeeper {
     return out;
   }
 
+  /** Upload one document, telling it what came of it: a service refusal is reported with its exact text. */
+  private async upload(d: WantedDoc): Promise<string> {
+    const bytes = await d.read();
+    try {
+      const fileId = await this.svc.upload({ name: storeName(d.docId, d.name), bytes });
+      d.sent?.({ ok: true });
+      return fileId;
+    } catch (e) {
+      if (rejected(e)) d.sent?.({ ok: false, error: (e as Error).message });
+      throw e;
+    }
+  }
+  /** Upload each of these documents and keep where it went; returns the ids of the ones uploaded. */
+  private async uploadAll(docs: WantedDoc[]): Promise<Set<string>> {
+    const uploaded = new Set<string>();
+    for (const d of docs) {
+      const fileId = await this.upload(d);
+      uploaded.add(d.docId);
+      this.kept.set(d.docId, { fileId, usedAt: this.clock() });
+      this.save();
+    }
+    return uploaded;
+  }
   /**
    * Make sure these documents are in the store, uploading the ones that are not, and mark them all as used now.
    * Returns the store's id for each. Fails, uploading and removing nothing, if they cannot all be in the store at once.
@@ -82,10 +126,8 @@ export class StoreKeeper {
         if (want.size > this.limit) throw new Error(`These ${want.size} documents cannot all be loaded at once: the store holds ${this.limit}.`);
         await this.free(short().length, keep);
       }
-      for (const d of short()) {
-        const fileId = await this.svc.upload({ name: storeName(d.docId, d.name), bytes: await d.read() });
-        this.kept.set(d.docId, { fileId, usedAt: this.clock() }); this.save();
-      }
+      const uploaded = await this.uploadAll(short());
+      for (const d of want.values()) if (!uploaded.has(d.docId)) d.sent?.({ ok: true, reused: true });
       const now = this.clock(); const ids: Record<string, string> = {};
       for (const id of want.keys()) { const k = this.kept.get(id)!; k.usedAt = now; ids[id] = k.fileId; }
       this.save();

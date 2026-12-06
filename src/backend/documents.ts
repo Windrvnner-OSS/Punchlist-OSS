@@ -36,7 +36,7 @@ import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
 import { BUSY_WAITS, REST_MS } from './nodeFolder';
 import { sleep } from './sleep';
-import type { StoreKeeper, WantedDoc } from './storeKeeper';
+import type { SendOutcome, StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
 import { pageTextReader } from './pageText';
 import { openSheet, selectSheetRectangle } from './sheetRead';
@@ -58,7 +58,7 @@ import type { MeaningSearch } from './meaningSearch';
 import { automaticFamilies } from './families';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { familyDraftRefs, familyListing } from './familyClues';
-import { timesOf } from './placeTimes';
+import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
 import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
@@ -114,7 +114,11 @@ export interface DocRecord extends DocPlace {
   stated?: Review['stated'];
   properties?: FileProperties;
   undescribed?: { tries: number; at: string };
+  /** sends the service rejected in a row, until a send goes through (#1661) */
+  failedSends?: SendFailure;
 }
+/** `error` is the provider's exact text; `service` names the provider (`models.service`) */
+export interface SendFailure { tries: number; at: string; error: string; service: string }
 export interface Stated { page: number; quote: string }
 export interface Review {
   summary: string;
@@ -131,6 +135,10 @@ export interface DocLine extends Partial<Pick<DocRecord,
   at: string;
   docId: string;
   tried?: number;
+  /** one more send of this document the service rejected, on this PC (#1661) */
+  failedSend?: Pick<SendFailure, 'error' | 'service'>;
+  /** this PC sent the document, so earlier failed sends no longer count (#1661) */
+  sentOk?: true;
   /** Replay order when this PC's clock is behind the journal. */
   order?: number;
   /** this PC no longer finds the document at this place */
@@ -578,12 +586,16 @@ export function nodeDocuments(o: DocumentsOptions) {
     return (d: DocRecord) => !!keptPlace(d);
   };
   /** a record as the document listing gives it: where its first place on the deal is, and its pages when it has them */
-  const asListing = (r: DocRecord, place: DocPlace, room: string): DocListing => ({
-    docId: r.docId,
-    name: place.name,
-    folder: shownFolder(place, room),
-    ...(r.pages !== undefined ? { pages: r.pages } : {}),
-  });
+  const asListing = (r: DocRecord, place: DocPlace, room: string): DocListing => {
+    const unreadable = unreadableMark(r);
+    return {
+      docId: r.docId,
+      name: place.name,
+      folder: shownFolder(place, room),
+      ...(r.pages !== undefined ? { pages: r.pages } : {}),
+      ...(unreadable ? { unreadable } : {}),
+    };
+  };
   /** the listing of a deal's documents that are still on it (#1616) */
   const listOnDeal = (dealId: string): DocListing[] => {
     const keptPlace = keptPlaceOf(dealId);
@@ -774,10 +786,21 @@ export function nodeDocuments(o: DocumentsOptions) {
     };
   }
 
+  /** A rejected send counts on every PC; a send that went through is journaled and ends the count (#1661). */
+  function noteSend(dealId: string, docId: string, outcome: SendOutcome) {
+    const record = known(dealId, docId);
+    if (!record) return;
+    // an upload that went through is journaled even where this PC knows of no failure: another PC's failures may reach
+    // it by sync later. A stored file reused ends a count already known, and otherwise writes nothing.
+    if (outcome.ok) return outcome.reused && !record.failedSends ? undefined : say(dealId, { docId, sentOk: true });
+    say(dealId, { docId, failedSend: { error: outcome.error, service: control.models.service } });
+  }
+
   function wantedAt(dealId: string, doc: DocRecord, at: string): WantedDoc {
     const { docId, name } = doc;
     return {
       docId, name: paged(name) ? pdfName(name) : name,
+      sent: (outcome) => noteSend(dealId, docId, outcome),
       async read() {
         if (!paged(name)) return fs.readFileSync(at);
         const pdf = await pdfOf(dealId, doc, at);

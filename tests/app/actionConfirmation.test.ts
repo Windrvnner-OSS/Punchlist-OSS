@@ -26,7 +26,7 @@ const shared = [
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'Chat', 'Chats', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
   'ListDeals', 'GetDeal', 'ReadMemory', 'ListQuestions',
-  'AddParties', 'EditMemory', 'EditParties',
+  'AddParties', 'EditMemory', 'EditParties', 'LookUpKeyInformation',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListOfferedItems',
   'ReadCitedPage', 'History', 'Conflicts', 'Deleted', 'DealStatus', 'AppStatus', 'Usage',
   'ListAvailableDeals', 'SearchAllDeals',

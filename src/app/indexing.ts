@@ -4,6 +4,7 @@
  * record is written once, through a command, when indexing finishes. Stops when the deal disappears.
  */
 import { indexGeneration, startCommittedIndexing } from './indexStarts';
+import { startAutomaticKeyInformation } from './actions/lookUpKeyInformation';
 import { noticeEffect } from './noticeIntents';
 import { settled } from './settled';
 import type { Store } from './store';
@@ -14,13 +15,14 @@ import type { Deal, Folder } from '../domain/model';
 import type { State } from './state';
 import { control } from '../control';
 
-type Watchers = { active: Set<string>; wakers: Map<string, () => void> };
+type IndexingWatch = { run: Promise<void>; handoff?: { waiting: Promise<void>; resolve(): void } };
+type Watchers = { active: Map<string, IndexingWatch>; wakers: Map<string, () => void> };
 const watching = new WeakMap<Store, Watchers>();
 
 function watchers(store: Store): Watchers {
   const current = watching.get(store);
   if (current) return current;
-  const state = { active: new Set<string>(), wakers: new Map<string, () => void>() };
+  const state: Watchers = { active: new Map(), wakers: new Map() };
   watching.set(store, state);
   return state;
 }
@@ -159,7 +161,38 @@ export function foldersToResume(store: Store, deal: Deal): Folder[] {
  * person asked for these folders and the start was refused.
  */
 export function watchIndexing(store: Store, dealId: string, opts: { wanted?: Folder[]; why?: Why } = {}) {
-  return store.track(followIndexing(store, dealId, opts));
+  return indexingWatch(store, dealId, opts).run;
+}
+
+/** First pass waits until the app takes over the lookup or the indexing watcher ends. */
+export function indexingRecorded(store: Store, dealId: string) {
+  const watch = indexingWatch(store, dealId, {});
+  if (!watch.handoff) {
+    let resolve = () => {};
+    const waiting = new Promise<void>((done) => { resolve = done; });
+    watch.handoff = { waiting, resolve };
+  }
+  return watch.handoff.waiting;
+}
+
+function indexingWatch(store: Store, dealId: string, opts: IndexingOptions): IndexingWatch {
+  const { active } = watchers(store);
+  const before = active.get(dealId);
+  if (before) return before;
+  const run = store.track(followIndexing(store, dealId, opts).finally(() => {
+    releaseIndexedFirstPass(store, dealId);
+    active.delete(dealId);
+  }));
+  const watch = { run };
+  active.set(dealId, watch);
+  return watch;
+}
+
+function releaseIndexedFirstPass(store: Store, dealId: string) {
+  const watch = watchers(store).active.get(dealId);
+  if (!watch?.handoff) return;
+  watch.handoff.resolve();
+  delete watch.handoff;
 }
 
 /** Commit the finished run's counts before refreshing the page's review progress. */
@@ -169,6 +202,8 @@ async function recordFinishedIndexing(store: Store, deal: Deal, polled: Folder[]
   const result = await store.dispatch(RecordIndexingProgress, { dealId, folders, log, done: true }, { quiet: true });
   if (!result.ok) return false;
   store.setIndexing(dealId, undefined);
+  startAutomaticKeyInformation(store, dealId);
+  releaseIndexedFirstPass(store, dealId);
   if (!store.quiescing) store.track(store.refreshProgress(dealId));
   return true;
 }
@@ -247,16 +282,13 @@ async function publishIndexingProgress(
 }
 
 async function followIndexing(store: Store, dealId: string, options: IndexingOptions) {
-  const { active, wakers } = watchers(store);
-  if (active.has(dealId)) return;
-  active.add(dealId);
+  const { wakers } = watchers(store);
   const retry = { tries: 0, lastGot: -1, waitFirst: !!options.wanted, why: options.why ?? 'retry' };
   try {
     while (!store.quiescing && store.get().deals[dealId]) {
       if (!await pollIndexing(store, dealId, options, retry)) return;
     }
   } finally {
-    active.delete(dealId);
     wakers.delete(dealId);
     waiting(store, dealId, null);
     said(store, dealId, null);
@@ -300,7 +332,8 @@ export function followDeals(store: Store): () => void {
 
 /**
  * What the app does about indexing as it opens: once the store has started, follow the deals (followDeals) and watch every
- * deal whose indexing had not finished, so it picks up where it stopped and the first pass follows. The first start can
+ * deal whose indexing had not finished, so it picks up where it stopped and the first pass follows. Ready deals also
+ * pick up a key information lookup missed before shutdown. The first start can
  * fail (the backend cannot be reached, or another fault) and a later one succeed, through Retry or the store's own retries;
  * whichever start succeeds runs this, once. Call once, before `store.boot()`; returns the function that stops it.
  */
@@ -309,7 +342,10 @@ export function pickUpIndexing(store: Store): () => void {
   const start = () => {
     if (started) return; started = true; off();
     stopDeals = followDeals(store);
-    for (const d of Object.values(store.get().deals)) if (d.stage === 'indexing') void watchIndexing(store, d.id);
+    for (const deal of Object.values(store.get().deals)) {
+      if (deal.stage === 'indexing') void watchIndexing(store, deal.id);
+      else if (deal.stage === 'ready') startAutomaticKeyInformation(store, deal.id);
+    }
   };
   // started after the notification that the store is ready, not from inside it (see followDeals)
   const off = store.subscribe((s) => { if (s.boot.stage === 'ready' && !started) queueMicrotask(start); });

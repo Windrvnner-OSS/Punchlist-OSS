@@ -540,6 +540,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A scanned PDF is sent to the model when the model or service can read it (#1661). No text is
   extracted from page images in the app. A word search keeps a document whose local text is empty, since no words can
   rule it out.
+- Decision: A document is marked unreadable only when it truly cannot be read or the model service rejects it after
+  repeated tries (#1661). Each send of a document that the service rejects (an HTTP 400, 413, 415 or 422 answer, or a
+  file the connector could not process, after the connector's own retries) counts one failure on every PC, a send
+  that goes through ends the count, and `limits.describeTries` failures in a row mark it. The mark keeps the provider
+  and the exact error text, and shows on `ListDocuments`, `GetDocument` and on a checklist gap that was given the
+  document. It is never set because a document has no local text, and a service that is busy, signed out or out of
+  reach is not a failure of the document. A file that cannot be opened at indexing is named in the indexing log (#427).
 - The model service sits behind one connector interface, chosen by `models.service`.
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
@@ -659,6 +666,10 @@ decisions. Beyond it, these rules apply:
 - Decision: Deal memory uses the same structure on every deal, with one Markdown topic file per named entry (#1739).
 - Decision: The parties topic records every party and its role as structured Markdown. It is the first part of the
   always-loaded deal context and is included in full in check and draft prompts (#1739).
+- Decision: When a deal is first ingested, the app looks up its key information like a checklist item (it searches
+  for the sponsor, the parties and the deal details) and fills the deal parties file from what it finds (#1739).
+- Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the
+  check, so the person sees one flow. The CLI keeps them as separate commands (#1739).
 
 ## Deal facts
 

@@ -8,6 +8,7 @@
  * first indexing's are. A folder that cannot be reached is skipped, and the next look tries again.
  */
 import type { Store } from './store';
+import { startAutomaticKeyInformation } from './actions/lookUpKeyInformation';
 import { RecordIndexingProgress } from './commands/deals';
 import { withProgress } from './indexing';
 import { lookAgain } from './relink';
@@ -34,6 +35,11 @@ type Outcome = 'same' | 'finished' | 'stopped' | 'gaveUp' | 'notLooked' | { fail
 interface Look { listed: Promise<void>; done: Promise<Outcome> }
 const looks = new WeakMap<Store, Map<string, Look>>();
 const MAX_FAILED_POLLS = 30;
+
+/** The active folder look records finished indexing before handing off the key-information lookup. */
+export function folderLookRecorded(store: Store, dealId: string): Promise<unknown> | undefined {
+  return looks.get(store)?.get(dealId)?.done;
+}
 
 /**
  * Look at a deal's folders again and, when that starts a run, follow it to its end and write the new counts to the
@@ -94,7 +100,7 @@ async function look(
   if (!r.ok) return { failed: r.error };
   if (r.value === 'unknown') return 'notLooked';
   // `same` is followed as a run is: the first poll that is done sets the counts a look before could not write
-  const followed = await followRun(store, dealId);
+  const followed = await followRun(store, dealId, r.value === 'running');
   return r.value === 'same' && followed === 'finished' ? 'same' : followed;
 }
 
@@ -102,7 +108,7 @@ async function look(
  * A run followed until it ends. Whatever the look found, the deal's counts are then set to what this PC has indexed,
  * so counts a look before could not write (it gave up, or the write was refused) are put right by the next one.
  */
-async function followRun(store: Store, dealId: string): Promise<Outcome> {
+async function followRun(store: Store, dealId: string, startedRun: boolean): Promise<Outcome> {
   const docs = store.services.docs;
   const progress = { last: -1, since: store.now() };
   let failures = 0;
@@ -118,15 +124,17 @@ async function followRun(store: Store, dealId: string): Promise<Outcome> {
     failures = 0;
     // the data room stopped answering: the next look reads it again
     if (p.value.stopped) return 'stopped';
-    if (p.value.done) return finished(store, dealId, p.value);
+    if (p.value.done) return finished(store, dealId, p.value, startedRun);
     if (isStuck(progress, p.value.folders, store.now())) return 'gaveUp';
     await store.wait(FOLDER_CHECK.poll);
   }
 }
 
 /** the end of a run: finished once its counts are on the deal, else the refusal of their write */
-async function finished(store: Store, dealId: string, p: { folders: Folder[]; log: string[] }): Promise<Outcome> {
-  const refusal = await record(store, dealId, p);
+async function finished(
+  store: Store, dealId: string, p: { folders: Folder[]; log: string[] }, startedRun: boolean,
+): Promise<Outcome> {
+  const refusal = await record(store, dealId, p, startedRun);
   return refusal ? { failed: refusal } : 'finished';
 }
 
@@ -150,6 +158,7 @@ async function record(
   store: Store,
   dealId: string,
   p: { folders: Folder[]; log: string[] },
+  startedRun: boolean,
 ): Promise<Failure | undefined> {
   let refusal: Failure | undefined;
   for (let tries = 0; tries < control.limits.recordTries; tries++) {
@@ -159,23 +168,27 @@ async function record(
     const folders = withProgress(d.folders, p.folders);
     const same = folders.every((f, i) => f.files === d.folders[i].files && f.size === d.folders[i].size
       && f.indexed === d.folders[i].indexed);
-    if (same) {
-      refusal = undefined;
-      break;
-    }
-    const log = p.log.length ? p.log : d.log;
-    const w = await store.dispatch(RecordIndexingProgress, { dealId, folders, log, done: true }, { quiet: true });
-    if (w.ok) {
-      refusal = undefined;
-      break;
-    }
-    refusal = w.error;
+    const written = await recordLook(store, dealId, folders, p.log.length ? p.log : d.log, same, startedRun);
+    refusal = written.ok ? undefined : written.error;
+    if (written.ok) break;
     if (store.quiescing) break;
     await store.wait(control.timings.recordWait);
     if (store.quiescing) break;
   }
   if (!store.quiescing) store.track(store.refreshProgress(dealId));
   return refusal;
+}
+
+async function recordLook(
+  store: Store, dealId: string, folders: Folder[], log: string[], same: boolean, startedRun: boolean,
+): Promise<{ ok: true } | { ok: false; error: Failure | undefined }> {
+  if (!same) {
+    const result = await store.dispatch(RecordIndexingProgress, { dealId, folders, log, done: true }, { quiet: true });
+    if (!result.ok) return { ok: false, error: result.error };
+  }
+  // Replacing a file can finish a new run with unchanged counts.
+  if (!same || startedRun) startAutomaticKeyInformation(store, dealId);
+  return { ok: true };
 }
 
 /** Once ready, list the folders of non-closed deals periodically, one deal at a time. */

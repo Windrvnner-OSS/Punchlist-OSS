@@ -10,6 +10,11 @@ import { checkExportPath, writeFileAtPath } from '../backend/exportFile';
 import { fail, ok, type Result } from '../domain/result';
 import { startTrim } from './platform';
 import type { Services } from '../ports';
+import {
+  automaticKeyInformationDue, pendingKeyInformation, startAutomaticKeyInformation,
+} from '../app/actions/lookUpKeyInformation';
+import { indexingRecorded } from '../app/indexing';
+import { folderLookRecorded } from '../app/folderWatch';
 
 export type StoreServices = Omit<Services, 'local'>;
 
@@ -48,10 +53,29 @@ function watcherTime(time: Time): Time {
   return { ...time, after: background(time.after), repeat: background(time.repeat) };
 }
 
+function indexedKeyInformation(store: Store, dealId: string) {
+  const pending = pendingKeyInformation(store, dealId);
+  if (pending) return pending;
+  if (!automaticKeyInformationDue(store, dealId)) return;
+  // Local indexing makes the deal ready. A folder look instead records the new folder counts.
+  const recorded = store.get().deals[dealId]?.stage === 'indexing'
+    ? indexingRecorded(store, dealId)
+    : folderLookRecorded(store, dealId);
+  if (recorded) return recorded.then(() => pendingKeyInformation(store, dealId));
+  return startAutomaticKeyInformation(store, dealId);
+}
+
 export function createFolderRuntime(
   folder: string, backend: Backend, services: Services, time: Time = realTime,
 ): FolderRuntime {
   const store = new Store({ ...services }, undefined, { time: watcherTime(time) });
+  // A first pass recovered from the last host is handed off before the Store has loaded: it waits for the boot, so the
+  // lookup due for its deal is known (#1739).
+  let booted!: () => void;
+  const bootEnded = new Promise<void>((resolve) => { booted = resolve; });
+  backend.beforeIndexedFirstPass = (dealId) => bootEnded.then(() => indexedKeyInformation(store, dealId));
+  // a foreground check keeps its own folder-wait deadline, so it waits only for a lookup that is already running
+  backend.runningKeyInformation = (dealId) => pendingKeyInformation(store, dealId);
   // No pointer rests on a notice here, so a notice stays until it is dismissed or run (#1739).
   store.holdToasts();
   const work = new StoreLifetime(time);
@@ -66,6 +90,14 @@ export function createFolderRuntime(
   const accept = <T>(run: () => Promise<T>) => work.track(Promise.resolve().then(run));
 
   async function boot(): Promise<Result<void>> {
+    try {
+      return await bootStore();
+    } finally {
+      booted();
+    }
+  }
+
+  async function bootStore(): Promise<Result<void>> {
     await store.boot();
     const { stage, error } = store.get().boot;
     if (stage !== 'ready') return fail({ kind: 'failed', message: error ?? 'The Store could not start.' });

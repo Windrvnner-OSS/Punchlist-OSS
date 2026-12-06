@@ -22,33 +22,37 @@ const itemsOfCheck = (c: Call) => {
 const itemsOfAgent = (c: Call) =>
   [...c.prompt.split('\n\n').slice(1, 2)[0].matchAll(/^(\S+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
 
-let agentItems: { id: string; text: string }[] = [];
-let reading = false;
-const visited = new Set<string>();
+const agentState = () => ({ items: [] as ReturnType<typeof itemsOfAgent>, reading: false, visited: new Set<string>() });
+const checkRun = agentState();
+const keyInformationRun = agentState();
+
 /** a check agent that opens the first subfolder at each level until one lists files, reads them and cites them all */
 function agent(c: Call) {
+  // First-pass checks run alongside the first key-information search.
+  const state = c.prompt.includes('Find the sponsor, the buyer, the seller, the target,')
+    ? keyInformationRun : checkRun;
   const cite = () => {
     const where = listedDocs(c).map((d) => quotedPage(d.id, 1, 'As the item requires.'));
-    return { items: agentItems.map((it) => ({ id: it.id, result: where.length ? 'ok' : 'gap', where })) };
+    return { items: state.items.map((it) => ({ id: it.id, result: where.length ? 'ok' : 'gap', where })) };
   };
   if (/This is turn 1 of/.test(c.prompt)) {
-    agentItems = itemsOfAgent(c);
-    reading = false;
-    visited.clear();
+    state.items = itemsOfAgent(c);
+    state.reading = false;
+    state.visited.clear();
     return { tool: 'open_folder' };
   }
-  if (reading) return cite();
+  if (state.reading) return cite();
   const listing = c.prompt.replace(/^(BEGIN|END) DOCUMENT TEXT .*\n/gm, '');
   const blocks = (heading: string) => [...listing.matchAll(new RegExp(`${heading}:\\n((?:  .*\\n?)+)`, 'g'))]
     .flatMap((m) => m[1].split('\n').filter(Boolean).map((l) => l.trim().split(' — ')[0]));
   const files = blocks('Files');
   if (files.length) {
-    reading = true;
+    state.reading = true;
     return { tool: 'read', docs: files.slice(0, 8) };
   }
-  const next = blocks('Subfolders').find((f) => !visited.has(f));
+  const next = blocks('Subfolders').find((f) => !state.visited.has(f));
   if (!next) return cite();
-  visited.add(next);
+  state.visited.add(next);
   return { tool: 'open_folder', folder: next };
 }
 
@@ -82,6 +86,20 @@ function chatTurn(c: Call) {
   const [id] = c.prompt.match(new RegExp(DOC, 'g')) ?? [];
   if (!id && !c.prompt.includes('You searched')) return { tool: 'search', what: 'documents', query: 'lock-up' };
   return { text: 'The lock-up is 1.25x in the agreement. [1]', sources: id ? [quotedPage(id, 1, 'lock-up')] : [] };
+}
+
+/** Only the key-information proof's purchase agreement names a party. */
+function readKeyInformation(c: Call) {
+  const agreement = listedDocs(c).find(({ name }) => /Purchase agreement\.pdf(?: \(\d+ pages\))?$/.test(name));
+  if (!agreement) return { parties: [], details: '' };
+  return {
+    parties: [{
+      role: 'Target',
+      name: 'Proseware Holdings',
+      sources: [quotedPage(agreement.id, 1, 'The target is Proseware Holdings.')],
+    }],
+    details: '',
+  };
 }
 
 type Reply = [matches: (c: Call) => boolean, reply: (c: Call) => unknown];
@@ -126,6 +144,7 @@ const REPLIES: Reply[] = [
     const [id] = c.prompt.match(/\bf_[0-9A-Z]{26}\b/) ?? [];
     return { paragraphs: [id ? `One finding matters most: {the lock-up differs|${id}}.` : 'Nothing is open.'] };
   }],
+  [has('Identify the deal\'s key information from these documents.'), readKeyInformation],
   // a draft first looks through the Q&A log for earlier responses; the proof's log has none to offer
   [systemHas('looking through a deal\'s Q&A log'), (c) => (c.prompt.includes('You searched Q&A')
     ? { text: 'None.' } : { tool: 'search', what: 'qa', query: 'earlier' })],

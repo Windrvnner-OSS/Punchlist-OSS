@@ -77,6 +77,12 @@ export type PhraseItem = { kind: 'gap' | 'finding'; id: string; what: string; ne
 export type RankedDocuments = { items: RankedDocument[]; meaningIndex: MeaningIndexStatus };
 type RankedDocument = { docId: string; name: string; folder: string; rank: number };
 
+export type KeyInformationResult = {
+  sent: number;
+  parties: { role: string; name: string; sources: Source[]; reason?: string }[];
+  details: string;
+};
+
 export interface AiService {
   usageLog(filter?: UsageFilter): Promise<UsageEntry[]>;
   /** One deal's document ranking before chat batching, with one-based positions and index coverage. */
@@ -128,6 +134,8 @@ export interface AiService {
    * and the answer comes back at once from what was found so far. False when no answer by that name is being worked on.
    */
   stop?(runId: string): Promise<Result<boolean>>;
+  /** Propose deal parties and details from indexed documents, retaining parties that could not be cited. */
+  keyInformation?(dealId: string): Promise<Result<KeyInformationResult>>;
   draft(input: { dealId: string; questionId: string; questionText: string }): Promise<Result<{ status: 'found' | 'none'; text: string; sources: Source[] }>>;
   reassess(input: { dealId: string; findingId: string }): Promise<Result<{ body: string[]; sources: Source[] }>>;
   /** Two short paragraphs on a deal's findings. A phrase may be marked {phrase|findingId} to link it. */
@@ -286,6 +294,8 @@ export interface ChecklistRow {
   findingId?: string;
   need?: string;
   docs: { docId: string; name: string }[];
+  /** on a gap: given documents marked unreadable (`DocListing.unreadable`), so not read and not in `docs` (#1661) */
+  unread?: { docId: string; name: string }[];
   sources?: ChecklistSource[];
   why?: string;
   at?: string;
@@ -443,7 +453,14 @@ export interface RoomMatch { dealId: string; files: number; matched: number }
 export interface DocumentRef { doc: string; docId: string }
 /** One point of an issues list, as `issuesList` reads it. `same`: the finding (`finding`, by id) or the earlier point (`point`, its place in the list) it repeats. */
 export interface IssuePoint { n: string; text: string; title: string; workstream: string; same?: { finding: string } | { point: number } }
-export interface DocListing { docId: string; name: string; folder: string; pages?: number }
+export interface DocListing {
+  docId: string;
+  name: string;
+  folder: string;
+  pages?: number;
+  /** set only when the service rejected the document on every try (#1661) */
+  unreadable?: { at: string; error: string; service: string };
+}
 export interface DraftFamily {
   name: string;
   mode: 'auto' | 'linked';

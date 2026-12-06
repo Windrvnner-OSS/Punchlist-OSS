@@ -16,6 +16,7 @@ import { MakeDealMemo } from './dealMemo';
 import { IndexDeal } from './indexDeal';
 import { Usage } from './usage';
 import { IndexingProgress } from './indexingProgress';
+import { LookUpKeyInformation } from './lookUpKeyInformation';
 import { LookForNewDocuments } from './lookForNewDocuments';
 import { ApplyIssuesList, PreviewIssuesList } from './issuesList';
 import { ExportFindings } from './exportFindings';
@@ -69,8 +70,8 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   ReadDocumentFile, ReadSheet, AttachSelectedFile, AttachChatFile,
   ReadCitedPage, ReadSuggestions, Chats, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal,
   Usage, KeepText, ReadKeptText, DiscardKeptText,
-  LookForNewDocuments, SearchDeal, SearchAllDeals, ScanDealFolder, MissingFolders, LocateDealFolder,
-  UseLocatedFolders,
+  LookForNewDocuments, LookUpKeyInformation, SearchDeal, SearchAllDeals,
+  ScanDealFolder, MissingFolders, LocateDealFolder, UseLocatedFolders,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, RetryUnresolved, ApplyUnresolved,
