@@ -58,7 +58,7 @@ export function matchRows(
   table: Pick<ReadTable, 'rows'>, mapping: Mapping, questions: Question[], sent: SentCells = new Map(),
 ): Map<string, number> {
   const cell = mappedCell.bind(null, mapping);
-  const at = table.rows.flatMap((row, index) => cell(row, 'text') ? [index] : []);
+  const at = table.rows.flatMap((row, index) => cell(row, 'text').trim() ? [index] : []);
   const rows = at.map((index) => {
     const row = table.rows[index];
     return { n: numberParts(cell(row, 'n'))?.n ?? null, text: cell(row, 'text'), askedBy: cell(row, 'askedBy') };
@@ -247,8 +247,11 @@ export function logWrite(
   const rowOf = matchRows(table, mapping, questions, sent);
   const matchedRows = new Set(rowOf.values());
   const cell = mappedCell.bind(null, mapping);
-  const unread = table.rows.flatMap((row, index) =>
-    !matchedRows.has(index) && row.some((value) => value !== '') ? [unreadLogRow(table, mapping, index, [])] : []);
+  // A spacer can have whitespace or a stray number, but other workbook content must still be reported (#1932).
+  const unread = table.rows.flatMap((row, index) => {
+    if (matchedRows.has(index) || !row.some((value, column) => column !== mapping.n && value.trim())) return [];
+    return [unreadLogRow(table, mapping, index, [])];
+  });
   const out: LogWrite = {
     rowOf, unread, steps: [], added: 0, answered: 0, updated: 0, displaced: {}, sent: {}, taken: {},
   };

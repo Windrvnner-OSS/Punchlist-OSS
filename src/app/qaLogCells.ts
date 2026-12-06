@@ -60,7 +60,7 @@ function trackLogTake(
       (changed[id] ??= {})[field] = cellValue(previous, field as ImportField);
       continue;
     }
-    if (field === 'status' || field === 'priority') cells.push({ field, value });
+    if (field === 'status' || field === 'priority' || field === 'response') cells.push({ field, value });
     // Do not mutate the write plan's cells. A deleted question can still be restored later.
     const prior = held[id]?.[field];
     now[id] = { ...now[id] };

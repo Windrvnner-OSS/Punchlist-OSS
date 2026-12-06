@@ -84,7 +84,7 @@ export type Folder = z.infer<typeof Folder>;
 export const UnreadLogRow = z.object({
   row: z.number().int().positive(),
   text: z.string(),
-  cells: z.array(z.object({ field: z.enum(['status', 'priority']), value: z.string() })),
+  cells: z.array(z.object({ field: z.enum(['status', 'priority', 'response']), value: z.string() })),
 });
 export type UnreadLogRow = z.infer<typeof UnreadLogRow>;
 

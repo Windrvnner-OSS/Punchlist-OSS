@@ -608,7 +608,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 - **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
-  update and `log` list unmatched workbook rows and matched rows with a status or priority the app cannot hold.
+  update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or
+  response the app cannot hold.
   Those cells stay in the workbook, and the rest of the row still updates.
   `watchQaLogs` in `src/app/qaLogWatch.ts` polls the workbook stamp and waits for app edits to settle using
   `timings.logRetryEvery`. If an update finds retained edits, it schedules one follow-up even if the workbook stamp

@@ -147,22 +147,24 @@ it('does not file a displacement for a status the app cannot take', async () => 
   expect(entriesOf(store.get(), questionId)).toEqual([]);
 });
 
-it('takes unrelated cells even if an Answered question cannot take a cleared response and team status', async () => {
-  const { store, dealId, save } = await linkedWorkbook(1);
-  const { id: questionId } = dealQuestions(store.get(), dealId)[0];
+it('reports a cleared response on an Answered question without overwriting it or blocking other cells', async () => {
+  const { store, dealId, save, read } = await linkedWorkbook();
+  const { id: questionId } = dealQuestions(store.get(), dealId).find(({ n }) => n === 1500)!;
   expect(await store.dispatch(SetQuestionStatus, { dealId, questionId, status: 'answered' })).toMatchObject({
     ok: true,
   });
   await updateQaLog(store, dealId);
   await save([
-    { kind: 'cell', row: 1, col: 2, value: '' },
-    { kind: 'cell', row: 1, col: 4, value: 'Pending lender' },
-    { kind: 'cell', row: 1, col: 6, value: 'Debt covenants' },
+    { kind: 'cell', row: 1500, col: 2, value: '' },
+    { kind: 'cell', row: 1500, col: 6, value: 'Debt covenants' },
   ]);
   expect(await updateQaLog(store, dealId)).toMatchObject({
     kind: 'updated', counts: { changed: 1, unread: 1 },
+    unread: [{ row: 1501, text: wording(1499), cells: [{ field: 'response', value: '' }] }],
   });
   expect(store.get().questions[questionId]).toMatchObject({
     response: 'Original answer', status: 'answered', workstream: 'Debt covenants',
   });
+  const book = await read();
+  expect(book.ok && book.value.rows[1499][2]).toBe('');
 });

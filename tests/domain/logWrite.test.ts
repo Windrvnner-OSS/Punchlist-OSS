@@ -76,6 +76,11 @@ describe('writing back into a Q&A log', () => {
     expect(edit.steps).toEqual([]);
     expect(edit.unread).toEqual([{ row: 6, text: '', cells: [] }]);
   });
+  it('leaves whitespace and number-only spacer rows out of unread', () => {
+    const rows = [['', '   '], ['Q2', ''], ['Q3', 'A question only in the workbook?']];
+    const edit = logWrite({ ...table, rows }, map, []);
+    expect(edit.unread).toEqual([{ row: 6, text: 'A question only in the workbook?', cells: [] }]);
+  });
   it('writes nothing when the app has nothing the log lacks', () => {
     const plan = logWrite(table, map, [q(1, 'What is the minimum DSCR covenant?', { response: '1.20x' })]);
     expect(plan).toMatchObject({ steps: [], added: 0, answered: 0, updated: 0, displaced: {} });
