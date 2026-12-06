@@ -15,13 +15,25 @@ async function memoryCli(onTestFinished: (cleanup: () => void) => void) {
   onTestFinished(() => session.dispose());
   const cli = setup({
     rows: TYPED_NAMES, positionals: POSITIONALS, descriptions: describeCatalog(), reply: session.dispatch,
+    confirm: session.confirm,
   });
   onTestFinished(() => rmSync(cli.home, { recursive: true, force: true }));
   return { ...cli, store: made.store, dealId };
 }
 
+/** Removing a party asks first: run it, then approve the receipt it printed (exit 3, then 0). */
+async function removeParty(
+  { go, out }: Pick<Awaited<ReturnType<typeof memoryCli>>, 'go' | 'out'>, dealId: string, line: string, ...more: string[]
+) {
+  expect(await go('remove', 'parties', line, '--deal', dealId, ...more)).toBe(3);
+  const receipt = /"receipt": "([^"]+)"/.exec(out.join(''))?.[1] ?? '';
+  expect(receipt).not.toBe('');
+  return go('--approve', receipt);
+}
+
 it('reads full topics by line and includes raw memory in the deal read', async ({ onTestFinished }) => {
-  const { go, out, dealId } = await memoryCli(onTestFinished);
+  const cli = await memoryCli(onTestFinished);
+  const { go, out, dealId } = cli;
   expect(await go('memory', '--deal', dealId, '--format', 'json')).toBe(0);
   expect(JSON.parse(out.at(-1)!)).toMatchObject({ data: { rev: expect.any(Number), memory: [] } });
   expect(await go('edit', 'memory', 'parties', '--text', 'Heading\n', '--deal', dealId)).toBe(0);
@@ -32,18 +44,20 @@ it('reads full topics by line and includes raw memory in the deal read', async (
   expect(await go('edit', 'parties', '2', '--role', 'Target', '--name', 'E', '--deal', dealId)).toBe(0);
   expect(await go('deals', dealId)).toBe(0);
   expect(out.at(-1)).toContain('"text": "Heading\\n- Target: E"');
-  expect(await go('remove', 'parties', '2', '--deal', dealId)).toBe(0);
+  expect(await removeParty(cli, dealId, '2')).toBe(0);
 });
 
 it('runs the documented deal memory examples against the public CLI', async ({ onTestFinished }) => {
-  const { go, out, store, dealId } = await memoryCli(onTestFinished);
+  const cli = await memoryCli(onTestFinished);
+  const { go, out, store, dealId } = cli;
   const design = readFileSync(new URL('../../docs/design.md', import.meta.url), 'utf8');
   const section = design.split('## Deal memory\n')[1]?.split('\n## ')[0] ?? '';
   const examples = section.match(/^punchlist .+$/gm) ?? [];
   expect(examples).toHaveLength(5);
   for (const example of examples) {
     const args = example.match(/"[^"]*"|[^\s"]+/g)!.slice(1).map((word) => word.replace(/^"|"$/g, ''));
-    expect(await go(...args, '--deal', dealId), example).toBe(0);
+    if (args[0] === 'remove') expect(await removeParty(cli, dealId, args[2]), example).toBe(0);
+    else expect(await go(...args, '--deal', dealId), example).toBe(0);
   }
   expect(out.join('')).toContain('2  - Target: North-West Holdings');
   expect(store.get().deals[dealId].memory[0].text).toBe('# Deal parties\n');
@@ -71,7 +85,8 @@ it('numbers interior empty lines but not the empty segment after the last newlin
 });
 
 it('refuses removal against an old memory revision and accepts the current revision', async ({ onTestFinished }) => {
-  const { go, out, err, dealId } = await memoryCli(onTestFinished);
+  const cli = await memoryCli(onTestFinished);
+  const { go, out, err, dealId } = cli;
   const read = async () => {
     expect(await go('memory', 'parties', '--deal', dealId, '--format', 'json')).toBe(0);
     return JSON.parse(out.at(-1)!).data;
@@ -84,5 +99,5 @@ it('refuses removal against an old memory revision and accepts the current revis
   expect(err.at(-1)).toContain('Changed elsewhere');
   const current = await read();
   expect(current.memory).toEqual([{ topic: 'parties', text: 'Heading\n- Target: After\n' }]);
-  expect(await go('remove', 'parties', '2', '--deal', dealId, '--base', String(current.rev))).toBe(0);
+  expect(await removeParty(cli, dealId, '2', '--base', String(current.rev))).toBe(0);
 });
