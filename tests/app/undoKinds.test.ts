@@ -2,7 +2,6 @@
 // Undo checks each record it wrote or removed by kind and id: a tombstone shares its record's id.
 import { describe, it, expect } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
-import { Combined, type Line } from '../../src/backend/changeLog';
 import { Store } from '../../src/app/store';
 import { mockAi, mockDocuments } from '../adapters/mocks';
 import { MemoryLocal } from '../adapters/local';

@@ -35,6 +35,7 @@ import {
   retryAfterMs, retryDroppedRequest,
 } from './requestRetry';
 import { doubled } from './retry';
+import { sleep } from './sleep';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 
@@ -153,7 +154,7 @@ type NorthService = ModelService & {
 export function northService(o: NorthOptions): NorthService {
   const base = `${o.address.replace(/\/+$/, '')}/api`;
   const fetch = o.fetch ?? globalThis.fetch;
-  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const waitFor = o.sleep ?? sleep;
   const tiers = o.models;
   const pick = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? tiers[m] : m);
   /**
@@ -183,7 +184,7 @@ export function northService(o: NorthOptions): NorthService {
         if (reply && error instanceof SyntaxError) throw error;
         if (retriesDrop(error, init, inference, reply !== undefined)
           && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
-          await sleep(doubled(REQUEST_RETRY_FIRST_MS, dropped - 1));
+          await waitFor(doubled(REQUEST_RETRY_FIRST_MS, dropped - 1));
           continue;
         }
         throw unreachable((error as Error).message);
@@ -195,7 +196,7 @@ export function northService(o: NorthOptions): NorthService {
       }
       const e = await failure(reply, init.signal);
       if (e.retryable && ++busyRetries < (o.busyTries ?? control.limits.busyTries)) {
-        await sleep(Math.min(busyWait(busyRetries - 1, REQUEST_RETRY_FIRST_MS, e.retryAfterMs), RETRY_AFTER_MAX_MS));
+        await waitFor(Math.min(busyWait(busyRetries - 1, REQUEST_RETRY_FIRST_MS, e.retryAfterMs), RETRY_AFTER_MAX_MS));
         continue;
       }
       if (e.retryable) throw Object.assign(e, { code: 'unreachable' });
@@ -266,7 +267,7 @@ export function northService(o: NorthOptions): NorthService {
       const form = await uploadForm(file, o.convert);
       const uploaded = await call<UploadedFile>('POST', '/v1/files', form, { json: false });
       const poll = async () => {
-        await sleep(o.pollMs ?? 1000);
+        await waitFor(o.pollMs ?? 1000);
         return call<UploadedFile>('GET', `/v1/files/${encodeURIComponent(uploaded.id)}`);
       };
       await processedOrRemoved(uploaded, file.name, processWait(o), poll, () => this.remove(uploaded.id));

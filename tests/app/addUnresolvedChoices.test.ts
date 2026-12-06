@@ -2,11 +2,11 @@
 import { expect, it, vi } from 'vitest';
 import { prepareUnresolved, selectUnresolved, submitUnresolved } from '../../src/app/addUnresolved';
 import { AddUnresolved } from '../../src/app/commands/addUnresolved';
-import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
+import { CreateFinding } from '../../src/app/commands/findings';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { linkApproval, type ApprovedLinks } from '../../src/app/unresolvedLinks';
 import { itemId } from '../../src/domain/checklist';
-import { fail, ok } from '../../src/domain/result';
+import { ok } from '../../src/domain/result';
 import { ELSEWHERE } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
 import { ITEMS } from '../fixtures/pastedList';

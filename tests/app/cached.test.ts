@@ -42,7 +42,7 @@ function make(over: { opts?: Partial<MockOptions>; ai?: Partial<AiService>; docs
 async function dealWithFindings(m: ReturnType<typeof make>, name = 'Datum') {
   await m.store.boot(); await m.store.dispatch(CreateDeal, { name, folders: [] });
   const d = Object.values(m.store.get().deals).find((x) => x.name === `Project ${name}`)!;
-  await mockFirstPass(m.repo, d.id, d.name, m.opts);
+  await mockFirstPass(m.repo, d.id, m.opts);
   await m.store.loadDeal(d.id); await m.store.refreshCached();
   return d.id;
 }
@@ -107,7 +107,13 @@ describe('documents are told apart by id, not name', () => {
 
   it('the page request carries the id, and a file the backend cannot find is reported with its message', async () => {
     const calls: any[] = [];
-    const m = make({ docs: { page: async (dealId, ref, loc) => { calls.push([ref, loc]); return { ok: false as const, error: { kind: 'notFound' as const, message: 'Agreement.pdf could not be found in the deal’s folders' } }; } } });
+    const m = make({ docs: { page: async (_dealId, ref, loc) => {
+      calls.push([ref, loc]);
+      return {
+        ok: false as const,
+        error: { kind: 'notFound' as const, message: 'Agreement.pdf could not be found in the deal’s folders' },
+      };
+    } } });
     await m.store.boot();
     const ref = { doc: 'Agreement.pdf', docId: 'doc_one', loc: 'p. 3 · p. 3' };
     await readPage(m.store, 'd_x', ref);

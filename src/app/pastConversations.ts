@@ -1,6 +1,7 @@
 import { scopeOfKey, type Scope } from './conversationScope';
 import type { Message, State } from './state';
 import { answerText } from './threads';
+import { oneLine } from '../domain/whitespace';
 
 /** A saved conversation summary for chats. */
 export interface PastConversation {
@@ -15,7 +16,6 @@ export interface PastConversation {
   messages: string[];
   state: Message['state'];
 }
-const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
 /**
  * Every conversation with something asked in it, newest first. Those of a deal that has been deleted are left out.
  * The title is the first question; the preview is the start of the latest answer.

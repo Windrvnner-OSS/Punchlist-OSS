@@ -1,5 +1,5 @@
 // Shared fixtures for the runner tests: a fake catalog client and the commands it knows.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -8,7 +8,7 @@ import type { ActionOutcome, CatalogRequest } from '../../src/app/dispatchCatalo
 import type { EntryDescription } from '../../src/cli/help';
 import { run, type CatalogClient } from '../../src/cli/main';
 import type { TypedRow } from '../../src/cli/resolve';
-import { fail, invalid, notFound, ok, unavailable, type Failure, type Result } from '../../src/domain/result';
+import { ok, type Result } from '../../src/domain/result';
 
 export const text = { type: 'string' };
 export const entry = (name: string, properties: object, required: string[] = []): EntryDescription => ({

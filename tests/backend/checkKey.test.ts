@@ -11,7 +11,7 @@ import { claudeService } from '../../src/backend/claude';
 const canary = 'sk-test-CANARY';
 
 let answer: 'ok' | 'refused' | 'error' | 'html' | 'slow' = 'ok';
-const server = http.createServer((req, res) => {
+const server = http.createServer((_req, res) => {
   if (answer === 'slow') return;                                         // never answers
   if (answer === 'refused') { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"type":"error","error":{"type":"authentication_error","message":"invalid key"}}'); return; }
   if (answer === 'error') { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"type":"error","error":{"type":"api_error","message":"internal"}}'); return; }

@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 import type { ActionOutcome, CatalogRequest } from '../../src/app/dispatchCatalog';
 import { fail, invalid, notFound, ok, unavailable, type Failure, type Result } from '../../src/domain/result';
 import { run } from '../../src/cli/main';
-import { action, dealPage, deals, descriptions, emptyPage, positionals, rows, setup } from './runnerHarness';
+import { action, descriptions, positionals, rows, setup } from './runnerHarness';
 
 test('a list runs against the deal named by number and prints the envelope with its label', async () => {
   const { go, calls, out } = setup();

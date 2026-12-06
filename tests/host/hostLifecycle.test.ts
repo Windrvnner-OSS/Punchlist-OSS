@@ -1,11 +1,11 @@
 // @vitest-environment node
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { STALE_MS } from '../../src/app/store';
 import { composeBackend } from '../../src/backend/compose';
-import { Finding, Question, type Operation } from '../../src/domain/model';
+import { Finding, Question } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
 import { listenLocal } from '../../src/host/localSocket';
 import { startHost } from '../../src/host/lifecycle';

@@ -2,19 +2,16 @@
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
-import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession, type MockOptions } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, SetQuestionStatus, EditQuestionField } from '../../src/app/commands/questions';
-import { dealQuestions, dealFindings } from '../../src/app/state';
+import { dealQuestions } from '../../src/app/state';
 import { localYmd } from '../../src/domain/model';
 import { findingsSheet } from '../../src/domain/importExport';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 15, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZW${String(seq++).padStart(7, '0')}` };
-/** A second "window": its own Store over the same records (the PC's one store, as the desktop app's windows share its backend) and the same per-person local data. */
-class SharedLocal extends MemoryLocal { listeners = new Set<(k: string) => void>(); watchers = new Map<object, (k: string) => void>(); }
 function windowOn(repo: MemRepo, shared: Map<string, string>, peers: ((k: string) => void)[][], at = clock) {
   const opts: MockOptions = { latency: [0, 0] };
   const mine: ((k: string) => void)[] = []; peers.push(mine);

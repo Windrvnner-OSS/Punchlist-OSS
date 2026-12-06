@@ -16,6 +16,7 @@
  * Every call gets its retries, however many calls before it failed (#1057).
  */
 import { control, TIMER_MAX } from '../control';
+import { sleep } from './sleep';
 
 export interface RetryOptions {
   /** how many times a call is asked again (control: limits.aiRetries) */
@@ -43,7 +44,7 @@ export function curable(e: unknown): boolean {
  * after the last try such a reply is returned as it is, for the caller to treat as it always has.
  */
 export function retrier(o: RetryOptions = {}) {
-  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const waitFor = o.sleep ?? sleep;
   /** how many times a failed call is asked again: the same for every call */
   const retries = () => o.retries ?? control.limits.aiRetries;
   /** `tried`: tries this call has already had elsewhere */
@@ -53,7 +54,7 @@ export function retrier(o: RetryOptions = {}) {
     const wait = o.waitMs ?? control.timings.aiRetryWait;
     const tries = Math.max(1, 1 + retries() - tried);
     // its try elsewhere failed: this one is its retry, and waits as one
-    if (tried > 0 && retries() > 0) await sleep(doubled(wait, Math.min(tried - 1, 2)));
+    if (tried > 0 && retries() > 0) await waitFor(doubled(wait, Math.min(tried - 1, 2)));
     for (let i = 0; ; i++) {
       try {
         const reply = await go();
@@ -63,7 +64,7 @@ export function retrier(o: RetryOptions = {}) {
         if (i + 1 >= tries) throw e;
       }
       // 2, 4, then 8 seconds at most between tries
-      await sleep(doubled(wait, Math.min(i + tried, 2)));
+      await waitFor(doubled(wait, Math.min(i + tried, 2)));
     }
   }
   return Object.assign(retried, { retries });
