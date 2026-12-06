@@ -1,0 +1,60 @@
+// @vitest-environment node
+import { expect, it } from 'vitest';
+import { IndexedFirstPass } from '../../src/backend/indexedFirstPass';
+
+/** A local folder that keeps its files in memory. */
+function memoryFolder(files: Record<string, string> = {}) {
+  return { read: (name: string) => files[name], write: (name: string, text: string) => { files[name] = text; } };
+}
+
+function gate() {
+  let open!: () => void;
+  const promise = new Promise<void>((resolve) => { open = resolve; });
+  return { promise, open };
+}
+
+/** A fake backend AI that records the order of calls. */
+function fakeAi(calls: string[]) {
+  return {
+    checkAll: async (input: { dealId: string }) => { calls.push(`check ${input.dealId}`); return undefined; },
+    firstPass: async (dealId: string) => { calls.push(`pass ${dealId}`); return undefined; },
+    settled: async () => undefined,
+  } as never;
+}
+
+it('holds a foreground check until the deal\'s key-information lookup ends (#1739)', async () => {
+  const calls: string[] = [];
+  const lookup = gate();
+  const ai = fakeAi(calls) as { checkAll: (input: { dealId: string }) => Promise<unknown> };
+  const pass = new IndexedFirstPass(memoryFolder(), () => ai as never, () => lookup.promise.then(() => {
+    calls.push('lookup ended');
+  }));
+  pass.start();
+  pass.indexed('d1', { forCheck: true });
+  const checking = ai.checkAll({ dealId: 'd1' });
+  await Promise.resolve();
+  expect(calls).toEqual([]);
+  lookup.open();
+  await checking;
+  await pass.idle();
+  expect(calls).toEqual(['lookup ended', 'check d1', 'pass d1']);
+  pass.close();
+});
+
+it('gates a first pass recovered from the last host on the lookup too (#1739)', async () => {
+  const calls: string[] = [];
+  const lookup = gate();
+  const owed = memoryFolder({ 'owed.json': JSON.stringify(['d1']) });
+  let handoff: (dealId: string) => Promise<unknown> | undefined = () => undefined;
+  const pass = new IndexedFirstPass(owed, () => fakeAi(calls), (dealId) => handoff(dealId));
+  pass.start();
+  // the host installs its handoff right after composing the backend
+  handoff = () => lookup.promise.then(() => { calls.push('lookup ended'); });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(calls).toEqual([]);
+  lookup.open();
+  await pass.idle();
+  expect(calls).toEqual(['lookup ended', 'pass d1']);
+  pass.close();
+});

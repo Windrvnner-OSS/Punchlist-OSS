@@ -69,7 +69,11 @@ export function createFolderRuntime(
   folder: string, backend: Backend, services: Services, time: Time = realTime,
 ): FolderRuntime {
   const store = new Store({ ...services }, undefined, { time: watcherTime(time) });
-  backend.beforeIndexedFirstPass = (dealId) => indexedKeyInformation(store, dealId);
+  // A first pass recovered from the last host is handed off before the Store has loaded: it waits for the boot, so the
+  // lookup due for its deal is known (#1739).
+  let booted!: () => void;
+  const bootEnded = new Promise<void>((resolve) => { booted = resolve; });
+  backend.beforeIndexedFirstPass = (dealId) => bootEnded.then(() => indexedKeyInformation(store, dealId));
   // No pointer rests on a notice here, so a notice stays until it is dismissed or run (#1739).
   store.holdToasts();
   const work = new StoreLifetime(time);
@@ -84,6 +88,14 @@ export function createFolderRuntime(
   const accept = <T>(run: () => Promise<T>) => work.track(Promise.resolve().then(run));
 
   async function boot(): Promise<Result<void>> {
+    try {
+      return await bootStore();
+    } finally {
+      booted();
+    }
+  }
+
+  async function bootStore(): Promise<Result<void>> {
     await store.boot();
     const { stage, error } = store.get().boot;
     if (stage !== 'ready') return fail({ kind: 'failed', message: error ?? 'The Store could not start.' });

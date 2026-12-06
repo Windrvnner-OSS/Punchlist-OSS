@@ -131,7 +131,7 @@ import {
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
 import { failure } from './aiFailure';
-import { KEY_INFORMATION, readKeyInformation, readReplyCheck, readSystem } from './keyInformation';
+import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
   view, openRounds, serves, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor, docsHash, isItem,
   itemOf, findingOf, counts, keptRound, resultGroups, isLatestCheck, Observer,
@@ -5438,11 +5438,8 @@ export function nodeAi(o: AiOptions) {
   };
   return {
     ...service, ...extras,
-    keyInformation: asRun(KEY_INFORMATION, (dealId: string) => readKeyInformation(dealId, {
-      hasDocuments: (id) => o.docs.records(id).length > 0,
-      models,
-      read,
-      fit: fitConfirmed,
+    keyInformation: asRun(KEY_INFORMATION, keyInformationReader({
+      hasDocuments: (id) => o.docs.records(id).length > 0, models, read, fit: fitConfirmed,
     })),
     answer: asRun('answer', service.answer), draft: asRun('draft', service.draft), reassess: asRun('reassess', service.reassess), dealBrief: asRun('dealBrief', service.dealBrief), memo: asRun('memo', service.memo!), layout: asRun('layout', service.layout!), issuesList: asRun('issuesList', service.issuesList!),
     // the first pass and the check are rounds, shared by the PCs on the deal (see `pass` and `request`); hearing responses is claimed, so no two PCs hear the same responses

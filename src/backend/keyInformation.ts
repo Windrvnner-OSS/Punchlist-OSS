@@ -60,12 +60,20 @@ async function proposedParty(party: Proposal, sent: Sent[], fit: FitConfirmed) {
   return sources.length ? { role, name, sources } : { role, name, sources, reason: 'No verified source was found.' };
 }
 
-export async function readKeyInformation(dealId: string, service: {
+type KeyInformationService = {
   hasDocuments: (dealId: string) => boolean;
   models: () => Promise<{ standard: string }>;
   read: Read;
   fit: FitConfirmed;
-}): Promise<Result<KeyInformationResult>> {
+};
+
+/** The AI service's key-information read, ready to hand to the backend as it is built (#1739). */
+export const keyInformationReader = (service: KeyInformationService) =>
+  (dealId: string) => readKeyInformation(dealId, service);
+
+export async function readKeyInformation(
+  dealId: string, service: KeyInformationService,
+): Promise<Result<KeyInformationResult>> {
   const empty = { sent: 0, parties: [], details: '' };
   if (!service.hasDocuments(dealId)) return ok(empty);
   try {

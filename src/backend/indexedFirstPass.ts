@@ -19,8 +19,13 @@ export class IndexedFirstPass {
     private readonly beforePass: (dealId: string) => Promise<unknown> | undefined,
   ) {}
 
+  /** What a deal's check or first pass waits for first: its key-information lookup, when one is due (#1739). */
+  private lookupEnded(dealId: string) {
+    return this.beforePass(dealId)?.catch(() => undefined);
+  }
+
   indexed(dealId: string, how?: { forCheck?: boolean }) {
-    const ready = this.beforePass(dealId)?.catch(() => undefined);
+    const ready = this.lookupEnded(dealId);
     if (how?.forCheck) this.owe(dealId, ready);
     else this.firstPass(dealId, ready);
   }
@@ -32,6 +37,8 @@ export class IndexedFirstPass {
     ai.checkAll = async (input) => {
       const work = this.owed.get(input.dealId);
       if (work) work.checking = true;
+      // a check of everything reads the parties once, so it too waits for the lookup that fills them (#1739)
+      await work?.ready;
       try {
         return await checkAll(input);
       } finally {
@@ -90,6 +97,10 @@ export class IndexedFirstPass {
     try {
       this.local.write('owed.json', '[]');
     } catch { /* run again next time */ }
-    for (const id of left) if (typeof id === 'string') this.firstPass(id);
+    // The host installs its lookup handoff right after composing the backend: a recovered pass asks for it a tick
+    // later, so it too waits for the lookup that fills the parties (#1739).
+    queueMicrotask(() => {
+      for (const id of left) if (typeof id === 'string') this.firstPass(id, this.lookupEnded(id));
+    });
   }
 }

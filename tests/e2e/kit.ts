@@ -57,9 +57,10 @@ export async function pcApp(root: string, name: string, o: {
     settleMs: o.settleMs,
   });
   // These scripted services do not answer key-information reads. Hosted lookup tests use that service explicitly.
-  const ai = { ...backend.ai, keyInformation: undefined };
+  // The Store shares this object, so a test that wraps `backend.ai.checkAll` is seen by the Store.
+  Object.assign(backend.ai, { keyInformation: undefined });
   const store = new Store({
-    repo: backend.repo, ai, docs: backend.docs, session: backend.session,
+    repo: backend.repo, ai: backend.ai, docs: backend.docs, session: backend.session,
     fs: {}, sheets: csvCodec, local: new MemoryLocal(),
     clock: { now: () => new Date().toISOString() }, ids: ulidIds,
   });
