@@ -30,7 +30,7 @@ const onChecklist = (state: State, dealId: string, id: string): boolean => {
 export const createQuestionInput = z.object({
   dealId: DealId,
   text: z.string().default('').describe('The question as asked'),
-  workstream: z.string().default('').describe('The workstream the question belongs to'),
+  workstream: z.string().optional().describe('The workstream the question belongs to'),
   askedBy: z.string().default('').describe('Who asked it; the firm when left blank'),
   received: YMDorBlank.default('').describe('The date it was received, as YYYY-MM-DD, or blank'),
   linkedFinding: FindingId.optional().describe('The finding the question is about'),
@@ -55,7 +55,8 @@ export const CreateQuestion = define({
     if (!d) return fail(notFound('Deal not found', input.dealId));
     const links = input.askOrigin ? linksForAsk(state, d.id, input.askOrigin) : ok(input);
     if (!links.ok) return links;
-    const { linkedFinding, linkedItem, workstream } = links.value;
+    const { linkedFinding, linkedItem } = links.value;
+    const workstream = input.workstream ?? links.value.workstream ?? '';
     if (linkedFinding && state.findings[linkedFinding]?.dealId !== d.id) {
       return fail(notFound('That finding is not on this deal', linkedFinding));
     }

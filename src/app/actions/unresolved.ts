@@ -26,8 +26,12 @@ const dealId = z.string().min(1).describe('The id of a deal');
 
 const ApplyInput = z.object({
   dealId,
-  points: z.array(z.object({ key: pointKey, text }))
-    .describe('The phrased points to add as questions, as the preview returned them; leave one out to skip it'),
+  points: z.array(z.object({
+    key: pointKey,
+    text,
+    workstream: NewQuestion.shape.workstream.unwrap().optional()
+      .describe('The workstream shown in the preview, refused if it has changed'),
+  })).describe('The phrased points to add as questions, as the preview returned them; leave one out to skip it'),
   links: z.array(z.object({ point: pointKey, questionId, fingerprint: approval }))
     .describe('The offered links to make instead of a new question, as the preview returned them'),
 });
@@ -59,7 +63,10 @@ function sentSelection(store: Store, input: z.infer<typeof ApplyInput>) {
     q: { id: link.questionId },
     approval: { questionId: link.questionId, fingerprint: link.fingerprint },
   }));
-  const points = input.points.map((point) => ({ ...pointOf(point.key), text: point.text }));
+  const points = input.points.map(({ key, text, workstream }) => {
+    const point = pointOf(key);
+    return { ...point, text, workstream: workstream ?? point.workstream };
+  });
   const linked = new Set(input.links.map((link) => link.point));
   const sent: UnresolvedPreview = { points, links: [], out: [] };
   return { points: selectUnresolved(sent, linked, new Map()).points, links };
@@ -70,11 +77,15 @@ function sentSelection(store: Store, input: z.infer<typeof ApplyInput>) {
  * preview, how many did. The command adds every point and links every link, or refuses all.
  */
 function appliedOutcome(
-  submitted: Awaited<ReturnType<typeof submitUnresolved>>, sent: { points: unknown[]; links: unknown[] },
+  submitted: Awaited<ReturnType<typeof submitUnresolved>>,
+  sent: { points: { key: string; workstream: string }[]; links: unknown[] },
 ) {
   if (submitted.kind === 'failed') return fail(submitted.error);
   if (submitted.kind === 'changed') return fail(changedSinceShown(submitted.count));
-  return ok({ opId: submitted.opId, added: sent.points.length, linked: sent.links.length });
+  return ok({
+    opId: submitted.opId, added: sent.points.length, linked: sent.links.length,
+    workstreams: sent.points.map(({ key, workstream }) => ({ key, workstream })),
+  });
 }
 
 const RetryInput = z.object({

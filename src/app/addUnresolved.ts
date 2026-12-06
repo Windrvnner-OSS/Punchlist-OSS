@@ -155,7 +155,8 @@ function changedUnresolved(state: State, dealId: string, selected: SelectedUnres
     const eligible = q?.dealId === dealId && canLinkUnresolved(q, !!state.conflicts[q.id]);
     if (!point || !eligible || !isApprovedLink({ point, q }, approvalOf(link))) invalidLinks.add(link.point.key);
   }
-  const count = invalidLinks.size + selected.points.filter((point) => !targets.has(point.key)).length;
+  const movedPoints = selected.points.filter((point) => targets.get(point.key)?.workstream !== point.workstream);
+  const count = invalidLinks.size + movedPoints.length;
   return { kind: 'changed', count, keys, invalidLinks };
 }
 

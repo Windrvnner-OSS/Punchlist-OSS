@@ -36,7 +36,7 @@ export type CatalogRequest = {
   fileGrant?: string;
 };
 export type ActionOutcome =
-  | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string }
+  | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string; workstream?: string }
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
   | ConfirmationPreview;
@@ -285,7 +285,17 @@ async function executeHostedRequest(
   const result = await store.dispatchParsed(entry, input, { submissionId, admit }, policy.loadRecords
     ? (input) => prepare(store, input)
     : undefined);
-  return result.ok ? ok({ kind: 'command' as const, ...result.value }) : result;
+  if (!result.ok) return result;
+  const workstream = entry.name === 'CreateQuestion' ? addedQuestionWorkstream(store, result.value.opId) : undefined;
+  return ok({ kind: 'command' as const, ...result.value, ...(workstream === undefined ? {} : { workstream }) });
+}
+
+/** #1960: Report the saved value, not a value inferred again after the numbered write. */
+function addedQuestionWorkstream(store: Store, opId: string): string | undefined {
+  const state = store.get();
+  const written = state.ops[opId]?.results;
+  const key = Object.keys(written ?? {}).find((record) => record.startsWith('question/'));
+  return key ? state.questions[key.slice('question/'.length)]?.workstream : undefined;
 }
 
 function prepareNumberedListRemoval(

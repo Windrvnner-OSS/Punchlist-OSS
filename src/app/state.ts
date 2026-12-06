@@ -1,3 +1,4 @@
+import { workstreamFor } from '../domain/workstreams';
 import { namesMatch } from '../domain/names';
 import { WORKSTREAMS } from '../domain/model';
 import { initialHostActivity, type HostActivity } from './hostActivity';
@@ -20,7 +21,7 @@ import {
 } from '../domain/order';
 import { wordStartMatcher } from '../domain/words';
 import { capabilities, type Capabilities } from './capabilities';
-import { askBlock } from './asking';
+import { askBlock, checkedItemIdsByFinding } from './asking';
 import { askedCandidates, canLinkUnresolved, type ApprovedLinks } from './unresolvedLinks';
 
 type BootStage = 'session' | 'deals' | 'journal' | 'ready';
@@ -383,7 +384,8 @@ function unresolvedGaps(state: UnresolvedState, dealId: string, askedItems: Read
     if (askedItems.has(row.id) || askBlock(undefined, !!state.items[row.id]?.off)) continue;
     if (itemStanding(state, dealId, row).kind !== 'gap') continue;
     gaps.push({
-      key: 'i:' + row.id, kind: 'gap', what: row.text, need: row.need ?? '', itemId: row.id, workstream: '',
+      key: 'i:' + row.id, kind: 'gap', what: row.text, need: row.need ?? '', itemId: row.id,
+      workstream: workstreamFor(dealId, state.items[row.id]),
     });
   }
   return gaps;
@@ -393,13 +395,15 @@ export function unresolvedTargets(s: UnresolvedState, dealId: string, qs = dealQ
   const askedItems = new Set(qs.map((q) => q.linkedItem?.id).filter(Boolean));
   const askedFindings = new Set(qs.map((q) => q.linkedFinding).filter(Boolean));
   const points: Unresolved[] = [];
+  const itemByFinding = checkedItemIdsByFinding(s.checklists[dealId]);
   for (const f of dealFindings(s as State, dealId)) {
     const item = f.itemId ? s.items[f.itemId] : undefined;
     const asked = askedFindings.has(f.id) || (f.itemId && askedItems.has(f.itemId));
     if (askBlock(f.status, !!item?.off) || s.conflicts[f.id] || asked) continue;
     // A finding's title is the only input used to suggest a link to it.
     points.push({
-      key: 'f:' + f.id, kind: 'finding', what: f.title, need: '', findingId: f.id, workstream: f.workstream,
+      key: 'f:' + f.id, kind: 'finding', what: f.title, need: '', findingId: f.id,
+      workstream: workstreamFor(dealId, s.items[f.itemId ?? itemByFinding.get(f.id) ?? ''], f),
     });
   }
   return [...points, ...unresolvedGaps(s, dealId, askedItems)];
