@@ -295,7 +295,7 @@ const SPEC = {
   debug: {
     failureLog: flag(
       false,
-      'Keep a log of failures, each with what the service itself said, so that nothing fails blind. ' +
+      'Keep a log of failed drafts, each with what the service itself said, so that nothing fails blind. ' +
       'Read it with the failures command.',
     ),
     failureLogBytes: count(

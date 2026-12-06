@@ -230,6 +230,23 @@ describe('the draft all action', { timeout: 60_000 }, () => {
     expect(store.get().ui.batch).toBeNull();
   });
 
+  it('asks again exactly the questions that found nothing or failed, and carries why a draft failed', async () => {
+    const store = make();
+    const dealId = await largeDeal(store, 20);
+    const first = await DraftAll.run(store, { dealId });
+    const entries = first.ok ? first.value : [];
+    const unanswered = entries.filter((entry) => entry.outcome === 'noAnswer' || entry.outcome === 'failed');
+    expect(unanswered.length).toBeGreaterThan(3);
+    for (const entry of entries.filter((one) => one.outcome === 'failed')) expect(entry.error).toBeTruthy();
+    for (const entry of entries.filter((one) => one.outcome === 'noAnswer')) {
+      const question = store.get().questions[entry.questionId];
+      expect([question.response, question.draft?.text]).toEqual(['', '']);
+    }
+    const again = await DraftAll.run(store, { dealId });
+    const askedAgain = (again.ok ? again.value : []).map((entry) => entry.questionId).sort();
+    expect(askedAgain).toEqual(unanswered.map((entry) => entry.questionId).sort());
+  });
+
   it('marks what a stop left undone as skipped', async () => {
     const store = make();
     const dealId = await largeDeal(store, 400);

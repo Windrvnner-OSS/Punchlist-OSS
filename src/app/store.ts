@@ -85,6 +85,7 @@ import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
 import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { withdrawRemovedUndo } from './undoNotice';
+import { DRAFT_ENDED } from './draftEnded';
 
 type Listener = (s: State) => void;
 
@@ -1233,7 +1234,7 @@ export class Store {
    * question, or with RecoverDrafts when the deal is next loaded.
    */
   private shownQuestion(q: Question): Question {
-    return q.draft?.status === 'pending' && q.draft.opId && this.endedRequests.has(q.draft.opId) ? { ...q, draft: { ...q.draft, status: 'failed' } } : q;
+    return q.draft?.status === 'pending' && q.draft.opId && this.endedRequests.has(q.draft.opId) ? { ...q, draft: { ...q.draft, status: 'failed', error: q.draft.error ?? DRAFT_ENDED } } : q;
   }
   private endRequest(opId: string) {
     this.endedRequests.add(opId);

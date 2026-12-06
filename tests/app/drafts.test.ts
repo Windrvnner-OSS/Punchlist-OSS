@@ -301,6 +301,7 @@ describe('a draft whose request has ended is never left pending', () => {
     open(); await store.settled((r as any).value.opId);
     await store.undo((del as any).value.opId);
     expect(store.get().questions[qid].draft?.status).toBe('failed');
+    expect(store.get().questions[qid].draft?.error).toMatch(/ended before the answer came back/);
     expect(eligibleForDraft(store.get().questions[qid])).toBe(true);
   });
 

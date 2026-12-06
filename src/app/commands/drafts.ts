@@ -14,9 +14,9 @@ import { Question, QuestionId, DealId, Source, wordingHash , localYmd, Finding }
 import { setResponse, setQuestionStatus, isDraftStale } from '../../domain/transitions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { changedElsewhere } from '../changedElsewhere';
+import { DRAFT_ENDED } from '../draftEnded';
 import { recordFailure } from '../failureLog';
 
-const ENDED = 'The session that asked for this draft ended before the answer came back';
 const TOO_LONG = 'The drafted response is longer than one cell holds, so it was not kept';
 
 const Target = z.object({ dealId: DealId, questionId: QuestionId });
@@ -126,7 +126,7 @@ export const RecoverDrafts = define({
     const qs = Object.values(state.questions).filter((q) => q.dealId === input.dealId && q.draft?.status === 'pending' && !input.liveRequestIds.includes(q.draft.opId ?? ''));
     const upserts = qs.map((q) => ({
       kind: 'question' as const,
-      record: { ...q, draft: { ...q.draft!, status: 'failed' as const, error: ENDED }, updatedAt: ctx.at },
+      record: { ...q, draft: { ...q.draft!, status: 'failed' as const, error: DRAFT_ENDED }, updatedAt: ctx.at },
       expectedRev: q.rev,
     }));
     return ok({ dealId: input.dealId, upserts, audit: [] });
