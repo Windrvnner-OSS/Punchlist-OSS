@@ -58,3 +58,20 @@ it('gates a first pass recovered from the last host on the lookup too (#1739)', 
   expect(calls).toEqual(['lookup ended', 'pass d1']);
   pass.close();
 });
+
+it('holds a foreground check for a lookup running with no first pass owed (#1739)', async () => {
+  const calls: string[] = [];
+  const lookup = gate();
+  const ai = fakeAi(calls) as { checkAll: (input: { dealId: string }) => Promise<unknown> };
+  const pass = new IndexedFirstPass(memoryFolder(), () => ai as never, () => lookup.promise.then(() => {
+    calls.push('lookup ended');
+  }));
+  pass.start();
+  const checking = ai.checkAll({ dealId: 'd1' });
+  await Promise.resolve();
+  expect(calls).toEqual([]);
+  lookup.open();
+  await checking;
+  expect(calls).toEqual(['lookup ended', 'check d1']);
+  pass.close();
+});

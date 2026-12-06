@@ -38,7 +38,8 @@ export class IndexedFirstPass {
       const work = this.owed.get(input.dealId);
       if (work) work.checking = true;
       // a check of everything reads the parties once, so it too waits for the lookup that fills them (#1739)
-      await work?.ready;
+      // with no owed pass (indexing ended for another reason) it asks for the deal's lookup afresh
+      await (work ? work.ready : this.lookupEnded(input.dealId));
       try {
         return await checkAll(input);
       } finally {
