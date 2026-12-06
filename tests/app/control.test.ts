@@ -115,8 +115,8 @@ describe('the control file', () => {
     }
   });
 
-  it('ships the Already Asked? cutoff at 80 percent, any whole percent from 0 to 100 (#1218)', () => {
-    expect(control.limits.askedCutoff).toBe(80);
+  it('ships the Already Asked? cutoff at 0 percent, any whole percent from 0 to 100 (#1218)', () => {
+    expect(control.limits.askedCutoff).toBe(0);
     for (const value of [0, 50, 100]) {
       expect(checkControl(edited((c) => { c.limits.askedCutoff = value; }))).toEqual([]);
     }

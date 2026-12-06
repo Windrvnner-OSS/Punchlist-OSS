@@ -36,19 +36,22 @@ const linksOf = async ({ store, dealId }: Awaited<ReturnType<typeof fixture>>) =
 };
 const yes: Covers = async ({ checks }) => ok(checks.map(() => true));
 
-it('asks only about the question that clears the cutoff and offers it when the model says yes', async () => {
+it('asks about each question that shares a word with a point and offers those the model says yes to', async () => {
   const covers = vi.fn(yes);
   const env = await fixture(covers, [ASKS_INSURANCE, ASKS_DIRECT]);
   const { links, preview } = await linksOf(env);
   expect(covers).toHaveBeenCalledTimes(1);
-  expect(covers.mock.calls[0][0].checks).toEqual([{ point: INSURANCE, question: ASKS_INSURANCE }]);
-  expect(links).toEqual([[INSURANCE, ASKS_INSURANCE]]);
+  expect(covers.mock.calls[0][0].checks).toEqual([
+    { point: INSURANCE, question: ASKS_INSURANCE },
+    { point: DIRECT, question: ASKS_DIRECT },
+  ]);
+  expect(links).toEqual([[INSURANCE, ASKS_INSURANCE], [DIRECT, ASKS_DIRECT]]);
   expect(preview.points.map((p) => p.what).sort()).toEqual([DIRECT, INSURANCE]);
 });
 
-it('makes no model call when no question clears the cutoff', async () => {
+it('makes no model call when no question shares a word with a point', async () => {
   const covers = vi.fn(yes);
-  const env = await fixture(covers, [ASKS_DIRECT, 'Who audited the model?']);
+  const env = await fixture(covers, ['What is the leave policy?', 'Who audited the model?']);
   expect((await linksOf(env)).links).toEqual([]);
   expect(covers).not.toHaveBeenCalled();
 });

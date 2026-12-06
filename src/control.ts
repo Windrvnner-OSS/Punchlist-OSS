@@ -374,7 +374,7 @@ const SPEC = {
       + 'connectors (North uses limits.busyTries and limits.dropTries). '
       + 'A service that cannot be reached is waited for instead.', 0),
     askedCutoff: count(
-      80,
+      0,
       "Percent of an unresolved point's words (as the search index keeps them) that an open question must name " +
         "before the model is asked whether it already asks for the point (Add All Unresolved's Already Asked?). " +
         'Below it no call is made and ' +
