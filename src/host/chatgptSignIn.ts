@@ -9,8 +9,10 @@
  * sign-in. Tokens are never logged and never put in an error message.
  */
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Credential } from '../backend/signInToken';
-import { authorize, nonce, type BrowserSignIn } from './oauth';
+import { retrier } from '../backend/retry';
+import { authorize, nonce, SIGN_IN_WAIT_MS, type BrowserSignIn } from './oauth';
 import { verifyIdToken } from './idToken';
 import type { ChatgptSession, SessionStore } from './chatgptSession';
 
@@ -55,12 +57,15 @@ export function chatgptSignIn(deps: ChatgptDeps, io: BrowserSignIn): Promise<Cre
 }
 
 async function signIn(deps: ChatgptDeps, io: BrowserSignIn): Promise<Credential> {
+  io.signal.throwIfAborted();
   const session = deps.store.read() ?? chooseHostId(deps.store);
   if (session.refreshToken && session.clientId) {
     const renewed = await refresh(deps, io.signal, session);
     if (renewed) return renewed;
   }
-  return browserSignIn(deps, io, deps.store.read() ?? session);
+  io.signal.throwIfAborted();
+  const signal = AbortSignal.any([io.signal, AbortSignal.timeout(SIGN_IN_WAIT_MS)]);
+  return browserSignIn(deps, { ...io, signal }, deps.store.read() ?? session);
 }
 
 /** The host id is chosen and kept before the first sign-in, as the provider asks. */
@@ -104,35 +109,76 @@ async function browserSignIn(deps: ChatgptDeps, io: BrowserSignIn, session: Chat
     throw new Error('The account did not allow this app to use its plan.');
   }
   await verifyIdToken(idToken, { issuer, audience: clientId, nonce: idNonce, fetch: go, signal: io.signal });
+  io.signal.throwIfAborted();
   const credential = credentialFrom(tokens);
-  deps.store.write({ hostId: session.hostId, clientId, refreshToken: text(tokens.refresh_token), idToken });
+  deps.store.write({ hostId: session.hostId, clientId, refreshToken: text(tokens.refresh_token) });
   return credential;
 }
 
-/**
- * Renews the access token. Returns undefined when the refresh token is no longer usable (it is then dropped, keeping
- * the host id and client id, and the browser sign-in follows); a refused client or a service that could not be reached
- * is an error and keeps the session as it is.
- */
+/** A renewal whose request can be sent again without asking the person to sign in. */
+export class RefreshUnavailable extends Error {
+  constructor() {
+    super('The account sign-in service could not be reached.');
+  }
+}
+
+/** Returns undefined for a spent refresh token, so sign-in continues in the browser. */
 async function refresh(
   deps: ChatgptDeps, signal: AbortSignal, session: ChatgptSession,
 ): Promise<Credential | undefined> {
   const issuer = deps.issuer ?? ISSUER;
-  const reply = await exchange(deps.fetch ?? fetch, `${issuer}/api/accounts/oauth/token`, signal, {
+  const go = deps.fetch ?? fetch;
+  const form = {
     grant_type: 'refresh_token', client_id: session.clientId!, refresh_token: session.refreshToken!, resource: RESOURCE,
+  };
+  const retried = retrier({ sleep: (ms) => sleep(ms, undefined, { signal }) });
+  const { reply, body } = await retried(() => {
+    signal.throwIfAborted();
+    return refreshExchange(go, `${issuer}/api/accounts/oauth/token`, form);
+  }).catch((error: unknown) => {
+    signal.throwIfAborted();
+    throw error;
   });
   if (!reply.ok) {
-    const code = refusalCode(await reply.json().catch(() => ({})));
-    if (reply.status < 500 && code && TERMINAL.has(code)) {
+    signal.throwIfAborted();
+    const code = refusalCode(readRefusal(body));
+    if (reply.status >= 400 && reply.status < 500 && code && TERMINAL.has(code)) {
       deps.store.write({ hostId: session.hostId, clientId: session.clientId });
       return undefined;
     }
     throw new Error('The account sign-in could not be renewed.');
   }
-  const tokens = await reply.json() as Tokens;
-  // The old refresh token is spent, so the rotated one is kept before anything else can fail.
+  const tokens = JSON.parse(body) as Tokens;
+  // The old refresh token is spent. Save its replacement even if this attempt has been cancelled.
   deps.store.write({ ...session, refreshToken: text(tokens.refresh_token) ?? session.refreshToken });
+  signal.throwIfAborted();
   return credentialFrom(tokens);
+}
+
+/** An exchange already sent stays on the session's turn through its body and any rotation write. */
+async function refreshExchange(go: typeof fetch, url: string, form: Record<string, string>) {
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), SIGN_IN_WAIT_MS).unref();
+  try {
+    // Do not follow redirects or mistake their status for a network rejection.
+    const reply = await exchange(go, url, deadline.signal, form, 'manual')
+      .catch(() => { throw new RefreshUnavailable(); });
+    if (reply.status >= 500 && reply.status < 600) {
+      void reply.body?.cancel().catch(() => undefined);
+      throw new RefreshUnavailable();
+    }
+    const body = await reply.text().catch(() => {
+      if (reply.ok) throw new RefreshUnavailable();
+      return '';
+    });
+    return { reply, body };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function readRefusal(body: string): unknown {
+  try { return JSON.parse(body) as unknown; } catch { return undefined; }
 }
 
 /** the machine-readable code of a refused token request, as a plain `error` string or an `error.code` */
@@ -144,8 +190,10 @@ function refusalCode(body: unknown): string | undefined {
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
 
-function exchange(go: typeof fetch, url: string, signal: AbortSignal, form: Record<string, string>) {
-  return go(url, { method: 'POST', body: new URLSearchParams(form), redirect: 'error', signal });
+function exchange(
+  go: typeof fetch, url: string, signal: AbortSignal, form: Record<string, string>, redirect: RequestRedirect = 'error',
+) {
+  return go(url, { method: 'POST', body: new URLSearchParams(form), redirect, signal });
 }
 
 function credentialFrom(tokens: Tokens): Credential {

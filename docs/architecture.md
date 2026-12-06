@@ -625,13 +625,15 @@ A deal's checklist is made up of its own item records, linked to the findings an
   that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. Apply uses
   the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handle.
-- **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then proposes titles
-  and matches (`issuesList` in `src/backend/ai.ts`). `import issues --preview` pages the points and destinations
-  without writing deal records or attaching the file. Applying previewed points attaches the exact bytes the preview
-  read without another model call. Apply uses the join rules in `src/app/issuesListJoins.ts` and refuses if its
-  destinations changed while queued. Points on findings
-  in two versions wait. Apply returns an Undo handle for a write. `remove issues <list>` takes the list number from
-  Findings or the preview and confirms the removal before dispatching it.
+- **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then sorts points by
+  workstream and checks for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in
+  `src/backend/issuesListReplies.ts` use the shared retry budget without a separate repair request. A cutoff fails
+  the whole-file read. Sorting and match confirmation can keep entries before the last and ask about the rest.
+  `import issues --preview` pages the points and destinations without writing deal records or attaching the file.
+  Applying previewed points attaches the exact bytes the preview read without another model call.
+  Apply uses the join rules in `src/app/issuesListJoins.ts` and refuses if its destinations changed while queued.
+  Points on findings in two versions wait. Apply returns an Undo handle for a write.
+  `remove issues <list>` takes the list number from `findings` or the preview and asks for confirmation.
 - **A reviewed checklist import** uses a host-held preview handle. Other file previews use staged bytes and report
   proposed writes before approval. They do not save unsubmitted form data.
 - **The deal memo** (`src/app/memo.ts`, `src/domain/memo.ts`, `src/domain/memoDoc.ts`) asks the model only for the summary and each open finding's rating. Everything else is worked out from the records, and LibreOffice turns the result into Word and PDF files.

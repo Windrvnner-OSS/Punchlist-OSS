@@ -4,7 +4,6 @@ export interface ChatgptSession {
   /** the client id OpenAI issued at registration */
   clientId?: string;
   refreshToken?: string;
-  idToken?: string;
 }
 
 export interface SessionStore {

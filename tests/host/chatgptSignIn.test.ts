@@ -38,7 +38,9 @@ describe('signing in with a ChatGPT account', () => {
     expect(exchange.get('code_verifier')).toBeTruthy();
     expect(credential).toMatchObject({ token: 'access-1', kind: 'sso' });
     expect(writes[0]).toEqual({ hostId: asked.searchParams.get('ext_agent_host_id') });
-    expect(writes.at(-1)).toMatchObject({ clientId: ISSUED, refreshToken: 'refresh-1' });
+    expect(writes.at(-1)).toStrictEqual({
+      hostId: asked.searchParams.get('ext_agent_host_id'), clientId: ISSUED, refreshToken: 'refresh-1',
+    });
   });
 
   it('keeps the host id from before the browser opens, and reuses both ids on the next sign-in', async () => {

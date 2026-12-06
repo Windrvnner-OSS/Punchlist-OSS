@@ -524,6 +524,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   check keeps the current key (#1739).
 - Decision: ChatGPT account sign-in returns an approval link. A loopback callback or a URL read through hidden input
   completes it. The host keeps registration and refresh state only in memory and tries refresh before sign-in (#1739).
+- Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
+  persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
