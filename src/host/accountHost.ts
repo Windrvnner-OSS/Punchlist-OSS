@@ -118,6 +118,19 @@ class Account implements AccountHost {
     }, control.timings.aiRetryWait).unref();
   }
 
+  /**
+   * A browser approval shows once a spent refresh token is removed: renewal is expected only while one is kept.
+   * Requests waiting for the renewal, the session load at start among them, fail as signed out so startup completes
+   * read-only and the link can be shown.
+   */
+  private approvalNeeded() {
+    const renewable = this.flow.hasRefresh();
+    this.holder.expectRenewal(renewable);
+    if (renewable) return;
+    this.holder.giveUp();
+    this.holder.tryAgain();
+  }
+
   private finishAttempt(mine: Attempt, credential?: Credential, error?: unknown) {
     if (this.attempt !== mine) return false;
     this.attempt = undefined;
@@ -153,8 +166,7 @@ class Account implements AccountHost {
     this.attempt = mine;
     this.failure = undefined;
     const finish = (credential?: Credential, error?: unknown) => this.finishAttempt(mine, credential, error);
-    // A browser approval shows once a spent refresh token is removed: renewal is expected only while one is kept.
-    const onLink = () => this.holder.expectRenewal(this.flow.hasRefresh());
+    const onLink = () => this.approvalNeeded();
     return openAttempt(mine, this.flow, this.deadline(), finish, onLink);
   };
 

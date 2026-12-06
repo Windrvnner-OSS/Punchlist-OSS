@@ -96,6 +96,17 @@ describe('a saved account sign-in', () => {
     expect(onDisk()).toEqual({ hostId: saved.hostId, clientId: ISSUED });
   });
 
+  it('lets a request waiting for the renewal fail as signed out once the saved token is spent and a link is shown', async () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    const { identity, holder, host } = startHost();
+    identity.tokenReplies.unshift(() => ({ status: 400, body: { error: 'invalid_grant' } }));
+    const waiting = holder.withRequest(new AbortController().signal, () => holder.get());
+    const outcome = waiting.then(() => 'got a token', () => 'signed out');
+    await host.renew();
+    const early = await Promise.race([outcome, new Promise((r) => setTimeout(() => r('still waiting'), 200))]);
+    expect(early).toBe('signed out');
+  });
+
   it('goes on renewing when removing it fails while the first renewal is still running', async () => {
     fs.writeFileSync(file(), JSON.stringify(saved));
     let release!: () => void;
