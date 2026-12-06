@@ -6,7 +6,7 @@ import { journalInput, journalTargets, readJournalOperation, writeDiscard } from
 import type { operationFailureNotices } from './operationNotice';
 import type { ExecuteOptions, Store } from './store';
 
-/** Pending writes from a live window keep their owner. Other pending writes are offered for retry. */
+/** Pending writes from a live Store keep their owner. Other pending writes are offered for retry. */
 export function planBootJournal(operations: Loaded[], { parse, live, now }: {
   parse: (loaded: Loaded) => Operation | null;
   live: (op: Operation) => boolean;
@@ -59,7 +59,7 @@ export async function settleUnchangedOperation(repo: Repository, facts: Unchange
     }));
     return saved.ok ? ok(operation) : saved;
   }
-  // #1739: Settle the exact durable row that was admitted, even if the window never projected it.
+  // #1739: Settle the exact durable row that was admitted, even if the Store never projected it.
   if (retained && previousRev !== null) return writeDiscard({ repo, clock }, retained, previousRev);
   return ok(undefined);
 }

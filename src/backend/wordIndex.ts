@@ -29,7 +29,7 @@ export const WEIGHT = { name: 10, title: 4 } as const;
 const PAGE_PENALTY = 0;
 
 /** what the index keeps of one page's text (or of a text read as one page) */
-export interface DocWords { counts: Map<string, number>; length: number; title: string[] }
+interface DocWords { counts: Map<string, number>; length: number; title: string[] }
 /**
  * Count the words of a text. `first` is its first page, when the text has pages; otherwise the text's own start is the
  * title.
@@ -86,11 +86,11 @@ export interface WordIndex {
 }
 
 /** one thing scored: the words of its name, of its title, how often its body uses a word, and its length in words */
-export interface Scored {
+interface Scored {
   id: string; named: Set<string>; title: Set<string>; tf: (w: string) => number; length: number;
 }
 /** what rarity and length are measured against: how many things there are, their mean length, how many use a word */
-export interface Corpus { size: number; avgLength: number; docsWith: (w: string) => number }
+interface Corpus { size: number; avgLength: number; docsWith: (w: string) => number }
 
 /**
  * How well each thing answers to the words `q`, by BM25: each word counts by how rare it is in the corpus (its idf),

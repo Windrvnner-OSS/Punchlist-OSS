@@ -3,7 +3,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 
 const platforms = ['linux', 'win32'];
 export const ALLOWANCE_FILES = [
-  'scripts/pane-of-glass-baseline.json',
   'scripts/vendor-names-allowance.json',
   'scripts/skipped-tests-allowance.json',
 ];
@@ -63,7 +62,7 @@ function shapeProblem(entry) {
   return null;
 }
 
-// Kinds no decision may cover: a timer decides when something happens, which is a rule, not display (#1407).
+// A timing rule cannot be justified by a display decision (#1407).
 const undecidableKinds = ['timer'];
 
 function decisionProblem(entry, decisions, verified) {

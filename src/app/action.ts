@@ -1,8 +1,7 @@
 /**
  * An action is work that is not a change to a record (check everything, an import, an export, a question to the
  * model): a named function with a described input schema (the action parses its input with it) that returns its result
- * as data. Commands and actions share one catalog (catalog.ts). A window reacts to the result; a caller outside the
- * window reads it.
+ * as data. Commands and actions share one catalog (catalog.ts). The public catalog returns the result to its caller.
  */
 import type { z } from 'zod';
 import { fail, notFound, type Result } from '../domain/result';
@@ -15,24 +14,24 @@ export interface Action<I = unknown, In = I, D = unknown> {
   name: string;
   /** one line, for a person: what the action does */
   description: string;
-  /** true when the window may ask the person first, in the app's own confirm, before the action runs */
+  /** True when the action can ask for approval before it runs */
   confirms: boolean;
   /** every field of the schema carries a `.describe(...)`, which `inputSchemaOf` hands on */
   input: z.ZodType<I, In>;
   output?: z.ZodType<D>;
-  runParsed(store: Store, input: I, mode?: 'hosted'): Promise<Result<D>>;
-  run(store: Store, input: I, mode?: 'hosted'): Promise<Result<D>>;
+  runParsed(store: Store, input: I, mode?: 'hosted', connection?: AbortSignal): Promise<Result<D>>;
+  run(store: Store, input: I, mode?: 'hosted', connection?: AbortSignal): Promise<Result<D>>;
 }
 
 export const defineAction = <I, In, D>(action: Omit<Action<I, In, D>, 'kind' | 'runParsed'>): Action<I, In, D> =>
   ({
     ...action,
     kind: 'action',
-    runParsed: (store, input, mode) => settled(() => action.run(store, input, mode)),
-    run: (store, input, mode) => settled(async () => {
+    runParsed: (store, input, mode, connection) => settled(() => action.run(store, input, mode, connection)),
+    run: (store, input, mode, connection) => settled(async () => {
       const parsed = action.input.safeParse(input);
       if (!parsed.success) return actionParseFailure(parsed.error);
-      return action.run(store, parsed.data, mode);
+      return action.run(store, parsed.data, mode, connection);
     }),
   });
 

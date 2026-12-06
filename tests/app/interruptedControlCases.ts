@@ -1,5 +1,4 @@
 import { expect, it, vi } from 'vitest';
-import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { Operation } from '../../src/domain/model';
@@ -23,7 +22,7 @@ async function statusInterruption(status?: 'closed') {
 
 it('settles an unchanged Retry even when the operation is absent from the window projection', async () => {
   const { app, operation } = await statusInterruption();
-  const window = createCatalogSession(app.store, { kind: 'desktop', window: true });
+  const window = createCatalogSession(app.store);
   const request = { name: 'Retry', input: { opId: operation.id } };
   try {
     expect(app.store.get().ops[operation.id]).toBeUndefined();
@@ -44,7 +43,7 @@ it('does not overwrite a confirmation flag added during unchanged Retry settleme
   const state = app.store.get();
   Object.assign(state.ops, { [operation.id]: operation });
   const held = holdRecoveryWrite(app, (tx) => operationWrite(tx, operation.command, 'discarded'));
-  const window = createCatalogSession(app.store, { kind: 'desktop', window: true });
+  const window = createCatalogSession(app.store);
   const retry = window.dispatch({ name: 'Retry', input: { opId: operation.id } });
   try {
     await held.entered;
@@ -75,7 +74,7 @@ it.each(['Retry', 'DiscardOperation'])('%s clears an interruption already discar
   })).toMatchObject({ ok: true });
   const writes = vi.spyOn(app.repo, 'transaction');
   try {
-    const window = createCatalogSession(app.store, { kind: 'desktop', window: true });
+    const window = createCatalogSession(app.store);
     expect(await window.dispatch({ name, input: { opId: op.id } })).toMatchObject({ ok: false });
     expect(app.store.interruptedOps()).toEqual([]);
     expect(writes).not.toHaveBeenCalled();
@@ -105,7 +104,7 @@ it('clears the interruption when Retry discovers Discard after reading its base 
   });
   const writes = vi.spyOn(app.repo, 'transaction');
   try {
-    const window = createCatalogSession(app.store, { kind: 'desktop', window: true });
+    const window = createCatalogSession(app.store);
     expect(await window.dispatch({ name: 'Retry', input: { opId: operation.id } })).toMatchObject({ ok: false });
     expect(changed).toBe(true);
     expect(writes).not.toHaveBeenCalled();
@@ -123,10 +122,10 @@ it('keeps a failure notice usable when its underlying Retry is busy', async () =
   const pendingWrite = (tx: Parameters<typeof app.repo.transaction>[0]) =>
     operationWrite(tx, operation.command, 'pending');
   const restore = failRecoveryWrite(app, pendingWrite, 'Journal unavailable');
-  const window = createCatalogSession(app.store, { kind: 'desktop', window: true });
+  const window = createCatalogSession(app.store);
   expect(await app.store.retryOp(operation.id)).toMatchObject({ ok: false });
   const toast = app.store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
-  const request = { name: 'RunNotice', input: { intentId: toast?.action?.intentId } };
+  const request = { name: 'Retry', input: { opId: operation.id } };
   const held = holdRecoveryWrite(app, pendingWrite);
   const busy = app.store.retryOp(operation.id, { quietRefusal: () => true });
   try {
@@ -140,18 +139,6 @@ it('keeps a failure notice usable when its underlying Retry is busy', async () =
     held.release();
     restore();
     await busy;
-    app.store.closing();
-    await app.repo.close();
-  }
-});
-
-it('keeps the mounted catalog live when pagehide preserves the page', async () => {
-  const { app, operation } = await statusInterruption();
-  const catalog = windowCatalog(app.store);
-  try {
-    retireWindowCatalog(app.store, true);
-    expect(await catalog.dispatch({ name: 'Retry', input: { opId: operation.id } })).toMatchObject({ ok: true });
-  } finally {
     app.store.closing();
     await app.repo.close();
   }

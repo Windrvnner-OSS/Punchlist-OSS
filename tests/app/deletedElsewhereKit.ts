@@ -3,8 +3,8 @@ import { expect } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { conversationLog } from '../../src/backend/conversationLog';
 import { Store } from '../../src/app/store';
-import { mockAi, mockDocuments } from '../../src/adapters/mocks';
-import { MemoryLocal } from '../../src/adapters/local';
+import { mockAi, mockDocuments } from '../adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { AddDealItems } from '../../src/app/commands/checklist';
@@ -56,7 +56,7 @@ export function pc(label: string, user: string, startMin = 0, disk?: Disk) {
   const info = { user: { name: user, initials: 'XX' }, lastSeen: now(), models, defaultModel: 'm' };
   const store = new Store({
     repo, ai: mockAi(opts), docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: { load: async () => ({ ok: true as const, value: info }) },
     local: win,

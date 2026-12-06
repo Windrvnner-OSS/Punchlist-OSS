@@ -2,9 +2,9 @@
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import {
   CreateQuestion,
@@ -17,7 +17,6 @@ import {
 import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import { Question, Finding, Deal, Tombstone, CURRENT_SCHEMA } from '../../src/domain/model';
-import '../ui/keptTextSession';
 import { visibleDeletedNotes as deletedOf } from '../../src/app/deletedView';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 12, 9, 0, 0, t++)).toISOString() };
@@ -28,7 +27,7 @@ function make(kv = disk()) {
     repo,
     ai: mockAi(opts, repo) as any,
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),

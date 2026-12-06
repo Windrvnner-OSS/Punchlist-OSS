@@ -81,22 +81,7 @@ export function contentMark(data: unknown): string {
 /** Do two versions of a record say the same thing? Their revision and time stamps are not part of what they say. */
 export const sameContent = (a: unknown, b: unknown): boolean => said(a) === said(b);
 
-/** The versions that really differ: each distinct content once, the earliest of each kept, in a fixed order every PC agrees on. */
-export function distinctVersions<V extends { id: string; at: string; data: unknown }>(versions: V[]): V[] {
-  const sorted = [...versions].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
-  const seen = new Set<string>(); const out: V[] = [];
-  for (const v of sorted) { const c = said(v.data); if (seen.has(c)) continue; seen.add(c); out.push(v); }
-  return out;
-}
-
 /** The first version whose stored record could be read, in the given order. */
 export function firstReadableVersionData<Data>(versions: readonly { data: Data | null }[]) {
   return versions.find((version) => version.data)?.data;
-}
-
-/** Which of the named fields differ between the versions, in the order given. */
-export function differingFields(versions: (Record<string, unknown> | null)[], fields: readonly string[]): string[] {
-  const readable = versions.filter((v): v is Record<string, unknown> => !!v);
-  if (readable.length < 2) return [];
-  return fields.filter((f) => new Set(readable.map((v) => JSON.stringify(canonical(v[f] ?? null)))).size > 1);
 }

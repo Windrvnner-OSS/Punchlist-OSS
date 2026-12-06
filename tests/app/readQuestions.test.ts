@@ -1,7 +1,7 @@
 // ListQuestions and GetQuestion: a deal's questions, read by number or id on a 2,000 question deal (#1616).
 import { describe, expect, it } from 'vitest';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { dealQuestions } from '../../src/app/state';
 import { largeDeal, make, QUESTIONS, refusal, withTwinQuestion } from './dealKit';
 

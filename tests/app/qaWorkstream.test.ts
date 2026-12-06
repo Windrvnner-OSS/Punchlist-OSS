@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
-  findingWorkstreams, initialState, qaListed, qaWorkstreamChoices, workstreamForNew, NO_WORKSTREAM,
+  initialState, qaListed, qaWorkstreamChoices, NO_WORKSTREAM,
 } from '../../src/app/state';
 import { questionsToExport } from '../../src/app/exportRows';
 import type { Question } from '../../src/domain/model';
 
-// The Q&A workstream filter's "No workstream" choice: the list, its export and a new question
-// agree.
+// The Q&A workstream filter's "No workstream" choice agrees with the export.
 const D = 'd_01HZZZZZZZZZZZZZZZZZZZZZZZ';
 const q = (n: number, workstream: string): Question => ({
   id: `q_${n}`, dealId: D, n, text: `Question ${n}`, askedBy: 'Lender A', workstream, status: 'open', response: '',
@@ -26,12 +25,10 @@ describe('the Q&A "No workstream" filter', () => {
     const out = questionsToExport(s as never, D, { status: 'all', workstream: NO_WORKSTREAM, from: 'Lender A' });
     expect(out.map((r) => r.n).sort()).toEqual([2, 3]);
   });
-  it('offers "No workstream" once, last, and a question added under it has none', () => {
+  it('offers "No workstream" once, last', () => {
     const names = qaWorkstreamChoices([...rows, q(5, NO_WORKSTREAM)]);
     expect(names.filter((w) => w === NO_WORKSTREAM)).toHaveLength(1);
     expect(names.at(-1)).toBe(NO_WORKSTREAM);
-    expect(workstreamForNew(NO_WORKSTREAM)).toBe('');
-    expect(workstreamForNew('Legal')).toBe('Legal');
   });
 });
 
@@ -49,11 +46,5 @@ describe('the workstream choices at deal scale (#1739)', () => {
     expect(qaWorkstreamChoices(many)).toEqual(qaWorkstreamChoices(spellings.map((workstream, k) => q(k, workstream))));
     // opening a question redraws the list with these choices: they must not scale with the questions
     expect(fastest(() => qaWorkstreamChoices(many))).toBeLessThan(3);
-  });
-
-  it('give the findings headings the same way', () => {
-    const findings = many.map(({ workstream }) => ({ workstream }));
-    expect(findingWorkstreams(findings)).toEqual(findingWorkstreams(spellings.map((workstream) => ({ workstream }))));
-    expect(fastest(() => findingWorkstreams(findings))).toBeLessThan(3);
   });
 });

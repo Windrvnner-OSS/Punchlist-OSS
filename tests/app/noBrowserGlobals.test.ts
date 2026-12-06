@@ -1,5 +1,5 @@
 // @vitest-environment node
-// The goal of the separation: nothing outside src/ui and src/shell reaches for a browser global (#1240).
+// App and backend code do not reach for a browser global (#1240).
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';

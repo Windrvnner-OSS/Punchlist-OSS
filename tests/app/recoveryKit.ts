@@ -2,9 +2,9 @@
 import { expect } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { Store } from '../../src/app/store';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { memRepo, disk, type Disk } from '../adapters/memRepo';
 import type { Transaction } from '../../src/ports';
 
@@ -22,7 +22,7 @@ export function recoveryApp(saved = disk()) {
       save: async () => ({ ok: false, error: { kind: 'failed', message: 'Not saved by this test' } }),
       create: async () => ({ ok: false, error: { kind: 'failed', message: 'Not created by this test' } }),
     },
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     session: mockSession(options), local: new MemoryLocal(), clock,
     ids: { next: (kind) => `${kind}_01HZZZZZZZZZZZZZZZZ${String(sequence++).padStart(7, '0')}` },
   });

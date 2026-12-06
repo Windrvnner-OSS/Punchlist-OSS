@@ -25,25 +25,19 @@ export function nodeSession(o: {
   clock?: () => string;
   picker?: { fast: boolean; standard: boolean; thorough: boolean };
   waitMs?: number;
-  /** whether a call is waiting for someone to sign in: start-up waits for that, however long */
-  signingIn?: () => boolean;
-  /** a call waits for a sign-in that has no window to happen in */
+  /** Whether credential loss, rather than service connectivity, explains a refused model read. */
   signedOut?: () => boolean;
-  /** opens the single sign-on window again, where there is one: start-up's Retry does, after it was closed */
-  signInAgain?: () => void;
   /** whether someone is signed in right now: when nobody is, start-up does not wait (the app opens read-only) */
   signedInNow?: () => boolean;
 }): Session {
   const clock = o.clock ?? (() => new Date().toISOString());
-  // a call to the service waits for a sign-in however long it takes (src/backend/signInToken.ts), and so does start-up.
-  // Start-up gives up only on a service that does not answer: after
-  // control.timings.modelWait with nobody being waited on to sign in, it says the service could not be reached and the start
-  // screen offers Retry. A service that cannot be reached at all fails at once. Only a sign-in window in front of the person
-  // is waited on: without one (single sign-on off, no API key entered yet) start-up stops after the same wait and says so.
-  const capped = <T,>(p: Promise<T>): Promise<T> => {
-    const limit = o.waitMs ?? control.timings.modelWait; let t: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<never>((_, no) => { const arm = () => { t = setTimeout(() => (o.signingIn?.() ? arm() : no(new Error('no answer yet'))), limit); }; arm(); });
-    return Promise.race([p, late]).finally(() => clearTimeout(t));
+  const capped = <T,>(request: Promise<T>): Promise<T> => {
+    const limit = o.waitMs ?? control.timings.modelWait;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('no answer yet')), limit);
+    });
+    return Promise.race([request, late]).finally(() => clearTimeout(timer));
   };
   const signedIn = o.signedIn ?? (() => os.userInfo().username);
   const read = (): { lastSeen?: string; name?: string } => {
@@ -55,23 +49,20 @@ export function nodeSession(o: {
   };
   let before: string | null = null;                              // when the app was last opened before this run
   return {
-    async load(opts) {
+    async load() {
       // nobody signed in: the app opens read-only (decisions: "Intelligence sign-in") as the person last seen here, with no
-      // models until someone signs in, when the window loads this again
+      // models until someone signs in and the host reloads the session
       if (o.signedInNow && !o.signedInNow()) {
         const p = read(); let name = p.name ?? ''; if (!name) { try { name = signedIn(); } catch { name = ''; } }
         if (before === null) { const now = clock(); before = p.lastSeen ?? now; try { o.local.write('profile.json', JSON.stringify({ ...p, lastSeen: now })); } catch { /* only the "since you were last here" date is lost */ } }
         return ok({ user: { name, initials: initialsOf(name) }, lastSeen: before, models: [], defaultModel: '' });
       }
       let offered: Awaited<ReturnType<ModelService['models']>>;
-      // Retry after the sign-on window was closed opens it again, so start-up waits on it once more; nothing else reopens it
-      if (opts?.retry && o.signedOut?.()) o.signInAgain?.();
-      try { offered = await capped(o.service.models()); } catch {
-        // with no sign-in window (closed, or an API key not entered yet), waiting would wait for good: say what is missing instead.
-        // That is not a lost connection, so it is not 'unreachable': the start screen shows it with Retry
+      try {
+        offered = await capped(o.service.models());
+      } catch {
         if (!o.signedOut?.()) return fail({ kind: 'unreachable', message: `${SERVICE} could not be reached.` });
-        const text = o.signInAgain ? 'Nobody is signed in.' : 'Nobody is signed in. Enter an API key in Settings, then Retry.';
-        return fail(signedOut(text));
+        return fail(signedOut('Nobody is signed in. Run punchlist login.'));
       }
       if (!offered.models.length) return fail({ kind: 'failed', message: `${SERVICE} offers no models.` });
       let name = ''; try { name = (await capped(o.service.whoami())).name.trim(); } catch { /* the PC's own user, below */ }

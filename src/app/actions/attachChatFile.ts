@@ -1,5 +1,6 @@
 import { samePerson } from '../../domain/names';
 import { fail, rejected } from '../../domain/result';
+import { carryPublishedUpload } from '../attachments';
 import { defineAction } from '../action';
 import { filesDealOf, scopeValid } from '../conversationScope';
 import { openImportFile } from '../importFile';
@@ -33,6 +34,7 @@ export const AttachChatFile = defineAction({
     }
     const result = await settled(() => store.services.docs.attach(dealId, file.value, { requireReadable: true }));
     if (!result.ok) return fail({ ...result.error, message: `${context}: ${result.error.message}` });
+    carryPublishedUpload(store, dealId);
     store.touchCached();
     return result;
   },

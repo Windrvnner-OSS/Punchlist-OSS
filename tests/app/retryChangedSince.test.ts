@@ -2,13 +2,13 @@
 // arrived since is not written over: the Retry is refused, as the interrupted-actions bar's is, and the action stays
 // in the journal for the person. Stand-in folders and the other-PC stand-in, on a deal of 2,000 questions.
 import { describe, it, expect, vi } from 'vitest';
-import { windowCatalog } from '../../src/app/windowCatalog';
+import { runIntent } from './runNoticeAction';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, ELSEWHERE, type Disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { SetQuestionStatus } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -23,7 +23,7 @@ function start(kv: Disk = disk()) {
     repo,
     ai: mockAi(opts, repo),
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),
@@ -43,7 +43,7 @@ async function deal(store: Store) {
 }
 const away = (kv: Disk) => refuse(kv.shared, () => true, () => Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' }));
 function retryNotice(store: Store, intentId: string | undefined) {
-  return windowCatalog(store).dispatch({ name: 'RunNotice', input: { intentId } });
+  return runIntent(store, intentId);
 }
 const notice = (store: Store) => store.get().ui.toasts.find((x) => x.text === 'Couldn’t save ·')!;
 const restart = async (kv: Disk, dealId: string) => { const again = start(kv); await again.store.boot(); await again.store.loadDeal(dealId); return again.store; };

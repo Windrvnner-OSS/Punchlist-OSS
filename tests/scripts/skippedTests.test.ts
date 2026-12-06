@@ -33,7 +33,7 @@ const header = "import { describe, it } from 'vitest';\n";
 describe('skipped tests', () => {
   it.each([
     ['tests/app/a.test.ts', `${header}it.skip('keeps the draft', () => {});\n`],
-    ['tests/ui/b.test.tsx', `${header}describe.skip('the form', () => { it('keeps the draft', () => {}); });\n`],
+    ['tests/cli/b.test.ts', `${header}describe.skip('setup', () => { it('keeps the draft', () => {}); });\n`],
   ])('refuses a skipped test in %s', (file, source) => {
     const result = lint({ [file]: source });
     expect(result.status).toBe(1);

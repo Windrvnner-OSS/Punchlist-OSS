@@ -8,7 +8,7 @@ import { numberDeals } from './dealLedger';
 
 export interface DealRow { id: string; name: string }
 export type NumberedDeal = DealRow & { number: number };
-export type ReadDeals = (page: number) => Promise<Result<Page<DealRow>>>;
+type ReadDeals = (page: number) => Promise<Result<Page<DealRow>>>;
 
 const STATE_FILE = 'cli.json';
 const LEDGER_FOLDER = 'deal-numbers';

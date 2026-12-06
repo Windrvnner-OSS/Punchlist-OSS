@@ -9,7 +9,6 @@ import { fail, failedWith, invalid, ok, unavailable, type Result } from '../doma
 import type { ConfirmationAnswer } from '../app/actionConfirmation';
 import type { CatalogDescription } from '../app/catalog';
 import type { CatalogRequest, ActionOutcome } from '../app/dispatchCatalog';
-import type { Available, BridgeApi } from '../shell/bridge';
 import type { FileGrant, FileStageReply } from './fileGrants';
 import type { Install } from './install';
 import { connectLocal } from './localSocket';
@@ -18,7 +17,6 @@ import {
   handshake, readFrames, validateHello, wirePayload, WIRE_VERSION, writeFrame, type Hello, type WireFrame,
 } from './socketFrames';
 
-type Client = 'desktop' | 'outside';
 type Request = Omit<Extract<WireFrame, { kind: 'request' }>, 'payload'> & { payload: unknown };
 
 const FILE_CHUNK_BYTES = 32 * 1024 * 1024;
@@ -28,8 +26,6 @@ type StageFile = (file: { name: string; bytes: Uint8Array }) => Promise<Result<{
 export interface HostConnection {
   installId: string;
   epoch: string;
-  describe(): Promise<Result<Available>>;
-  call: BridgeApi['call'];
   catalog: {
     describe(): Promise<Result<CatalogDescription[]>>;
     stageFile: StageFile;
@@ -40,13 +36,12 @@ export interface HostConnection {
 }
 
 type Channel = {
-  binary?: true;
   send(request: Request): Promise<void>;
   receive(response: (message: unknown) => void, lost: () => void): void;
   close(): void;
 };
 
-const unreachable = () => fail({ kind: 'unreachable', message: 'The test host connection closed.' });
+const unreachable = () => fail({ kind: 'unreachable', message: 'The Punchlist host connection closed.' });
 const busy = () => fail({ kind: 'rejected', reason: 'busy', message: 'The host endpoint is occupied.' });
 
 type SendRequest = (method: Request['method'], payload: unknown, bytes?: Uint8Array) => Promise<unknown>;
@@ -63,20 +58,21 @@ function chunkReply(reply: StageReply, last: boolean, end: number): Granted | un
 }
 
 /** The file's chunks in order; a file that fits one chunk is sent whole, as one frame without `last`. */
-function* fileChunks(bytes: Uint8Array | undefined) {
-  const length = bytes?.byteLength ?? 0;
+function* fileChunks(bytes: Uint8Array) {
+  const length = bytes.byteLength;
   const chunked = length > FILE_CHUNK_BYTES;
   for (let offset = 0; ; offset += FILE_CHUNK_BYTES) {
     const end = Math.min(offset + FILE_CHUNK_BYTES, length);
-    yield { chunk: chunked ? bytes?.subarray(offset, end) : bytes, last: end === length, offset, end, chunked };
+    yield { chunk: chunked ? bytes.subarray(offset, end) : bytes, last: end === length, offset, end, chunked };
     if (end === length) return;
   }
 }
 
-function fileStager(request: SendRequest, binary?: true): StageFile {
+function fileStager(request: SendRequest): StageFile {
   async function stage({ name, bytes }: Parameters<StageFile>[0]): ReturnType<StageFile> {
     try {
-      for (const { chunk, last, offset, end, chunked } of fileChunks(binary ? bytes : undefined)) {
+      if (bytes === undefined) return fail(invalid('A file name and contents are required'));
+      for (const { chunk, last, offset, end, chunked } of fileChunks(bytes)) {
         const payload = chunked ? { name, offset, last } : { name };
         const reply = await request('catalog.stageFile', payload, chunk);
         const settled = chunkReply(reply as StageReply, last, end);
@@ -97,7 +93,7 @@ function fileStager(request: SendRequest, binary?: true): StageFile {
   };
 }
 
-function bridge(remote: Hello, channel: Channel): HostConnection {
+function catalogConnection(remote: Hello, channel: Channel): HostConnection {
   let closed = false;
   const pending = new Map<string, (response: unknown) => void>();
   const close = () => {
@@ -115,7 +111,7 @@ function bridge(remote: Hello, channel: Channel): HostConnection {
   }, close);
   const request: SendRequest = (method, payload, bytes) => {
     if (closed) return Promise.resolve(unreachable());
-    if (method.startsWith('catalog.') && !wirePayload.safeParse(payload).success) {
+    if (!wirePayload.safeParse(payload).success) {
       return Promise.resolve(fail(invalid('Invalid catalog payload')));
     }
     const id = randomUUID();
@@ -128,11 +124,9 @@ function bridge(remote: Hello, channel: Channel): HostConnection {
   return {
     installId: remote.installId,
     epoch: remote.epoch!,
-    describe: () => request('describe', null) as Promise<Result<Available>>,
-    call: (service, method, args) => request('call', { service, method, args }),
     catalog: {
       describe: () => request('catalog.describe', null) as Promise<Result<CatalogDescription[]>>,
-      stageFile: fileStager(request, channel.binary),
+      stageFile: fileStager(request),
       dispatch: (input) => request('catalog.dispatch', input) as Promise<Result<ActionOutcome>>,
       confirm: (receipt, answer) => request('catalog.confirm', { receipt, answer }) as Promise<Result<ActionOutcome>>,
     },
@@ -140,7 +134,7 @@ function bridge(remote: Hello, channel: Channel): HostConnection {
   };
 }
 
-async function probe(endpoint: string, local: Hello, client: Client): Promise<Result<HostConnection> | null> {
+async function probe(endpoint: string, local: Hello): Promise<Result<HostConnection> | null> {
   let peer: Awaited<ReturnType<typeof connectLocal>>;
   try {
     peer = await connectLocal(endpoint);
@@ -153,17 +147,8 @@ async function probe(endpoint: string, local: Hello, client: Client): Promise<Re
   const frames = readFrames(peer);
   try {
     const remote = await handshake(peer, frames, local);
-    // #1739: An existing public endpoint cannot grant desktop authority.
-    if (client === 'desktop') {
-      peer.destroy();
-      return unavailable('The desktop test bridge requires inherited IPC.');
-    }
-    return ok(bridge(remote, {
-      binary: true,
-      // #1739: The public endpoint refuses these methods without needing any private arguments.
-      send: async (request) => writeFrame(peer, {
-        ...request, payload: request.method.startsWith('catalog.') ? wirePayload.parse(request.payload) : null,
-      }),
+    return ok(catalogConnection(remote, {
+      send: async (request) => writeFrame(peer, { ...request, payload: wirePayload.parse(request.payload) }),
       receive(response, lost) {
         void (async () => {
           for await (const frame of frames) response(frame);
@@ -183,12 +168,12 @@ async function probe(endpoint: string, local: Hello, client: Client): Promise<Re
  * The host's arguments. An outside client may start a host with no saved folder, which then serves only sign-in and
  * the folder (#1739); a saved folder that cannot be opened still refuses to start.
  */
-export async function launchArgs(install: Install, client: Client): Promise<string[] | null> {
+export async function launchArgs(install: Install): Promise<string[] | null> {
   try {
     const { sharedPath } = install.places();
     if (sharedPath) await (await opendir(sharedPath)).close();
     const soffice = install.soffice();
-    if (!soffice || (!sharedPath && client !== 'outside')) return null;
+    if (!soffice) return null;
     const args = [path.resolve(install.home), path.resolve(soffice)];
     return sharedPath ? args : [...args, 'setup'];
   } catch {
@@ -196,17 +181,8 @@ export async function launchArgs(install: Install, client: Client): Promise<stri
   }
 }
 
-function send(child: ChildProcess, message: Request | Hello): Promise<void> {
-  return new Promise((resolve, reject) => {
-    child.send(message, (error) => {
-      if (error) reject(error);
-      else resolve();
-    });
-  });
-}
-
 function bootstrap(child: ChildProcess): Promise<unknown> {
-  // #1739: Keep late child IPC errors handled after bootstrap or the private bridge settles.
+  // #1739: Keep late child IPC errors handled after bootstrap.
   child.on('error', () => undefined);
   return new Promise((resolve, reject) => {
     const cleanup = () => {
@@ -231,20 +207,6 @@ function bootstrap(child: ChildProcess): Promise<unknown> {
   });
 }
 
-function privateBridge(child: ChildProcess, remote: Hello) {
-  return bridge(remote, {
-    send: (request) => send(child, request),
-    receive(response, lost) {
-      child.on('message', response);
-      child.once('disconnect', lost);
-      child.once('error', lost);
-    },
-    close() {
-      if (child.connected) child.disconnect();
-    },
-  });
-}
-
 async function stopIncompatibleChild(child: ChildProcess): Promise<void> {
   // #1739: Only the incompatible child we launched is stopped. Ownership remains with the host process.
   if (child.exitCode !== null || child.signalCode !== null) return;
@@ -253,7 +215,7 @@ async function stopIncompatibleChild(child: ChildProcess): Promise<void> {
   await exited;
 }
 
-async function launch(args: string[], endpoint: string, local: Hello, client: Client): Promise<Result<HostConnection>> {
+async function launch(args: string[], endpoint: string, local: Hello): Promise<Result<HostConnection>> {
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
   const child = childProcess.fork(entry, args, {
     execArgv: [],
@@ -264,52 +226,38 @@ async function launch(args: string[], endpoint: string, local: Hello, client: Cl
     serialization: 'advanced',
   });
   child.unref();
-  let inherited = false;
   try {
     const message = await bootstrap(child) as { kind: string; code?: string; message?: string };
     if (message.kind === 'startupFailed') {
       // #1739: Only the child's ownership failure authorizes a single contender probe.
-      if (message.code === 'EADDRINUSE') return (await probe(endpoint, local, client)) ?? busy();
-      return fail({ kind: 'failed', message: message.message ?? 'The test host failed during startup.' });
+      if (message.code === 'EADDRINUSE') return (await probe(endpoint, local)) ?? busy();
+      return fail({ kind: 'failed', message: message.message ?? 'The Punchlist host failed during startup.' });
     }
-    let remote: Hello;
     try {
-      remote = validateHello(message, local);
+      validateHello(message, local);
     } catch {
       await stopIncompatibleChild(child);
       return unavailable('The started host did not provide a compatible hello.');
     }
-    if (client === 'desktop') {
-      const connection = privateBridge(child, remote);
-      try {
-        await send(child, local);
-        inherited = true;
-        return ok(connection);
-      } catch (error) {
-        await connection.close();
-        throw error;
-      }
-    }
-    return (await probe(endpoint, local, client)) ?? unavailable('The started host is no longer available.');
+    return (await probe(endpoint, local)) ?? unavailable('The started host is no longer available.');
   } finally {
-    // #1739: Only a successful private connection keeps the inherited channel.
-    if (!inherited && child.connected) child.disconnect();
+    if (child.connected) child.disconnect();
   }
 }
 
-export async function connectOrStart(install: Install, client: Client): Promise<Result<HostConnection>> {
-  if (client === 'outside' && !control.desktop.outsideAccess) return unavailable('Outside access is disabled.');
+export async function connectOrStart(install: Install): Promise<Result<HostConnection>> {
+  if (!control.host.outsideAccess) return unavailable('Outside access is disabled.');
   try {
     const endpoint = await ownershipEndpoint(install);
     const local: Hello = {
       kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: null,
     };
-    const attached = await probe(endpoint, local, client);
+    const attached = await probe(endpoint, local);
     if (attached) return attached;
-    const args = await launchArgs(install, client);
-    if (!args) return unavailable('Saved settings, a Punchlist folder and LibreOffice are required.');
-    return await launch(args, endpoint, local, client);
+    const args = await launchArgs(install);
+    if (!args) return unavailable('Install LibreOffice and check that any saved Punchlist folder can be opened.');
+    return await launch(args, endpoint, local);
   } catch (error) {
-    return failedWith('Could not start the test host', error);
+    return failedWith('Could not start the Punchlist host', error);
   }
 }

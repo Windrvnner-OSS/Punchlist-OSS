@@ -6,7 +6,7 @@
 import { asData } from './documentData';
 import { list as listOf } from './lenient';
 
-export type CoverPair = { point: string; question: string };
+type CoverPair = { point: string; question: string };
 
 /** a text on one line, as the prompt shows it */
 const oneLine = (text: string) => text.replace(/\s+/g, ' ');

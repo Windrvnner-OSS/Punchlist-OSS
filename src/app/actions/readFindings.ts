@@ -9,7 +9,7 @@ import { dealField, pageField, paged, readDeal } from './reads';
 
 export const ListFindings = defineAction({
   name: 'ListFindings',
-  description: "List a deal's findings in the screen's order, a page at a time, with each row's marks and the counts",
+  description: "List a deal's findings in finding order, a page at a time, with each row's marks and the counts",
   confirms: false,
   input: z.object({
     deal: dealField,

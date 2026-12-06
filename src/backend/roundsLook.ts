@@ -4,7 +4,7 @@
  */
 import type { PieceFacts, LookedItem } from './rounds';
 
-export type Look = NonNullable<PieceFacts['look']>;
+type Look = NonNullable<PieceFacts['look']>;
 
 /** the look a piece has: a `looked` line's, or an older build's `glanced` line, read as what it said */
 export function lookOf(known: PieceFacts): Look | undefined {

@@ -26,7 +26,7 @@ const STOPS: Record<string, string> = {
 };
 
 /** a request body with the plan route's rules applied: kept nowhere on the server, answered as a stream */
-export function planRequest(payload: Record<string, unknown>): Record<string, unknown> {
+function planRequest(payload: Record<string, unknown>): Record<string, unknown> {
   const body: Record<string, unknown> = { ...payload, store: false, stream: true };
   for (const field of REFUSED_FIELDS) delete body[field];
   return body;
@@ -145,7 +145,7 @@ function ending(response: Record<string, unknown>, status: string, finished: unk
 }
 
 /** the first configured model the signed-in account does not list, if any */
-export function unofferedModel(catalog: unknown, wanted: string[]): string | undefined {
+function unofferedModel(catalog: unknown, wanted: string[]): string | undefined {
   const listed = (catalog as { models?: { slug?: string; visibility?: string }[] }).models ?? [];
   const offered = new Set(listed.filter((m) => m.visibility === 'list').map((m) => m.slug));
   return wanted.find((model) => !offered.has(model));

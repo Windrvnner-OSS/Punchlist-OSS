@@ -1,13 +1,12 @@
 // Edge cases of saves that could not be written. Stand-in folders.
 import { describe, it, expect, vi } from 'vitest';
-import { windowCatalog } from '../../src/app/windowCatalog';
+import { runIntent } from './runNoticeAction';
 import { Store } from '../../src/app/store';
-import { CONNECTED } from '../../src/app/connection';
 import { memRepo, disk, refuse, ELSEWHERE, Mem, type Disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
 import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
@@ -23,7 +22,7 @@ function start(kv: Disk = disk(), local = new MemoryLocal(), shared?: ReturnType
     repo,
     ai: mockAi(opts, repo),
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local,
@@ -50,13 +49,13 @@ describe('a save that could not be written, at the edges', () => {
   it('the folder away and the service up: the field tries once, and only one save of it waits however often the app probes', async () => {
     const { store, kv } = start(); const dealId = await deal(store);
     away(kv);
-    // what a mounted EditField does on CONNECTED (editField.tsx: status failed + unreachable -> flush(draft))
+    // Retry the same pending edit once when the Store reports a reconnect.
     let tried = false; const field = () => { if (!tried) { tried = true; void edit(store, dealId, 5, 'Typed while the folder was away'); } };   // the field tries once
-    window.addEventListener(CONNECTED, field);
+    const unsubscribe = store.onConnected(field);
     try {
       await edit(store, dealId, 5, 'Typed while the folder was away');
       for (let i = 0; i < 5; i++) { await store.probeOnce(); await tick(); }
-    } finally { window.removeEventListener(CONNECTED, field); }
+    } finally { unsubscribe(); }
     const pending = onDisk(kv).filter((o) => o.command === 'EditQuestionField' && o.state === 'pending');
     const connected = store.get().ui.toasts.filter((x) => x.text === 'Connected again').length;
     expect({ pending: pending.length, offered: store.interruptedOps().length, connectedToasts: connected }).toEqual({ pending: 1, offered: 1, connectedToasts: connected });
@@ -70,9 +69,7 @@ describe('a save that could not be written, at the edges', () => {
     const firstToast = store.get().ui.toasts.find((x) => x.text === 'Couldn’t save ·')!;
     back();
     expect((await store.dispatch(CreateQuestion, { dealId, text: 'Second card: list key customers' }, { idempotencyKey: 'card-q-' + dealId })).ok).toBe(true);
-    await expect(windowCatalog(store).dispatch({
-      name: 'RunNotice', input: { intentId: firstToast.action?.intentId },
-    })).resolves.toMatchObject({ ok: true });
+    await expect(runIntent(store, firstToast.action?.intentId)).resolves.toMatchObject({ ok: true });
     const texts = dealQuestions(store.get(), dealId).map((x) => x.text);
     const offeredAfterRestart = (await restart(kv, dealId)).interruptedOps().map((o) => (o.input as any).text);
     expect({ firstWritten: texts.includes('First card: confirm the leverage covenant'), inBar: store.interruptedOps().length, offeredAfterRestart }).toEqual({ firstWritten: true, inBar: 0, offeredAfterRestart: [] });
@@ -142,9 +139,7 @@ describe('the notice’s Retry', () => {
     expect(!r.ok && r.error.kind).toBe('failed');
     const said = store.get().ui.toasts.find((x) => x.text === 'Couldn’t save ·');
     busy = false;
-    await expect(windowCatalog(store).dispatch({
-      name: 'RunNotice', input: { intentId: said?.action?.intentId },
-    })).resolves.toMatchObject({ ok: true });
+    await expect(runIntent(store, said?.action?.intentId)).resolves.toMatchObject({ ok: true });
     expect({ label: said?.action?.label, written: dealQuestions(store.get(), dealId).some((x) => x.text === 'Asked while the journal was busy') }).toEqual({ label: 'Retry', written: true });
   });
 
@@ -164,9 +159,7 @@ describe('the notice’s Retry', () => {
       blocked.mockRestore();
     }
     const notice = store.get().ui.toasts.find(({ text }) => text === 'Couldn’t save ·');
-    const run = () => windowCatalog(store).dispatch({
-      name: 'RunNotice', input: { intentId: notice?.action?.intentId },
-    });
+    const run = () => runIntent(store, notice?.action?.intentId);
     const read = vi.spyOn(repo, 'get').mockResolvedValueOnce({
       ok: false, error: { kind: 'unreachable', message: 'Journal unavailable' },
     });
@@ -211,11 +204,9 @@ describe('more edge cases', () => {
     const said = store.get().ui.toasts.find((x) => x.text === 'Couldn’t save ·')!;
     back(); repo.peer.change('question', five.id, { ...five, status: 'answered', text: 'Theirs' }, { by: 'sroe', from: 'PC B', at: '2026-11-17T10:05:00.000Z' });
     await repo.sync(); await (store as any).reloadTargets([five.id]);
-    await expect(windowCatalog(store).dispatch({
-      name: 'RunNotice', input: { intentId: said.action?.intentId },
-    })).resolves.toMatchObject({ ok: false });
+    await expect(runIntent(store, said.action?.intentId)).resolves.toMatchObject({ ok: false });
     expect(q(store, dealId, 5)).toMatchObject({ text: 'Theirs', status: 'answered' });
-    expect(store.get().ui.toasts.at(-1)!.text).toMatch(/changed since/);
+    expect(store.get().ui.toasts.at(-1)!.text).toMatch(/changed since/i);
     expect(store.interruptedOps()).toHaveLength(1);                                       // still the person's to discard
   });
 

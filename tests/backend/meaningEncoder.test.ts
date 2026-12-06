@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { localMeaningEncoder } from '../../src/desktop/meaningEncoder';
+import { localMeaningEncoder } from '../../src/backend/meaningEncoder';
 
 const runtime = vi.hoisted(() => ({
   env: { allowRemoteModels: true, useFSCache: true },
