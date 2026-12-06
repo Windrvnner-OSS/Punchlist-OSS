@@ -81,6 +81,28 @@ describe('combining change lines', () => {
     sameInEveryOrder([...start, third, chosen, all], ['q1']);
   });
 
+  it('a write beside a choice skips the choice’s parents even if an equivalent tip names one', () => {
+    const root = line('A', 1, 1, [put('q1', 'A.1.0', [], 'start')]);
+    const left = line('B', 1, 2, [put('q1', 'B.1.0', ['A.1.0'], 'left edit')]);
+    const right = line('C', 1, 3, [put('q1', 'C.1.0', ['A.1.0'], 'right edit')]);
+    const earlier = line('A', 2, 4, [put('q1', 'A.2.0', ['B.1.0', 'C.1.0'], 'earlier choice')]);
+    const laterEdit = line('B', 2, 5, [put('q1', 'B.2.0', ['B.1.0'], 'later edit')]);
+    const choice = line('A', 3, 6, [put('q1', 'A.3.0', ['A.2.0', 'B.2.0'], 'kept')]);
+    const equivalent = line('C', 2, 7, [put('q1', 'C.2.0', ['A.2.0'], 'kept')]);
+    expect(combine([root]).basesBeside('question', 'q1')).toEqual([]);
+    expect(combine([root, left]).basesBeside('question', 'q1')).toEqual(['A.1.0']);
+    const lines = [root, left, right, earlier, laterEdit, choice];
+    const bases = combine(lines).basesBeside('question', 'q1');
+    expect.soft(bases).toEqual(['B.1.0', 'C.1.0']);
+    expect.soft(combine([...lines, equivalent]).basesBeside('question', 'q1')).toEqual(['B.1.0', 'C.1.0']);
+
+    const restore = line('B', 3, 8, [put('q1', 'B.3.0', bases, 'restored')]);
+    const undo = line('A', 4, 9, [], { retract: ['A.3.0'] });
+    for (const order of [[restore, undo], [undo, restore]]) {
+      expect(see(combine([...lines, ...order]), 'q1').heads).toEqual(['earlier choice', 'later edit', 'restored']);
+    }
+  });
+
   it('a delete and an edit made without knowledge of each other are two versions, the readable one first; a choice of either settles it; putting the record back after a delete is a new version', () => {
     const lines = [line('A', 1, 1, [put('q1', 'A.1.0', [], 'as written')]), line('A', 2, 4, [del('q1', 'A.2.0', ['A.1.0'])]), line('B', 1, 5, [put('q1', 'B.1.0', ['A.1.0'], 'edited at home')])];
     expect(see(combine(lines), 'q1')).toEqual({ live: false, rev: 3, heads: ['edited at home', 'deleted'] });

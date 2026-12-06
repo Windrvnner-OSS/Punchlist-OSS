@@ -87,7 +87,7 @@ export const Deleted = defineAction({
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
     const state = store.get();
-    const rows = deletedRows(visibleDeletedNotes(state, deal.value.id)).map(deletedRowView);
+    const rows = deletedRows(visibleDeletedNotes(state, deal.value.id), state.conflicts).map(deletedRowView);
     const lists = deletedIssuesLists(state, deal.value.id).map(deletedListView);
     const counts = { finding: 0, question: 0 };
     for (const row of rows) counts[row.kind === 'finding' ? 'finding' : 'question']++;
