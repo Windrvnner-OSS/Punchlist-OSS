@@ -140,11 +140,19 @@ it('passes a clean pull request with ordinary role prose and allowed addresses',
 });
 
 it.each([
-  'when the user said no',
+  'Once the user confirmed the dialog, the app deletes it.',
+  'If the user approved the merge, retry.',
   'The end user confirms the import before the app writes any records.',
   `${request} email only`,
 ])('allows ordinary workflow wording in a pull request: %s', async (body) => {
   expect(await checkPullRequest('Fix it', body)).toEqual({ status: 0, output: '' });
+});
+
+it('flags a proposal credited to a role in a pull request', async () => {
+  const result = await checkPullRequest('Fix it', `The ${'user'} said to add this option.`);
+  expect(result).toEqual({
+    status: 1, output: 'Body line 1 contains a decision credited to a person. Delete that line.\n',
+  });
 });
 
 it('fails closed when the API read fails', async () => {

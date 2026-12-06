@@ -2,12 +2,12 @@
 // Example and GitHub no-reply addresses are allowed. Only commit messages allow the exact Dependabot sign-off.
 // The phrase is allowed right after a double quote, so the rule can quote it.
 
-const CREDIT_VERBS = 'wants?|wanted|asks?|asked|decides?|decided|prefers?|preferred|requested';
+const CREDIT_VERBS = 'wants?|wanted|asks?|asked|says?|said|decides?|decided|prefers?|preferred|requested';
 const OWNER_ROLE = '(?:(?:app|project|current|product)\\s+)?(?:owner|maintainer)';
-// Ordinary workflow prose can describe approvals, confirmations, or what a user said.
-// Keep direct credits and reserve says/said for attribution to an owner or maintainer.
+// A role followed by say, says, or said credits speech, even a bare refusal; no documented workflow uses it.
+// Descriptions of an approval or confirmation remain ordinary product prose.
 const ROLE_VERB = new RegExp(
-  `(?<!")\\bthe\\s+(?:${OWNER_ROLE}(?:'s)?\\s+(?:says|said)|(?:${OWNER_ROLE}|user)(?:'s)?\\s+(?:${CREDIT_VERBS}))\\b`,
+  `(?<!")\\bthe\\s+(?:${OWNER_ROLE}|user)(?:'s)?\\s+(?:${CREDIT_VERBS})\\b`,
   'gi',
 );
 const EMAIL = /[A-Za-z0-9._%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})/g;

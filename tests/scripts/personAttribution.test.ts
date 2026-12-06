@@ -58,6 +58,23 @@ describe('credits to a person', () => {
     ]);
   });
 
+  it.each(['owner', 'maintainer', 'user'])('retains the prior credit verbs for the %s role', (role) => {
+    const verbs = ['want', 'wants', 'wanted', 'ask', 'asks', 'asked', 'say', 'says', 'said',
+      'decide', 'decides', 'decided', 'prefer', 'prefers', 'preferred', 'requested'];
+    for (const verb of verbs) {
+      const phrase = `The ${role} ${verb} the stripe should be red.`;
+      expect(personAttributionIn(phrase), phrase).toEqual(['a decision credited to a person']);
+    }
+  });
+
+  it.each([
+    `The ${'user'} said to add this option.`,
+    `The ${'user'} says the stripe must be red.`,
+    `when the ${'user'} said no`,
+  ])('flags direct speech credits: %s', (text) => {
+    expect(personAttributionIn(text)).toEqual(['a decision credited to a person']);
+  });
+
   it('starts a wrapped qualified phrase where it begins', () => {
     const text = `Summary\r\nThe project\r\n${'owner'} decided on the draft.\r\n`;
     expect(personAttributionFindings(text, 'README.md')).toEqual([
@@ -68,7 +85,6 @@ describe('credits to a person', () => {
   it.each([
     'Once the user confirmed the dialog, the app deletes it.',
     'If the user approved the merge, retry.',
-    'when the user said no',
     'The user told the app to stop.',
     'The assigned user wants notifications.',
     'The record owner decides whether to share the file.',
