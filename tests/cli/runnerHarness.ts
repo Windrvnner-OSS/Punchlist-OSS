@@ -111,7 +111,7 @@ export interface Options {
   tty?: boolean;
   stdin?: string;
   reply?: (request: CatalogRequest) => Result<ActionOutcome> | Promise<Result<ActionOutcome>> | undefined;
-  confirm?: (receipt: string, answer: ConfirmationAnswer) => Result<ActionOutcome>;
+  confirm?: (receipt: string, answer: ConfirmationAnswer) => Result<ActionOutcome> | Promise<Result<ActionOutcome>>;
 }
 
 export function setup(options: Options = {}) {

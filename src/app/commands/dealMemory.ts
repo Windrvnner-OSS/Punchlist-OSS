@@ -74,13 +74,19 @@ export const AddParties = define({
   },
 });
 
+/** The party bullet at a line number, or undefined when that line is not one (#1739). */
+export function partyBulletAt(deal: Deal, line: number): string | undefined {
+  // memoryLines alternates each line with its line ending, so line N sits at 2N-2
+  const bullet = memoryLines(memoryText(deal, PARTIES_TOPIC))[(line - 1) * 2];
+  return bullet?.startsWith('- ') ? bullet : undefined;
+}
+
 function changeLine(state: State, input: { dealId: string; line: number }, ctx: PlanCtx, replacement?: Party) {
   const deal = state.deals[input.dealId];
   if (!deal) return fail(notFound('Deal not found', input.dealId));
   const parts = memoryLines(memoryText(deal, PARTIES_TOPIC));
-  // memoryLines alternates each line with its line ending, so line N sits at 2N-2
   const index = (input.line - 1) * 2;
-  if (!parts[index]?.startsWith('- ')) {
+  if (!partyBulletAt(deal, input.line)) {
     return fail(invalid('That line is not a party bullet. Read memory parties for the line numbers.'));
   }
   if (replacement) parts[index] = partyLine(replacement);
@@ -101,7 +107,8 @@ export const EditParties = define({
 export const RemoveParties = define({
   name: 'RemoveParties',
   description: 'Remove a party at its line number',
-  confirms: false,
+  // The host asks for approval first: a removal is a delete (#1739).
+  confirms: true,
   input: z.object({ dealId, line }),
   targets: (_state, input) => [input.dealId],
   plan: (state, input, ctx) => changeLine(state, input, ctx),
