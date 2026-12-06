@@ -93,6 +93,14 @@ async function finishSignIn(signin: AiSignIn | undefined, address: string): Prom
   return result.ok ? ok(undefined) : result;
 }
 
+/** Signs out: the credential in use and any saved account sign-in go (#1739). */
+async function signOutOfService(signin: AiSignIn | undefined): Promise<Result<void>> {
+  if (!signin?.signOut) return missingSignIn();
+  const signOut = signin.signOut.bind(signin);
+  const result = await safeSignIn(signOut, (error) => fail({ kind: error.kind, message: 'Signing out did not work.' }));
+  return result.ok ? ok(undefined) : result;
+}
+
 export const SignIn = defineAction({
   name: 'SignIn',
   description: 'Sign in or read sign-in status. Example: { "status": true }.',
@@ -104,12 +112,19 @@ export const SignIn = defineAction({
     status: z.literal(true).optional().describe('Read the current sign-in status'),
     callback: z.string('The address must be a string.').min(1).optional()
       .describe('The address the browser ended on after approving the sign-in, supplied through hidden input'),
+    logout: z.literal(true).optional().describe('Sign out and remove the saved account sign-in'),
   }, { error: 'Invalid sign-in input.' }),
-  async run(store, { key, sso, status, callback }, _mode, connection) {
+  async run(store, { key, sso, status, callback, logout }, _mode, connection) {
     const { signin } = store.services;
-    const choices = [key, sso, status, callback].filter((value) => value !== undefined);
-    if (choices.length !== 1) return fail(invalid('Pass exactly one of key, sso, status, or callback.'));
+    const choices = [key, sso, status, callback, logout].filter((value) => value !== undefined);
+    if (choices.length !== 1) return fail(invalid('Pass exactly one of key, sso, status, callback, or logout.'));
     if (status) return readSignIn(signin);
+    if (logout) {
+      const signedOut = await signOutOfService(signin);
+      if (!signedOut.ok) return signedOut;
+      await store.settleSignIn();
+      return readSignIn(signin);
+    }
     const result = callback !== undefined ? await finishSignIn(signin, callback)
       : key !== undefined ? await pasteSignInKey(signin, key) : await startSignInSso(signin, connection);
     if (!result.ok) return result;
