@@ -49,7 +49,7 @@ function dataOf(outcome: ActionOutcome, undoable: boolean): unknown {
   return outcome;
 }
 
-const isPage = (data: unknown): data is { items: object[]; page: number; pages: number; total: number } =>
+const isPage = (data: unknown): data is { items: (object | string)[]; page: number; pages: number; total: number } =>
   typeof data === 'object' && data !== null && Array.isArray((data as { items?: unknown }).items)
   && typeof (data as { page?: unknown }).page === 'number';
 
@@ -62,7 +62,8 @@ export function textJson(value: unknown, indent = 0): string {
 }
 
 /** One record as `name=value` pairs; a nested value is kept as JSON, so nothing the host returned is dropped. */
-const recordLine = (record: object) => Object.entries(record)
+const recordLine = (record: object | string) => typeof record === 'string' ? singleLineDisplayText(record)
+  : Object.entries(record)
   .filter(([, value]) => value !== undefined && value !== null)
   .map(([name, value]) => {
     const shown = scalar(value) ? singleLineDisplayText(String(value)) : textJson(value);

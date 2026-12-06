@@ -182,10 +182,18 @@ function keepRawCells(
     }
   }
   // in row order, as the file reads; the sort keeps each row's own order
-  prepared.unread.sort((left, right) => +left.split(' ')[1] - +right.split(' ')[1]);
+  sortUnreadImportCells(prepared.unread);
 }
 
 const fieldName = (field: ImportField) => IMPORT_FIELDS.find(([key]) => key === field)?.[1] ?? field;
+export function unreadImportCell(line: number, field: ImportField, value: string): string {
+  return `Row ${line} ${fieldName(field)}: ${value}`;
+}
+
+export function sortUnreadImportCells(unread: string[]): string[] {
+  return unread.sort((left, right) => +left.split(' ')[1] - +right.split(' ')[1]);
+}
+
 type DateCell = { raw: string; readings: string[]; done: (d: string) => void; bad: () => void };
 
 /**
@@ -215,7 +223,7 @@ export function prepareImport(
   for (const [at, r] of table.entries()) {
     const text = get(r, 'text'); if (!text) { out.skipped++; continue; }
     const line = lines?.[at] ?? at + 2;
-    const unread = (k: ImportField, v: string) => out.unread.push(`Row ${line} ${fieldName(k)}: ${v}`);
+    const unread = (k: ImportField, v: string) => out.unread.push(unreadImportCell(line, k, v));
     const date = (k: 'received' | 'responded') => {
       const raw = read(r, k);
       const c = {

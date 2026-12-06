@@ -1,5 +1,6 @@
 /** Preview and apply a Q&A import: the preview writes nothing, the apply reports what it did (#1627). */
 import { z } from 'zod';
+import { sortUnreadImportCells } from '../../domain/importExport';
 import { sha256Hex } from '../../domain/checklist';
 import { defineAction } from '../action';
 import { prepareGuardedCommand } from '../actionConfirmation';
@@ -16,6 +17,8 @@ import { ImportPath, recordedUndo } from './importParts';
 import { loadedDeal } from './loadedDeal';
 import { pageField, paged } from './reads';
 import { importLists, qaImportApplyOutput, qaImportPreviewOutput } from './qaImportOutput';
+import { selectedIntake } from '../intakeFile';
+import { previewReads } from './previewReads';
 import { QaPath, qaPathRefusal, readQaPath } from './qaImportPath';
 
 /** The import command's input, with deal name lookup and optional choices. */
@@ -99,8 +102,6 @@ async function previewOf(store: Store, input: z.infer<typeof PreviewInput>): Pro
       : preview;
   }
   const { dealId, answerResponded, accepted } = input;
-  const ready = await loadedDeal(store, dealId);
-  if (!ready.ok) return ready;
   const read = await readQaPath(store, dealId, input);
   if (!read.ok) return read;
   const { preparedRows: rows } = read.value;
@@ -110,28 +111,55 @@ async function previewOf(store: Store, input: z.infer<typeof PreviewInput>): Pro
   return preview.ok ? ok({ ...preview.value, ...read.value, previewId }) : preview;
 }
 
+const filePreviews = previewReads<QaPreview>();
+
+/** #1931: Page the same prepared workbook and plan while the file and import choices stay the same. */
+async function previewPageOf(store: Store, input: z.infer<typeof PreviewInput>) {
+  if ('rows' in input) return previewOf(store, input);
+  const { dealId, path, sheet, headerRow, mapping, accepted = [], answerResponded = false, page = 1 } = input;
+  const ready = await loadedDeal(store, dealId);
+  if (!ready.ok) return ready;
+  const staged = selectedIntake(input);
+  const refusal = qaPathRefusal(store, dealId, staged ?? path);
+  if (refusal) return fail(rejected(refusal));
+  const columns = mapping && Object.entries(mapping).sort(([left], [right]) => left.localeCompare(right));
+  const key = JSON.stringify([path, staged?.contentHash, sheet, headerRow, columns, accepted, answerResponded]);
+  const reuse = page > 1 && (!staged || staged.contentHash !== undefined);
+  return filePreviews.read(store, dealId, key, reuse, () => previewOf(store, input));
+}
+
 function qaPreviewPage(
   preview: QaPreview, list: NonNullable<z.output<typeof previewList>>, page?: number, hosted = false,
 ) {
-  const { rows, changes, suggestions, created, updated, restored, skippedRows = [], ...rest } = preview;
+  const {
+    rows, changes, suggestions, created, updated, restored, skippedRows = [], unreadStatus = [], ...rest
+  } = preview;
   const { cellChanges = [], ...file } = rest;
-  const { preparedRows, skipped, badDates, unknownValues, unread = [], previewId, waiting } = file;
-  // #1772: A hosted path page carries only the input rows belonging to its displayed outcomes.
-  const outcomes = hosted && preparedRows ? rows.map((row, index) => ({ ...row, input: preparedRows[index] })) : rows;
+  const { preparedRows, skipped, badDates, unread: readUnread = [], previewId, waiting } = file;
+  const unread = combinedUnread(readUnread, unreadStatus);
+  const unknownValues = unreadStatus.length ? (file.unknownValues ?? 0) + unreadStatus.length : file.unknownValues;
+  // #1779: The retained cells a question's update replaces are listed with its field changes.
   const fieldChanges = hosted && list === 'changes' ? importFieldChanges(rows, true) : changes;
-  // #1779: the retained log cells a question's update replaces are listed with its field changes
-  const fieldsChanged = [...fieldChanges, ...cellChanges].sort((first, second) => first.n - second.n);
-  // #1772: The unread dates and values and skipped rows are read a page at a time.
+  const fieldsChanged = list === 'changes' && cellChanges.length
+    ? [...fieldChanges, ...cellChanges].sort((first, second) => first.n - second.n) : fieldChanges;
+  // #1772: A hosted path page carries only the input rows belonging to its displayed outcomes.
+  const outcomes = list === 'rows' && hosted && preparedRows
+    ? rows.map((row, index) => ({ ...row, input: preparedRows[index] })) : rows;
   const lists = { rows: outcomes, changes: fieldsChanged, suggestions, unread, skipped: skippedRows };
   const { file: fileName, sheets, proposedByAi } = file;
   // A hosted caller sends the skipped rows' cells back with the apply, so no cell of the file is lost.
   const kept = skippedRows.length ? { skippedRows } : {};
   const named = { skipped, badDates, unknownValues, file: fileName, sheets, proposedByAi };
-  const fields: Partial<PathRead> = hosted ? { ...named, ...kept } : file;
+  const fields: Partial<PathRead> = hosted ? { ...named, ...kept }
+    : { ...file, unknownValues, ...(unread.length ? { unread } : {}) };
   return {
     ...fields, previewId, waiting, created, updated, restored, list,
     ...paged<(typeof lists)[keyof typeof lists][number]>(lists[list], page),
   };
+}
+
+function combinedUnread(read: string[], status: string[]) {
+  return status.length ? sortUnreadImportCells([...read, ...status]) : read;
 }
 
 export const PreviewQaImport = defineAction({
@@ -141,7 +169,7 @@ export const PreviewQaImport = defineAction({
   input: PreviewInput,
   output: qaImportPreviewOutput,
   async run(store, input, transport) {
-    const preview = await previewOf(store, input);
+    const preview = await previewPageOf(store, input);
     return preview.ok ? ok(qaPreviewPage(preview.value, input.list ?? 'rows', input.page, transport === 'hosted'))
       : preview;
   },
@@ -160,8 +188,17 @@ export const ApplyQaImport = defineAction({
     const { input } = given.value;
     const ready = await importable(store, input);
     if (!ready.ok) return ready;
-    const done = await store.dispatch(ImportQuestions, commandInput(input));
-    return done.ok ? ok(importedCounts(store, done.value, input)) : done;
+    let unreadStatus: string[] = [];
+    const done = await store.dispatch({
+      ...ImportQuestions,
+      plan(state, canonical, ctx) {
+        const planned = ImportQuestions.plan(state, canonical, ctx);
+        if (planned.ok) unreadStatus = (planned.value as ImportPlan).unreadStatus;
+        return planned;
+      },
+    }, commandInput(input));
+    const unread = combinedUnread(given.value.read?.unread ?? [], unreadStatus);
+    return done.ok ? ok(importedCounts(store, done.value, input, unread)) : done;
   },
 });
 
@@ -171,15 +208,15 @@ function commandInput({ path: _path, previewId: _previewId, ...input }: Input) {
   };
 }
 
-function importedCounts(store: Store, done: { opId: string; unchanged?: boolean }, input: Input) {
-  const skippedRows = input.skippedRows ?? [];
+function importedCounts(store: Store, done: { opId: string; unchanged?: boolean }, input: Input, unread: string[]) {
+  const notes = { skippedRows: input.skippedRows ?? [], ...(unread.length ? { unread } : {}) };
   if (done.unchanged) {
-    return { opId: undefined, created: 0, updated: 0, restored: 0, skippedRows, undo: undefined };
+    return { opId: undefined, created: 0, updated: 0, restored: 0, ...notes, undo: undefined };
   }
   const { created, restore, buried } = recordedUndo(store, done.opId, RevertImport);
   const count = created.length + restore.length + buried.length;
   return {
-    opId: done.opId, created: created.length, updated: restore.length, restored: buried.length, skippedRows,
+    opId: done.opId, created: created.length, updated: restore.length, restored: buried.length, ...notes,
     undo: { command: 'undo imports' as const, handle: done.opId, count },
   };
 }
@@ -226,6 +263,7 @@ export async function prepareHostedQaImport(
   if (!notes.ok) return notes;
   const state = store.get();
   const canonical = commandInput(input);
+  let unread: string[] = [];
   const pending = prepareGuardedCommand(store, {
     command: ImportQuestions, input: canonical, submissionId, hostedRequest: input,
     observe: (state) => observeImport(state, dealId, notes.value),
@@ -235,9 +273,12 @@ export async function prepareHostedQaImport(
         kind: 'question' as const, id: record.id, label: String(record.text),
         rev: expectedRev === 'any' ? null : expectedRev,
       })),
-    impact: (plan) => qaPreviewPage(
-      { ...importPreviewOf(state, canonical, plan as ImportPlan), previewId: previewIdOf(input) }, 'rows',
-    ),
+    impact: (plan) => {
+      const preview = importPreviewOf(state, canonical, plan as ImportPlan);
+      unread = combinedUnread(given.value.read?.unread ?? [], preview.unreadStatus ?? []);
+      const page = qaPreviewPage({ ...preview, previewId: previewIdOf(input) }, 'rows');
+      return unread.length ? { ...page, unread } : page;
+    },
   });
   if (!pending.ok) return pending;
   return ok({
@@ -245,7 +286,7 @@ export async function prepareHostedQaImport(
     async run() {
       const applied = await pending.value.run();
       if (!applied.ok || applied.value.kind !== 'command') return applied;
-      return ok({ kind: 'action' as const, data: importedCounts(store, applied.value, input) });
+      return ok({ kind: 'action' as const, data: importedCounts(store, applied.value, input, unread) });
     },
   });
 }
