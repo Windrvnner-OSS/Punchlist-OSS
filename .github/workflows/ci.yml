@@ -151,13 +151,6 @@ jobs:
           "before: $((Get-ItemProperty $key).LongPathsEnabled)"
           Set-ItemProperty -Path $key -Name LongPathsEnabled -Value 0
           "after: $((Get-ItemProperty $key).LongPathsEnabled)"
-      - name: Show whether Node opens a plain 300-character path with the setting off
-        shell: node {0}
-        run: |
-          const fs = require('node:fs');
-          const deep = require('node:path').resolve('out', 'probe', ...Array(6).fill('x'.repeat(50)));
-          try { fs.mkdirSync(deep, { recursive: true }); fs.writeFileSync(deep + '/a.txt', 'x'); console.log('plain long path: ok', deep.length); }
-          catch (error) { console.log('plain long path: failed', error.code); }
       - run: node --test tests/host/ciInstallOffice.spec.mjs
       - run: ./scripts/ci-install-office-windows.ps1
       - run: node scripts/socket-test-build.mjs
