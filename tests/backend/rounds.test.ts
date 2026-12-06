@@ -90,6 +90,21 @@ describe('the state of a round, from its lines', () => {
     expect(isLatestCheck(rounds, 'B')).toBe(true);
   });
 
+  it('a recheck of chosen items does not make an earlier check of everything stale (#1739)', () => {
+    const rounds = view([
+      L({ plan: plan('A', 'quick', [item('x')]) }),
+      L({ plan: plan('B', 'items', [item('y')]) }),
+    ]);
+    expect(isLatestCheck(rounds, 'A')).toBe(true);
+    expect(isLatestCheck(rounds, 'B')).toBe(true);
+  });
+
+  it('a chosen finding is settled by the standard model, as in a deep check, whatever the fast one said (#1739)', () => {
+    const finding: Piece = { key: 'finding:f1' };
+    const log = view([L({ plan: plan('R', 'items', [finding]) }), L({ verified: { round: 'R', stage: 'fast', findings: [{ finding: 'f1', stands: true, marked: false }] } })]);
+    expect(need(log.rounds.get('R')!, factsOf(log, log.rounds.get('R')!), finding)).toBe('standard');
+  });
+
   it('an opening ends with its round line, a done that names it, a merge or an abandonment; a round ends done, merged or abandoned', () => {
     const v = view([L({ opening: { id: 'r1', kind: 'first', by: 'a' } }), L({ opening: { id: 'r2', kind: 'quick', by: 'b' } }, 'b'), L({ opening: { id: 'r3', kind: 'first', by: 'a' } }),
       L({ plan: plan('r1', 'first', [item('x')]) }), L({ done: { items: [], opening: 'r2' } }, 'b'), L({ merged: { round: 'r3', into: 'r1', extra: [item('y')] } })]);

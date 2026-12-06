@@ -5026,7 +5026,11 @@ export function nodeAi(o: AiOptions) {
       done: { items: x.list.map((it) => it.id), ...covered, round: R2.def.id, unchecked: t.unchecked },
     });
     // a folder in the data room that no PC could open has never been read: a check is not of everything while there is one
-    const full: FullCheck | undefined = o.docs.unread?.(dealId).length ? undefined : R2.def.kind === 'items' ? undefined : R2.def.kind === 'first' ? (!x.everChecked && x.list.length && !x.unsettled().length ? { mode: 'first', items: x.list.length, findings: x.findings.length } : undefined)
+    const firstFull: FullCheck | undefined = !x.everChecked && x.list.length && !x.unsettled().length
+      ? { mode: 'first', items: x.list.length, findings: x.findings.length } : undefined;
+    const full: FullCheck | undefined = o.docs.unread?.(dealId).length ? undefined
+      : R2.def.kind === 'items' ? undefined
+      : R2.def.kind === 'first' ? firstFull
       : t.unchecked.items || t.unchecked.findings ? undefined
       : R2.def.kind === 'rest' ? completes(dealId, v2, R2)
       : { mode: R2.def.kind, items: t.items, findings: t.findings, ...(t.sample ? { sample: t.sample } : {}) };
@@ -5141,9 +5145,10 @@ export function nodeAi(o: AiOptions) {
   async function prepare(
     dealId: string, kind: RoundKind, x: Ctx, marked: string[], chosen?: string[],
   ): Promise<Piece[]> {
-    await payOwed(dealId, marked); await markReworded(x, marked);
     const item = (it: ChecklistItem, stage: Piece['stage'], reason: string): Piece => ({ key: `item:${it.id}`, text: it.text, reason, stage });
+    // a recheck of chosen items touches nothing else: no fee owed, no finding marked for a reworded item (#1739)
     if (kind === 'items') return chosenPieces(x, chosen ?? [], (it) => item(it, 'check', 'recheck'));
+    await payOwed(dealId, marked); await markReworded(x, marked);
     if (kind === 'first') {
       if (!x.recs.length || (!x.list.length && !x.findings.length)) return [];
       const must = x.list.filter((it) => x.why(it) === 'new'); let revisit: ChecklistItem[] = []; let look: { f: Raised; also: DocRecord[] }[] = [];
@@ -5305,6 +5310,8 @@ export function nodeAi(o: AiOptions) {
         const { v, ob } = await look(dealId); await buryDead(dealId, v, ob, resume);
         let R = openRounds(v).find((r) => !r.end);
         if (R && !liveIn(dealId, R, ob).some((pc) => pc !== me) && !resume(R)) { await say(dealId, { abandoned: { round: R.def.id } }); if (mine.get(dealId)?.round === R.def.id) stopWatch(dealId); R = undefined; }
+        // a recheck of chosen items is no first pass: the first pass goes on once it ends (#1739)
+        if (R?.def.kind === 'items') { await sleep(poll); continue; }
         if (R) {
           await join(dealId, R);
           const mineNow = o.docs.records(dealId).map((r) => r.docId); if (mineNow.some((id) => !R.def.docList.includes(id))) await say(dealId, { due: { round: R.def.id, by: me, docs: docsHash(mineNow) } });
@@ -5372,7 +5379,8 @@ export function nodeAi(o: AiOptions) {
   const noteName = (dealId: string) => `ended-${dealId}.json`;
   const waitingOn = new Map<string, Someone>();                                  // deals where this PC's check waits behind another PC's round: who is running it
   const notes = new Map<string, string>();                                       // where the notes are kept when this PC has no local folder (tests)
-  const keepNote = (dealId: string, n: { round?: string; wanted?: string; kind: RoundKind }) => { try { if (o.local) o.local.write(noteName(dealId), JSON.stringify(n)); else notes.set(dealId, JSON.stringify(n)); } catch { /* best effort */ } };
+  // a recheck of chosen items is not told afterwards: its rows are read with `items` (#1739)
+  const keepNote = (dealId: string, n: { round?: string; wanted?: string; kind: RoundKind }) => { if (n.kind === 'items') return; try { if (o.local) o.local.write(noteName(dealId), JSON.stringify(n)); else notes.set(dealId, JSON.stringify(n)); } catch { /* best effort */ } };
   /**
    * A person's check of everything. It joins an open round that serves it; behind a round of another kind it writes
    * `wanted` and waits; otherwise it starts one. Then this PC works its share, and the request waits, outside the lane,
@@ -5395,7 +5403,7 @@ export function nodeAi(o: AiOptions) {
     return logged('checkAll', dealId, async () => {
       const c = await open(dealId); if (!c.ok) return c; const x = c.value; const n0 = seen.get(dealId) ?? 0;
       if (!x.recs.length) return fail({ kind: 'rejected', message: 'No documents have been indexed for this deal yet' });
-      if (!x.list.filter((it) => !x.owned(it)).length && !x.findings.length) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
+      if (kind !== 'items' && !x.list.filter((it) => !x.owned(it)).length && !x.findings.length) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
       const unknown = kind === 'items' ? unchosen(x, chosen ?? []) : undefined;
       if (unknown) return fail({ kind: 'rejected', message: unknown });
       if (kind === 'rest') {
@@ -5411,10 +5419,24 @@ export function nodeAi(o: AiOptions) {
         const { v, ob } = await look(dealId); await buryDead(dealId, v, ob, (R) => serves(R.def.kind, kind) && holds(dealId, R));   // a left round that does what was asked is finished, not paid for again
         const R = openRounds(v).find((r) => !r.end);
         if (R && serves(R.def.kind, kind)) { waitingOn.delete(dealId); roundId = R.def.id; await join(dealId, R); break; }
-        if (R || liveOpening(v)) { { const by = R ? { who: R.def.who, label: R.def.label } : { who: liveOpening(v)?.[1].who, label: liveOpening(v)?.[1].label }; waitingOn.set(dealId, someone(by, [whoAmI().who, by.who])); } if (!want && kind !== 'items') { want = `w_${ulid()}_${me}`; await say(dealId, { wanted: { id: want, kind, by: me, ...whoAmI() } }); } await sleep(poll); continue; }
+        if (R || liveOpening(v)) {
+          const by = R ? { who: R.def.who, label: R.def.label } : { who: liveOpening(v)?.[1].who, label: liveOpening(v)?.[1].label };
+          waitingOn.set(dealId, someone(by, [whoAmI().who, by.who]));
+          // a recheck of chosen items leaves no `wanted` line: no PC could carry it out, and none may start a whole check for it
+          if (!want && kind !== 'items') {
+            want = `w_${ulid()}_${me}`;
+            await say(dealId, { wanted: { id: want, kind, by: me, ...whoAmI() } });
+          }
+          await sleep(poll);
+          continue;
+        }
         let b: Awaited<ReturnType<typeof begin>>;
         waitingOn.delete(dealId);
-        try { b = await inLane(dealId, async () => begin(dealId, kind, first ? (first = false, { x, n: n0 }) : undefined, chosen)); } catch (e) { return unreachable(e) ? failure(e, '') : fail({ kind: 'failed', message: COULD_NOT }); }
+        const given = first ? { x, n: n0 } : undefined;
+        first = false;
+        try {
+          b = await inLane(dealId, async () => begin(dealId, kind, given, chosen));
+        } catch (e) { return unreachable(e) ? failure(e, '') : fail({ kind: 'failed', message: COULD_NOT }); }
         if (b.round) { roundId = b.round; break; }
         // yielded to another PC's round of the same kind, or (with no piece at all) nothing to do: look again
         if (b.empty) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
@@ -5454,7 +5476,11 @@ export function nodeAi(o: AiOptions) {
     const forget = () => { try { if (o.local) o.local.write(noteName(dealId), ''); else notes.delete(dealId); } catch { /* told again next time */ } };
     // a check wanted while out of touch that no round has met, with none under way that could still meet it: once back in
     // touch it is started (in place of an older "told it did not start")
-    if (n.wanted && !id) { if (openRounds(v).some((r) => !r.end) || liveOpening(v)) return undefined; forget(); return n.kind === 'first' || n.kind === 'items' ? undefined : { restart: n.kind }; }
+    if (n.wanted && !id) {
+      if (openRounds(v).some((r) => !r.end) || liveOpening(v)) return undefined;
+      forget();
+      return n.kind === 'first' || n.kind === 'items' ? undefined : { restart: n.kind };
+    }
     const R = keptRound(v, id);
     if (!R?.end) return undefined;
     forget();

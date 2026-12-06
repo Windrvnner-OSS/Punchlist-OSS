@@ -65,7 +65,7 @@ const ITEMS_ALONE = 'Checking chosen items again takes no deep or only-left opti
 /** The rows of the rechecked items as the checklist now shows them: what the person sees after the check. */
 async function rowsOf(store: Store, dealId: string, items: string[]) {
   const rows = await readChecklistRows(store, dealId);
-  return rows.ok ? rows.value.filter((row) => items.includes(row.id)) : [];
+  return rows.ok ? ok(rows.value.filter((row) => items.includes(row.id))) : rows;
 }
 
 export const CheckEverything = defineAction({
@@ -87,6 +87,7 @@ export const CheckEverything = defineAction({
     }
     store.endItemsCheck(input.dealId);
     if (!result.ok) return result;
-    return ok({ ...result.value, standing: await rowsOf(store, input.dealId, input.items) });
+    const standing = await rowsOf(store, input.dealId, input.items);
+    return standing.ok ? ok({ ...result.value, standing: standing.value }) : standing;
   },
 });

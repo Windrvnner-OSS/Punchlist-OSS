@@ -150,6 +150,17 @@ describe('the check everything action', () => {
       { at: recorded.at, offerDeep: recorded.offerDeep, left: recorded.left });
   });
 
+  it('does not report a recheck as done when the rows of the chosen items cannot be read', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const rows = await made.store.services.ai.checklist!(dealId);
+    const chosen = rows.ok ? rows.value.slice(0, 2).map((row) => row.id) : [];
+    made.store.services.ai.checklist = async () => ({ ok: false, error: { kind: 'unreachable', message: 'offline' } });
+    const result = await CheckEverything.run(made.store, { dealId, items: chosen });
+    expect(refusal(result)).toMatchObject({ kind: 'unreachable' });
+    expect(made.store.get().checks[dealId].busy).toBeUndefined();
+  });
+
   it('refuses to recheck items together with a deep check or the rest of one', async () => {
     const made = make();
     const dealId = await largeDeal(made);

@@ -6,10 +6,10 @@ export const coversEverything = (kind: RoundKind): kind is 'quick' | 'deep' => k
 
 /**
  * What requests a round can fulfill. Every manual round covers what the last round left out. A recheck of chosen
- * items fulfills no request but the first pass's, and no round but its own serves it: the chosen items differ.
+ * items fulfills no request, the first pass's included, and no round but its own serves it: the chosen items differ.
  */
 export function serves(have: RoundKind, want: RoundKind): boolean {
-  if (want === 'first') return true;
+  if (want === 'first') return have !== 'items';
   if (want === 'items' || have === 'items') return false;
   if (want === 'quick') return have === 'quick' || have === 'deep';
   if (want === 'deep') return have === 'deep';
