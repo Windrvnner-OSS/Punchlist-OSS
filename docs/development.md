@@ -75,7 +75,8 @@ if the host stops or restarts, or a newer `login --sso` replaces the attempt, th
 and `login --sso` must run again. A link works once. The account is kept for the life of the host.
 `login --status` exposes the host’s `waiting` flag when a request is paused on credential replacement.
 `tests/host/signInShared.test.ts` exercises replacement from a second connection, disconnect, and host shutdown.
-See [North setup](requirements.md#north-cohere) for client registration. `tests/host/northAccount.test.ts` uses a stand-in for the token endpoint.
+See [North setup](requirements.md#north-cohere) for client registration.
+`tests/host/northAccount.test.ts` uses a stand-in for the token endpoint.
 
 The workflow checks on GitHub cover static checks, ten test shards weighted by `tests/unit-times.json`, a `scale` job
 that runs `tests/backend/check-agent-scale.test.ts` alone on its own runner (its 180 s wall-clock budget is not
