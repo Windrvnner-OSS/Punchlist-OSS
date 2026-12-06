@@ -586,9 +586,10 @@ can settle a flagged item from the log alone. The round plan starts
 items at `glance` for a first pass, quick check, or check of what was left out, and at `check` for a deep check.
 A new item the look passes is written as a result; a finding or a look that could not tell is flagged, and the standard
 model settles it on the documents from the look, with any named arrivals, once every look in the round is in.
-The standard model also settles a sample of the passes again: a share of them (a tenth, at least five, as shipped, by
-the `limits.samplePercent` and `limits.sampleLeast` values in the control file, written into the round's plan so every
-PC draws with the ones it started with), drawn by hash of the round id and the item so every PC draws the same, and a
+Every item the look leaves as an open gap is settled again by the standard model on every check, searching afresh
+even when the documents have not changed. The standard model also settles a spot check of the ok passes again: as shipped a flat five (`limits.samplePercent`
+0 and `limits.sampleLeast` 5 in the control file, written into the round's plan so every PC draws with the ones it
+started with), drawn by hash of the round id and the item so every PC draws the same, and a
 sampled item's later line replaces its pass.
 A deep check skips the look and has the standard model judge every item.
 

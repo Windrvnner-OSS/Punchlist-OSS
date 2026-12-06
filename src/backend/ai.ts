@@ -3621,9 +3621,6 @@ export function nodeAi(o: AiOptions) {
     const readFor = new Map<string, Set<string>>(); const needOf = new Map<string, string>();
     /** each item's search trail in this check */
     const trailOf = new Map<string, Trail>();
-    // a gap already searched for on these same documents is not searched again: nothing has arrived that a search could find (cost)
-    // (and worded the same: a reworded item is searched for afresh, and never shows the old wording's searches)
-    const searched = (it: ChecklistItem) => { const l = prior.get(it.id); return l?.result === 'gap' && l.run === run && l.text === it.text && !!l.trail?.length; };
     const note = async (
       it: ChecklistItem,
       result: Outcome,
@@ -3633,9 +3630,7 @@ export function nodeAi(o: AiOptions) {
       const places = result === 'ok' ? more.where ?? [] : [];
       const where = places.flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...quoteFields(x) }] : []));
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
-      const trail = trailOf.get(it.id)?.length
-        ? { trail: trailOf.get(it.id)! }
-        : result === 'gap' && searched(it) ? { trail: prior.get(it.id)!.trail } : {};
+      const trail = trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)! } : {};
       const line = {
         item: it.id,
         text: it.text,
@@ -4006,12 +4001,10 @@ export function nodeAi(o: AiOptions) {
       }
       if (cited.length) await settleOwn(cited, own, true);
     };
-    /** a gap already searched for stays as it was: nothing has arrived that a search could find */
-    const keepGap = (it: ChecklistItem) => restore(it, prior.get(it.id)!);
     /** items with no documents to start from, put to the agent a few at a time, one run after another */
     const search = async (items: ChecklistItem[]) => {
-      for (const it of items.filter(searched)) await keepGap(it);
-      for (const part of batches(items.filter((it) => !searched(it)))) {
+      // every open gap is searched for again on every check, even on documents it was searched on before (decisions.md)
+      for (const part of batches(items)) {
         await place(part, await checkBatch(agentRun, part));
       }
     };
@@ -4112,8 +4105,7 @@ export function nodeAi(o: AiOptions) {
       }
       const searchable = open.filter((it) => !named.get(it.id)?.length);
       for (const it of open.filter((it) => named.get(it.id)?.length)) judge(it, 'held', []);
-      for (const it of searchable.filter(searched)) judge(it, 'none', prior.get(it.id)!.docs ?? []);
-      for (const part of batches(searchable.filter((it) => !searched(it)))) {
+      for (const part of batches(searchable)) {
         const out = await checkBatch(agentRun, part);
         for (const it of part) {
           const r = out.get(it.id)!;
@@ -4447,7 +4439,7 @@ export function nodeAi(o: AiOptions) {
      * standard model agrees it no longer stands. Then a sample of what the fast model passed, the share set by
      * `control.limits.samplePercent` (at least `sampleLeast`), is checked by the standard model too. Where they
      * disagree the standard model's answer stands; and if it overturns more than one in five of the sample,
-     * `offerDeep` says so.
+     * `offerDeep` says so. Every open gap is rechecked by the standard model on every check, outside the sample.
      *
      * The deep check (`deep`): the standard model on everything, no sample.
      *
@@ -5045,7 +5037,13 @@ export function nodeAi(o: AiOptions) {
   /** what a round came to, from its lines */
   function tally(dealId: string, R: RoundState, facts: Map<string, PieceFacts>) {
     const items = R.pieces.filter(isItem); const fs = R.pieces.filter((p) => !isItem(p)); let size = 0, overturned = 0, unread = 0;
-    for (const p of items) { const s = facts.get(p.key)?.sample?.sample; if (!s) continue; size++; if (!s.after || s.after === 'unsettled') unread++; else if (s.after !== s.before) overturned++; }
+    for (const p of items) {
+      const s = facts.get(p.key)?.sample?.sample;
+      // an open gap is rechecked outside the spot check, so it is not counted in it
+      if (!s || s.before === 'gap') continue;
+      size++;
+      if (!s.after || s.after === 'unsettled') unread++; else if (s.after !== s.before) overturned++;
+    }
     if (R.def.kind === 'quick') for (const p of fs) { const x = facts.get(p.key); if (x?.fast?.stands !== true || !x.standard) continue; size++; if (x.standard.stands === null) unread++; else if (x.standard.marked) overturned++; }
     const raised = items.filter((p) => { const l = facts.get(p.key)?.result; return l?.result === 'finding' && l.finding === findingIdFor(dealId, R.def.docs, itemOf(p)); });
     return {

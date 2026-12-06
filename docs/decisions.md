@@ -518,8 +518,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   steps, and an item the agent has not answered is a gap, never dropped.
 - The first pass checks the documents against the checklist in batches; a run never stops to ask a person. It runs
   the check loop above.
-- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned. It runs the check loop above on every item.
-- The standard model's sample of passes is a tenth of them, at least five, set by `limits.samplePercent` (10) and `limits.sampleLeast` (5) in the control file (#1553).
+- Check again runs the fast model on everything, then the standard model to confirm what it flags, every open gap and a sample of the ok items, and offers **Check Again in Depth** when too much is overturned. It runs the check loop above on every item.
+- Every check rechecks every open gap with the standard model, searching afresh even when the documents have not
+  changed. The standard model's spot-check of the other passes (ok items) is a flat 5 of them (all when fewer),
+  set by `limits.samplePercent` (0) and `limits.sampleLeast` (5) in the control file (#1553).
 - Deal status reports incomplete checks and unchecked items. A check requested out of sync starts after sync
   returns. The host reads ongoing and shared check state through `watchChecks`.
 - A gap shows its search trail ("Searched for …").
