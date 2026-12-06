@@ -87,6 +87,8 @@ test('a checklist is read, previewed and brought in, and a check settles it', as
   expect(sum('calls')).toBeGreaterThan(0);
   expect(sum('unreported')).toBe(sum('calls'));
   expect(sum('inputTokens')).toBe(0);
+  // the failure log is off by default, so nothing is kept
+  expect(done(await pc.json('failures'))).toEqual([]);
 }, processTimeout * 4);
 
 test('a finding is read, reviewed, edited, closed, refreshed, deleted and restored, history kept', async () => {

@@ -263,16 +263,14 @@ async function login(context: Context): Promise<number> {
   if ([sso, callback, status].filter(Boolean).length > 1) {
     return report.usage(row.name, 'Use one of --sso, --callback or --status.');
   }
-  if (status) {
-    return report.show(row.name, null, await client.dispatch({ name: row.entries[0], input: { status: true } }));
-  }
   if (sso) return startAccountSignIn(context);
   if (callback) return submitSignInSecret(context, true);
   const result = await client.dispatch({ name: row.entries[0], input: { status: true } });
-  if (!result.ok) return report.show(row.name, null, result);
-  const methods = result.value.kind === 'action' ? result.value.data as { apiKey?: boolean; sso?: boolean } : undefined;
-  if (methods?.apiKey) return submitSignInSecret(context, false);
-  if (methods?.sso) return startAccountSignIn(context);
+  if (status || !result.ok) return report.show(row.name, null, result);
+  const methods = result.value.kind === 'action' ? result.value.data as { apiKey?: unknown; sso?: unknown } : undefined;
+  if (methods?.apiKey === true) return submitSignInSecret(context, false);
+  if (methods?.apiKey !== false || typeof methods.sso !== 'boolean') return report.show(row.name, null, result);
+  if (methods.sso) return startAccountSignIn(context);
   return report.show(row.name, null, fail(invalid('No sign-in method is available.')));
 }
 

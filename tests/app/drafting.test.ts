@@ -110,6 +110,8 @@ it('shares single-request rules while Draft all limits replacements on a portfol
     at: q.updatedAt, opId: 'op_example' };
   for (const [record, single, batch] of [
     [q, true, true], [{ ...q, draft }, true, false], [{ ...q, draft: { ...draft, status: 'failed' } }, true, true],
+    // a draft that found nothing is asked again, as new documents may answer it
+    [{ ...q, draft: { ...draft, status: 'none', text: '' } }, true, true],
     [{ ...q, text: q.text + '?', draft }, true, true], [{ ...q, response: TYPED }, true, false],
     [{ ...q, text: ' ' }, false, false], [{ ...q, status: 'closed' }, false, false],
   ] as const) {

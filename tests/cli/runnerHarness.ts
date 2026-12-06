@@ -152,6 +152,6 @@ export function setup(options: Options = {}) {
     io: { stdin, stdout, stderr }, connect: async () => ok(client),
   });
   const wrote = (name: string) => calls.filter((call) => call.name === name);
-  return { go, calls, confirms, out, err, home, wrote, staged };
+  return { go, calls, confirms, out, err, home, wrote, staged, stdin };
 }
 

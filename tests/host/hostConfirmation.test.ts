@@ -9,6 +9,7 @@ import type { ActionOutcome, CatalogRequest } from '../../src/app/dispatchCatalo
 import { connectLocal } from '../../src/host/localSocket';
 import { ownershipEndpoint } from '../../src/host/ownership';
 import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+import { rawPublicHello } from './publicHelloFixture';
 import {
   base, buildFixture, cleanFixture, fixture, fixtureCall, fixtureConnector,
   processHost, processTimeout, readDurable, seed,
@@ -437,8 +438,13 @@ test('incompatible and malformed public frames retire only the sending connectio
       const raw = await connectLocal(endpoint);
       try {
         const frames = readFrames(raw);
-        expect((await frames.next()).value).toMatchObject({ kind: 'hello', epoch: outside.epoch });
-        await writeFrame(raw, { kind: 'hello', version, installId: outside.installId, epoch: null });
+        if (version === WIRE_VERSION) {
+          await expect(rawPublicHello(raw, frames, options.install)).resolves.toMatchObject({ epoch: outside.epoch });
+        } else {
+          await writeFrame(raw, {
+            kind: 'publicClientHello', version, installId: outside.installId, challenge: 'ab'.repeat(32),
+          });
+        }
         if (version === WIRE_VERSION) raw.write('{"kind":"request","id":"malformed","method":42,"payload":null}\n');
         expect((await frames.next()).done).toBe(true);
       } finally {

@@ -223,7 +223,18 @@ unusable one fails and the chat asks it again in a new conversation, as it does 
 The CLI starts `host.mjs` only if it cannot connect to its install's local endpoint. The host reserves ownership
 before composing the backend and booting the Store. Inherited process IPC reports startup success or failure.
 Commands then use the local catalog endpoint, with a user-scoped named pipe on Windows or a private Unix socket
-on Linux. The handshake checks the protocol version and install identity. Each host process has its own epoch.
+on Linux. The handshake checks the protocol version and canonical install ID. Each host process has its own epoch.
+
+The caller sends a fresh challenge and checks the host's proof before opening the catalog channel. The owning host
+with outside access enabled replaces the per-start key in the canonical install home. Linux restricts the file to
+the current user and Windows protects it with current-user DPAPI bound to the install ID. The key is never sent
+over either transport (#1884).
+
+Both ends bound the public hello to 4 KiB before the line feed and close the peer if the exchange exceeds
+`control.timings.hostHello`. A connector timeout before proof verification reports the endpoint busy without
+starting another host. An invalid proof or unreadable key refuses the connection. Later public requests allow
+48 MiB per frame before the line feed. File staging sends the whole file in decoded chunks of up to 32 MiB, and
+replies keep their existing payloads, including the full worksheet for `ReadSheet` without a range (#1884).
 
 `src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. `team` uses the configured
 shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
@@ -381,9 +392,14 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   Oversized documents or rows beyond the cache budget stream through a bounded read buffer.
   The local meaning worker runs inference, vector storage, and cosine scans in a worker tied to the open backend.
   The worker loads weights from local files on demand and handles ranks between ingestion batches.
-  After a worker exits, subsequent requests can restart it with a fixed delay and the existing inference retry budget.
-  A successful put or rank restores that budget. Shutdown gives pending calls time to finish before it terminates
-  a worker that cannot close.
+  Replies and batch acknowledgments reset a shared inactivity window (`timings.modelCall`). When all work is
+  waiting for the host to produce a document batch, the window pauses. If the worker stalls, the client fails
+  the waiting calls and requests termination.
+  Requests share a replacement that starts after the old worker exits and a fixed delay passes. Each caller waits
+  at most `timings.modelCall` for it without canceling that replacement. Each replayable request has its own restart
+  budget (`limits.aiRetries`). An interrupted document stream is not replayed, leaving the document pending for the
+  next indexing pass. Shutdown gives pending calls time to finish before it terminates a worker that cannot close,
+  and prevents any replacement from starting.
 - **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
   threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
   grid, labeled by sheet and cell. Cited cells use grid values.
@@ -618,13 +634,15 @@ A deal's checklist is made up of its own item records, linked to the findings an
   that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. Apply uses
   the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handle.
-- **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then proposes titles
-  and matches (`issuesList` in `src/backend/ai.ts`). `import issues --preview` pages the points and destinations
-  without writing deal records or attaching the file. Applying previewed points attaches the exact bytes the preview
-  read without another model call. Apply uses the join rules in `src/app/issuesListJoins.ts` and refuses if its
-  destinations changed while queued. Points on findings
-  in two versions wait. Apply returns an Undo handle for a write. `remove issues <list>` takes the list number from
-  Findings or the preview and confirms the removal before dispatching it.
+- **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then sorts points by
+  workstream and checks for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in
+  `src/backend/issuesListReplies.ts` use the shared retry budget without a separate repair request. A cutoff fails
+  the whole-file read. Sorting and match confirmation can keep entries before the last and ask about the rest.
+  `import issues --preview` pages the points and destinations without writing deal records or attaching the file.
+  Applying previewed points attaches the exact bytes the preview read without another model call.
+  Apply uses the join rules in `src/app/issuesListJoins.ts` and refuses if its destinations changed while queued.
+  Points on findings in two versions wait. Apply returns an Undo handle for a write.
+  `remove issues <list>` takes the list number from `findings` or the preview and asks for confirmation.
 - **A reviewed checklist import** uses a host-held preview handle. Other file previews use staged bytes and report
   proposed writes before approval. They do not save unsubmitted form data.
 - **The deal memo** (`src/app/memo.ts`, `src/domain/memo.ts`, `src/domain/memoDoc.ts`) asks the model only for the summary and each open finding's rating. Everything else is worked out from the records, and LibreOffice turns the result into Word and PDF files.
