@@ -352,7 +352,11 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   for the same content (a timestamp, who made the change, or the model's workstream choice) must be listed as a
   bookkeeping field in `src/domain/versions.ts`. Otherwise, records with derived IDs clash when they should not.
 - **Clashes stay local to one record.** A line built on a version that hasn't arrived yet is held back until that version arrives, without pausing the rest of the deal. A held line more than a day old is let go and shown as a choice (`letGoStuck`).
-- **Nothing is thrown away.** Every version that is not kept becomes a deletion entry under **Deleted** (`src/app/commands/keptVersions.ts`). When a deal is deleted on one PC, another PC keeps any changes the deleting PC hadn't seen, as a recovered copy (`src/domain/recovered.ts`).
+- **Nothing is thrown away.** Every distinct version that is not kept becomes an entry under **Deleted**
+  (`src/app/commands/keptVersions.ts`). Undo of a choice restores the deletion snapshots it displaced. While a
+  conflict is open, **Deleted** hides only entries or copies whose snapshots match a competing version. When a deal
+  is deleted on one PC, another PC keeps changes the deleting PC hadn't seen as a recovered copy
+  (`src/domain/recovered.ts`).
 - **A local copy guards against sync loss.** Each PC keeps its own files outside the synced folder, and restores any lines that the shared copy loses, even when the shared folder lost all of them and the PC lost its install files too.
 - **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.
 - **Files are written safely.** A file that is replaced in full is written beside the old file, flushed, and then moved over it. When a sync client or virus scanner holds a file, the app waits briefly for it.
@@ -360,7 +364,8 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 - At startup, the app reads the list of deals first and each deal's files in the background. A deal that a person opens moves to the front of the queue.
 
 The Store keeps clashing records in `state.conflicts`, returns the alternatives through `Conflicts`, and refuses any
-write except the person's choice (`ResolveConflict`). `sameContent` and `distinctVersions` in
+write except the person's choice (`ResolveConflict`). Restoring a set-aside entry beside a choice does not supersede
+the versions the choice joined, so they can stand again if the choice is undone. `sameContent` and `distinctVersions` in
 `src/domain/versions.ts` define what counts as "the same" and the order that every PC agrees on.
 
 Some things are left out on purpose: a coordinator, edit leases, host handover, and compaction. The design relies on OneDrive behavior that can't be tested here: programs can write in the synced folder, changes arrive within a minute, and a file changed in two places is kept as two files.

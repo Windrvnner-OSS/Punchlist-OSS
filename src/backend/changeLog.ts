@@ -21,6 +21,7 @@
 import { sameContent } from '../domain/versions';
 import type { AuditEntry, RecordKind } from '../domain/model';
 import { DraftFold } from './changeLogDrafts';
+import { basesForBesideWrite } from './changeLogBases';
 import {
   bookkeepingGivesWay,
   restoredTwiceGivesWay,
@@ -441,13 +442,8 @@ export class Combined {
   bases(kind: RecordKind, id: string, asHad = false): string[] {
     return this.state(kind, id, asHad).tips;
   }
-  /**
-   * What a version written beside the record's current one is based on: what the current one was based on, so the two
-   * stand side by side.
-   */
   basesBeside(kind: RecordKind, id: string, asHad = false): string[] {
-    const tips = this.state(kind, id, asHad).tips;
-    return [...new Set(tips.flatMap((tip) => this.vers.get(tip)?.base ?? []))];
+    return basesForBesideWrite(this.state(kind, id, asHad).tips, this.graph);
   }
   /**
    * The version of another record written in the same line as this one (the deletion note written with a delete), if
