@@ -916,7 +916,11 @@ export class LogRepository implements Repository {
     const h = st.heads[0]; const envelope = { schema: Math.max(...st.heads.map((v) => v.schema)), kind, rev: st.rev, updatedAt: h.at, data: h.data };
     if (st.heads.length === 1) {
       const alike = st.tips.length > 1 ? st.tips.flatMap((t) => { const v = this.view.version(t); return v && !v.del ? [{ by: v.by, from: v.from, ...(v.pc === this.id ? { here: true as const } : {}) }] : []; }) : [];
-      return { kind, id, rev: st.rev, envelope, ...(alike.length > 1 ? { alike } : {}) };
+      return {
+        kind, id, rev: st.rev, envelope,
+        ...(alike.length > 1 ? { alike } : {}),
+        ...(kind === 'tombstone' ? { tombstoneFrom: h.from } : {}),
+      };
     }
     // a deleted version carries the copy its deletion note kept, so a person choosing sees the words that were deleted
     const held = (v: (typeof st.heads)[number]) => (this.view.lineMate(v, 'tombstone', id)?.data as { snapshot?: unknown } | undefined)?.snapshot;
@@ -1202,7 +1206,10 @@ export class LogRepository implements Repository {
     const { kind, id, data } = write;
     const was = write.keepsSchema ? this.loaded(kind, id, had)?.envelope.schema : undefined;
     const base = write.beside ? this.view.basesBeside(kind, id, had) : this.view.bases(kind, id, had);
-    recs.push({ kind, id, ver: nextVersion(), base, data, schema: Math.max(was ?? 0, schemaOf(kind, data)) });
+    recs.push({
+      kind, id, ver: nextVersion(), base, data, schema: Math.max(was ?? 0, schemaOf(kind, data)),
+      ...(write.beside ? { beside: true } : {}),
+    });
     if (write.expectedRev !== null) return;
     // When a clash is copied, its versions stand beside the new record.
     for (const other of write.alongside ?? []) {

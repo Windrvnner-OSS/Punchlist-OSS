@@ -442,12 +442,16 @@ export class Combined {
     return this.state(kind, id, asHad).tips;
   }
   /**
-   * What a version written beside the record's current one is based on: what the current one was based on, so the two
-   * stand side by side.
+   * A write beside a normal version shares its bases. Beside a choice, it bases on the alternatives' parents
+   * instead, so Undo of the choice can bring back its alternatives without the beside write replacing them (#1928).
    */
   basesBeside(kind: RecordKind, id: string, asHad = false): string[] {
-    const tips = this.state(kind, id, asHad).tips;
-    return [...new Set(tips.flatMap((tip) => this.vers.get(tip)?.base ?? []))];
+    const bases = this.state(kind, id, asHad).tips.map((tip) => this.vers.get(tip)?.base ?? []);
+    const alternatives = new Set(bases.filter((parents) => parents.length > 1).flat());
+    const beside = bases.flatMap((parents) =>
+      parents.length < 2 ? parents : parents.flatMap((parent) => this.vers.get(parent)?.base ?? []));
+    // An equivalent tip can also name an alternative from the choice. Keep those alternatives unconsumed.
+    return [...new Set(beside)].filter((parent) => !alternatives.has(parent));
   }
   /**
    * The version of another record written in the same line as this one (the deletion note written with a delete), if

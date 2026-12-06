@@ -26,7 +26,16 @@ export type { Delete, ExpectedMembers, Seen, Transaction, Version, Write } from 
  * one that `resolves` every listed version. One record's versions never affect another record.
  */
 /** `alike`: where versions written on several PCs, each without knowing of the others, say the same and so are one, who wrote each */
-export interface Loaded { kind: RecordKind; id: string; rev: number; envelope: Envelope; conflict?: Version[]; alike?: { by: string; from: string; here?: true }[] }
+export interface Loaded {
+  kind: RecordKind;
+  id: string;
+  rev: number;
+  envelope: Envelope;
+  conflict?: Version[];
+  alike?: { by: string; from: string; here?: true }[];
+  /** The writer PC of a lone deletion note; unlike a clash, it has no version metadata in `conflict`. */
+  tombstoneFrom?: string;
+}
 
 /** What a backend that shares records between PCs can say about the others. */
 export interface SyncState {
