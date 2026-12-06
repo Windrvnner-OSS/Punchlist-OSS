@@ -31,7 +31,10 @@ function northStandIn(holder: { get(): Promise<string> }) {
   return service;
 }
 
-async function waitFor(check: () => boolean, ms = processTimeout / 4) {
+// A slow disk (Windows flushes of up to 1.9 s, #131) can hold the host's sign-in past a 6 s wait.
+const READY_WAIT_MS = 15_000;
+
+async function waitFor(check: () => boolean, ms = READY_WAIT_MS) {
   for (const start = Date.now(); !check() && Date.now() - start < ms;) await new Promise((r) => setTimeout(r, 25));
   return check();
 }

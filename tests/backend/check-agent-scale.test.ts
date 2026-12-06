@@ -91,10 +91,12 @@ it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, 
     shared: new Mem(), installId: 'pc', agent: agent(), checklist: () => ({ broad: items, product: [], sector: [] }),
   } as never);
   await deal(s.repo);
+  const startedAt = performance.now();
   const before = process.cpuUsage();
   val(await s.ai.firstPass('d1'));
   const spent = process.cpuUsage(before);
   const cpuMs = (spent.user + spent.system) / 1000;
+  const wallMs = performance.now() - startedAt;
   const rows = val(await s.ai.checklist('d1'));
   const prompts = s.agentCalls.map((call) => call.prompt).join('\n');
   const attachments = room.filter((r) => r.folder === ATTACHED);
@@ -119,8 +121,10 @@ it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, 
   expect(rows.filter((r) => r.result === 'finding')).toHaveLength(planted.size);
   await expectAttachmentFindings(s.repo, attachments);
   // The budget counts CPU time of this process, which stays near 90 s when a starved runner stretches the wall clock to
-  // 225 s (#131). Waiting that uses no CPU is bounded by the test's own 300 s deadline.
+  // 225 s (#131). Waiting that uses no CPU is bounded by the wall limit, set between the slowest run seen and the
+  // test's own 300 s deadline.
   expect(cpuMs).toBeLessThan(180_000);
+  expect(wallMs).toBeLessThan(270_000);
 }, 300_000);
 
 async function expectAttachmentFindings(repo: ReturnType<typeof setup>['repo'], attachments: typeof room) {

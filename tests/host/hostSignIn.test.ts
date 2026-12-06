@@ -36,7 +36,7 @@ it('pastes a key into the holder and every view of that holder sees it', async (
   expect((await holder.get()) === canary).toBe(true);
   holder.clear();
   expect(resultValue(await second.status()).signedIn).toBe(false);
-}, processTimeout);
+});
 
 it.each([
   [`refused-${canary}`, 'invalid'],
@@ -59,7 +59,7 @@ it('offers no SSO when no browser sign-in is configured', async () => {
     ok: false,
     error: { kind: 'rejected', reason: 'unavailable', message: 'Single sign-on is not configured for this host.' },
   });
-}, processTimeout);
+});
 
 it('starts signed out on restart and fails model calls without waiting', async () => {
   vi.useFakeTimers();
@@ -77,7 +77,7 @@ it('starts signed out on restart and fails model calls without waiting', async (
   } finally {
     vi.useRealTimers();
   }
-}, processTimeout);
+});
 
 it('exposes the same sign-in service from the active host runtime', async () => {
   const { signin } = session();

@@ -151,7 +151,7 @@ test('a sign-in during a folder choice does not release the choice', async () =>
   expect(setup.busy()).toBe(true);
   release.resolve();
   await first;
-}, processTimeout);
+});
 
 test('a second folder choice while one is being made is refused', async () => {
   const profile = freshProfile();
@@ -176,7 +176,7 @@ test('a provider refusal that quotes the key does not reach the reply', async ()
   const setup = hostSetup({ place, signin: leaky });
   const reply = await setup({ method: 'catalog.dispatch', payload: { name: 'SignIn', input: { key } } });
   expect(JSON.stringify(reply)).not.toContain(key);
-}, processTimeout);
+});
 
 test('while a folder is being chosen the route reports busy, so other requests stay on it', async () => {
   const release = deferred<void>();
@@ -192,4 +192,4 @@ test('while a folder is being chosen the route reports busy, so other requests s
   release.resolve();
   await first;
   expect(setup.busy()).toBe(false);
-}, processTimeout);
+});
