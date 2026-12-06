@@ -123,6 +123,16 @@ const sessionReadsAndActions: CoverageRow[] = [
     command: 'discard',
   },
   {
+    id: 'shell#A28b',
+    what: 'Dismiss a notice, including a kept recovery notice saved on this PC.',
+    command: 'dismiss notices',
+  },
+  {
+    id: 'shell#A28c',
+    what: "Run the action a notice offers, such as Retry now or Reload.",
+    command: 'run notices',
+  },
+  {
     id: 'shell#A27c',
     what: 'See the list of interrupted actions.',
     command: 'status',
