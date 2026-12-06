@@ -7,7 +7,7 @@ import { loadedDeal } from './loadedDeal';
 
 export const MarkQuestionsSeen = defineAction({
   name: 'MarkQuestionsSeen',
-  description: 'Clear the Changed mark on this PC. For example, mark questions 4 9 seen.',
+  description: 'Clear the Changed mark on this PC. For example, mark questions 4 9 --seen.',
   confirms: false,
   input: z.object({
     dealId: DealId,

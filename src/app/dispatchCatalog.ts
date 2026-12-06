@@ -49,7 +49,7 @@ type InputEntry = { kind: CatalogEntry['kind']; name: string; input: z.ZodType }
 function lookupRefusal(entry: InputEntry, input: unknown, slot: ReferenceSlot, refusal: Failure) {
   const parsed = entry.input.safeParse(input);
   if (!parsed.success) {
-    return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error);
+    return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error, true);
   }
   if (refusal.kind === 'invalid' && entry.kind === 'command') {
     return fail(invalid(refusal.message, { [slot]: refusal.message }));
@@ -94,7 +94,7 @@ function parseCatalogInput(
   if (!adapted.ok) return adapted;
   const parsed = schema.safeParse(adapted.value);
   if (!parsed.success) {
-    return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error);
+    return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error, true);
   }
   return ok(structuredClone(parsed.data));
 }
