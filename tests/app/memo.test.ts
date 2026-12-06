@@ -53,7 +53,7 @@ it.each(['/memo.docx', '/memo.pdf'])('does no generation when the destination %s
 });
 
 it('names the saved Word file when the PDF write fails and retries only the PDF without new model work', async () => {
-  const { store, dealId, memo, document, checkPath, writePath, docx, pdf } = await setup();
+  const { store, dealId, memo, document, checkPath, writePath, pdf } = await setup();
   const input = { dealId, to: '/memo.pdf' };
   writePath.mockImplementationOnce(async (path: string) => ok({ path }));
   writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
@@ -66,9 +66,22 @@ it('names the saved Word file when the PDF write fails and retries only the PDF 
   expect(await MakeDealMemo.run(store, input)).toEqual(ok({ files: files('/memo') }));
   expect(checkPath.mock.calls.map(([path]) => path)).toEqual(['/memo.pdf']);
   expect(writePath.mock.calls).toEqual([['/memo.pdf', pdf]]);
-  expect(docx).toBeDefined();
   expect(memo).toHaveBeenCalledTimes(1);
   expect(document).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the saved file and the bytes when the unsaved destination is refused on retry', async () => {
+  const { store, dealId, memo, checkPath, writePath, pdf } = await setup();
+  writePath.mockImplementationOnce(async (path: string) => ok({ path }));
+  writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
+  await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' });
+  checkPath.mockImplementationOnce(async () => fail({ kind: 'conflict', message: 'Already exists' }));
+  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' })).toMatchObject({ ok: false });
+  writePath.mockClear();
+  // the opposite extension names the same destination, so the retained bytes are reused
+  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.DOCX' })).toEqual(ok({ files: files('/memo') }));
+  expect(writePath.mock.calls).toEqual([['/memo.pdf', pdf]]);
+  expect(memo).toHaveBeenCalledTimes(1);
 });
 
 it('retries both files when the Word write failed and nothing was saved', async () => {
