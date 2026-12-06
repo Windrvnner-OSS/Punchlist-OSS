@@ -6,7 +6,7 @@
  * when it runs out; a refresh the account refuses starts a new sign-in whose link shows in the status.
  */
 import type { Credential, TokenHolder } from '../backend/signInToken';
-import { SERVICE } from '../control';
+import { control, SERVICE } from '../control';
 import { SIGN_IN_WAIT_MS, type BrowserSignIn } from './oauth';
 
 export interface AccountHost {
@@ -42,6 +42,13 @@ function renewAt(credential: Credential, renew: () => void) {
   return setTimeout(renew, waitUntil(credential.expiresAt)).unref();
 }
 
+/** A renewal whose request can be sent again without asking the person to sign in (#1892). */
+export class RefreshUnavailable extends Error {
+  constructor() {
+    super('The account sign-in service could not be reached.');
+  }
+}
+
 export interface AccountFlow {
   signIn(io: BrowserSignIn): Promise<Credential>;
   hasRefresh(): boolean;
@@ -49,7 +56,8 @@ export interface AccountFlow {
 }
 
 function openAttempt(
-  mine: Attempt, flow: AccountFlow, deadline: AbortSignal, finish: (credential?: Credential) => boolean,
+  mine: Attempt, flow: AccountFlow, deadline: AbortSignal,
+  finish: (credential?: Credential, error?: unknown) => boolean,
 ) {
   let ready!: (linked: true) => void;
   const linked = new Promise<true>((resolve) => {
@@ -66,7 +74,7 @@ function openAttempt(
       mine.submit = submit;
     },
   }).then((credential) => finish(signal.aborted ? undefined : credential),
-    () => finish());
+    (error: unknown) => finish(undefined, error));
   mine.started = Promise.race([linked, mine.done]);
   return mine.started;
 }
@@ -77,11 +85,25 @@ export function accountHost(
   let attempt: Attempt | undefined;
   let problem: string | undefined;
   let renewal: ReturnType<typeof setTimeout> | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
 
-  function finishAttempt(mine: Attempt, credential?: Credential) {
+  /** A temporary outage starts another renewal cycle without a new browser approval (#1892). */
+  function retryRenewal() {
+    holder.expectRenewal(flow.hasRefresh());
+    retry = setTimeout(() => {
+      retry = undefined;
+      void host.renew();
+    }, control.timings.aiRetryWait).unref();
+  }
+
+  function finishAttempt(mine: Attempt, credential?: Credential, error?: unknown) {
     if (attempt !== mine) return false;
     attempt = undefined;
+    if (!credential && error instanceof RefreshUnavailable) {
+      retryRenewal();
+      return false;
+    }
     if (!credential) {
       problem = `Signing in to ${SERVICE} with the account did not work.`;
       holder.expectRenewal(false);
@@ -100,13 +122,15 @@ export function accountHost(
   const host: AccountHost = {
     async start() {
       if (closed) return false;
+      clearTimeout(retry);
+      retry = undefined;
       // Do not interrupt a refresh exchange for another request to use the same rotating token.
       if (attempt?.started && !attempt.link && flow.hasRefresh()) return attempt.started;
       attempt?.controller.abort();
       const mine: Attempt = { controller: new AbortController() };
       attempt = mine;
       problem = undefined;
-      return openAttempt(mine, flow, deadline(), (credential) => finishAttempt(mine, credential));
+      return openAttempt(mine, flow, deadline(), (credential, error) => finishAttempt(mine, credential, error));
     },
     async complete(address) {
       const pending = attempt;
@@ -117,11 +141,13 @@ export function accountHost(
     problem: () => problem,
     async renew() {
       // with no refresh token kept there is nothing to renew, and a sign-in waits for someone to ask for it
-      if (!closed && !attempt && flow.hasRefresh()) await host.start();
+      if (!closed && !attempt && !retry && flow.hasRefresh()) await host.start();
     },
     cancel() {
       holder.expectRenewal(false);
       clearTimeout(renewal);
+      clearTimeout(retry);
+      retry = undefined;
       attempt?.controller.abort();
       attempt = undefined;
       problem = undefined;

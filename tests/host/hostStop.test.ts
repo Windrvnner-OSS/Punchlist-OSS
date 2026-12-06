@@ -2,7 +2,9 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { connectLocal } from '../../src/host/localSocket';
 import { installIdentity, ownershipEndpoint } from '../../src/host/ownership';
-import { handshake, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+import { receivePublicHello } from '../../src/host/publicHello';
+import { readPublicHostKey } from '../../src/host/publicHostKey';
+import { readFrames, writeFrame } from '../../src/host/socketFrames';
 import {
   beginEdit, buildFixture, cleanFixture, fixture, fixtureConnector, output, processHost,
   processTimeout, readDurable, seed,
@@ -15,9 +17,8 @@ afterAll(() => cleanFixture());
 async function stopSocket(options: ReturnType<typeof fixture>) {
   const socket = await connectLocal(await ownershipEndpoint(options.install));
   const frames = readFrames(socket);
-  await handshake(socket, frames, {
-    kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(options.install), epoch: null,
-  });
+  const installId = await installIdentity(options.install);
+  await receivePublicHello(socket, frames, installId, (signal) => readPublicHostKey(options.install, installId, signal), true);
   return {
     async acknowledge() {
       await writeFrame(socket, { kind: 'request', id: 'stop', method: 'host.stop', payload: null });

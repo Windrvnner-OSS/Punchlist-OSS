@@ -79,6 +79,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('deals', ['ListDeals', 'ListAvailableDeals', 'GetDeal'], {
     by: [get('GetDeal'), { entry: 'ListAvailableDeals', when: { flag: 'available' } }, { entry: 'ListDeals' }],
   }),
+  row('failures', ['ListFailures']),
   row('add deals', ['CreateDeal']),
   row('edit deals', ['EditDeal']),
   row('delete deals', ['DeleteDeal']),

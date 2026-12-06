@@ -15,10 +15,20 @@ import { startHost, type RunningHost } from './lifecycle';
 import { hostMeaning } from './meaningWorkerClient';
 import { hostServices, type FolderRuntime } from './runtime';
 import { inTouchWith, machineIdentity } from './platform';
-import { resolveInstall } from './install';
+import { resolveInstall, type Install } from './install';
 import { installIdentity, startOwned } from './ownership';
+import { answerPublicHello, type PublicProofHost } from './publicHello';
+import { publishPublicHostKey } from './publicHostKey';
+import {
+  MAX_FRAME_BYTES, MAX_HELLO_BYTES, readFrames, WIRE_VERSION, writeFrame, type Hello, type WireFrame,
+} from './socketFrames';
 import { hostStopPeer } from './stopPeer';
-import { handshake, readFrames, WIRE_VERSION, writeFrame, type Hello, type WireFrame } from './socketFrames';
+
+/** What a peer needs from the host to stop it or to let its replies finish. */
+interface HostEnding {
+  stop: ReturnType<typeof hostStopPeer>;
+  replies: Set<Promise<void>>;
+}
 
 const requestFailed = (error: unknown) => failedWith('The Punchlist host request failed', error);
 
@@ -27,8 +37,7 @@ function reportFolderSwitch(result: Result<void>) {
 }
 
 async function publicPeer(
-  socket: Duplex, local: Hello, host: RunningHost, setup: ReturnType<typeof hostSetup>,
-  stop: ReturnType<typeof hostStopPeer>, replies: Set<Promise<void>>,
+  socket: Duplex, local: PublicProofHost, host: RunningHost, setup: ReturnType<typeof hostSetup>, ending: HostEnding,
 ) {
   const peer = new AbortController();
   const detach = () => peer.abort();
@@ -57,22 +66,29 @@ async function publicPeer(
     }).then(reportFolderSwitch);
   }
 
+  /** A lifecycle peer may only stop the host; a stopping host answers nothing else. */
+  function route(frame: Extract<WireFrame, { kind: 'request' }>, lifecycle: boolean) {
+    const { stop, replies } = ending;
+    if (frame.method === 'host.stop') {
+      void stop.request(socket, frame).catch(() => socket.destroy());
+    } else if (lifecycle || stop.socket()) {
+      const payload = unavailable(lifecycle
+        ? 'This connection can only stop the Punchlist host.' : 'The Punchlist host is stopping.');
+      void writeFrame(socket, { kind: 'response', id: frame.id, payload }).catch(() => socket.destroy());
+    } else {
+      const reply = receive({ ...frame, method: frame.method }).catch(() => { socket.destroy(); });
+      replies.add(reply);
+      void reply.then(() => replies.delete(reply));
+    }
+  }
+
   try {
-    const frames = readFrames(socket);
-    await handshake(socket, frames, local);
+    const frames = readFrames(socket, MAX_HELLO_BYTES, MAX_FRAME_BYTES);
+    const lifecycle = await answerPublicHello(socket, frames, local);
     for await (const frame of frames) {
       if (frame.kind !== 'request') break;
       // #1739: Continue reading so disconnect can retire the peer while an admitted request is waiting.
-      if (frame.method === 'host.stop') {
-        void stop.request(socket, frame).catch(() => socket.destroy());
-      } else if (stop.socket()) {
-        const payload = unavailable('The Punchlist host is stopping.');
-        void writeFrame(socket, { kind: 'response', id: frame.id, payload }).catch(() => socket.destroy());
-      } else {
-        const reply = receive({ ...frame, method: frame.method }).catch(() => { socket.destroy(); });
-        replies.add(reply);
-        void reply.then(() => replies.delete(reply));
-      }
+      route(frame, lifecycle);
     }
   } catch {
     // #1739: Malformed frames and disconnected peers end only this connection.
@@ -80,6 +96,18 @@ async function publicPeer(
     detach();
     socket.destroy();
   }
+}
+
+async function publicPeerHandler(
+  install: Install, local: Pick<PublicProofHost, 'installId' | 'epoch'>, host: RunningHost,
+  setup: ReturnType<typeof hostSetup>, peers: Set<Duplex>, ending: HostEnding,
+) {
+  const proof = { ...local, key: await publishPublicHostKey(install, local.installId) };
+  return (peer: Duplex) => {
+    peers.add(peer);
+    peer.once('close', () => peers.delete(peer));
+    void publicPeer(peer, proof, host, setup, ending);
+  };
 }
 
 // The launcher can disconnect after hello without stopping the host. Only an explicit shutdown drains it.
@@ -128,9 +156,9 @@ async function main() {
   const install = resolveInstall({
     appData: home, env: { PUNCHLIST_HOME: home, OneDrive, OneDriveCommercial, OneDriveConsumer },
   });
-  const local: Hello = {
+  const local = {
     kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: randomUUID(),
-  };
+  } satisfies Hello;
   const real = realBuild();
   const { holder, signin } = hostModelAccess(real);
   const machine = real ? machineIdentity() : '';
@@ -185,11 +213,7 @@ async function main() {
   }
   try {
     const setup = hostSetup({ place: host.place, signin });
-    if (control.host.outsideAccess) accept = (peer) => {
-      peers.add(peer);
-      peer.once('close', () => peers.delete(peer));
-      void publicPeer(peer, local, host, setup, stop, replies);
-    };
+    if (control.host.outsideAccess) accept = await publicPeerHandler(install, local, host, setup, peers, { stop, replies });
     bindBootstrap(shutdown);
     if (process.connected) process.send(local, () => undefined);
   } catch (error) {

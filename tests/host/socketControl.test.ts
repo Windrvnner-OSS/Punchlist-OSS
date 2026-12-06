@@ -12,10 +12,12 @@ import { stopHost } from '../../src/cli/stopHost';
 import { ok, resultValue } from '../../src/domain/result';
 import { connectOrStart, type HostConnection } from '../../src/host/connect';
 import { resolveInstall } from '../../src/host/install';
+import { publishPublicHostKey } from '../../src/host/publicHostKey';
 import { connectLocal } from '../../src/host/localSocket';
 import { installIdentity } from '../../src/host/ownership';
-import { handshake, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
 import { hostStopPeer } from '../../src/host/stopPeer';
+import { answerAsHost } from './publicHelloHost';
 
 vi.mock('../../src/host/localSocket', () => ({ connectLocal: vi.fn() }));
 vi.mock('../../src/control', async (original) => {
@@ -36,7 +38,7 @@ async function fixture() {
   homes.push(home);
   const install = resolveInstall({ appData: home, env: { PUNCHLIST_HOME: home } });
   const installId = await installIdentity(install);
-  return { install, installId };
+  return { install, installId, key: await publishPublicHostKey(install, installId) };
 }
 
 function connection() {
@@ -46,9 +48,10 @@ function connection() {
   return server;
 }
 
-async function serveStop(server: Duplex, installId: string, version: number) {
+async function serveStop(server: Duplex, home: { installId: string; key: Buffer }, version: number) {
   const frames = readFrames(server);
-  await handshake(server, frames, { kind: 'hello', installId, epoch: 'old-host', version });
+  const hello = await answerAsHost(home.key, home.installId, server, frames, { epoch: 'old-host', version });
+  expect(hello.lifecycle).toBe(true);
   const { value } = await frames.next();
   if (value?.kind !== 'request' || value.method !== 'host.stop') throw new Error('Expected host.stop');
   const stop = hostStopPeer(async () => {}, () => false);
@@ -57,30 +60,30 @@ async function serveStop(server: Duplex, installId: string, version: number) {
 }
 
 test('stop stops an authenticated host reporting a different catalog version', async () => {
-  const { install, installId } = await fixture();
+  const home = await fixture();
   const [result] = await Promise.all([
-    stopHost(install, false),
-    serveStop(connection(), installId, WIRE_VERSION + 1),
+    stopHost(home.install, false),
+    serveStop(connection(), home, WIRE_VERSION + 1),
   ]);
   expect(result).toEqual(ok({ host: 'stopped' }));
 });
 
 test('restart succeeds when another host is already listening after the drain', async () => {
-  const { install, installId } = await fixture();
-  const stopping = serveStop(connection(), installId, WIRE_VERSION);
+  const home = await fixture();
+  const stopping = serveStop(connection(), home, WIRE_VERSION);
   const server = connection();
-  const replacement = handshake(server, readFrames(server), {
-    kind: 'hello', installId, epoch: 'replacement', version: WIRE_VERSION,
+  const replacement = answerAsHost(home.key, home.installId, server, readFrames(server), {
+    epoch: 'replacement', version: WIRE_VERSION,
   });
-  const [result] = await Promise.all([stopHost(install, true), stopping, replacement]);
+  const [result] = await Promise.all([stopHost(home.install, true), stopping, replacement]);
   expect(result).toEqual(ok({ host: 'restarted' }));
 });
 
 test('a request-scoped wait frame prints one stderr line before the JSON reply', async () => {
-  const { install, installId } = await fixture();
+  const { install, installId, key } = await fixture();
   const server = connection();
   const frames = readFrames(server);
-  const ready = handshake(server, frames, { kind: 'hello', installId, epoch: 'host', version: WIRE_VERSION });
+  const ready = answerAsHost(key, installId, server, frames, { epoch: 'host', version: WIRE_VERSION });
   const output: string[] = [];
   const stderr: string[] = [];
   let caller: HostConnection | undefined;

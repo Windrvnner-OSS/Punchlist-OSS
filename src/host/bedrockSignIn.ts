@@ -29,7 +29,9 @@ export async function bedrockSignIn(o: BedrockSignInOptions, io: BrowserSignIn):
   const client = { clientId, clientSecret };
   const device = await accepted<Device>(await post('/device_authorization', { ...client, startUrl: o.startUrl }));
   const verification = new URL(device.verificationUriComplete);
-  if (verification.protocol !== 'https:') throw new Error('IAM Identity Center returned an invalid verification URL.');
+  if (verification.protocol !== 'https:') {
+    throw new Error('The identity provider returned an invalid verification URL.');
+  }
   const until = Date.now() + device.expiresIn * 1000;
   await io.openBrowser(verification.href);
   const poll = () => post('/token', { ...client, deviceCode: device.deviceCode, grantType: DEVICE_GRANT });
@@ -44,7 +46,7 @@ export async function bedrockSignIn(o: BedrockSignInOptions, io: BrowserSignIn):
   const credentials = role.roleCredentials;
   if (!credentials?.accessKeyId || !credentials.secretAccessKey || !credentials.sessionToken
     || !Number.isFinite(credentials.expiration) || credentials.expiration <= Date.now()) {
-    throw new Error('IAM Identity Center did not return usable role credentials.');
+    throw new Error('The identity provider did not return usable role credentials.');
   }
   return {
     token: JSON.stringify({
@@ -56,7 +58,7 @@ export async function bedrockSignIn(o: BedrockSignInOptions, io: BrowserSignIn):
 }
 
 async function accepted<T>(reply: Response): Promise<T> {
-  if (!reply.ok) throw new Error('IAM Identity Center refused sign-in.');
+  if (!reply.ok) throw new Error('The identity provider refused sign-in.');
   return await reply.json() as T;
 }
 
@@ -68,7 +70,7 @@ async function waitForApproval(poll: () => Promise<Response>, seconds: number, u
     const body = await reply.json() as { accessToken?: string; error?: string };
     if (reply.ok && body.accessToken) return body.accessToken;
     if (body.error === 'slow_down') interval += 5000;
-    else if (body.error !== 'authorization_pending') throw new Error('IAM Identity Center did not approve sign-in.');
+    else if (body.error !== 'authorization_pending') throw new Error('The identity provider did not approve sign-in.');
   }
-  throw new Error('IAM Identity Center sign-in timed out.');
+  throw new Error('The identity provider sign-in timed out.');
 }

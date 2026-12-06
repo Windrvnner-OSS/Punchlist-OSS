@@ -55,6 +55,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then shows as failed, with its text kept for **Retry** (#22).
 - `draft questions` requests a draft. `draft all` drafts only questions with no response. Replacing a response
   with a draft requires approval and supports Undo. An accepted draft records the firm as responder.
+- A draft that finds nothing leaves the answer blank; "no answer" is never written into the Q&A log or an export.
+- Draft all asks a question again whose last draft found nothing, so new documents reopen every no-answer question.
+- A failure keeps its reason: a failed draft stores why it failed (with what the service itself said) and every draft
+  command and Draft all entry shows it.
+- `debug.failureLog` (off by default) keeps each failed draft and what the service said on this PC; `debug.failureLogBytes`
+  caps it and the oldest lines are trimmed once it is over. `punchlist failures` lists them.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
 - Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
   documents say. Whether a question was already asked is decided only when a response is drafted: a model searches
@@ -329,7 +335,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A folder can be removed from a deal after a confirmation, with Undo, and restored later; new checks stop reading it, and existing citations still open.
 - Punchlist reads linked data-room files in place. Each PC finds deal folders automatically where it can and reports
   missing folders without a notice action. `LocateDealFolder` finds local copies and `UseLocatedFolders` applies
-  the chosen nonempty copies. The planned typed name for discovery is `locate folders` (#1739).
+  the chosen nonempty copies. The typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
 - ListDocuments and GetDocument cover every document in the deal's data room, with the findings that cite each, and each cited document no longer in it under its cited name (#1616).
 - Indexing builds each PC's word index and, when enabled, its local meaning index using the same readers.
@@ -428,8 +434,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Storage and sharing between PCs
 
-- Decision: A path typed in the terminal is the caller's own selection: the caller reads it and stages the bytes,
-  and the host grants them once per connection (#1739).
+- Decision: An intake file typed in the terminal is read by the caller, which stages the bytes for a one-use
+  grant from the host (#1739). Relative data-room folder paths resolve against the terminal's working directory (#1885).
 
 - For now, the app is designed around one person at a time on each deal, across any of their own PCs, syncing through
   a shared folder such as OneDrive. This is a design focus, not a restriction: new multi-person features wait for a
@@ -442,6 +448,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
 - `ScanDealFolder` previews supplied paths without saving them. `CreateDeal` and `AddFolders` scan paths before saving.
   `AddFolders` asks for approval if the paths hold another deal's room. Its typed name is `add folders` (#1739).
+- New data-room folder paths and selected local copies must be full paths on the host before any lookup or save
+  (#1885).
 - No design may lose or hide typed work. Every version not kept is listed under Deleted as "Superseded by" the person who chose, and can be restored.
 - A save that lands after its deal was deleted elsewhere goes to the recovered copy, removed fields included, unless the copy changed those fields or the save left out a field it never saw; then it is refused. A save to a deleted deal's member, or after its recovered copy was deleted, is refused (#664, #222).
 - A change that arrives before a change it builds on is held back without pausing the deal; one more than a day old is let go as a choice. A deal can't be deleted while such changes are on their way.
@@ -525,7 +533,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: ChatGPT and configured North account sign-in return an approval link and accept a loopback or pasted
   callback. The host keeps session state in memory and tries refresh before browser sign-in. A refresh exchange
   uses the existing foreground service wait (`timings.modelWait`), independently of the browser deadline (#1739).
-- Decision: North account sign-in uses the registered redirect `http://127.0.0.1:8765/callback` (#1739).
+- Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
+  persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
+- Decision: North account sign-in uses the registered redirect `http://127.0.0.1:8765/callback` and requests the
+  `offline_access` scope (#1739).
 - Decision: A North token reply with a missing or null lifetime uses the JWT expiry (#1739).
 - Decision: If the North loopback port is occupied, sign-in keeps that redirect and accepts the final browser
   address through `login --callback` (#1739).
@@ -545,7 +556,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Use test fixtures and stand-ins for routine verification.
 - `npm run check:all` first proves LibreOffice converts a two-sheet workbook and then requires it: its LibreOffice
   tests fail rather than skip. A plain test run still skips them without LibreOffice (#85).
-- The required GitHub checks (`check` and `pr-body-attribution`) and an adversarial review gate merging.
+- The required GitHub checks (`check`, `cli-windows` and `pr-body-attribution`) and an adversarial review gate merging.
   The local `npm run check:all` is optional (#710, #718).
 - The optional offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
   on Arm are outside the supported and tested target (#1823).
@@ -599,6 +610,8 @@ decisions. Beyond it, these rules apply:
 - Permanent IDs key command-line reads and writes. Ambiguous deal names are refused with the matches listed (#1739).
 - Decision: Clients of a host share one sign-in session. The command line takes a pasted key through hidden input or
   stdin, never as an argument. Catalog replies, logs, journals, and retained submissions exclude the key (#1739).
+- The shipped command-line host uses the configured model service with the shared sign-in. Other builds use the
+  stand-in (#1884).
 - Command-line deal deletion requires interactive confirmation (#1739).
 - Decision: `stop host` drains and releases the local host across catalog wire versions that support `host.stop`.
   With `--restart` it starts the current build or uses a compatible replacement already running. Both forms are
@@ -614,9 +627,14 @@ decisions. Beyond it, these rules apply:
 - Decision: `status` lists each firm checklist list with its layer, name, item count, who brought it in, when, and its
   number of versions, with the totals (#1739).
 - Outside access is off by default (#1739).
+- Public socket hellos allow 4 KiB before the line feed and have five seconds by default (minimum one) to finish.
+  Later incoming public frames allow 48 MiB before the line feed, enough for a 32 MiB staged chunk in base64
+  plus its envelope. Whole files have no new limit (#1884).
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
-  filesystem socket (#1739).
-  Another local user can squat on the abstract name and only deny host startup. macOS is unsupported.
+  filesystem socket. Reserving the abstract name can deny startup but does not prove the host's identity (#1739).
+  macOS is unsupported.
+- An outside caller verifies a fresh host proof against a per-start key in the install home before sending catalog
+  input. Only the outside-enabled host that owns the endpoint publishes the key, protected for the local user (#1884).
 - Same-PC source reads return local PDFs and page counts, and spreadsheet display text joined to native workbook
   coordinates and formatting. Older workbooks use one XLSX re-export for both text and formatting (#1766).
 

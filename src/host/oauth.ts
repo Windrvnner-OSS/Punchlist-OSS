@@ -133,16 +133,7 @@ export async function authorize(
     const port = await callbackPort(server, o, io);
     origin = `http://${o.redirectHost ?? HOST}:${port}`;
     const redirectUri = path === '/' ? origin : `${origin}${path}`;
-    const url = new URL(o.authorize);
-    const challenge = createHash('sha256').update(verifier).digest('base64url');
-    const parameters = {
-      client_id: o.clientId, redirect_uri: redirectUri, response_type: 'code',
-      state, code_challenge: challenge, code_challenge_method: 'S256', ...(o.prompt ? { prompt: o.prompt } : {}),
-      ...(o.scope === undefined ? {} : { scope: o.scope }),
-      ...o.extraAuthorize,
-    };
-    for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
-    void io.openBrowser(url.href).catch(failed);
+    void io.openBrowser(authorizationUrl(o, redirectUri, verifier, state)).catch(failed);
     return { ...await result, redirectUri };
   } finally {
     io.signal.removeEventListener('abort', cancel);
@@ -167,6 +158,19 @@ async function callbackPort(server: Server, options: OAuthOptions, io: BrowserSi
     if (!io.pasted || !cannotListen) throw error;
   }
   return registeredPort;
+}
+
+function authorizationUrl(o: OAuthOptions, redirectUri: string, verifier: string, state: string): string {
+  const url = new URL(o.authorize);
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const parameters = {
+    client_id: o.clientId, redirect_uri: redirectUri, response_type: 'code',
+    state, code_challenge: challenge, code_challenge_method: 'S256', ...(o.prompt ? { prompt: o.prompt } : {}),
+    ...(o.scope === undefined ? {} : { scope: o.scope }),
+    ...o.extraAuthorize,
+  };
+  for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
+  return url.href;
 }
 
 /** an address as a URL, or undefined for text that is not one; a browser may show it without its `http://` start */
@@ -209,6 +213,7 @@ export function refusalCode(body: unknown): string | undefined {
 
 export function exchange(
   go: typeof fetch, url: string, signal: AbortSignal, form: Record<string, string> | URLSearchParams,
+  redirect: RequestRedirect = 'error',
 ) {
-  return go(url, { method: 'POST', body: new URLSearchParams(form), redirect: 'error', signal });
+  return go(url, { method: 'POST', body: new URLSearchParams(form), redirect, signal });
 }

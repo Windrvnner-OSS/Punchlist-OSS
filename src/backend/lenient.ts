@@ -28,12 +28,14 @@ function blocks(reply: string): string[] {
   return out;
 }
 
+type JsonReadOptions = { tailFirst?: boolean };
+
 /**
  * The object in a reply. `keys` are the fields that were asked for: of the objects found, the first that has one of them
  * is the answer, so an aside in braces is not mistaken for it. A reply that is nothing but a list is taken as the
  * first key's list. Null when there is nothing to read.
  */
-export function readJson(reply: string, keys: string[]): Record<string, unknown> | null {
+export function readJson(reply: string, keys: string[], options: JsonReadOptions = {}): Record<string, unknown> | null {
   const text = String(reply ?? '').replace(/^﻿/, '').trim();
   if (!text) return null;
   // a reply that is a list and nothing else
@@ -43,7 +45,7 @@ export function readJson(reply: string, keys: string[]): Record<string, unknown>
     if (Array.isArray(v)) return { [keys[0]]: v };
   }
   let fallback: Record<string, unknown> | null = null;
-  for (const v of objectsIn(text)) {
+  for (const v of objectsIn(text, options)) {
     if (keys.some((k) => k in v)) return v;
     fallback ??= v;
   }
@@ -57,15 +59,16 @@ const fencedIn = (text: string) => {
 };
 
 /** every object a reply holds, in the order `readJson` looks at them: its answer, and any aside in braces before it */
-export function objectsIn(text: string): Record<string, unknown>[] {
+export function objectsIn(text: string, { tailFirst = false }: JsonReadOptions = {}): Record<string, unknown>[] {
   const open = text.indexOf('{');
   const close = text.lastIndexOf('}');
+  const throughLastBrace = open >= 0 && close > open ? [text.slice(open, close + 1)] : [];
+  const throughEnd = open >= 0 ? [text.slice(open)] : [];
   const candidates = [
     ...fencedIn(text).filter((f) => f.startsWith('{')),
     ...blocks(text),
-    ...(open >= 0 && close > open ? [text.slice(open, close + 1)] : []),
-    // a reply cut off before it closed
-    ...(open >= 0 ? [text.slice(open)] : []),
+    // A cutoff reader that drops the last row needs the incomplete tail, when there is one (#1162).
+    ...(tailFirst ? [...throughEnd, ...throughLastBrace] : [...throughLastBrace, ...throughEnd]),
   ];
   return candidates.filter((x, i, all) => all.indexOf(x) === i).map(parse).filter(isObject);
 }
