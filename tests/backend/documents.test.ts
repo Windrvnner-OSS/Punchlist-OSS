@@ -51,6 +51,11 @@ const olderLine = (vdr: string, bytes: Uint8Array, rel: string, words: string[],
 });
 const indexAll = async (x: ReturnType<typeof pc>, vdr: string, deal = 'd1') => { val(await x.docs.index(deal, [folder(vdr)])); await x.docs.settled(deal); return val(await x.docs.poll(deal)); };
 
+// Indexing the 30 files below flushes about 160 writes to disk: 0.15 to 0.35 s on a quiet machine, and up to 5.2 s on
+// a loaded CI runner against vitest's 5 s default (#131). Only this test gets the longer deadline, as the real-folder
+// test does.
+const OPEN_DOCUMENTS_DEADLINE_MS = 20_000;
+
 describe('converted copies kept for the documents a person has open', () => {
   it.each([3, 20])(
     'keeps the last %i' +
@@ -68,7 +73,7 @@ describe('converted copies kept for the documents a person has open', () => {
     for (const f of files) val(await a.docs.page('d1', { doc: f.name, docId: idOf(f.bytes) }, 'p. 1'));
     expect(a.work().filter((n) => n.endsWith('.pdf'))).toHaveLength(most);
     opened.openPdfsKept = 20;
-  });
+  }, OPEN_DOCUMENTS_DEADLINE_MS);
 });
 
 describe('documents on real folders', () => {
