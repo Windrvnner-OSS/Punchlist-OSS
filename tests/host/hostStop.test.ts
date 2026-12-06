@@ -87,6 +87,8 @@ test('a lifecycle connection is refused every request except host.stop', async (
 test('a stop saves a folder choice whose successful reply was still being sent', async () => {
   const options = fixture();
   const replacement = fixture();
+  // A replacement folder must already hold Punchlist records (#1929).
+  await seed(replacement);
   const host = await processHost(options);
   const socket = await stopSocket(options);
   const connect = await fixtureConnector(output);

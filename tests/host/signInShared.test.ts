@@ -19,13 +19,13 @@ let output: string;
 
 // Keep the real key check and holder. Replace only the external probe and script the host's existing stand-in.
 function refuseDuringCheck(source: string) {
-  return replaceFixtureSource(source, '    await holder.get();\n    return complete(input, report);', `
+  return replaceFixtureSource(source, '    await holder.get();\n    return complete(...args);', `
     const key = await holder.get();
-    if (input.prompt.includes('Refuse during this check') && key === ${JSON.stringify(canary)}) {
+    if (args[0].prompt.includes('Refuse during this check') && key === ${JSON.stringify(canary)}) {
       holder.refused(key);
       await holder.get();
     }
-    return complete(input, report);
+    return complete(...args);
   `);
 }
 
