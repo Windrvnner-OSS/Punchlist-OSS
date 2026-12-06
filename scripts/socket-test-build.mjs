@@ -5,6 +5,7 @@ import { build } from 'vite';
 export async function buildSocketFixture(outDir) {
   await build({
     configFile: false,
+    envDir: false,
     logLevel: 'warn',
     publicDir: false,
     ssr: { noExternal: ['zod'] },
@@ -13,7 +14,7 @@ export async function buildSocketFixture(outDir) {
       emptyOutDir: false,
       target: 'node22',
       minify: false,
-      ssr: 'tests/desktop/localSocketProcess.mjs',
+      ssr: 'tests/host/localSocketProcess.mjs',
       rollupOptions: { output: { entryFileNames: 'localSocketProcess.mjs' } },
     },
   });

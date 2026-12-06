@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { initialState, listedFindings, findingListed, workstreamHead, type State } from '../../src/app/state';
-import '../ui/keptTextSession';
-import { findingsView, responseQuestions } from '../../src/app/findingsView';
-import { markText } from '../../src/ui/findings';
+import {
+  findingListed, groupedFindings, initialState, listedFindings, workstreamHead, type State,
+} from '../../src/app/state';
 import { findingsToExport } from '../../src/app/exportRows';
 import type { Finding } from '../../src/domain/model';
 
@@ -15,20 +14,6 @@ const f = (n: number, patch: Partial<Finding> = {}): Finding => ({
 const state = (list: Finding[]): State => ({ ...initialState(), findings: Object.fromEntries(list.map((x) => [x.id, x])) });
 const FF = (patch: Partial<State['ui']['findingFilter']> = {}) => ({
   status: 'all' as const, workstream: '', reviewed: '' as const, ...patch,
-});
-
-describe('the reason on a marked finding names the questions it came from by the numbers they have now', () => {
-  it('follows a question that is renumbered, leaves out one that has been deleted, and falls back to the words as first written', () => {
-    const m = f(1, { updated: true, updatedWhy: 'Response received on Q12, Q14', updatedOn: { questions: ['q_a', 'q_b'] } } as Partial<Finding>);
-    expect(markText(m, { q_a: { n: 12 }, q_b: { n: 14 } })).toBe('May be out of date · Response received on Q12, Q14');
-    expect(markText(m, { q_a: { n: 13 }, q_b: { n: 14 } })).toBe('May be out of date · Response received on Q13, Q14');   // Q12 was made Q13
-    expect(markText(m, { q_b: { n: 14 } })).toBe('May be out of date · Response received on Q14');                          // the other question has been deleted
-    expect(markText(m, {})).toBe('May be out of date · Response received on Q12, Q14');                                      // neither is here: the words as written
-    expect(markText(m)).toBe('May be out of date · Response received on Q12, Q14');
-    expect(markText(f(2, { updated: true, updatedWhy: 'Side letter.pdf arrived' }), { q_a: { n: 13 } })).toBe('May be out of date · Side letter.pdf arrived');   // a mark from something else is untouched
-    const five = f(3, { updated: true, updatedWhy: 'x', updatedOn: { questions: ['a', 'b', 'c', 'd', 'e'] } } as Partial<Finding>);
-    expect(markText(five, { a: { n: 1 }, b: { n: 2 }, c: { n: 3 }, d: { n: 4 }, e: { n: 5 } })).toBe('May be out of date · Response received on Q1, Q2, Q3 and 2 more');
-  });
 });
 
 describe('the Findings list and the queue beside an open finding use one order and one filter', () => {
@@ -99,14 +84,6 @@ describe('Export holds what the filtered Findings list shows', () => {
   });
 });
 
-it('previews the first three surviving question numbers in recorded order', () => {
-  const finding = f(1, { updatedOn: { questions: ['c', 'removed', 'd', 'a', 'b'] } });
-  const questions = { a: { n: 9 }, b: { n: 2 }, c: { n: 5 }, d: { n: 7 } };
-  expect(responseQuestions(finding, questions)).toEqual({ shown: ['Q5', 'Q7', 'Q9'], more: 1 });
-  expect(responseQuestions(finding, { d: { n: 7 } })).toEqual({ shown: ['Q7'], more: 0 });
-  expect(responseQuestions(finding)).toEqual({ shown: [], more: 0 });
-});
-
 it('groups 2,100 findings and exports the IDs selected by an older spelling', () => {
   const variants = Array.from({ length: 128 }, (_, index) => {
     const spelling = ['Legal', 'Légal', 'Lègal', 'Lêgal'][index % 4];
@@ -119,13 +96,16 @@ it('groups 2,100 findings and exports the IDs selected by an older spelling', ()
     workstream: streams[index % streams.length],
   }));
   const s = state(rows);
-  s.ui.findingFilter = FF({ workstream: 'Légal' });
-  const view = findingsView(s, D);
+  const { findings, head } = groupedFindings(s, D);
+  const filter = FF({ workstream: 'Légal' });
+  const filtered = findings.filter((finding) => findingListed(s, finding, filter));
   const expected = rows.filter((_, index) => index % streams.length < streams.length - 6);
-  expect(view.filter.workstream).toBe('Legal');
-  expect(view.workstreams).toEqual(['Legal', 'Phase 2', 'Phase 10', 'Real estate', 'Tax', 'No workstream']);
-  expect(view.rows.flatMap((row) => row.heading ?? [])).toEqual([{ name: 'Legal', count: expected.length }]);
+  expect([...new Set(findings.map(head))]).toEqual([
+    'Legal', 'Phase 2', 'Phase 10', 'Real estate', 'Tax', 'No workstream',
+  ]);
+  expect(new Set(filtered.map(head))).toEqual(new Set(['Legal']));
+  expect(filtered).toHaveLength(expected.length);
   const exported = findingsToExport(s, D, { status: 'all', workstream: 'Légal' });
-  expect(new Set(exported.map((row) => row.id))).toEqual(new Set(view.rows.map((row) => row.finding.id)));
+  expect(new Set(exported.map((row) => row.id))).toEqual(new Set(filtered.map((finding) => finding.id)));
   expect(new Set(exported.map((row) => row.id))).toEqual(new Set(expected.map((row) => row.id)));
 });

@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { resultValue } from '../../src/domain/result';
-import { actionData, checklistHost, generalId, outside } from './hostedChecklistFixture';
+import { actionData, checklistHost, generalId } from './hostedChecklistFixture';
 import { failRecoveryWrite, holdRecoveryWrite, operationWrite } from './recoveryKit';
 
 type Preview = { preview: string };
@@ -22,7 +22,7 @@ it('accepts the handle only once, even when a second apply arrives concurrently'
 it('refuses unknown handles and handles presented by a different or disposed peer without writing', async () => {
   const app = await checklistHost();
   const { preview } = actionData<Preview>(await app.preview());
-  const other = createCatalogSession(app.store, outside);
+  const other = createCatalogSession(app.store);
   const before = app.snapshot();
   expect(await app.apply('unknown')).toMatchObject({ ok: false, error: { code: 'notFound' } });
   expect(await other.dispatch({ name: 'ApplyChecklistImport', input: { previewHandle: preview } }))

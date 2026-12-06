@@ -15,8 +15,8 @@ import { SetQuestionStatus, SetResponse } from '../../src/app/commands/questions
 import { RequestDraft, ApplyDraft, DiscardDraft } from '../../src/app/commands/drafts';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { MemoryLocal } from '../../src/adapters/local';
-import { draftAll } from '../../src/app/drafting';
+import { MemoryLocal } from '../adapters/local';
+import { runDraftAll } from '../../src/app/actions/draftAll';
 import type { Question } from '../../src/domain/model';
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -184,7 +184,8 @@ describe('at scale: 2,000 questions, three PCs', () => {
     const picked = w.qs().filter((q) => !q.response); expect(picked.length).toBe(150);
     // the folder drops out for the replies: each request is written, and its reply is not
     const stop = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), gone);
-    w.answer(); await draftAll(w.store, w.dealId);                                  // ends, with the replies still waiting
+    w.answer();
+    await runDraftAll(w.store, w.dealId); // ends, with the replies still waiting
     expect(picked.filter((q) => w.now(q.id).draft?.status === 'pending').length).toBe(150);
     expect(pendingApply(w)).toBe(150);
     // the other two PCs change half of them meanwhile
@@ -385,7 +386,7 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     const w = await world((i) => i < 300);
     const stop = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), gone);
     Object.assign(w.store.replyWait, { first: 60_000, max: 60_000 });              // rounds only when the test asks for them
-    w.answer(); await draftAll(w.store, w.dealId);
+    w.answer(); await runDraftAll(w.store, w.dealId);
     expect(pendingApply(w)).toBe(300);
     const entries = () => Object.keys(JSON.parse(w.repo.local.read('ops.json') ?? '{}')).length;
     const before = entries(); let writes = 0; const wr = w.repo.local.write.bind(w.repo.local);
@@ -477,11 +478,11 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     const w = await world((i) => i >= 600 && i < 640); let asked = 0;
     const draftFn = w.store.services.ai.draft; w.store.services.ai.draft = (async (i: any) => { asked++; return draftFn(i); }) as any;
     const back = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), gone);
-    w.answer(); await draftAll(w.store, w.dealId);
+    w.answer(); await runDraftAll(w.store, w.dealId);
     const picked = w.qs().filter((q) => !q.response); expect(picked.length).toBe(40);
     await until(() => picked.every((q) => w.now(q.id).draft?.status === 'failed'));
     expect(asked).toBe(40);
-    back(); await draftAll(w.store, w.dealId);
+    back(); await runDraftAll(w.store, w.dealId);
     await until(() => picked.every((q) => w.now(q.id).draft?.status === 'found'), 10_000);
     expect(asked).toBe(40);
   }, 60_000);
@@ -558,7 +559,7 @@ describe('every reply gets its own five tries, start-up waits its turn, and two 
   it('500 stopped replies and a restart with the disk still full: one refused write and a few journal writes, not one each', async () => {
     const w = await world((i) => i < 500);
     const stop = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), quota);
-    w.answer(); await draftAll(w.store, w.dealId);
+    w.answer(); await runDraftAll(w.store, w.dealId);
     const picked = w.qs().filter((q) => !q.response);
     await until(() => picked.every((q) => w.store.hasKeptReply(q.draft!.opId!)), 30_000);
     expect(pendingApply(w)).toBe(500);
@@ -613,7 +614,7 @@ describe('held drafts are said once, by count', () => {
     const w = await world((i) => i < 120); let asked = 0;
     const draftFn = w.store.services.ai.draft; w.store.services.ai.draft = (async (i: any) => { asked++; return draftFn(i); }) as any;
     const back = refuse(w.repo.shared, (t) => toAQuestion(t) && t.includes('"status":"found"'), quota);
-    w.answer(); await draftAll(w.store, w.dealId);
+    w.answer(); await runDraftAll(w.store, w.dealId);
     const picked = w.qs().filter((q) => !q.response); expect(picked.length).toBe(120);
     for (const q of picked) {                                                       // this PC types a response, and another PC closes the question unseen
       const base = w.repo.peek('question', q.id)!.envelope.data as Question;

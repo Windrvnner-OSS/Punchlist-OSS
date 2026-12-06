@@ -4,7 +4,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import {
   CreateFinding,
@@ -17,7 +17,7 @@ import { CreateQuestion } from '../../src/app/commands/questions';
 import { ImportIssuesList, RemoveIssuesList, removable, removalImpact } from '../../src/app/commands/issuesList';
 import { Undo } from '../../src/app/commands/undo';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { dealFindings } from '../../src/app/state';
 import { Deleted } from '../../src/app/actions/readRecordVersions';
 import { deletedIssuesLists } from '../../src/app/deletedView';
@@ -184,7 +184,7 @@ async function startDeal() {
   const repo = memRepo(clock.now, disk());
   const store = new Store({
     repo, ai: mockAi(opts, repo), docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids,
   }, );
   await store.boot();

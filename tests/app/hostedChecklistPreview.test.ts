@@ -7,7 +7,6 @@ import { setup } from '../backend/reviewKit';
 import { checklistOmissions } from '../fixtures/checklistOmissions';
 import { recoveryApp } from './recoveryKit';
 
-const outside = { kind: 'outside' } as const;
 const text = 'Provide the signed lease\nFor counsel only\nProvide the signed lease\nSend the cap table';
 const path = '/imports/Checklist.txt';
 const file = (name: string, content: string) => ok({ name, bytes: new TextEncoder().encode(content) });
@@ -22,7 +21,7 @@ async function previewFixture() {
   store.services.ai.sameMeaning = async () => ok({ pairs: [] });
   store.services.ai.reword = async () => ok([{ at: 2, text: 'Provide the capitalization table' }]);
   store.services.fs.readPath = async () => file('Checklist.txt', text);
-  const peer = createCatalogSession(store, outside);
+  const peer = createCatalogSession(store);
   const dispatch = async (input: { path?: string; [field: string]: unknown }) => {
     const request = { name: 'PreviewChecklistImport', input };
     if (!input.path) return peer.dispatch(request);
@@ -175,7 +174,7 @@ it('pages one reviewed copy of all 2,376 items and keeps the handle on its peer'
   }
   expect(actual).toEqual(items.map((text, at) => ({ at, text })));
   expect(read).toHaveBeenCalledTimes(1);
-  const other = createCatalogSession(store, outside);
+  const other = createCatalogSession(store);
   expect(await other.dispatch({ name: 'PreviewChecklistImport', input: { previewHandle: first.preview, page: 2 } }))
     .toMatchObject({ ok: false, error: { code: 'notFound', fix: expect.any(String) } });
   other.dispose();

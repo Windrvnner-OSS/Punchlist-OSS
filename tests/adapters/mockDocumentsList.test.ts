@@ -3,7 +3,7 @@
 // Attachments (#1678).
 import { afterEach, describe, expect, it } from 'vitest';
 import { ATTACHED_ROOM } from '../../src/backend/roomPath';
-import { mockAttachedId, mockDocId, mockDocuments } from '../../src/adapters/mocks';
+import { mockAttachedId, mockDocId, mockDocuments } from './mocks';
 
 const docs = mockDocuments({ latency: [0, 0] });
 const places = (given: Record<string, { folder: string; name: string }[]>) =>

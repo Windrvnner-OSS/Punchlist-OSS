@@ -10,7 +10,7 @@ import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
 import { Mem } from './reviewKit';
 import type { Converter } from '../../src/backend/convert';
-import { modelService } from '../../src/desktop/model';
+import { modelService } from '../../src/backend/model';
 import { commentWorkbook } from './fixtures/commentWorkbook';
 
 const TIERS = { fast: 'model-fast', standard: 'model-standard', thorough: 'model-thorough' };
@@ -261,7 +261,7 @@ describe('the file store', () => {
     sheets: async () => [{ name: 'Debt & Cash', grid: [['Item', 'Value'], ['Senior', '412.5']] }],
   });
 
-  it('uploads the spreadsheet grid and comments as a text file through the desktop model', async () => {
+  it('uploads the spreadsheet grid and comments as a text file through the model service', async () => {
     const { north, holder } = await setUp();
     const { service } = modelService({ service: 'north', address: north.address, token: holder, convert });
     const id = await service.upload({ name: 'Model.xlsx', bytes: commentWorkbook(1, 2) });

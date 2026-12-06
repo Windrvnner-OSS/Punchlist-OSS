@@ -48,7 +48,7 @@ it('refuses missing deals before looking up either document service method', asy
 });
 
 it('publishes both read schemas to outside callers', () => {
-  const entries = describeCatalog('outside');
+  const entries = describeCatalog();
   const sheet = entries.find(({ name }) => name === 'ReadSheet');
   const file = entries.find(({ name }) => name === 'ReadDocumentFile');
   const describedBound = { description: expect.any(String) };

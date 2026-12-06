@@ -2,9 +2,9 @@
 // Editing the control file's reply retry waits changes how long a kept reply waits between tries.
 import { expect, it, vi } from 'vitest';
 import { Store } from '../../src/app/store';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { disk, memRepo } from '../adapters/memRepo';
 
 vi.mock('../../src/control', async (original) => {
@@ -17,7 +17,7 @@ it('starts a kept reply waiting at timings.replyRetryFirst and doubling to timin
   const clock = { now: () => new Date().toISOString() };
   const opts = { latency: [0, 0] as [number, number] };
   const repo = memRepo(clock.now, disk());
-  const fs = { pickFolders: null, pathFor: null };
+  const fs = {};
   const services = { repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs, sheets: csvCodec,
     session: mockSession(opts), local: new MemoryLocal(), clock, ids: { next: (p: string) => `${p}_1` } };
   const store = new Store(services);

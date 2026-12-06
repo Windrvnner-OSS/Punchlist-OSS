@@ -38,7 +38,7 @@ import { doubled } from './retry';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 
-export interface NorthOptions {
+interface NorthOptions {
   /** the North instance, like https://north.example.com (control: models.address) */
   address: string;
   token: SignInToken;
@@ -63,7 +63,7 @@ export interface NorthOptions {
 }
 
 /** an error from North: its HTTP status, North's error code and whether North said to retry */
-export class NorthError extends Error {
+class NorthError extends Error {
   constructor(message: string, public status: number, public northCode: string, public retryable: boolean, public retryAfterMs?: number) { super(message); }
 }
 
@@ -83,7 +83,7 @@ async function workbookUpload(file: { name: string; bytes: Uint8Array }, convert
 /** the options of one call to North: its time limit (`timings.modelCall`), the token, and a JSON body's type */
 function requestInit(
   o: NorthOptions, token: string, method: string, json: boolean, body?: BodyInit,
-): RequestInit & { signal: AbortSignal } {
+) {
   const type: Record<string, string> = json && body ? { 'Content-Type': 'application/json' } : {};
   const signal = AbortSignal.timeout(o.timeoutMs ?? control.timings.modelCall);
   return { method, signal, headers: { Authorization: `Bearer ${token}`, ...type }, body };
@@ -112,6 +112,36 @@ async function waitForProcessing(
     }
     if (Date.now() >= until) throw stillProcessing(name, wait);
     status = await poll();
+  }
+}
+
+/** the multipart body of an upload: the file under a name North accepts, a spreadsheet as text */
+async function uploadForm(file: { name: string; bytes: Uint8Array }, convert?: Converter) {
+  const form = new FormData();
+  const { name, blob } = isStorableWorkbook(file.name)
+    ? await workbookUpload(file, convert)
+    : { name: file.name, blob: new Blob([file.bytes as Uint8Array<ArrayBuffer>]) };
+  form.append('file', blob, latinName(name));
+  return form;
+}
+
+/** Do not replay file creation or a kept conversation turn once North has seen it (#454, #1886). */
+function retriesDrop(
+  error: unknown, { method, signal }: ReturnType<typeof requestInit>, inference: boolean, received: boolean,
+) {
+  const mayReplay = !received || method !== 'POST' || inference;
+  return mayReplay && !signal.aborted && retryDroppedRequest(error, method, inference);
+}
+
+/** wait for a new upload to be processed, and take it back off North when it never is (#1739) */
+async function processedOrRemoved(
+  uploaded: UploadedFile, name: string, wait: number, poll: () => Promise<UploadedFile>, remove: () => Promise<void>,
+) {
+  try {
+    await waitForProcessing(uploaded, name, wait, poll);
+  } catch (error) {
+    await remove().catch(() => undefined);
+    throw error;
   }
 }
 
@@ -151,9 +181,7 @@ export function northService(o: NorthOptions): NorthService {
         if (reply.ok) return (await reply.json()) as T;
       } catch (error) {
         if (reply && error instanceof SyntaxError) throw error;
-        // Do not replay file creation or a kept conversation turn once North has seen it.
-        const mayReplay = !reply || method !== 'POST' || inference;
-        if (mayReplay && !init.signal.aborted && retryDroppedRequest(error, method, inference)
+        if (retriesDrop(error, init, inference, reply !== undefined)
           && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
           await sleep(doubled(REQUEST_RETRY_FIRST_MS, dropped - 1));
           continue;
@@ -237,21 +265,13 @@ export function northService(o: NorthOptions): NorthService {
       return { text, conversation: r.conversation_id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}) };
     },
     async upload(file) {
-      const form = new FormData();
-      const { name, blob } = isStorableWorkbook(file.name)
-        ? await workbookUpload(file, o.convert)
-        : { name: file.name, blob: new Blob([file.bytes as Uint8Array<ArrayBuffer>]) };
-      form.append('file', blob, latinName(name));
+      const form = await uploadForm(file, o.convert);
       const uploaded = await call<UploadedFile>('POST', '/v1/files', form, { json: false });
-      try {
-        await waitForProcessing(uploaded, file.name, processWait(o), async () => {
-          await sleep(o.pollMs ?? 1000);
-          return call('GET', `/v1/files/${encodeURIComponent(uploaded.id)}`);
-        });
-      } catch (error) {
-        await this.remove(uploaded.id).catch(() => undefined);
-        throw error;
-      }
+      const poll = async () => {
+        await sleep(o.pollMs ?? 1000);
+        return call<UploadedFile>('GET', `/v1/files/${encodeURIComponent(uploaded.id)}`);
+      };
+      await processedOrRemoved(uploaded, file.name, processWait(o), poll, () => this.remove(uploaded.id));
       return uploaded.id;
     },
     async remove(fileId) {

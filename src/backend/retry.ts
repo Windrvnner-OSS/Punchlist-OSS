@@ -9,7 +9,7 @@
  * `timings.aiRetryWait` before the first and twice as long before each next one.
  *
  * What is not, because it has a path of its own: a service that cannot be reached (`code: 'unreachable'`: each connector
- * has already waited out a busy service, and the checks and the start screen wait for it and carry on later), a reply cut
+ * has already waited out a busy service, and the checks and startup wait for it and carry on later), a reply cut
  * off or a request too long (asked again in smaller parts), a conversation the service no
  * longer has, a search out of calls, a sign-in that is waited for, and a request the service rejected (a 4xx status:
  * the same request would be rejected again). In a chat, only a turn that begins a conversation is asked again (ai.ts).

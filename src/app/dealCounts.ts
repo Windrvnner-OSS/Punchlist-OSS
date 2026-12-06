@@ -60,7 +60,7 @@ export function dealLockReason(
   return `${deal.name} has ${versionsWord(versions).toLowerCase()}. Choose one first`;
 }
 
-export function conflictVersionCount(state: Pick<State, 'conflicts'>, recordId: string) {
+function conflictVersionCount(state: Pick<State, 'conflicts'>, recordId: string) {
   return state.conflicts[recordId]?.versions.length;
 }
 
@@ -89,7 +89,7 @@ export function checkLeftCount(check: State['checks'][string] | undefined, deep:
   return check.left.items + check.left.findings;
 }
 
-/** Which check is due on Overview's Check again line, whether it warns, and which check its button runs. */
+/** What kind of check is due and whether to report a stale check. */
 export function checkLine(state: State, dealId: string) {
   const check = state.checks[dealId];
   const deal = state.deals[dealId];
@@ -113,16 +113,3 @@ export function checkLine(state: State, dealId: string) {
 const lineKind = (check: State['checks'][string] | undefined, running: boolean, deep: boolean, unchecked: number) =>
   running ? 'running' as const : check?.failedAt ? 'failed' as const : check?.left ? 'left' as const
     : deep ? 'deep' as const : unchecked ? 'unchecked' as const : null;
-
-type StandingSub = 'finding' | 'gap' | 'gone' | 'satisfied' | 'person';
-
-/** Each part of the Overview standing, with the checklist filters that open the rows counted in it. */
-export function checklistStandingParts(counts: NonNullable<ReturnType<typeof checklistStandingCounts>>) {
-  const sub = (...filters: StandingSub[]) => filters.map((filter) => ({ filter, n: counts[filter] }));
-  return [
-    { k: 'open' as const, n: counts.toResolve, filter: 'all' as const, sub: sub('finding', 'gap', 'gone') },
-    { k: 'prog' as const, n: counts.open, filter: 'open' as const },
-    counts.person ? { k: 'done' as const, n: counts.settled, sub: sub('satisfied', 'person') }
-      : { k: 'done' as const, n: counts.satisfied, filter: 'satisfied' as const },
-  ];
-}

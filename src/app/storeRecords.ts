@@ -28,7 +28,7 @@ export function resultsOf(plan: Plan, revs: Record<string, number>): NonNullable
   return out;
 }
 
-/** the schema a stored record of each kind is read through; null for a kind the window does not read */
+/** the schema a stored record of each kind is read through; null for a kind the Store does not read */
 const recordSchemas = new Map<string, z.ZodType>([
   ['deal', Deal], ['question', Question], ['finding', Finding], ['tombstone', Tombstone],
   ['op', Operation], ['item', Item], ['firmList', ListRecord], ['member', Member],
@@ -38,7 +38,7 @@ const recordSchemas = new Map<string, z.ZodType>([
 export const schemaOfKind = (kind: string) => recordSchemas.get(kind) ?? null;
 
 /**
- * A deletion note as a window shows it. Two PCs that deleted different words wrote two notes: the first is shown,
+ * A deletion note as a Store shows it. Two PCs that deleted different words wrote two notes: the first is shown,
  * with the PC it came from, and each other note whose copy says something else rides along as a copy, so the Deleted
  * list shows both and Restore of either keeps the other.
  */

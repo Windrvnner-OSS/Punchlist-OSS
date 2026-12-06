@@ -1,0 +1,103 @@
+// @vitest-environment node
+// Public account sign-in, model access, expiry and restart, with stand-in endpoints (#1875).
+import { expect, it, vi } from 'vitest';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { modelService } from '../../src/backend/model';
+import { tokenHolder } from '../../src/backend/signInToken';
+import { control, type Control } from '../../src/control';
+import { ok, resultValue } from '../../src/domain/result';
+import { chatgptHost, type ChatgptHost } from '../../src/host/chatgptHostSignIn';
+import { memorySession } from '../../src/host/chatgptSession';
+import { hostSignIn } from '../../src/host/hostSignIn';
+import { hostServices } from '../../src/host/runtime';
+import { planServer } from '../backend/chatgptStandIn';
+import { ISSUED, ISSUER, standIn, tokenReply } from './chatgptStandIn';
+import { withCatalogHost } from './dispatchCatalogFixture';
+import { processTimeout } from './hostLifecycleHarness';
+
+function setup() {
+  const identity = standIn();
+  const model = planServer([{ text: 'first answer' }, { text: 'second answer' }]);
+  let approval: URL;
+  identity.tokenReplies.push((body) => body.get('grant_type') === 'refresh_token'
+    ? { body: { access_token: 'renewed-1', refresh_token: 'rotated-refresh', expires_in: 3600 } }
+    : { body: tokenReply({ nonce: approval.searchParams.get('nonce')!, expiresIn: 1 }) });
+  const config: Control = {
+    ...control,
+    models: { ...control.models, service: 'chatgpt', fast: 'plan-small', standard: 'plan-mid', thorough: 'plan-large' },
+    signIn: { ...control.signIn, sso: true, apiKey: false },
+  };
+
+  function host() {
+    let account: ChatgptHost;
+    const holder = tokenHolder({ waitMs: 0, needed: () => { void account.renew(); } });
+    account = chatgptHost({ holder, store: memorySession(), fetch: identity.fetch, issuer: ISSUER, port: 0 });
+    const signin = hostSignIn({ holder, chatgpt: account, validate: async () => ok(undefined) });
+    const { service } = modelService({
+      config, token: holder, fetch: model.fetch, address: 'https://plan.example.test/v1',
+    });
+    return { holder, signin, ask: () => service.complete({ model: 'standard', prompt: 'question' }) };
+  }
+
+  function approved(link: string) {
+    approval = new URL(link);
+    const callback = new URL(approval.searchParams.get('redirect_uri')!);
+    callback.search = new URLSearchParams({
+      state: approval.searchParams.get('state')!, code: 'approved-code', client_id: ISSUED,
+    }).toString();
+    return callback.href;
+  }
+  return { identity, model, host, approved };
+}
+
+async function finishInSecondClient(signin: ReturnType<typeof hostSignIn>, approved: (link: string) => string) {
+  await withCatalogHost(async (active) => {
+    const store = active.active()!.store;
+    const first = createCatalogSession(store);
+    let link: string;
+    try {
+      const pending = resultValue(await first.dispatch({ name: 'SignIn', input: { sso: true } }));
+      expect(pending).toMatchObject({ kind: 'action', data: { signedIn: false, link: expect.any(String) } });
+      link = (pending as { data: { link: string } }).data.link;
+    } finally {
+      first.dispose();
+    }
+    const second = createCatalogSession(store);
+    try {
+      const signedIn = await second.dispatch({ name: 'SignIn', input: { callback: approved(link) } });
+      expect(signedIn).toMatchObject({ ok: true, value: { kind: 'action', data: { signedIn: true } } });
+      expect(JSON.stringify(signedIn)).not.toMatch(/access-1|refresh-1|approved-code/);
+    } finally {
+      second.dispose();
+    }
+  }, undefined, (backend) => ({ ...hostServices(backend), signin }));
+}
+
+it('signs in by command, asks the model, renews at expiry, and starts signed out after restart', async () => {
+  const { identity, model, host, approved } = setup();
+  const first = host();
+  try {
+    await finishInSecondClient(first.signin, approved);
+    expect(await first.ask()).toBe('first answer');
+    expect(model.sent.at(-1)?.auth).toBe('Bearer access-1');
+
+    await vi.waitFor(async () => expect(await first.holder.get()).toBe('renewed-1'), { interval: 50, timeout: 4000 });
+    expect(await first.ask()).toBe('second answer');
+    expect(model.sent.at(-1)?.auth).toBe('Bearer renewed-1');
+    expect(identity.tokenBodies.at(-1)?.get('grant_type')).toBe('refresh_token');
+    expect(identity.tokenBodies.at(-1)?.get('refresh_token')).toBe('refresh-1');
+  } finally {
+    first.signin.close();
+  }
+
+  const restarted = host();
+  try {
+    expect(resultValue(await restarted.signin.status())).toEqual({
+      signedIn: false, sso: true, apiKey: false, revision: 0,
+    });
+    await expect(restarted.ask()).rejects.toMatchObject({ signedOut: true });
+    expect(identity.tokenBodies).toHaveLength(2);
+  } finally {
+    restarted.signin.close();
+  }
+}, processTimeout);

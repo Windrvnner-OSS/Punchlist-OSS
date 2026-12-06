@@ -52,12 +52,12 @@ export type TalkAsk = Ask & {
   reason?: string;
 };
 /** what a turn of a kept conversation gives back */
-export type Talked = { reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[] };
+type Talked = { reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[] };
 /** the documents in a folder a person named, as `folder` finds them; `asked` is the name it was found by (#1678) */
 export type FolderFound = { folders: string[]; docs: DealDoc[]; near: string[]; asked?: string };
 /** what the search helper read: its reply and the documents it gave the model */
 export type Looked = Result<{ reply: Record<string, unknown>; sent: Sent[] }>;
-export type FindingRecord = { title: string; body: string[]; status: string };
+type FindingRecord = { title: string; body: string[]; status: string };
 /** a question of the Q&A log as the store holds it (qaRow.ts) */
 export type QuestionRecord = QaRecord;
 
@@ -178,7 +178,7 @@ export interface AgentQuestion {
   runId?: string;
   thread?: ModelThread;
   transcript?: string;
-  /** the conversation this question is in, as the window names it: what a folder read carries on in */
+  /** the conversation this question is in, as the caller names it: what a folder read carries on in */
   conversation?: string;
   /**
    * Given only in a deal's own conversation: what the person wrote there, this message last. The add_questions tool is

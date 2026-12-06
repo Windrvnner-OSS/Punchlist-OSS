@@ -1,15 +1,14 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { checklistView } from '../../src/app/checklistView';
+import { findingRows } from '../../src/app/findingRows';
+import { checklistRows } from '../../src/app/checklistView';
 import { memoItems } from '../../src/app/memo';
 import {
-  checklistStandingParts, checkLine, checklistListCounts, checklistStandingCounts,
+  checkLine, checklistListCounts, checklistStandingCounts,
   checkLeftCount, findingCounts, indexingTotals, questionCounts,
   uncheckedChecklistCount,
 } from '../../src/app/dealCounts';
 import { removableIssuesLists, visibleDeletedNotes } from '../../src/app/deletedView';
-import { findingsView } from '../../src/app/findingsView';
-import { dealFirstPassStatus, folderProgress, overviewStatus } from '../../src/app/indexing';
 import { initialState } from '../../src/app/state';
 import { Item, itemId, key as wording, ListRecord, listId } from '../../src/domain/checklist';
 import { derivedId } from '../../src/domain/derivedId';
@@ -68,7 +67,7 @@ function checklistDeal() {
 it('counts the same standings as the Checklist when a check predates additions and items being turned off', () => {
   const state = checklistDeal();
   expect(Object.keys(state.findings)).toHaveLength(119);
-  const { counts } = checklistView(state, dealId);
+  const { counts } = checklistRows(state, dealId);
   expect(counts).toEqual({ all: 2160, finding: 117, gone: 1, person: 1, gap: 1, open: 21, satisfied: 2016, off: 3 });
   expect(checklistStandingCounts(state, dealId)).toEqual({ ...counts, toResolve: 119, settled: 2017, offOpen: 1 });
 });
@@ -106,7 +105,7 @@ it('shows a completed checklist with new active items even when progress is miss
   for (const item of Object.values(state.items)) item.off = false;
   state.checklists[dealId] = [];
   const expected = { all: 2160, open: 2160, off: 0, toResolve: 0, settled: 0 };
-  expect(checklistView(state, dealId).counts).toMatchObject({ all: 2160, open: 2160, off: 0 });
+  expect(checklistRows(state, dealId).counts).toMatchObject({ all: 2160, open: 2160, off: 0 });
   delete state.progress[dealId];
   expect(checklistStandingCounts(state, dealId)).toMatchObject(expected);
   state.progress[dealId] = { folders: [], checklist: { items: 0, findings: 0, gaps: 0, unsettled: 0, satisfied: 0 } };
@@ -147,39 +146,19 @@ it('shares the deal’s finding counts while keeping conflicts visible in the fi
   }
   const unrelated = scaleMemoInput.findings[0];
   state.findings[unrelated.id] = { ...unrelated, dealId: otherDeal.id };
-  state.ui.findingFilter.status = 'reassess';
 
   const expected = { total: 119, open: 90, reassess: 47, closed: 29 };
   expect(findingCounts(state, dealId)).toEqual(expected);
-  const view = findingsView(state, dealId);
-  expect(view.counts).toEqual(expected);
-  expect(view.statusOptions).toEqual(['open', 'reassess', 'closed', 'all']);
+  const view = findingRows(state, dealId, { status: 'reassess' });
+  expect(view.counts).toEqual({ all: 119, open: 90, reassess: 47, closed: 29 });
   expect(view.rows).toHaveLength(119);
-  expect(view.rows.filter(({ conflictVersions }) => conflictVersions === 2)).toHaveLength(100);
-  expect(view.rows.find(({ finding }) => finding.id === findings[0].id)?.conflictVersions).toBeUndefined();
-  expect(view.rows.flatMap(({ heading }) => heading ? [heading] : [])).toEqual([
-    { name: 'Financial', count: 29 }, { name: 'Legal', count: 89 }, { name: 'No workstream', count: 1 },
-  ]);
+  expect(view.rows.filter(({ marks }) => marks.versions === 2)).toHaveLength(100);
+  expect(view.rows.find(({ id }) => id === findings[0].id)?.marks.versions).toBe(0);
 
   state.conflicts = {};
-  const filtered = findingsView(state, dealId);
-  expect(filtered.counts).toEqual(expected);
+  const filtered = findingRows(state, dealId, { status: 'reassess' });
+  expect(filtered.counts).toEqual(view.counts);
   expect(filtered.rows).toHaveLength(47);
-  expect(filtered.rows.flatMap(({ heading }) => heading ? [heading] : [])).toEqual([
-    { name: 'Legal', count: 46 }, { name: 'No workstream', count: 1 },
-  ]);
-});
-
-it('falls back to Open on a short list when the requested finding status is unavailable', () => {
-  const state = initialState();
-  const finding = scaleMemoInput.findings[0];
-  state.findings[finding.id] = finding;
-  for (const status of ['reassess', 'closed'] as const) {
-    state.ui.findingFilter.status = status;
-    expect(findingsView(state, dealId)).toMatchObject({
-      filter: { status: 'open' }, showStatus: false, statusOptions: ['open', 'all'], rows: [{ finding }],
-    });
-  }
 });
 
 it('counts each live question by saved status in a deal-scale Q&A log', () => {
@@ -201,172 +180,17 @@ it('counts each live question by saved status in a deal-scale Q&A log', () => {
   expect(questionCounts(state, dealId)).toEqual({ total: 2160, open: 720, answered: 720, closed: 720 });
 });
 
-it('uses stored gaps until checklist rows are available and keeps each row’s own need', () => {
+it('overlays the live file totals only for folders still linked to the deal', () => {
   const state = checklistDeal();
   const deal = state.deals[dealId];
-  const rows = state.checklists[dealId] as ChecklistRow[];
-  rows[120].need = 'Obtain the signed easement.';
-  rows[121].need = 'Provide the complete executed lease.';
-  const fallback = 'Confirm lender consent under the credit agreement.';
-  state.gaps[dealId] = [{ title: fallback }];
-  delete state.checklists[dealId];
-  expect(overviewStatus(state, deal).gaps).toEqual([{ key: fallback, title: fallback }]);
-  state.checklists[dealId] = 'failed';
-  expect(overviewStatus(state, deal).gaps).toHaveLength(1);
-  state.checklists[dealId] = rows;
-  expect(overviewStatus(state, deal).gaps).toEqual([
-    { key: rows[120].id, title: rows[120].text, need: 'Obtain the signed easement.' },
-    { key: rows[121].id, title: rows[121].text, need: 'Provide the complete executed lease.' },
-  ]);
-  state.checklists[dealId] = [];
-  expect(overviewStatus(state, deal).gaps).toEqual([]);
-});
-
-it('holds cached gaps until the deal’s first pass has a finding or finishes indexing', () => {
-  const state = checklistDeal();
-  const deal = { ...state.deals[dealId], stage: 'indexing' as const };
-  const title = 'Confirm the executed construction guarantee.';
-  delete state.checklists[dealId];
-  state.gaps[dealId] = [{ title }];
-  const [finding] = Object.values(state.findings);
-  state.findings = { [finding.id]: { ...finding, dealId: otherDeal.id } };
-  expect(overviewStatus(state, deal)).toMatchObject({ waiting: true, gaps: [] });
-  const gaps = [{ key: title, title }];
-  expect(overviewStatus(state, { ...deal, stage: 'ready' })).toMatchObject({ waiting: false, gaps });
-  state.findings[finding.id] = finding;
-  expect(overviewStatus(state, deal)).toMatchObject({ waiting: false, gaps });
-});
-
-const legal = '/Southridge/Executed agreements';
-const finance = '/Southridge/Financial model';
-const permits = '/Southridge/Permits';
-const unlinked = '/Southridge/Banking files';
-
-function folderDeal() {
-  const state = checklistDeal();
-  const deal = { ...state.deals[dealId] };
-  state.deals[dealId] = deal;
-  deal.folders = [
-    Folder.parse({ path: legal, label: 'Legal', files: 112, indexed: 80, size: '84 MB' }),
-    Folder.parse({ path: finance, label: '', files: 40, indexed: 40, size: '13 MB' }),
-    Folder.parse({ path: permits, label: 'Permits', files: 25, indexed: 25, size: '16 MB' }),
-  ];
-  state.indexing[dealId] = { folders: [
-    Folder.parse({ path: legal, label: 'Old label', files: 120, indexed: 120, size: '94 MB' }),
-    Folder.parse({ path: unlinked, label: 'Banking', files: 400, indexed: 391, size: '9 MB' }),
-  ], log: [] };
-  state.progress[dealId].folders = [
-    { folder: legal, files: 115, read: 59, copies: 5 },
-    { folder: finance, files: 36, read: 23, copies: 4 },
-    { folder: permits, files: 25, read: 10 },
-  ];
-  return { state, deal };
-}
-
-it('overlays live indexing totals and counts distinct documents once the folders are indexed', () => {
-  const { state, deal } = folderDeal();
-  const progress = folderProgress(state, deal);
-  expect(indexingTotals(state, deal)).toEqual({ folders: 3, files: 185, indexed: 185 });
-  expect(progress.rows).toEqual([
-    { key: legal, title: legal, name: 'Legal', files: 120, indexed: 120, indexing: false, read: 59, docs: 115,
-      copies: 5, notice: undefined },
-    { key: finance, title: finance, name: finance, files: 40, indexed: 40, indexing: false, read: 23, docs: 36,
-      copies: 4, notice: undefined },
-    { key: permits, title: permits, name: 'Permits', files: 25, indexed: 25, indexing: false, read: 10, docs: 25,
-      copies: 0, notice: undefined },
-  ]);
-  expect(progress.total).toEqual({
-    files: 185, indexed: 185, indexing: false, read: 92, docs: 176, copies: 0, notice: undefined,
-  });
-  expect(progress).not.toHaveProperty('core');
-
+  const legal = Folder.parse({ path: '/Southridge/Agreements', label: 'Legal', files: 112, indexed: 80, size: '84 MB' });
+  const finance = Folder.parse({ path: '/Southridge/Model', label: 'Model', files: 40, indexed: 40, size: '13 MB' });
+  const unlinked = Folder.parse({ path: '/Southridge/Banking', label: 'Banking', files: 400, indexed: 391, size: '9 MB' });
+  deal.folders = [legal, finance];
+  state.indexing[dealId] = { folders: [{ ...legal, files: 120, indexed: 120 }, unlinked], log: [] };
+  expect(indexingTotals(state, deal)).toEqual({ folders: 2, files: 160, indexed: 160 });
   delete state.indexing[dealId];
-  expect(indexingTotals(state, deal)).toEqual({ folders: 3, files: 177, indexed: 145 });
-  const unfinished = folderProgress(state, deal);
-  expect(unfinished.rows[0]).toMatchObject({ key: legal, indexing: true, read: undefined });
-  expect(unfinished.total).toEqual({
-    files: 177, indexed: 145, indexing: true, read: undefined, docs: 173, copies: 0, notice: undefined,
-  });
-});
-
-it('merges missing folders for this deal and preserves the first two reported matching deals', () => {
-  const { state, deal } = folderDeal();
-  deal.stage = 'indexing';
-  state.ui.indexStalled = [dealId];
-  state.ui.missingFolders = {
-    placed: 0, missing: 3,
-    tops: [{ top: '/Southridge', folders: [
-      { dealId, folder: legal }, { dealId, folder: finance }, { dealId: otherDeal.id, folder: permits },
-    ] }],
-    empty: [{ dealId, folder: finance }],
-  };
-  state.deals[otherDeal.id] = otherDeal;
-  state.progress[dealId].alsoIn = [
-    { dealId: derivedId('d', ['Project Harbour']), docs: 150, of: 185 },
-    { dealId: otherDeal.id, docs: 140, of: 135 },
-    { dealId, docs: 120, of: 185 },
-  ];
-  const progress = folderProgress(state, deal);
-  expect(progress).toMatchObject({ stopped: true, folderCount: 3 });
-  expect(progress.total?.notice).toEqual({ kind: 'away', label: { count: 1, all: false } });
-  expect(progress.rows.map(({ key, notice }) => ({ key, notice }))).toEqual([
-    { key: legal, notice: { kind: 'away' } },
-    { key: finance, notice: { kind: 'empty', label: { count: 1, all: true } } },
-    { key: permits, notice: undefined },
-  ]);
-  expect(progress).not.toHaveProperty('core');
-  expect(progress.alsoIn).toEqual([{ deal: otherDeal, docs: 140, of: 140 }]);
-});
-
-it('shares no-room, waiting and stopped decisions across the deal’s pages', () => {
-  const { state, deal } = folderDeal();
-  const [finding] = Object.values(state.findings);
-  state.findings = { [finding.id]: { ...finding, dealId: otherDeal.id } };
-  const noRoom = { ...deal, stage: 'indexing' as const, folders: [] };
-  expect(dealFirstPassStatus(state, noRoom)).toEqual({
-    noRoom: true, waiting: true, stopped: false, showIndexing: false,
-  });
-
-  deal.stage = 'indexing';
-  expect(dealFirstPassStatus(state, deal)).toEqual({
-    noRoom: false, waiting: true, stopped: false, showIndexing: true,
-  });
-  state.ui.indexStalled = [dealId];
-  const paused = { noRoom: false, waiting: true, stopped: true, showIndexing: false };
-  expect(dealFirstPassStatus(state, deal)).toEqual(paused);
-  expect(overviewStatus(state, deal)).toEqual({ ...paused, gaps: [] });
-
-  state.findings = { [finding.id]: finding };
-  expect(dealFirstPassStatus(state, deal)).toEqual({
-    noRoom: false, waiting: false, stopped: true, showIndexing: false,
-  });
-  expect(dealFirstPassStatus(state, { ...deal, stage: 'ready' })).toEqual({
-    noRoom: false, waiting: false, stopped: false, showIndexing: false,
-  });
-});
-
-it('assigns a single summary notice when all folders are away or only empty folders need notices', () => {
-  const { state, deal } = folderDeal();
-  const locations = [legal, finance, permits].map((folder) => ({ dealId, folder }));
-  state.ui.missingFolders = {
-    placed: 0, missing: 3, tops: [{ top: '/Southridge', folders: locations }],
-  };
-
-  const away = folderProgress(state, deal);
-  expect(away.total?.notice).toEqual({ kind: 'away', label: { count: 3, all: true } });
-  expect(away.rows.map(({ notice }) => notice)).toEqual([
-    { kind: 'away' }, { kind: 'away' }, { kind: 'away' },
-  ]);
-
-  state.ui.missingFolders = { placed: 1, missing: 2, tops: [], empty: locations.slice(0, 2) };
-  const empty = folderProgress(state, deal);
-  expect(empty.total?.notice).toEqual({ kind: 'empty', label: { count: 2, all: false } });
-  expect(empty.rows.map(({ notice }) => notice)).toEqual([{ kind: 'empty' }, { kind: 'empty' }, undefined]);
-
-  deal.folders = [deal.folders[0]];
-  const onlyFolder = folderProgress(state, deal);
-  expect(onlyFolder.total).toBeNull();
-  expect(onlyFolder.rows[0].notice).toEqual({ kind: 'empty', label: { count: 1, all: true } });
+  expect(indexingTotals(state, deal)).toEqual({ folders: 2, files: 152, indexed: 120 });
 });
 
 it('supplies Deleted notes newest first and removable issues lists by name, time and file id', () => {
@@ -435,29 +259,4 @@ it('selects the Overview check independently of the run mode and warning tone', 
   state.deals[dealId] = { ...state.deals[dealId], stage: 'indexing' };
   expect(line({ offerDeep: null })).toBeNull();
   expect(line({ checking, offerDeep: null })).toMatchObject({ kind: 'running', warn: false, ...normal });
-});
-
-it('describes the standing segments and exactly which checklist filters they open', () => {
-  const counts = checklistStandingCounts(checklistDeal(), dealId)!;
-  expect(checklistStandingParts(counts)).toEqual([
-    { k: 'open', n: 119, filter: 'all', sub: [
-      { filter: 'finding', n: 117 }, { filter: 'gap', n: 1 }, { filter: 'gone', n: 1 },
-    ] },
-    { k: 'prog', n: 21, filter: 'open' },
-    { k: 'done', n: 2017, sub: [{ filter: 'satisfied', n: 2016 }, { filter: 'person', n: 1 }] },
-  ]);
-  const plain = checklistStandingParts({ ...counts, person: 0, settled: 2016 });
-  expect(plain.at(-1)).toEqual({ k: 'done', n: 2016, filter: 'satisfied' });
-});
-
-it('counts workstream and review as extra filters independently of finding status', () => {
-  const state = initialState();
-  for (const status of ['all', 'open'] as const) {
-    for (const [workstream, reviewed, expected] of [
-      ['', '', false], ['Legal', '', true], ['', 'no', true], ['Legal', 'yes', true],
-    ] as const) {
-      state.ui.findingFilter = { status, workstream, reviewed };
-      expect(findingsView(state, dealId).hasExtraFilters).toBe(expected);
-    }
-  }
 });

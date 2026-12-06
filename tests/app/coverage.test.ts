@@ -1,19 +1,20 @@
 import { expect, test } from 'vitest';
+import { describeCatalog } from '../../src/app/catalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
 import { conversations } from './coverage/conversations';
 import { dealRecords } from './coverage/dealRecords';
 import { display } from './coverage/display';
 import { files } from './coverage/files';
-import { shell } from './coverage/shell';
+import { session } from './coverage/session';
 import type { CoverageRow } from './coverage/types';
 
 // The number of rows each area has; a row cannot be dropped or added without changing its count.
 const AREAS: Record<string, { rows: CoverageRow[]; count: number }> = {
-  conversations: { rows: conversations, count: 37 },
-  dealRecords: { rows: dealRecords, count: 143 },
-  display: { rows: display, count: 79 },
-  files: { rows: files, count: 55 },
-  shell: { rows: shell, count: 83 },
+  conversations: { rows: conversations, count: 26 },
+  dealRecords: { rows: dealRecords, count: 104 },
+  display: { rows: display, count: 68 },
+  files: { rows: files, count: 47 },
+  shell: { rows: session, count: 45 },
 };
 const all = Object.values(AREAS).flatMap(({ rows }) => rows);
 const typed = (spelling: string) =>
@@ -34,29 +35,12 @@ test('every row says what it covers', () => {
   for (const { id, what } of all) expect(what.trim().length, id).toBeGreaterThan(8);
 });
 
-test('a public row names a public command; a later step names a planned one or says what a public one lacks', () => {
-  for (const { id, command, step, ruling, gap } of all) {
-    if (step === 'display') continue;
-    if (!command) {
-      expect(step, `${id}: a public row names its command`).not.toBe('public');
-      expect(ruling?.trim(), `${id} has no command and no ruling`).toBeTruthy();
-      continue;
-    }
+test('each coverage row points to a typed command published by the host', () => {
+  const hosted = new Set(describeCatalog().map(({ name }) => name));
+  for (const { id, command } of all) {
     const row = typed(command);
+    expect(row?.planned, `${id}: ${command} is not public`).toBeUndefined();
     expect(row, `${id}: ${command} is not in the typed-name table`).toBeDefined();
-    if (step === 'public') {
-      expect(row!.planned, `${id}: ${command} is not public yet`).toBeUndefined();
-      expect(gap, `${id}: a public row has no gap`).toBeUndefined();
-    } else if (!row!.planned) {
-      expect(gap?.trim(), `${id}: ${command} is public, so say what step ${step} adds`).toBeTruthy();
-    }
-  }
-});
-
-test('a display row keeps only window state, with the reason, and has no command', () => {
-  for (const { id, command, step, reason } of all) {
-    if (step !== 'display') continue;
-    expect(command, id).toBeUndefined();
-    expect(reason?.trim(), id).toBeTruthy();
+    for (const entry of row!.entries) expect(hosted.has(entry), `${id}: ${entry} is not hosted`).toBe(true);
   }
 });

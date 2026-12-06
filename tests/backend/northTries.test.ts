@@ -191,6 +191,24 @@ describe('North inference transport', () => {
     expect(uploads).toEqual(['%PDF-1.7 memo']);
   });
 
+  it('retries a dropped processing lookup and removes the original upload if processing fails', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(json({ id: 'original/id', status: 'processing' }))
+      .mockResolvedValueOnce(dropReply('in the body', json({ id: 'original/id', status: 'processing' })))
+      .mockResolvedValueOnce(json({ id: 'different-id', status: 'error', status_details: 'unreadable PDF' }))
+      .mockResolvedValueOnce(json({}));
+    const north = service(fetch, { dropTries: 1, sleep: async () => {} });
+    const file = { name: 'Memo.pdf', bytes: new TextEncoder().encode('%PDF-1.7 memo') };
+
+    await expect(north.upload(file)).rejects.toThrow('could not read Memo.pdf: unreadable PDF');
+    expect(fetch.mock.calls.map(([url, init]) => [init?.method, new URL(String(url)).pathname])).toEqual([
+      ['POST', '/api/v1/files'],
+      ['GET', '/api/v1/files/original%2Fid'],
+      ['GET', '/api/v1/files/original%2Fid'],
+      ['DELETE', '/api/v1/files/original%2Fid'],
+    ]);
+  });
+
   it('uploads a workbook as its unchanged grid with the cell comments after it', async () => {
     const convert = Object.assign(async () => '', {
       id: 'stand-in',

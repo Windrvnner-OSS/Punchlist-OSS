@@ -8,7 +8,7 @@ import { PARAGRAPH_SEAM, prose } from './lenient';
 import { usesWordQuoteText, WORD_XML } from './officeText';
 
 /** How a citation’s document, page, or cell text is read (`AiDocs.pageText`). */
-export type PageText = (dealId: string, docId: string, loc: string) => Promise<string | null>;
+type PageText = (dealId: string, docId: string, loc: string) => Promise<string | null>;
 
 /** The quote of a stored place, and whether it was confirmed, as fields to spread into a copy of it. */
 export const quoteFields = (place: Pick<Source, 'quote' | 'quoteConfirmed' | 'quoteUnconfirmed'>) => ({

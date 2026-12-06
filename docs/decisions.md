@@ -1,49 +1,22 @@
 # Decisions
 
-This file lists the product decisions and standing rules in force. Each entry is one or two lines and cites the issue or pull request that holds its background; an entry that cites neither predates this file. [architecture.md](architecture.md) describes how the app does each thing, [design.md](design.md) describes how it looks, and the code and tests are the detailed specification.
+This file lists the product decisions and standing rules in force. Each entry is one or two lines and cites the issue or pull request that holds its background; an entry that cites neither predates this file. [architecture.md](architecture.md) describes how the app does each thing, [design.md](design.md) describes command syntax and output, and the code and tests are the detailed specification.
 
 To change a decision, replace its line; don't add history. See "Documentation and decisions" in [CLAUDE.md](../CLAUDE.md).
 
 Many entries refer to the control file, `src/control.ts`, where a deployment sets the app's name, model service, and settings.
 
-## Look and feel
+## Command-line interface
 
-- The app is glass, not flat, and every mock-up starts from glass. There is no generic AI look and there are no thin full-height lines on a left edge.
-- The app uses one typeface, the computer's own interface font (Segoe UI on Windows), and sets headings apart by weight. It never uses Inter, Geist, or a display serif; the check is in design.md, under Type.
-- Popups (dialogs, menus, popovers, search results, and the connection card) are glass, a little denser than the panes, over a backdrop. Behind a dialog the page is dimmed and blurred; behind a menu it is left as it is. The recipe is in design.md, under Popup glass.
-- A click on the backdrop closes a menu but never a dialog. Hover popups don't dim the page; the
-  connection bar and tooltips stay solid; notices use popup glass.
-- The app has dark and light themes. Every color is derived from three base colors in the control file (`colors.neutral`, `colors.accent`, and `colors.red`) and written nowhere else; icons use the text color. There is no amber, no green, and no separate AI blue, and the build stops when text would fall below WCAG AA contrast.
-- Both themes are black and white: the accent is a gray of the neutral, light in dark and graphite in light. `colors.accent` colors only the highlight and mark on a document page (#873).
-- Supported window sizes run from 1024×640 to 1536×864. Phone-sized windows and 400% zoom layouts are out of scope; ultrawide monitors are to be considered later, once everything else is settled (#5).
-- There is no all-capitals text. Labels, column heads, buttons, menu items, value capsules, and dialog titles that aren't questions use Apple's title style; sentences, tooltips, body text, and meta lines stay in sentence case (see design.md, under Type).
-- A heading has one row of controls under it, never two. A header that runs short of space drops words first, then turns buttons into icons.
-- Controls that are clicked repeatedly keep a fixed width and position. Icon buttons sit centered with no padding; small ones are 28×28.
-- In reading mode, the pane shadow fades into the surrounding gaps (#437, #438, #442).
-- Dropdown menus are sorted A to Z as a person reads them, with "No…", "None", and "— not in file —" last, and "All …" or an unset prompt first. Menus with an order of their own (statuses, priority, Deal status, model tiers, and a file's sheets and columns) keep that order, as do lists that aren't dropdowns.
-- Everything works by keyboard alone. Escape closes; focus returns to whatever opened a dialog; Ctrl Z does what the visible notice's **Undo** does.
-- There is no explainer or helper text on screen; explanations go in tooltips.
-- Screen text never names a vendor. The service is called "Intelligence" (`names.service`) and model-written text is marked "AI" (`names.aiContent`); both names come from the control file.
+- Decision: the old GUI is removed; the CLI is the app. (#1735)
+- Command text uses en-US. The configured service name and model-content label are provider-neutral.
 
-## Pages and navigation
+## Deals and search
 
-- The sidebar lists deals only, grouped by Deal status (Live, Monitoring, Pitch, and Closed; the Pitch group is headed "Pitches"). Groups fold and stay folded, and a group appears once it has a deal.
 - Search is the `SearchAllDeals` and `SearchDeal` commands. Hits come grouped as Deals, Findings, Checklist Items,
   Questions, and Documents, a page of 50 at a time, and a document hit says whether the document is loaded (#2).
-- When a question closes and its row is hidden by the active filter, focus returns to the Q&A filters.
-- A deal's pages are Overview, Findings, Checklist, and Q&A; **Settings** → **Deals Open On** picks which page opens first (Overview by default). No new tabs are added.
-- The deal header holds Deal status and one ⋯ menu with **Check Again** (showing "Last checked [date]"),
-  **Rename**, and, set apart, **Delete Deal…**.
-- **Rename** saves the deal name only on Enter or leaving the box, with an edit field's save outcome; a name typed
-  while its save is out stays kept, and Enter or leaving the box then sends it once the save lands (#1204).
-- The counterparty sits alone at the top right of every deal page. Structure, Sector, and Technology appear on Overview only.
-- Overview shows Findings, Checklist, and Q&A side by side. Each has a heading with "N in all" and one bar in up to three parts (open in red, in progress in the accent color, and done in gray), each part named on a leader line. Below them are Gaps in the Documents and Documents. There is no AI summary and there are no big numbers.
-- Each heading and figure on Overview opens its page filtered to what it counts. The open part of the Checklist bar is "to resolve" (flagged items, gaps, and "finding deleted"); "not settled" is shown separately. Words that don't fit move to the part's hover text.
-- Documents on Overview shows each folder's "N of M read" and up to two deals, shown as "Also in Project X", that hold most of this deal's documents.
-- The Findings page has **New Finding** as its one button; Deleted is read with the `Deleted` command.
-  Its filter menu holds Workstream and Reviewed. The list does not mark who raised a finding. It is grouped by
-  workstream (A to Z, with "No workstream" last), with open findings marked "May be out of date" first in each group.
-- Finding and question pages use the slim rail (the sidebar folded to icons) and the queue strip.
+- Findings are grouped by workstream (A to Z, no workstream last), with open findings marked
+  "May be out of date" first in each group. `deleted` lists deleted records.
 - "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization,
   followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as
   typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go.
@@ -53,60 +26,44 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app's name rule (#262) trims edge spaces, ignores capitals and accents, and counts inner spaces.
 - Two deals are twins when their names match under that rule. A new deal is a duplicate by name and counterparty
   when both its name and its non-blank counterparty match the corresponding fields of an existing deal under that rule.
-- Labels tell twins apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the
-  confirmations and notices that name a deal, as "Project Kestrel (Wingtip)" (#27).
-- Search and the sidebar keep the distinguishing words in shortened counterparty labels (#492).
-  An ellipsis marks a shortened suffix after those words (#791).
-  Search keeps the meaningful name after “Project” and the full question number or page range (#495).
-- Search ellipsizes an oversized single counterparty word (#494) and keeps the start of right-to-left deal names (#490).
-- Search uses the usual separator spacing after an ellipsized single-word counterparty (#790).
+- Labels distinguish same-name deals by counterparty, then by creation date, when listing matches (#27).
 - `CreateDeal` requires a name and accepts a counterparty, structure, sector, technology, and folder paths.
-  The planned typed name is `add deals` (#1739).
+  The typed name is `add deals` (#1739).
 - `CreateDeal` asks for approval when the supplied folders hold a team deal's room, or when the name and
   non-blank counterparty both match an existing deal under the app's name rule (#262, #1739).
 - The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files attached in the app are not counted. (#1018)
-- Each deal has a Deleted list for findings and questions, showing who deleted each and when, with **Restore**. A deleted record reached by a link says so and offers **Restore**; a question being typed on a deleted finding's page stays there, with **Log Question** off (#340). A deleted question's number is never reused. An imported issues list can be removed from the Deleted list. **Remove** asks first, naming the findings it deletes, the marks it takes off, and the findings it keeps; the removal applies only to that list as approved, so any change to the deal's findings or marks since refuses it and asks again (#410).
-- Notices stack, up to three at the top of the page, for 8 seconds each (paused on hover or focus), each with its own **Undo**, and only on the PC that acted.
-- Unseen changes that another PC made to a deal deleted elsewhere are kept on that PC as "Project X (recovered)", with a notice that stays until closed and says who deleted the original; keeping or deleting the copy is that person's call. Details still open are in GitHub Issues.
-- A record changed on two PCs, or deleted on one and changed on another, shows design B: the person picks a version, then confirms, and until then the record takes no edits. One record in two versions never blocks the others.
+- `deleted` lists findings and questions with their deletion details and restorable versions. A deleted question
+  number is never reused. `remove issues` names the findings and marks it removes and refuses if they changed
+  after approval (#340, #410).
+- Unseen changes that another PC made to a deal deleted elsewhere are kept on that PC as "Project X (recovered)",
+  with a durable notice that says who deleted the original; keeping or deleting the copy is that person's call.
+  Details still open are in GitHub Issues.
+- A record changed on two PCs, or deleted on one and changed on another, takes no edits until someone chooses a
+  version and confirms. It never blocks unrelated records.
 - A finding put back from Deleted on two PCs from the same deletion, then changed or deleted on one, stays as that PC has it, with nothing to choose (#401).
 - A question's draft never conflicts with a person's change on another PC; both are kept. Two crossing drafts, or a delete alongside a draft, still require a choice.
-- Decision: Settings (720px wide) has Account, Appearance, Deals Open On, Checklist, and Keyboard, with the version in
-  the header. The firm name comes from the control file. There are no job titles (#1739).
-- Each thing has one name: "counterparty"; "finding" (not "issue"); "Deal status"; "Changed elsewhere", with **Keep
-  Mine** and **Take Theirs**; "Q&A" for the page and "Q&A log" for the spreadsheet; "Remove" to take something off a
-  list and "Delete" for a record; and "Data room" and "Folders". The app says **Retry Now** where it already retries
-  and **Retry** elsewhere. An interrupted or undone action is named by its button. "Blocker" simply means something
-  flagged.
-- The sidebar's + opens **Add Deal** to join existing deals. Each row offers **Add** (tooltip "Add to my deals")
-  or shows "In your deals". **Remove from My Deals** in a sidebar deal's ⋯ menu asks first and has **Undo** (#1739).
+- Use "counterparty", "finding", "Changed elsewhere", "Q&A", "Q&A log", "data room", and "folders"
+  consistently. "Remove" takes something off a list and "delete" deletes a record.
 
 ## Q&A
 
 - Every question follows one path: answer it from what the firm already has, then send what can't be resolved to the counterparty. A question created in the app is submitted by the firm.
-- An open question appears in a panel at the top of the Q&A page, above the full table (design G).
-- The panel header shows the number, the status, and the details as plain gray words with their icons, followed by the position, previous and next, **Delete**, **Discuss**, and **Close**, so that Delete is never next to Close. Details that don't fit go onto lines below it, at every window size.
-- The Question and Response labels are gray, so the text under each is read first; each column's text sits under its own label.
-- While the response is empty, a waiting draft stands in its place, labeled "Draft Response"; beside a response or typed text, the draft appears under the box.
-- The table has no Draft column; when there is no response, a draft appears in the Response cell after the AI mark.
-- Responded By and its date appear beside the Response label when filled, and only on hover or focus when empty.
-- Changes taken from the Q&A log show the log icon, with the old value on hover, and appear under Changed.
-  Opening a question or running `mark questions <numbers> seen` clears its mark on this PC until a later update (#1739).
-- A two-PC question conflict keeps its stripe and version count in the Response cell, or Status when Response is hidden.
-- The workstream filter is a filter button that opens the app's own menu: "All workstreams", the workstreams from A to Z, and "No workstream".
-- The table shows two lines of each response. **More** picks the columns shown (Responded By and Response Date start hidden), which never changes what Export or the log carries. Status is left out while every row shown has the same status. The page returns as it was left, per deal.
-- Scrolling down tucks the deal's header row away, and scrolling up brings it back. Column heads stay in place (#593).
-- Priority is hidden when empty. Every editable value is a glass capsule; the specification is in design.md, under Editable values.
-- A partly typed date stays in its field, marked "Not saved: Enter a real date", and is never saved; it is discarded when the question closes or the app restarts.
-- **Discuss** opens the conversation; "Q&A" in the breadcrumb returns to the page with the same question open.
-- A draft's card has **Check**, which asks the AI whether the answer addresses the question and replies "Answers it.", "Partly answers it.", or "Doesn't answer it.", with its reason. **Check**, **Use as Response**, and ✕ sit at the card's bottom right.
-- A ready draft has one action, **Use as Response**, which marks the question Answered (or leaves it Closed if it was closed in the meantime). Closing a question never discards a draft, and a typed response stays as typed.
+- Changes taken from the Q&A log keep the old value and appear under Changed. `mark questions <numbers> seen`
+  clears the mark on this PC until a later update (#1739).
+- `check answers` reports whether an answer addresses the question, with a reason.
+- `use drafts` marks a question Answered, or leaves it Closed. Closing the question never discards its draft.
 - A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then shows as failed, with its text kept for **Retry** (#22).
-- **Draft from Documents** is offered on any open question without a draft; when it would replace typed text, it asks for confirmation on the button and offers **Undo**. **Draft All** drafts only questions with no response. An accepted draft records the firm as the responder.
+- `draft questions` requests a draft. `draft all` drafts only questions with no response. Replacing a response
+  with a draft requires approval and supports Undo. An accepted draft records the firm as responder.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
-- Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the documents say. Whether a question was already asked is decided only when a response is drafted: a model searches the Q&A log with its own query, among questions marked Answered or Closed that have a response (**Already Asked?** is a separate first screen), and no check runs in the background (#1571). The model sees earlier responses and questions only by their permanent ids, never their numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming an earlier response's id is dropped with the source only it cited (#286, #1105).
+- Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
+  documents say. Whether a question was already asked is decided only when a response is drafted: a model searches
+  the Q&A log with its own query, among questions marked Answered or Closed that have a response, and no check runs
+  in the background (#1571). The model sees earlier responses and questions only by their permanent ids, never their
+  numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming an earlier response's id is
+  dropped with the source only it cited (#286, #1105).
 - A typed response, or one taken from a conversation, doesn't change the status; a person marks the question Answered.
-- Emptying a response is announced in a notice with **Undo**.
+- Clearing a response supports Undo.
 - A response on a question linked to a finding marks that finding; a response on an unlinked question is checked once against the open findings.
 - `import questions -f <path>` finds the table and columns in code and asks the model only when it cannot find a
   question column. `--preview` pages the outcomes without writing. Conflicted rows wait while the rest import (#1739).
@@ -151,7 +108,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
 - Export has no finding or link columns and always carries every column of the log.
-- Excel's cell limit (32,767 characters) is the most any one text can hold. At the limit a text box's outline turns red, typing stops, and its tooltip says why; text a model writes is asked to stay within 90% of that limit (`limits.textShare`), and text that runs longer is sent back for a shorter version, never cut.
+- A text value can hold up to 32,767 characters, the Excel cell limit. Model-written text is asked to stay
+  within `limits.textShare` of that limit (90% by default). Longer replies are sent back for shortening, never cut.
 - No person in the app is named in a prompt, export, spreadsheet, or the memo.
   An accepted AI draft exports as "AI draft, accepted on" a UTC date. Findings export Raised and Reviewed on as UTC
   dates and omit the reviewer. Who responded from outside the firm is kept. (#1779)
@@ -183,7 +141,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 ## Findings
 
 - Findings have no codes and are named by title everywhere; no id is ever cited.
-- A finding's page has Reviewed, status, edit, and delete in fixed places, and no suggested questions under it.
 - An open finding that the documents may have overtaken is marked "May be out of date",
   with its reason and **Update from Documents**.
 - The app may update its own AI-written content when documents change, and keeps the earlier text. A person decides
@@ -191,8 +148,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Attaching a document to a finding already marked "May be out of date" for another reason than a response keeps that reason (#327).
 - An update that replaces the finding's words clears Reviewed and keeps the earlier text as its previous version,
   which History returns.
-- There is no separate "look again" button: new documents, Check again, or the finding's conversation do that.
-- A finding's stripe is red while the finding is open and gray once it is closed, whoever raised it; it is not colored by severity.
+- New documents, `check`, and a finding chat can trigger a review of prior conclusions.
 - A closed finding that new documents call into question gets a dot and **Reopen**. There is no Keep closed and no bulk action.
 - The first pass (a deal's first check against the checklist) raises a finding on one citation that opens; an item raises at most one finding.
 - A check matches a problem to a finding by its checklist item, never by its title; a reworded item is a new item.
@@ -206,33 +162,29 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Points on findings in two versions wait while the rest import (#1229, #1739).
 - `remove issues <list>` uses the list number shown in Findings or the import preview and asks before removing the
   list (#410, #1739).
-- A finding's page shows the checklist item that raised it, the questions asked about the finding or its item, and **Ask the Counterparty** while the finding is open and its item is turned on. The question is linked to both and takes the finding's workstream (#2).
+- A finding read returns the checklist item that raised it and questions about the finding or item. `add questions`
+  links to both and uses the finding's workstream while the finding is open and its item is on (#2).
 - A file attached on a finding goes with the next message only.
 - Decision: A sent file offers **Add to Sources** only in a live finding's chat while it is not among its sources
   (#1739).
-- Every source of a finding is within reach, listed by document with its places. A hover lists up to four documents, each with the quote of its first citation as a three-line excerpt; a longer list opens under the detail (flow A).
+- Findings retain their sources with the cited document, location and quote.
 
 ## Checklist
 
-- Overview and Checklist count turned-off and not-yet-checked items the same way through one selector (#830).
+- Deal status and checklist standing count turned-off and not-yet-checked items through one selector (#830).
 - An abandoned first pass over fewer documents than the deal now holds is finished like any left round,
   not started afresh.
 - The master checklist has four layers: general, structure, sector, and technology. There is always a general list.
-- The app ships with default checklists (#1754).
-- The Checklist page is a list grouped by list, section, and subsection, with the open item in a pane beside it and a
-  filter for each status. The filters sit on the line of the list's first heading, with no label beside them; the
-  seldom-used ones move into a menu when the row runs short of space.
-- Decision: Settings opens the firm checklist shelf. It does not offer checklist import or replacement (#1739).
+- The app includes default checklists (#1754).
 - Decision: `import items --preview` returns a paged review. Apply with `--preview-handle` and no second confirmation.
   Only a successful apply consumes the handle. The command does not keep unfinished drafts or unsent text (#1739).
 - Decision: `undo imports --checklist` uses the one handle the checklist apply returns for the list and every
   deal. It refuses if the list changed and names any deal operations left alone (#1739).
 - A deal has no "Add an item": the checklist stays based on the master checklist.
-- **Turn Off Item** is in an item's ⋯ menu; a turned-off item stays in place, dimmed.
 - Decision: `import items` takes pasted text, a Word, RTF, OpenDocument text (`.odt`), or plain text file,
   or the exported Excel template (#1393, #118, #1739, #1896).
-  For pasted text and text documents, and for worksheets that are not the template, the model reads every line,
-  and omitted lines are listed for selection with `--bring-in`.
+  The model reads every line unless the preview recognizes the template without worksheet options or the caller
+  maps the columns. Omitted lines from a model read are listed for `--bring-in`.
   A line brought in comes in exactly as written, its bullet or number included. The app keeps every item's wording
   as written and stores every line the model reads with its edge spaces and tabs. Here accuracy comes
   before cost: the standard model reads the whole list in one call and names each line's kind by a handle that no line's
@@ -241,12 +193,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   columns. Only a line the app built from cells (a table's rows, a paste's tab-separated lines) is read as a row of
   cells; any other line is text and is never split or altered, even where it holds " | " or a backslash. A list
   the service refuses as too long, or answers with a reply cut off, is read in halves, down to one line (#1227).
-- Decision: Checklists import from Excel through a designated template that the app exports (#1896).
-- Decision: The template export leaves five blank rows under each section to fill in (#1895).
+- Decision: `export items` writes the designated Excel template with five blank rows after each named section.
+  `import items` reads the template without a model (#1895, #1896).
 - A spreadsheet row brought in keeps every cell, separated by tabs, as a spreadsheet copies a row (#1061).
 - Findings is the worklist and the Checklist is the coverage record; nothing is opened or closed on the Checklist.
 - An opened gap says what is needed and which documents were read, naming any that couldn't be read.
-- A document opened from the Checklist opens in reading mode and returns to the same item.
 - A "Satisfied" result should cite a source that opens. A result the model can't place should be left not settled,
   as should one whose documents have all left the deal. A check's unanswered item is a gap instead (see the check
   loop under AI and models).
@@ -267,8 +218,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A correction keeps each paragraph, including search and folder helper passages, and each item, including written,
   covered, and still-raised report issues, with its placed citations. This includes a draft's own paragraphs and
   checklist items in both check paths. Otherwise the readable reply is kept and its failing sources are flagged (#1743).
-- A question can be linked to a checklist item, and **Add All Unresolved to Q&A…** offers one for each gap or open finding that has none. Closing settled questions is offered (**Close This Question**) but never done by the app (#2).
-- An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
+- A question can link to a checklist item. `add unresolved` offers one for each gap or open finding that has none.
+  `close settled` describes eligible questions and requires approval to close them (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
 - Each list in the master checklist is its own shared record. Bringing a list in adds its items to every deal that uses it and is not marked Closed. A deal's items are append-only; swapping a list asks first when items would be turned off.
 - Decision: `--remove` and `--use-reword` take positions from the held checklist preview. A rewording previously
@@ -276,8 +227,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   When General has two versions, duplicate checks use only the items both versions hold (#56, #1739).
 - Decision: A worksheet preview accepts `--sheet`, `--header-row`, and `--columns`. Repeat checks and wording
   suggestions can be disabled with `--ask-same false` and `--ask-reword false` (#1739).
-- **Add All Unresolved to Q&A…** keeps a chosen link with its exact question and point, and writes it only if both are unchanged at commit (#88).
-- **Add All Unresolved to Q&A…** offers an open question under **Already Asked?** for a gap or open finding only when
+- `add unresolved` keeps a chosen link with its exact question and point, and writes it only if both are unchanged
+  at commit (#88).
+- `add unresolved` offers an open question under **Already Asked?** for a gap or open finding only when
   it passes two steps (#1218). First, a cheap screen by keyword matching with the search index's own words (numbers
   and short words such as DSCR, EPC, and O&M count; its filler words are left out and plurals are folded): a point's confidence is the
   share of its words (its wording and what it needs) that the open question naming most of them names, reached when
@@ -290,7 +242,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   new question. A person ticks each offer; nothing is linked automatically. A link a person approved is kept (#88).
   The duplicate check proper is made when an answer is drafted: a model searches the Q&A log for earlier questions that
   already ask the same (#1571).
-- **Add All Unresolved to Q&A…** sizes its calls to the model's limits and retries quietly; whatever still fails is offered for Retry.
+- `add unresolved` sizes its calls to the model's limits and retries quietly; whatever still fails is offered for Retry.
 
 ## Conversations
 
@@ -302,8 +254,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Typed searches over a list (chats, Find a deal, the list pickers, the Q&A filter, the queue strip's search, and
   the question finder) match the start of words. Each typed word must start a word of the text, in any order.
   For example, "contrac" finds "contract" and "cat" does not find "location".
-- Saved conversations are listed newest activity first by `chats`. The window has no Past Conversations menu
-  (#1739).
+- `chats` lists saved conversations newest activity first (#1739).
 - One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns`
   (default 25) turns, and one search run in a chat up to `limits.searchCalls` (default 15) calls. Both are settings in the control
   file (`src/control.ts`). The turn cap and the stop after the same call fails twice are the only stops on a check's calls; its cost per
@@ -313,12 +264,23 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
 - Chat replies include their source locations and quotes. While a finding is edited, each citation appears after
   its sentence as a tag at most 30 characters wide (#636, #1739).
-- Cited phrases show the pointer cursor when they open a source. Hover-only citations keep the default cursor (#440).
-- Source chips keep the cited location and tags whole. The name shortens to fit and appears in full on hover (#441).
-- Chat is an agent with search, read, folder, and brief tools, and in a deal's own conversation an add-questions tool. Its answer may offer one action, which the app checks against the deals and the conversation before it shows the button, and checks that its deal still exists when it is pressed. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than `limits.folderDocs` documents asks first, and **Stop** answers from what was found. Decided, not built yet: opening a folder shows only its direct contents (see the check loop under AI and models).
+- Chat is an agent with search, read, folder, and brief tools, and in a deal's own conversation an add-questions
+  tool. Its answer may offer one action, which the app checks against the deals and conversation before returning
+  it. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has
+  (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked
+  for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than
+  `limits.folderDocs` documents asks first, and **Stop** answers from what was found. Decided, not built yet:
+  opening a folder shows only its direct contents (see the check loop under AI and models).
   Folder results count unavailable files once across batches and fit retry paths alongside compact citations.
   Excerpts use remaining room and keep the selected locations. The same folder and query retry unread files (#480, #1430).
-- Questions a person pastes into a deal's conversation are added to its Q&A log by a tool call the AI makes, with no button and no dialog. The AI only proposes the texts; code takes a text only if it is exactly in a message the person wrote in that conversation, once for each time they wrote it, and adds what it took when the answer is done, as one import (matched like the Q&A log import) with one **Undo**. The tool's result tells the AI what was taken, which entries were refused, how many already match a question in the log, and what of the paste is not yet in any question; a paste larger than one run carries on when the person says to continue. A question added this way has no sender and takes the next free number. Adding needs no indexed documents; in a deal with none, the AI is told so and says so only if the question needs documents.
+- Questions a person pastes into a deal's conversation are added to its Q&A log by a tool call the AI makes. The AI
+  only proposes the texts; code takes a text only if it is exactly in a message the person wrote in that
+  conversation, once for each time they wrote it, and adds what it took when the answer is done, as one import
+  (matched like the Q&A log import) with one **Undo**. The tool's result tells the AI what was taken, which entries
+  were refused, how many already match a question in the log, and what of the paste is not yet in any question; a
+  paste larger than one run carries on when the person says to continue. A question added this way has no sender and
+  takes the next free number. Adding needs no indexed documents; in a deal with none, the AI is told so and says so
+  only if the question needs documents.
 - `chats` shows live research steps while a chat answers and saved research with the finished reply (#1498, #1739).
 - Decision: A pending reply reads as waiting for sign-in while signed out (#1739).
 - Decision: `chats` and `suggestions` read a suggestion check's running or failed state (#1120, #1739).
@@ -333,10 +295,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any
   alphabet are kept (#1154).
-- Record citations open in reading mode, with page keys and zoom.
-- Switching PDFs opens the cited page at the top and keeps the zoom (#447).
-- In the browser demo, a PDF without a preview shows its title, page number, and a preview status (#443).
-- Decided but not built: plain-symbol math, a named finding opening in a side pane, and answer actions as icons.
 - Each open question the model proposes an answer addresses is kept as a suggestion and returned by `chats`.
   Only a person decides to use one (#1120, #1739).
 - Suggested questions, those put away, and the model's check of an answer are kept in the conversation log with the
@@ -409,7 +367,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   restart; it is never recorded with no words or with only some pages' words (#1056).
 - Indexing reads every file in a deal folder, dot-named and empty files included. Only housekeeping files of the operating system and Office (`~$` lock files, `.DS_Store`, `Thumbs.db`, `desktop.ini`, `$RECYCLE.BIN`, `System Volume Information`) are left out. The indexing log names a file that cannot be read or whose details cannot be read, an attached file that is missing, and every empty file, once. A link to a file is read as that file; a link to a folder or to nothing is named.
 - A deal's folders are checked for changes every 5 minutes.
-- LibreOffice, bundled with the app, is the only document converter; a converted document that has tracked changes shows them as markup, and one with none is converted as it is.
+- Installed LibreOffice is the only document converter. A converted document shows tracked changes as markup.
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
 - North uploads spreadsheets as text, with Excel cell comments after the grid, like the other model connectors (#1797).
@@ -449,7 +407,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   at most 2,147,483,647 ms): batches (`limits.checklistBatch`,
   `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
   `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`);
-  retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`, `ssoTries`,
+  retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`,
   `recordTries`, `busyTries`,
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
@@ -479,23 +437,19 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Records are stored as change files in the team's shared folder, and each PC writes only its own. OneDrive
   provides folder discovery and sync (#111).
 - The `TeamFolder` action reports and changes the shared folder on this PC. Its name defaults to Punchlist
-  (`desktop.sharedFolder`) (#1739).
+  (`host.sharedFolder`) (#1739).
 - A deal shows for the people who created or added it; this organizes deals but doesn't restrict access. There are currently no per-deal walls and no encryption.
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
-- An import in progress is kept on its PC until it is done, replaced, or started over, so closing, reloading, or restarting loses nothing.
 - `ScanDealFolder` previews supplied paths without saving them. `CreateDeal` and `AddFolders` scan paths before saving.
-  `AddFolders` asks for approval if the paths hold another deal's room. Its planned typed name is `add folders` (#1739).
+  `AddFolders` asks for approval if the paths hold another deal's room. Its typed name is `add folders` (#1739).
 - No design may lose or hide typed work. Every version not kept is listed under Deleted as "Superseded by" the person who chose, and can be restored.
-- Text typed into a new finding (New finding or **Add as finding**) while **Create Finding** is saving goes to the finding made: its page opens in Edit with that text. A form that held only what was sent closes (#115).
-- A form closed and opened again while its save is out shares one kept draft with it: the save settles that draft once when it lands, and the form on screen then closes only if nothing typed is kept, so the typing is in one place (#771).
 - A save that lands after its deal was deleted elsewhere goes to the recovered copy, removed fields included, unless the copy changed those fields or the save left out a field it never saw; then it is refused. A save to a deleted deal's member, or after its recovered copy was deleted, is refused (#664, #222).
 - A change that arrives before a change it builds on is held back without pausing the deal; one more than a day old is let go as a choice. A deal can't be deleted while such changes are on their way.
-- The connection status card shows only when something is wrong. The avatar's dot is the accent color or red, and OneDrive being unavailable for 15 minutes produces one notice.
 - A copied install is detected and stops writing. A build never changes a record written by a newer version.
 - The app carries no compatibility code for builds or data from before its release; the schema version gate stays
   (#1119).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
-- **Discard** on an interrupted action asks first in the confirm dialog, naming the action (#1055).
+- `discard` asks before discarding an interrupted operation and names that operation (#1055).
 - A deal's analysis is split between the PCs that have the deal open, in rounds (a round is one shared run of checks on the deal, split into pieces of work) that any PC can take over. A requested check that an abandoned round doesn't cover writes that round off.
 - Two rounds of one kind open at once become the one with the lower id. A batch still running in the other counts
   for the kept round, unless a later check has begun (#795).
@@ -503,8 +457,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A check waiting on the model service says so after 2 minutes and resumes by itself; a check waiting on a sign-in says that instead.
 - Attachments are kept in the shared folder under their document's id. A file attached on Home is kept with the person's conversations.
 - A deal's recovered copy keeps the deal's attached files (#117).
-- A retried message goes with all of its attached files or not at all. The desktop notice names a file this PC
-  cannot send (#671).
+- A retried message goes with all of its attached files or not at all. The refusal names a file this PC cannot send
+  (#671).
 - A place, a folder name inside a folder, or an id that a shared record gives a document is used only if the file it
   makes stays inside its folder: the attachments folder, the deal folder as this PC has it (the deal's folder, or
   where it was located here, which is the root and is not checked further), a folder being compared, or the work
@@ -549,7 +503,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the check loop above.
 - Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned. It runs the check loop above on every item.
 - The standard model's sample of passes is a tenth of them, at least five, set by `limits.samplePercent` (10) and `limits.sampleLeast` (5) in the control file (#1553).
-- Check again is always in the deal's ⋯ menu. A deal's status says when a check is due (running, incomplete, or with items not yet checked) and offers the check of the N left out when that applies. A check requested while the PC is out of sync starts once it is back in sync: the app reads a running or shared check's state every three seconds (`watchChecks`), with or without a window.
+- Deal status reports incomplete checks and unchecked items. A check requested out of sync starts after sync
+  returns. The host reads ongoing and shared check state through `watchChecks`.
 - A gap shows its search trail ("Searched for …").
 - For new documents and responses, one fast call says what they affect, and only that is looked at.
 - An unreadable reply is repaired or sent back once; a thin reply is sent back with what is wrong.
@@ -566,47 +521,37 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   disabled until the model can read the original PDF during import (#118). If a service refuses a PDF as too large,
   the planned fallback is to send sections of up to 200 pages with a 10-page overlap (#119).
 - The model service sits behind one connector interface, chosen by `models.service`.
-- Decision: `SignIn` accepts an API key, starts single sign-on where the desktop supports it, or reports status. The
-  control file switches each sign-in method on or off. A refused or unreachable key check keeps the current key (#1739).
-- Decision: The ChatGPT account service signs in with single sign-on only, through the official sign-in for
-  open-source apps. In the desktop app its host id, client id and refresh token are kept encrypted on this PC apart from
-  the access token; the standalone host keeps them in memory only. A refresh runs before the browser opens again (#1739).
-- Decision: The standalone program signs in with the account through `SignIn`: `sso` starts it and the status carries
-  the link to approve, and `callback` finishes it with the address the browser ended on, read from hidden input (#1739).
+- Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
+  check keeps the current key (#1739).
+- Decision: ChatGPT account sign-in returns an approval link. A loopback callback or a URL read through hidden input
+  completes it. The host keeps registration and refresh state only in memory and tries refresh before sign-in (#1739).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
   address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
   (#1739).
-- Decision: The desktop keeps credentials encrypted on this PC. When signed out, it keeps typed work and is read-only
-  when the Store reports sign-out. A headless host keeps its key in memory and fails model calls without waiting (#1739).
-- Decision: A cloud service's saved sign-in holds while its service, address, and sign-in fields stay the same.
-  Changing a model ID does not sign it out (#1018).
+- Decision: API keys stay in the host’s memory. When signed out, model calls fail without waiting and the Store
+  keeps submitted work (#1739).
 - Decision: A Bedrock 403 signs out only for a recognized credential error type in the header or structured body.
   Other 403s fail only the call (#1886, #1900).
 - Live tests run through the Claude connector on Haiku 5.5 by default (with model routing only to test the full document pipeline), and only when asked for (`npm run e2e:live`, or `npm run ai:check` for one service).
 
 ## Testing and packaging
 
-- For a release that needs a local ZIP, run the packaging command after the checks pass. It bundles the app,
-  source, and docs without the model key.
 - The standard checks use the real backend with stand-in model services. Run the opt-in live checks when requested.
-- Two things are not to be checked: Windows High Contrast on Windows itself, and emoji in imported spreadsheets.
 - Use test fixtures and stand-ins for routine verification.
 - `npm run check:all` first proves LibreOffice converts a two-sheet workbook and then requires it: its LibreOffice
   tests fail rather than skip. A plain test run still skips them without LibreOffice (#85).
-- The required GitHub checks (`check`, `desktop`, `browser (1)` to `browser (4)`, and `pr-body-attribution`) passing
-  on a pull request's latest commit, with its adversarial review, gate its merge; a local `npm run check:all` is
-  optional (#710, #718).
-- Built work is shown with a short screen recording and single, distinctly named screenshots.
-- The Windows x64 installer ships both checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on
-  Windows on Arm are outside the supported and tested target (#1823).
-- Before building the installer, set the organization name, model provider, and other shared settings in
-  `src/control.ts`. Each person signs in after installation.
+- The required GitHub checks (`check` and `pr-body-attribution`) and an adversarial review gate merging.
+  The local `npm run check:all` is optional (#710, #718).
+- The optional offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
+  on Arm are outside the supported and tested target (#1823).
+- Set organization name, model provider and shared settings in `src/control.ts` before building the program.
 
 ## Working rules
 
-[CLAUDE.md](../CLAUDE.md) covers how to work on the app: commits, checks, mock-ups, readable code, and asking before design decisions. Beyond it, these rules apply:
+[CLAUDE.md](../CLAUDE.md) covers how to work on the app: commits, checks, readable code, and asking before design
+decisions. Beyond it, these rules apply:
 
 - The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what
   it shows matches what the file's native app shows. The "Project " prefix and the spacing rule for deal lookup by
@@ -618,7 +563,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Stored and displayed values keep their spelling, and a real edit from a file is written exactly as the file gives it.
   A group of workstreams is listed once, under the firm's configured spelling when it has one, else the first in
   collator order, and a group of party names uses its first spelling in collator order, ties by code unit. The
-  workstream pick lists in the editors show each group once and keep the stored value (#262).
+  workstream options list each group once and retain the stored value (#262).
 - Firm checklist list names, the person signed in, and a deal's product, sector and technology values match using the
   same name rule; a member's record ID and a list's record ID use its ID part (#262).
 - Deciding whether a person changed a value compares it character for character, so a change of capitals or
@@ -631,30 +576,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A pull request's title and description never carry AI or chat attribution: a read-only workflow fails on every pull request event and names each line to delete, and it never edits a description (#1808).
 - Never guess identities. Never cite finding codes.
 - The unused references module is removed (#770).
-- Deleting a finding or a question asks first ("Delete Q38?", with **Keep It** or **Delete**), as do removing a folder and a list swap that turns items off; each keeps its Undo.
+- Deleting a finding or a question requires approval, as do removing a folder and a list swap that turns items off;
+  each keeps its Undo.
 - Close every gap as soon as it is found; fix confirmed Critical and Major issues rather than stopping to report them.
 - Say how an ambiguous instruction is being read. Ask about a product decision before it is built.
 - Each thing lives in one place: decisions here; bugs and Build list items (with their designs) as GitHub issues; review notes on pull requests; how the app works in the docs; the detailed contract in code comments and tests; and history in git. There are no Markdown review files or running logs.
-- The README covers what the app is and does, screenshots of the real app, and how to install and use it; developer setup is in docs/development.md.
-- A UI module names what it loads with a plain string and reads `import.meta` only as `import.meta.env`; the UI
-  dependency check refuses any other import path, even one naming a UI module (#848).
-- A field's input-method composition (active, held after a blur mid-candidate, and the wait after compositionend for a
-  blur that Chromium fires after it) is screen state in `src/ui`, like focus; when a typed field saves is decided in
-  `src/app` (#953, #997).
-- A held field that receives composing input without a compositionstart stays held: its text shows Not saved until
-  typing that is not composing in the focused field, Retry, or Take Theirs (#997).
+- The README covers what the app does and how to build and use it. Developer setup is in `docs/development.md`.
 - A batch issue follows the Batch template: each fix is a sub-issue of the batch, listed as a plain bullet with no
   checkbox (#1238).
-- Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in
-  `src/ui` (#1384).
-- The window, a command-line program and an MCP server call one list of actions that runs in the backend, and only
-  display work stays in the window (#1619).
-- The current UI is removed area by area as the command-line program covers that area's actions and displays. Each
-  area's pull request deletes its old screens, its browser suites, its window requests and its direct port calls
-  (#1735).
-- Every screen action and every display is a public command. Going through the backend does not count (#1739).
-- A checked-in coverage list names each screen action and display and the public command that does it. A test fails
-  when a row names a command that is missing, or lists a public command under a later step (#1739).
+- The command coverage checks require a typed name and public policy for each listed catalog entry (#1739).
 - Each public command has one typed name in one table; a noun works as singular or plural, and a name is at most two
   words. A test fails on a public command without a name, a name used twice, or a longer name (#1739).
 - Each command carries an on/off flag for the MCP server in the policy list. A conversation command starts off
@@ -667,62 +597,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Clients of a host share one sign-in session. The command line takes a pasted key through hidden input or
   stdin, never as an argument. Catalog replies, logs, journals, and retained submissions exclude the key (#1739).
 - Command-line deal deletion requires interactive confirmation (#1739).
-- The window and command line share one backend per PC install (#1739).
-- The host view candidate passes when its p95 update-to-first-changed-frame time is at most the current window's p95
-  plus one display frame in both ordinary and focused-editor runs (#1739).
 - Outside access is off by default (#1739).
-- The only actions come from the command line; the frontend is a pane of glass and the command line is the app (#1739).
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
   filesystem socket (#1739).
   Another local user can squat on the abstract name and only deny host startup. macOS is unsupported.
 - Same-PC source reads return local PDFs and page counts, and spreadsheet display text joined to native workbook
   coordinates and formatting. Older workbooks use one XLSX re-export for both text and formatting (#1766).
-
-## Deal screen
-
-These decisions are for the rebuilt deal screen in [deal-screen-design.md](deal-screen-design.md) and are not built yet
-(#881). Once built, they replace Deal status wherever it appears and **Keep It** in confirms.
-They also replace the deal header, Overview, the Findings page, and **Deals Open On** (Pages and navigation); the
-Findings worklist beside the Checklist (Findings, Checklist); Overview's counts (Checklist); and Check again's place and
-**Check the N Left Out** (Findings, AI and models).
-
-- A deal shows its conversation on the left and, when opened, one pane on the right. The pane's tabs are Tasks, Diligence, and Q&A, always in that order, followed by any opened finding, document, or task, each with ×.
-- The selected tab is 1.5 times as wide as each other tab, and the rest share the bar equally. A hairline separates unselected tabs, the selected tab sits raised, and tabs show no counts. An unselected tab too narrow for its name drops its icon before shortening the word. The Diligence tab uses the Checklist's icon.
-- The sidebar folds to its slim rail while the pane is open and comes back when it closes. A sidebar pinned open stays, and the conversation narrows; the pane gives way only to keep the conversation at least 400px wide.
-- The checklist is the starting point for diligence, and each item's result is a finding, whether satisfied, flagged,
-  a gap, or not settled: the Diligence list and findings are one list, not two. A flagged result is closed on its
-  finding (#888).
-- A deal has no Deal status. The sidebar lists deals in one list, ordered by when the person last worked on each
-  deal, and **Archive Deal** hides one.
-- A deal's ⋯ menu offers **Archive Deal**, which asks first in the app's confirm dialog. Archived deals fold under **Archived**; a dot marks an archived deal whose data room changed, with its update line ("4 new files · 11:20 AM"). An archived deal's ⋯ menu offers **Unarchive Deal**.
-- The check of the data room against the checklist is called Diligence (**Run Diligence**, the Diligence tab), and the list of running and finished work is called Tasks. The Diligence tab shows the Checklist's own marks and groups.
-- Tasks belong to the deal, not to a conversation: they keep running and stay in Tasks when the person switches conversations, and a task's result card stays in the conversation that started it (#875).
-- Tasks are grouped as Needs Input, Running, and Completed. Each task is one row: an outline kind icon, its name, its count ("1,284 of 2,148" or "Step 3 of 5"), and, while it runs, a thin bar of the same width on every row. A round × stops it; a finished task opens from a round arrow. There are no time-remaining estimates (elapsed time may show), and an open-ended task's current file shows on hover.
-- A task's card in the chat has a fixed width and the same bar, and opens the task with **Open**. A finished task keeps its reply box.
-- Work in progress shows a small ring beside words naming the live step, never a spinner alone; on a tab, the ring sits beside the tab's name.
-- An opened question sits in a card with its question, response, sources, links, and status, beside the conversation, never covering it. A draft response is marked with a **Draft** badge.
-- A source document opens in the pane in reading mode's viewer, with page navigation and zoom. Its page text can be selected, copied, and found. A citation's quote is marked on the cited page only when it matches the page text exactly once; otherwise the page is not marked.
-- Ctrl or Cmd F in reading mode opens Find in the open document, searching every page: the match is as a native viewer's find (case ignored, not across a line end), the pill shows "3 of 17", Enter and Shift Enter step through the matches and wrap, the matches are marked on the page and the current one more strongly, and Esc closes only the pill.
-- Confirm dialogs say **Cancel**, not **Keep It** (#867).
-- The deal's name and counterparty in the breadcrumb are one button that opens **Deal Info**: name, counterparty,
-  Structure, Sector, Technology, the folders line with **Edit**, and **Delete Deal**. **Deal Memo** is an icon button
-  at the header's right (#888).
-- Overview is retired: its counts are the Diligence and Q&A filters, its Documents list is in **Folders**, and
-  indexing runs as a task (#888).
-- **Run Diligence** sits at the end of the Diligence tab's filter row. Findings that no checklist item raised join
-  the Diligence list under Flagged (#888).
-- A question asked in a conversation is answered in that conversation, and anything it needs from the person is
-  asked there. It appears in Tasks only once the person leaves the conversation while it runs, and stays there under
-  Completed once it finishes. Diligence, imports, indexing, Deal Memo, and draft responses always run as tasks (#888).
-- Needs Input holds drafts ready to review, items Diligence did not check ("N items not checked", **Run**), and
-  questions left running that wait on the person ("Awaiting draft selection", **Answer**). Its buttons share one
-  width (#888).
-- Working on a deal means sending a message in it, starting a task on it, or changing its records, details, or
-  folders. Archived lists deals whose data room changed first, newest change first, then the rest by when they were
-  last worked on; a deal's dot and update line clear once it is opened. Archiving is kept on the person's own record
-  of the deal (#888).
-- Deleting a conversation, once allowed, leaves its tasks running, and its confirm says how many are running (#888).
-- Task steps, task notices, and status text are written in a neutral voice, with no first person (#888).
 
 ## Deal facts
 
@@ -735,9 +615,6 @@ The deal facts follow docs/facts-design.md, which covers only what is not yet bu
 
 These decisions are built and wait to be confirmed:
 
-- In the Q&A panel, the response box and a draft each show up to four lines, then scroll.
-- A draft that arrives while an empty response box has focus waits until the box loses focus.
-- The Q&A toolbar gives way in steps when its filters don't fit (built with option A).
 - Once two PCs' imports of one list have synced, the second PC's Undo of its import is refused.
 - The recovered copy of a deal deleted elsewhere is built, including who sees it, what it holds, and its notice's wording (#220).
 - Reports with a named cadence in their title or folder stay independent across periods. Dated revisions of
@@ -752,7 +629,5 @@ These decisions are built and wait to be confirmed:
   its body and all its header, footer, footnote and endnote parts (#1025).
 - A document's most-used words split text as the word index does and drop no word, letter or number
   for its length (#1147).
-- The browser demo's word-comparing stand-ins use the words the search index keeps (one split, the control file's
-  filler left out) and drop no word, letter or number for its length (#1220).
 - A text or CSV file is decoded by its byte-order mark (UTF-8 or UTF-16); with none, as UTF-8, else Windows-1252.
   A plain-text list (.txt, .text, .md) is read the same way (#382).

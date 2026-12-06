@@ -46,7 +46,7 @@ function sharedWith<Q extends Matchable>(
 
 /** How many of a point's words a question names, and how many words the point has. */
 export type Share = { shared: number; total: number };
-export type Asked<Q> = Share & { q: Q; confidence: number };
+type Asked<Q> = Share & { q: Q; confidence: number };
 
 /**
  * Whether a share reaches a cutoff percent, in whole numbers: shared x 100 is at least cutoff x total. No rounding

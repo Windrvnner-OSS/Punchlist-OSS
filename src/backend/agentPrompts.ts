@@ -41,8 +41,8 @@ const ADD_HELP = 'Add the questions the person pasted into this conversation to 
   + 'the paste has been sent. The result says what was taken and how much of the paste is not yet in any question. '
   + 'The questions are added when you answer: say how many you took.';
 const OFFER_HELP = 'When the person asks to open a page of a deal, to add all unresolved items to '
-  + 'the Q&A log, or to log a question, answer briefly and offer that action: the app shows it as a button under your '
-  + 'answer, and nothing happens until the person presses it. For "log question", draft the question in "question". '
+  + 'the Q&A log, or to log a question, answer briefly and include that action as an offer with your '
+  + 'answer. Nothing runs until the person requests it. For "log question", draft the question in "question". '
   + 'For "open page", name the deal by its exact name, or leave it out for this conversation\'s deal.';
 const FOLDER_RESULT = 'You get what each batch of its documents says, with document and page. A large folder is read '
   + 'only once the person has agreed: you are told when to ask them, and then';
@@ -94,7 +94,7 @@ const answerSource = {
   required: ['doc'],
 };
 
-/** the action the answer tool may offer as a button under the answer (#1054) */
+/** An action the answer tool may offer with its answer (#1054). */
 const answerOffer = {
   type: 'object',
   description: OFFER_HELP,

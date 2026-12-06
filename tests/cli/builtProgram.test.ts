@@ -1,0 +1,161 @@
+// @vitest-environment node
+import { execFile, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import manifest from '../../package.json';
+// @ts-expect-error The builder is a standalone JavaScript script.
+import { buildCli } from '../../scripts/cli-build.mjs';
+import {
+  buildFixture, cleanFixture, fixture, processHost, processTimeout, seed,
+} from '../host/hostLifecycleHarness';
+
+const execute = promisify(execFile);
+let host: string;
+let program: string | undefined;
+
+beforeAll(async () => {
+  host = await buildFixture();
+  mkdirSync('out', { recursive: true });
+  program = mkdtempSync(path.resolve('out/cli-program-'));
+  await buildCli(program, { realModel: false });
+}, processTimeout * 2);
+
+afterAll(() => {
+  cleanFixture(host);
+  if (program) rmSync(program, { recursive: true, force: true });
+});
+
+function punchlist(home: string, ...argv: string[]) {
+  const file = path.join(program as string, 'punchlist.mjs');
+  return execute('node', [file, ...argv], { env: { ...process.env, PUNCHLIST_HOME: home } })
+    .then(({ stdout, stderr }) => ({ code: 0, stdout, stderr }))
+    .catch((error: { code: number; stdout: string; stderr: string }) => error);
+}
+
+test('the built program lists deals, opens one and reads its questions from a running host', async () => {
+  const options = fixture();
+  await seed(options);
+  await processHost(options, undefined, {}, undefined, host);
+
+  const deals = await punchlist(options.home, 'deals', '--format', 'json');
+  expect(deals.code).toBe(0);
+  expect(JSON.parse(deals.stdout)).toMatchObject({
+    ok: true, command: 'deals', data: { items: [{ number: 1, name: 'Project Journal fixture' }], total: 1 },
+  });
+
+  expect((await punchlist(options.home, 'open', '1')).code).toBe(0);
+  const questions = await punchlist(options.home, 'questions', '--format', 'json');
+  expect(JSON.parse(questions.stdout)).toMatchObject({
+    ok: true, deal: { number: 1, name: 'Project Journal fixture' }, data: { items: [{ text: 'Original' }] },
+  });
+}, processTimeout);
+
+test('help and a mistyped command need no host and exit 0 and 2', async () => {
+  const home = fixture().home;
+  const help = await punchlist(home, 'questions', '--help');
+  expect(help.code).toBe(0);
+  expect(help.stdout).toContain('Usage: punchlist questions');
+  expect((await punchlist(home, 'qestions')).code).toBe(2);
+}, processTimeout);
+
+test('a deal-scoped command with no deal chosen says how to choose one', async () => {
+  const options = fixture();
+  await seed(options);
+  await processHost(options, undefined, {}, undefined, host);
+  const result = await punchlist(options.home, 'questions');
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain('punchlist open <deal>');
+}, processTimeout);
+
+test('a receipt printed by one run is approved by the next, a separate process', async () => {
+  const options = fixture();
+  const { questionId } = await seed(options);
+  await processHost(options, undefined, {}, undefined, host);
+
+  const described = await punchlist(
+    options.home, 'delete', 'questions', questionId, '--deal', '1', '--format', 'json',
+  );
+  expect(described.code).toBe(3);
+  const { data } = JSON.parse(described.stdout);
+  expect(data).toMatchObject({ kind: 'confirmation', affected: [{ id: questionId }] });
+
+  const approved = await punchlist(options.home, '--approve', data.receipt, '--format', 'json');
+  expect(approved.code).toBe(0);
+  expect(JSON.parse(approved.stdout).data).toMatchObject({ undo: { command: 'undo' } });
+  const again = await punchlist(options.home, '--approve', data.receipt);
+  expect(again.code).toBe(1);
+  expect(again.stderr).toContain('without --approve');
+}, processTimeout);
+
+/** Run the built program with a hidden-prompt answer on stdin, in a profile that has never been used. */
+function punchlistWithInput(appData: string, input: string, ...argv: string[]) {
+  const file = path.join(program as string, 'punchlist.mjs');
+  return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+    // every place the program could look for an install points into the fresh profile, never the person's own
+    const home = path.join(appData, 'Punchlist');
+    const env = { ...process.env, APPDATA: appData, LOCALAPPDATA: appData, PUNCHLIST_HOME: home };
+    const child = spawn('node', [file, ...argv], { env });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+    child.stdin.end(input);
+  });
+}
+
+/** The program starts its host and leaves it running, so a test that started one stops it by its profile folder. */
+async function stopHostsStartedIn(profile: string) {
+  if (process.platform === 'win32') {
+    const match = `$_.CommandLine -like '*${profile}*' -and $_.ProcessId -ne $PID`;
+    const stop = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
+    const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ${stop}`;
+    await execute('powershell', ['-NoProfile', '-Command', command]).catch(() => undefined);
+    return;
+  }
+  await execute('pkill', ['-f', profile]).catch(() => undefined);
+}
+
+test('a fresh profile signs in and sets its team folder through the built program', async () => {
+  const appData = mkdtempSync(path.resolve('out/cli-fresh-'));
+  const options = fixture();
+  await seed(options);
+  const folder = options.folder;
+  const canary = 'sk-canary-9f3a1c7e5b2d';
+  try {
+    const before = await punchlistWithInput(appData, '', 'deals');
+    expect(before.code).not.toBe(0);
+    expect(before.stderr).toContain('punchlist team --folder');
+    const login = await punchlistWithInput(appData, `${canary}\n`, 'login');
+    expect(login.code, login.stderr).toBe(0);
+    const team = await punchlistWithInput(appData, '', 'team', '--folder', folder);
+    expect(team.code, team.stderr).toBe(0);
+    const status = await punchlistWithInput(appData, '', 'status', '--format', 'json');
+    expect(status.code, status.stderr).toBe(0);
+    expect(JSON.parse(status.stdout)).toMatchObject({ ok: true, data: { version: manifest.version } });
+    for (const run of [before, login, team]) {
+      expect(run.stdout + run.stderr).not.toContain(canary);
+    }
+    const deals = await punchlistWithInput(appData, '', 'deals', '--format', 'json');
+    expect(deals.code, deals.stderr).toBe(0);
+    expect(JSON.parse(deals.stdout)).toMatchObject({ ok: true, command: 'deals', data: { total: 1 } });
+  } finally {
+    await stopHostsStartedIn(appData);
+    rmSync(appData, { recursive: true, force: true });
+  }
+}, processTimeout * 3);
+
+test('the shipped build selects the configured model service and the test build the stand-in', async () => {
+  const shipped = mkdtempSync(path.resolve('out/cli-shipped-'));
+  try {
+    await buildCli(shipped);
+    const host = (dir: string) => readFileSync(path.join(dir, 'host.mjs'), 'utf8');
+    expect(host(shipped)).toContain('var realBuild = () => true;');
+    expect(host(shipped).includes(`var APP_VERSION = ${JSON.stringify(manifest.version)};`)).toBe(true);
+    expect(host(program as string)).toContain('var realBuild = () => false;');
+  } finally {
+    rmSync(shipped, { recursive: true, force: true });
+  }
+}, processTimeout);

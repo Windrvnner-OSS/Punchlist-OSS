@@ -103,7 +103,7 @@ export class ConversationThreads {
     const retry = intake ? undefined : noticeEffect(this.store, 'Retry', 'local', () =>
       this.store.track(this.retryKeeps(person)));
     if (!this.store.services.conversations) {
-      this.store.toast('Conversation not saved — browser storage is full.', 'warn', retry, true);
+      this.store.toast('Conversation not saved — local storage is full.', 'warn', retry, true);
       return r;
     }
     // #1739: A bridge refusal can report unreachable before the PC copy has been written.

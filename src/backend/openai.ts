@@ -1,7 +1,7 @@
 /**
  * A model service for any server that speaks the OpenAI-compatible API: OpenAI itself, or an organization's own
  * open-source models behind a compatible server. It implements ModelService (src/backend/service.ts), including chat.
- * Choose a compatible route in `models.service` (decisions: AI and models; src/desktop/model.ts).
+ * Choose a compatible route in `models.service` (decisions: AI and models; src/backend/model.ts).
  *
  * Two ways of asking, chosen by `api`:
  * - 'responses' (the default): the Responses API (POST /responses). It is the one that keeps conversations on the server
@@ -36,7 +36,7 @@ import {
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
 
-export interface OpenAiOptions {
+interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
   base: string;
   /** which API to ask on: the Responses API (the default), or chat completions for a server without it */

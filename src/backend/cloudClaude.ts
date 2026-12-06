@@ -86,7 +86,10 @@ function authHeaders(route: Route, url: URL, body: string, credential: Credentia
     const signed = aws4.sign({
       host: url.host, path: url.pathname, method: 'POST', service: 'bedrock', region: route.region, headers, body,
     }, role);
-    return new Headers(Object.entries(signed.headers ?? {}).map(([key, value]) => [key, String(value)]));
+    const signedHeaders = Object.entries(signed.headers ?? {}).map(([key, value]): [string, string] => [
+      key, String(value),
+    ]);
+    return new Headers(signedHeaders);
   }
   const name = route.provider === 'vertex' && credential.kind === 'apiKey' ? 'x-goog-api-key' : 'authorization';
   const value = name === 'authorization' ? `Bearer ${credential.token}` : credential.token;

@@ -1,6 +1,6 @@
 import { fail, invalid, ok, type Result } from '../domain/result';
 
-export interface ArgvOptions {
+interface ArgvOptions {
   /** Long names of the flags that take no value. */
   booleans: ReadonlySet<string>;
   /** Short flag letters mapped to their long names. */
