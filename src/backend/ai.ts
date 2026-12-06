@@ -38,6 +38,8 @@
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
 import { namesMatch } from '../domain/names';
+import { foldWhitespace, oneLine } from '../domain/whitespace';
+import { sleep as wait } from './sleep';
 import { personWrote } from '../domain/pastedQuestions';
 import { withoutDraftCredits } from './draftReply';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
@@ -53,11 +55,9 @@ import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
-import {
-  replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService, type TokenUse,
-} from './service';
+import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import type { ToolMode } from './agent';
-import { withSignInCap } from './signInToken';
+import { trackBackground, withoutSignInRequest, withSignInCap } from './signInToken';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder } from './usageRecorder';
@@ -81,13 +81,13 @@ import {
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
-import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LONG_ASK,
+import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK,
   withFewerChanges, type ChangeShare } from './limits';
-import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
+import { UNREAD_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
 import type { Compare } from './sameSplit';
-import { tokens, fold, indexWords } from './words';
+import { distinctWordOverlap, fold, searchTerms, tokens } from '../domain/words';
 import type { WordIndex } from './wordIndex';
 import { SENTENCE_CITATIONS } from './agentPrompts';
 import {
@@ -106,6 +106,7 @@ import type { ChangeList } from './convert';
 import type { DeckComment } from './deckComments';
 import { DIRECT_DECK } from './officeText';
 import { isSheetName } from '../domain/sheets';
+import { validatedLayout, type LayoutReply } from './layoutReply';
 import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
@@ -146,7 +147,7 @@ import {
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPrompt,
   jsonRepairPrompt, memoRatingsPrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
-  spreadsheetLayoutPrompt, suggestPrompt, withoutMarks, type Redo, type RiskDefinitions,
+  spreadsheetLayoutPrompt, suggestPrompt, withoutMarks,
 } from './fencedPrompts';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
@@ -199,7 +200,7 @@ export interface AiDocs {
 export interface AiOptions {
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> &
-    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'cachesPrefix'>>;
+    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
@@ -275,8 +276,6 @@ export const TIMING: Timing = {
 };
 
 
-/** filler words left out when a question is matched to documents (the control file's list) */
-const STOP = new Set(control.lists.searchFiller.map((w) => w.toLowerCase()));   // matched against words in lower case
 
 /** the library's abbreviations, each with the first long name in its group: searched as their long forms too, as a deal's own short names are */
 const libraryShort: Record<string, string> = Object.fromEntries((control.lists.synonyms as string[][]).flatMap((g) => { const long = g.find((m) => /\s/.test(m) || !/^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)); return long ? g.filter((m) => m !== long && /^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)).map((m) => [m, long]) : []; }));
@@ -422,9 +421,9 @@ const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample &&
 /** `where` are the places an "ok" rests on (none when the fast model was only asked whether an item still stands). On a weak reply, `why` is what the model is told and `reason` what a person is told if the item ends up not settled. */
 /** A workstream the model proposes is taken only from the firm's list, in its spelling; anything else is left blank for
  * a person to fill. */
-export function workstreamOf(value: unknown): string {
+export function workstreamOf(value: unknown, workstreams: readonly string[] = WORKSTREAMS): string {
   if (typeof value !== 'string') return '';
-  return WORKSTREAMS.find((workstream) => namesMatch(workstream, value)) ?? '';
+  return workstreams.find((workstream) => namesMatch(workstream, value)) ?? '';
 }
 const JSON_ONLY = 'Reply with one JSON object and nothing else.';
 /** the id a reply names among the ids shown, or null for "none" (the reply was checked by `namesOneShown`) */
@@ -561,22 +560,16 @@ function memoRiskReadOptions(escalate: string, ids: Set<string>, fit: Parameters
   };
 }
 
-/**
- * LaTeX-style notation in a text, which the model is told not to write (plain symbols such as
- * + − × ÷ * / = % are fine): the pieces found, none when there are none. A $ before a figure is money, not notation:
- * only $ around a formula counts.
- */
-export function notation(text: string): string[] {
-  const found = [
-    /\$\$[\s\S]+?\$\$/g,                                    // $$ … $$
-    /\$[^$\n]*[\\^_{}][^$\n]*\$/g,                          // $ … $ around something with markup in it
-    /\\[a-zA-Z]+(?:\{[^}]*\})*/g,                           // \frac{a}{b}, \times, \text{…}
-    /\\[()[\]]/g,                                           // \( \) \[ \]
-    /[A-Za-z0-9)\]}]+\s*[\^_]\s*\{[^}]*\}/g,                // x^{2}, DSCR_{min}
-  ].flatMap((re) => text.match(re) ?? []);
-  return [...new Set(found)];
-}
 const unreachable = (e: unknown) => (e as { code?: string })?.code === 'unreachable';
+
+/** North can refuse a native tool result with a 500 even after the connector's busy retries (#1886). */
+function refusesToolMode(error: unknown, hasResults: boolean): boolean {
+  const { code, status } = (error ?? {}) as { code?: string; status?: number };
+  if (code === 'unreachable') return hasResults && status === 500;
+  if (code === 'gone' || code === 'toolong' || code === 'spent' || status === 403) return false;
+  return hasResults || status === 400 || status === 422;
+}
+
 /** a call that waited for a sign-in as long as it may (src/backend/signInToken.ts): the service may be fine, nobody is signed in to it */
 const signedOutErr = (e: unknown) => !!(e as { signedOut?: boolean } | undefined)?.signedOut;
 /** what a check asked for ends with when this PC is signed out: never that the service cannot be reached */
@@ -738,7 +731,6 @@ export function nodeAi(o: AiOptions) {
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
   // ── the words a search compares ─────────────────────────────────────────────────────────────────────────────────────
-  const kept = (t: string) => tokens(t).filter((w) => !STOP.has(w)).map(fold);
   /** a short name as a search compares it: "O&M" and "PPAs" as "om" and "ppa" */
   const shortKey = (k: string) => fold(tokens(k).join(''));
   /** Short names are learned from paths, so edits to indexed words and descriptions leave the cache valid. */
@@ -754,7 +746,7 @@ export function nodeAi(o: AiOptions) {
     if (cached?.from === from) return;
     const learned = shortNamesIn(paths);
     const entries = Object.entries({ ...learned, ...libraryShort });
-    const map = new Map(entries.map(([key, value]) => [shortKey(key), kept(value)]));
+    const map = new Map(entries.map(([key, value]) => [shortKey(key), searchTerms(value)]));
     shorts.set(dealId, { from, map });
   }
   /**
@@ -764,7 +756,7 @@ export function nodeAi(o: AiOptions) {
   const words = (t: string, dealId?: string): Set<string> => {
     const long = dealId ? shorts.get(dealId)?.map : undefined;
     const out = new Set<string>();
-    for (const w of indexWords(t, STOP)) {
+    for (const w of searchTerms(t)) {
       out.add(w);
       for (const x of long?.get(w) ?? []) out.add(x);
     }
@@ -835,14 +827,16 @@ export function nodeAi(o: AiOptions) {
     return retried(async () => {
       spend(b);
       const asked = withDataRule(tries.prompted(input));
-      const sent = withJoinedShared(asked, o.service.cachesPrefix === true);
+      let sentChars: number | undefined;
       let reply = '';
       let use: TokenUse | undefined;
       try {
-        reply = await o.service.complete(sent, (u) => { use = addUse(use, u); });
+        reply = await o.service.complete(
+          asked, (reported) => { use = addUse(use, reported); }, (chars) => { sentChars = chars; },
+        );
         return reply;
       } finally {
-        count(kind, sent, String(reply ?? ''), use);
+        count(kind, asked, String(reply ?? ''), use, sentChars);
       }
     }, async (r) => {
       const text = String(r ?? '');
@@ -870,7 +864,7 @@ export function nodeAi(o: AiOptions) {
   const phraseKey = (x: PhrasePoint) => JSON.stringify([x.kind, x.what, x.need]);
   /** a point as one line of a `phrase` call: its kind, what is unresolved, and what would settle it */
   const phraseLine = (x: PhrasePoint) =>
-    `[${x.kind}] ${x.what.replace(/\s+/g, ' ')}${x.need ? ` — needed: ${x.need.replace(/\s+/g, ' ')}` : ''}`;
+    `[${x.kind}] ${foldWhitespace(x.what)}${x.need ? ` — needed: ${foldWhitespace(x.need)}` : ''}`;
   /** a point as a `phrase` call lists it: by its record id, never a per-prompt label, so parts count the id (#1162) */
   const phrasePromptLine = (x: PhrasePoint) => `${x.id}: ${phraseLine(x)}`;
   /** what `reword` asks for a part of a checklist (#1162) */
@@ -1027,7 +1021,7 @@ export function nodeAi(o: AiOptions) {
     run.leftOut = [];
   };
   /** a reply's text with its white space collapsed */
-  const clean = (t: unknown) => String(t ?? '').replace(/\s+/g, ' ').trim();
+  const clean = (t: unknown) => oneLine(String(t ?? ''));
   // #1739: Preview supplies the source bytes without adding an attachment to the deal.
   async function issuesListFile(input: Parameters<NonNullable<AiService['issuesList']>>[0]) {
     const { dealId, doc, bytes } = input;
@@ -1205,10 +1199,9 @@ export function nodeAi(o: AiOptions) {
       try { r = await converse(shorter ? { ...input, prompt: `${input.prompt}\n\n${SHORTER}` } : input); }
       catch (e) {
         if (isCutOff(e)) { if (shorter) throw cutReply(e, keys); continue; }
-        // the way of calling tools is refused: tool results that fail (North answers a role:tool message with a 500), or tools
-        // refused as a bad request (400, 422). Any other error is the service's own and fails the turn as it is.
-        const { code, status } = (e ?? {}) as { code?: string; status?: number };
-        if (input.tools && !unreachable(e) && code !== 'gone' && code !== 'toolong' && code !== 'spent' && (input.results?.length || status === 400 || status === 422)) throw Object.assign(e as Error, { code: 'tools' });
+        if (input.tools && refusesToolMode(e, !!input.results?.length)) {
+          throw Object.assign(e as Error, { code: 'tools' });
+        }
         throw e;
       }
       if (!unfinished(r.text ?? '')) break;
@@ -1293,7 +1286,7 @@ export function nodeAi(o: AiOptions) {
     for (const id of add) asked.add(key(id));
     const miss = (id: string, was?: DocRecord) => missedDescription(dealId, id, was);
     const q = waiting.get(dealId) ?? { ids: [], run: null }; waiting.set(dealId, q); q.ids.push(...add);
-    q.run ??= costs.outsideRun(() => logged('describe', dealId, async () => {
+    q.run ??= withoutSignInRequest(() => costs.outsideRun(() => logged('describe', dealId, async () => {
       await null;                                                                // so that `q.run` is set before anything below can clear it
       try { while (q.ids.length) {
         const group = q.ids.splice(0, control.limits.describeAtOnce);
@@ -1316,7 +1309,7 @@ export function nodeAi(o: AiOptions) {
           for (const id of [...group, ...q.ids.splice(0)]) asked.delete(key(id)); break;
         }
       } } finally { q.run = null; }                                              // cleared in the same step as the queue is seen empty: a document queued after that starts a new round
-    }).catch(() => undefined));
+    }).catch(() => undefined)));
   }
   // ── third-party reports: every issue an outside advisor raises is a finding (reports.ts) ──
   const writes = { repo: o.repo, clock, announce: o.announce };
@@ -1387,9 +1380,7 @@ export function nodeAi(o: AiOptions) {
   function score(d: DocRecord, path: string, q: Set<string>, dealId: string): number {
     const terms = [path, d.name, ...(d.words ?? []), d.summary ?? '', ...(d.keywords ?? [])];
     const have = words(terms.join(' '), dealId);
-    let count = 0;
-    for (const word of q) if (have.has(word)) count++;
-    return count;
+    return distinctWordOverlap(q, have);
   }
   /**
    * How well each of a deal's documents answers to these words, by document id. With this PC's word index: name and folder
@@ -2604,7 +2595,7 @@ export function nodeAi(o: AiOptions) {
   }
   async function readLayout(prompt: string) {
     try {
-      const reply = await askJson<{ sheet?: unknown; headerRow?: unknown; fields?: unknown }>({
+      const reply = await askJson<LayoutReply>({
         kind: 'layout', model: (await models()).fast, system: JSON_ONLY, prompt,
       }, ['sheet', 'headerRow', 'fields']);
       return ok(reply);
@@ -3086,7 +3077,7 @@ export function nodeAi(o: AiOptions) {
       const n = i.items.length; const total = n + i.against.length;
       const asked = i.only ? [...new Set(i.only)].filter((a) => Number.isInteger(a) && a >= 0 && a < n).sort((a, b) => a - b) : range(0, n);
       const parts = inBatches(asked, control.limits.sameBatch).map((mine) => ({ mine, rest: unasked(mine, total) }));
-      const text = (g: number) => (g < n ? i.items[g] : i.against[g - n]).replace(/\s+/g, ' ');
+      const text = (g: number) => foldWhitespace(g < n ? i.items[g] : i.against[g - n]);
       const out: { a: number; b: number; inAgainst: boolean; why: string }[] = []; const seen = new Set<string>();
       let answered = false, stop: 'unreachable' | 'failed' | null = null;
       const lost = new LostItems();
@@ -3171,7 +3162,9 @@ export function nodeAi(o: AiOptions) {
       if (!read.length) return fail({ kind: 'failed', message: 'No points were found in it' });
       // a point the list numbers nothing is known by its place
       const points = read.map((p, k) => ({ ...p, n: p.n.trim() ? p.n : String(k + 1) }));
-      const fs = i.findings.map((f) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`);
+      const full = (f: { title: string; text?: string }) =>
+        `${foldWhitespace(f.title)}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`;
+      const fs = i.findings.map(full);
       const sorted = new Map<number, { title: string; workstream: string; same?: { finding: string } | { point: number } }>();
       // A part's call holds its own points, every point before them (an earlier point it may repeat) and the findings, so
       // it grows with the list and the deal. It is sized to the input limit, in steps taken only when the fuller
@@ -3180,7 +3173,7 @@ export function nodeAi(o: AiOptions) {
       // leaves too little room. The part's own points are always given whole, so a part fits whatever the list's length
       // and the deal's, and the calls grow only with the words sent.
       const budget = Math.floor((inLimit(fast) * control.limits.partShare) / 100);
-      const titles = i.findings.map((f) => f.title.replace(/\s+/g, ' '));
+      const titles = i.findings.map((f) => foldWhitespace(f.title));
       const opening = (t: string) => { const w = t.split(' '); return w.length > 12 ? `${w.slice(0, 12).join(' ')}…` : t; };
       type Share = [number, number];                                                       // findings from, to (level 3)
       const promptOf = (mine: number[], level: number, share?: Share) => {
@@ -3239,8 +3232,7 @@ export function nodeAi(o: AiOptions) {
         for (const row of rows) {
           const k = (int(row?.p) ?? 0) - 1;
           // none of the firm's: left blank for a person, as a new finding's is (decisions)
-          const proposedWorkstream = clean(row?.workstream);
-          const workstream = i.workstreams.find((name) => namesMatch(name, proposedWorkstream)) ?? '';
+          const workstream = workstreamOf(row?.workstream, i.workstreams);
           if (!own.has(k)) continue;
           // the finding's title is the point's own text, never a model's wording (#1026)
           const title = points[k].text;
@@ -3267,7 +3259,6 @@ export function nodeAi(o: AiOptions) {
       // A "same" named from opening words or titles may be the wrong one: two points can open
       // alike and ask opposite things, as can a revised point and the finding its first version made. Each is confirmed in a call that shows both in full, a part at a time (parts.ts); one not confirmed, or
       // cut off even alone, is not joined, and its point becomes a finding of its own. A call that fails fails the import.
-      const full = (f: { title: string; text?: string }) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`;
       const byId = new Map(i.findings.map((f) => [f.id, f]));
       const pairs = [...loose].sort((a, b) => a - b).map((k) => { const same = sorted.get(k)!.same!; return { k, a: points[k].text, b: 'finding' in same ? `the finding ${full(byId.get(same.finding)!)}` : `the earlier point ${points[same.point].text}` }; });
       if (pairs.length) {
@@ -3281,21 +3272,17 @@ export function nodeAi(o: AiOptions) {
     async layout(i) {
       const read = await readLayout(spreadsheetLayoutPrompt(i.fileName, i.sheets, i.fields));
       if (!read.ok) return read;
-      const reply = read.value;
-      const headerRow = int(reply?.headerRow); const sheet = i.sheets.find((s) => s.name === reply?.sheet) ?? i.sheets.find((s) => typeof reply?.sheet === 'string' && s.name.trim().toLowerCase() === reply.sheet.trim().toLowerCase()); const row = sheet && headerRow !== null ? sheet.rows[headerRow - sheet.first] : undefined;
-      if (!sheet || !row) return fail({ kind: 'failed', message: 'No table found' });
-      const fields: Record<string, string> = {}; const on = new Set(row.map((c) => c.trim()));
-      for (const [k, v] of Object.entries((reply!.fields && typeof reply!.fields === 'object' ? reply!.fields : {}) as Record<string, unknown>)) if (i.fields.includes(k) && typeof v === 'string' && on.has(v.trim())) fields[k] = v.trim();       // only headings that are really in that row
-      return Object.keys(fields).length ? ok({ sheet: sheet.name, headerRow: headerRow!, fields }) : fail({ kind: 'failed', message: 'No table found' });
+      return validatedLayout(read.value, i.sheets, i.fields);
     },
   };
 
   type Asked = { id: string; n?: number; text?: string; response?: string; respondedBy?: string; responded?: string; linkedFinding?: string; provenance?: { origin?: string } };
-  const saidOf = (q: Asked) => createHash('sha256').update(String(q.response ?? '').replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16);
+  const saidOf = (q: Asked) =>
+    createHash('sha256').update(oneLine(String(q.response ?? ''))).digest('hex').slice(0, 16);
   /** the questions with their responses, each labeled by its id, never its number (#1105) */
   const responseLines = (qs: Asked[]) => qs.map((q) => {
-    const asked = `${q.id}: ${String(q.text ?? '').replace(/\s+/g, ' ').trim()}`;
-    return `${asked}\n${responseHeader(q)}: ${q.response!.replace(/\s+/g, ' ').trim()}`;
+    const asked = `${q.id}: ${oneLine(String(q.text ?? ''))}`;
+    return `${asked}\n${responseHeader(q)}: ${oneLine(q.response!)}`;
   }).join('\n');
   /** A deal's answered questions, by number, for a deal whose findings were already read. */
   async function answered(dealId: string): Promise<Asked[]> {
@@ -3587,7 +3574,9 @@ export function nodeAi(o: AiOptions) {
     // An item whose id has changed but whose wording has not (the checklist was brought in again) is the same item. What was
     // recorded under the old id is carried to the new one, without asking anything, so that it is not checked again and
     // cannot raise its finding a second time. Only an old id that is no longer on the list is carried from.
-    { const ids = new Set(list.map((it) => it.id)); const same = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ');
+    {
+      const ids = new Set(list.map((it) => it.id));
+      const same = (t: string) => foldWhitespace(t.trim().toLowerCase());
       const left = new Map<string, CheckLine>(); for (const [id, l] of latest) if (!ids.has(id) && l.text && l.result) left.set(same(l.text), l);
       for (const it of list) { if (latest.has(it.id)) continue; const l = left.get(same(it.text)); if (!l) continue; left.delete(same(it.text));
         const { v: _v, at: _at, n: _n, ...rest } = l; const line = { ...rest, item: it.id, text: it.text };
@@ -4213,7 +4202,7 @@ export function nodeAi(o: AiOptions) {
   function arrivalLines(dealId: string, part: DocRecord[]): string[] {
     const path = whereIn(dealId);
     return part.map((rec) => {
-      const detail = rec.summary ? ` — ${rec.summary.replace(/\s+/g, ' ')}`
+      const detail = rec.summary ? ` — ${foldWhitespace(rec.summary)}`
         : rec.words?.length ? ` — words: ${rec.words.join(', ')}` : '';
       return `${rec.docId}: ${path(rec)}${detail}`;
     });
@@ -4654,7 +4643,8 @@ export function nodeAi(o: AiOptions) {
   const nowMs = o.now ?? (() => Date.parse(clock()));
   /** how often a PC waiting on the log looks again */
   const poll = Math.min(T.watch, 500);
-  const sleep = (ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); (t as { unref?: () => void }).unref?.(); });
+  // A round waiting on other PCs must not hold this process open.
+  const sleep = (ms: number) => wait(ms, false);
   const STALE = Object.assign(new Error('This PC slept or rejoined since it took this work'), { kind: 'stale' });
   const NOT_SYNCING = 'This PC is not syncing with the Punchlist folder, so it has stopped its part of the check. You will be told how the check ended once syncing resumes.';
   const NOT_STARTED = 'This PC is not syncing with the Punchlist folder, so the check has not started yet. It starts once syncing resumes.';
@@ -4696,7 +4686,7 @@ export function nodeAi(o: AiOptions) {
   (heart as { unref?: () => void }).unref?.();
   const preparing = new Set<string>();                                           // openings this PC is preparing now
   const background = new Set<Promise<unknown>>();
-  const later = (go: () => Promise<unknown>) => { const p = go().catch(() => undefined); background.add(p); void p.finally(() => background.delete(p)); };
+  const later = (go: () => Promise<unknown>) => trackBackground(background, go);
   const observers = new Map<string, Observer>();
   const observerOf = (dealId: string) => {
     let ob = observers.get(dealId);
@@ -4884,7 +4874,7 @@ export function nodeAi(o: AiOptions) {
     mine.set(dealId, next);
     await renew(dealId, R);
     if (mine.get(dealId) !== next) return;
-    const timer = setInterval(() => void tick(dealId), T.watch);
+    const timer = withoutSignInRequest(() => setInterval(() => void tick(dealId), T.watch));
     (timer as { unref?: () => void }).unref?.();
     next.timer = timer;
   }

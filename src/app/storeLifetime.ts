@@ -80,10 +80,6 @@ export class StoreLifetime {
     this.retainingHeartbeat = true;
   }
 
-  get activeHeartbeat(): (() => void) | null {
-    return this.heartbeat;
-  }
-
   private stopBeat() {
     this.heartbeat?.();
     this.heartbeat = null;

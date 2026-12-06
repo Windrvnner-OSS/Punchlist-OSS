@@ -390,7 +390,7 @@ describe('third-party reports at deal scale', () => {
     const down = kit(docs, {
       findings,
       log,
-      answer: ({ kind, prompt }) =>
+      answer: ({ kind }) =>
         kind === 'report' ? Object.assign(new Error('unreachable'), { code: 'unreachable' }) : undefined,
     });
     await expect(sweep(down.k)).rejects.toThrow('unreachable');

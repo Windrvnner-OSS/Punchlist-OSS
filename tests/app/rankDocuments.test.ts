@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { mockAi } from '../adapters/mocks';
 import { RankDocuments } from '../../src/app/actions/rankDocuments';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { control } from '../../src/control';
@@ -8,15 +9,17 @@ import { emptyDeal, failDealLoads, make, refusal, twoDealsOfOneName } from './de
 const meaningIndex = { serving: 'small' as const, indexed: 101, total: 1101, unembedded: 1001 };
 const row = { docId: 'credit', name: 'Credit.pdf', folder: 'Attachments', rank: 1 };
 
-it('looks up a deal by id or exact name and sends the original query', async () => {
+it('takes an ID directly or a name through the catalog and sends the original query', async () => {
   const made = make();
   const dealId = await emptyDeal(made);
   const name = made.store.get().deals[dealId].name;
   const rank = vi.fn().mockResolvedValue(ok({ items: [row], meaningIndex: null }));
   made.store.services.ai.rankDocuments = rank;
-  const expected = ok({ items: [row], page: 1, pages: 1, total: 1, meaningIndex: null });
-  expect(await RankDocuments.run(made.store, { deal: dealId, query: ' PPA  ' })).toEqual(expected);
-  expect(await RankDocuments.run(made.store, { deal: name, query: ' PPA  ' })).toEqual(expected);
+  const expected = { items: [row], page: 1, pages: 1, total: 1, meaningIndex: null };
+  expect(await RankDocuments.run(made.store, { deal: dealId, query: ' PPA  ' })).toEqual(ok(expected));
+  const catalog = createCatalogSession(made.store);
+  const hosted = await catalog.dispatch({ name: 'RankDocuments', input: { deal: name, query: ' PPA  ' } });
+  expect(hosted).toEqual(ok({ kind: 'action', data: expected }));
   expect(rank.mock.calls).toEqual([[dealId, ' PPA  '], [dealId, ' PPA  ']]);
 });
 
@@ -34,7 +37,8 @@ it('refuses an ambiguous or missing deal and a failed load before ranking', asyn
   const rank = vi.fn();
   made.store.services.ai.rankDocuments = rank;
   const read = (deal: string) => RankDocuments.run(made.store, { deal, query: 'q' });
-  const ambiguous = refusal(await read(name));
+  const catalog = createCatalogSession(made.store);
+  const ambiguous = refusal(await catalog.dispatch({ name: 'RankDocuments', input: { deal: name, query: 'q' } }));
   expect(ambiguous?.kind).toBe('rejected');
   for (const dealId of dealIds) expect(ambiguous?.message).toContain(dealId);
   expect(refusal(await read('unknown'))?.kind).toBe('notFound');
@@ -93,7 +97,7 @@ it('pages all 1,101 ranked documents with global positions', async () => {
   expect(await read(pages + 1)).toEqual(data([], pages + 1));
 });
 
-it('dispatches the browser stand-in through the catalog', async () => {
+it('dispatches the stand-in through the catalog', async () => {
   const made = make();
   const deal = await emptyDeal(made);
   const catalog = createCatalogSession(made.store);
@@ -102,14 +106,14 @@ it('dispatches the browser stand-in through the catalog', async () => {
   const result = await catalog.dispatch({ name: 'RankDocuments', input: { deal, query: 'credit' } });
   expect(result).toMatchObject({
     ok: true, value: { data: {
-      items: [{ name: 'Credit.pdf', rank: 1 }, { name: 'Closing.pdf', rank: 2 }],
+      items: [{ name: 'Credit.pdf', rank: 1 }],
       meaningIndex: null,
     } },
   });
 });
 
 
-it('keeps a blank query empty in the browser stand-in', async () => {
+it('keeps a blank query empty in the stand-in', async () => {
   const made = make();
   const deal = await emptyDeal(made);
   await made.store.services.docs.attach(deal, { name: 'Credit.pdf', bytes: new Uint8Array([1]) });
@@ -118,4 +122,23 @@ it('keeps a blank query empty in the browser stand-in', async () => {
     items: [], page: 1, pages: 0, total: 0,
     meaningIndex: null,
   }));
+});
+
+it('ranks mock documents by distinct lexical words, not substrings or filler', async () => {
+  const files = [
+    ['Lease_Lease_Lease.pdf', 'Legal'],
+    ['Sublease.pdf', 'Diligence'],
+    ['The.pdf', 'Closing'],
+    ['Consents for leases.pdf', 'Approvals'],
+  ];
+  vi.stubGlobal('__places', Object.fromEntries(files.map(([name, folder]) => [name, [{ name, folder }]])));
+  try {
+    const result = await mockAi({ latency: [0, 0] }).rankDocuments!('deal-1', 'the lease lease consent');
+    expect(result.ok && result.value.meaningIndex).toBe(null);
+    expect(result.ok && result.value.items.map(({ name, rank }) => [name, rank])).toEqual([
+      ['Consents for leases.pdf', 1], ['Lease_Lease_Lease.pdf', 2],
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

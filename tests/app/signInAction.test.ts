@@ -2,6 +2,7 @@
 import { inspect } from 'node:util';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { validateKey } from '../../src/backend/keyCheck';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { SERVICE } from '../../src/control';
 import { fail, ok, resultValue } from '../../src/domain/result';
@@ -23,7 +24,7 @@ vi.mock(import('../../src/control'), async (importOriginal) => {
 });
 
 const key = 'sk-test-CANARY';
-const signedOut = { signedIn: false, sso: false, apiKey: true };
+const signedOut = { signedIn: false, waiting: false, sso: false, apiKey: true };
 const signedIn = { ...signedOut, signedIn: true };
 const headlessSignIn = (holder = tokenHolder({ waitMs: 0 })) =>
   hostSignIn({ holder, validate: async () => ok(undefined) });
@@ -76,11 +77,30 @@ test.each([{}, { key, status: true }, { sso: true, status: true }, { key, sso: t
   },
 );
 
-test.each(['', ' \t '])('refuses a blank key, case %#', async (blank) => {
-  await withSignIn(headlessSignIn(), async (session) => {
-    expect(await session.dispatch(request({ key: blank }))).toEqual(
-      refusal('invalid', `${SERVICE} didn’t accept that key.`),
-    );
+test.each(['', ' \t ', 'sk-clé'])('refuses a malformed key before probing, case %#', async (candidate) => {
+  const validate = vi.fn(async () => ok(undefined));
+  const signin = hostSignIn({ holder: tokenHolder({ waitMs: 0 }), validate });
+  await withSignIn(signin, async (session) => {
+    expect(await signin.paste(candidate)).toMatchObject(refusal('invalid', 'That is not an API key.'));
+    expect(await session.dispatch(request({ key: candidate }))).toEqual(refusal('invalid', 'That is not an API key.'));
+  });
+  expect(validate).not.toHaveBeenCalled();
+});
+
+test('a failed probe uses the host wording and keeps the active key', async () => {
+  const current = 'existing-test-token';
+  const holder = tokenHolder({ token: current, waitMs: 0 });
+  const validate = (candidate: string) => validateKey(candidate, () => ({
+    async checkSignIn() {
+      throw new Error(`Unexpected service response for ${candidate}`);
+    },
+  }));
+  const signin = hostSignIn({ holder, validate });
+  await withSignIn(signin, async (session) => {
+    const expected = refusal('unreachable', `${SERVICE} couldn’t check that key.`);
+    expect(await signin.paste(key)).toMatchObject(expected);
+    expect(await session.dispatch(request({ key }))).toEqual(expected);
+    expect(await holder.get()).toBe(current);
   });
 });
 
@@ -212,7 +232,9 @@ test('the public entry neither echoes nor retains the key', async () => {
 
 const address = 'http://127.0.0.1:1455/auth/callback?code=secret-code-9&state=abc';
 const accountSignIn = (over: Partial<AiSignIn> = {}): AiSignIn => ({
-  status: async () => ok({ signedIn: false, sso: true, apiKey: false, link: 'https://auth.example.test/go?state=abc' }),
+  status: async () => ok({
+    signedIn: false, waiting: false, sso: true, apiKey: false, link: 'https://auth.example.test/go?state=abc',
+  }),
   signIn: async () => ok(undefined),
   paste: async () => fail({ kind: 'invalid', message: 'no key' }),
   ...over,
@@ -223,7 +245,7 @@ test('SignIn takes the pasted address as the one operation, and the status carri
   const signin = accountSignIn({
     async status() {
       const link = taken ? undefined : 'https://auth.example.test/go?state=abc';
-      return ok({ signedIn: !!taken, sso: true, apiKey: false, link });
+      return ok({ signedIn: !!taken, waiting: false, sso: true, apiKey: false, link });
     },
     async complete(value) {
       taken = value;
@@ -234,7 +256,7 @@ test('SignIn takes the pasted address as the one operation, and the status carri
     const started = await session.dispatch(request({ sso: true }));
     expect(started).toMatchObject({ ok: true, value: { data: { link: 'https://auth.example.test/go?state=abc' } } });
     expect(await session.dispatch(request({ callback: address }))).toEqual(action({
-      signedIn: true, sso: true, apiKey: false,
+      signedIn: true, waiting: false, sso: true, apiKey: false,
     }));
     expect(taken).toBe(address);
     for (const input of [{ callback: address, sso: true }, { callback: address, key }, { callback: '' }]) {
@@ -272,7 +294,7 @@ test('a malformed address is refused without echoing it', async () => {
 
 test('a link that is not a web address is not passed on', async () => {
   const signin = accountSignIn({
-    status: async () => ok({ signedIn: false, sso: true, apiKey: false, link: 'javascript:alert(1)' }),
+    status: async () => ok({ signedIn: false, waiting: false, sso: true, apiKey: false, link: 'javascript:alert(1)' }),
   });
   await withSignIn(signin, async (session) => {
     const reply = await session.dispatch(request({ status: true }));

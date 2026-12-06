@@ -4,10 +4,11 @@
  */
 import { z } from 'zod';
 import { define, type Plan, type Upsert } from '../command';
-import { DealId, QaLog, Question, QuestionId, QuestionStatus, Finding, type Deal } from '../../domain/model';
+import { DealId, QaLog, Question, QuestionId, QuestionStatus, Priority, Finding, type Deal } from '../../domain/model';
 import { setResponse, editQuestionField, checkQuestion } from '../../domain/transitions';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
-import { keepAside } from './keptVersions';
+import { keepDisplacedQuestion } from './keptVersions';
+import { holds } from '../../domain/logWrite';
 import { windowsPath } from '../../domain/sheets';
 import { qaLogFolderKey } from '../../domain/qaLogPath';
 
@@ -154,15 +155,27 @@ function applyLogField(
   value: string,
   ctx: { at: string; actor: string },
 ): Result<Question> {
-  if (field === 'status') {
-    const status = QuestionStatus.safeParse(value);
-    if (!status.success) return fail(rejected(`“${value}” is not a status`));
-    return ok({ ...question, status: status.data, updatedAt: ctx.at });
-  }
+  // #1932: Unusable team wording stays in the workbook without rejecting the other cells.
+  if (field === 'priority' && !Priority.safeParse(value).success) return ok(question);
   const name = QuestionFieldName.safeParse(field);
   if (!name.success) return fail(rejected(`${field} cannot be set here`));
   const edited = editQuestionField(question, name.data, value, ctx);
   return edited.ok ? ok(edited.value.record) : edited;
+}
+
+/** #1932: Leave a status the question cannot hold in the workbook, without dropping its other edits. */
+function applyLogStatus(question: Question, value: string | undefined, at: string): Question {
+  const status = QuestionStatus.safeParse(value);
+  if (!status.success || status.data === question.status) return question;
+  const next = { ...question, status: status.data, updatedAt: at };
+  return checkQuestion(next).ok ? next : question;
+}
+
+/** An unusable response withdrawal must not block the other cells on an Answered question (#1932). */
+function canTakeLogResponse(question: Question, response: string, status: string | undefined): boolean {
+  if (response.trim() || question.status !== 'answered') return true;
+  const nextStatus = QuestionStatus.safeParse(status);
+  return nextStatus.success && nextStatus.data !== 'answered';
 }
 
 /** Apply the log’s response first so a taken Answered status has a response. */
@@ -174,7 +187,7 @@ function applyLogCells(
 ): Result<{ next: Question; finding?: Finding }> {
   let next = question;
   let finding: Finding | undefined;
-  if (set.response !== undefined) {
+  if (set.response !== undefined && canTakeLogResponse(question, set.response, set.status)) {
     const provenance = set.response.trim()
       ? { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at } : undefined;
     const response = setResponse(next, set.response, provenance, linked, ctx);
@@ -183,11 +196,12 @@ function applyLogCells(
     finding = response.value.finding?.record;
   }
   for (const [field, value] of Object.entries(set)) {
-    if (field === 'response') continue;
+    if (field === 'response' || field === 'status') continue;
     const edited = applyLogField(next, field, value, ctx);
     if (!edited.ok) return edited;
     next = edited.value;
   }
+  next = applyLogStatus(next, set.status, ctx.at);
   if (!Question.safeParse(next).success) {
     return fail(rejected(`Q${question.n}: the log’s changes cannot be used as they are`));
   }
@@ -215,13 +229,14 @@ function findingForLogTake(question: Question, findings: Record<string, Finding>
 
 // #1739: The workbook wins a both-changed cell. Keep the app version in the same commit and Undo.
 function recordLogDisplacement(
-  question: Question, next: Question, actor: string, tombstones: Parameters<typeof keepAside>[5],
+  question: Question, next: Question, actor: string, tombstones: Parameters<typeof keepDisplacedQuestion>[3],
   set: Record<string, string>, displaced: Record<string, string> | undefined,
   changes: { upserts: Upsert[]; entries: string[] },
 ) {
-  if (!Object.keys(set).some((field) => displaced?.[field] !== undefined)) return;
-  const version = { snapshot: question, by: actor, from: 'In the app', at: question.updatedAt, edited: true };
-  const aside = keepAside('question', question.dealId, question.id, [version], [next], tombstones);
+  const applied = Object.entries(set).some(([field, value]) => displaced?.[field] !== undefined
+    && holds(next, field, value));
+  if (!applied) return;
+  const aside = keepDisplacedQuestion(question, next, actor, tombstones);
   changes.upserts.push(...aside.upserts);
   changes.entries.push(...aside.ids);
 }

@@ -6,7 +6,6 @@ import { afterEach, expect, test } from 'vitest';
 import { saveSharedFolder } from '../../src/host/folderKeeper';
 import { launchArgs } from '../../src/host/connect';
 import { resolveInstall } from '../../src/host/install';
-import { processTimeout } from './hostLifecycleHarness';
 
 const homes: string[] = [];
 afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
@@ -23,7 +22,7 @@ function profile() {
 test('an outside client may start a host with no saved folder, in setup mode', async () => {
   const { home, office, install } = profile();
   expect(await launchArgs(install)).toEqual([path.resolve(home), path.resolve(office), 'setup']);
-}, processTimeout);
+});
 
 test('a saved folder starts a normal host, and one that cannot be opened starts nothing', async () => {
   const { home, install } = profile();
@@ -33,9 +32,9 @@ test('a saved folder starts a normal host, and one that cannot be opened starts 
   expect(await launchArgs(install)).toHaveLength(2);
   rmSync(folder, { recursive: true });
   expect(await launchArgs(install)).toBeNull();
-}, processTimeout);
+});
 
 test('no LibreOffice starts nothing', async () => {
   const { install } = profile();
   expect(await launchArgs({ ...install, soffice: () => null })).toBeNull();
-}, processTimeout);
+});

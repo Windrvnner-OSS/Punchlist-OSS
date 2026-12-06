@@ -1,7 +1,7 @@
 import { samePerson } from '../domain/names';
 import type { Operation } from '../domain/model';
 import { fail, ok, rejected, type Failure, type Result } from '../domain/result';
-import type { Command } from './command';
+import type { Command, CommandReceipt } from './command';
 import { Undo } from './commands/undo';
 import {
   isInterrupted, needsNewConfirmation, operationChanged, originalMissing, retainedUndo,
@@ -9,7 +9,6 @@ import {
 } from './operationControls';
 import type { ExecuteOptions, Store } from './store';
 
-type RetryResult = { opId: string; unchanged?: boolean };
 type RetryOptions = Pick<ExecuteOptions, 'quietRefusal' | 'admit'> & {
   approved?: { command: Command<any>; input: unknown };
 };
@@ -23,18 +22,18 @@ type RetryRuntime = {
   discarded(operation: Operation): Result<never>;
   reload(ids: string[]): Promise<boolean>;
   revisionOf(id: string): number | undefined;
-  reconcileReceipt(operation: Operation): Result<RetryResult> | undefined;
+  reconcileReceipt(operation: Operation): Result<CommandReceipt> | undefined;
   pendingElsewhere(operation: Operation): boolean;
   unwritten(id: string): boolean;
   refuse(failure: Failure, opts: RetryOptions, message?: string): Result<never>;
-  replay(command: Command<any, any>, operation: Operation, opts: ExecuteOptions): Promise<Result<RetryResult>>;
+  replay(command: Command<any, any>, operation: Operation, opts: ExecuteOptions): Promise<Result<CommandReceipt>>;
 };
 
 export class OperationRetry {
   constructor(private readonly store: Store, private readonly runtime: RetryRuntime) {}
 
   // #1739: Read the journal under the same lock as Discard, including for cold deals.
-  run(opId: string, opts: RetryOptions = {}, authorize?: Authorize): Promise<Result<RetryResult>> {
+  run(opId: string, opts: RetryOptions = {}, authorize?: Authorize): Promise<Result<CommandReceipt>> {
     const actor = this.store.get().user?.name;
     return withOperationLock(this.runtime.locks, opId, async () => {
       const read = await this.runtime.journal(opId);
@@ -112,7 +111,7 @@ export class OperationRetry {
 
   private async replay(
     operation: Operation, opts: RetryOptions, validateRetry: ValidateRetry, actor: string | undefined,
-  ): Promise<Result<RetryResult>> {
+  ): Promise<Result<CommandReceipt>> {
     const { id: opId, command, input } = operation;
     const approved = opts.approved;
     const selected = approved ? ok(approved.command) : await retryCommand(this.store, command, input, opId, actor);

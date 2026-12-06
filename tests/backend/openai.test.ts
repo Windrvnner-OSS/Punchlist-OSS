@@ -9,13 +9,15 @@ import { tokenHolder } from '../../src/backend/signInToken';
 import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
 import { fakeServer } from './openaiStandIn';
 import { TRANSCRIPT_PREFIX } from '../../src/backend/documentData';
+import { DROP_PHASES, dropReply, failedBody, timedOutBody } from './fixtures/transportFailure';
+import { planServer } from './chatgptStandIn';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const svc = (api: ReturnType<typeof fakeServer>, more: Partial<Parameters<typeof openAiService>[0]> = {}) => openAiService({ base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: api.fetch, maxRetries: 0, retryMs: 1, ...more });
 const text = (s: string) => new TextEncoder().encode(s);
 const TOOLS = [{ name: 'search', description: 'Search.', parameters: { type: 'object', properties: { query: { type: 'string' } } } }, { name: 'answer', description: 'Answer.', parameters: { type: 'object' } }];
 const APIS = ['responses', 'chat'] as const;
-const DROP_PHASES = ['before headers', 'in the body'] as const;
+const CONNECTION_DROPS = [...DROP_PHASES, 'on a broken pipe'] as const;
 
 describe('the OpenAI-compatible connector', () => {
   it('a one-off call sends the tier\'s model, the system prompt, the documents by file id and the question last, on either API, and keeps nothing', async () => {
@@ -190,6 +192,24 @@ describe('the OpenAI-compatible connector', () => {
     expect(await going).toBe('ok'); expect(api.keys.at(-1)).toBe('Bearer new');
   });
 
+  it.each([false, true])('keeps credentials on a permission refusal (timed-out body: %s)', async (bodyTimesOut) => {
+    const api = fakeServer({ replies: [{ status: 403 }, { text: 'permitted' }] });
+    let signIns = 0;
+    const holder = tokenHolder({ token: 'unchanged', waitMs: 0, needed: () => { signIns++; } });
+    const s = svc(api, { key: holder, maxRetries: 2, fetch: async (url, init) => {
+      const reply = await api.fetch(url, init);
+      return bodyTimesOut && reply.status === 403 ? timedOutBody(reply) : reply;
+    } });
+    const input = { model: 'fast', prompt: 'q' };
+    const error = await s.complete(input).catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ status: 403 });
+    expect(error).not.toHaveProperty('code', 'unreachable');
+    expect(holder.signedIn()).toBe(true);
+    await expect(s.complete(input)).resolves.toBe('permitted');
+    expect(api.keys).toEqual(['Bearer unchanged', 'Bearer unchanged']);
+    expect(signIns).toBe(0);
+  });
+
   it('a spreadsheet needs the converter to go in as text; anything that is neither a PDF nor text is refused', async () => {
     const api = fakeServer(); const s = svc(api);
     await expect(s.upload({ name: 'Model.xlsx', bytes: zipOf({}) })).rejects.toThrow(/no converter/);
@@ -250,21 +270,101 @@ describe('the OpenAI-compatible connector', () => {
   });
 
   for (const [api, path] of [['responses', '/v1/responses'], ['chat', '/v1/chat/completions']] as const) {
-    it.each(DROP_PHASES)(`does not resend a ${api} POST when the response drops %s (#454)`, async (phase) => {
+    it.each(CONNECTION_DROPS)(`retries a ${api} POST when the connection drops %s`, async (phase) => {
       const standIn = fakeServer();
       const drop = dropFirstReply(standIn, 'POST', phase);
       const s = svc(standIn, { api, fetch: drop.fetch, maxRetries: 2 });
-      await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
-      expect(drop.paths).toEqual([path]);
-      expect(standIn.sent).toHaveLength(1);
+      await expect(s.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('ok');
+      expect(drop.paths).toEqual([path, path]);
+      expect(standIn.sent).toHaveLength(2);
     });
   }
 
-  it.each(DROP_PHASES)('does not resend a file upload when the response drops %s (#454)', async (phase) => {
+  it('reports a dropped inference request as unreachable when its retry also drops', async () => {
+    const api = fakeServer();
+    let attempts = 0;
+    const fetch: typeof globalThis.fetch = async () => {
+      attempts++;
+      throw networkFailure('ECONNRESET');
+    };
+    const s = svc(api, { fetch, maxRetries: 1 });
+    await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
+    expect(attempts).toBe(2);
+  });
+
+  it.each([
+    {
+      failure: 'a rejected redirect',
+      error: new TypeError('fetch failed', { cause: new Error('unexpected redirect') }),
+    },
+    { failure: 'invalid gzip', error: new TypeError('terminated', { cause: { code: 'Z_DATA_ERROR' } }), body: true },
+    {
+      failure: 'a wrapped timeout',
+      error: new TypeError('fetch failed', { cause: new DOMException('Timed out', 'TimeoutError') }),
+    },
+    { failure: 'an abort', error: new DOMException('Aborted', 'AbortError') },
+    { failure: 'an Undici header timeout', error: networkFailure('UND_ERR_HEADERS_TIMEOUT') },
+  ])('does not replay Azure inference after $failure with a live signal', async ({ error, body }) => {
+    const signals: (boolean | undefined)[] = [];
+    const fetch: typeof globalThis.fetch = async (_url, init) => {
+      expect(init?.redirect).toBe('error');
+      signals.push(init?.signal?.aborted);
+      if (body) return failedBody(error, new Response(null, { headers: { 'content-encoding': 'gzip' } }));
+      throw error;
+    };
+    const s = svc(fakeServer(), { route: 'azure', fetch, maxRetries: 2 });
+    await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
+    expect(signals).toEqual([false]);
+  });
+
+  it.each(CONNECTION_DROPS)('does not resubmit a turn linked to a stored response when it drops %s', async (phase) => {
+    const api = fakeServer();
+    const first = await svc(api).converse!({ model: 'fast', prompt: 'first' });
+    const drop = dropFirstReply(api, 'POST', phase);
+    const s = svc(api, { fetch: drop.fetch, maxRetries: 2 });
+    const next = s.converse!({ model: 'fast', prompt: 'second', conversation: first.conversation });
+    await expect(next).rejects.toMatchObject({ code: 'unreachable' });
+    expect(drop.paths).toEqual(['/v1/responses']);
+    expect(api.sent).toHaveLength(2);
+  });
+
+  it.each([200, 408])('does not retry a streamed response with status %i whose body times out', async (status) => {
+    const api = planServer([{ text: 'second answer' }]);
+    let attempts = 0;
+    const fetch: typeof globalThis.fetch = async (url, init) => {
+      if (++attempts > 1) return api.fetch(url, init);
+      return failedBody(new DOMException('Timed out', 'TimeoutError'), new Response(null, { status }));
+    };
+    const s = svc(fakeServer(), { route: 'chatgpt', fetch, maxRetries: 1 });
+    await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
+    expect(attempts).toBe(1);
+  });
+
+  it('still retries a streamed request after a received 408', async () => {
+    const api = planServer([{ status: 408, detail: 'try again' }, { text: 'second answer' }]);
+    const s = svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch, maxRetries: 1 });
+    await expect(s.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('second answer');
+    expect(api.sent).toHaveLength(2);
+  });
+
+  it('retries a streamed reply whose body terminates before the last event', async () => {
+    const api = planServer([{ text: 'second answer' }]);
+    let attempts = 0;
+    const fetch: typeof globalThis.fetch = async (url, init) => {
+      if (++attempts > 1) return api.fetch(url, init);
+      return dropReply('in the body', new Response());
+    };
+    const s = svc(fakeServer(), { route: 'chatgpt', fetch, maxRetries: 1 });
+    await expect(s.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('second answer');
+    expect(attempts).toBe(2);
+  });
+
+  it.each(CONNECTION_DROPS)('does not resend a file upload when the connection drops %s (#454)', async (phase) => {
     const api = fakeServer();
     const drop = dropFirstReply(api, 'POST', phase);
     const s = svc(api, { fetch: drop.fetch, maxRetries: 2 });
-    await expect(s.upload({ name: 'Note.txt', bytes: text('note') })).rejects.toMatchObject({ code: 'unreachable' });
+    const file = { name: 'Note.pdf', bytes: text('%PDF-1.7 note') };
+    await expect(s.upload(file)).rejects.toMatchObject({ code: 'unreachable' });
     expect(drop.paths).toEqual(['/v1/files']);
     expect(api.files.size).toBe(1);
   });
@@ -334,7 +434,7 @@ function networkFailure(code: string) {
   return new TypeError('fetch failed', { cause: { code } });
 }
 
-function dropFirstReply(api: ReturnType<typeof fakeServer>, method: string, phase: (typeof DROP_PHASES)[number]) {
+function dropFirstReply(api: ReturnType<typeof fakeServer>, method: string, phase: (typeof CONNECTION_DROPS)[number]) {
   const paths: string[] = [];
   const fetch: typeof globalThis.fetch = async (url, init) => {
     const request = new Request(url, init);
@@ -342,10 +442,8 @@ function dropFirstReply(api: ReturnType<typeof fakeServer>, method: string, phas
     if (request.method !== method) return reply;
     paths.push(new URL(request.url).pathname);
     if (paths.length > 1) return reply;
-    const failure = networkFailure('UND_ERR_SOCKET');
-    if (phase === 'before headers') throw failure;
-    const body = new ReadableStream<Uint8Array>({ start: (controller) => controller.error(failure) });
-    return new Response(body, { status: reply.status, headers: reply.headers });
+    if (phase === 'on a broken pipe') throw networkFailure('EPIPE');
+    return dropReply(phase, reply);
   };
   return { fetch, paths };
 }

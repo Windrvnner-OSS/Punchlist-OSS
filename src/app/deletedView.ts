@@ -1,20 +1,22 @@
 import { withoutAbsentMarkers } from '../domain/cite';
 import type { Finding, Question } from '../domain/model';
 import { fmtDateTime, formatDateTime } from '../domain/dateTime';
+import { sameContent } from '../domain/versions';
 import { issuesListTitle } from './issuesList';
-import { removable, removalImpact } from './commands/issuesList';
+import { removable } from './commands/issuesList';
 import type { DeletedCopy, ShownNote } from './commands/keptVersions';
 import type { State } from './state';
 
 type DeletedState = Pick<State, 'tombstones'> & Partial<Pick<State, 'conflicts' | 'questions' | 'findings'>>;
 type DeletedKind = 'finding' | 'question';
 
-/** A restored record or a record in conflict stays out of Deleted, including entries for its competing versions. */
+/** A plain deletion note is stale if its record is live and not in conflict. */
 export function visibleDeletedNotes(state: DeletedState, dealId: string, kind?: DeletedKind): ShownNote[] {
   return Object.values(state.tombstones).filter((note) => {
     if (note.dealId !== dealId || (note.kind !== 'finding' && note.kind !== 'question')) return false;
     if (kind && note.kind !== kind) return false;
-    if (state.conflicts?.[(note as ShownNote).of ?? note.id]) return false;
+    // During a conflict the live bucket holds a readable alternative, not a restored record (#1928).
+    if (state.conflicts?.[(note as ShownNote).of ?? note.id]) return true;
     return !(note.kind === 'question' ? state.questions?.[note.id] : state.findings?.[note.id]);
   }).sort((a, b) => b.at.localeCompare(a.at));
 }
@@ -63,14 +65,22 @@ export function deletedVersionText(row: DeletedRow): string {
   return withoutAbsentMarkers(((row.snapshot as Finding | undefined)?.body ?? []).join('\n\n'));
 }
 
-export function deletedRows(notes: ShownNote[]): DeletedRow[] {
+/** Only an actual competing snapshot can make an individual Deleted row redundant (#1928). */
+function duplicatesConflict(row: DeletedRow, conflicts?: State['conflicts']): boolean {
+  const versions = conflicts?.[row.t.of ?? row.t.id]?.versions;
+  return versions?.some(({ data, raw, deleted, held }) =>
+    [data, raw, deleted ? held : undefined].some((snapshot) => snapshot != null && sameContent(snapshot, row.snapshot))
+  ) ?? false;
+}
+
+export function deletedRows(notes: ShownNote[], conflicts?: State['conflicts']): DeletedRow[] {
   return notes.flatMap((note) => [
     { key: note.id, t: note, snapshot: note.snapshot, at: note.at, actor: note.actor, from: note.from },
     ...(note.copies ?? []).map((copy) => ({
       key: `${note.id}@${copy.ver}`, t: note, copy, snapshot: copy.snapshot,
       at: copy.at, actor: copy.actor, from: copy.from,
     })),
-  ]).sort((a, b) => b.at.localeCompare(a.at));
+  ]).filter((row) => !duplicatesConflict(row, conflicts)).sort((a, b) => b.at.localeCompare(a.at));
 }
 
 /** Distinguish revisions by import time and number those with the same displayed name and time. */

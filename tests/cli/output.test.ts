@@ -152,3 +152,9 @@ test('standalone JSON keeps its indentation and round-trips even when values inc
   expect(JSON.parse(shown)).toEqual(nested);
   expect(json(outcome, null).data).toEqual(nested);
 });
+
+test('text pages print unread import cells as whole lines', () => {
+  const data = { items: ['Row 42 Status: Answered'], page: 1, pages: 1, total: 1 };
+  const text = render('import questions', deal, ok({ kind: 'action' as const, data }), 'text').text;
+  expect(text.split('\n')).toContain('Row 42 Status: Answered');
+});

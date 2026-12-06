@@ -8,7 +8,15 @@ import { SERVICE, control } from '../../src/control';
 import { describe, it, expect } from 'vitest';
 import { setup, doc, deal, finding, itemsIn, OK, Mem, val, type Call, nth } from './reviewKit';
 import { quotedPage } from './citedReplyKit';
-import { cutOff, tooLong, TOO_LONG_REPLY } from '../../src/backend/limits';
+import { cutOff, tooLong, TOO_LONG_REPLY, CUT_BEFORE_IT, UNREACHED, UNUSABLE_ON_IT } from '../../src/backend/limits';
+
+it.each([
+  [UNREACHED, `${SERVICE} could not be reached`],
+  [CUT_BEFORE_IT, `It was not checked: ${SERVICE}’s replies on the items before it were cut off at the length limit.`],
+  [UNUSABLE_ON_IT, `${SERVICE}’s reply on it could not be used.`],
+])('names the configured service in “%s”', (message, expected) => {
+  expect(message).toBe(expected);
+});
 
 const FA = doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement', 'borrower', 'lender', 'margin'] });
 const TS = doc(2, 'Term sheet.pdf', { pages: 12, words: ['term', 'sheet', 'margin', 'facility'] });
@@ -112,7 +120,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
     await deal(s.repo); capped(s, 1500, mode, isCheck);
     const r = val(await s.ai.firstPass('d1')); const rows = val(await s.ai.checklist!('d1'));
     expect(r.unsettled).toEqual(['c3']);
-    const cut = 'The AI’s reply on it was cut off at the length limit.';
+    const cut = `${SERVICE}’s reply on it was cut off at the length limit.`;
     expect(rows.find((x) => x.id === 'c3')).toMatchObject({ result: 'unsettled', why: cut });
     expect(rows.filter((x) => x.result === 'satisfied').length).toBe(24); expect(val(await s.repo.list('finding', 'd1'))).toEqual([]);
   });
@@ -483,7 +491,6 @@ describe('faults found in the first build', () => {
 });
 
 describe('faults found later', () => {
-  const parts = () => Array.from({ length: 8 }, (_, k) => doc(10 + k, `Credit agreement part ${k + 1}.pdf`, { words: ['facility', 'agreement', 'margin'] }));
   const names = (s: ReturnType<typeof setup>, files?: string[]) => (files ?? []).map((id) => s.svc.files.get(id)?.name ?? '');
 
   it('a document too long for the fast model alone is still read by the standard model', async () => {

@@ -28,7 +28,7 @@ The control file sets which model serves each tier. In output, the service is ca
 | Google Vertex AI | `'vertex'` | Claude publisher models, with Google OAuth or a bound API key. |
 | ChatGPT account | `'chatgpt'` | Responses API on the person's ChatGPT plan, with account sign-in only (no API key). |
 | Anthropic (Claude API) | `'claude'` | Messages API, with an API key. |
-| North (Cohere) | `'north'` | North API, with a developer token. |
+| North (Cohere) | `'north'` | North API, with a developer token or configured account sign-in. |
 
 Stand-in tests cover each route. An opt-in live smoke check covers sign-in, model discovery, file upload, a question
 about that file, and cleanup on OpenAI-compatible, Anthropic, or North. The broader live end-to-end suite uses
@@ -44,6 +44,7 @@ The three original connectors follow these references. The other routes cite the
 Run `punchlist login`. When the key method is enabled, the command accepts a key through a hidden prompt or stdin.
 Use `punchlist login --sso` to choose enabled account authorization explicitly. Access tokens, pasted keys, and
 ChatGPT account state are kept in memory only. A refused or expired credential needs renewal or a valid sign-in.
+A permission refusal (403) fails only that call. See the Bedrock section for credential errors that also use 403.
 
 For OAuth with a custom model gateway, Azure OpenAI, or Google Vertex AI, register a public native client for
 authorization code with PKCE (S256). Use `http://127.0.0.1` as the loopback redirect with an ephemeral port
@@ -68,8 +69,8 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 
 - **Account:** An OpenAI organization and project, with a standard API key created on the organization's API keys page ([API overview](https://developers.openai.com/api/reference/overview)). Rate limits apply per organization and project, not per user ([Rate limits](https://developers.openai.com/api/docs/guides/rate-limits)).
 - **Sign-in:** Paste an API key at the `punchlist login` prompt. The app sends it as `Authorization: Bearer <key>`
-  ([API overview](https://developers.openai.com/api/reference/overview)). If the service refuses it with 401 or 403,
-  sign in again with `punchlist login` before retrying.
+  ([API overview](https://developers.openai.com/api/reference/overview)). If the service refuses it with 401,
+  sign in again with `punchlist login` before retrying. A 403 fails the call without signing out.
 - **Endpoints:** The API root comes from `models.address` (`https://api.openai.com/v1` for OpenAI).
   - `POST /responses` by default, or `POST /chat/completions` when `models.api` is `'chat'`
   - `GET /responses/{id}` to recover the tool calls of a stored chat response when resuming a conversation
@@ -91,9 +92,11 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   A Responses reply with status `incomplete` or a Chat Completions reply with reason `length` is treated as cut off.
   A refusal or `content_filter` is treated as a decline.
 
-  A busy response (408, 429, or 500 and up) is retried `limits.aiRetries` times (default 2). Each retry waits for a numeric `Retry-After` up to a
-  minute or uses the default delays of one then two seconds. A dropped connection is retried for reads and deletes
-  or when the request never connected. A timeout or a failed attempt with no retries left counts as unreachable.
+  A busy response (408, 429, or 500 and up) is retried `limits.aiRetries` times (default 2). Each retry waits for a
+  numeric `Retry-After` up to a minute or uses the default delays of one then two seconds. Reads, deletes, and
+  inference requests that do not continue a stored response use the same retry budget if the connection drops,
+  even while receiving a successful reply. Creating a file or continuing a stored response is retried after a
+  connection failure only if the request never connected. A timeout or exhausted retry budget counts as unreachable.
 - **Control file:** Set the following values.
 
 | Setting | Value |
@@ -128,12 +131,13 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   `Retry-After`. Hitting the spending cap prevents calls until it resets
   ([Rate limits](https://platform.claude.com/docs/en/api/rate-limits)). The Messages API limits requests to 128 MB
   ([API overview](https://platform.claude.com/docs/en/api/overview)).
-  The app sends `limits.outputTokens` as `max_tokens`. A reply with `stop_reason: max_tokens` is treated as cut off,
-  and `stop_reason: refusal` is treated as a decline.
+  The app sends `limits.outputTokens` as `max_tokens`. A reply with `stop_reason` set to `max_tokens` or
+  `model_context_window_exceeded` is treated as cut off. A reply with `stop_reason: refusal` is treated as a decline.
 
-  A timeout counts as unreachable after one attempt. After a dropped connection, the SDK retries reads, deletes,
-  and requests that failed to connect. A rate limit, overload, or server error that persists after the SDK's two
-  retries counts as unreachable, so the check continues later.
+  A timeout counts as unreachable after one attempt. The SDK retries a dropped inference, read, or delete,
+  including a drop while receiving a successful reply. It retries a file creation after a connection failure only if
+  the request never connected. A rate limit, overload, or server error that persists after the SDK's retry budget
+  (`limits.aiRetries`, default 2) counts as unreachable, so the check continues later.
 - **Control file:** Set the following values.
 
 | Setting | Value |
@@ -211,6 +215,11 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   [Session duration](https://docs.aws.amazon.com/singlesignon/latest/userguide/howtosessionduration.html)
   [SigV4 and inference endpoints](https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html)
   [API keys](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html)
+
+  A Bedrock 403 signs you out only for `ExpiredToken`, `UnrecognizedClient`, `InvalidClientTokenId`,
+  `MissingAuthenticationToken`, or `IncompleteSignature` (with or without `Exception`), or
+  `InvalidSignatureException`. The error type comes from the header or structured body. `AccessDeniedException`
+  and other 403s fail only the call.
 - **Endpoints and files.** On Bedrock Runtime, `POST /model/{modelId}/invoke` sends Claude Messages with
   `anthropic_version: bedrock-2023-05-31`. PDFs are complete base64 documents. Text and converted spreadsheets go inline.
   Pasted keys are checked without inference at `POST /model/{modelId}/count-tokens`. Give the key permission for
@@ -297,26 +306,36 @@ The reference titles below are from Cohere's North documentation.
 - **Account:** A North instance and a North account for each person, with access to all three models the app uses.
   When model role-based access control (RBAC) is on, which is the default, an administrator grants access under
   **Admin > Models**. See **Managing models and providers**.
-- **Sign-in:** Use a developer token at the `punchlist login` prompt, with `signIn.apiKey` enabled. Find the token
-  on the instance's `/developer` page under **Retrieve your token**. A rejected or expired token requires a new login.
+- **Sign-in:** With `signIn.apiKey` enabled, paste a developer token from the instance's `/developer` page into
+  `punchlist login`. For `punchlist login --sso`, register a public OAuth client in North with redirect URI
+  `http://127.0.0.1:8765/callback`, enable `signIn.sso`, and set `signIn.clientId`. Grant the client's scopes in
+  North, including `offline_access` for renewal, which the app requests. If loopback cannot reach the host, submit the
+  final browser address through `punchlist login --callback`. See **Authenticating external clients via OAuth** and
+  **About the North API** (the API root and the `/api/oauth/authorize` and `/api/oauth/token` paths).
 - **Endpoints:** The API root is `<models.address>/api`. The app uses these endpoints.
   - `POST /v1/chat` with `stream: false`, the model name, and document IDs in `file_ids`. See **Chat**.
   - `POST /v1/files` and `GET /v1/files/{id}` to upload a file and wait for processing, `GET /v1/files` to list the
     app's files, and `DELETE /v1/files/{id}` to remove one. If polling the newly uploaded file fails, the app
     attempts to delete that upload before reporting the failure.
+  - File names sent to North keep every Latin-alphabet character, as **My files** requires; only letters of other
+    alphabets become an underscore, and the app keeps the original name.
   - `GET /v1/users/me` for the person's name, and to check a pasted token before accepting it
-  - `GET /v2/models` to list models, or `GET /v1/models` on instances without that route. See **List models**.
+  - `GET /v2/models` to list models. See **List models**.
 
   Use an endpoint that accepts the bearer token directly. See **Identity-Aware Proxy (IAP) authentication** for
   details on deployments that require a separate IAP token header.
 - **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to API model identifiers
-  from your instance's model list. Use the `name` field from `/v2/models` or the `id` field from `/v1/models`.
+  from your instance's model list. Use the `name` field from `/v2/models`.
   Punchlist checks these identifiers when it connects. See **Managing models and providers**.
 - **Limits:** North accepts an optional `max_tokens`. The **Chat** reference gives no default or maximum.
   The app sends `limits.outputTokens` or the model's own `max_tokens` from `/v2/models` when that is smaller.
-  A reply ending with `finish_reason: MAX_TOKENS` is treated as cut off. When North is busy (429 or 503), the app
-  waits as North asks, for up to `limits.busyTries` tries (default 3). North's My files has a 100 MB total limit. See **Supported files**.
-  The app's separate `limits.storedFiles` limit counts files, so large files may reach North's limit first.
+  A reply ending with `finish_reason: MAX_TOKENS` is treated as cut off. North's busy responses (408, 429, and 5xx)
+  are tried up to `limits.busyTries` total times (default 3). The app honors a numeric `Retry-After` or North's
+  reported wait, up to a minute. With no guidance, it waits one second, doubling after each retry up to a minute.
+  A dropped read, delete, or inference request that does not continue a stored conversation is retried up to
+  `limits.dropTries` additional times.
+  North's My files has a 100 MB total limit. See **Supported files**. The app's separate `limits.storedFiles` limit
+  counts files, so large files may reach North's limit first.
 - **Control file:** Set the following values.
 
 | Setting | Value |
@@ -341,7 +360,7 @@ Other files in a provider's store are left alone.
 | `models.fast`, `models.standard`, `models.thorough` | The model names for the three tiers, the same settings for every provider. They default to Claude Haiku, Sonnet and Opus; any other service needs its own names set. |
 | `models.address` | The API root for North, OpenAI-compatible servers, gateways, Azure, Bedrock and Vertex AI; not used by Claude or a ChatGPT account. |
 | `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
-| `signIn.clientId` | The public OAuth client ID for gateway, Azure and Vertex AI single sign-on. |
+| `signIn.clientId` | The public OAuth client ID for gateway, Azure, Vertex AI and North single sign-on. |
 | `models.toolCalls` | How the chat agent calls its tools: `'inline'` (the default), `'hybrid'`, or `'native'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |
 | `limits.outputTokens` | Most tokens one reply may hold (default 32,000); not above what the models allow. |
@@ -366,7 +385,8 @@ Set the following in the control file:
 4. Run `node dist-cli/punchlist.mjs --help` to check the build. For the commands below, use that entry point or set up
    a `punchlist` alias or wrapper that calls Node with the entry path.
 5. Run `punchlist login`. Then inspect folder discovery with `punchlist team` and connect with
-   `punchlist team --folder <absolute-path>`.
+   `punchlist team --folder <absolute-path>`. First setup accepts an empty folder or creates a missing folder.
+   A replacement folder must already contain Punchlist records.
 6. Run `punchlist deals` to verify that the shared folder is readable. See [Development](development.md) for the
    test suite and required Office components.
 

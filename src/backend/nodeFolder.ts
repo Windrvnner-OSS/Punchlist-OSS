@@ -9,15 +9,14 @@ import { replaceFile } from './temporaryFile.mjs';
  * waits, a second or so in all, before it is reported as failed.
  */
 export const BUSY_WAITS = [25, 50, 100, 200, 300, 400];
+/**
+ * A file that refused for the whole wait may be read-only for good, which Windows also answers with EPERM or EACCES. The
+ * next reads or writes of that file try once each for this long before waiting again. Other files wait as usual.
+ */
+export const REST_MS = 10_000;
 const busy = (e: any) => e?.code === 'EBUSY' || e?.code === 'EPERM' || e?.code === 'EACCES';
 /** wait without giving up the thread: the folder's calls return their result, they do not promise it */
 export const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
-/**
- * A file that refused for the whole wait may be read-only for good, which Windows also answers with EPERM or EACCES. The
- * wait holds the process, so after one such refusal that file's writes are tried once each for this long, then waited
- * for again: a file that stays refused costs one wait every 10 seconds, not one per write. Other files are waited for as usual.
- */
-const REST_MS = 10_000;
 
 /**
  * Write all of `text`: a nearly full disk may take only part of one write without an error, and the rest is written

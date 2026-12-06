@@ -39,7 +39,7 @@ export interface VersionConflict {
 
 /** A typed outcome. Ports and commands return these instead of throwing. */
 export type Failure =
-  | { kind: 'invalid'; message: string; fields?: Record<string, string> }
+  | { kind: 'invalid'; message: string; fields?: Record<string, string>; reason?: 'malformedKey' }
   | {
     kind: 'conflict'; message: string; recordId?: string; expected?: number; actual?: number; reason?: Reason;
     stale?: StaleValues; versionConflict?: VersionConflict;
@@ -54,10 +54,10 @@ export type Failure =
     matches?: { id: string; name: string }[];
   }
   | { kind: 'storageFull'; message: string }
-  | { kind: 'unreachable'; message: string; cause?: string }
+  | { kind: 'unreachable'; message: string; reason?: 'keyUnchecked'; cause?: string }
   // The service failed for this call. Meaning ranks can report the coverage they reached.
   | {
-    kind: 'failed'; message: string; reason?: Reason; meaningIndex?: MeaningIndexStatus;
+    kind: 'failed'; message: string; reason?: Reason | 'keyDisabled'; meaningIndex?: MeaningIndexStatus;
     /** what the service itself said, kept beside the short message */
     cause?: string;
   };

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFile, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -34,21 +34,28 @@ function punchlist(home: string, ...argv: string[]) {
     .catch((error: { code: number; stdout: string; stderr: string }) => error);
 }
 
-test('the built program lists deals, opens one and reads its questions from a running host', async () => {
+test.each(['number', 'name', 'id'] as const)('open by %s selects the deal for later commands', async (selector) => {
   const options = fixture();
-  await seed(options);
+  const { dealId } = await seed(options);
   await processHost(options, undefined, {}, undefined, host);
+  const name = 'Project Journal fixture';
+  const references = { number: '1', name, id: dealId };
 
   const deals = await punchlist(options.home, 'deals', '--format', 'json');
   expect(deals.code).toBe(0);
   expect(JSON.parse(deals.stdout)).toMatchObject({
-    ok: true, command: 'deals', data: { items: [{ number: 1, name: 'Project Journal fixture' }], total: 1 },
+    ok: true, command: 'deals', data: { items: [{ number: 1, name, id: dealId }], total: 1 },
   });
 
-  expect((await punchlist(options.home, 'open', '1')).code).toBe(0);
+  const opened = await punchlist(options.home, 'open', references[selector], '--format', 'json');
+  expect(opened.code, opened.stderr).toBe(0);
+  expect(JSON.parse(opened.stdout)).toMatchObject({
+    ok: true, command: 'open', data: { opened: { name, id: dealId } },
+  });
   const questions = await punchlist(options.home, 'questions', '--format', 'json');
+  expect(questions.code, questions.stderr).toBe(0);
   expect(JSON.parse(questions.stdout)).toMatchObject({
-    ok: true, deal: { number: 1, name: 'Project Journal fixture' }, data: { items: [{ text: 'Original' }] },
+    ok: true, deal: { number: 1, name, id: dealId }, data: { items: [{ text: 'Original' }] },
   });
 }, processTimeout);
 
@@ -118,11 +125,19 @@ async function stopHostsStartedIn(profile: string) {
   await execute('pkill', ['-f', profile]).catch(() => undefined);
 }
 
-test('a fresh profile signs in and sets its team folder through the built program', async () => {
-  const appData = mkdtempSync(path.resolve('out/cli-fresh-'));
+async function seededTeamFolder() {
   const options = fixture();
   await seed(options);
-  const folder = options.folder;
+  return options.folder;
+}
+
+test.each([
+  { state: 'existing', total: 1 },
+  { state: 'missing', total: 0 },
+])('a fresh profile signs in and sets a $state team folder through the built program', async ({ state, total }) => {
+  const appData = mkdtempSync(path.resolve('out/cli-fresh-'));
+  const folder = state === 'existing' ? await seededTeamFolder() : path.join(appData, 'new', 'team');
+  expect(existsSync(folder)).toBe(state === 'existing');
   const canary = 'sk-canary-9f3a1c7e5b2d';
   try {
     const before = await punchlistWithInput(appData, '', 'deals');
@@ -132,6 +147,7 @@ test('a fresh profile signs in and sets its team folder through the built progra
     expect(login.code, login.stderr).toBe(0);
     const team = await punchlistWithInput(appData, '', 'team', '--folder', folder);
     expect(team.code, team.stderr).toBe(0);
+    expect(existsSync(folder)).toBe(true);
     const status = await punchlistWithInput(appData, '', 'status', '--format', 'json');
     expect(status.code, status.stderr).toBe(0);
     expect(JSON.parse(status.stdout)).toMatchObject({ ok: true, data: { version: manifest.version } });
@@ -140,7 +156,7 @@ test('a fresh profile signs in and sets its team folder through the built progra
     }
     const deals = await punchlistWithInput(appData, '', 'deals', '--format', 'json');
     expect(deals.code, deals.stderr).toBe(0);
-    expect(JSON.parse(deals.stdout)).toMatchObject({ ok: true, command: 'deals', data: { total: 1 } });
+    expect(JSON.parse(deals.stdout)).toMatchObject({ ok: true, command: 'deals', data: { total } });
   } finally {
     await stopHostsStartedIn(appData);
     rmSync(appData, { recursive: true, force: true });
@@ -158,4 +174,9 @@ test('the shipped build selects the configured model service and the test build 
   } finally {
     rmSync(shipped, { recursive: true, force: true });
   }
+}, processTimeout);
+
+test('version prints the build version without connecting to a host', async () => {
+  const result = await punchlist(fixture().home, '--version');
+  expect(result).toMatchObject({ code: 0, stdout: `${manifest.version}\n`, stderr: '' });
 }, processTimeout);

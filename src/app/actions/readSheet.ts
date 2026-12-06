@@ -16,7 +16,7 @@ export const ReadSheet = defineAction({
     dealId: z.string().min(1).describe('The deal whose spreadsheet is read'),
     doc: z.string().min(1).describe('The name of the document'),
     docId: z.string().min(1).describe('The permanent id of the document'),
-    sheet: z.string().optional().describe('The exact worksheet name'),
+    sheet: z.string().optional().describe('The worksheet name, ignoring case'),
     rows: range.optional().describe('The inclusive row range, defaulting to all rows'),
     columns: range.optional().describe('The inclusive column range, defaulting to all columns'),
     loc: z.string().optional().describe('The cited cell, such as "Reserves!C14"'),

@@ -6,7 +6,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, until, StandInService } from './kit';
-import { isAgentAsk, agentWalks, isDescribeAsk, itemsIn, listed, nth } from '../backend/reviewKit';
+import { isAgentAsk, agentWalks, isDescribeAsk, itemsIn, nth } from '../backend/reviewKit';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { startIndexing } from '../../src/app/indexing';
 

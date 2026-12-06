@@ -51,6 +51,15 @@ function copyArchivedBase(base: NonNullable<KeptEdit['base']>, target: string): 
 type ReadOptions = Parameters<QaLogFiles['read']>[1];
 type SheetTable = Extract<Awaited<ReturnType<SpreadsheetCodec['read']>>, { ok: true }>['value'];
 
+/** A missing linked tab needs the same remapping as any other change to the saved layout (#1889). */
+async function readLogTable(
+  codec: SpreadsheetCodec, bytes: Uint8Array, name: string, choice: SheetReadOptions,
+): Promise<Result<SheetTable>> {
+  const result = await codec.read(bytes, name, choice);
+  if (!result.ok && choice.preserveWhitespace && result.error.kind === 'notFound') return fail(logLayoutChanged());
+  return result;
+}
+
 function atLinkedTable(table: SheetTable, { sheet, headerRow }: ReadOptions) {
   return table.sheet === sheet && table.headerRow === headerRow;
 }
@@ -230,11 +239,12 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       }
     },
     async read(at, opts) {
-      const w = where(at.folder, at.file); if (!w.ok) return w;
+      const w = where(at.folder, at.file);
+      if (!w.ok) return w;
       const bytes = new Uint8Array(fs.readFileSync(w.value));
       const { sheet, headerRow, layout } = opts;
       const choice = { sheet, headerRow, preserveWhitespace: !!layout };
-      const r = await libreOfficeSheets(conv).read(bytes, at.file, choice);
+      const r = await readLogTable(libreOfficeSheets(conv), bytes, at.file, choice);
       if (!r.ok) return r;
       const t = r.value;
       const resolved = mappingForRead(t, opts);

@@ -4,6 +4,7 @@
  * word. Nothing is left out for being short, a letter, or a number.
  */
 import { control } from '../control';
+import { comparisonKey } from './names';
 
 /** the control file's filler words, in lower case: the words every sentence has */
 const INDEX_FILLER = new Set(control.lists.indexFiller.map((w) => w.toLowerCase()));
@@ -31,27 +32,41 @@ export function indexWords(text: string, filler = INDEX_FILLER): string[] {
   return tokens(text).filter((w) => !filler.has(w)).map(fold);
 }
 
-let lastTyped: { text: string; matcher: (text: string) => boolean } | undefined;
+/** The index's words with document search filler removed (#1218, #1889). */
+const SEARCH_FILLER = new Set(control.lists.searchFiller.map((word) => word.toLowerCase()));
+export const searchTerms = (text: string): string[] => indexWords(text, SEARCH_FILLER);
 
-/** A text's words as a person types them, in lower case: split at anything that is not a letter or a digit. */
-const typedWordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-
-/**
- * Whether a text matches what is typed in a search box: every typed word starts a word of the text, in any order, so
- * "contrac" finds "contract" and "cat" does not find "location". Words are split where a person types a break, so
- * "nextera" finds "NextEra", with no plural folding. A blank box keeps every text; typed characters with no letter
- * or digit match none. The last typed text is kept, so one search over thousands of rows splits it once.
- */
-export function wordStartMatcher(typed: string): (text: string) => boolean {
-  if (lastTyped?.text === typed) return lastTyped.matcher;
-  const typedWords = typedWordsOf(typed);
-  const blank = !typed.trim();
-  const matcher = (text: string) => {
-    if (blank) return true;
-    if (!typedWords.length) return false;
-    const words = typedWordsOf(text);
-    return typedWords.every((typedWord) => words.some((word) => word.startsWith(typedWord)));
-  };
-  lastTyped = { text: typed, matcher };
-  return matcher;
+/** The no-index document score counts each matching query word once (#1889). */
+export function distinctWordOverlap(query: ReadonlySet<string>, documentWords: ReadonlySet<string>): number {
+  let count = 0;
+  for (const word of query) {
+    if (documentWords.has(word)) count++;
+  }
+  return count;
 }
+
+const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
+const INSIDE_WORD = /(?<=[\p{L}\p{N}\p{M}])/uy;
+
+export type WordStartRank = 0 | 1 | 2;
+
+/** Match one contiguous phrase from a word start, with written separators (#1889). */
+export function wordStartSearch(typed: string) {
+  const query = comparisonKey(typed.trim());
+  const leadingSeparator = !LETTER_OR_NUMBER.test(String.fromCodePoint(query.codePointAt(0) ?? 0));
+  const hasWord = LETTER_OR_NUMBER.test(query);
+  const rankKey = (text: string): WordStartRank => {
+    if (!query) return 0;
+    if (!hasWord) return 2;
+    for (let offset = text.indexOf(query); offset >= 0; offset = text.indexOf(query, offset + 1)) {
+      // Use a Unicode lookbehind so a supplementary-plane letter still counts as one letter.
+      INSIDE_WORD.lastIndex = offset;
+      if (leadingSeparator || !INSIDE_WORD.test(text)) return offset === 0 ? 0 : 1;
+    }
+    return 2;
+  };
+  const rank = (input: string) => rankKey(comparisonKey(input));
+  return { rank, rankKey, matches: (text: string) => rank(text) !== 2 };
+}
+
+export const wordStartMatcher = (typed: string): ((text: string) => boolean) => wordStartSearch(typed).matches;

@@ -1,6 +1,11 @@
 // A converter that throws gives a failed result that keeps the thrown text after its lead-in (#1646).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Converter } from '../../src/backend/convert';
+import { nodeQaLogs } from '../../src/backend/qaLogs';
+import { logLayoutChanged } from '../../src/domain/qaLogLayout';
 import { libreOfficeSheets } from '../../src/backend/spreadsheets';
 
 const ZIP = new Uint8Array([0x50, 0x4b, 3, 4]);
@@ -36,5 +41,39 @@ describe('the spreadsheet service when its converter throws', () => {
   it('makes the deal memo as a failure that names the thrown text', async () => {
     expect(refusal(await codec().document!('<x/>')))
       .toEqual({ kind: 'failed', message: 'Couldn’t make the deal memo: boom' });
+  });
+});
+
+describe('explicit spreadsheet tabs', () => {
+  const converter: Converter = Object.assign(async () => '', {
+    id: 'stand-in',
+    sheets: async () => [
+      { name: 'Other', grid: [['Question'], ['Not the selected tab']] },
+      { name: 'Empty', grid: [] },
+    ],
+  });
+  const reader = libreOfficeSheets(converter);
+
+  it('reports a missing workbook tab separately from an existing, empty one', async () => {
+    expect(refusal(await reader.read(ZIP, 'log.xlsx', { sheet: 'Missing' }))).toEqual({
+      kind: 'notFound', message: 'The requested sheet does not exist.',
+    });
+    expect(refusal(await reader.read(ZIP, 'log.xlsx', { sheet: 'Empty' }))).toEqual({
+      kind: 'invalid', message: 'The file has no rows',
+    });
+  });
+
+  it('asks for remapping when the linked workbook tab is missing', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-tab-'));
+    const file = 'log.xlsx';
+    try {
+      fs.writeFileSync(path.join(folder, file), ZIP);
+      const result = await nodeQaLogs({ convert: converter }).read({ folder, file }, {
+        sheet: 'Missing', headerRow: 1, layout: { headers: [{ label: 'Question', column: 0 }], mapping: { text: 0 } },
+      });
+      expect(result).toEqual({ ok: false, error: logLayoutChanged() });
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
