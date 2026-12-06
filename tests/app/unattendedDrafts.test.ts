@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import { gate } from '../fixtures/gate';
-import { runDraftAll } from '../../src/app/actions/draftAll';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { RequestDraft } from '../../src/app/commands/drafts';

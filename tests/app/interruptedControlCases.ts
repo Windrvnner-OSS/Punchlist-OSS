@@ -124,7 +124,6 @@ it('keeps a failure notice usable when its underlying Retry is busy', async () =
   const restore = failRecoveryWrite(app, pendingWrite, 'Journal unavailable');
   const window = createCatalogSession(app.store);
   expect(await app.store.retryOp(operation.id)).toMatchObject({ ok: false });
-  const toast = app.store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
   const request = { name: 'Retry', input: { opId: operation.id } };
   const held = holdRecoveryWrite(app, pendingWrite);
   const busy = app.store.retryOp(operation.id, { quietRefusal: () => true });

@@ -10,7 +10,7 @@ import {
 } from '../../src/app/dealCounts';
 import { removableIssuesLists, visibleDeletedNotes } from '../../src/app/deletedView';
 import { initialState } from '../../src/app/state';
-import { Item, itemId, key as wording, ListRecord, listId } from '../../src/domain/checklist';
+import { Item, itemId, ListRecord, listId } from '../../src/domain/checklist';
 import { derivedId } from '../../src/domain/derivedId';
 import { Finding, Folder, Question, type QuestionStatus } from '../../src/domain/model';
 import type { ChecklistRow } from '../../src/ports';

@@ -11,7 +11,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const contexts = [{ kind: 'outside' }, { kind: 'outside' }] as const;
 
-test.each(contexts)('SignIn keeps credentials out of $kind replies and diagnostics', async (context) => {
+test.each(contexts)('SignIn keeps credentials out of $kind replies and diagnostics', async () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   const key = 'sk-test-CANARY';

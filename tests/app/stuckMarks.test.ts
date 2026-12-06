@@ -4,13 +4,11 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 // A service that rejects (throws) leaves no in-progress mark set: each site ends in its existing failed state, and
 // the same action works on the next call (#1632).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryLocal } from '../adapters/local';
-import { CreateDeal } from '../../src/app/commands/deals';
 import { convKey, type Scope } from '../../src/app/conversations';
 import { submitUnresolved } from '../../src/app/addUnresolved';
 import { readPage } from '../../src/app/actions/readCitedPage';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
-import { fail, ok } from '../../src/domain/result';
+import { ok } from '../../src/domain/result';
 import { largeDeal, make } from './dealKit';
 
 /** Makes `target[name]` reject, and returns the way back to the real service. */
