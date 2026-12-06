@@ -80,6 +80,8 @@ jobs:
       - run: npm test -- --shard ${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           PUNCHLIST_OFFICE: required
+          # the scale test has a runner to itself, in the `scale` job
+          PUNCHLIST_EXCLUDE_TESTS: tests/backend/check-agent-scale.test.ts
       # a test that skipped must be listed in scripts/skipped-tests-allowance.json
       - run: node scripts/check-skipped-tests.mjs
       # a canceled shard names unfinished test files, busy processes, and available memory (#1639)
@@ -91,6 +93,20 @@ jobs:
           fi
           ps -eo pid,etime,pcpu,pmem,stat,args --sort=-pcpu | head -20
           free -m
+
+  # The check agent at the size of a real deal keeps its 180 s wall-clock budget, so it runs alone on a runner: shared
+  # with other test files it took 225 s once (#131).
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run tests/backend/check-agent-scale.test.ts
 
   # The host confirmation tests, read together from one report.
   cli:
@@ -118,16 +134,18 @@ jobs:
           tests/host/hostLifecycle.test.ts tests/host/hostFiles.test.ts
       - run: node scripts/check-host-confirmation-tests.mjs
 
-  # The required check covers static checks, the unit shards and the confirmation tests.
+  # The required check covers static checks, the unit shards, the scale test and the confirmation tests.
   check:
     if: always()
-    needs: [static, unit, cli]
+    needs: [static, unit, scale, cli]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - run: |
-          echo "static: ${{ needs.static.result }}, unit: ${{ needs.unit.result }}, cli: ${{ needs.cli.result }}"
-          test "${{ needs.static.result }}" = success && test "${{ needs.unit.result }}" = success && test "${{ needs.cli.result }}" = success
+          echo "static: ${{ needs.static.result }}, unit: ${{ needs.unit.result }}"
+          echo "scale: ${{ needs.scale.result }}, cli: ${{ needs.cli.result }}"
+          test "${{ needs.static.result }}" = success && test "${{ needs.unit.result }}" = success \
+            && test "${{ needs.scale.result }}" = success && test "${{ needs.cli.result }}" = success
 
   # Windows exercises the real named-pipe access boundary and native Office-path handling.
   cli-windows-part:
