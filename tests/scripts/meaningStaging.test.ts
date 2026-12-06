@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 
 import { checkMeaningModels, verifySmokeStaging } from '../../scripts/check-meaning-models.mjs';
+import { releaseUrl } from '../../scripts/fetch-meaning-models.mjs';
 
 const files = ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx'];
 const models = ['medium', 'small'];
@@ -60,18 +61,17 @@ it('requires and accepts complete staging before staged inference', async () => 
   expect(await verifySmokeStaging(root, { manifest: join(root, 'SHA256SUMS') })).toBe(true);
 });
 
-it('runs offline relevance only in the manual Windows lane after verifying the staged models', () => {
+it('runs offline relevance only in the manual Windows lane after the build bundles and verifies the models', () => {
   const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
   const [, afterLane = ''] = workflow.split('\n  meaning-models:\n');
   const [lane] = afterLane.split(/\n  [\w-]+:\n/, 1);
   expect(workflow).toMatch(/^  workflow_dispatch:$/m);
   expect(lane).toContain("    if: github.event_name == 'workflow_dispatch'");
   expect(lane).toContain('    runs-on: windows-latest');
-  const release = lane.match(/gh release download ([\w.-]+) --pattern meaning-models\.zip/)?.[1];
-  expect(release).toMatch(/^Meaning-Models-\d+$/);
+  expect(releaseUrl).toMatch(/\/releases\/download\/Meaning-Models-\d+\/meaning-models\.zip$/);
   const readme = readFileSync('vendor/meaning-models/README.md', 'utf8');
-  expect(readme).toContain(`/releases/download/${release}/meaning-models.zip`);
-  expect(lane).toMatch(/Expand-Archive[\s\S]*npm run models:verify/);
+  expect(readme).toContain(releaseUrl);
+  expect(lane).toMatch(/npm run cli:build[\s\S]*npm run models:verify/);
   expect(lane).toMatch(/npm run models:verify[\s\S]*node tests\/host\/meaningStaged\.spec\.mjs/);
   expect(lane).toMatch(
     /node tests\/host\/meaningStaged\.spec\.mjs[\s\S]*\n      - name: Test offline meaning relevance/,

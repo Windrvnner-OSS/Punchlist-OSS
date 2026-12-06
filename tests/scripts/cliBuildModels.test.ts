@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,5 +41,13 @@ it('a build without the models option writes no model folder and needs no networ
   const out = join(root, 'dist-cli');
   await buildCli(out);
   await buildCli(out, { realModel: false });
+  expect(existsSync(join(out, 'meaning-models'))).toBe(false);
+}, 120_000);
+
+it('the command line skips the models when asked to', () => {
+  const { root } = fakeModels();
+  const out = join(root, 'dist-cli');
+  execFileSync(process.execPath, ['scripts/cli-build.mjs', out, '--without-models'], { stdio: 'pipe' });
+  expect(existsSync(join(out, 'host.mjs'))).toBe(true);
   expect(existsSync(join(out, 'meaning-models'))).toBe(false);
 }, 120_000);
