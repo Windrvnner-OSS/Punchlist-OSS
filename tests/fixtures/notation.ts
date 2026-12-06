@@ -1,7 +1,7 @@
 /**
  * LaTeX-style notation in a text, which the model is told not to write (plain symbols such as
- * + − × ÷ * / = % are fine): the pieces found, none when there are none. A $ before a figure is money, not notation:
- * only $ around a formula counts.
+ * + − × ÷ * / = % are fine): the pieces found, none when there are none.
+ * A $ before a figure is money, not notation: only $ around a formula counts.
  */
 export function notation(text: string): string[] {
   const found = [
