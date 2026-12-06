@@ -25,8 +25,11 @@ its arguments and flags. The same command names, inputs, and defaults work from 
 
 Question references in writes accept the number shown by `questions` or the permanent ID. If a number matches
 more than one question, use the permanent ID. A command sends submitted arguments or file contents to the host.
-A write can pass `--base <rev>` to notice if a
-record, including a deal, changed after it was read. Actions that need approval first describe what would change and return a receipt.
+A write can pass `--base <rev>` to notice if a record, including a deal, changed after it was read.
+For `edit findings`, give only the fields to change. The CLI reads the finding and fills in the other fields.
+Its `--base <JSON>` takes a snapshot with `title`, `workstream`, and `body` instead of a revision.
+The host keeps changes to untouched fields and refuses conflicting changes to the same field.
+Actions that need approval first describe what would change and return a receipt.
 A separate `--approve <receipt>` call sends approval. Deal deletion also requires typing the deal name exactly.
 An approval is not permission to write over changes made after the preview.
 
