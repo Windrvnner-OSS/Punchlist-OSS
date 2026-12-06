@@ -1051,10 +1051,10 @@ export class Store {
     this.endWait(requestOpId);
   }
   /** A draft whose reply could not be saved is a failed draft: its refusal goes to the failure log. */
-  private logUnsavedDraft(w: WaitingReply) {
-    if (w.cmd.name !== 'ApplyDraft') return;
-    const cause = endedError(undefined, w.why);
-    logDraftFailure(this.services, (w.input as { questionId: string }).questionId, cause);
+  private logUnsavedDraft(reply: WaitingReply) {
+    if (reply.cmd.name !== 'ApplyDraft') return;
+    const cause = endedError(undefined, reply.why);
+    logDraftFailure(this.services, (reply.input as { questionId: string }).questionId, cause);
   }
   private endWait(requestOpId: string) {
     this.waitingReplies.delete(requestOpId); this.pulse();
