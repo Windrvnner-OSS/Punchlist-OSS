@@ -38,6 +38,7 @@ function dataOf(outcome: ActionOutcome, undoable: boolean): unknown {
   if (outcome.kind === 'action') return outcome.data;
   if (outcome.kind === 'command') {
     const data: Record<string, unknown> = { opId: outcome.opId };
+    if (outcome.workstream !== undefined) data.workstream = outcome.workstream;
     if (outcome.unchanged) data.unchanged = true;
     if (undoable && !outcome.unchanged) data.undo = { command: 'undo', handle: outcome.opId };
     return data;

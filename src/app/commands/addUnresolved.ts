@@ -10,7 +10,9 @@ import { define, type Upsert, type AuditDraft, type Plan } from '../command';
 import { Question, DealId, QuestionId, FindingId } from '../../domain/model';
 import { numbering } from './questions';
 import { ok, fail, notFound, rejected, type Failure } from '../../domain/result';
-import { dealQuestions, nextQuestionNumber, itemStanding, unresolvedTargets, type State } from '../state';
+import {
+  dealQuestions, findingWorkstreamItemId, nextQuestionNumber, itemStanding, unresolvedTargets, type State,
+} from '../state';
 import { canLinkUnresolved, isApprovedLink } from '../unresolvedLinks';
 import type { ChecklistRow } from '../../ports';
 
@@ -44,9 +46,20 @@ function approvedLinksStillMatch(state: State, dealId: string, questions: Questi
  * row has no record yet (rev 0), so a peer's first edit of it is caught too.
  */
 function pointRevisions(state: State, links: ChosenLink[]): NonNullable<Plan['expects']> {
-  return links.map((link) => (link.linkedFinding
-    ? { kind: 'finding' as const, id: link.linkedFinding, rev: state.findings[link.linkedFinding]?.rev ?? 0 }
-    : { kind: 'item' as const, id: link.linkedItem!, rev: state.items[link.linkedItem!]?.rev ?? 0 }));
+  const revisions: NonNullable<Plan['expects']> = [];
+  const expectItem = (id: string) => revisions.push({ kind: 'item', id, rev: state.items[id]?.rev ?? 0 });
+  for (const { linkedFinding, linkedItem } of links) {
+    if (!linkedFinding) {
+      expectItem(linkedItem!);
+      continue;
+    }
+    const finding = state.findings[linkedFinding];
+    revisions.push({ kind: 'finding', id: linkedFinding, rev: finding?.rev ?? 0 });
+    // #1960: A model-owned blank makes the approved finding link depend on its item's heading too.
+    const headingItem = finding && findingWorkstreamItemId(state, finding);
+    if (headingItem) expectItem(headingItem);
+  }
+  return revisions;
 }
 
 /** A new question, before the item or finding it is for. */

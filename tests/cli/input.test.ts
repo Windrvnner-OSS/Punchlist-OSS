@@ -211,3 +211,16 @@ test('mark questions --seen takes the question ids as words', () => {
   const result = chooseRequest(entries, parsed.value, { MarkQuestionsSeen: ['questions'] }, {}, 'd_1');
   expect(result).toMatchObject({ ok: true, value: { input: { dealId: 'd_1', questions: ['q_1', 'q_2'] } } });
 });
+
+test('a workstream flag is accepted for question creation', () => {
+  expect(build(schemaOf('CreateQuestion'), ['--text', 'Which permit applies?', '--workstream', 'Tax'], {}, 'd_1'))
+    .toEqual({ ok: true, value: { dealId: 'd_1', text: 'Which permit applies?', workstream: 'Tax' } });
+});
+
+test('a checklist ask origin is read as a JSON object', () => {
+  const origin = { kind: 'checklist', itemId: 'direct' };
+  const argv = ['--text', 'Which permit applies?', '--ask-origin', JSON.stringify(origin)];
+  expect(build(schemaOf('CreateQuestion'), argv, {}, 'd_1')).toEqual({
+    ok: true, value: { dealId: 'd_1', text: 'Which permit applies?', askOrigin: origin },
+  });
+});

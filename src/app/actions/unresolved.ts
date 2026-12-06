@@ -70,11 +70,15 @@ function sentSelection(store: Store, input: z.infer<typeof ApplyInput>) {
  * preview, how many did. The command adds every point and links every link, or refuses all.
  */
 function appliedOutcome(
-  submitted: Awaited<ReturnType<typeof submitUnresolved>>, sent: { points: unknown[]; links: unknown[] },
+  submitted: Awaited<ReturnType<typeof submitUnresolved>>,
+  sent: ReturnType<typeof sentSelection>,
 ) {
   if (submitted.kind === 'failed') return fail(submitted.error);
   if (submitted.kind === 'changed') return fail(changedSinceShown(submitted.count));
-  return ok({ opId: submitted.opId, added: sent.points.length, linked: sent.links.length });
+  return ok({
+    opId: submitted.opId, added: sent.points.length, linked: sent.links.length,
+    workstreams: sent.points.map((point) => point.workstream),
+  });
 }
 
 const RetryInput = z.object({

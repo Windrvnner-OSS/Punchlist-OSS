@@ -1,5 +1,6 @@
 import type { Finding } from '../domain/model';
 import type { ChecklistRow } from '../ports';
+import { workstreamFor } from './checklistWorkstream';
 import { askBlock } from './asking';
 import { versionsWord, type State } from './state';
 import { conflictLabel } from './recordLabel';
@@ -16,7 +17,7 @@ function targetUnavailable(row: ChecklistRow, off: boolean, findingId: string | 
 
 /** #840: the card names, validates and logs the finding the draft started on, even after the item is rechecked. */
 export function checklistQuestionTarget(
-  state: State, row: ChecklistRow, off: boolean, original?: string, firstRaised?: Finding,
+  state: State, dealId: string, row: ChecklistRow, off: boolean, original?: string, firstRaised?: Finding,
 ) {
   const current = row.result === 'finding' ? row.findingId : undefined;
   const findingId = original ?? (off ? firstRaised?.id : current);
@@ -33,6 +34,6 @@ export function checklistQuestionTarget(
   return {
     askedFinding: off ? finding : currentFinding, title: finding?.title ?? gone?.title ?? row.text, why, askWhy,
     // #840: a saved Checklist draft keeps its original item and finding links through a turn-off.
-    links: { linkedItem: row.id, linkedFinding: findingId, workstream: finding?.workstream ?? '' },
+    links: { linkedItem: row.id, linkedFinding: findingId, workstream: workstreamFor(state, dealId, row.id, finding) },
   };
 }

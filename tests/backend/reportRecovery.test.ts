@@ -200,7 +200,10 @@ describe('an advisor report read that does not finish (#1212)', () => {
       k.cite = (id, add) => citeFinding(writes, id, add);
       await sweep(k);
       const stored = val(await repo.list('finding', 'd1'));
-      expect(stored.map((l) => (l.envelope.data as Finding).report)).toEqual([doc(), doc()]);
+      expect(stored.map(({ envelope }) => envelope.data)).toMatchObject([
+        { report: doc(), workstream: 'Technical', aiWorkstream: true },
+        { report: doc(), workstream: 'Technical', aiWorkstream: true },
+      ]);
       const [gone] = stored;
       const data = gone.envelope.data as Finding;
       val(await repo.transaction({

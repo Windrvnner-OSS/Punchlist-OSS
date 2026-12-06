@@ -1,3 +1,5 @@
+import { modelLeftWorkstreamBlank } from '../domain/workstreams';
+import { workstreamFor } from './checklistWorkstream';
 import { namesMatch } from '../domain/names';
 import { WORKSTREAMS } from '../domain/model';
 import { initialHostActivity, type HostActivity } from './hostActivity';
@@ -384,10 +386,17 @@ function unresolvedGaps(state: UnresolvedState, dealId: string, askedItems: Read
     if (askedItems.has(row.id) || askBlock(undefined, !!state.items[row.id]?.off)) continue;
     if (itemStanding(state, dealId, row).kind !== 'gap') continue;
     gaps.push({
-      key: 'i:' + row.id, kind: 'gap', what: row.text, need: row.need ?? '', itemId: row.id, workstream: '',
+      key: 'i:' + row.id, kind: 'gap', what: row.text, need: row.need ?? '', itemId: row.id,
+      workstream: workstreamFor(state, dealId, row.id),
     });
   }
   return gaps;
+}
+
+/** #1960: Only a model-owned blank needs the item that a check row associates with a finding. */
+export function findingWorkstreamItemId(state: Pick<State, 'items' | 'checklists'>, finding: Finding) {
+  if (!modelLeftWorkstreamBlank(finding)) return undefined;
+  return findingItem(state, finding)?.id;
 }
 
 export function unresolvedTargets(s: UnresolvedState, dealId: string, qs = dealQuestions(s as State, dealId)) {
@@ -400,7 +409,8 @@ export function unresolvedTargets(s: UnresolvedState, dealId: string, qs = dealQ
     if (askBlock(f.status, !!item?.off) || s.conflicts[f.id] || asked) continue;
     // A finding's title is the only input used to suggest a link to it.
     points.push({
-      key: 'f:' + f.id, kind: 'finding', what: f.title, need: '', findingId: f.id, workstream: f.workstream,
+      key: 'f:' + f.id, kind: 'finding', what: f.title, need: '', findingId: f.id,
+      workstream: workstreamFor(s, dealId, findingWorkstreamItemId(s, f), f),
     });
   }
   return [...points, ...unresolvedGaps(s, dealId, askedItems)];

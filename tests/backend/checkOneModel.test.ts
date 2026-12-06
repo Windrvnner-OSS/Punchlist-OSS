@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
+import { itemId } from '../../src/domain/checklist';
 import { dealList } from './dealList';
 import { paths } from './fixtures/relecloudRoom';
-import { type Call, checkLines, deal, doc, itemsIn, Mem, nth, OK, setup, val } from './reviewKit';
+import { type Call, checkLines, clock, deal, doc, itemsIn, Mem, nth, OK, setup, val } from './reviewKit';
 
 const agreement = doc(1, 'Credit Agreement.pdf');
 const singleItem = [{ id: 'c1', text: 'A credit agreement is in place' }];
@@ -134,4 +135,32 @@ it.each([true, false])('requires sources after a first-pass rerun (one model: %s
     expect(row.sources?.length ?? 0, row.id).toBeGreaterThan(0);
     if (!addedIds.has(row.id)) expect(row.sources).toMatchObject(citation);
   }
+});
+
+it.each([
+  ['', 'Tax'],
+  ['Insurance', 'Insurance'],
+])('writes the checklist finding workstream when the model returns "%s"', async (workstream, expected) => {
+  const dealId = 'd_01HZZZZZZZZZZZZZZZZZZZZZZZ';
+  const run = setup((call) => reply(call, {
+    result: 'finding', title: 'Consent required', workstream, body: ['Lender consent is required. [1]'],
+    sources: [{ doc: nth(call, 1), page: 1 }],
+  }), { [dealId]: [agreement] }, { flags: () => 'finding' });
+  const [item] = singleItem;
+  const id = itemId(dealId, item.text);
+  const at = clock();
+  val(await run.repo.transaction({
+    writes: [{
+      kind: 'item', id, expectedRev: null,
+      data: { ...item, id, dealId, rev: 0, createdAt: at, updatedAt: at,
+        section: 'Financial', subsection: 'Tax' },
+    }],
+    index: { dealId, add: [{ kind: 'item', id }] },
+  }));
+  await deal(run.repo, dealId);
+  val(await run.ai.firstPass(dealId));
+  const [row] = val(await run.ai.checklist(dealId));
+  expect(row.result).toBe('finding');
+  const stored = val(await run.repo.get('finding', row.findingId!));
+  expect(stored?.envelope.data).toMatchObject({ workstream: expected, aiWorkstream: true });
 });
