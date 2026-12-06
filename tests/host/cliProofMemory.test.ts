@@ -33,7 +33,9 @@ test('deal memory is written and party lines are added, edited and removed', asy
 
     const current = done(await pc.json('memory', 'parties', '--deal', id));
     expect(current.memory).toEqual([{ topic: 'parties', text: '# Parties\n- Seller: Proseware Group' }]);
-    done(await pc.json('remove', 'parties', '2', '--deal', id, '--base', String(current.rev)));
+    const asked = await pc.json('remove', 'parties', '2', '--deal', id, '--base', String(current.rev));
+    expect(asked.code).toBe(3);
+    done(await pc.json('--approve', asked.body.data.receipt));
     expect(done(await pc.json('memory', 'parties', '--deal', id)).memory)
       .toEqual([{ topic: 'parties', text: '# Parties\n' }]);
   } finally {
