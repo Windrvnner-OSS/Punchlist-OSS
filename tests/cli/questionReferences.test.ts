@@ -89,9 +89,15 @@ test('restore matches the primary snapshot or the explicitly selected copy acros
     },
   });
   expect(await cli.go('restore', 'questions', '4', '--deal', '1')).toBe(1);
+  expect(cli.err.at(-1)).toMatch(/specify --copy/i);
+  expect(cli.wrote('RestoreQuestion')).toHaveLength(0);
+  expect(await cli.go('restore', 'questions', '4', '--copy', 'version-b', '--deal', '1')).toBe(1);
+  expect(cli.err.at(-1)).toContain('Deleted question not found');
   expect(cli.wrote('RestoreQuestion')).toHaveLength(0);
   expect(await cli.go('restore', 'questions', '4', '--copy', 'version-a', '--deal', '1')).toBe(0);
   expect(cli.wrote('RestoreQuestion')[0]?.input).toMatchObject({ questionId: 'q_1', copy: 'version-a' });
+  expect(await cli.go('restore', 'questions', '9', '--deal', '1')).toBe(0);
+  expect(cli.wrote('RestoreQuestion')[1]?.input).toMatchObject({ questionId: 'q_1' });
 });
 
 test('a suggestion operation resolves the number against its conversation deal', async () => {

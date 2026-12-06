@@ -34,6 +34,8 @@ export type CatalogRequest = {
   submissionId?: string;
   base?: unknown;
   fileGrant?: string;
+  /** The CLI uses action schema paths to name flags. Other callers receive the action's message only. */
+  includeActionPaths?: true;
 };
 export type ActionOutcome =
   | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string }
@@ -44,12 +46,16 @@ export type ActionOutcome =
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
 const validationDealId = 'd_00000000000000000000000000';
 
-type InputEntry = { kind: CatalogEntry['kind']; name: string; input: z.ZodType };
+type InputEntry = { kind: CatalogEntry['kind']; name: string; input: z.ZodType; includeActionPaths?: true };
+
+function catalogParseFailure(entry: InputEntry, error: z.ZodError) {
+  return entry.kind === 'command' ? commandParseFailure(error) : actionParseFailure(error, entry.includeActionPaths);
+}
 
 function lookupRefusal(entry: InputEntry, input: unknown, slot: ReferenceSlot, refusal: Failure) {
   const parsed = entry.input.safeParse(input);
   if (!parsed.success) {
-    return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error, true);
+    return catalogParseFailure(entry, parsed.error);
   }
   if (refusal.kind === 'invalid' && entry.kind === 'command') {
     return fail(invalid(refusal.message, { [slot]: refusal.message }));
@@ -80,21 +86,22 @@ function parseHostedRequest(store: Store, request: CatalogRequest) {
   if (!base.ok) return base;
   const refused = catalogAdmission(store, entry, policy);
   if (refused) return refused;
-  const parsed = parseCatalogInput(store, entry, request.input, policy.reference);
+  const parsed = parseCatalogInput(store, entry, request, policy.reference);
   return parsed.ok
     ? ok({ entry, policy, input: parsed.value, submissionId: request.submissionId, base: base.value })
     : parsed;
 }
 
 function parseCatalogInput(
-  store: Store, entry: Parameters<typeof hostedInput>[0], input: unknown, slot: ReferenceSlot | undefined,
+  store: Store, entry: Parameters<typeof hostedInput>[0], request: CatalogRequest, slot: ReferenceSlot | undefined,
 ) {
   const schema = hostedInput(entry);
-  const adapted = adaptInput(store, { ...entry, input: schema }, input, slot);
+  const validation = { ...entry, input: schema, includeActionPaths: request.includeActionPaths };
+  const adapted = adaptInput(store, validation, request.input, slot);
   if (!adapted.ok) return adapted;
   const parsed = schema.safeParse(adapted.value);
   if (!parsed.success) {
-    return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error, true);
+    return catalogParseFailure(validation, parsed.error);
   }
   return ok(structuredClone(parsed.data));
 }

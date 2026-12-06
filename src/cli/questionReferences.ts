@@ -16,6 +16,7 @@ async function readId(dispatch: Dispatch, deal: string, question: string): Promi
 
 async function deletedId(dispatch: Dispatch, deal: string, number: string, copy: unknown): Promise<Result<string>> {
   const ids = new Set<string>();
+  let hasKeptCopy = false;
   for (let page = 1, pages = 1; page <= pages; page += 1) {
     const result = await dispatch({ name: 'Deleted', input: { deal, page } });
     if (!result.ok) return result;
@@ -23,8 +24,13 @@ async function deletedId(dispatch: Dispatch, deal: string, number: string, copy:
     const data = result.value.data as Page<{ kind: string; number?: string; id: string; copy?: string }>;
     pages = data.pages;
     for (const row of data.items) {
-      if (row.kind === 'question' && row.number === number && row.copy === copy) ids.add(row.id);
+      if (row.kind !== 'question' || row.number !== number) continue;
+      if (row.copy === copy) ids.add(row.id);
+      if (row.copy !== undefined) hasKeptCopy = true;
     }
+  }
+  if (ids.size === 0 && copy === undefined && hasKeptCopy) {
+    return fail(rejected(`Deleted question ${number} matches only kept copies. Specify --copy to restore one.`));
   }
   if (ids.size === 0) return fail(notFound('Deleted question not found', number));
   if (ids.size > 1) {

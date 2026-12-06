@@ -33,6 +33,10 @@ test('the top lists each typed command once, with its singular alias, and skips 
   expect(text).toContain('--format <text|json>');
 });
 
+test('the top help explains repeatable flags and limits positional words to commands that show them', () => {
+  expect(topHelp(rows, descriptions)).toMatch(/repeat a flag .* positional words where shown/i);
+});
+
 test('a command help shows usage, each flag with its description, and what the entries do', () => {
   const text = help(rows[0]);
   expect(text).toContain('punchlist questions [question] [--status <text>] [--page <number>]');

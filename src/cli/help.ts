@@ -1,7 +1,8 @@
 import type { CatalogDescription } from '../app/catalog';
 
 /** What the runner needs of a catalog description: the host's `mcp` mark is not its concern. */
-export type EntryDescription = Pick<CatalogDescription, 'name' | 'description' | 'inputSchema'>;
+export type EntryDescription = Pick<CatalogDescription, 'name' | 'description' | 'inputSchema'>
+  & Partial<Pick<CatalogDescription, 'kind'>>;
 import {
   allowedFlagNames, isSecretSwitch, kebab, propertiesOf, requiredProperties, typeOfProperty, type Property,
 } from './input';
@@ -66,6 +67,7 @@ export function topHelp(rows: readonly TypedRow[], descriptions: readonly EntryD
     '',
     'Run `punchlist --version` to print the installed CLI version.',
     '',
+    'For a list of strings, repeat a flag once per value or give positional words where shown.',
     EXIT_LINE,
     'Run `punchlist <command> --help` for one command.',
   ].join('\n');

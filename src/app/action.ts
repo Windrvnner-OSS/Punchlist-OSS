@@ -39,8 +39,10 @@ export function actionParseFailure(error: z.ZodError, includePath = false): Resu
   const issue = closestIssues(error.issues)[0];
   const kind = issue?.code === 'custom' ? 'rejected' : 'invalid';
   const message = issue?.message ?? 'Invalid action input';
-  const fields = includePath && issue?.path.length ? { [issue.path.join('.')]: message } : undefined;
-  return fail(kind === 'invalid' && fields ? { kind, message, fields } : { kind, message });
+  if (kind === 'invalid' && includePath && issue?.path.length) {
+    return fail({ kind, message, fields: { [issue.path.join('.')]: message } });
+  }
+  return fail({ kind, message });
 }
 
 /** The refusal for a deal that is not in the store, or nothing when it is: no action starts work on it (#1642). */

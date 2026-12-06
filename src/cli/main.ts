@@ -420,6 +420,9 @@ async function sendRequest(
   const questions = await resolveQuestionInput((request) => client.dispatch(request), name, resolved.value);
   if (!questions.ok) return report.show(row.name, shown, questions);
   const request: CatalogRequest = { name, input: questions.value };
+  if (deps.descriptions.some((entry) => entry.name === name && entry.kind === 'action')) {
+    request.includeActionPaths = true;
+  }
   if (context.base !== undefined) request.base = context.base;
   const withFile = await attachFile(context, request);
   if (typeof withFile === 'number') return withFile;
