@@ -48,7 +48,7 @@ it('loads both exports from a cold client and never replaces a file', async () =
 const memoStore = () => make({
   fs: { checkPath: checkExportPath, writePath: writeFileAtPath },
   document: async (content) => ok({
-    docx: new TextEncoder().encode(content), pdf: new Uint8Array(),
+    docx: new TextEncoder().encode(content), pdf: new TextEncoder().encode(content),
   }),
 });
 
@@ -57,8 +57,12 @@ it('loads the memo on a cold client and writes the requested destination', async
   const made = memoStore();
   const dealId = await largeDeal(made);
   const fresh = await freshStore(made.store, dealId);
-  expect(await MakeDealMemo.run(fresh, { dealId, to })).toEqual(ok({ path: to, format: 'docx' }));
+  const pdf = path.join(root, 'memo.pdf');
+  expect(await MakeDealMemo.run(fresh, { dealId, to })).toEqual(ok({
+    files: [{ path: to, format: 'docx' }, { path: pdf, format: 'pdf' }],
+  }));
   expect(fs.readFileSync(to, 'utf8')).toContain('Project Proseware');
+  expect(fs.existsSync(pdf)).toBe(true);
 });
 
 it.each(['load', 'checklist'])('does not write the memo when the cold %s read fails', async (stage) => {
@@ -71,6 +75,7 @@ it.each(['load', 'checklist'])('does not write the memo when the cold %s read fa
   expect(await MakeDealMemo.run(fresh, { dealId, to }))
     .toMatchObject({ ok: false, error: { kind: stage === 'load' ? 'unreachable' : 'failed' } });
   expect(fs.existsSync(to)).toBe(false);
+  expect(fs.existsSync(to.replace('.docx', '.pdf'))).toBe(false);
 });
 
 it('creates a complete new Q&A log at the first free destination from a cold client', async () => {

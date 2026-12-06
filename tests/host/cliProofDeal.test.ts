@@ -66,8 +66,10 @@ office('unresolved points become questions, settled questions close, and the wor
   mkdirSync(out);
   done(await pc.json('export', 'questions', '--to', path.join(out, 'questions.xlsx'), '--deal', '1'));
   done(await pc.json('export', 'findings', '--to', path.join(out, 'findings.xlsx'), '--deal', '1'));
+  // one run saves the memo as both Word and PDF
+  const saved = done(await pc.json('memo', '--to', path.join(out, 'memo.docx'), '--deal', '1'));
+  expect(saved.files.map((file: { format: string }) => file.format)).toEqual(['docx', 'pdf']);
   for (const name of ['memo.docx', 'memo.pdf']) {
-    done(await pc.json('memo', '--to', path.join(out, name), '--deal', '1'));
     expect(existsSync(path.join(out, name)) && statSync(path.join(out, name)).size).toBeGreaterThan(1000);
   }
 }, processTimeout * 3);
