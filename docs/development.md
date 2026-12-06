@@ -64,9 +64,11 @@ in `tests/cli/proof/standIn.ts` and runs commands in separate processes against 
 2,376-question Q&A log, document and checklist work, drafting, exports and two PCs with 120 conflicts. The proof
 guard requires a scenario or a stated reason for every public typed name. The workbook cases require LibreOffice.
 
-For ChatGPT account setup, `login --sso` starts an attempt and prints the link, `login --status` checks it, and
-`login --callback` reads the completed browser address through hidden input or stdin if loopback did not reach the
-host. The account is kept for the life of the host.
+`login` checks sign-in status first. It reads a key from hidden input or stdin only if the host enables key sign-in.
+If only single sign-on is enabled, `login` starts it. `login --sso` starts single sign-on explicitly and
+`login --status` reports status without starting it. For a ChatGPT account, `login --callback` reads the completed
+browser address through hidden input or stdin if loopback did not reach the host. The account is kept for the life
+of the host.
 
 The workflow checks on GitHub cover static checks, ten test shards weighted by `tests/unit-times.json`, and a Linux
 job that runs the host confirmation tests together so `scripts/check-host-confirmation-tests.mjs` reads them from one
