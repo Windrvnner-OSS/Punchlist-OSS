@@ -57,7 +57,11 @@ export async function pdfLook(
 ): Promise<{ pages: number; texts: string[] | undefined }> {
   const doc = await openPdf(bytes);
   try {
-    const n = doc.numPages; const which = n <= sample ? Array.from({ length: n }, (_, i) => i + 1) : Array.from({ length: sample }, (_, i) => 1 + Math.floor((i * n) / sample)); const text: string[] = [];
+    const n = doc.numPages;
+    const which = n <= sample
+      ? Array.from({ length: n }, (_, i) => i + 1)
+      : Array.from({ length: sample }, (_, i) => 1 + Math.floor((i * n) / sample));
+    const text: string[] = [];
     for (const i of which) {
       try {
         const content = await (await doc.getPage(i)).getTextContent();

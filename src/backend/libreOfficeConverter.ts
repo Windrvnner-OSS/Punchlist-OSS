@@ -330,7 +330,7 @@ function readSheets(session: Session) {
       // finer than milliseconds, so sheets written in one millisecond keep their order
       const at = (f: string) => fs.statSync(path.join(out, f), { bigint: true }).mtimeNs;
       const grid = (f: string) => {
-        const csv = fs.readFileSync(path.join(out, f), 'utf8').replace(/^﻿/, '');
+        const csv = fs.readFileSync(path.join(out, f), 'utf8').replace(/^\uFEFF/, '');
         return parseCsv(csv, asShown ? undefined : isoDate);
       };
       return files
@@ -390,7 +390,7 @@ function readText(session: Session) {
       await session.start('--convert-to', 'txt:Text (encoded):UTF8', '--outdir', path.join(dir, 'out'), src);
       const out = path.join(dir, 'out', 'in.txt');
       if (!fs.existsSync(out)) throw new Error('it could not be read as a document');
-      return fs.readFileSync(out, 'utf8').replace(/^﻿/, '');
+      return fs.readFileSync(out, 'utf8').replace(/^\uFEFF/, '');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
