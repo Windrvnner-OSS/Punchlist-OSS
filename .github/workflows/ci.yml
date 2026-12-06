@@ -129,7 +129,8 @@ jobs:
           test "${{ needs.static.result }}" = success && test "${{ needs.unit.result }}" = success && test "${{ needs.cli.result }}" = success
 
   # Windows exercises the real named-pipe access boundary and native Office-path handling.
-  cli-windows:
+  cli-windows-part:
+    name: cli-windows part (${{ matrix.part }})
     runs-on: windows-latest
     timeout-minutes: 30
     # The end-to-end proofs are the longest files, so they run in their own job beside the rest of the host tests.
@@ -162,6 +163,15 @@ jobs:
       - run: node scripts/check-skipped-tests.mjs --scope platform
       - if: matrix.part == 'host'
         run: node scripts/check-host-confirmation-tests.mjs
+
+  # The required `cli-windows` check covers both Windows parts.
+  cli-windows:
+    if: always()
+    needs: [cli-windows-part]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.cli-windows-part.result }}" = success
 
   # Native offline inference with the separately staged model files.
   meaning-models:
