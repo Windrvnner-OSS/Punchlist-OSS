@@ -43,7 +43,7 @@ const sharedNames = [
   'GetChecklistItem', 'ListOfferedItems', 'ReadCitedPage', 'History', 'Conflicts', 'Deleted', 'DealStatus', 'AppStatus',
   'Usage',
   'ListAvailableDeals', 'SearchAllDeals', 'ListDocuments', 'GetDocument', 'ReadSuggestions', 'RankDocuments',
-  'ListFamilies',
+  'ListFailures', 'ListFamilies',
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
   'SearchDeal', 'PreviewUnresolved', 'RetryUnresolved', 'ApplyUnresolved',
   'ReadDocumentFile', 'ReadSheet', 'MakeDealMemo',

@@ -11,6 +11,7 @@ import { Store } from '../../src/app/store';
 import type { Failure } from '../../src/domain/result';
 import type { DocumentService, FileSystem, SpreadsheetCodec } from '../../src/ports';
 import { memRepo } from '../adapters/memRepo';
+import { scaleQuestionText } from '../fixtures/qaScale';
 
 let tick = 0;
 const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, tick++)).toISOString() };
@@ -61,7 +62,7 @@ export function make(overrides: Overrides = {}) {
 /** The rows of a Q&A log with `QUESTIONS` distinct questions. */
 const questionRows = () => Array.from({ length: QUESTIONS }, (_, index) => ({
   n: index + 1,
-  text: `Question ${index + 1}: does clause ${index + 1} of the facility agreement bind the borrower?`,
+  text: scaleQuestionText(index),
   askedBy: 'Counsel',
   received: '2026-11-01',
   workstream: 'Financing',
@@ -102,7 +103,7 @@ export async function emptyDeal(made: ReturnType<typeof make>, name = 'Proseware
 /** How many operations the store holds. */
 export const operations = (store: Store) => Object.keys(store.get().ops).length;
 
-/** A second window over the same records: a store of its own that has booted but not loaded the deal. */
+/** Boot a second Store with the same services without loading the deal. */
 export async function freshStore(store: Store, dealId: string) {
   const fresh = new Store({ ...store.services });
   await fresh.boot();

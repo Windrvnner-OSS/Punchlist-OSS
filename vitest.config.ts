@@ -1,7 +1,7 @@
 import { defineConfig, configDefaults } from 'vitest/config';
 import path from 'node:path';
 import { insideGate } from './scripts/gate-dir.mjs';
-import { isAiCheck, isLive, liveExclude, releaseTests, testInclude } from './scripts/vitest-files.mjs';
+import { excludedByEnv, isAiCheck, isLive, liveExclude, releaseTests, testInclude } from './scripts/vitest-files.mjs';
 import { RunningTestFiles } from './scripts/vitest-running-files.ts';
 import { TimedShards } from './scripts/vitest-shard.ts';
 // check:all sets this folder so the run leaves a machine-readable result (scripts/gate-compare.mjs)
@@ -30,7 +30,7 @@ export default defineConfig({ envDir: false, test: { environment: 'node',
   ] } : { include: testInclude }),
   sequence: { sequencer: TimedShards },
   // the live tests and the AI check make paid calls: scripts/vitest-files.mjs says when they run
-  exclude: [...configDefaults.exclude, ...liveExclude(process.env)],
+  exclude: [...configDefaults.exclude, ...liveExclude(process.env), ...excludedByEnv(process.env)],
   // and no other test sees a key the shell holds, unless the run asked for live calls or the AI check
   env: isLive(process.env) || isAiCheck(process.env) ? {} : { PUNCHLIST_AI_KEY: '' },
   ...(gateDir ? {

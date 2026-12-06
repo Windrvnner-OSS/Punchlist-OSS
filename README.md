@@ -25,7 +25,8 @@ for supported platforms, model providers, and offline meaning search setup.
 3. Run `punchlist team` to inspect local folder discovery. Use `punchlist team --folder <path>` to connect the
    team folder.
 4. Run `punchlist deals` to list your deals and `punchlist open <number>` to choose one. For a new deal, see
-   `punchlist add deals --help` and `punchlist add folders --help`.
+   `punchlist add deals --help` and `punchlist add folders --help`. Relative data-room folder paths are resolved
+   from the directory where you run the command.
 
 ## Work on a deal
 
@@ -44,6 +45,8 @@ for supported platforms, model providers, and offline meaning search setup.
 - `read files`, `read pages`, and `read sheets` return local source information. `families` lists draft documents
   together. `memo` writes a Word or PDF deal memo, and `export findings` writes a spreadsheet.
 - `history`, `conflicts`, and `deleted` show what changed, competing versions, and what can be restored.
+- A failed draft keeps why it failed, shown by the draft commands. With `debug.failureLog` on in the control file,
+  `failures` lists each failed draft with what the service said; `debug.failureLogBytes` caps the log.
 
 Use `punchlist <command> --help` for each command's arguments. Commands accept `--format json` for structured
 results. A write that needs approval returns a receipt for `punchlist --approve <receipt>`.

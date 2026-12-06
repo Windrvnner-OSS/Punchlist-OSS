@@ -1,7 +1,7 @@
 /** A folder on disk. An append is forced to the disk before it returns, so a line the app was told is saved is saved. */
 import fs from 'node:fs'; import path from 'node:path';
 import type { LockableFolder } from './folder';
-import { temporaryFileName } from './temporaryFile.mjs';
+import { replaceFile } from './temporaryFile.mjs';
 
 /**
  * A file another program holds for a moment (a sync client uploading the line just written, a virus scanner on the journal)
@@ -69,18 +69,9 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): NodeFolder {
   };
   const at = (name: string) => path.join(dir, name);
 
-  /** Stage `text`, flush it, and `place` it (rename over `name`, or a link refused if it is held); clean up (#213). */
-  const stageAndPlace = (name: string, text: string, place: (temporary: string, target: string) => void) => {
-    const temporary = at(temporaryFileName(name));
+  const stageAndPlace = (name: string, text: string, place?: (temporary: string, target: string) => void) => {
     const left = budget(name);
-    try {
-      whenFree(name, left, () => fs.writeFileSync(temporary, text, { flush: true }));
-      whenFree(name, left, () => place(temporary, at(name)));
-    } finally {
-      try {
-        fs.rmSync(temporary, { force: true });
-      } catch { /* The working file can stay if it is held too. Report the original failure. */ }
-    }
+    replaceFile(at(name), text, { place, attempt: (step) => whenFree(name, left, step) });
   };
   return {
     publishExclusive: (name, text) => { stageAndPlace(name, text, fs.linkSync); syncFolder(dir); },
@@ -107,6 +98,6 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): NodeFolder {
     },
     // written beside the file, forced to the disk, and moved over it, so a crash or a power cut leaves the old file or the
     // new one, never half of one: without the flush, Windows may put the move on disk before the new text
-    write: (name, text) => stageAndPlace(name, text, fs.renameSync),
+    write: (name, text) => stageAndPlace(name, text),
   };
 }

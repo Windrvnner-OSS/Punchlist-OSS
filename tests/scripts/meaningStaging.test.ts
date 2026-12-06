@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -58,6 +58,31 @@ it('skips staged inference only when neither bundle has been staged', async () =
 it('requires and accepts complete staging before staged inference', async () => {
   const root = stage();
   expect(await verifySmokeStaging(root, { manifest: join(root, 'SHA256SUMS') })).toBe(true);
+});
+
+it('runs offline relevance only in the manual Windows lane after verifying the staged models', () => {
+  const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+  const [, afterLane = ''] = workflow.split('\n  meaning-models:\n');
+  const [lane] = afterLane.split(/\n  [\w-]+:\n/, 1);
+  expect(workflow).toMatch(/^  workflow_dispatch:$/m);
+  expect(lane).toContain("    if: github.event_name == 'workflow_dispatch'");
+  expect(lane).toContain('    runs-on: windows-latest');
+  const release = lane.match(/gh release download ([\w.-]+) --pattern meaning-models\.zip/)?.[1];
+  expect(release).toMatch(/^Meaning-Models-\d+$/);
+  const readme = readFileSync('vendor/meaning-models/README.md', 'utf8');
+  expect(readme).toContain(`/releases/download/${release}/meaning-models.zip`);
+  expect(lane).toMatch(/Expand-Archive[\s\S]*npm run models:verify/);
+  expect(lane).toMatch(/npm run models:verify[\s\S]*node tests\/host\/meaningStaged\.spec\.mjs/);
+  expect(lane).toMatch(
+    /node tests\/host\/meaningStaged\.spec\.mjs[\s\S]*\n      - name: Test offline meaning relevance/,
+  );
+  expect(lane).toContain([
+    '      - name: Test offline meaning relevance',
+    '        env:',
+    "          PUNCHLIST_MEANING_RELEVANCE: '1'",
+    '        run: npx vitest run tests/backend/searchRelevance/meaningReal.test.ts',
+  ].join('\n'));
+  expect(workflow.match(/PUNCHLIST_MEANING_RELEVANCE:/g)).toHaveLength(1);
 });
 
 it('keeps the relevance benchmark in the list of release-only tests', async () => {

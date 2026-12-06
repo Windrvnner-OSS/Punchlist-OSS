@@ -277,6 +277,17 @@ describe('reading a whole folder from the chat', () => {
     expect(s.turns[4].prompt).toContain('You asked for a folder without naming it');
   });
 
+  it('reads the named folder and its descendants, not a sibling with the same prefix', async () => {
+    const recs = ['Legal/Terms.pdf', 'Legal/Signatures/Executed.pdf', 'Legal-old/Old terms.pdf', 'Finance/Report.pdf']
+      .map((path) => doc(path));
+    const s = setup(recs, (_call, turn) => turn === 1 ? { tool: 'folder', folder: 'Legal', lookFor: 'terms' }
+      : { text: 'Done.', sources: [] });
+    expect((await s.ai.answer(ask('Read Legal for the terms'))).ok).toBe(true);
+    expect(s.batches.flatMap((batch) => listed(batch).map(({ path }) => path)).sort()).toEqual([
+      'VDR/Legal/Signatures/Executed.pdf', 'VDR/Legal/Terms.pdf',
+    ]);
+  });
+
   it('the ranking is the order: what the words ask for first, then by path', async () => {
     const recs = [doc('Permits/Aaa note.pdf'), doc('Permits/Zzz expiry schedule.pdf'), doc('Permits/Bbb environmental report.pdf')];
     const s = setup(recs, (_c, k) => k === 1 ? { tool: 'folder', folder: 'Permits', lookFor: 'expiry' }

@@ -159,6 +159,8 @@ describe('every AI feature gets it', () => {
     await deal(down.repo);
     const d = await down.ai.draft({ dealId: 'd1', questionId: 'q1', questionText: 'What is the lock-up ratio?' });
     expect(d.ok).toBe(false);
+    // a failure is never blind: what the service said stays beside the short message
+    expect(d).toMatchObject({ error: { kind: 'failed', cause: expect.stringContaining('said 500: internal') } });
   });
 
   it('a service that cannot be reached is not asked again here: the connectors and the checks wait for it', async () => {

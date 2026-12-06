@@ -52,7 +52,7 @@ npx vitest run tests/cli tests/host tests/e2e
 `tests/cli/builtProgram.test.ts` builds the program with a stand-in and runs it as separate processes. It covers
 fresh-profile setup, reads, typed deal selection, and an approval receipt issued by one process and answered by
 another. The host suites verify install ownership, reconnects, operation recovery, signed-out behavior, staged file
-bytes, and what happens when a connection closes before or after a write is admitted. The Windows job also tests
+bytes, and what happens when a connection closes before or after a write is admitted. The Windows jobs also test
 actual named-pipe authorization and a second Windows user. No test requires a production account.
 
 Run `npx vitest run tests/cli/northProvider.test.ts tests/cli/openaiProvider.test.ts` for the built program's
@@ -64,15 +64,21 @@ in `tests/cli/proof/standIn.ts` and runs commands in separate processes against 
 2,376-question Q&A log, document and checklist work, drafting, exports and two PCs with 120 conflicts. The proof
 guard requires a scenario or a stated reason for every public typed name. The workbook cases require LibreOffice.
 
-For ChatGPT account setup, `login --sso` starts an attempt and prints the link, `login --status` checks it, and
-`login --callback` reads the completed browser address through hidden input or stdin if loopback did not reach the
-host. The account is kept for the life of the host.
+`login` checks sign-in status first. It reads a key from hidden input or stdin only if the host enables key sign-in.
+If only single sign-on is enabled, `login` starts it. `login --sso` starts single sign-on explicitly and
+`login --status` reports status without starting it. For a ChatGPT account, `login --callback` reads the completed
+browser address through hidden input or stdin if loopback did not reach the host. The account is kept for the life
+of the host.
 
-The workflow checks on GitHub cover static checks, ten test shards weighted by `tests/unit-times.json`, and the full
-CLI suite on Linux. Windows runs two jobs for the named pipes and native path handling: the end-to-end proofs
-(`tests/host/cliProof*` and `tests/host/cliStandIn*`), and `tests/host` without them plus
-`tests/app/actionConfirmation.test.ts` and `tests/cli/dealLedger.test.ts`. Its skip check uses `--scope platform` to look for stale Windows allowances
-only in the files that run covered. `check` and `pr-body-attribution` gate merges. A local `check:all` is optional.
+The workflow checks on GitHub cover static checks, ten test shards weighted by `tests/unit-times.json`, and a Linux
+job that runs the host confirmation tests together so `scripts/check-host-confirmation-tests.mjs` reads them from one
+report (the shards also run those files, and every other test file). Windows runs four jobs for the named pipes and native path handling:
+the end-to-end proofs in two timed shards (`tests/host/cliProof*` and `tests/host/cliStandIn*`), the rest of
+`tests/host` with `tests/app/actionConfirmation.test.ts` and `tests/cli/dealLedger.test.ts`, and the confirmation
+files. A job that runs part of a folder leaves files out with `PUNCHLIST_EXCLUDE_TESTS` (globs separated by commas or
+line breaks); the command-line `--exclude` does not reach the projects of a gate run. A skip check with
+`--scope platform` looks for stale Windows allowances only in the files that run covered. `check`, `cli-windows` and
+`pr-body-attribution` gate merges. A local `check:all` is optional.
 Re-run a failing Vitest file on its own before treating a timing failure under load as real.
 
 Vitest keeps its default test and hook deadlines. The real-folder test in `tests/backend/logRepository.test.ts`
@@ -89,7 +95,10 @@ shard prints the last snapshot from its own gate folder before the process and m
 
 The search relevance suite ranks 2,000 labelled questions against 1,000 documents and 12,000 pages. It reports
 where the correct document ranks for each question class. Run it in isolation if other tests are putting it under
-load. The opt-in native meaning benchmark uses both staged bundles and 2,100 questions.
+load. The manual Windows `meaning-models` job verifies the staged bundles, runs the CLI smoke test, and benchmarks
+offline meaning search on all 2,100 seed-1 questions. Both bundles must reach 99% exact hit@8. Partial and
+paraphrase hit@8 must be within two percentage points of 89.4% and 70.9% for medium and 82.3% and 60.9% for small,
+respectively. Verify and stage both bundles to run the benchmark locally.
 
 ```sh
 npm run models:verify
