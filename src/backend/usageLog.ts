@@ -55,20 +55,23 @@ export function matchesUsage(entry: UsageRun, filter?: UsageFilter): boolean {
 type UsageFolder = Pick<Folder, 'append' | 'read'> & Partial<Pick<Folder, 'move' | 'remove'>>;
 
 /**
- * Before a run that would take the two files past the cap, the older file is deleted and the current file becomes the
- * older one, so the two together never pass the cap. When the current file and the new run alone are over the cap
- * (runs larger than half of it), the current file is deleted too. Nothing is rewritten, so a run another process
- * appends meanwhile is never lost. A folder type that cannot move or remove files (the `Folder` interface makes both
- * optional) keeps one growing file. Returns whether the current file was moved aside or deleted.
+ * Before a run that would take the current file past half the cap, or the two files past the cap, the older file is
+ * deleted and the current file becomes the older one, so the two together never pass the cap and each holds about
+ * half of it. When the current file and the new run alone are over the cap (runs larger than half of it), the
+ * current file is deleted too. Nothing is rewritten, so a run another process appends meanwhile is never lost. A
+ * folder type that cannot move or remove files (the `Folder` interface makes both optional) keeps one growing file.
+ * Returns whether the current file was moved aside or deleted.
  */
 function rotateBefore(local: UsageFolder, current: string, run: string): boolean {
-  const older = local.read(olderFile) ?? '';
-  const size = Buffer.byteLength(older) + Buffer.byteLength(current) + Buffer.byteLength(run);
-  if (size <= control.debug.usageLogBytes || !local.move || !local.remove) return false;
+  const cap = control.debug.usageLogBytes;
+  const currentSize = Buffer.byteLength(current) + Buffer.byteLength(run);
+  const older = Buffer.byteLength(local.read(olderFile) ?? '');
+  const halfFull = current !== '' && currentSize > cap / 2;
+  if ((!halfFull && older + currentSize <= cap) || !local.move || !local.remove) return false;
   try {
     local.remove(olderFile);
     if (current === '') return false;
-    if (Buffer.byteLength(current) + Buffer.byteLength(run) > control.debug.usageLogBytes) local.remove(file);
+    if (currentSize > cap) local.remove(file);
     else local.move(file, olderFile);
     return true;
   } catch {

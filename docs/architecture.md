@@ -756,8 +756,8 @@ split calls. A call that no entry wraps as a run is logged as a run of its own k
 One control-file switch, `debug.usageLog` (on by default), turns the log on or off. Off, nothing is appended and
 `punchlist usage` shows only the lines already there; the in-memory totals still count.
 Each call row of a line is written as a list of its eleven counts, without their names. The log is two files,
-`usage.jsonl` and `usage.old.jsonl`. When a run would take the two files past `debug.usageLogBytes` (20 MB
-by default), `usage.old.jsonl` is deleted and `usage.jsonl` becomes the older file, so the two stay within the cap
+`usage.jsonl` and `usage.old.jsonl`. When a run would take `usage.jsonl` past half of `debug.usageLogBytes` (20 MB
+by default) or the two files past it, `usage.old.jsonl` is deleted and `usage.jsonl` becomes the older file, so the two stay within the cap
 (if the current file and the new run together pass the cap, the current file is deleted too).
 Nothing is rewritten, so a run another process adds meanwhile is kept. The oldest runs leave the totals once deleted.
 
