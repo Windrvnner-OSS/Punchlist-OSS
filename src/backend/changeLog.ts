@@ -416,7 +416,10 @@ export class Combined {
     if (kind === 'tombstone') heads = tombstoneHeads(heads, () => this.state('question', id).live);
     if (kind === 'item' && heads.length > 1) heads = bookkeepingGivesWay(heads, this.graph);
     if (kind === 'finding' && heads.length > 1) heads = restoredTwiceGivesWay(heads, this.graph);
-    if (kind === 'question' && heads.length > 1) heads = this.withDraftFolded(heads, tips);
+    // #1931: An explicit restore keeps the choice even when one side says the same as the shared ancestor.
+    if (kind === 'question' && heads.length > 1 && !tips.some((tip) => tip.beside)) {
+      heads = this.withDraftFolded(heads, tips);
+    }
     // A delete made without knowledge of an edit (or an edit made without knowledge of a delete) is a clash like any
     // other: a person chooses between the deleted record and the edited one. The software never picks. The record's
     // readable versions come first, so that what a PC shows while the choice is open is a version that can be read.

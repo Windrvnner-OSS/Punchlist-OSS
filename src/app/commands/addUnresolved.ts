@@ -141,7 +141,10 @@ export const AddUnresolved = define({
     return ok({
       dealId: d.id, upserts, audit, expects: pointRevisions(state, input.link),
       index: created.length ? { dealId: d.id, add: created.map((id) => ({ kind: 'question' as const, id })) } : undefined,
-      inverse: { command: 'RevertImport', input: { dealId: d.id, created, restore: before, findings: [], said: 'Questions taken back' } },
+      inverse: {
+        command: 'RevertImport',
+        input: { dealId: d.id, created, restore: before, findings: [], entries: [], said: 'Questions taken back' },
+      },
       message: said,
     });
   },
