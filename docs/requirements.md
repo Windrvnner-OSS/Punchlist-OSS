@@ -43,7 +43,9 @@ The three original connectors follow these references. The other routes cite the
 `signIn.apiKey` enables the key prompt. `signIn.sso` enables account authorization for providers that offer it.
 Run `punchlist login`. When the key method is enabled, the command accepts a key through a hidden prompt or stdin.
 Use `punchlist login --sso` to choose enabled account authorization explicitly. Access tokens, pasted keys, and
-ChatGPT account state are kept in memory only. A refused or expired credential needs renewal or a valid sign-in.
+North account state are kept in memory only. The ChatGPT account sign-in is saved in this PC's own app folder, so a
+restart signs in again by itself; `punchlist login --logout` removes it. A refused or expired credential needs
+renewal or a valid sign-in.
 A permission refusal (403) fails only that call. See the Bedrock section for credential errors that also use 403.
 
 For OAuth with a custom model gateway, Azure OpenAI, or Google Vertex AI, register a public native client for
@@ -124,8 +126,9 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   spreadsheets to text before sending. The file limit is 500 MB, with 1 TB of storage per organization. Files stay
   until deleted and are ineligible for zero data retention.
 - **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to Anthropic API model IDs.
-  By default all tiers use `models.fast` (Haiku). To use three separately configured tiers on a run, launch
-  with `PUNCHLIST_LIVE_ROUTING=1`. [Models overview](https://platform.claude.com/docs/en/models/overview)
+  Each tier uses its own model, as on every other service. Only the live tests send every tier to
+  `models.fast` (Haiku); `PUNCHLIST_LIVE_ROUTING=1` gives them the three configured tiers.
+  [Models overview](https://platform.claude.com/docs/en/models/overview)
 - **Limits:** The usage tier and model class determine request and token rates. The monthly spending cap is $500
   for Start, $1,000 for Build, $200,000 for Scale, and unlimited for Custom. A rate-limit 429 may carry
   `Retry-After`. Hitting the spending cap prevents calls until it resets

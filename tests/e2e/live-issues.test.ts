@@ -1,12 +1,14 @@
 // @vitest-environment node
-// Reading an issues list on a real model. It runs only when PUNCHLIST_AI_KEY is set, and is skipped otherwise.
-// Light: every call goes to Haiku, at most 10 calls. A two-page PDF list of seven points: one repeats a finding already
+// Reading an issues list on a real model. It runs only through npm run e2e:live, and is skipped otherwise.
+// Light: every call goes to Haiku (unless PUNCHLIST_LIVE_ROUTING=1), at most 10 calls.
+// A two-page PDF list of seven points: one repeats a finding already
 // raised, one repeats an earlier point, the rest are new, and a heading and a closing note raise nothing.
-//   PUNCHLIST_AI_KEY=… NODE_USE_ENV_PROXY=1 npx vitest run tests/e2e/live-issues.test.ts
+//   npm run e2e:live -- tests/e2e/live-issues.test.ts
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import { tmp, pdf, pcApp } from './kit';
-import { claudeService } from '../../src/backend/claude';
+import { claudeService, CLAUDE_MODELS } from '../../src/backend/claude';
+import { liveModels } from '../../src/backend/model';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
@@ -19,7 +21,7 @@ const roots: string[] = []; afterAll(() => { for (const r of roots) fs.rmSync(r,
 describe.skipIf(!KEY)('an issues list on Claude (live)', () => {
   it('reads every point in its words, finds the repeat of a finding and of an earlier point, and imports them', async () => {
     const root = tmp(); roots.push(root);
-    const service = claudeService({ key: KEY!, maxCalls: 10 });
+    const service = claudeService({ key: KEY!, models: liveModels(process.env, CLAUDE_MODELS), maxCalls: 10 });
     const A = await pcApp(root, 'Office', { service, user: 'Live test' });
     try {
       await A.store.dispatch(CreateDeal, { name: 'Proseware live', folders: [] }); const dealId = Object.values(A.store.get().deals)[0].id; await A.store.loadDeal(dealId);

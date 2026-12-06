@@ -73,7 +73,8 @@ If only single sign-on is enabled, `login` starts it. `login --sso` starts singl
 completed browser address through hidden input or stdin if loopback did not reach the host. `login --sso` starts one
 pending sign-in held in the host's memory for 10 minutes. `login --callback` finishes it only on that same running host:
 if the host stops or restarts, or a newer `login --sso` replaces the attempt, the earlier link and address are refused
-and `login --sso` must run again. A link works once. The account is kept for the life of the host.
+and `login --sso` must run again. A link works once. A ChatGPT account sign-in, once complete, is saved on this PC and
+renewed at start; North's lives for the life of the host. `login --logout` signs out and removes it.
 `login --status` exposes the host’s `waiting` flag when a request is paused on credential replacement.
 `tests/host/signInShared.test.ts` exercises replacement from a second connection, disconnect, and host shutdown.
 See [North setup](requirements.md#north-cohere) for client registration.

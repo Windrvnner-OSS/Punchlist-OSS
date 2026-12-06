@@ -20,14 +20,8 @@ const text = (s: string) => new TextEncoder().encode(s);
 const PDF = text('%PDF-1.7 a page');
 
 describe('the models on offer', () => {
-  it('light by default: every tier is Haiku 5.5, and a tier name or any model id is sent as Haiku', async () => {
+  it('sends each tier to its own model, and the standard one is preselected', async () => {
     const api = fakeApi(); const s = svc(api);
-    expect(await s.models()).toEqual({ models: [{ id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' }], default: 'claude-haiku-5-5', fast: 'claude-haiku-5-5', standard: 'claude-haiku-5-5', thorough: 'claude-haiku-5-5' });
-    await s.complete({ model: 'thorough', prompt: 'q' }); await s.complete({ model: 'claude-opus-5-5', prompt: 'q' });
-    expect(api.sent.map((b) => b.model)).toEqual(['claude-haiku-5-5', 'claude-haiku-5-5']);
-  });
-  it('with routing, each tier goes to its own model, and the standard one is preselected', async () => {
-    const api = fakeApi(); const s = svc(api, { routing: true });
     const m = await s.models(); expect(m.models.map((x) => x.id)).toEqual([CLAUDE_MODELS.fast, CLAUDE_MODELS.standard, CLAUDE_MODELS.thorough]); expect(m.default).toBe(CLAUDE_MODELS.standard);
     for (const t of ['fast', 'standard', 'thorough', m.thorough]) await s.complete({ model: t, prompt: 'q' });
     expect(api.sent.map((b) => b.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5-5']);
