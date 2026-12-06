@@ -295,7 +295,7 @@ const SPEC = {
   debug: {
     usageLog: flag(
       true,
-      'Keep a log on this PC of the tokens each run of model calls used. Off keeps nothing in the log. ' +
+      'Keep a log on this PC of the tokens each run of model calls used. Off stops new runs being added; lines already there stay. ' +
       'Read it with the usage command.',
     ),
     failureLog: flag(

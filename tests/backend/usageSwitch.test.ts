@@ -32,6 +32,18 @@ describe('token logging switch (debug.usageLog)', () => {
     expect(usage.at(-1)).toMatchObject({ run: 'addresses' });
   });
 
+  it('reads the switch when the run ends, not when the app starts', async () => {
+    mocked.usageLog = true;
+    const result = setup(() => ({}), {}, { shared: undefined, installId: 'pc' });
+    result.svc.script = () => {
+      mocked.usageLog = false;
+      return '{"verdict":"yes","why":"x"}';
+    };
+    await result.ai.addresses!({ question: 'Q?', answer: 'A.' } as never);
+    expect(result.usage).toEqual([]);
+    expect(result.ai.usage().reduce((sum, line) => sum + line.calls, 0)).toBe(1);
+  });
+
   it('appends nothing while off, and still counts the calls since the app started', async () => {
     mocked.usageLog = false;
     const { usage, ai } = await askOnce();
