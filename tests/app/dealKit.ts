@@ -1,8 +1,8 @@
 // A deal as a large data room has it, for the Node tests of the actions: the app's own paths create it (#1625).
 import { expect } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockFirstPass, mockSession, type MockOptions } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockFirstPass, mockSession, type MockOptions } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -37,8 +37,8 @@ export function make(overrides: Overrides = {}) {
   const opts: MockOptions = { latency: [0, 0] };
   const repo = overrides.repo ?? memRepo(clock.now);
   const fs: FileSystem = {
-    pickFolders: null,
-    pathFor: null,
+
+
     ...overrides.fs,
   };
   const store = new Store({
@@ -103,7 +103,7 @@ export async function emptyDeal(made: ReturnType<typeof make>, name = 'Proseware
 /** How many operations the store holds. */
 export const operations = (store: Store) => Object.keys(store.get().ops).length;
 
-/** A second window over the same records: a store of its own that has booted but not loaded the deal. */
+/** Boot a second Store with the same services without loading the deal. */
 export async function freshStore(store: Store, dealId: string) {
   const fresh = new Store({ ...store.services });
   await fresh.boot();

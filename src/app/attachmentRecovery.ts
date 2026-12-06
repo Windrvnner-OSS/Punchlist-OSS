@@ -144,10 +144,9 @@ export class AttachmentRecovery {
     }
   }
 
-  /** Another carry or an unfinished upload can still add source files after the current carry. */
-  private mayReceiveMore({ original, copy }: Carry) {
-    return this.waiting(original)
-      || this.store.get().ui.attachments.some((chip) => chip.dealId === copy && chip.state === 'pending');
+  /** An earlier recovery can still add files to the source of a later one. */
+  private mayReceiveMore({ original }: Carry) {
+    return this.waiting(original);
   }
 
   private resume() {

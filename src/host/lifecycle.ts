@@ -1,16 +1,15 @@
 import type { Time } from '../app/storeTime';
 import { composeBackend, type Backend, type BackendOptions } from '../backend/compose';
 import { nodeFolder } from '../backend/nodeFolder';
-import { windowLocal } from '../backend/windowLocal';
-import { folderKeeper } from '../desktop/host';
-import { settingsProblem } from '../desktop/folderKeeper';
+import { hostPreferences } from '../backend/hostPreferences';
+import { folderKeeper, settingsProblem } from './folderKeeper';
 import { failedWith, ok, resultValue, type Result } from '../domain/result';
 import type { AiSignIn, SharedPlace } from '../ports';
 import { hostFolderRequests, hostPlace, teamFolderProblem } from './hostPlace';
 import type { Install } from './install';
 import { createFolderRuntime, type FolderRuntime, type StoreServices } from './runtime';
 
-export interface HostOptions {
+interface HostOptions {
   install: Install;
   backendOptions(folder: string, person: string | null): BackendOptions;
   storeServices(backend: Backend): StoreServices;
@@ -20,15 +19,12 @@ export interface HostOptions {
   allowNoFolder?: true;
 }
 
-type RuntimeListener = (runtime: FolderRuntime | null, settled?: boolean) => void;
-
 export interface RunningHost {
   active(): FolderRuntime | null;
   /** The folder service that works with or without a running runtime. */
   place: SharedPlace;
   /** True only on a fresh install: the host allows no folder and none has been saved yet. */
   inSetup(): boolean;
-  onRuntime(listener: RuntimeListener): () => void;
   accept<T>(work: (runtime: FolderRuntime) => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>>;
   /** Send a reply, then return the outcome of any folder switch the reply acknowledged (#1739). */
   withReply(send: () => Promise<boolean>): Promise<Result<void>>;
@@ -47,21 +43,22 @@ async function openOrSetup(
   { keeper: Keeper; install: Install; allowNoFolder?: true; startupError: () => unknown },
 ): Promise<Result<void>> {
   const unreadable = allowNoFolder ? settingsProblem(install.places().localPath) : null;
-  if (unreadable) return failedWith('Could not start the test host', unreadable);
+  if (unreadable) return failedWith('Could not start the Punchlist host', unreadable);
   const opened = await keeper.openReady();
   const noFolderYet = allowNoFolder && !startupError() && keeper.state().path === null;
   if (opened || noFolderYet) return ok(undefined);
   await keeper.drain();
-  return failedWith('Could not start the test host', startupError() ?? keeper.state().missing ?? 'No saved folder');
+  const reason = startupError() ?? keeper.state().missing ?? 'No saved folder';
+  return failedWith('Could not start the Punchlist host', reason);
 }
 
 export async function startHost(options: HostOptions): Promise<Result<RunningHost>> {
   const { install, backendOptions, storeServices, signin, time, allowNoFolder } = options;
-  const local = windowLocal(nodeFolder(install.windowPath), (message) => process.stderr.write(`${message}\n`));
+  const local = hostPreferences(nodeFolder(install.preferencesPath), (message) => process.stderr.write(`${message}\n`));
   let startupError: unknown;
   let stopping = false;
-  const listeners = new Set<RuntimeListener>();
   const active = (): FolderRuntime | null => stopping ? null : keeper.backend();
+  const changeFolder = (folder: string, existing?: typeof teamFolderProblem) => keeper.use(folder, existing);
   const requests = hostFolderRequests(active, (folder) => changeFolder(folder, teamFolderProblem));
   const place = hostPlace(install, () => {
     const path = requests.pendingFolder();
@@ -88,20 +85,9 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
         throw error;
       }
     },
-    changed: (runtime) => {
-      for (const listener of listeners) listener(runtime);
-    },
   });
   const started = await openOrSetup({ keeper, install, allowNoFolder, startupError: () => startupError });
   if (!started.ok) return started;
-  async function changeFolder(path: string, existing?: typeof teamFolderProblem): Promise<Result<void>> {
-    const result = await keeper.use(path, existing);
-    if (!result.ok && !active()) {
-      for (const listener of listeners) listener(null, true);
-    }
-    return result;
-  }
-
   return ok<RunningHost>({
     active,
     place,
@@ -109,10 +95,6 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
     accept: requests.accept,
     withReply: requests.withReply,
     changeFolder,
-    onRuntime(listener) {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
     close() {
       stopping = true;
       return keeper.drain();

@@ -1,9 +1,8 @@
 // @vitest-environment node
-// The deal memo, deal brief, open gaps, checklist standing, ask and answer check are actions: each runs through the one
-// catalog and returns its result as data, and the window reacts to that data (#1625).
+// The deal memo, deal brief, open gaps, checklist standing, ask and answer check are catalog actions (#1625).
 import { describe, expect, it, vi } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { Ask } from '../../src/app/actions/ask';
 import { CheckEverything } from '../../src/app/actions/checkEverything';
 import { CheckAnswer } from '../../src/app/actions/checkAnswer';
@@ -25,7 +24,7 @@ const recordingAnswer = (seen: unknown[]) => async (input: unknown) => {
   return ok({ text: 'x', sources: [] });
 };
 
-/** Each action is on the one list, with the confirm flag the window's behavior gives it: none of these asks first. */
+/** These catalog actions need no confirmation. */
 describe('the catalog entries', () => {
   it.each([
     ['MakeDealMemo', MakeDealMemo],
@@ -33,7 +32,7 @@ describe('the catalog entries', () => {
     ['OpenGaps', OpenGaps],
     ['ChecklistStanding', ChecklistStanding],
     ['CheckAnswer', CheckAnswer],
-  ])('%s is an action that the window does not ask about', (name, action) => {
+  ])('%s is a catalog action that requires no confirmation', (name, action) => {
     expect(CATALOG.find((entry) => entry.name === name)).toBe(action);
     expect(action).toMatchObject({ kind: 'action', confirms: false });
   });
@@ -65,7 +64,7 @@ describe('the deal brief action', () => {
 });
 
 describe('the open gaps action', () => {
-  it('returns the checklist items with no document behind them, and the window keeps them', async () => {
+  it('returns open checklist gaps and records them on Store refresh', async () => {
     const made = make();
     const dealId = await largeDeal(made);
     const rows = await made.store.services.ai.checklist!(dealId);
@@ -76,7 +75,7 @@ describe('the open gaps action', () => {
     expect(made.store.get().gaps[dealId]).toEqual(gaps);
   });
 
-  it('passes a lost connection through unchanged; the window keeps what it had', async () => {
+  it('returns the connection failure unchanged and preserves the last gaps on Store refresh', async () => {
     const made = make();
     const dealId = await largeDeal(made);
     await made.store.refreshGaps(dealId);
@@ -111,7 +110,7 @@ describe('the checklist standing action', () => {
     expect(made.store.get().checklists[dealId]).toHaveLength(result.value.total);
   });
 
-  it('refuses when the backend has no checklist, and the window leaves its state alone', async () => {
+  it('refuses when the checklist service is absent and leaves the Store checklist unset', async () => {
     const made = make({ ai: { checklist: undefined } });
     const dealId = await largeDeal(made);
     expect(refusal(await ChecklistStanding.run(made.store, { dealId }))).toMatchObject({ kind: 'rejected' });
@@ -119,7 +118,7 @@ describe('the checklist standing action', () => {
     expect(made.store.get().checklists[dealId]).toBeUndefined();
   });
 
-  it('passes a failure through unchanged; the window marks the list failed', async () => {
+  it('returns the connection failure unchanged and marks the Store checklist failed', async () => {
     const made = make({ ai: { checklist: down } });
     const dealId = await largeDeal(made);
     expect(refusal(await ChecklistStanding.run(made.store, { dealId }))).toEqual(LOST);
@@ -231,7 +230,7 @@ describe('the answer check action', () => {
   it('says whether an answer addresses a question: yes, partly, no', async ({ onTestFinished }) => {
     const made = make();
     const dealId = await largeDeal(made);
-    const session = createCatalogSession(made.store, { kind: 'outside' });
+    const session = createCatalogSession(made.store);
     onTestFinished(() => session.dispose());
     const check = (answer: string) => session.dispatch({ name: 'CheckAnswer', input: { dealId, question, answer } });
     const result = (verdict: string) => ok({ kind: 'action', data: { verdict } });

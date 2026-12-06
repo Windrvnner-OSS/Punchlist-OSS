@@ -1,5 +1,5 @@
 # Runs the steps of `npm run check:all` on every pull request and every push to main, split into jobs that run at
-# the same time. Nothing here reads a model key. The manual installer job tests the staged offline models.
+# the same time. Nothing here reads a model key. The manual meaning-models job uses staged offline models.
 name: CI
 
 on:
@@ -75,6 +75,8 @@ jobs:
       - run: npm ci
       # as in check:all: LibreOffice must convert a workbook, and its tests then run on it rather than skip
       - run: node scripts/office-check.mjs
+      - run: node scripts/socket-test-build.mjs
+      - run: node scripts/host-build.mjs
       - run: npm test -- --shard ${{ matrix.shard }}/3
         env:
           PUNCHLIST_OFFICE: required
@@ -90,106 +92,50 @@ jobs:
           ps -eo pid,etime,pcpu,pmem,stat,args --sort=-pcpu | head -20
           free -m
 
-  # the required check named "check": passes only when the static checks and every unit test group passed
+  # The standalone host, its transport, and the program that starts it.
+  cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PUNCHLIST_GATE_DIR: out/gate/ci-cli
+      PUNCHLIST_OFFICE: required
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: >-
+          sh scripts/ci-apt-install.sh libreoffice-writer libreoffice-calc
+          libreoffice-impress fonts-crosextra-carlito
+      - run: npm ci
+      - run: node scripts/office-check.mjs
+      - run: node scripts/socket-test-build.mjs
+      - run: node scripts/host-build.mjs
+      - run: npm run cli:build
+      - run: npx vitest run tests/cli tests/host tests/app/actionConfirmation.test.ts
+      - run: node scripts/check-skipped-tests.mjs
+      - run: node scripts/check-host-confirmation-tests.mjs
+
+  # The required check covers static checks, unit shards and the built program.
   check:
     if: always()
-    needs: [static, unit]
+    needs: [static, unit, cli]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - run: |
-          echo "static: ${{ needs.static.result }}, unit: ${{ needs.unit.result }}"
-          test "${{ needs.static.result }}" = success && test "${{ needs.unit.result }}" = success
+          echo "static: ${{ needs.static.result }}, unit: ${{ needs.unit.result }}, cli: ${{ needs.cli.result }}"
+          test "${{ needs.static.result }}" = success && test "${{ needs.unit.result }}" = success && test "${{ needs.cli.result }}" = success
 
-  # the browser suites against the built app, in four groups at once
-  browser:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      # the layout checks measure the app with Inter in place of Segoe UI (tests/browser/fonts.conf)
-      # the packages the install step downloads, kept between runs so a slow mirror is not waited on every time; a new
-      # key each week (and each change to the script) saves the packages the mirror has published since
-      - id: wk
-        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/punchlist-apt
-          key: apt-browser-${{ runner.os }}-${{ hashFiles('scripts/ci-apt-install.sh') }}-${{ steps.wk.outputs.week }}
-          restore-keys: apt-browser-${{ runner.os }}-${{ hashFiles('scripts/ci-apt-install.sh') }}-
-      - run: |
-          sh scripts/ci-apt-install.sh fonts-inter
-          sudo cp tests/browser/fonts.conf /etc/fonts/conf.d/56-prefer-inter.conf
-          fc-match "Segoe UI" | grep -q Inter
-        env:
-          PUNCHLIST_APT_CACHE: ${{ runner.temp }}/punchlist-apt
-      - run: npm ci
-      - run: npm exec -- vite build
-      # the suites drive the runner's Google Chrome (/usr/bin/google-chrome) through Playwright
-      - run: npm run browser -- --jobs 2 --shard ${{ matrix.shard }}/4
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: browser-logs-${{ matrix.shard }}
-          path: out/browser/*.log
-          if-no-files-found: ignore
-
-  # the built desktop app end to end on temporary folders, on a virtual display
-  desktop:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      - run: node scripts/socket-test-build.mjs
-      - run: node scripts/host-build.mjs
-      # the packages the install step downloads, kept between runs so a slow mirror is not waited on every time; a new
-      # key each week (and each change to the script) saves the packages the mirror has published since
-      - id: wk
-        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/punchlist-apt
-          key: apt-desktop-${{ runner.os }}-${{ hashFiles('scripts/ci-apt-install.sh') }}-${{ steps.wk.outputs.week }}
-          restore-keys: apt-desktop-${{ runner.os }}-${{ hashFiles('scripts/ci-apt-install.sh') }}-
-      - run: sh scripts/ci-apt-install.sh libreoffice-calc
-        env:
-          PUNCHLIST_APT_CACHE: ${{ runner.temp }}/punchlist-apt
-      - env:
-          PUNCHLIST_GATE_DIR: out/gate/ci-desktop-linux
-        run: >-
-          npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts
-          tests/desktop/hostOwnership.test.ts tests/desktop/hostConnect.test.ts
-          tests/desktop/hostLifecycle.test.ts tests/desktop/hostWork.test.ts tests/desktop/hostEcho.test.ts
-          tests/desktop/folder.test.ts tests/desktop/windowClose.test.ts
-          tests/desktop/hostConfirmation.test.ts tests/app/actionConfirmation.test.ts
-          tests/desktop/hostFiles.test.ts tests/host/fileGrants.test.ts tests/host/catalogFiles.test.ts
-      - run: node scripts/check-skipped-tests.mjs out/gate/ci-desktop-linux/vitest.json --scope desktop
-      - run: node scripts/check-host-confirmation-tests.mjs out/gate/ci-desktop-linux/vitest.json
-      - run: npm exec -- vite build
-      - run: node scripts/desktop-build.mjs
-      - run: xvfb-run -a node tests/desktop/hostPaint.spec.mjs
-      - run: xvfb-run -a node tests/desktop/smoke.spec.mjs
-      - run: xvfb-run -a node tests/desktop/signin.spec.mjs
-
-  # the same desktop checks on Windows, where the app runs, to catch Windows-only faults (paths, file locks, line
-  # endings), with the desktop's Node tests; the backend's tests join them once they
-  # pass on Windows (#719, #720)
-  desktop-windows:
+  # Windows exercises the real named-pipe access boundary and native Office-path handling.
+  cli-windows:
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      PUNCHLIST_GATE_DIR: out/gate/ci-cli-windows
+      PUNCHLIST_SOCKET_ALT_USER: '1'
+      PUNCHLIST_OFFICE: required
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -197,38 +143,21 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - run: node --test tests/host/ciInstallOffice.spec.mjs
+      - run: ./scripts/ci-install-office-windows.ps1
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs
-      - run: npm exec -- vite build
-      - run: node scripts/desktop-build.mjs
-      - name: Smoke-test the packaged meaning model when staged
-        run: node tests/desktop/meaningPackaged.spec.mjs
-      - run: node tests/desktop/hostPaint.spec.mjs
-      - run: node tests/desktop/smoke.spec.mjs
-      - if: ${{ !cancelled() }}
-        run: node tests/desktop/signin.spec.mjs
-      # The desktop suites use LibreOffice for linked workbook fixtures.
-      - if: ${{ !cancelled() }}
-        run: node --test tests/desktop/ciInstallOffice.spec.mjs
-      - if: ${{ !cancelled() }}
-        run: ./scripts/ci-install-office-windows.ps1
-      - if: ${{ !cancelled() }}
-        run: npx vitest run tests/desktop tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts
-        env:
-          PUNCHLIST_GATE_DIR: out/gate/ci-desktop-windows
-          PUNCHLIST_SOCKET_ALT_USER: '1'
-      # the Windows entries of the skipped-test allowance are checked here, where they skip
-      - if: ${{ !cancelled() }}
-        run: node scripts/check-skipped-tests.mjs out/gate/ci-desktop-windows/vitest.json --scope desktop
-      - if: ${{ !cancelled() }}
-        run: node scripts/check-host-confirmation-tests.mjs out/gate/ci-desktop-windows/vitest.json
+      - run: npm run cli:build
+      - run: npx vitest run tests/host tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts
+      - run: node scripts/check-skipped-tests.mjs --scope platform
+      - run: node scripts/check-host-confirmation-tests.mjs
 
-  # the Windows installer, kept as a download on the run (without LibreOffice, which is copied in on a release PC);
-  # built only when the workflow is started by hand
-  installer:
+  # Native offline inference with the separately staged model files.
+  meaning-models:
     if: github.event_name == 'workflow_dispatch'
-    needs: [check, browser, desktop, desktop-windows]
     runs-on: windows-latest
+    # Allow the benchmark's 45-minute test deadline after staging and smoke verification.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -243,13 +172,10 @@ jobs:
           gh release download Meaning-Models-1 --pattern meaning-models.zip --dir out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Expand-Archive -Path out/meaning-models.zip -DestinationPath vendor/meaning-models
+      - run: npm run models:verify
+      - run: npm run cli:build
+      - run: node tests/host/meaningStaged.spec.mjs
       - name: Test offline meaning relevance
         env:
           PUNCHLIST_MEANING_RELEVANCE: '1'
         run: npx vitest run tests/backend/searchRelevance/meaningReal.test.ts
-      - run: npm run installer
-      - run: node tests/desktop/meaningPackaged.spec.mjs out/installer/win-unpacked/Punchlist.exe
-      - uses: actions/upload-artifact@v4
-        with:
-          name: punchlist-installer
-          path: out/installer/*.exe

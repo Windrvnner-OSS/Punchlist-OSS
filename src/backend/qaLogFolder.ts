@@ -100,7 +100,7 @@ function takeAway(at: string, fd: number, claimed: fs.BigIntStats | undefined): 
     if (claimed && identityOf(at, claimed) === 'same') fs.rmSync(at);
   } catch { /* the share is gone: the next save finds the name taken and moves on */ }
 }
-export type LogSave = { status: 'written'; archive: string } | { status: 'later'; by?: string };
+type LogSave = { status: 'written'; archive: string } | { status: 'later'; by?: string };
 
 /**
  * Who has the log open, from the lock file their program leaves beside it: null when it is not open, '' when it is but the

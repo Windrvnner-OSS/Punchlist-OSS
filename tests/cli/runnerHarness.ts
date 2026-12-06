@@ -23,7 +23,7 @@ export const descriptions = [
   entry('GetNote', { deal: text, note: text }, ['deal', 'note']),
   entry('RankNotes', { deal: text, query: text }, ['deal', 'query']),
   entry('ListNotes', { deal: text }, ['deal']),
-  entry('SignIn', { key: text, sso: { type: 'boolean' }, callback: text }),
+  entry('SignIn', { key: text, status: { type: 'boolean' }, sso: { type: 'boolean' }, callback: text }),
   entry('Join', { dealId: text, on: { type: 'boolean' } }, ['dealId']),
   entry('EditThing', { dealId: text, findingId: text, base: { type: 'object' } }, ['dealId', 'findingId']),
   entry('AttachSelectedFile', { dealId: text }, ['dealId']),
@@ -125,6 +125,9 @@ export function setup(options: Options = {}) {
       const given = options.reply?.(request);
       if (given) return given;
       if (request.name === 'ListDeals') return dealPage((request.input as { page: number }).page);
+      if (request.name === 'SignIn' && (request.input as { status?: boolean }).status) {
+        return action({ signedIn: false, sso: false, apiKey: true });
+      }
       return emptyPage;
     },
     async stageFile({ name, bytes }) {

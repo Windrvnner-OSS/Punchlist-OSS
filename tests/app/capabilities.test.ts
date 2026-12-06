@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
-import { mockAi } from '../../src/adapters/mocks';
+import { mockAi } from '../adapters/mocks';
 import { capabilities } from '../../src/app/capabilities';
 import { ok, fail } from '../../src/domain/result';
 import type { Services } from '../../src/ports';

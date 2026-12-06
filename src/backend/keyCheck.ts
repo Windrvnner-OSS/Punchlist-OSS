@@ -2,7 +2,7 @@ import { SERVICE } from '../control';
 import { fail, ok, type Result } from '../domain/result';
 import type { SignInToken } from './signInToken';
 
-export type KeyProbe = (token: SignInToken) => { checkSignIn?(): Promise<void> };
+type KeyProbe = (token: SignInToken) => { checkSignIn?(): Promise<void> };
 
 /** Check on a token of its own, so a refusal never touches the key in use. */
 export async function checkKey(key: string, probe?: KeyProbe, waitMs = 20_000) {

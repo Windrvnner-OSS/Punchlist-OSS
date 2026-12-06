@@ -43,7 +43,7 @@ it('writes a capitalization-only re-import to the same list', async ({ onTestFin
     resultValue(await store.dispatch(BringInList, { list }));
     const id = listId(layer, list.name);
     const revision = store.get().firmList[id].rev;
-    const session = createCatalogSession(store, { kind: 'outside' });
+    const session = createCatalogSession(store);
     onTestFinished(() => session.dispose());
     expect(await session.dispatch({
       name: 'BringInList',

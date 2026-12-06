@@ -39,7 +39,7 @@ export const ListAvailableDeals = defineAction({
   async run(store, input) {
     const state = store.get();
     const labelFor = dealTwinLabels(Object.values(state.deals));
-    const rows = dealRows(state, 'add', input.text).map(({ deal, mine }) => (
+    const rows = dealRows(state, input.text).map(({ deal, mine }) => (
       { ...deal, member: mine, closed: deal.group === 'closed', label: labelFor(deal) || deal.name }
     ));
     return { ok: true, value: paged(rows, input.page) };

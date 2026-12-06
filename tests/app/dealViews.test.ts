@@ -1,14 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { dealRows, interruptedOperations, railDealGroups } from '../../src/app/dealView';
-import { compareChecklistVersion } from '../../src/app/conflictView';
+import { dealRows } from '../../src/app/dealView';
 import { deletedIssuesLists, deletedRows, visibleDeletedNotes } from '../../src/app/deletedView';
 import { initialState, type Conflict } from '../../src/app/state';
 import { DeleteFinding } from '../../src/app/commands/findings';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
-import { Deal, Operation, firstMember } from '../../src/domain/model';
-import { ListRecord, listId } from '../../src/domain/checklist';
+import { Deal, firstMember } from '../../src/domain/model';
 import { formatDateTime } from '../../src/domain/dateTime';
 import { PORTFOLIO_ASSETS, portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { pc } from './pcs';
@@ -42,29 +40,16 @@ function dealState() {
 }
 
 describe('headless views for deals', () => {
-  it('keeps membership, order, grouping, case-insensitive search, and interrupted operations', () => {
+  it('keeps membership order and case-insensitive word-start search', () => {
     const { state, named, olderMine, newerMine } = dealState();
     expect(Object.keys(state.deals)).toHaveLength(112);
-    expect(dealRows(state, 'add', '  ALPINE ').slice(-4).map(({ deal }) => deal.id)).toEqual([
+    expect(dealRows(state, '  ALPINE ').slice(-4).map(({ deal }) => deal.id)).toEqual([
       named[3].id, named[2].id, newerMine.id, olderMine.id,
     ]);
-    expect(dealRows(state, 'add', 'northwind')).toHaveLength(112);
-    expect(dealRows(state, 'add', 'alpin').slice(-4).map(({ deal }) => deal.id)).toContain(named[0].id);
-    expect(dealRows(state, 'add', 'lpine')).toHaveLength(0);
-    expect(dealRows(state, 'rail').map(({ deal }) => deal.id)).toEqual([newerMine.id, olderMine.id]);
-    expect(dealRows(state, 'home').map(({ deal }) => deal.id)).toEqual([olderMine.id, newerMine.id]);
-    expect(railDealGroups(state).map(({ group, deals }) => [group, deals.length])).toEqual([
-      ['live', 1], ['monitor', 1], ['pitch', 0], ['closed', 0],
-    ]);
-    const ops = ['pending', 'succeeded', 'interrupted', 'failed', 'discarded'].map((status, index) =>
-      Operation.parse({
-        id: 'op_' + identify(index), state: status, command: 'EditDeal', targets: [newerMine.id],
-        input: { dealId: newerMine.id, name: 'Project Alpine refinancing' }, startedAt: recent,
-      }));
-    state.ops = Object.fromEntries(ops.map((op) => [op.id, op]));
-    expect(interruptedOperations(state)).toEqual([ops[2]]);
+    expect(dealRows(state, 'northwind')).toHaveLength(112);
+    expect(dealRows(state, 'alpin').slice(-4).map(({ deal }) => deal.id)).toContain(named[0].id);
+    expect(dealRows(state, 'lpine')).toHaveLength(0);
   });
-
 });
 
 const conflictVersion = (data: Conflict['versions'][number]['data'], id: string) => ({
@@ -72,39 +57,6 @@ const conflictVersion = (data: Conflict['versions'][number]['data'], id: string)
 });
 
 describe('kept records and list revisions', () => {
-  it('compares realistic master lists, including reorderings and gaps across three versions', () => {
-    const state = initialState();
-    const items = portfolioQuestions().map((text) => ({ text }));
-    expect(items.length).toBeGreaterThan(2_000);
-    const first = ListRecord.parse({
-      id: listId('sector', 'Solar'), rev: 1, createdAt: old, updatedAt: recent,
-      name: 'Solar', layer: 'sector', at: recent, by: 'Reviewer', items: items.slice(0, 2000),
-    });
-    const second = { ...first, items: [...first.items].reverse() };
-    const conflict: Conflict = {
-      id: first.id, dealId: '', kind: 'firmList',
-      versions: [conflictVersion(first, 'first'), conflictVersion(second, 'second')],
-    };
-    state.conflicts[first.id] = conflict;
-    expect(compareChecklistVersion(state, first, first.items)).toEqual({
-      count: 2000, compared: true, same: true,
-      only: { count: 0, names: [], more: 0 }, lacks: { count: 0, names: [], more: 0 },
-    });
-    second.items = [...items.slice(1, 1999), items[2001]];
-    const third = { ...first, items: [...items.slice(1, 1999), items[2001], items[2002]] };
-    conflict.versions.push(conflictVersion(third, 'third'), conflictVersion(null, 'deleted'));
-    expect(compareChecklistVersion(state, first, first.items)).toEqual({
-      count: 2000, compared: true, same: false,
-      only: { count: 2, names: [items[0].text, items[1999].text], more: 0 },
-      lacks: { count: 2, names: [items[2001].text, items[2002].text], more: 0 },
-    });
-    second.items = items.slice(0, 8);
-    conflict.versions = [conflictVersion(first, 'first'), conflictVersion(second, 'second')];
-    expect(compareChecklistVersion(state, second, second.items).lacks).toEqual({
-      count: 1992, names: items.slice(8, 13).map(({ text }) => text), more: 1987,
-    });
-  });
-
   it('keeps conflict copies separate and shows distinct imports of one list after a re-import', async () => {
     const { store } = pc('Deleted view fixture', 'reviewer');
     await store.boot();

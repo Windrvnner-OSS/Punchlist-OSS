@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Keeping an imported log and updating the log are actions: they return how they ended as data (#1628).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { RetryQaLog } from '../../src/app/actions/retryQaLog';
 import { keepImportedLog, updateQaLog } from '../../src/app/qaLog';
 import { dealQuestions } from '../../src/app/state';
@@ -105,7 +105,7 @@ describe('updating the log', () => {
     app.store.services.qaLogs = undefined;
     const result = await updateQaLog(app.store, dealId);
     expect(result).toMatchObject({
-      kind: 'failed', error: { message: 'Q&A logs are updated from the desktop app' },
+      kind: 'failed', error: { message: 'Q&A log updates are unavailable' },
     });
   });
 

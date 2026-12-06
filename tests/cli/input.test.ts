@@ -6,7 +6,7 @@ import {
   allowedFlagNames, booleanFlagNames, buildInput, chooseRequest, type InputSpec,
 } from '../../src/cli/input';
 
-const schemas = new Map(describeCatalog('outside').map((entry) => [entry.name, entry.inputSchema]));
+const schemas = new Map(describeCatalog().map((entry) => [entry.name, entry.inputSchema]));
 const schemaOf = (name: string) => schemas.get(name)!;
 // A list schema shaped like the filtered lists step 3 adds, for the flags the current lists do not have yet.
 const filtered = {

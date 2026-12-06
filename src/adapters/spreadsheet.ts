@@ -1,7 +1,4 @@
-/**
- * Spreadsheets in the browser stand-in, which has no LibreOffice: it reads and writes CSV only. The app itself reads and
- * writes every spreadsheet through LibreOffice (backend/spreadsheets).
- */
+// The lightweight CSV codec used when LibreOffice is not available to a composed service.
 import { readCsv } from '../domain/sheets';
 import type { SpreadsheetCodec } from '../ports';
 import { ok, fail } from '../domain/result';
@@ -10,7 +7,9 @@ const quote = (v: string | number) => { const s = String(v); return /[",\n\r]/.t
 
 export const csvCodec: SpreadsheetCodec = {
   async read(bytes, name, opts) {
-    if (!/\.csv$/i.test(name)) return fail({ kind: 'invalid', message: 'The stand-in reads .csv files only; the app reads every spreadsheet through LibreOffice' });
+    if (!/\.csv$/i.test(name)) {
+      return fail({ kind: 'invalid', message: 'Reading this spreadsheet format requires LibreOffice' });
+    }
     return readCsv(bytes, opts);
   },
   // with a byte-order mark, so Excel opens it as UTF-8

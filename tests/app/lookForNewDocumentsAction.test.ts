@@ -1,8 +1,8 @@
 // @vitest-environment node
 // Looking for new documents is an action: it waits for the run it starts and records its counts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
@@ -41,7 +41,7 @@ async function readyDeal(freshen?: (made: Awaited<ReturnType<typeof make>>, deal
 const running: Freshen = async () => ok('running' as const);
 
 describe('the look for new documents action', () => {
-  it('is in the catalog as an action that the window does not ask about', () => {
+  it('is a catalog action that requires no confirmation', () => {
     const found = CATALOG.find((entry) => entry.name === 'LookForNewDocuments');
     expect(found).toBe(LookForNewDocuments);
     expect(found).toMatchObject({ kind: 'action', confirms: false });
@@ -58,7 +58,7 @@ describe('the look for new documents action', () => {
     const behind = store.get().deals[dealId].folders.map((folder) => ({ ...folder, indexed: 0 }));
     await store.dispatch(RecordIndexingProgress, { dealId, folders: behind, log: [], done: true }, { quiet: true });
     expect(store.get().deals[dealId].folders[0].indexed).toBe(0);
-    const session = createCatalogSession(store, { kind: 'outside' });
+    const session = createCatalogSession(store);
     onTestFinished(() => session.dispose());
     const result = await session.dispatch({ name: 'LookForNewDocuments', input: { dealId } });
     expect(result).toEqual(ok({ kind: 'action', data: { outcome: 'finished' } }));

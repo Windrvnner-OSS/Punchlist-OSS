@@ -2,7 +2,7 @@
  * What the check line says while other PCs share a check with this one (docs/architecture.md, Checks, and how PCs share
  * them). Another PC is named by the person signed in at it, as whoami gives it ("jdoe"); when two PCs in the check have
  * the same person name (two people of that name, or one person on two PCs), the device id is added: "jdoe (LAPTOP-7Q4M)".
- * More than one other is "three others", and who they are is shown on hover (`who`).
+ * For several peers, the summary gives the count and `who` contains their names.
  */
 import { SERVICE } from '../control';
 import type { CheckState, CheckSummary, Someone } from '../ports';
@@ -18,7 +18,7 @@ export const listOf = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.sl
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s(?=[AP]M$)/, '\u00a0');
 
 /**
- * The line, and the names behind "others" for the hover, or null when there is nothing to add to the plain "Checking …".
+ * The summary and any peer names, or null when there is nothing to add to "Checking …".
  * In order: waiting for sign-in, retrying after a failure, a PC that stopped responding, waiting behind another PC's check,
  * checking with others. A part that waits names why, so the line never says the service is out of reach when it is the
  * sign-in that is missing.

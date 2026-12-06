@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { Store } from '../../src/app/store';
 import { fail } from '../../src/domain/result';
@@ -35,7 +35,7 @@ it('a probe and Retry that wait on the same sign-in start the app once', async (
     repo,
     ai: mockAi({ latency: [0, 0] }, repo),
     docs: mockDocuments({ latency: [0, 0] }),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session,
     local,

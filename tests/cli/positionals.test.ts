@@ -4,7 +4,7 @@ import { describeCatalog } from '../../src/app/catalog';
 import { POSITIONALS } from '../../src/cli/positionals';
 
 test('every positional names a property its public entry really has', () => {
-  const schemas = new Map(describeCatalog('outside').map((entry) => [entry.name, entry.inputSchema]));
+  const schemas = new Map(describeCatalog().map((entry) => [entry.name, entry.inputSchema]));
   for (const [entry, names] of Object.entries(POSITIONALS)) {
     const properties = (schemas.get(entry) as { properties?: object } | undefined)?.properties;
     expect(properties, `${entry} is public`).toBeDefined();

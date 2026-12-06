@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { applyShownAnswer, shownAnswer } from './shownAnswerFixture';
+import { shownAnswer } from './shownAnswerFixture';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { preview } from './recordCatalogFixture';
 import { expect, it } from 'vitest';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { convKey } from '../../src/app/conversations';
@@ -14,11 +16,13 @@ it('requires replacement of the specific response the person confirmed', async (
   await update('Counsel is checking the executed agreement.');
   const conversation = convKey(scope);
   store.setThread(conversation, [answer]);
-  const approved = shownAnswer(question(), conversation, answer);
-  expect(approved.input.over).toBe('Counsel is checking the executed agreement.');
-  expect((await applyShownAnswer(store, { ...approved, input: { ...approved.input, over: '' } })).ok).toBe(false);
+  const session = createCatalogSession(store);
+  const request = shownAnswer(question(), conversation, answer);
+  const approved = await preview(session, request);
   await update('Counsel filed the signed variation in the legal folder.');
-  expect((await applyShownAnswer(store, approved)).ok).toBe(false);
+  expect(await session.confirm(approved.receipt, { kind: 'approve' })).toMatchObject({ ok: false });
   expect(question().response).toBe('Counsel filed the signed variation in the legal folder.');
-  expect((await applyShownAnswer(store, shownAnswer(question(), conversation, answer))).ok).toBe(true);
+  const fresh = await preview(session, request);
+  expect(await session.confirm(fresh.receipt, { kind: 'approve' })).toMatchObject({ ok: true });
+  session.dispose();
 });

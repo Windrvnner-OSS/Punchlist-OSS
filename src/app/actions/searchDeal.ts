@@ -13,7 +13,7 @@ export interface FoundHit {
   key: string;
   title: string;
   where: string;
-  /** A deal hit's full label, the one the window showed on hover. */
+  /** A deal hit's full label. */
   tip?: string;
   at?: string;
   doc?: { doc: string; docId: string };
@@ -41,7 +41,7 @@ export const foundHit = (hit: Hit, state: Pick<State, 'cached'>): FoundHit => ({
   ...(hit.doc?.docId && { cached: Boolean(state.cached[hit.doc.docId]) }),
 });
 
-/** How many hits of each kind the whole result holds, whatever page is asked for (the window's per-type counts). */
+/** How many hits of each kind the whole result holds, whatever page is asked for (counts by kind). */
 export function hitCounts(hits: Hit[]): Record<HitKind, number> {
   const counts: Record<HitKind, number> = { deal: 0, finding: 0, item: 0, question: 0, document: 0 };
   for (const hit of hits) counts[hit.kind]++;
@@ -72,16 +72,16 @@ export const SearchDeal = defineAction({
   run: async (store, input): Promise<Result<Found>> => {
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;
-    // the window searches only the person's own deals (others are joined through Add deal)
+    // Search only the person's own deals. Other deals can be joined.
     if (!isMine(store.get(), input.dealId)) return fail(notFound('This deal is not in your deals', input.dealId));
     await loadDealForSearch(store, input.dealId);
-    // the window's load reads the checklist once; a failed read is read again here, so a recovered service is searched
+    // Reload a failed checklist read before searching so a recovered service can contribute its results.
     const needsRows = !hasOwnItems(store.get(), input.dealId);
     if (needsRows && store.get().checklists[input.dealId] === 'failed') await store.refreshChecklist(input.dealId);
     const unread = unreadFailure(store, input.dealId);
     if (unread) return fail(unread);
     const page = input.page ?? 1;
-    // an empty query matches every record in the window's search, which lists deals; here it matches nothing
+    // An empty deal search matches nothing.
     const hits = fold(input.query) ? allHits(store.get(), input.query, input.dealId) : [];
     const first = (page - 1) * GROUP_PAGE;
     const shown = hits.slice(first, first + GROUP_PAGE).map((hit) => foundHit(hit, store.get()));

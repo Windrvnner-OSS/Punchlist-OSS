@@ -1,11 +1,4 @@
-// Finds the vendor and service names written in screen code, for tests/app/vendorNames.test.ts and
-// tests/app/vendorModelNames.test.ts (which also covers the model labels exposed by the session).
-// It reads the string literals, template parts and JSX text of src/ui/**/*.ts(x) and src/app/**/*.ts(x) as written.
-// Code that names a provider elsewhere is not flagged. Not scanned: text written outside src/ui and src/app that can
-// still reach a screen, such as the control-file startup errors in src/control.ts and backend error messages.
-// Not read: comments, files that are not TypeScript (html, css, json), names
-// reached through variables or identifiers, a name split across a concatenation, or a name with a digit attached
-// (`gpt4o`, `claude3`).
+// Finds provider names in app and CLI strings, excluding backend routing and comments.
 import { readdirSync } from 'node:fs';
 import { parseSync, Visitor } from 'vite';
 
@@ -51,11 +44,11 @@ export function vendorMatchesIn(file: string, source: string): VendorMatch[] {
   return found;
 }
 
-const SCREEN_SOURCE = /^src\/(ui|app)\//;
+const APP_SOURCE = /^src\/(app|cli)\//;
 
-/** The vendor matches of each file among `files` that is under src/ui or src/app; other files are not read. */
-export function screenVendorMatches(files: string[], readSource: (file: string) => string): VendorMatch[] {
-  return files.filter((file) => SCREEN_SOURCE.test(file)).flatMap((file) => vendorMatchesIn(file, readSource(file)));
+/** The vendor matches of each file among `files` that is under src/app or src/cli; other files are not read. */
+export function appVendorMatches(files: string[], readSource: (file: string) => string): VendorMatch[] {
+  return files.filter((file) => APP_SOURCE.test(file)).flatMap((file) => vendorMatchesIn(file, readSource(file)));
 }
 
 /** Every TypeScript source under src, with `/` separators. */

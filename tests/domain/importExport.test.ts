@@ -1,31 +1,58 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
-import { parseDate, prepareImport, suggestMapping, questionsSheet, findingsSheet } from '../../src/domain/importExport';
+import { prepareImport, suggestMapping, questionsSheet, findingsSheet } from '../../src/domain/importExport';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
 import { Finding, Question } from '../../src/domain/model';
 
-describe('parseDate', () => {
-  it('accepts unambiguous dates with a full year', () => {
-    expect(parseDate('2026-11-01')).toBe('2026-11-01');
-    expect(parseDate('11/02/2026')).toBe('2026-11-02');      // month first
-    expect(parseDate('31/12/2026')).toBe('2026-12-31');      // only day-first is possible
-    expect(parseDate('Nov 1, 2026')).toBe('2026-11-01');
-    expect(parseDate('October 3, 2026')).toBe('2026-10-03');
-    expect(parseDate('Sept 5, 2026')).toBe('2026-09-05');
-    expect(parseDate('')).toBe('');
+const dateMapping = suggestMapping(['Question', 'Received']);
+
+function importReceived(date: string, precedingDate?: string) {
+  const table = precedingDate ? [['Earlier question', precedingDate], ['Question', date]] : [['Question', date]];
+  const result = prepareImport(table, dateMapping, undefined, { today: '2026-12-31' });
+  return { received: result.rows.at(-1)?.received, badDates: result.badDates };
+}
+
+describe('spreadsheet import dates', () => {
+  it.each([
+    ['2026-11-01', '2026-11-01'],
+    ['31/12/2026', '2026-12-31'],
+    ['Nov 1, 2026', '2026-11-01'],
+    ['October 3, 2026', '2026-10-03'],
+    ['Sept 5, 2026', '2026-09-05'],
+    ['', ''],
+    ['2-Nov-2026', '2026-11-02'],
+    ['02-Nov-26', '2026-11-02'],
+    ['2026/11/02', '2026-11-02'],
+    ['2026.11.2', '2026-11-02'],
+    ['Nov 2nd 2026', '2026-11-02'],
+    ['November 3rd, 2026', '2026-11-03'],
+    ['21st Nov 2026', '2026-11-21'],
+    ['Nov-02-2026', '2026-11-02'],
+    ['13/02/26', '2026-02-13'],
+    ['11/14/2026 12:00:00', '2026-11-14'],
+    ['11/14/2026 3:30 PM', '2026-11-14'],
+    ['Nov 14, 2026 09:15', '2026-11-14'],
+    ['2026/11/14 23:59:59.5', '2026-11-14'],
+  ])('imports "%s" as "%s"', (raw, received) => {
+    expect(importReceived(raw)).toEqual({ received, badDates: 0 });
   });
-  it('reads the other common ways of writing a date', () => {
-    for (const [typed, iso] of [['2-Nov-2026', '2026-11-02'], ['02-Nov-26', '2026-11-02'], ['2026/11/02', '2026-11-02'], ['2026.11.2', '2026-11-02'], ['Nov 2nd 2026', '2026-11-02'], ['November 3rd, 2026', '2026-11-03'], ['21st Nov 2026', '2026-11-21'], ['Nov-02-2026', '2026-11-02']]) expect([typed, parseDate(typed)]).toEqual([typed, iso]);
-    // a two-digit year is read as Excel reads it, and the day and month in the order four-digit years are
-    expect(parseDate('11/02/26')).toBe('2026-11-02'); expect(parseDate('13/02/26')).toBe('2026-02-13'); expect(parseDate('02.11.26')).toBe(parseDate('02.11.2026')); expect(parseDate('1/2/99')).toBe('1999-01-02');
+
+  it.each([
+    ['11/02/2026', '2026-11-01', '2026-11-02'],
+    ['11/02/26', '2026-11-01', '2026-11-02'],
+    ['02.11.26', '2026-11-01', '2026-11-02'],
+    ['02.11.2026', '2026-11-01', '2026-11-02'],
+    ['1/2/99', '1999-01-01', '1999-01-02'],
+  ])('uses the preceding date to settle "%s"', (raw, preceding, received) => {
+    expect(importReceived(raw, preceding)).toEqual({ received, badDates: 0 });
   });
-  it('reads a date with a time as its date', () => {
-    for (const [typed, iso] of [['11/14/2026 12:00:00', '2026-11-14'], ['11/14/2026 3:30 PM', '2026-11-14'], ['Nov 14, 2026 09:15', '2026-11-14'], ['2026/11/14 23:59:59.5', '2026-11-14']]) expect([typed, parseDate(typed)]).toEqual([typed, iso]);
-    for (const bad of ['11/14/2026 25:00', '12:00:00', '11/31/2026 12:00:00']) expect([bad, parseDate(bad)]).toEqual([bad, null]);
-  });
-  it('rejects impossible or year-less dates instead of changing them', () => {
-    for (const bad of ['2026-99-99', '31/02/2026', 'Feb 31, 2026', 'April 31, 2026', 'Nov 1', '1 Nov', 'soon', '44866']) expect(parseDate(bad)).toBeNull();
+
+  it.each([
+    '2026-99-99', '31/02/2026', 'Feb 31, 2026', 'April 31, 2026', 'Nov 1', '1 Nov', 'soon', '44866',
+    '11/14/2026 25:00', '12:00:00', '11/31/2026 12:00:00',
+  ])('reports "%s" as unread without changing it into a date', (raw) => {
+    expect(importReceived(raw)).toEqual({ received: '', badDates: 1 });
   });
 });
 
@@ -238,9 +265,9 @@ describe('prepareImport', () => {
 describe('a month written as a word', () => {
   it('is read only as its full name or its three-letter abbreviation, as Excel takes it', () => {
     const named = ['Jun 3 2026', 'June 3, 2026', '3 Sept 2026', '3-Sep-2026'];
-    for (const text of named) expect(parseDate(text), text).not.toBeNull();
+    for (const text of named) expect(importReceived(text).badDates, text).toBe(0);
     const notMonths = ['Junk 3 2026', 'Marching 3 2026', '3 Decimal 2026', 'Mayhem 3 2026'];
-    for (const text of notMonths) expect(parseDate(text), text).toBeNull();
+    for (const text of notMonths) expect(importReceived(text).badDates, text).toBe(1);
   });
 });
 

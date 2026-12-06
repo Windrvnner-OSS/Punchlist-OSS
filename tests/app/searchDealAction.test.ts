@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Searching one deal is an action: it returns the deal's hits, a page at a time, as data (#1629).
 import { describe, expect, it } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { DEAL_LOAD_FAILED } from '../../src/app/dealLoadFailed';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
@@ -9,7 +9,7 @@ import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { SetDealMember } from '../../src/app/commands/members';
 import { allHits, GROUP_PAGE } from '../../src/app/search';
-import { mockDocId } from '../../src/adapters/mocks';
+import { mockDocId } from '../adapters/mocks';
 import { emptyDeal, FINDINGS, largeDeal, make, refusal } from './dealKit';
 import { scaleQuestionText } from '../fixtures/qaScale';
 
@@ -26,13 +26,13 @@ const search = (made: Made, input: { query: string; page?: number }, dealId = ma
   SearchDeal.run(made.store, { dealId, ...input });
 
 describe('the search deal action', () => {
-  it('is in the catalog as an action that the window does not ask about', () => {
+  it('is a catalog action that requires no confirmation', () => {
     const found = CATALOG.find((entry) => entry.name === 'SearchDeal');
     expect(found).toBe(SearchDeal);
     expect(found).toMatchObject({ kind: 'action', confirms: false });
   });
 
-  it('pages a word in 150 findings: 3 pages of 50, disjoint and in the window order', async () => {
+  it('returns 150 matching findings in three disjoint pages of 50 in the Store hit order', async () => {
     const made = await twoDeals();
     const everything = allHits(made.store.get(), 'finding', made.first).map((hit) => hit.key);
     expect(everything.length).toBe(FINDINGS);

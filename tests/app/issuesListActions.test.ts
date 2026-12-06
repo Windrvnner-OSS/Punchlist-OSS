@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { NOTHING_TO_IMPORT } from '../../src/app/commands/importQuestions';
 import { DeleteFinding } from '../../src/app/commands/findings';
 import { Undo } from '../../src/app/commands/undo';

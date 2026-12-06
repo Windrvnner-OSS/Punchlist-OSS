@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { make } from './conversationsKit';
 
 describe('conversations', () => {

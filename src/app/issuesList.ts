@@ -1,4 +1,4 @@
-import { WORKSTREAMS, type ListPoint } from '../domain/model';
+import { WORKSTREAMS } from '../domain/model';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { DocumentRef, IssuePoint } from '../ports';
 import { ImportIssuesList } from './commands/issuesList';
@@ -113,13 +113,4 @@ export function numberedIssuesLists(findings: ReturnType<typeof dealFindings>, c
   if (candidate && !names.has(candidate.docId)) names.set(candidate.docId, candidate.doc);
   return [...names].sort(([first], [second]) => first.localeCompare(second))
     .map(([doc, name], at) => ({ doc, name, number: at + 1 }));
-}
-
-/** A finding's points by list, as each list's file is its own list: two saved under one name get a heading each. */
-export function pointsByList(marks: ListPoint[]): { title: string; points: ListPoint[] }[] {
-  const docs = [...new Set(marks.map((mark) => mark.doc))];
-  return docs.map((doc) => {
-    const points = marks.filter((mark) => mark.doc === doc);
-    return { title: issuesListTitle(points[0].list), points };
-  });
 }

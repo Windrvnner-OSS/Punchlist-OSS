@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Previewing and applying a Q&A import are actions: the preview writes nothing, the apply reports what it did (#1627).
 import { describe, expect, it } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { DeleteQuestion } from '../../src/app/commands/questions';
@@ -102,7 +102,7 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     const { store, dealId } = await dealWithDeleted();
     const rows = mixedRows();
     rows[24] = { ...rows[24], workstream: 'Legal' };
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const preview = (list: string, page: number) => peer.dispatch({
       name: 'PreviewQaImport', input: { ...input(dealId, rows), list, page },
     });
@@ -145,7 +145,7 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     const { store, dealId } = await dealWithDeleted();
     const rows = mixedRows();
     rows[MATCHING] = { ...rows[MATCHING], response: 'Restored response.' };
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const changes = await peer.dispatch({
       name: 'PreviewQaImport', input: { dealId, rows, list: 'changes', page: 41 },
     });

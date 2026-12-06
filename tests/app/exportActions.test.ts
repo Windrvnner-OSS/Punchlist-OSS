@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ExportFindings } from '../../src/app/actions/exportFindings';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { dealQuestions } from '../../src/app/state';
-import { admittedPolicy, hostedPolicy } from '../../src/app/catalogPolicy';
+import { hostedPolicy } from '../../src/app/catalogPolicy';
 import { entryFor, TYPED_NAMES } from '../../src/app/typedNames';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import type { SpreadsheetCodec } from '../../src/ports';
@@ -118,9 +118,8 @@ describe.each(codecs)('$ext exports', ({ ext, makeCodec, available }) => {
 });
 
 const publicExports = ['ExportQuestions', 'ExportFindings', 'MakeDealMemo'];
-it.each(publicExports)('admits %s for both hosted and outside callers', (name) => {
-  expect(admittedPolicy(name, 'outside')).toMatchObject({ disposition: 'both', reference: 'dealId' });
-  expect(hostedPolicy(name)).toMatchObject({ reference: 'dealId' });
+it.each(publicExports)('admits %s in the hosted catalog', (name) => {
+  expect(hostedPolicy(name)).toMatchObject({ disposition: 'public', reference: 'dealId' });
 });
 
 it.each([

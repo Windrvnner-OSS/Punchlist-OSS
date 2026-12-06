@@ -1,11 +1,11 @@
 // @vitest-environment node
-import { deferred } from '../desktop/hostLifecycleHarness';
-import { windowCatalog } from '../../src/app/windowCatalog';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { preview } from './recordCatalogFixture';
+import { deferred } from '../host/hostLifecycleHarness';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AddFolders, CreateDeal, DeleteDeal, RecordIndexingProgress, RemoveFolder, RestoreFolder,
 } from '../../src/app/commands/deals';
-import { openDeleteDeal } from '../../src/app/dealSetup';
 import { fail, ok } from '../../src/domain/result';
 import { PORTFOLIO_ASSETS } from '../fixtures/portfolioQuestions';
 import { pc } from './pcs';
@@ -35,15 +35,16 @@ async function createFixtureDeal(
   return { deal: Object.values(store.get().deals).find(({ id }) => !before.has(id)) };
 }
 
-describe('folder actions run without a window', () => {
+describe('folder actions', () => {
   it('does not leave deletion available when the snapshot read rejects', async () => {
     const { store, repo } = await fixture();
     const { deal } = await createFixtureDeal(store, form);
     const message = 'The delete snapshot is unavailable';
     vi.spyOn(repo, 'seen').mockRejectedValue(new Error(message));
-    await openDeleteDeal(store, deal!.id);
-    expect(store.get().ui.deleteDeal).toBeNull();
-    expect(store.get().ui.toasts.at(-1)?.text).toBe(message);
+    const catalog = createCatalogSession(store);
+    expect(await catalog.dispatch({ name: 'DeleteDeal', input: { dealId: deal!.id } })).toMatchObject({
+      ok: false, error: { message },
+    });
     expect(store.get().deals[deal!.id]).toBeDefined();
   });
 
@@ -102,32 +103,26 @@ describe('deal checks with the repository and document service', () => {
     const { deal } = await createFixtureDeal(store, form);
     const old = deferred<Awaited<ReturnType<NonNullable<typeof repo.seen>>>>();
     vi.spyOn(repo, 'seen').mockImplementationOnce(() => old.promise);
-    const opening = openDeleteDeal(store, deal!.id);
-    store.ui({ deleteDeal: null });
-    await openDeleteDeal(store, deal!.id);
-    const current = store.get().ui.deleteDeal;
+    const catalog = createCatalogSession(store);
+    const request = { name: 'DeleteDeal', input: { dealId: deal!.id } };
+    const opening = catalog.dispatch(request);
+    const current = await preview(catalog, request);
     old.resolve(fail({ kind: 'failed', message: 'Old read failed' }));
-    await opening;
-    expect(current?.receipt).toBeDefined();
-    expect(store.get().ui.deleteDeal).toEqual(current);
+    expect(await opening).toMatchObject({ ok: false });
+    expect(catalog.hasReceipt(current.receipt)).toBe(true);
   });
 
-  it('captures what the PC saw when deletion opened and preserves the typed name', async () => {
+  it('captures what the PC saw when deletion was first previewed', async () => {
     const { store, repo } = await fixture();
     const { deal } = await createFixtureDeal(store, form);
     const match = deal!.name;
     const seen = vi.spyOn(repo, 'seen');
-    const opening = openDeleteDeal(store, deal!.id);
-    expect(store.get().ui.deleteDeal).toMatchObject({ dealId: deal!.id, typed: '' });
-    store.ui((ui) => ({ deleteDeal: { ...ui.deleteDeal!, typed: match } }));
-    await opening;
-    const dialog = store.get().ui.deleteDeal!;
-    expect(dialog).toMatchObject({ typed: match, receipt: expect.any(String) });
+    const catalog = createCatalogSession(store);
+    const dialog = await preview(catalog, { name: 'DeleteDeal', input: { dealId: deal!.id } });
     expect(seen).toHaveBeenCalledExactlyOnceWith(deal!.id);
-    const catalog = windowCatalog(store);
-    expect(await catalog.confirm(dialog.receipt!, { kind: 'typeName', name: 'Lucérne' })).toMatchObject({ ok: false });
+    expect(await catalog.confirm(dialog.receipt, { kind: 'typeName', name: 'Lucérne' })).toMatchObject({ ok: false });
     expect(store.get().deals[deal!.id]).toBeDefined();
-    const final = await catalog.confirm(dialog.receipt!, { kind: 'typeName', name: match });
+    const final = await catalog.confirm(dialog.receipt, { kind: 'typeName', name: match });
     if (!final.ok || final.value.kind !== 'confirmation') throw new Error('Expected final delete confirmation');
     expect(await catalog.confirm(final.value.receipt, { kind: 'approve' })).toMatchObject({ ok: true });
     expect(store.get().deals[deal!.id]).toBeUndefined();
@@ -156,9 +151,8 @@ it.each(changedNames)('DeleteDeal rejects %s and accepts the exact name', async 
 it.each(changedNames)('typeName rejects %s and accepts the exact name', async (_change, name) => {
   const { store } = await fixture();
   const { deal } = await createFixtureDeal(store, form);
-  await openDeleteDeal(store, deal!.id);
-  const receipt = store.get().ui.deleteDeal!.receipt!;
-  const catalog = windowCatalog(store);
+  const catalog = createCatalogSession(store);
+  const { receipt } = await preview(catalog, { name: 'DeleteDeal', input: { dealId: deal!.id } });
   expect(await catalog.confirm(receipt, { kind: 'typeName', name })).toMatchObject(nameMismatch);
   expect(await catalog.confirm(receipt, { kind: 'typeName', name: deal!.name })).toMatchObject({
     ok: true, value: { kind: 'confirmation', stage: 'deleteFinal' },
@@ -174,9 +168,8 @@ it('requires exact delete confirmation across 120 deal names', async () => {
     for (const area of areas) {
       const name = `Project ${project} ${area}`;
       const { deal } = await createFixtureDeal(store, { ...form, name });
-      await openDeleteDeal(store, deal!.id);
-      const receipt = store.get().ui.deleteDeal!.receipt!;
-      const catalog = windowCatalog(store);
+      const catalog = createCatalogSession(store);
+      const { receipt } = await preview(catalog, { name: 'DeleteDeal', input: { dealId: deal!.id } });
       const altered = `Project  ${project} ${area}`;
       expect(await catalog.confirm(receipt, { kind: 'typeName', name: altered }), name).toMatchObject(nameMismatch);
       expect(await catalog.confirm(receipt, { kind: 'typeName', name }), name).toMatchObject({

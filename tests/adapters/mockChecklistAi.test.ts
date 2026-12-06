@@ -2,7 +2,7 @@
 // suites run on, so it must behave as strictly as the model is told to, and stay quick on a list of deal size: a list of
 // 2,000 items worded alike once paired nearly every item with every other and froze the import.
 import { describe, it, expect } from 'vitest';
-import { mockAi } from '../../src/adapters/mocks';
+import { mockAi } from './mocks';
 
 const ai = mockAi({ latency: [0, 0] });
 const pairs = async (items: string[], against: string[] = []) => { const r = await ai.sameMeaning!({ items, against }); if (!r.ok) throw new Error(r.error.message); return r.value.pairs.map((p) => [p.a, p.b, p.inAgainst]); };

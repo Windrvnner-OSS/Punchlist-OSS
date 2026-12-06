@@ -1,7 +1,7 @@
 import { meaningLines, meaningWindows } from './meaningChunks';
 import type { MeaningSearch } from './meaningSearch';
 
-// Bound the number of finished windows sent per acknowledgment (#1823).
+// Bound the number of finished Stores sent per acknowledgment (#1823).
 const BATCH_SIZE = 32;
 
 export async function ingestMeaning(

@@ -1,6 +1,6 @@
 /**
  * One answer of the chat agent (agent.ts) as it is worked out: the documents a model was given, cited by id, the
- * steps the window shows, what each tool found for the main session, and the read tool, which attaches documents to
+ * steps returned through the catalog, what each tool found for the main session, and the read tool, which attaches files to
  * the main session's next turn.
  */
 import type { ModelThread, ResearchStep } from '../ports';

@@ -1,6 +1,6 @@
 [
   {
-    "file": "tests/desktop/folder.test.ts",
+    "file": "tests/host/folder.test.ts",
     "kind": "skipped",
     "line": "the Punchlist folder finds a folder it cannot list, and one it cannot write to, by trying",
     "count": 1,
