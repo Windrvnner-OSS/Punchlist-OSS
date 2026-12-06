@@ -751,17 +751,19 @@ deal's number is refused until `deals` is run. Every request carries the deal ex
 ### Model usage
 
 Each completed model run, including one that ends in failure after making calls, appends one line to
-`usage.jsonl` in the PC's local folder. The counts come from the model service, including those for retries and
-split calls. A call that no entry wraps as a run is logged as a run of its own kind. The log is not synced.
+the newest numbered usage file in the PC's local folder. The counts come from the model service, including those for
+retries and split calls. A call that no entry wraps as a run is logged as a run of its own kind. The log is not synced.
 One control-file switch, `debug.usageLog` (on by default), turns the log on or off. Off, nothing is appended and
 `punchlist usage` shows only the lines already there; the in-memory totals still count.
 Each call row of a line is written as a list of its eleven counts, without their names. The log is numbered files
 (`usage.1.jsonl`, `usage.2.jsonl`, ...) and runs are added to the highest. When a run would take that file past half of
 `debug.usageLogBytes` (20 MB by default), or the two newest files past it, the next number is created exclusively, so
-of several processes that decide together exactly one succeeds and the others add to its file. Only then are the files
-two or more numbers behind deleted (the previous one too if the new run alone would take the two past the cap). A
-deletion never touches a file anyone still adds to, and nothing is rewritten, so a run another process adds meanwhile
-is kept. Each run is written with a leading newline, so a torn line left by a stopped process stays a line of its own.
+of several processes that decide together exactly one succeeds and the others add to its file. Once the run is in the
+new file, every file but the previous one is deleted (the previous one too if the new run alone would take the two
+past the cap), so a run that cannot be added deletes nothing. Nothing is rewritten, so a run another process adds
+meanwhile is kept; a process that stops between choosing a file and adding to it while three or more rotations pass
+(tens of megabytes of runs) is the one case that can lose its run. Each run is written with a leading newline, so a
+torn line left by a stopped process stays a line of its own. A read that finds a listed file deleted lists again.
 The oldest runs leave the totals once deleted.
 
 The file fingerprint cache (`hashes.json`: a table of folders, and one entry per file pointing at its folder with

@@ -68,29 +68,33 @@ function generationsOf(local: UsageFolder): number[] {
 
 const sizeOf = (local: UsageFolder, generation: number) => Math.max(0, local.size(nameOf(generation)));
 
+/** Where a run goes, and what to do once it has been added. */
+interface Placement { target: string; afterAdding?: () => void }
+
 /**
  * Where the next run goes. Once the newest file would pass half the cap, or the two newest would pass the cap, a
  * newer file is created exclusively, so of several processes that decide together exactly one succeeds and the others
- * add to its file; only then are the files two or more generations behind deleted (and the previous one too when the
- * new run alone would take the two past the cap). A deletion therefore never touches a file that anyone still adds
- * to, and nothing is rewritten. A folder that cannot create exclusively or remove keeps one growing file.
+ * add to its file. Only after the run is in the new file are the older files deleted: every file but the previous
+ * one, which goes too when the new run alone would take the two past the cap. A deletion therefore never touches a
+ * file anyone is still choosing to add to, and a run that cannot be added deletes nothing. Nothing is rewritten. A
+ * folder that cannot create exclusively or remove keeps one growing file.
  */
-function targetFor(local: UsageFolder, run: string): string {
+function placementFor(local: UsageFolder, run: string): Placement {
   const generations = generationsOf(local);
   const current = generations.at(-1) ?? 1;
   const cap = control.debug.usageLogBytes;
   const runSize = Buffer.byteLength(run);
   const size = sizeOf(local, current);
-  const both = size + sizeOf(local, current - 1) + runSize;
-  const wanted = (size > 0 && size + runSize > cap / 2) || both > cap;
-  if (!wanted || !local.createExclusive || !local.remove) return nameOf(current);
+  const previous = generations.length > 1 ? sizeOf(local, generations.at(-2) ?? current) : 0;
+  const wanted = (size > 0 && size + runSize > cap / 2) || size + previous + runSize > cap;
+  if (!wanted || !local.createExclusive || !local.remove) return { target: nameOf(current) };
   try {
     local.createExclusive(nameOf(current + 1));
   } catch {
-    return nameOf(generationsOf(local).at(-1) ?? current); // another process rotated first, or the next run tries
+    return { target: nameOf(generationsOf(local).at(-1) ?? current) }; // another process rotated first
   }
-  dropOlder(local, generations, size + runSize > cap ? current : current - 1);
-  return nameOf(current + 1);
+  const through = size + runSize > cap ? current : current - 1;
+  return { target: nameOf(current + 1), afterAdding: () => dropOlder(local, generations, through) };
 }
 
 /** Deletes every file numbered up to `through`; one that cannot be deleted is deleted by a later rotation. */
@@ -102,20 +106,31 @@ function dropOlder(local: UsageFolder, generations: number[], through: number): 
   }
 }
 
+/** Every file's lines, oldest first. A file deleted by a rotation after it was listed makes the listing start over. */
+function readGenerations(local: UsageFolder): UsageEntry[] {
+  for (let attempt = 0; ; attempt++) {
+    const generations = generationsOf(local);
+    const texts = generations.map((generation) => local.read(nameOf(generation)));
+    if (texts.includes(null) && attempt < 3) continue;
+    return generations.flatMap((generation, index) => {
+      const where = generations.length > 1 && index < generations.length - 1 ? ` (${nameOf(generation)})` : '';
+      return entriesOf(texts[index] ?? '', where);
+    });
+  }
+}
+
 export function usageLog(local: UsageFolder) {
   return {
     append(entry: UsageRun) {
       // A leading newline keeps a torn line another process left half done apart from this run.
       const text = `\n${encodedRun(entry)}\n`;
-      local.append(targetFor(local, text), text);
+      const { target, afterAdding } = placementFor(local, text);
+      local.append(target, text);
+      afterAdding?.();
     },
     async read(filter?: UsageFilter): Promise<UsageEntry[]> {
       // Each file is split on its own, so a torn last line of one file never joins the first of the next.
-      const generations = generationsOf(local);
-      const entries = generations.flatMap((generation, index) => {
-        const where = generations.length > 1 && index < generations.length - 1 ? ` (${nameOf(generation)})` : '';
-        return entriesOf(local.read(nameOf(generation)) ?? '', where);
-      });
+      const entries = readGenerations(local);
       return entries.filter((entry) => 'error' in entry || matchesUsage(entry, filter));
     },
   };

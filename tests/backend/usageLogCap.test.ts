@@ -187,3 +187,49 @@ it('rotates on a real folder', async () => {
   expect(readdirSync(dir).length).toBeLessThanOrEqual(3);
   expect((await names(log)).at(-1)).toBe('run-80');
 });
+
+it('keeps the saved runs when the run that rotates cannot be added', async () => {
+  cap.bytes = 3_000;
+  const folder = memoryFolder();
+  const log = usageLog(folder as never);
+  let n = 0;
+  while (folder.list().length < 2 || total(folder) < cap.bytes * 0.75) log.append(run(`early-${++n}`, 1));
+  while (folder.size(folder.list().sort().at(-1) ?? '') < cap.bytes / 2 - 150) log.append(run(`early-${++n}`, 1));
+  const before = await names(log);
+  const failing = {
+    ...folder,
+    append: (key: string, text: string) => {
+      if (folder.size(key) === 0) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      folder.append(key, text);
+    },
+  };
+  expect(() => usageLog(failing as never).append(run('lost', 1))).toThrow();
+  expect(await names(log)).toEqual(before);
+});
+
+it('counts the two newest files against the cap when a deleted file left a gap in the numbers', async () => {
+  cap.bytes = 1_200;
+  const folder = memoryFolder();
+  folder.files.set('usage.1.jsonl', `${'x'.repeat(799)}\n`);
+  folder.files.set('usage.4.jsonl', `${'y'.repeat(249)}\n`);
+  usageLog(folder as never).append(run('next', 1));
+  expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
+});
+
+it('reads the whole log when a rotation deletes files between listing and reading them', async () => {
+  cap.bytes = 3_000;
+  const folder = memoryFolder();
+  const log = usageLog(folder as never);
+  for (let n = 1; n <= 12; n++) log.append(run(`run-${n}`, 1));
+  const listing = folder.list();
+  let listed = 0;
+  const reading = {
+    ...folder,
+    list: () => (listed++ === 0 ? listing : folder.list()),
+    read: (key: string) => {
+      if (listed === 1) for (let n = 13; n <= 40; n++) usageLog(folder as never).append(run(`run-${n}`, 1));
+      return folder.read(key);
+    },
+  };
+  expect((await names(usageLog(reading as never))).at(-1)).toBe('run-40');
+});
