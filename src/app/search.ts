@@ -8,6 +8,7 @@ import { type State, dealQuestions, dealFindings, dealTwinLabels, myDeals } from
 import { findingTextWithoutNumericMarkers } from '../domain/cite';
 import { docKey, type Deal, type Finding, type Question } from '../domain/model';
 import { wordStartSearch } from '../domain/words';
+import { comparisonKey } from '../domain/names';
 import type { Item } from '../domain/checklist';
 
 export type HitKind = 'deal' | 'finding' | 'item' | 'question' | 'document';
@@ -40,14 +41,20 @@ export const GROUP_PAGE = 50;
 
 type SearchItem = { id: string; text: string };
 
-/** Group the checklist items once per search in their original order (#2, #1889). */
+const groupsByItems = new WeakMap<Record<string, Item>, Map<string, Item[]>>();
+const itemKeys = new WeakMap<SearchItem, string>();
+
+/** Group immutable checklist records in their original order (#2, #1889). */
 function itemsByDeal(items: Record<string, Item>) {
+  const cached = groupsByItems.get(items);
+  if (cached) return cached;
   const groups = new Map<string, Item[]>();
   for (const item of Object.values(items)) {
     const group = groups.get(item.dealId);
     if (group) group.push(item);
     else groups.set(item.dealId, [item]);
   }
+  groupsByItems.set(items, groups);
   return groups;
 }
 
@@ -135,15 +142,25 @@ function checklistItems(state: State, dealId: string, own: SearchItem[] | undefi
 
 type TitleRanks = [Hit[], Hit[], Hit[]];
 
+/** Fold a wording once for the lifetime of its record (#1889). */
+function itemKey(item: SearchItem): string {
+  const cached = itemKeys.get(item);
+  if (cached !== undefined) return cached;
+  const key = comparisonKey(item.text);
+  itemKeys.set(item, key);
+  return key;
+}
+
 function addItemHits(
-  items: SearchItem[], dealId: string, rankOf: ReturnType<typeof wordStartSearch>['rank'],
+  items: SearchItem[], dealId: string, rankOf: ReturnType<typeof wordStartSearch>['rankKey'],
   inDeal: InDeal, hits: TitleRanks,
 ) {
   let here: DealPlace | undefined;
   for (const item of items) {
-    const rank = rankOf(item.text);
+    const rank = rankOf(itemKey(item));
     if (rank === 2) continue;
-    hits[rank].push({ key: `item|${dealId}|${item.id}`, kind: 'item', title: item.text, ...(here ??= inDeal()) });
+    const { where, place } = here ??= inDeal();
+    hits[rank].push({ key: `item|${dealId}|${item.id}`, dealId, kind: 'item', title: item.text, where, place });
   }
 }
 
@@ -152,7 +169,7 @@ function gather(state: State, query: string, dealId?: string): Hit[] {
   const twinOf = dealTwinLabels(Object.values(state.deals));
   const deals = dealsToWalk(state, dealId);
   if (!query.trim()) return deals.map((deal) => dealHit(deal, twinOf));
-  const { matches, rank } = wordStartSearch(query);
+  const { matches, rank, rankKey } = wordStartSearch(query);
   const hits: TitleRanks = [[], [], []];
   const items: TitleRanks = [[], [], []];
   const checklistByDeal = itemsByDeal(state.items);
@@ -163,9 +180,9 @@ function gather(state: State, query: string, dealId?: string): Hit[] {
     const inDeal = hitLocation(deal, twinOf);
     for (const hit of findingHits(dealFindings(state, id), matches, inDeal)) add(hit);
     for (const hit of questionHits(dealQuestions(state, id), matches, inDeal)) add(hit);
-    addItemHits(checklistItems(state, id, checklistByDeal.get(id)), id, rank, inDeal, items);
+    addItemHits(checklistItems(state, id, checklistByDeal.get(id)), id, rankKey, inDeal, items);
   }
-  return [...hits.flat(), ...items.flat()];
+  return hits[0].concat(hits[1], hits[2], items[0], items[1], items[2]);
 }
 
 /** Load one deal's records for search, and its check's items too when it has none of its own (no AI calls). */

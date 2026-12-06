@@ -55,10 +55,9 @@ export function wordStartSearch(typed: string) {
   const query = comparisonKey(typed.trim());
   const leadingSeparator = !LETTER_OR_NUMBER.test(String.fromCodePoint(query.codePointAt(0) ?? 0));
   const hasWord = LETTER_OR_NUMBER.test(query);
-  const rank = (input: string): WordStartRank => {
+  const rankKey = (text: string): WordStartRank => {
     if (!query) return 0;
     if (!hasWord) return 2;
-    const text = comparisonKey(input);
     for (let offset = text.indexOf(query); offset >= 0; offset = text.indexOf(query, offset + 1)) {
       // Use a Unicode lookbehind so a supplementary-plane letter still counts as one letter.
       INSIDE_WORD.lastIndex = offset;
@@ -66,7 +65,8 @@ export function wordStartSearch(typed: string) {
     }
     return 2;
   };
-  return { rank, matches: (text: string) => rank(text) !== 2 };
+  const rank = (input: string) => rankKey(comparisonKey(input));
+  return { rank, rankKey, matches: (text: string) => rank(text) !== 2 };
 }
 
 export const wordStartMatcher = (typed: string): ((text: string) => boolean) => wordStartSearch(typed).matches;
