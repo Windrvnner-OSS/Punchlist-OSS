@@ -33,7 +33,7 @@ async function fixture(affected = false) {
       .map(({ docId, name }) => ({ docId, name, read: () => new TextEncoder().encode(name) })),
     attachedRoom: () => 'Attachments',
   };
-  const ai = nodeAi({ repo, service, keeper, docs });
+  const ai = nodeAi({ repo, service, keeper, docs, retry: { sleep: async () => {} } });
   const deal = { id: 'd1', name: 'Project Recovery' };
   const texts = portfolioQuestions();
   const findings: Transaction['writes'] = texts.slice(0, 105).map((title, index) => ({
