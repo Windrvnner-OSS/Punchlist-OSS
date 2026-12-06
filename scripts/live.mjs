@@ -4,7 +4,7 @@
 //   npm run e2e:live                                   the live pipeline test (tests/e2e/live.test.ts)
 //   npm run e2e:live -- tests/e2e/live-agent.test.ts   another live test, or several
 // The key comes from PUNCHLIST_AI_KEY, a file named in PUNCHLIST_AI_KEY_FILE, or the project's .env (git ignores it); it is never written anywhere.
-// Light by default (every call to Haiku, with a cap on calls). PUNCHLIST_LIVE_ROUTING=1 tests the three tiers on three models.
+// Live tests only: light by default (every call to Haiku, with a cap on calls). PUNCHLIST_LIVE_ROUTING=1 tests the three tiers on three models.
 import { spawnSync } from 'node:child_process';
 import { aiKey } from './aiKey.mjs';
 const key = aiKey();

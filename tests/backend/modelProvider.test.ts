@@ -3,14 +3,16 @@ import { expect, it } from 'vitest';
 import { envKey, liveModels, modelService } from '../../src/backend/model';
 import { StandInService } from '../../src/backend/service';
 
-it('runs on Claude when a key is in the environment of a live run, every tier on the fast model unless routing is asked for', async () => {
+it('runs on Claude when a key is in the environment of a live run, every tier on the fast model', async () => {
   expect(modelService({ env: {} }).service).toBeInstanceOf(StandInService);
   const blankKey = { PUNCHLIST_LIVE: '1', PUNCHLIST_AI_KEY: '  ' };
   expect(modelService({ env: blankKey }).service).toBeInstanceOf(StandInService);
   const claude = modelService({ env: { PUNCHLIST_LIVE: '1', PUNCHLIST_AI_KEY: 'test-key-not-real' } });
   // only the Claude connector counts its use
   expect(claude.service).toHaveProperty('use');
-  expect((await claude.service.models()).fast).toBeTruthy();
+  const models = await claude.service.models();
+  expect(models.fast).toBeTruthy();
+  expect([models.standard, models.thorough]).toEqual([models.fast, models.fast]);
 });
 
 // a key merely set in the shell made every check run paid calls; only a run that asks with PUNCHLIST_LIVE=1 uses it

@@ -125,7 +125,8 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   until deleted and are ineligible for zero data retention.
 - **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to Anthropic API model IDs.
   Each tier uses its own model, as on every other service. Only the live tests send every tier to
-  `models.fast` (Haiku); `PUNCHLIST_LIVE_ROUTING=1` gives them the three configured tiers. [Models overview](https://platform.claude.com/docs/en/models/overview)
+  `models.fast` (Haiku); `PUNCHLIST_LIVE_ROUTING=1` gives them the three configured tiers.
+  [Models overview](https://platform.claude.com/docs/en/models/overview)
 - **Limits:** The usage tier and model class determine request and token rates. The monthly spending cap is $500
   for Start, $1,000 for Build, $200,000 for Scale, and unlimited for Custom. A rate-limit 429 may carry
   `Retry-After`. Hitting the spending cap prevents calls until it resets

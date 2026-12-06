@@ -192,7 +192,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   const names = new Map<string, string>();                                         // file id → its name, for the document's title
   const talks = new Map<string, { system?: string; messages: Anthropic.MessageParam[] }>(); let talkN = 0;   // the conversations kept (converse)
   // the model for a call: a tier's name (what the stand-in uses, and older tests) or a model's own id
-  const pick = (m: string) => { const t = m === 'fast' || m === 'standard' || m === 'thorough' ? tiers[m] : m; return t; };
+  const pick = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? tiers[m] : m);
   // an API error as the backend reads it: no connection at all, or a service too busy to answer (a rate limit, an
   // overload, a server error, still there after the SDK's own retries), is "unreachable", so the checks wait and try
   // again as they do when the service is away; anything else fails this one call
