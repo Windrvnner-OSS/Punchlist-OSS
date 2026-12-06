@@ -163,14 +163,27 @@ test.each([
   }
 }, processTimeout * 3);
 
+function hostBundle(dir: string) {
+  return readFileSync(path.join(dir, 'host.mjs'), 'utf8');
+}
+
+function expectHostVersion(dir: string) {
+  const version = hostBundle(dir).match(/^\s*(?:var|let|const) APP_VERSION = ("[^"]*");/m)?.[1];
+  expect(version, dir).toBe(JSON.stringify(manifest.version));
+}
+
+test('the program host and standalone test host embed the package version', () => {
+  expectHostVersion(program as string);
+  expectHostVersion(host);
+});
+
 test('the shipped build selects the configured model service and the test build the stand-in', async () => {
   const shipped = mkdtempSync(path.resolve('out/cli-shipped-'));
   try {
     await buildCli(shipped);
-    const host = (dir: string) => readFileSync(path.join(dir, 'host.mjs'), 'utf8');
-    expect(host(shipped)).toContain('var realBuild = () => true;');
-    expect(host(shipped).includes(`var APP_VERSION = ${JSON.stringify(manifest.version)};`)).toBe(true);
-    expect(host(program as string)).toContain('var realBuild = () => false;');
+    expect(hostBundle(shipped)).toContain('var realBuild = () => true;');
+    expectHostVersion(shipped);
+    expect(hostBundle(program as string)).toContain('var realBuild = () => false;');
   } finally {
     rmSync(shipped, { recursive: true, force: true });
   }
