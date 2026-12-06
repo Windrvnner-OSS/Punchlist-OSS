@@ -95,6 +95,8 @@ class Account implements AccountHost {
   private renewal: ReturnType<typeof setTimeout> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
+  /** the credential last signed in or renewed, so its renewal can be set again */
+  private credential: Credential | undefined;
 
   constructor(
     private readonly holder: TokenHolder,
@@ -127,6 +129,7 @@ class Account implements AccountHost {
       this.holder.tryAgain();
       return false;
     }
+    this.credential = credential;
     this.holder.set(credential.token, credential);
     this.holder.expectRenewal(!this.closed && this.flow.hasRefresh());
     clearTimeout(this.renewal);
@@ -174,13 +177,29 @@ class Account implements AccountHost {
     this.failure = undefined;
   }
 
+  /**
+   * Stops first, so a pending browser attempt does not hold the session's turn. When the saved sign-in cannot be
+   * removed, the account in use goes on renewing.
+   */
   cancel = async () => {
     this.stop();
-    await this.flow.forget();
+    try {
+      await this.flow.forget();
+    } catch (error) {
+      this.resumeRenewal();
+      throw error;
+    }
   };
+
+  private resumeRenewal() {
+    if (this.closed) return;
+    this.holder.expectRenewal(this.flow.hasRefresh());
+    if (this.credential) this.renewal = renewAt(this.credential, () => void this.renew());
+  }
 
   signOut = async () => {
     await this.cancel();
+    this.credential = undefined;
     this.holder.clear();
   };
 

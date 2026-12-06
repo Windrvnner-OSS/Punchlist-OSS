@@ -121,6 +121,26 @@ describe('a saved account sign-in', () => {
     expect(holder.signedIn()).toBe(false);
   });
 
+  it('keeps renewing the account when its saved sign-in could not be removed', async () => {
+    const { store } = memoryStore(saved);
+    const write = store.write.bind(store);
+    store.write = (session) => {
+      if (!session.refreshToken) throw new Error('locked');
+      write(session);
+    };
+    const identity = standIn();
+    identity.tokenReplies.push((body) => ({
+      body: { access_token: `access-${body.get('refresh_token')}`, refresh_token: 'next', expires_in: 1 },
+    }));
+    const holder = tokenHolder({ waitMs: 0 });
+    const account = chatgptHost({ holder, store, fetch: identity.fetch, issuer: ISSUER, port: 0 });
+    open.push(account);
+    const signin = hostSignIn({ holder, account, apiKey: true, validate });
+    await account.renew();
+    expect((await signin.paste('sk-key')).ok).toBe(false);
+    await vi.waitFor(() => expect(identity.tokenBodies.length).toBeGreaterThan(1), { timeout: 4000, interval: 100 });
+  });
+
   it('says so when the saved sign-in cannot be removed, and keeps the person signed in', async () => {
     const { store } = memoryStore(saved);
     const holder = tokenHolder({ waitMs: 0 });
