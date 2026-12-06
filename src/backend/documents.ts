@@ -17,7 +17,6 @@
  *                 folder-rules.json                           what folders located here taught: this start of a path is that one on this PC
  */
 import { docIdFor } from '../domain/documentId';
-import { fullDataRoomPathMessage, isFullDataRoomPath } from '../domain/dataRoomPath';
 import { pageOf } from '../domain/cite';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,11 +26,11 @@ import { createHash } from 'node:crypto';
 import { control } from '../control';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { failedAs, failedWith, ok, fail, rejected, type Result } from '../domain/result';
+import { failedAs, failedWith, ok, fail, type Result } from '../domain/result';
 import type {
-  DocumentService, DocumentRef, PageView, IndexTiming, FolderPlace, DocListing, DraftFamily,
+  DocumentService, DocumentRef, PageView, IndexTiming, DocListing, DraftFamily,
 } from '../ports';
-import { candidates, profileCandidate, ruleFrom, rewrite, topsOf, key, deeper, type Rule, type DealFolder as MissingFolder } from '../domain/relink';
+import { candidates, profileCandidate, ruleFrom, topsOf, key, type Rule, type DealFolder as MissingFolder } from '../domain/relink';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
 import { BUSY_WAITS } from './nodeFolder';
@@ -58,6 +57,7 @@ import { familyDraftRefs, familyListing } from './familyClues';
 import { copyPlace, takeDescription, takeTimes, timesOf } from './placeTimes';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot, needsNativeParentTraversal, physicalFolderRoot } from './insideRoot';
+import { checkFolderPaths, isDir, localFolderStyle, locateTop } from './folderPlacement';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
@@ -182,14 +182,6 @@ const DAY = 24 * 60 * 60 * 1000;
  * not open: not documents, so left out. Every other file is read, dot-named and empty ones included.
  */
 const SKIP = /^~\$|^(\.ds_store|thumbs\.db|desktop\.ini|\$recycle\.bin|system volume information)$/i;
-
-function isDir(file: string | null): boolean {
-  try {
-    return file !== null && fs.statSync(file).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 /** Dot-named folders and housekeeping do not establish presence. The walk still indexes inside dot-named folders. */
 function idle(parent: string, name: string): boolean {
@@ -388,14 +380,6 @@ async function pdfFor(name: string, differs: boolean, make: () => Promise<string
   }
 }
 
-const localFolderStyle = process.platform === 'win32' ? 'win32' : 'posix';
-
-function checkFolderPaths(paths: readonly string[]): Result<void> {
-  return paths.every((path) => isFullDataRoomPath(path, localFolderStyle))
-    ? ok(undefined)
-    : fail(rejected(fullDataRoomPathMessage));
-}
-
 /** Include the rules taught by saved local placements. The destination uses this PC's path grammar. */
 function rulesHere(rules: Rule[], places: Record<string, Record<string, string>>): Rule[] {
   const all = [...rules];
@@ -409,13 +393,6 @@ function rulesHere(rules: Rule[], places: Record<string, Record<string, string>>
     }
   }
   return all;
-}
-
-/** Check the supplied local root before the broader rule it teaches. */
-function locateChoices(folder: string, top: string, local: string, taught: Rule | null): string[] {
-  const direct = rewrite(folder, top, local, localFolderStyle);
-  const learned = taught && rewrite(folder, taught.from, taught.to, localFolderStyle);
-  return [direct, learned].filter((candidate): candidate is string => !!candidate);
 }
 
 export function nodeDocuments(o: DocumentsOptions) {
@@ -1897,27 +1874,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (placed) savePlaces();
       return ok({ placed, missing: missing.length, tops: topsOf([...missing, ...empty]), ...(empty.length ? { empty } : {}) });
     }),
-    locateTop: safe(async (dealIds, top, picked) => {
-      const checked = checkFolderPaths([picked]);
-      if (!checked.ok) return checked;
-      if (!isDir(picked)) return fail({ kind: 'notFound', message: `${picked} could not be opened` });
-      const find = async (at: string) => {
-        const taught = ruleFrom(top, at, localFolderStyle);
-        const out: FolderPlace[] = [];
-        for (const dealId of dealIds) for (const folder of await o.folders(dealId)) {
-          if (here(dealId, folder, localOf(dealId, folder))) continue;
-          const hit = locateChoices(folder, top, at, taught).find((candidate) => same(dealId, folder, candidate, true));
-          if (hit) out.push({ dealId, folder, local: hit });
-        }
-        return out;
-      };
-      // nothing in the folder picked: it may be one above the top folder, so look there too before saying nothing is in it
-      for (const at of [picked, ...deeper(top, picked, localFolderStyle).filter(isDir)]) {
-        const out = await find(at);
-        if (out.length) return ok(out);
-      }
-      return ok([]);
-    }),
+    locateTop: safe((dealIds, top, picked) =>
+      locateTop({ folders: (dealId) => o.folders(dealId), localOf, here, same }, dealIds, top, picked)),
     placeFolders: safe(async (list) => {
       const checked = checkFolderPaths(list.map(({ local }) => local));
       if (!checked.ok) return checked;
