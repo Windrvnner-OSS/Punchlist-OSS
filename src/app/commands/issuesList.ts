@@ -170,7 +170,7 @@ export const ISSUES_LIST_CHANGED = 'This issues list changed. Review it again be
 export const RemoveIssuesList = define({
   name: 'RemoveIssuesList',
   description: 'Remove a list by number, for example remove issues 1. Untouched findings go to Deleted.',
-  // The window asks first: Remove on an issues list under Deleted (src/ui/deleted.tsx)
+  // The host presents the affected records before removing an issues list.
   confirms: true,
   // Older journal entries still parse, but a retry needs the original approval.
   input: z.object({

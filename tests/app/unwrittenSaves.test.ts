@@ -1,13 +1,13 @@
 // A save that could not be written is not lost: it is offered after a restart, and one that failed only because the
 // Punchlist folder was out of reach is made by the app once the folder is back. Stand-in folders, at a deal's size.
 import { describe, it, expect } from 'vitest';
-import { windowCatalog } from '../../src/app/windowCatalog';
+import { runIntent } from './runNoticeAction';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, Mem, ELSEWHERE, type Disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse } from '../../src/app/commands/questions';
 import { CreateFinding } from '../../src/app/commands/findings';
@@ -24,7 +24,7 @@ function start(kv: Disk = disk(), local = new MemoryLocal(), shared?: ReturnType
     repo,
     ai: mockAi(opts, repo),
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local,
@@ -84,10 +84,9 @@ describe('a save the Punchlist folder could not take', () => {
     await store.dispatch(CreateQuestion, { dealId, text: 'Added while away' });
     const said = store.get().ui.toasts.find((x) => x.text === 'Couldn’t save ·')!; expect(said.action?.label).toBe('Retry');
     back();
-    const window = windowCatalog(store);
-    const request = { name: 'RunNotice' as const, input: { intentId: said.action?.intentId } };
-    const retry = window.dispatch(request);
-    await expect(window.dispatch(request)).resolves.toMatchObject({ ok: false });
+    const run = () => runIntent(store, said.action?.intentId);
+    const retry = run();
+    await expect(run()).resolves.toMatchObject({ ok: false });
     await expect(retry).resolves.toMatchObject({ ok: true });
     expect(dealQuestions(store.get(), dealId).filter((x) => x.text === 'Added while away')).toHaveLength(1);
     expect(onDisk(kv).filter((o) => o.state === 'pending')).toEqual([]);

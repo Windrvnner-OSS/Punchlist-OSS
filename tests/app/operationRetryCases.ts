@@ -1,16 +1,16 @@
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { runIntent } from './runNoticeAction';
 import type { State } from '../../src/app/state';
-import { noticeActions } from '../../src/app/undoNotice';
-import { Operation, Question } from '../../src/domain/model';
+import { Operation } from '../../src/domain/model';
 import { resultValue, fail } from '../../src/domain/result';
-import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness';
+import { withCatalogHost } from '../host/dispatchCatalogFixture';
+import { deferred, processTimeout, seed } from '../host/hostLifecycleHarness';
 
 test('Retry refuses an absent or unreadable operation and one owned by a live window', async () => {
   await withCatalogHost(async (host) => {
     const { store, backend: { repo } } = host.active()!;
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const opId = store.services.ids.next('op');
     const request = { name: 'Retry', input: { opId } };
     await expect(peer.dispatch(request)).resolves.toMatchObject({ ok: false, error: { kind: 'notFound' } });
@@ -34,7 +34,7 @@ test('Retry refuses an absent or unreadable operation and one owned by a live wi
     const transaction = vi.spyOn(repo, 'transaction');
     try {
       await expect(peer.dispatch(request)).resolves.toMatchObject({
-        ok: false, error: { kind: 'rejected', message: 'This action is still running in another window' },
+        ok: false, error: { kind: 'rejected', message: 'This action is still running in another host session' },
       });
       expect(transaction).not.toHaveBeenCalled();
     } finally {
@@ -67,7 +67,7 @@ test.each(['session', 'actor'] as const)('Retry rechecks its %s after awaiting a
       return read(kind, id);
     });
     const writes = vi.spyOn(repo, 'transaction');
-    const peer = createCatalogSession(store, { kind: 'desktop', window: true });
+    const peer = createCatalogSession(store);
     const pending = peer.dispatch({ name: 'Retry', input: { opId } });
     try {
       await entered.promise;
@@ -97,9 +97,9 @@ test.each([true, false])('an unjournaled Undo notice checks its original revisio
   let input!: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store, backend: { repo } } = host.active()!;
-    const window = createCatalogSession(store, { kind: 'desktop', window: true });
+    const window = createCatalogSession(store);
     const saved = resultValue(await repo.get('question', input.questionId))!;
-    const base = Question.parse(saved.envelope.data).text;
+    const base = saved.rev;
     const edit = resultValue(await window.dispatch({ name: 'EditQuestionField', input, base }));
     if (edit.kind !== 'command') throw new Error('Expected edit');
     const refusal = vi.spyOn(repo, 'transaction').mockResolvedValueOnce(fail({
@@ -119,7 +119,7 @@ test.each([true, false])('an unjournaled Undo notice checks its original revisio
     }
     const writes = vi.spyOn(repo, 'transaction');
     try {
-      const result = await window.dispatch({ name: 'RunNotice', input: { intentId: notice?.action?.intentId } });
+      const result = await runIntent(store, notice?.action?.intentId);
       if (changed) {
         expect(result).toMatchObject({ ok: false, error: { kind: 'conflict', recordId: edit.opId } });
         expect(writes).not.toHaveBeenCalled();
@@ -140,7 +140,7 @@ test.each(journalRefusals)('Retry recovers a pending create after a lost journal
   let dealId!: string;
   await withCatalogHost(async (host) => {
     const { store, backend: { repo } } = host.active()!;
-    const window = createCatalogSession(store, { kind: 'desktop', window: true });
+    const window = createCatalogSession(store);
     await store.loadDeal(dealId, { gaps: false });
     const transaction = repo.transaction.bind(repo);
     const before = resultValue(await repo.list('question', dealId));
@@ -162,14 +162,13 @@ test.each(journalRefusals)('Retry recovers a pending create after a lost journal
     expect(resultValue(await repo.list('question', dealId))).toEqual(before);
     const notice = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
     if (!notice?.action?.intentId) throw new Error('Expected a Retry notice');
-    const retry = { name: 'RunNotice', input: { intentId: notice.action.intentId } };
     if (refusal !== 'none') {
       const read = repo.get.bind(repo);
       const journal = vi.spyOn(repo, 'get');
       if (refusal === 'retry read') journal.mockImplementationOnce(read);
       journal.mockResolvedValueOnce(fail({ kind: 'rejected', message: 'Journal access refused' }));
       try {
-        await noticeActions(store, window).run(notice);
+        await runIntent(store, notice.action.intentId);
       } finally {
         journal.mockRestore();
       }
@@ -177,7 +176,7 @@ test.each(journalRefusals)('Retry recovers a pending create after a lost journal
       expect(store.get().ui.toasts).toContainEqual(notice);
       expect(resultValue(await repo.list('question', dealId))).toEqual(before);
     }
-    await expect(window.dispatch(retry)).resolves.toMatchObject({
+    await expect(runIntent(store, notice.action.intentId)).resolves.toMatchObject({
       ok: true, value: { kind: 'command', opId: pending?.id },
     });
     const questions = resultValue(await repo.list('question', dealId));

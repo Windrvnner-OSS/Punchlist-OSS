@@ -1,10 +1,8 @@
 // @vitest-environment node
 import { afterEach, expect, it } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
-import { Store } from '../../src/app/store';
-import { bridged } from '../../src/shell/bridge';
+import { CATALOG } from '../fixtures/catalogEntries';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { DeleteDeal } from '../../src/app/commands/deals';
-import { serve } from '../../src/desktop/host';
 import { resultValue } from '../../src/domain/result';
 import { disk, ELSEWHERE } from '../adapters/memRepo';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
@@ -103,22 +101,16 @@ it('is removed with its deal and kept in a recovered copy under new record ids a
   expect(lastCopy?.conflict).toBeUndefined();
 });
 
-it('reaches the host view', async () => {
+it('loads all 2,000 family links on the first hosted record read', async () => {
   const { app, dealId } = await dealWithLinks();
-  const host = serve({ repo: app.repo });
-  const remote = bridged({
-    describe: async () => host.describe(),
-    call: async (service, method, args) => structuredClone(await host.call(service, method, args)),
-    on: () => () => undefined,
-    pathFor: () => '',
-    persist: host.persist,
-  }, host.describe());
-  const window = new Store({ ...app.store.services, repo: remote.repo });
+  const { store } = appOn(app.saved);
+  await store.boot();
+  const session = createCatalogSession(store);
   try {
-    await window.boot();
-    await window.loadDeal(dealId, { gaps: false });
-    expect(Object.values(window.get().familyLinks ?? {})).toHaveLength(2_000);
+    expect(store.get().familyLinks).toEqual({});
+    expect(await session.dispatch({ name: 'ListQuestions', input: { deal: dealId } })).toMatchObject({ ok: true });
+    expect(Object.values(store.get().familyLinks)).toHaveLength(2_000);
   } finally {
-    window.dispose();
+    session.dispose();
   }
 });

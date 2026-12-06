@@ -7,7 +7,7 @@ import {
 import {
   tableLines, tieOut, textLines, type LineRead, type ListReading, type ListReply,
 } from '../../src/domain/listRead';
-import { mockAi } from '../../src/adapters/mocks';
+import { mockAi } from '../adapters/mocks';
 import { ok, fail, type Result } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
 import { ITEMS, LEFT_OUT, pastedLines as mockUpLines } from '../fixtures/pastedList';

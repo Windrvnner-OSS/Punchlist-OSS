@@ -1,18 +1,16 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { catalogPolicy, hostedPolicy } from '../../src/app/catalogPolicy';
-import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { processTimeout, seed } from '../desktop/hostLifecycleHarness';
+import { withCatalogHost } from '../host/dispatchCatalogFixture';
+import { processTimeout, seed } from '../host/hostLifecycleHarness';
 
-const outside = { kind: 'outside' } as const;
 
 test('an edit with an old base is refused as changed elsewhere, and a current base lands', async () => {
   let input: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
     await store.loadDeal(input.dealId);
-    const session = createCatalogSession(store, outside);
+    const session = createCatalogSession(store);
     const { dealId, questionId } = input;
     const edit = (value: string, base?: number) => session.dispatch({
       name: 'EditQuestionField', input: { dealId, questionId, field: 'askedBy', value }, base,
@@ -31,7 +29,7 @@ test('a base that is not a revision number, or on a command that cannot use it, 
   let input: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
-    const session = createCatalogSession(store, outside);
+    const session = createCatalogSession(store);
     const { dealId, questionId } = input;
     const edit = { dealId, questionId, field: 'askedBy', value: 'Lender A' };
     for (const base of ['3', -1, 1.5, {}]) {
@@ -50,7 +48,7 @@ test('two edits queued against one revision land once and refuse once', async ()
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
     await store.loadDeal(input.dealId);
-    const session = createCatalogSession(store, outside);
+    const session = createCatalogSession(store);
     const { dealId, questionId } = input;
     const base = store.get().questions[questionId].rev;
     const edit = (value: string) => session.dispatch({
@@ -67,7 +65,7 @@ test('a valid bulk write or undo with a base is refused, not applied without it'
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
     await store.loadDeal(input.dealId);
-    const session = createCatalogSession(store, outside);
+    const session = createCatalogSession(store);
     const { dealId, questionId } = input;
     const first = await session.dispatch({
       name: 'EditQuestionField', input: { dealId, questionId, field: 'askedBy', value: 'Lender A' },
@@ -91,9 +89,9 @@ test('exactly the edits that name one record take a base', async () => {
   let input: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
-    const session = createCatalogSession(store, outside);
+    const session = createCatalogSession(store);
     expect(input.dealId).toBeTruthy();
-    for (const [name] of catalogPolicy.filter(([entry]) => hostedPolicy(entry))) {
+    for (const { name } of session.describe()) {
       // Attaching a file is refused first for lack of a staged file, whatever else the request carries.
       if (name === 'AttachSelectedFile' || name === 'AttachChatFile') continue;
       const result = await session.dispatch({ name, input: { rows: [] }, base: 0 });

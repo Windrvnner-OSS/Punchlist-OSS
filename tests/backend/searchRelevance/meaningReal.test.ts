@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import { checkMeaningModels } from '../../../scripts/check-meaning-models.mjs';
 import { openMeaningIndex } from '../../../src/backend/meaningIndex';
 import { ingestMeaning, windowsFromUnits } from '../../../src/backend/meaningIngest';
-import { localMeaningEncoder } from '../../../src/desktop/meaningEncoder';
+import { localMeaningEncoder } from '../../../src/backend/meaningEncoder';
 import type { MeaningModel } from '../../../src/domain/meaningSearch';
 import { resultValue } from '../../../src/domain/result';
 import { buildEnglishRoom } from './englishRoom';

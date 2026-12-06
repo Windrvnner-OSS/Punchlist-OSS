@@ -8,7 +8,7 @@ export const CANNOT_CLEAR_IMPORT = 'Couldn’t clear the previous import.';
 
 export type QaStepAdmission = () => Result<never> | undefined;
 
-export const dialogReportsFailure = { quietRefusal: () => true };
+export const reportFailureToCaller = { quietRefusal: () => true };
 
 export async function findQaImportStep(store: Store, key: string, command: string) {
   const read = await settled(() => store.services.repo.list('op'));
@@ -43,7 +43,7 @@ export async function resumeQaImportStep(
       }
       return admit?.();
     };
-    const sent = operation ? await store.retryOp(operation.id, { ...dialogReportsFailure, admit: checkStep })
+    const sent = operation ? await store.retryOp(operation.id, { ...reportFailureToCaller, admit: checkStep })
       : await fresh();
     return sent ?? stillRunningImport();
   });

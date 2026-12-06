@@ -1,4 +1,4 @@
-// Substitute only deployment settings in the built CLI bundles.
+// Substitute only deployment settings in the built CLI entry modules and their chunks.
 let config;
 
 export function initialize(value) {
@@ -7,7 +7,8 @@ export function initialize(value) {
 
 export async function load(url, context, nextLoad) {
   const result = await nextLoad(url, context);
-  if (!url.startsWith(config.bundle) || !url.includes('/assets/')) return result;
+  const bundle = config.bundle.endsWith('/') ? config.bundle : config.bundle + '/';
+  if (!url.startsWith(bundle) || result.format !== 'module' || result.source == null) return result;
   const source = Buffer.from(result.source).toString();
   const anchor = 'var control = valuesOf(SPEC);';
   if (!source.includes(anchor)) return result;

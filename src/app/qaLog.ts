@@ -3,14 +3,14 @@
  * saying whose each is. The log is the team's own file on their NAS or drive, which people edit with or without the app;
  * the app records its location and mapped headers. The first spreadsheet imported into a deal is its log. A later
  * lender's list only adds and updates questions. An update reads the log as it is now and writes into it what the app
- * holds (logWrite), the version it replaces going to the folder's archive. The watcher updates linked logs without
- * a window. Replying to one party is an export filtered by Submitted by, not a write into their file.
+ * holds (logWrite) and archives the version it replaces. The host watches linked logs for updates. Replying to one
+ * party exports the questions filtered by Submitted by and does not write into their file.
  */
 import { control } from '../control';
 import {
   changedLog, finishLogWrite, savedLogWrite, type ExportOutcome, type ExportResult, type SavedLogWrite,
 } from './qaLogCommit';
-import { dialogReportsFailure, resumeQaImportStep, type QaStepAdmission } from './qaImportJournal';
+import { reportFailureToCaller, resumeQaImportStep, type QaStepAdmission } from './qaImportJournal';
 import { settled } from './settled';
 import { loadedDeal } from './actions/loadedDeal';
 import { savePreferenceChange } from './localSettings';
@@ -56,7 +56,7 @@ export function markQaLogSeen(store: Store, questionId: string): Result<void> {
 }
 
 /**
- * What an imported file can be to the deal's log, by where the file is (`path`, which only the desktop app knows):
+ * What an imported file can be to the deal's log, by where the file is (`path` on this PC):
  * 'same' when it is the deal's log already, 'new' when the deal has none and this file could be it, null otherwise.
  * A file in one of the deal's own document folders (the data room) is a document, never the log the app writes into.
  */
@@ -96,7 +96,7 @@ export async function keepImportedLog(
   admit?: QaStepAdmission,
 ): Promise<Result<void>> {
   if (!t.path) return ok(undefined);
-  const opts = { ...dialogReportsFailure, quiet: true, idempotencyKey: key, admit };
+  const opts = { ...reportFailureToCaller, quiet: true, idempotencyKey: key, admit };
   const kept = await resumeQaImportStep(store, key, KeepQaLog.name, async () => {
     const choice = logChoice(store, dealId, t.path);
     if (!choice || (choice === 'new' && !t.make)) return ok(undefined);
@@ -138,7 +138,7 @@ export function startLog(store: Store, dealId: string, folder: string) {
 
 async function createQaLog(store: Store, dealId: string, folder: string) {
   const files = store.services.qaLogs;
-  if (!files?.create) return fail(rejected('Q&A logs are created from the desktop app'));
+  if (!files?.create) return fail(rejected('Q&A log creation is unavailable'));
   const loaded = await loadedDeal(store, dealId);
   if (!loaded.ok) return loaded;
   const deal = store.get().deals[dealId];
@@ -201,7 +201,7 @@ async function writeQaLog(
   store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,
 ): Promise<WriteResult> {
   const files = store.services.qaLogs;
-  if (!files) return fail(rejected('Q&A logs are updated from the desktop app'));
+  if (!files) return fail(rejected('Q&A log updates are unavailable'));
   const loaded = await loadedDeal(store, dealId);
   if (!loaded.ok) return loaded;
   if (!linked) return fail({ kind: 'notFound', message: 'This deal has no Q&A log yet' });

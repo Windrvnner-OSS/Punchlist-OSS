@@ -1,6 +1,6 @@
 import { expect, vi } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
 import type { Scope } from '../../src/app/conversations';
@@ -35,7 +35,7 @@ export async function start(
   const asked = vi.fn(async () => ok({ text: answer.text, sources }));
   const store = new Store({
     repo, ai: { ...mockAi(opts, repo), answer: asked }, docs: { ...mockDocuments(opts), ...docs },
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec, session: mockSession(opts), local, clock, ids, conversations,
   });
   await store.boot();

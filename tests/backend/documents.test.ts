@@ -4,6 +4,7 @@ import { deckWithNotes, wordWithComments, zipOf } from './fixtures/zipOf';
 import { ownFilesId } from '../../src/domain/model';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs'; import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PassThrough } from 'node:stream';
 import { spawnSync } from 'node:child_process';
 import { sheetPart } from '../../src/domain/sheets';
@@ -714,7 +715,7 @@ describe('documents on real folders', () => {
     expect(a.docs.records('d1')[0].words).toEqual(['note', 'three', 'two']);
     const page = val(await a.docs.page('d1', { doc: 'Notes.docx', docId: idOf(NOTES) }, 'p. 2')); expect(page.kind === 'pdf' && page.page).toBe(2);
     expect(a.docs.records('d1')[0]).toMatchObject({ name: 'Notes.docx', pages: 3, via: 'libreoffice' });                                    // converted when first opened, and its pages counted then
-    const shown = a.docs.fileFor((page as { url: string }).url.replace('punchlist-doc://', ''))!; expect(await pdfPages(fs.readFileSync(shown))).toBe(3);
+    const shown = fileURLToPath((page as { url: string }).url); expect(await pdfPages(fs.readFileSync(shown))).toBe(3);
   }, 60000);
 
   it.skipIf(!hasOffice)(
@@ -1158,11 +1159,13 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
 
   it('opening a citation finds the file again: where it was, or wherever it has been moved, and never a different file in its place', async () => {
     const { root, vdr } = room(); const a = pc(root, 'office'); await indexAll(a, vdr); a.docs.describe('d1', idOf(FA), { summary: 'office says: Credit Agreement.pdf', keywords: [] });
-    const id = idOf(FA); const ref = { doc: 'Credit Agreement.pdf', docId: id }; const fileOf = (p: unknown) => a.docs.fileFor((p as { url: string }).url.replace('punchlist-doc://', ''));
+    const id = idOf(FA);
+    const ref = { doc: 'Credit Agreement.pdf', docId: id };
+    const fileOf = (page: unknown) => fileURLToPath((page as { url: string }).url);
     const first = val(await a.docs.page('d1', ref, 'p. 14')); expect(first).toMatchObject({ kind: 'pdf', page: 14 }); expect((first as { pages?: number }).pages).toBe(3);   // with the file's page count, for stepping through pages
-    expect((first as { url: string }).url).toMatch(/^punchlist-doc:\/\/[0-9a-f-]{36}$/);                                                    // the window is given a token, never a path
-    expect(fileOf(first)).toBe(path.join(vdr, '01 Legal/Credit Agreement.pdf')); expect(a.docs.fileFor('made-up')).toBeNull();
-    expect(val(await a.docs.page('d1', ref, 'p. 2'))).toMatchObject({ url: (first as { url: string }).url });                               // the same file is the same token
+    expect(fileOf(first)).toBe(path.join(vdr, '01 Legal/Credit Agreement.pdf'));
+    // The same file keeps the same URL across page reads.
+    expect(val(await a.docs.page('d1', ref, 'p. 2'))).toMatchObject({ url: (first as { url: string }).url });
     const noPage = val(await a.docs.page('d1', ref, 'cl. 4')); expect(noPage.kind === 'pdf' && noPage.page).toBe(1);                       // a place with no page opens on page 1
     // moved and renamed
     fs.mkdirSync(path.join(vdr, '09 Superseded')); fs.renameSync(path.join(vdr, '01 Legal/Credit Agreement.pdf'), path.join(vdr, '09 Superseded/CA (signed).pdf'));
@@ -1180,7 +1183,12 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
   it('a Word file opens as the PDF made from it; only the last few opened are kept, and a PC with no converter says so', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const names = Array.from({ length: 23 }, (_, i) => `Memo ${String(i + 1).padStart(2, '0')}.docx`); for (const n of names) put(vdr, n, `memo ${n}`);
     const a = pc(root, 'office'); await indexAll(a, vdr); expect(a.work()).toEqual([]);
-    for (const n of names) { const p = val(await a.docs.page('d1', { doc: n, docId: idOf(`memo ${n}`) }, 'p. 3')); expect(p).toMatchObject({ kind: 'pdf', page: 3 }); const f = a.docs.fileFor((p as { url: string }).url.slice('punchlist-doc://'.length))!; expect(fs.readFileSync(f, 'utf8').startsWith('%PDF')).toBe(true); }
+    for (const name of names) {
+      const page = val(await a.docs.page('d1', { doc: name, docId: idOf(`memo ${name}`) }, 'p. 3'));
+      expect(page).toMatchObject({ kind: 'pdf', page: 3 });
+      const converted = fileURLToPath((page as { url: string }).url);
+      expect(fs.readFileSync(converted, 'utf8').startsWith('%PDF')).toBe(true);
+    }
     expect(a.work().length).toBe(20); expect(a.work()).not.toContain(`${idOf(`memo ${names[0]}`)}.pdf`); expect(a.work()).toContain(`${idOf(`memo ${names[22]}`)}.pdf`);
     const before = a.converted.length; val(await a.docs.page('d1', { doc: names[22], docId: idOf(`memo ${names[22]}`) }, 'p. 1')); expect(a.converted.length).toBe(before);   // still open: not converted again
     const b = pc(root, 'bare', new StandInService(), { convert: null }); const r = await b.docs.page('d1', { doc: names[0], docId: idOf(`memo ${names[0]}`) }, 'p. 1');
@@ -1322,7 +1330,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(a.docs.records('d1')[0]).toMatchObject({ name: 'Term sheet: v3.pdf', pages: 2, rel: `d1/office/${r.docId}.pdf` });
     expect(val(await a.docs.attach('d1', { name: 'Term sheet: v3.pdf', bytes }))).toEqual(r); expect(svc.uploads).toBe(1);                    // the same file again is the same document
     const page = val(await b.docs.page('d1', { doc: r.doc, docId: r.docId }, 'p. 2'));
-    expect(fs.readFileSync(b.docs.fileFor((page as { url: string }).url.slice('punchlist-doc://'.length))!)).toEqual(Buffer.from(bytes));
+    expect(fs.readFileSync(fileURLToPath((page as { url: string }).url))).toEqual(Buffer.from(bytes));
     expect((await b.docs.wanted('d1', [r.docId, 'doc_000000000000000000000000'])).map((w) => w.name)).toEqual(['Term sheet: v3.pdf']);
     // a Word file is attached as pages too; one that will not convert, or a PDF that will not open, is not attached at all
     const memo = val(await a.docs.attach('d1', { name: 'Memo.docx', bytes: new TextEncoder().encode('memo') })); expect(a.docs.records('d1').find((x) => x.docId === memo.docId)).toMatchObject({ pages: 3 });
@@ -1351,7 +1359,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(svc.uploads).toBe(uploads + 1);
     expect(await office.docs.wanted('d1', [docId])).toHaveLength(1);
     const page = val(await office.docs.page('d1', ref, 'p. 1')) as { url: string };
-    const opened = office.docs.fileFor(page.url.slice('punchlist-doc://'.length));
+    const opened = fileURLToPath(page.url);
     expect(fs.readFileSync(opened!)).toEqual(Buffer.from(FA));
   });
 
@@ -1377,7 +1385,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(journal()).toBe(before);                                               // carried once
     expect(val(await office.docs.unsendable!('d2', [...attached.map((a) => a.docId), fromHome.docId]))).toEqual([]);
     const page = val(await home.docs.page('d2', attached[7], 'p. 2')) as { url: string };
-    const opened = home.docs.fileFor(page.url.slice('punchlist-doc://'.length))!;
+    const opened = fileURLToPath(page.url);
     expect(fs.readFileSync(opened)).toEqual(Buffer.from(pdf(names[7], 2)));
   });
 
@@ -1456,7 +1464,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(fs.readdirSync(path.join(root, 'shared', 'attachments', own, 'office'))).toEqual([`${r.docId}.pdf`]);
     expect(a.docs.records('d1').some((x) => x.docId === r.docId)).toBe(false);
     const page = val(await b.docs.page(own, { doc: r.doc, docId: r.docId }, 'p. 2'));
-    expect(fs.readFileSync(b.docs.fileFor((page as { url: string }).url.slice('punchlist-doc://'.length))!)).toEqual(Buffer.from(bytes));
+    expect(fs.readFileSync(fileURLToPath((page as { url: string }).url))).toEqual(Buffer.from(bytes));
   });
 
   it('nothing throws: a shared folder that cannot be reached, or is full, comes back as a failure the app knows', async () => {
@@ -1487,7 +1495,8 @@ describe('a deal folder that is somewhere else on this PC', () => {
     expect(await home.docs.matchFolder('d1', here)).toEqual([{ folder: vdr, matched: 5, checked: 5 }]);
     expect(val(await home.docs.mapFolder('d1', vdr, here))).toEqual({ folder: vdr, matched: 5, checked: 5, saved: true });
     expect(await home.docs.folders('d1')).toEqual([{ folder: vdr, local: here, found: true }]);
-    const page = val(await home.docs.page('d1', fa, 'p. 2')); expect(home.docs.fileFor((page as { url: string }).url.slice('punchlist-doc://'.length))).toBe(path.join(here, '01 Legal/Credit Agreement.pdf'));
+    const page = val(await home.docs.page('d1', fa, 'p. 2'));
+    expect(fileURLToPath((page as { url: string }).url)).toBe(path.join(here, '01 Legal/Credit Agreement.pdf'));
     const p = await indexAll(home, vdr); expect(p.folders).toMatchObject([{ path: vdr, files: 5, indexed: 5, reviewed: 0 }]);
     expect(fs.readFileSync(path.join(root, 'shared', 'docs-home-d1.jsonl'), 'utf8').trim().split('\n').length).toBe(6); expect(home.converted).toEqual([]);   // five lines saying it sees the same files, one that it read the folder; nothing converted
     expect(office.docs.records('d1').find((r) => r.docId === fa.docId)).toMatchObject({ folder: vdr, rel: '01 Legal/Credit Agreement.pdf' });   // what the office recorded still stands
@@ -1721,42 +1730,20 @@ describe('who is using the app', () => {
     const one = val(await nodeSession({ service: north, local: local(), picker: { fast: true, standard: false, thorough: false } }).load());
     expect(one.models).toEqual([{ id: 'model-fast', name: 'Fast' }]); expect(one.defaultModel).toBe('model-fast');
   });
-  it('start-up gives up on a service that does not answer, for the start screen’s Retry', async () => {
+  it('start-up gives up on a service that does not answer, so startup can be retried', async () => {
     const svc = new StandInService(); const never = new Promise<never>(() => undefined); svc.models = () => never; svc.whoami = () => never;
     const r = await nodeSession({ service: svc, local: local(), waitMs: 30 }).load();
     expect(r).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
   });
-  it('start-up waits for a sign-in however long it takes, and carries on after it', async () => {
-    const holder = tokenHolder({}); const svc = new StandInService(); const offered = svc.offered;
-    svc.models = async () => { await holder.get(); return offered; };                     // as North does: the call waits on the sign-in
-    let done = false; const p = nodeSession({ service: svc, local: local(), waitMs: 30, signingIn: holder.waiting }).load().then((r) => { done = true; return r; });
-    await new Promise((r) => setTimeout(r, 120)); expect(done).toBe(false);                  // four times the wait, still waiting
-    holder.set('token'); expect((await p).ok).toBe(true);
-  });
-  it('with no sign-in window to wait on (an API key not entered yet), start-up stops after the wait and says what is missing', async () => {
-    const holder = tokenHolder({}); const svc = new StandInService(); const offered = svc.offered;
-    svc.models = async () => { await holder.get(); return offered; };
-    const r = await nodeSession({ service: svc, local: local(), waitMs: 30, signingIn: () => false, signedOut: holder.waiting }).load();
-    expect(!r.ok && r.error).toEqual({
-      kind: 'rejected', reason: 'signedOut', message: 'Nobody is signed in. Enter an API key in Settings, then Retry.',
-    });   // not 'unreachable': the start screen shows it
+  it('reports signed-out model setup without suggesting a connectivity problem', async () => {
+    const holder = tokenHolder({});
+    const service = new StandInService();
+    service.models = async () => { await holder.get(); return service.offered; };
+    const result = await nodeSession({ service, local: local(), waitMs: 30, signedOut: holder.waiting }).load();
+    expect(result).toMatchObject({
+      ok: false, error: { kind: 'rejected', reason: 'signedOut', message: 'Nobody is signed in. Run punchlist login.' },
+    });
     holder.set('key');
-  });
-  it('with the single sign-on window closed (API keys off), start-up says to sign in, not to enter a key, and Retry opens the window again and waits on it', async () => {
-    const holder = tokenHolder({}); const svc = new StandInService(); const offered = svc.offered;
-    svc.models = async () => { await holder.get(); return offered; };
-    let open = false; let opened = 0;
-    const session = nodeSession({ service: svc, local: local(), waitMs: 30, signingIn: () => holder.waiting() && open, signedOut: () => holder.waiting() && !open, signInAgain: () => { opened++; open = true; } });
-    const r = await session.load();
-    expect(!r.ok && r.error).toEqual({ kind: 'rejected', reason: 'signedOut', message: 'Nobody is signed in.' });
-    // a load that is not the start screen's Retry (the offline bar's own retry) leaves the window closed
-    expect((await session.load()).ok).toBe(false); expect(opened).toBe(0);
-    // Retry: the window opens again, and start-up waits on it past the usual wait until the person signs in
-    const again = session.load({ retry: true });
-    await new Promise((go) => setTimeout(go, 80));
-    expect(opened).toBe(1);
-    holder.set('token'); open = false;
-    expect((await again).ok).toBe(true);
   });
   it('when the service cannot say who it is, the PC’s signed-in user is used; when it offers no models, that is an error', async () => {
     const svc = new StandInService(); svc.whoami = async () => { throw new Error('401'); };

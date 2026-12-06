@@ -78,7 +78,7 @@ const positive = (n: number | null | undefined) => (typeof n === 'number' && Num
  * share.
  */
 export type ChangeShare = { halvings: number; listed: number };
-export const allChanges = (): ChangeShare => ({ halvings: 0, listed: 0 });
+const allChanges = (): ChangeShare => ({ halvings: 0, listed: 0 });
 /**
  * `run` again with half as many changes listed after each refusal as too long, while the last request listed any: the
  * one way every request with a draft meets that refusal before a document is left out (#1381)

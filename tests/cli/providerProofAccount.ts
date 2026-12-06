@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect } from 'vitest';
 import { planServer } from '../backend/chatgptStandIn';
-import { ISSUED, standIn, tokenReply } from '../desktop/chatgptStandIn';
+import { ISSUED, standIn, tokenReply } from '../host/chatgptStandIn';
 import { ACCOUNT_MODELS } from './providerProofHarness';
 import { type Fault, modelReply, planFault, QUESTION } from './providerProofReplies';
 

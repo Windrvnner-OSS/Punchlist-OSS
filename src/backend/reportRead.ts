@@ -105,7 +105,7 @@ function replyAsk(id: string, before: ReadIssue[], family: boolean) {
 interface ReadAt { k: ReportKit; s: SentDoc; prior: ReadIssue[]; before: ReadLine[] }
 
 /** The prompt that reads a report's issues. */
-export function readAsk({ k, s, prior, before }: ReadAt, known: Known[]) {
+function readAsk({ k, s, prior, before }: ReadAt, known: Known[]) {
   const id = s.sent[0].rec.docId;
   const family = k.family?.(id);
   const clues = family ? `${asData(family.text)}\nUse the chosen current draft when named. Otherwise decide which `
@@ -301,7 +301,7 @@ class ReportRead {
  * A reply whose "covered" or "earlier" is not exactly the id of a finding it was shown, asked again (#1162); none
  * given, or "", is not an id
  */
-export const knownUnusable = (known: Known[], keys: string[]) => (text: string) => {
+const knownUnusable = (known: Known[], keys: string[]) => (text: string) => {
   const ids = known.map((f) => f.id);
   const rows = listOf(readJson(text, keys)?.issues).filter(isObject);
   const named = rows.flatMap((row) => [row.covered, row.earlier]).filter((v) => v !== undefined && v !== '');

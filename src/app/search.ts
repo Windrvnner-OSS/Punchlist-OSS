@@ -125,7 +125,7 @@ function questionHits(
   ));
 }
 
-/** A deal as a hit: the sidebar's second line, and the hover that gives both of two deals' names. */
+/** A deal hit with a short label and the full disambiguation label. */
 function dealHit(d: Deal, twinOf: ReturnType<typeof dealTwinLabels>): Hit {
   return {
     key: d.id, dealId: d.id, kind: 'deal', title: d.name, where: twinOf(d, true) || d.sector,
@@ -148,14 +148,12 @@ function gather(s: State, query: string, dealId?: string): Hit[] {
   const twinOf = dealTwinLabels(Object.values(s.deals));
   const itemsOf = itemsByDeal(s.items);
   for (const d of dealsToWalk(s, dealId)) {   // the person's own deals: others are joined through Add deal
-    // a deal that shares its name says on its second line only what differs, as the sidebar does; the hover gives both
+    // For deals of the same name, the short label says only what differs. The full label includes both.
     if (!l || has(d.name, d.target, d.counterparty, d.product, d.sector, d.technology)) {
       out.push(dealHit(d, twinOf));
     }
     if (!l) continue;
-    // a hit inside a deal names it, and where another deal has the same name, its counterparty and the day it was made
-    // whole in `where` (the hover); the row, short of room, shows only what differs, as the sidebar does
-    // Work out the labels only for deals with a match.
+    // Compute labels only for matching deals. When names clash, include the counterparty and creation date.
     let twins: [string, string, TwinFocus?] | undefined;
     const inDeal = (place = ''): Pick<Hit, 'dealId' | 'where' | 'place'> => {
       const [twin, short, focus] = twins ??= [twinOf(d), twinOf(d, true), twinOf(d, 'focus')];

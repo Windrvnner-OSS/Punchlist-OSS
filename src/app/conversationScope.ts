@@ -49,15 +49,6 @@ export function convKey(scope: Scope): string {
   }
 }
 
-export function scopeHash(scope: Scope): string {
-  switch (scope.kind) {
-    case 'all': return scope.conv ? `chat-${scope.conv}` : 'chat';
-    case 'deal': return scope.conv ? `chat-${scope.dealId}-${scope.conv}` : `chat-${scope.dealId}`;
-    case 'finding': return `finding-${scope.dealId}-${scope.findingId}`;
-    case 'question': return `q-${scope.dealId}-${scope.questionId}`;
-  }
-}
-
 /** Where a conversation's files go: its deal, or on Home the person's own files; null when nobody is signed in. */
 export function filesDealOf(state: State, scope: Scope): string | null {
   if (scope.kind !== 'all') return scope.dealId;

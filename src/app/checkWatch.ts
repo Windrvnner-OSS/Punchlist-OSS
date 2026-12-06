@@ -1,4 +1,4 @@
-/** Follows every deal's check while it runs here or on another PC, with or without a window (#1739). */
+/** Follows every deal's check whether it runs here or on another PC (#1739). */
 import type { State } from './state';
 import type { Store } from './store';
 

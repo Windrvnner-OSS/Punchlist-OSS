@@ -1,0 +1,151 @@
+import { execFile, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { control } from '../control';
+import type { Backend } from '../backend/compose';
+import { hasTeamRecords } from '../backend/teamFolderFiles';
+
+import { savedFolder } from './folderKeeper';
+/** The folder inside a person's OneDrive that holds the team's shared records. */
+export const SHARED_FOLDER = control.host.sharedFolder;
+/** how often the model service's file store is checked and trimmed to its limit (host.trimEvery) */
+export const TRIM_EVERY_MS = control.host.trimEvery;
+export function startTrim(backend: Pick<Backend, 'trim'>): () => void {
+  const timer = setInterval(() => { void backend.trim().catch(() => undefined); }, TRIM_EVERY_MS);
+  return () => clearInterval(timer);
+}
+/** how long a look at whether OneDrive is running is trusted: the checks ask often */
+const IN_TOUCH_MS = 30_000;
+
+/**
+ * Where this PC keeps the app's files. `base` is this PC's own app folder (LocalAppData\Punchlist on Windows).
+ * `sharedPath` is the shared folder a person connected on this PC (`sharedFolder` in its settings.json, the file that
+ * also holds `indexAtOnce`), or null until they have. `suggested` is the Punchlist folder in the person's OneDrive (the
+ * work account's first), offered when OneDrive is on this PC.
+ */
+export interface Places {
+  localPath: string;
+  workPath: string;
+  libreOfficeProfile: string;
+  sharedPath: string | null;
+  suggested: string | null;
+}
+
+export function placesFor(
+  base: string, env: NodeJS.ProcessEnv = process.env, exists: (path: string) => boolean = fs.existsSync,
+): Places {
+  const localPath = path.join(base, 'local');
+  const oneDrive = oneDrives(env).find((d) => exists(d));
+  return {
+    localPath, workPath: path.join(base, 'work'), libreOfficeProfile: path.join(base, 'libreoffice'),
+    sharedPath: savedFolder(localPath),
+    suggested: oneDrive ? path.join(oneDrive, SHARED_FOLDER) : null,
+  };
+}
+
+/** the person's OneDrive folders as Windows names them, the work account's first */
+const oneDrives = (env: NodeJS.ProcessEnv) =>
+  [env.OneDriveCommercial, env.OneDrive, env.OneDriveConsumer].filter((folder): folder is string => !!folder);
+/**
+ * The folders OneDrive syncs on this PC besides the person's own OneDrive: each team site library or folder they chose
+ * to sync, as Windows keeps them under HKCU\Software\SyncEngines\Providers\OneDrive (a MountPoint for each). Empty
+ * when there are none or they cannot be read.
+ */
+export async function syncedFolders(
+  platform = process.platform, run: (file: string, args: string[]) => Promise<string> = quietly,
+): Promise<string[]> {
+  if (platform !== 'win32') return [];
+  try {
+    const key = 'HKCU\\Software\\SyncEngines\\Providers\\OneDrive';
+    const text = await run('reg', ['query', key, '/s', '/v', 'MountPoint']);
+    return [...text.matchAll(/MountPoint\s+REG_SZ\s+(.+?)\s*$/gim)].map((match) => match[1]);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The Punchlist folders on this PC that already hold the team's records: the one in each OneDrive folder (where a
+ * shortcut added with "Add shortcut to My files" shows up), in each synced library, or a synced Punchlist folder itself.
+ * Each is listed once, in that order.
+ */
+export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const root of [...oneDrives(env), ...synced]) {
+    const child = path.join(root, SHARED_FOLDER);
+    const isTeamFolder = path.basename(root).toLowerCase() === SHARED_FOLDER.toLowerCase();
+    const candidates = isTeamFolder ? [root, child] : [child];
+    for (const dir of candidates) {
+      const key = path.resolve(dir).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+        if (hasTeamRecords(entries)) out.push(dir);
+      } catch { /* not there */ }
+    }
+  }
+  return out;
+}
+
+/** Run a command quietly without holding up the main process. */
+const quietly = (file: string, args: string[]) => new Promise<string>((done, failed) => {
+  execFile(file, args, { encoding: 'utf8', windowsHide: true, timeout: 10_000 }, (error, out) => {
+    if (error) failed(error);
+    else done(out);
+  });
+});
+const quiet = (file: string, args: string[]) => execFileSync(file, args, {
+  encoding: 'utf8', windowsHide: true, timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'],
+});
+
+/**
+ * Who this install belongs to: on Windows the machine's MachineGuid and the Windows user's SID, so a folder copied to
+ * another PC or user is a new install (logRepository's `machine`). Elsewhere, the machine id and the user id. Empty if
+ * neither can be read, which turns the copied-install check off rather than stopping the app.
+ */
+export function machineIdentity(platform = process.platform, run = quiet): string {
+  try {
+    if (platform === 'win32') {
+      const key = 'HKLM\\SOFTWARE\\Microsoft\\Cryptography';
+      const machine = run('reg', ['query', key, '/v', 'MachineGuid']);
+      const user = run('whoami', ['/user', '/fo', 'csv', '/nh']);
+      const guid = /MachineGuid\s+REG_SZ\s+(\S+)/i.exec(machine)?.[1];
+      const sid = /(S-1-[\d-]+)/.exec(user)?.[1];
+      return guid && sid ? `${guid}:${sid}` : '';
+    }
+    const id = fs.readFileSync('/etc/machine-id', 'utf8').trim();
+    return id ? `${id}:${os.userInfo().uid}` : '';
+  } catch { return ''; }
+}
+
+/**
+ * Whether this PC's files are in touch with the shared folder: the folder can be reached and, on Windows, OneDrive is
+ * running. A paused OneDrive cannot be told from a running one from outside it, so that case reads as in touch.
+ * The answer is kept for 30 seconds.
+ */
+export function inTouchWith(sharedPath: string, platform = process.platform, run = quiet, now = () => Date.now()) {
+  let last = { at: -Infinity, value: true };
+  return (): boolean => {
+    if (now() - last.at < IN_TOUCH_MS) return last.value;
+    let value = fs.existsSync(sharedPath);
+    if (value && platform === 'win32') {
+      try {
+        const tasks = run('tasklist', ['/fi', 'IMAGENAME eq OneDrive.exe', '/fo', 'csv', '/nh']);
+        value = /OneDrive\.exe/i.test(tasks);
+      } catch { /* A failed process check does not mark a reachable folder offline. */ }
+    }
+    last = { at: now(), value };
+    return value;
+  };
+}
+
+/** Locate an installed LibreOffice executable, or return null when it is not installed. */
+export function findSoffice(platform = process.platform, exists: (path: string) => boolean = fs.existsSync) {
+  const candidates = platform === 'win32'
+    ? ['C:\\Program Files\\LibreOffice\\program\\soffice.exe']
+    : ['/usr/bin/soffice', '/usr/local/bin/soffice', '/Applications/LibreOffice.app/Contents/MacOS/soffice'];
+  return candidates.find((candidate) => exists(candidate)) ?? null;
+}
