@@ -81,6 +81,11 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('failures', ['ListFailures']),
   row('add deals', ['CreateDeal']),
   row('edit deals', ['EditDeal']),
+  row('memory', ['ReadMemory']),
+  row('edit memory', ['EditMemory']),
+  row('add parties', ['AddParties']),
+  row('edit parties', ['EditParties']),
+  row('remove parties', ['RemoveParties']),
   row('delete deals', ['DeleteDeal']),
   row('join deals', ['SetDealMember'], {
     aliases: ['leave deals'],

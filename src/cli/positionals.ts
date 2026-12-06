@@ -5,6 +5,10 @@
  */
 export const POSITIONALS: Readonly<Record<string, readonly string[]>> = {
   GetDeal: ['deal'],
+  ReadMemory: ['topic'],
+  EditMemory: ['topic'],
+  EditParties: ['line'],
+  RemoveParties: ['line'],
   Chats: ['chat'],
   DeleteDeal: ['dealId'],
   GetQuestion: ['question'],

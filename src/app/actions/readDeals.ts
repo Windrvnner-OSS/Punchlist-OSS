@@ -1,6 +1,7 @@
 /** The deals a person has, and one deal by ID, handed back as data (#1616). */
 import { z } from 'zod';
 import { byName } from '../../domain/order';
+import { fail, ok } from '../../domain/result';
 import { defineAction } from '../action';
 import { dealTwinLabels } from '../state';
 import { myDeals } from '../dealUi';
@@ -43,5 +44,24 @@ export const ListAvailableDeals = defineAction({
       { ...deal, member: mine, closed: deal.group === 'closed', label: labelFor(deal) || deal.name }
     ));
     return { ok: true, value: paged(rows, input.page) };
+  },
+});
+
+export const ReadMemory = defineAction({
+  name: 'ReadMemory',
+  description: 'Read all deal memory topics or one topic by name',
+  confirms: false,
+  input: z.object({
+    deal: dealField,
+    topic: z.string().min(1).optional().describe('The memory topic to read'),
+  }),
+  async run(store, input) {
+    const deal = resolveDeal(store, input.deal);
+    if (!deal.ok) return deal;
+    const { memory, rev } = deal.value;
+    if (input.topic === undefined) return ok({ rev, memory });
+    const entry = memory.find((held) => held.topic === input.topic);
+    if (entry) return ok({ rev, memory: [entry] });
+    return fail({ kind: 'notFound', reason: 'memoryTopic', message: 'Memory topic not found', recordId: input.topic });
   },
 });
