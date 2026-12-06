@@ -110,8 +110,8 @@ are read and applied in batches, with one state publication per batch.
   `ACTIONS` (`src/app/actions/all.ts`) lists actions. `CATALOG` (`src/app/catalog.ts`) collects commands and actions,
   each marked by `kind`. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
   `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`, `ListFamilies`)
-  take a deal by id or name and a question by id or number, refuse a name or number that matches more than one
-  record and list the matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`).
+  take a deal ID after the catalog resolves any name. They take a question by ID or number, list the matches
+  when a number is ambiguous, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`).
   `ListQuestions` and `ListFindings` take the filters (`status`, `workstream`, `text`, `from`,
   `reviewed`; `src/app/questionRows.ts`, `src/app/findingRows.ts`, over `qaListed` and `findingListed`), list in the
   catalog order and return each row's marks (a question's marks include what the Q&A log's change replaced, the
@@ -121,11 +121,12 @@ are read and applied in batches, with one state publication per batch.
   the audit log: a record's history, records in two versions, deleted records, a deal's progress and work in flight,
   the app's account, connection, sign-in, models and notices, every shared deal, and a search across all deals.
   The documents are every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the
-  findings that cite each, and each cited document no longer in it under its cited name. `RankDocuments` takes a deal id or name and a
-  query. It pages the search ranking before chat batching by `control.limits.searchPage` and returns the document
-  id, name, folder, and one-based rank across all pages. Every page includes `meaningIndex` for the full eligible
-  inventory, including empty and out-of-range pages. `indexed/total` tracks the requested model, and
-  `unembedded` counts documents without vectors for the serving model. Keyword ranking returns null status.
+  findings that cite each, and each cited document no longer in it under its cited name.
+  `RankDocuments` takes a deal reference and a query. It pages the search ranking before chat batching by
+  `control.limits.searchPage` and returns the document ID, name, folder, and one-based rank across all pages.
+  Every page includes `meaningIndex` for the full eligible inventory, including empty and out-of-range pages.
+  `indexed/total` tracks the requested model, and `unembedded` counts documents without vectors for the serving model.
+  Keyword ranking returns null status.
   A failed meaning read carries its error and available status through the catalog. The catalog and
   chat share the per-deal order: exact best-passage cosine, path and id ties, then the existing secondary-document
   and draft-family presentation for scored rows. Documents without vectors follow in path and id order.
@@ -275,7 +276,7 @@ validation takes precedence over a missing or ambiguous reference.
 An exact deal ID can select any loaded header. Lookup by typed name searches the person's deal list, applies the
 "Project " prefix rule and compares names without regard to capitals or accents, but with written inner spaces.
 If several deals match, the refusal lists each ID and stored name.
-Direct read actions and the chat's deal pointer (#1054) match stored names exactly.
+The catalog passes resolved deal IDs to actions. The chat's deal pointer (#1054) matches the stored name exactly.
 Reference lookup uses deal headers. A command that needs deal records loads them after validation and rechecks sign-in
 before planning. Deal edits that can change checklist items use that preparation. A rename compares the new name with
 the exact name in the header. Read actions load through their existing workflows. Commands return their Store
