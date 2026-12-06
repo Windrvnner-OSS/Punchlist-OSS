@@ -52,7 +52,7 @@ import { History } from '../../src/app/actions/readAudit';
 import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
 import { DealStatus } from '../../src/app/actions/readStatus';
 import { GetChecklistItem, ListChecklistItems, ListOfferedItems } from '../../src/app/actions/readItems';
-import { GetDeal } from '../../src/app/actions/readDeals';
+import { GetDeal, ReadMemory } from '../../src/app/actions/readDeals';
 import { RankDocuments } from '../../src/app/actions/rankDocuments';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
 import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
@@ -237,6 +237,9 @@ const rows = (): Row[] => {
   return [
     ...settingsRows(),
     noReadDeal(GetDeal),
+    noReadDeal(ReadMemory),
+    onDeal(ReadMemory, 'a memory topic that is not there', { kind: 'notFound', reason: 'memoryTopic' },
+      async ({ made, dealId }) => refusal(await ReadMemory.run(made.store, { deal: dealId, topic: 'nope' }))),
     noReadDeal(ListQuestions),
     noReadDeal(GetQuestion, { question: '1' }),
     noReadDeal(ListFindings),

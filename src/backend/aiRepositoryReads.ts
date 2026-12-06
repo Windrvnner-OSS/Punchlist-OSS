@@ -1,5 +1,7 @@
+import { memoryText, PARTIES_TOPIC } from '../domain/dealMemory';
+import { DealMemory, type Deal } from '../domain/model';
 import { ListRecord, Item, firmOf, orderItems } from '../domain/checklist';
-import { resultValue, type Failure, type Result } from '../domain/result';
+import { ok, resultValue, type Failure, type Result } from '../domain/result';
 import type { Repository } from '../ports';
 
 export class UnreadCheckRecords extends Error {
@@ -33,4 +35,17 @@ export async function readDealItems(repo: Repository, dealId: string) {
     const heads = [section, subsection].filter(Boolean).join(' / ');
     return { id, text, section, subsection, ...(heads ? { heads } : {}) };
   });
+}
+
+export type DealAbout = Partial<Pick<Deal, 'name' | 'product' | 'sector'>>;
+export type DealContext = { about: DealAbout & Record<string, unknown>; parties: string };
+
+/** Read the deal header and its parties from the same stored version. */
+export async function readDealContext(repo: Repository, dealId: string): Promise<Result<DealContext | null>> {
+  const result = await repo.get('deal', dealId);
+  if (!result.ok) return result;
+  const about = result.value?.envelope.data as DealContext['about'] | undefined;
+  if (!about) return ok(null);
+  const memory = DealMemory.default([]).parse(about.memory);
+  return ok({ about, parties: memoryText({ memory }, PARTIES_TOPIC) });
 }

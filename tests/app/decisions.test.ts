@@ -460,9 +460,16 @@ describe('more decisions', () => {
   });
 
   it('a deal carries a counterparty, a product and a sector, set and cleared only by a person', async () => {
-    const m = make(); const a = await deal(m, 'Proseware');
-    const r = await m.store.dispatch(EditDeal, { dealId: a, counterparty: '  Northwind Sponsor LP ', product: ' Construction loan ', sector: 'Battery storage' });
-    expect(m.store.get().deals[a]).toMatchObject({ counterparty: 'Northwind Sponsor LP', product: 'Construction loan', sector: 'Battery storage', name: 'Project Proseware', group: 'live' });
+    const m = make();
+    const a = await deal(m, 'Proseware');
+    // The hosted schema trims typed counterparty input. Internal edits carry exact stored names (#1739).
+    const counterparty = '  Northwind Sponsor LP ';
+    const r = await m.store.dispatch(EditDeal, {
+      dealId: a, counterparty, product: ' Construction loan ', sector: 'Battery storage',
+    });
+    expect(m.store.get().deals[a]).toMatchObject({
+      counterparty, product: 'Construction loan', sector: 'Battery storage', name: 'Project Proseware', group: 'live',
+    });
     expect(m.store.get().ui.toasts.map((t) => t.text).join(' ')).toContain('Structure set to Construction loan');
     await m.store.undo(opId(r));
     expect(m.store.get().deals[a]).toMatchObject({ counterparty: '', product: '', sector: '' });

@@ -1,12 +1,15 @@
 # Deal facts: the fact record and how it follows the rules (not yet built)
 
 This design describes a deal's facts: a lasting, cited list of its key terms, kept current as documents arrive (#67). It
-covers the record and every rule it must follow before any code is written. Nothing here is built. When the facts are
+covers the fact record and the rules it must follow. The fact record is not built. When the facts are
 built, this file is replaced by a section of [architecture.md](architecture.md) and the lines it adds to
 [decisions.md](decisions.md), and every link to this file is removed.
 
 What a fact is for: the check agent, the chat agent's `brief` tool, drafts and the memo read a deal's facts first,
 instead of finding them again each time, and a document that states a fact differently is noticed at once.
+
+The parties topic is already part of the always-loaded deal context for checks and drafts. Facts extend that same
+context when built, without adding a second always-loaded block.
 
 Not covered: the specific typed names for fact commands. Every requested action reaches the same catalog
 (`ACTIONS`, `CATALOG`; see [Architecture](architecture.md#the-store-and-commands)).

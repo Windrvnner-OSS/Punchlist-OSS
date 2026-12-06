@@ -85,7 +85,7 @@ test('a valid bulk write or undo with a base is refused, not applied without it'
 test('exactly the edits that name one record take a base', async () => {
   const takes = [
     'EditQuestionField', 'SetQuestionStatus', 'SetResponse', 'RenumberQuestion', 'SetFindingStatus', 'ReviewFinding',
-    'EditDeal',
+    'EditDeal', 'EditMemory', 'AddParties', 'EditParties', 'RemoveParties',
   ];
   let input: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {

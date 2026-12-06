@@ -93,6 +93,7 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'MissingFolders', 'LocateDealFolder',
     'ReadDocumentFile', 'ReadSheet', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings',
     'MakeDealMemo',
+    'AddParties', 'EditMemory', 'EditParties', 'RemoveParties',
   ]),
   ...policyEntries({ disposition: 'public', reference: 'dealId' }, ['RetryUnresolved']),
   ...policyEntries({ disposition: 'public', reference: 'dealId' }, ['ReadCitedPage', 'Usage']),
@@ -100,7 +101,7 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
   ]),
   ...policyEntries({ disposition: 'public', reference: 'deal' }, [
-    'QaLogStatus', 'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding',
+    'QaLogStatus', 'GetDeal', 'ReadMemory', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding',
     'ListChecklistItems', 'GetChecklistItem', 'ListOfferedItems',
     'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies', 'History',
     'Conflicts', 'Deleted', 'DealStatus',

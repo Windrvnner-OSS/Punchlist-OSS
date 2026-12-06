@@ -148,7 +148,7 @@ async function heldBatch(reply: Parameters<typeof setup>[0], openingNumber = 1) 
   let paused = false;
 
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-  const { ai, repo } = setup(reply, { d1: [document] }, {
+  const { ai, repo, svc } = setup(reply, { d1: [document] }, {
     shared, installId: OFFICE, checklist: () => ({ broad: [item], product: [], sector: [] }),
     now: () => time.now, timing: { watch: WATCH, renew: WATCH, lapse: LAPSE },
     inTouch: () => {
@@ -177,7 +177,7 @@ async function heldBatch(reply: Parameters<typeof setup>[0], openingNumber = 1) 
     await run;
     vi.useRealTimers();
   };
-  return { ai, close, claimed, docList, item, log, mayClaim, mayReturn, plan, read, run, say, time };
+  return { ai, close, claimed, docList, item, log, mayClaim, mayReturn, plan, read, repo, run, say, svc, time };
 }
 
 it('drops a late merged result when the PC wakes between reading the round and claiming the batch (#823)', async () => {
@@ -201,6 +201,35 @@ it('drops a late merged result when the PC wakes between reading the round and c
     mayReturn.resolve();
     expect((await run).ok).toBe(true);
     expect(log().filter((line) => line.pc === OFFICE && line.item === item.id)).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+it('reads the revised deal and checklist when a background share resumes in the kept round', async () => {
+  const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
+  const { claimed, close, log, mayClaim, mayReturn, plan, read, repo, say, svc, time } = batch;
+  try {
+    await read.promise;
+    mayClaim.resolve(true);
+    await claimed.promise;
+    const stored = val(await repo.get('deal', 'd1'))!;
+    const listRead = vi.spyOn(repo, 'list');
+    val(await repo.transaction({ writes: [{
+      kind: 'deal', id: 'd1', expectedRev: stored.rev,
+      data: { ...stored.envelope.data as object, memory: [{ topic: 'parties', text: '- Target: Revised party' }] },
+    }] }));
+    say(PEER, { plan: plan(KEPT, PEER) });
+    await vi.advanceTimersByTimeAsync(WATCH);
+    expect(log().some((line) => line.member?.round === KEPT && line.pc === OFFICE)).toBe(true);
+    // Drop the old batch, whose result could otherwise settle the kept round without a new read.
+    time.now += LAPSE + 1;
+    await vi.advanceTimersByTimeAsync(WATCH * 2);
+    mayReturn.resolve();
+    await vi.waitFor(() => {
+      expect(svc.calls.some((call) => call.shared?.includes('- Target: Revised party'))).toBe(true);
+    });
+    expect(listRead.mock.calls.some(([kind]) => kind === 'item')).toBe(true);
   } finally {
     await close();
   }

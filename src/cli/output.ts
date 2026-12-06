@@ -1,3 +1,5 @@
+import { memoryLines } from '../domain/dealMemory';
+import type { Deal } from '../domain/model';
 import { kebab } from './input';
 import type { ActionOutcome } from '../app/dispatchCatalog';
 import type { Failure, Result } from '../domain/result';
@@ -12,6 +14,7 @@ export const EXIT = { done: 0, failed: 1, usage: 2, confirm: 3 } as const;
 const FIXES: Record<string, string> = {
   invalid: 'Check the arguments with `punchlist <command> --help`.',
   notFound: 'List what exists first, for example `punchlist deals`, then pass its number or id.',
+  memoryTopic: 'Run `punchlist memory` to list topics.',
   conflict: 'Read the record again with its list command, then repeat the change.',
   unreachable: 'Check that Punchlist is installed and its folder is available, then try again.',
   storageFull: 'Free some disk space, then try again.',
@@ -95,6 +98,24 @@ function textOf(data: unknown): string[] {
   return [singleLineDisplayText(String(data))];
 }
 
+/** memoryLines alternates a line with its ending, so only the even entries are numbered lines. */
+function memoryTextOf({ memory, rev }: Pick<Deal, 'memory' | 'rev'>): string[] {
+  const topics = memory.flatMap(({ topic, text }) => [
+    singleLineDisplayText(topic),
+    ...memoryLines(text).flatMap((line, index) =>
+      index % 2 === 0 ? [`${index / 2 + 1}  ${singleLineDisplayText(line)}`] : []),
+  ]);
+  return [`rev=${rev}`, ...(topics.length ? topics : ['No memory topics.'])];
+}
+
+/** Deal memory reads show the revision and number topic lines for edits (#1739). */
+function commandText(command: string, outcome: ActionOutcome, undoable: boolean): string[] {
+  if (command === 'memory' && outcome.kind === 'action') {
+    return memoryTextOf(outcome.data as Pick<Deal, 'memory' | 'rev'>);
+  }
+  return textOf(dataOf(outcome, undoable));
+}
+
 export interface RenderOptions {
   /** False for a write with no Undo, such as deleting a deal. */
   undoable?: boolean;
@@ -123,5 +144,5 @@ export function render(
     const lines = [body.message, body.fix].map(singleLineDisplayText);
     return { text: [...head, ...lines].join('\n'), code };
   }
-  return { text: [...head, ...textOf(dataOf(outcome.value, undoable))].join('\n'), code };
+  return { text: [...head, ...commandText(command, outcome.value, undoable)].join('\n'), code };
 }

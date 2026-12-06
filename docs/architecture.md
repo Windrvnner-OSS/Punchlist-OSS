@@ -28,6 +28,9 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   - An imported question's or issues-list finding's ID is derived by `derivedId` (`src/domain/derivedId.ts`).
 
   A derived ID is fixed when the record is created: edits and renumbering never change it. A question's number is display data only.
+- Deal memory is stored on the deal as an array of topics, each with a name and Markdown text. A deal with no
+  memory has no topics. Edits to the memory and deal header share the deal's version history, conflict resolution,
+  and Undo. The backend reads the parties topic from that record for check and draft prompts.
 - Every record has a revision number, `rev`, that only increases. A write must name the `rev` it read, or it is refused as a conflict.
 - Text keeps its line breaks; a spreadsheet cell's line break is stored as one "\n". Dates are `YYYY-MM-DD` or empty, and timestamps are full ISO 8601.
 - Records keep any fields that the current build does not recognize. A record from a newer schema than `CURRENT_SCHEMA` is read-only. A record and the journal line that carries it are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`), so only records with a newer field, such as a draft's citation boundary, are read-only to an older build.
@@ -115,7 +118,7 @@ are read and applied in batches, with one state publication per batch.
   refuses a command that cannot compare it. `EditDeal` compares it when its preview observes the deal, so a deal edit whose deal this host has seen change is refused before a receipt is issued, and the receipt's own guard refuses a write over a change that arrives later. `tests/app/coverage/` lists public workflow coverage.
   `ACTIONS` (`src/app/actions/all.ts`) lists actions. `CATALOG` (`src/app/catalog.ts`) collects commands and actions,
   each marked by `kind`. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
-  `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`, `ListFamilies`)
+  `ListFindings`/`GetFinding`, `ReadMemory`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`, `ListFamilies`)
   take a deal ID after the catalog resolves any name. They take a question by ID or number, list the matches
   when a number is ambiguous, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`).
   `ListQuestions` and `ListFindings` take the filters (`status`, `workstream`, `text`, `from`,
@@ -205,7 +208,8 @@ its target lists first as a shared prefix, followed by the arrivals and question
 The target lists are fenced with a code that stays the same for the same text while the app runs, so the cached prefix
 stays byte for byte the same (#1721).
 The direct Claude connector marks the prefix for caching and places it before any attached documents. Other routes
-join the prefix and question into one text prompt.
+join the prefix and question into one text prompt. Check and response draft calls use the same shared prefix path
+for the fenced parties topic when it has text (#1739).
 
 **Limits and retries.** `src/backend/limits.ts` holds each model's output and input limits (taken from the control
 file, and lowered where the service reports a smaller limit) and the two errors that every connector throws in the
@@ -738,6 +742,8 @@ deal's number is refused until `deals` is run. Every request carries the deal ex
 Each completed model run, including one that ends in failure after making calls, appends one line to
 `usage.jsonl` in the PC's local folder. The counts come from the model service, including those for retries and
 split calls. A call that no entry wraps as a run is logged as a run of its own kind. The log is not synced.
+One control-file switch, `debug.usageLog` (on by default), turns the log on or off. Off, nothing is appended and
+`punchlist usage` shows only the lines already there; the in-memory totals still count.
 
 `punchlist usage --format json` returns the full runs and totals by model, call kind and run. Use `--deal` and
 `--since` to filter. Without `--deal`, the opened deal does not narrow the log. Damaged lines are reported

@@ -60,7 +60,7 @@ import type { ToolMode } from './agent';
 import { trackBackground, withoutSignInRequest, withSignInCap } from './signInToken';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
-import { usageRecorder } from './usageRecorder';
+import { usageRecorder, usageWhenOn } from './usageRecorder';
 import type { StoreKeeper } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
 import { familyBlock, visibleFamily } from './familyClues';
@@ -73,7 +73,9 @@ import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { key } from '../domain/checklist';
-import { checkedRecords, readDealItems, UnreadCheckRecords } from './aiRepositoryReads';
+import {
+  checkedRecords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout, type DealContext,
+} from './aiRepositoryReads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
 import {
@@ -148,7 +150,7 @@ import {
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPrompt,
   jsonRepairPrompt, memoRatingsPrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
-  spreadsheetLayoutPrompt, suggestPrompt, withoutMarks,
+  sharedParties, spreadsheetLayoutPrompt, suggestPrompt, withoutMarks,
 } from './fencedPrompts';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
@@ -680,8 +682,6 @@ function whatIsOn<Ended, Checking>(ended: Ended, checking: Checking) {
   return { ...(ended ? { ended } : {}), ...(checking ? { checking } : {}) };
 }
 
-type DealAbout = { name?: string; product?: string; sector?: string };
-
 /** The checklist the service builds from a deal's details, merged with the standard one. */
 async function builtItems(
   build: AiOptions['checklist'],
@@ -761,7 +761,7 @@ export function nodeAi(o: AiOptions) {
   };
 
   // ── what it costs ───────────────────────────────────────────────────────────────────────────────────────────────────
-  const costs = usageRecorder({ local: o.local, usage: o.usage, clock });
+  const costs = usageRecorder({ local: o.local, usage: o.usage && usageWhenOn(o.usage), clock });
   const { count, logged } = costs;
   /** a call: what it is for (`kind`, for the usage log), and with `split`, a caller that asks about less when a reply is cut off rather than for a shorter reply */
   // `unusable`: a reply its caller cannot use however it reads, asked again as an empty one is (#1105)
@@ -780,6 +780,9 @@ export function nodeAi(o: AiOptions) {
   };
   /** every call to the model is asked again quietly when it fails or comes back empty (src/backend/retry.ts) */
   const retried = retrier(o.retry);
+  /** A failed storage read can recover. Other typed refusals are returned without another attempt. */
+  const loadDealContext = (dealId: string) => settled(() =>
+    retried(() => readDealContext(o.repo, dealId), (result) => !result.ok && result.error.kind === 'failed'));
 
   /** A failed annotation read gets another try. A successful partial listing is sent as read (#1780, #1781). */
   const readAnnotations = <T>(name: string, read: () => Promise<Result<T>>): Promise<T> => retried(async () => {
@@ -1544,7 +1547,7 @@ export function nodeAi(o: AiOptions) {
   function readSearchPage(budgetOf: { left: number }, deals: string[], model: string, ask: string,
     docs: DealDoc[]): Promise<Looked> {
     const shape = '{"text": "what they say, with [n] or [absent]", "sources": [...]}';
-    return budget.run(budgetOf, () => read('search', deals, model, ask, '', {}, shape, undefined, docs));
+    return budget.run(budgetOf, () => read('search', deals, model, ask, '', {}, shape, undefined, { page: docs }));
   }
   /**
    * The documents in a folder a person named, in the order to read them for something, across the deals asked
@@ -1958,7 +1961,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** what an answer's read asks with, and the model it is on */
   type ReadAsking = {
-    kind: string; ask: string; shape: string; keys: string[]; deals: string[]; again?: ReadAgain;
+    kind: string; ask: string; shape: string; keys: string[]; deals: string[]; again?: ReadAgain; shared?: string;
     shown?: string[]; using: string; canRetry: boolean;
   };
   function readRound(sent: Sent[], round: number, asking: ReadAsking) {
@@ -2009,8 +2012,8 @@ export function nodeAi(o: AiOptions) {
   async function askRead(
     asking: ReadAsking, files: string[], prompt: string, unusable: Unusable, sent: Sent[],
   ): Promise<Record<string, unknown> | null> {
-    const { kind, again, keys, shape } = asking;
-    const input = { kind, model: asking.using, system: RULES, files, prompt, unusable };
+    const { kind, again, keys, shape, shared } = asking;
+    const input = { kind, model: asking.using, system: RULES, files, prompt, unusable, ...(shared ? { shared } : {}) };
     if (kind === 'search') {
       const fitted = (reply: Record<string, unknown>) =>
         fitConfirmed(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, asking.deals.length > 1);
@@ -2088,7 +2091,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function read(
     kind: string, deals: string[], model: string, ask: string, lookFor: string, must: Record<string, string[]>,
-    shape: string, again?: ReadAgain, page?: DealDoc[],
+    shape: string, again?: ReadAgain, { page, shared }: { page?: DealDoc[]; shared?: string } = {},
   ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[] }>> {
     const keys = [...shape.matchAll(/"([a-z]+)":/g)].map((m) => m[1]).concat('need');                // the fields this question asks for
     const sent: Sent[] = [];
@@ -2111,7 +2114,7 @@ export function nodeAi(o: AiOptions) {
     // the documents it was given (#1105, #1162)
     const shown = again?.shown ?? idsOfPage(page, ask);
     const asking: ReadAsking = {
-      kind, ask, shape, keys, deals, again, shown, using: model,
+      kind, ask, shape, keys, deals, again, shown, shared, using: model,
       canRetry: !!again?.cited || readCanRetry(model, again),
     };
     for (let round = 1; ; round++) {
@@ -2205,10 +2208,19 @@ export function nodeAi(o: AiOptions) {
 
   // ── the checklist and what the first pass made of each item ──────────────────────────────────────────────────────────
   const held = new Map<string, string>();                                       // the results, when there is no shared folder to keep them in
-  /** the checklist as read at the start of a first pass or a check on a deal, kept while it runs so it is read once */
-  const runList = new Map<string, ChecklistItem[]>();
-  /** run `go` with the deal's checklist read once, at its start */
-  async function withList<R>(dealId: string, list: ChecklistItem[], go: () => Promise<R>): Promise<R> { const had = runList.get(dealId); runList.set(dealId, list); try { return await go(); } finally { if (had) runList.set(dealId, had); else runList.delete(dealId); } }
+  type CheckContext = { deal: DealContext; list: ChecklistItem[] };
+  const runContext = new Map<string, CheckContext>();
+  /** Keep the starting checklist and its parties together during a foreground check (#1739). */
+  async function withCheckContext<R>(dealId: string, context: CheckContext, go: () => Promise<R>): Promise<R> {
+    const previous = runContext.get(dealId);
+    runContext.set(dealId, context);
+    try {
+      return await go();
+    } finally {
+      if (previous) runContext.set(dealId, previous);
+      else runContext.delete(dealId);
+    }
+  }
   const checksName = (dealId: string) => `checks-${o.installId ?? 'local'}-${dealId}.jsonl`;
   /**
    * One cached reader per deal (docs/architecture.md, Checks, and how PCs share them): a file whose size has not changed is not read; one that has
@@ -2351,8 +2363,8 @@ export function nodeAi(o: AiOptions) {
   };
   /** `check`, listing fewer tracked changes while a refusal as too long can be met that way (#1381) */
   const checkHandful = (
-    items: ChecklistItem[], sent: Sent[], model: string, quick: boolean, redo: CheckHow['redo'], fix: boolean,
-  ) => withFewerChanges((share) => check(items, sent, { model, share, quick, redo, fix }));
+    items: ChecklistItem[], sent: Sent[], options: Omit<CheckHow, 'share'>,
+  ) => withFewerChanges((share) => check(items, sent, { ...options, share }));
   /**
    * Ask one model about some checklist items against some documents. If a folder becomes unavailable and documents
    * are missing, return weak results for all items. Otherwise return null if no documents reached the store.
@@ -2364,7 +2376,7 @@ export function nodeAi(o: AiOptions) {
    * The caller says whether this is the fast model's quick look (#43).
    */
   async function check(
-    items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix }: CheckHow,
+    items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix, shared }: CheckHow,
   ): Promise<Checked> {
     const { files, listing, got, listedHandles } = await sendForDeals(sent, false, share);
     // the folder of one of them stopped answering since they were chosen: the items are not settled on the rest
@@ -2376,8 +2388,10 @@ export function nodeAi(o: AiOptions) {
     const unusable = checkUnusable(sent, items, listedHandles);
     try {
       // a reply naming a document it was not given, or an item it was not shown, is asked again (#1162)
-      const asked: Ask = { kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files,
-        prompt: checkPrompt(listing, items, quick, redo), unusable };
+      const asked: Ask = {
+        kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files,
+        prompt: checkPrompt(listing, items, quick, redo), unusable, ...(shared ? { shared } : {}),
+      };
       reply = await askJson<{ items?: unknown }>(asked, ['items'], undefined, fix && !redo);
     }
     catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
@@ -2563,6 +2577,41 @@ export function nodeAi(o: AiOptions) {
       cited: (reply: Record<string, unknown>) => word(reply.status) === 'found' ? prose(reply.text) : [],
     };
   }
+  /** When no document bears on the question, earlier responses can still support a draft. */
+  async function draftFromEarlier(
+    model: string, ask: string, shape: string, again: ReturnType<typeof draftCheck>, shared?: string,
+  ) {
+    const prompt = `No document in the data room was found to bear on this.\n\n${ask}\n\nReply as JSON: ${shape}`;
+    try {
+      const keys = ['status', 'text', 'reused'];
+      const input = { kind: 'draft', model, system: PRIOR_RULES, prompt, unusable: again.unusable,
+        ...(shared ? { shared } : {}) };
+      let reply = await askJson(input, keys, shape);
+      if (reply && !(await again.usable(reply))) {
+        const correction = await readCorrection(prompt, reply, again);
+        reply = await askJson({ ...input, prompt: correction }, keys, shape, false);
+      }
+      return reply ? ok({ reply, sent: [] }) : fail({ kind: 'failed', message: UNREAD_REPLY });
+    } catch (error) {
+      return failure(error, `${SERVICE} did not answer`);
+    }
+  }
+
+  async function readDraft(
+    dealId: string, question: string, earlier: Alike[], models: { standard: string; thorough: string }, parties: string,
+  ) {
+    const ask = draftPrompt(question, priorResponses(earlier), earlier.length > 0);
+    const reused = earlier.length ? ', "reused": ["the id of an earlier response it uses"]' : '';
+    const fields = '"status": "found" | "none", "text": "the response, with [n] or [absent]", "sources": [...]';
+    const shape = `{${fields}${reused}}`;
+    const again = draftCheck(earlier, models.thorough);
+    const shared = sharedParties(parties);
+    const result = await read('draft', [dealId], models.standard, ask, question, {}, shape, again, { shared });
+    return result.ok && !result.value.sent.length && earlier.length
+      ? draftFromEarlier(models.standard, ask, shape, again, shared)
+      : result;
+  }
+
   async function readLayout(prompt: string) {
     try {
       const reply = await askJson<LayoutReply>({
@@ -2621,34 +2670,15 @@ export function nodeAi(o: AiOptions) {
       // Responses already given to this question, from any party: a model searches the deal's Q&A log for them (#1571)
       const pool = await answeredBeforeDraft(i.dealId, i.questionId);
       if (!o.docs.records(i.dealId).length && !pool.length) return ok({ status: 'none', text: '', sources: [] });
+      const context = await loadDealContext(i.dealId);
+      if (!context.ok) return context;
       let m: Awaited<ReturnType<typeof models>>; try { m = await models(); } catch (e) { return failure(e, `${SERVICE} did not answer`); }
       const searched = await earlierOn(i.dealId, i.questionText, pool, m.fast);
       if (!searched.ok) return searched;
       const earlier = searched.value;
       if (!o.docs.records(i.dealId).length && !earlier.length) return ok({ status: 'none', text: '', sources: [] });
       const asAnswered = (q: Alike) => `As answered ${q.by ? `to ${q.by} ` : ''}(Q${q.n})`;
-      const prior = priorResponses(earlier);
-      const ask = draftPrompt(i.questionText, prior, earlier.length > 0);
-      const reusedShape = earlier.length ? ', "reused": ["the id of an earlier response it uses"]' : '';
-      const fields = '"status": "found" | "none", "text": "the response, with [n] or [absent]", "sources": [...]';
-      const shape = `{${fields}${reusedShape}}`;
-      const again = draftCheck(earlier, m.thorough);
-      let r = await read('draft', [i.dealId], m.standard, ask, i.questionText, {}, shape, again);
-      if (r.ok && !r.value.sent.length && earlier.length) {
-        // no document bears on it, but earlier responses may: they are asked about on their own
-        // the system rules say to answer from the earlier responses here, since there are no documents; a reply too long is sent back once to be cut down
-        const prompt = `No document in the data room was found to bear on this.\n\n${ask}\n\nReply as JSON: ${shape}`;
-        try {
-          const keys = ['status', 'text', 'reused'];
-          const input = { kind: 'draft', model: m.standard, system: PRIOR_RULES, prompt, unusable: again.unusable };
-          let reply = await askJson(input, keys, shape);
-          if (reply && !(await again.usable(reply))) {
-            const correction = await readCorrection(prompt, reply, again);
-            reply = await askJson({ ...input, prompt: correction }, keys, shape, false);
-          }
-          r = reply ? ok({ reply, sent: [] }) : fail({ kind: 'failed', message: UNREAD_REPLY });
-        } catch (e) { return failure(e, `${SERVICE} did not answer`); }
-      }
+      const r = await readDraft(i.dealId, i.questionText, earlier, m, context.value?.parties ?? '');
       if (!r.ok) return r;
       // sent back once and then to the thorough model; a response still over the target is never kept, cut or whole
       if (overTarget(prose(r.value.reply.text))) return fail({ kind: 'failed', message: UNREAD_REPLY });
@@ -2697,7 +2727,7 @@ export function nodeAi(o: AiOptions) {
       }, {
         clean: cleanDraftsOf(i.dealId), width, fit,
         read: (prompt, shape, again, batch) =>
-          read('reassess', [i.dealId], m.standard, prompt, '', {}, shape, again, batch),
+          read('reassess', [i.dealId], m.standard, prompt, '', {}, shape, again, { page: batch }),
         fitConfirmed: (text, cited, sent) => fitConfirmed(text, cited, sent, false, true),
       });
       if (!r.ok) return r;
@@ -3498,22 +3528,31 @@ export function nodeAi(o: AiOptions) {
   }
 
   const itemsOf = async (dealId: string, about: DealAbout) =>
-    runList.get(dealId) ?? (await readDealItems(o.repo, dealId)) ?? builtItems(o.checklist, merge, dealId, about);
+    (await readDealItems(o.repo, dealId)) ?? builtItems(o.checklist, merge, dealId, about);
+
+  async function loadCheckContext(dealId: string, foreground: boolean): Promise<Result<CheckContext>> {
+    const current = foreground ? runContext.get(dealId) : undefined;
+    if (current) return ok(current);
+    const context = await loadDealContext(dealId);
+    if (!context.ok) return context;
+    const deal = context.value;
+    if (!deal) return fail({ kind: 'notFound', message: 'No such deal' });
+    const listed = await attempt('The checklist could not be read', () => itemsOf(dealId, deal.about));
+    return listed.ok ? ok({ deal, list: listed.value }) : listed;
+  }
 
   /**
    * Everything a run over one deal's checklist and findings works with, read once at its start. With `round`, what it
    * writes belongs to that round: result lines carry its id and its documents, a finding it raises takes the round's
    * fixed id, and `prior` is how each item stood before the round began.
    */
-  async function open(dealId: string, round?: RoundState) {
-    // (the checklist is read once for a first pass or a check, and kept while it runs: see `runList`)
-    const deal = await o.repo.get('deal', dealId);
-    if (!deal.ok) return deal;
-    if (!deal.value) return fail<never>({ kind: 'notFound', message: 'No such deal' });
-    const about = deal.value.envelope.data as { name?: string; product?: string; sector?: string } & Record<string, unknown>; const recs = o.docs.records(dealId);
-    const listed = await attempt('The checklist could not be read', () => itemsOf(dealId, about));
-    if (!listed.ok) return listed;
-    const list = listed.value;
+  async function open(dealId: string, round?: RoundState, foreground = true) {
+    const context = await loadCheckContext(dealId, foreground);
+    if (!context.ok) return context;
+    const { deal, list } = context.value;
+    const { about } = deal;
+    const shared = sharedParties(deal.parties);
+    const recs = o.docs.records(dealId);
     const [have, tombs] = [await o.repo.list('finding', dealId), await o.repo.list('tombstone', dealId)]; if (!have.ok) return have; if (!tombs.ok) return tombs;
     let m: Awaited<ReturnType<typeof models>>; let latest: Map<string, CheckLine>; let done: string[] | undefined; let known: string[] | undefined;
     let everChecked = false;
@@ -3686,7 +3725,9 @@ export function nodeAi(o: AiOptions) {
         const done = await inParts(todo, size, async (part) => {
           for (;;) {
             try {
-              const seen = await checkHandful(part, sentOf(dealId, using), model, quick, redo, fix);
+              const seen = await checkHandful(part, sentOf(dealId, using), {
+                model, quick, redo, fix, shared,
+              });
               if (seen?.docs) rememberSentDocs(part, seen.docs, track);
               return { got: new Map(part.flatMap((it, k) => (seen?.has(it.id) ? [[k, seen.get(it.id)!] as const] : []))), ...(seen?.cut ? { cut: seen.cut.map((it) => part.indexOf(it)) } : {}) };
             } catch (e) {
@@ -4098,7 +4139,13 @@ export function nodeAi(o: AiOptions) {
     /** items worded differently from when their finding was raised: the finding is a person's, so the item is not checked again; `renote` records the new wording */
     const reworded = () => list.filter((it) => owned(it) && latest.get(it.id)!.text !== it.text);
     const renote = async (it: ChecklistItem) => { const l = latest.get(it.id)!; readFor.set(it.id, new Set(l.docs ?? [])); await note(it, 'finding', l.finding); };
-    return ok({ about, recs, list, m, latest, prior, known, fresh, current, findings, closed, owned, hasFinding, why, stale, written, work, glance, finish, reworded, renote, here, have: have.value, tombs: tombs.value, gaps: () => gapsOf(latest, done), unsettled: () => list.filter((it) => latest.get(it.id)?.result === 'unsettled').map((it) => it.id), first: !known, everChecked });
+    return ok({
+      deal, about, recs, list, m, latest, prior, known, fresh, current, findings, closed, owned, hasFinding, why,
+      stale, written, work, glance, finish, reworded, renote, here, have: have.value, tombs: tombs.value,
+      gaps: () => gapsOf(latest, done),
+      unsettled: () => list.filter((it) => latest.get(it.id)?.result === 'unsettled').map((it) => it.id),
+      first: !known, everChecked,
+    });
   }
   /** what `affects` found: what the arrivals touch, and the targets (by id) the model gave no answer on */
   type Affected = { findings: Map<string, DocRecord[]>; items: Map<string, DocRecord[]>; unsaid: Set<string> };
@@ -4836,11 +4883,14 @@ export function nodeAi(o: AiOptions) {
   }
   function stopWatch(dealId: string) { const st = mine.get(dealId); if (st?.timer) clearInterval(st.timer); mine.delete(dealId); }
   /** This PC's share of a round: batch after batch of what it owns, until it owns nothing undone. Runs in the deal's lane. */
-  async function share(dealId: string, roundId: string): Promise<'done' | 'ended' | 'out'> {
-    return withSignInCap(T.giveUp, () => shareRun(dealId, roundId));   // signed out mid-check: fail and let go of the pieces, not hold them
+  async function share(dealId: string, roundId: string, foreground = true): Promise<'done' | 'ended' | 'out'> {
+    // Signed out mid-check: fail and let go of the pieces, not hold them.
+    return withSignInCap(T.giveUp, () => shareRun(dealId, roundId, foreground));
   }
-  async function shareRun(dealId: string, roundId: string): Promise<'done' | 'ended' | 'out'> {
-    let x: Ctx | undefined; let xFor = -1;                                       // opened once a run, again when the round's pieces change (a merge)
+  async function shareRun(dealId: string, roundId: string, foreground: boolean): Promise<'done' | 'ended' | 'out'> {
+    // Reopen when a merge changes the pieces. A background run then rereads both the deal and checklist.
+    let x: Ctx | undefined;
+    let xFor = -1;
     while (!closing) {
       // Account for a wake before reading the batch's view of the round (#823).
       const takenAt = beat();
@@ -4849,13 +4899,16 @@ export function nodeAi(o: AiOptions) {
       if (st.rejoin) await renew(dealId, R);
       if (!touch && outTooLong() && othersIn(dealId, R, ob)) return 'out';
       const { facts, todo, owners } = myWork(dealId, v, R, ob);
-      if (!todo.length) { await finishIfDone(dealId, v, R); return 'done'; }
+      if (!todo.length) {
+        await finishIfDone(dealId, v, R, foreground);
+        return 'done';
+      }
       const ts = pickBatch(R, todo, facts, owners.length); const units = [...new Set(ts.map((t) => `${R.def.id}:${t.u}`))];
       await claim(dealId, units);
       const epoch = st.epoch;
       try {
         if (!x || xFor !== R.pieces.length) {
-          x = checkedRecords(await settled(() => open(dealId, R)));
+          x = checkedRecords(await settled(() => open(dealId, R, foreground)));
           xFor = R.pieces.length;
         }
         guards.set(dealId, () => guard(dealId, st, epoch, takenAt));
@@ -4912,7 +4965,9 @@ export function nodeAi(o: AiOptions) {
   }
   function runShare(dealId: string, st: Mine, kind: RoundKind) {
     if (st.running) return st.running;
-    const go = inLane(dealId, () => logged(kind === 'first' ? 'firstPass' : 'checkAll', dealId, () => share(dealId, st.round)))
+    // A queued watcher may run while a foreground request is waiting. Read its own context (#1739).
+    const operation = kind === 'first' ? 'firstPass' : 'checkAll';
+    const go = inLane(dealId, () => logged(operation, dealId, () => share(dealId, st.round, false)))
       .then(() => serviceAnswered(st), (e) => failedShare(dealId, st, e));
     st.running = go.finally(() => { st.running = null; });
     return st.running;
@@ -4942,7 +4997,7 @@ export function nodeAi(o: AiOptions) {
       // a round no member that holds its documents can work, for a lapse, is abandoned
       if (!ownersIn(dealId, R, ob).length) { st.noOwnerSince ??= nowMs(); if (nowMs() - st.noOwnerSince >= T.lapse) { await say(dealId, { abandoned: { round: R.def.id } }); stopWatch(dealId); } return; }
       st.noOwnerSince = undefined;
-      if (await finishIfDone(dealId, v, R)) return;
+      if (await finishIfDone(dealId, v, R, false)) return;
       if (st.running || (st.nextTry && nowMs() < st.nextTry) || (!touch && outTooLong())) return;
       if (myWork(dealId, v, R, ob).todo.length) void runShare(dealId, st, R.def.kind);
     } catch { /* the next tick tries again */ }
@@ -4953,11 +5008,11 @@ export function nodeAi(o: AiOptions) {
    * (and `full` when everything was checked), and hears the responses if the round raised findings. Two PCs may both
    * write it; both say the same. True when the round has ended.
    */
-  async function finishIfDone(dealId: string, v: View, R: RoundState): Promise<boolean> {
+  async function finishIfDone(dealId: string, v: View, R: RoundState, foreground: boolean): Promise<boolean> {
     if (R.end) return true; if (undone(R, factsOf(v, R)).length) return false;
     const v2 = view(await lines(dealId)); const R2 = v2.rounds.get(R.def.id); if (!R2 || R2.end) return true;
     const facts = factsOf(v2, R2); if (undone(R2, facts).length) return false;
-    const x = checkedRecords(await settled(() => open(dealId, R2)));
+    const x = checkedRecords(await settled(() => open(dealId, R2, foreground)));
     const t = tally(dealId, R2, facts);
     await say(dealId, { done: { items: x.list.map((it) => it.id), docs: R2.def.docList, round: R2.def.id, unchecked: t.unchecked } });
     // a folder in the data room that no PC could open has never been read: a check is not of everything while there is one
@@ -5193,7 +5248,7 @@ export function nodeAi(o: AiOptions) {
         const outcome = await passResult(dealId, R, elsewhere ?? before.elsewhere, since);
         return withEarlier(outcome, before);
       };
-      return withList(dealId, c0.value.list, async () => { for (;;) {
+      return withCheckContext(dealId, c0.value, async () => { for (;;) {
         if (closing) return refusedClosing();
         // A round nobody else is working is taken over, whoever started it, when this PC holds its documents: the same
         // rule as the look over deals (`holds`), so a round this PC took over in the background, or is running
@@ -5294,7 +5349,7 @@ export function nodeAi(o: AiOptions) {
         if (!lo || (!lo.items.length && !lo.findings.length)) return fail({ kind: 'rejected', message: 'The last check left nothing out' });
         if (lo.round.def.docs !== docsHash(x.here)) return fail({ kind: 'rejected', message: 'The documents have changed since the last check. Press Check again to check everything' });
       }
-      return withList(dealId, x.list, async () => {
+      return withCheckContext(dealId, x, async () => {
       let want: string | undefined; let roundId: string | undefined; let first = true;
       for (;;) {
         if (closing) return refusedClosing();

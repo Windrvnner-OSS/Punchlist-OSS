@@ -24,6 +24,11 @@ function secondLook(items: CheckPromptItem[], redo?: Redo) {
 
 type CheckPromptItem = { id: string; text: string; heads?: string };
 
+/** Deal parties are stable data in the shared model prefix (#1721, #1739). */
+export function sharedParties(parties: string): string | undefined {
+  return parties ? `Deal parties:\n${asStableData(parties)}\n\n` : undefined;
+}
+
 const LATEST_VERSION = 'Use the latest version of a document unless asked to look at an older one.';
 /** what the model is told when it checks checklist items against documents; `redo` holds why its last replies failed */
 export function checkPrompt(listing: string, items: CheckPromptItem[], quick: boolean, redo?: Redo) {

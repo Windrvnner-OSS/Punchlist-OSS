@@ -293,6 +293,12 @@ const SPEC = {
     ),
   },
   debug: {
+    usageLog: flag(
+      true,
+      'Keep a log on this PC of the tokens each run of model calls used. ' +
+      'Off stops new runs being added; lines already there stay. ' +
+      'Read it with the usage command.',
+    ),
     failureLog: flag(
       false,
       'Keep a log of failed drafts, each with what the service itself said, so that nothing fails blind. ' +
