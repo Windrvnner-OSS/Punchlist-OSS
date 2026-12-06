@@ -20,7 +20,10 @@ export interface AccountHost {
   problem(): string | undefined;
   /** renews the access token now, from the kept refresh token; does nothing when none is kept */
   renew(): Promise<void>;
-  cancel(): void;
+  /** stops any attempt and drops the saved refresh token; rejects when the saved sign-in could not be removed */
+  cancel(): Promise<void>;
+  /** signs out: as `cancel`, and the access token goes too */
+  signOut(): Promise<void>;
   close(): void;
 }
 
@@ -52,7 +55,7 @@ export class RefreshUnavailable extends Error {
 export interface AccountFlow {
   signIn(io: BrowserSignIn): Promise<Credential>;
   hasRefresh(): boolean;
-  forget(): void;
+  forget(): void | Promise<void>;
 }
 
 function openAttempt(
@@ -159,7 +162,8 @@ class Account implements AccountHost {
     if (!this.closed && !this.attempt && !this.retry && this.flow.hasRefresh()) await this.start();
   };
 
-  cancel = () => {
+  /** stops renewals and any pending attempt; the saved sign-in stays */
+  private stop() {
     this.holder.expectRenewal(false);
     clearTimeout(this.renewal);
     clearTimeout(this.retry);
@@ -167,11 +171,21 @@ class Account implements AccountHost {
     this.attempt?.controller.abort();
     this.attempt = undefined;
     this.failure = undefined;
-    this.flow.forget();
+  }
+
+  cancel = async () => {
+    this.stop();
+    await this.flow.forget();
   };
 
+  signOut = async () => {
+    await this.cancel();
+    this.holder.clear();
+  };
+
+  /** The host stops: the saved sign-in stays for the next run. */
   close = () => {
     this.closed = true;
-    this.cancel();
+    this.stop();
   };
 }

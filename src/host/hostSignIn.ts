@@ -52,7 +52,13 @@ function browserAttempts(o: HostSignInOptions) {
     closed = true;
     cancel();
   }
-  return { cancel, close, signIn };
+  /** signs out of a key or a browser sign-in held in memory */
+  function signOut(): Promise<Result<void>> {
+    cancel();
+    o.holder.clear();
+    return Promise.resolve(ok(undefined));
+  }
+  return { cancel, close, signIn, signOut };
 }
 
 type HostSignIn = AiSignIn & { close(): void };
@@ -65,6 +71,7 @@ export function hostSignIn(o: HostSignInOptions): HostSignIn {
   return {
     close: account.close,
     signIn: account.signIn,
+    signOut: account.signOut,
     async status() {
       return ok({
         signedIn: holder.signedIn(), waiting: holder.waiting(), sso: !!o.browserSignIn, apiKey,
@@ -95,16 +102,24 @@ function accountSignIn(options: HostSignInOptions, account: AccountHost): HostSi
     async complete(address) {
       return await account.complete(address) ? ok(undefined) : fail(invalid('That sign-in address was not accepted.'));
     },
+    async signOut() {
+      try {
+        await account.signOut();
+        return ok(undefined);
+      } catch {
+        return fail({ kind: 'failed', message: 'The saved sign-in could not be removed.' });
+      }
+    },
     paste: keyPaste(options, account.cancel),
   };
 }
 
-function keyPaste(options: HostSignInOptions, cancel: () => void) {
+function keyPaste(options: HostSignInOptions, cancel: () => void | Promise<void>) {
   const { holder, validate, apiKey = control.signIn.apiKey } = options;
   return async (token: string) => {
     const key = await pastedKey(token, { apiKey, validate });
     if (!key.ok) return key;
-    cancel();
+    await cancel();
     holder.set(key.value);
     return ok(undefined);
   };

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { memoryStore } from './chatgptStandIn';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { Server } from 'node:net';
@@ -117,7 +118,7 @@ function setup(scenario: Scenario = {}) {
       access_token: jwt, refresh_token: latestRefresh, expires_in: scenario.lifetime,
     });
   };
-  const account = configuredAccount(true, config, holder, { fetch: fetcher, deadline });
+  const account = configuredAccount(true, config, holder, memoryStore().store, { fetch: fetcher, deadline });
   const signin = hostSignIn({ holder, account, apiKey: true, validate: async () => ok(undefined) });
   open.push(signin.close);
   const status = async () => resultValue(await signin.status());
@@ -199,7 +200,7 @@ it('cancels the pending attempt when a developer token is accepted', async () =>
 it('does not offer North account sign-in without a client ID or when SSO is off', () => {
   const holder = tokenHolder({ waitMs: 0 });
   for (const settings of [{ clientId: '' }, { sso: false }]) {
-    expect(configuredAccount(true, { ...config, signIn: { ...config.signIn, ...settings } }, holder))
+    expect(configuredAccount(true, { ...config, signIn: { ...config.signIn, ...settings } }, holder, memoryStore().store))
       .toBeUndefined();
   }
 });

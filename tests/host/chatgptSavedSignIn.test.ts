@@ -1,0 +1,120 @@
+// @vitest-environment node
+// The ChatGPT account sign-in saved on this PC: it survives a host restart, and signing out removes it (#1739).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { tokenHolder } from '../../src/backend/signInToken';
+import { resultValue } from '../../src/domain/result';
+import type { AccountHost } from '../../src/host/accountHost';
+import { chatgptHost } from '../../src/host/chatgptHostSignIn';
+import { fileSession } from '../../src/host/chatgptSession';
+import { hostSignIn } from '../../src/host/hostSignIn';
+import { ISSUED, ISSUER, memoryStore, standIn } from './chatgptStandIn';
+import { standInForLoopback } from './oauthStandIn';
+
+const saved = { hostId: 'urn:uuid:test', clientId: ISSUED, refreshToken: 'saved-refresh' };
+let folder: string;
+const open: AccountHost[] = [];
+const file = () => path.join(folder, 'chatgpt-session.json');
+const onDisk = () => JSON.parse(fs.readFileSync(file(), 'utf8')) as Record<string, string>;
+
+beforeEach(() => {
+  folder = fs.mkdtempSync(path.join(os.tmpdir(), 'saved-sign-in-'));
+  standInForLoopback();
+});
+afterEach(() => {
+  for (const host of open.splice(0)) host.close();
+  fs.rmSync(folder, { recursive: true, force: true });
+  vi.restoreAllMocks();
+});
+
+/** a host as one run of the program makes it, on the session file of this PC */
+function startHost(gate?: Promise<void>) {
+  const identity = standIn();
+  identity.tokenReplies.push(() => ({
+    body: { access_token: 'access-2', refresh_token: 'refresh-2', token_type: 'Bearer', expires_in: 3600 },
+  }));
+  const fetcher: typeof fetch = async (url, init) => {
+    if (gate && String(url).endsWith('/oauth/token')) await gate;
+    return identity.fetch(url, init);
+  };
+  const holder = tokenHolder({ waitMs: 0 });
+  const host = chatgptHost({ holder, store: fileSession(file()), fetch: fetcher, issuer: ISSUER, port: 0 });
+  open.push(host);
+  const signin = hostSignIn({ holder, account: host, apiKey: true, validate: async () => ({ ok: true, value: undefined }) });
+  const status = async () => resultValue(await signin.status());
+  return { identity, holder, host, signin, status };
+}
+
+describe('a saved account sign-in', () => {
+  it('renews at start from the saved refresh token with no browser, and saves the rotated one', async () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    const { identity, holder, host, status } = startHost();
+    await host.renew();
+    expect(await holder.get()).toBe('access-2');
+    expect(identity.tokenBodies.map((body) => body.get('refresh_token'))).toEqual(['saved-refresh']);
+    expect((await status()).link).toBeUndefined();
+    expect(onDisk()).toEqual({ ...saved, refreshToken: 'refresh-2' });
+  });
+
+  it('is kept when the host stops, so the next run still has it', () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    const { host } = startHost();
+    host.close();
+    expect(onDisk()).toEqual(saved);
+    expect(startHost().host).toBeDefined();
+  });
+
+  it('starts a new browser sign-in with its link when the saved token is spent', async () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    const { identity, host, status } = startHost();
+    identity.tokenReplies.unshift(() => ({ status: 400, body: { error: 'invalid_grant' } }));
+    await host.renew();
+    expect((await status()).link).toBeDefined();
+    expect(onDisk()).toEqual({ hostId: saved.hostId, clientId: ISSUED });
+  });
+
+  it('is removed by signing out, keeping this PC\'s registration, and signing out again is fine', async () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    const { holder, host, signin, status } = startHost();
+    await host.renew();
+    expect(await holder.get()).toBe('access-2');
+    expect((await signin.signOut!()).ok).toBe(true);
+    expect((await status()).signedIn).toBe(false);
+    expect(onDisk()).toEqual({ hostId: saved.hostId, clientId: ISSUED });
+    expect((await signin.signOut!()).ok).toBe(true);
+  });
+
+  it('is removed by pasting an API key, which replaces the account', async () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    const { signin } = startHost();
+    expect((await signin.paste('sk-key')).ok).toBe(true);
+    expect(onDisk()).toEqual({ hostId: saved.hostId, clientId: ISSUED });
+  });
+
+  it('is not brought back by a renewal that was still running when the person signed out', async () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    let release!: () => void;
+    const { host, signin } = startHost(new Promise<void>((resolve) => { release = resolve; }));
+    const renewing = host.renew();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const signedOut = signin.signOut!();
+    release();
+    await renewing.catch(() => undefined);
+    expect((await signedOut).ok).toBe(true);
+    expect(onDisk().refreshToken).toBeUndefined();
+  });
+
+  it('says so when the saved sign-in cannot be removed, and keeps the person signed in', async () => {
+    const { store } = memoryStore(saved);
+    const holder = tokenHolder({ waitMs: 0 });
+    holder.set('access-1');
+    const account = chatgptHost({ holder, store, fetch: standIn().fetch, issuer: ISSUER, port: 0 });
+    open.push(account);
+    const signin = hostSignIn({ holder, account, apiKey: true, validate: async () => ({ ok: true, value: undefined }) });
+    store.fail = true;
+    expect((await signin.signOut!()).ok).toBe(false);
+    expect(store.read()?.refreshToken).toBe('saved-refresh');
+  });
+});
