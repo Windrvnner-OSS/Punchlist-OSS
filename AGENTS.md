@@ -32,7 +32,7 @@ npx tsc -p . --noEmit                        # type-check
 npx biome lint --diagnostic-level=error .    # lint (errors block commits)
 npx vitest run [path/to/file.test.ts]        # unit, backend, host and end-to-end tests, or one file
 npm run check                               # static checks and the test suite
-npm run cli:build                           # build punchlist.mjs, its host and worker into dist-cli/
+npm run cli:build                           # build punchlist.mjs, its host, worker and meaning models into dist-cli/
 npm run check:all                           # local gate with LibreOffice and test reports
 npm run e2e:live                            # live tests on the real model (paid), only when asked for
 npm run ai:check -- <openai|claude|north>     # live model check, only when asked for
