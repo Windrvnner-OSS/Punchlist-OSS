@@ -98,11 +98,12 @@ test('unattached host finishes indexing and discovers moved and new documents', 
     const recorded = resultValue(await runtime.backend.repo.get('deal', known.id));
     expect(recorded?.envelope.data).toMatchObject({ folders: [{ indexed: 1, path: room }] });
     expect(resultValue(await runtime.backend.docs.poll(newDeal.id))).toMatchObject({ folders: [] });
+    // the first pass waits for the lookup to end, so let the lookup fail before the next indexing is awaited
+    lookup.resolve();
     writeFileSync(sideLetter, pdf('A newly filed side letter.'));
     time.advance(FOLDER_CHECK.every);
     await looked.promise;
-    // wait for the operation itself, not a fixed time: indexing the new file ends, then one poll records it
-    await runtime.backend.drain();
+    // the first pass and the lookup wait for the folder look to record the new counts, so advance time first
     await vi.waitFor(async () => {
       time.advance(FOLDER_CHECK.poll);
       const row = resultValue(await runtime.backend.repo.get('deal', known.id));

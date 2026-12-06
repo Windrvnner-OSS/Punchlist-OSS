@@ -168,8 +168,9 @@ async function record(
     const folders = withProgress(d.folders, p.folders);
     const same = folders.every((f, i) => f.files === d.folders[i].files && f.size === d.folders[i].size
       && f.indexed === d.folders[i].indexed);
-    refusal = await recordLook(store, dealId, folders, p.log.length ? p.log : d.log, same, startedRun);
-    if (!refusal) break;
+    const written = await recordLook(store, dealId, folders, p.log.length ? p.log : d.log, same, startedRun);
+    refusal = written.ok ? undefined : written.error;
+    if (written.ok) break;
     if (store.quiescing) break;
     await store.wait(control.timings.recordWait);
     if (store.quiescing) break;
@@ -180,14 +181,14 @@ async function record(
 
 async function recordLook(
   store: Store, dealId: string, folders: Folder[], log: string[], same: boolean, startedRun: boolean,
-): Promise<Failure | undefined> {
+): Promise<{ ok: true } | { ok: false; error: Failure | undefined }> {
   if (!same) {
     const result = await store.dispatch(RecordIndexingProgress, { dealId, folders, log, done: true }, { quiet: true });
-    if (!result.ok) return result.error;
+    if (!result.ok) return { ok: false, error: result.error };
   }
   // Replacing a file can finish a new run with unchanged counts.
   if (!same || startedRun) startAutomaticKeyInformation(store, dealId);
-  return undefined;
+  return { ok: true };
 }
 
 /** Once ready, list the folders of non-closed deals periodically, one deal at a time. */

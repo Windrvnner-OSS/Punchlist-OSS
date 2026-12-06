@@ -12,21 +12,24 @@ import { keyInformationMemory } from './keyInformationMemory';
 export const lookupTarget = z.object({ dealId: DealId.describe('The deal whose key information to look up') });
 
 const lookupReply = z.object({
-  sent: z.number().int().nonnegative(),
+  sent: z.number().int().nonnegative().describe('How many documents were sent to the model'),
   parties: z.array(z.object({
-    role: z.string(),
-    name: z.string(),
-    sources: z.array(Source),
-    reason: z.string().optional(),
-  })),
-  details: z.string(),
+    role: z.string().describe('The party’s role in the deal'),
+    name: z.string().describe('The party’s name'),
+    sources: z.array(Source).describe('The documents and quotes the party was found in'),
+    reason: z.string().optional().describe('Why the party was kept or left out'),
+  })).describe('The deal parties the lookup found'),
+  details: z.string().describe('The deal details the lookup found'),
 });
 
 const appliedInput = lookupTarget.extend({
   previousLookupAt: z.string().describe('The lookup marker seen before starting this read'),
   outcome: z.discriminatedUnion('ok', [
-    z.object({ ok: z.literal(true), value: lookupReply }),
-    z.object({ ok: z.literal(false), error: z.object({ message: z.string() }) }),
+    z.object({ ok: z.literal(true).describe('The lookup succeeded'), value: lookupReply.describe('The lookup reply') }),
+    z.object({
+      ok: z.literal(false).describe('The lookup failed'),
+      error: z.object({ message: z.string().describe('Why the lookup failed') }).describe('The failure'),
+    }),
   ]).describe('The lookup reply or the reason it failed'),
 });
 
