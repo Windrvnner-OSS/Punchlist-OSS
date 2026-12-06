@@ -147,3 +147,13 @@ it('keeps both files within the cap when a small run follows a larger older file
   }
   expect((await names(log)).at(-1)).toBe('run-6');
 });
+
+it('keeps at least half the cap of recent history after every run once the log has filled', async () => {
+  cap.bytes = 4_000;
+  const folder = memoryFolder();
+  const log = usageLog(folder as never);
+  for (let n = 1; n <= 200; n++) {
+    log.append(run(`run-${n}`, 1));
+    if (n > 30) expect(total(folder)).toBeGreaterThan(cap.bytes / 2 - 300);
+  }
+});
