@@ -1,56 +1,64 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
-import { dealFindings, dealQuestions, type State } from '../../src/app/state';
+import { CreateQuestion } from '../../src/app/commands/questions';
+import { dealFindings, dealQuestions } from '../../src/app/state';
+import type { Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
+import { ELSEWHERE } from '../adapters/memRepo';
 import { FINDINGS, largeDeal, make, QUESTIONS } from './dealKit';
 
 const LINKED = 300;
-const IN_TWO_VERSIONS = 50;
+const IN_TWO_VERSIONS = 100;
 
-/** A 2,000-question deal where the first 300 questions are linked to the 150 findings, 50 of them in two versions. */
+/**
+ * A 2,000-question deal with 150 findings, plus 300 more questions each linked to one finding; another PC has
+ * changed 100 of the findings, so the repository holds 100 real conflicts after the sync.
+ */
 async function linkedDeal() {
   const made = make();
   const dealId = await largeDeal(made);
-  const { store } = made;
+  const { store, repo } = made;
   const findings = dealFindings(store.get(), dealId).slice(0, FINDINGS);
-  const state = store.get();
-  const questions = dealQuestions(state, dealId);
-  const linked = Object.fromEntries(questions.slice(0, LINKED).map((question, at) =>
-    [question.id, { ...question, linkedFinding: findings[at % FINDINGS].id }]));
-  const conflicts = Object.fromEntries(findings.slice(0, IN_TWO_VERSIONS).map((finding) => [
-    finding.id, { kind: 'finding' as const, id: finding.id, dealId, versions: [] },
-  ]));
-  (store as unknown as { set(next: State): void }).set({
-    ...state, questions: { ...state.questions, ...linked }, conflicts,
-  });
-  return { store, dealId, questions: dealQuestions(store.get(), dealId) };
+  for (let at = 0; at < LINKED; at++) {
+    const text = `Linked request ${at + 1}`;
+    const linkedFinding = findings[at % FINDINGS].id;
+    resultValue(await store.dispatch(CreateQuestion, { dealId, text, linkedFinding }, { quiet: true }));
+  }
+  for (const finding of findings.slice(0, IN_TWO_VERSIONS)) {
+    expect(repo.peer.edit('finding', finding.id, { ...finding, title: 'Peer version' }, ELSEWHERE)).toBe('conflict');
+  }
+  await store.refreshSync();
+  const inTwo = new Set(Object.keys(store.get().conflicts));
+  expect(inTwo.size).toBeGreaterThanOrEqual(IN_TWO_VERSIONS);
+  const questions = dealQuestions(store.get(), dealId);
+  const waiting = questions.filter(({ linkedFinding }) => linkedFinding && inTwo.has(linkedFinding));
+  expect(waiting).toHaveLength(LINKED / FINDINGS * IN_TWO_VERSIONS);
+  return { store, dealId, questions, waiting };
 }
 
-const rowsFor = (questions: { n: number; text: string }[], response: (at: number) => string) =>
-  questions.map(({ n, text }, at) => ({
-    n, text, askedBy: 'Counsel', received: '2026-11-01', workstream: 'Financing', priority: 'High' as const,
-    response: response(at), respondedBy: '', responded: '', status: '' as const,
+const rowsFor = (questions: Question[], response: string) =>
+  questions.map(({ n, text, askedBy, received, workstream, priority }) => ({
+    n, text, askedBy, received, workstream, priority, response, respondedBy: '', responded: '', status: '' as const,
   }));
 
-it('waits a row with a response whose linked finding is in two versions, and imports the rest', async () => {
-  const { store, dealId, questions } = await linkedDeal();
-  const rows = rowsFor(questions, () => 'Sent.');
-  const waitingQuestions = questions.slice(0, LINKED).filter((_, at) => at % FINDINGS < IN_TWO_VERSIONS);
+it('waits a row on a linked finding in two versions, and imports the rest', { timeout: 60_000 }, async () => {
+  const { store, dealId, questions, waiting } = await linkedDeal();
+  const rows = rowsFor(questions, 'Sent.');
   const preview = resultValue(await PreviewQaImport.run(store, { dealId, rows }));
-  expect(preview.waiting).toBe(waitingQuestions.length);
-  expect(preview.updated).toBe(QUESTIONS - waitingQuestions.length);
+  expect(preview.waiting).toBe(waiting.length);
+  expect(preview.updated).toBe(questions.length - waiting.length);
   const applied = resultValue(await ApplyQaImport.run(store, { dealId, rows }));
-  expect(applied.updated).toBe(QUESTIONS - waitingQuestions.length);
+  expect(applied.updated).toBe(questions.length - waiting.length);
+  const held = new Set(waiting.map(({ id }) => id));
   const after = dealQuestions(store.get(), dealId);
-  const held = new Set(waitingQuestions.map(({ id }) => id));
   expect(after.filter(({ id }) => held.has(id)).every(({ response }) => response === '')).toBe(true);
   expect(after.filter(({ id }) => !held.has(id)).every(({ response }) => response === 'Sent.')).toBe(true);
+  expect(questions.length).toBeGreaterThan(QUESTIONS);
 });
 
-it('does not wait a row with no response on a linked finding in two versions', async () => {
+it('does not wait a row with no response on a linked finding in two versions', { timeout: 60_000 }, async () => {
   const { store, dealId, questions } = await linkedDeal();
-  const rows = rowsFor(questions, () => '');
-  const preview = resultValue(await PreviewQaImport.run(store, { dealId, rows }));
+  const preview = resultValue(await PreviewQaImport.run(store, { dealId, rows: rowsFor(questions, '') }));
   expect(preview.waiting).toBe(0);
 });

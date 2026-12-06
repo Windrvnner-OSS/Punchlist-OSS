@@ -54,15 +54,13 @@ export function repeatedItemRefusal(state: Pick<State, 'items'>, ids: readonly s
 
 /**
  * The writes that turn items off or on. An item already as asked is left alone; one this Store does not hold is
- * refused.
+ * refused. A caller refuses an item it lists twice first (`repeatedItemRefusal`).
  */
 export function setOff(
   state: Pick<State, 'items'>, dealId: string, ids: string[], off: boolean, ctx: Pick<PlanCtx, 'at'>,
   bySwap: ReadonlySet<string> = new Set(),
 ): Result<{ upserts: Upsert[]; changed: string[] }> {
   const upserts: Upsert[] = []; const changed: string[] = [];
-  const repeated = repeatedItemRefusal(state, ids);
-  if (repeated) return fail(repeated);
   for (const id of ids) {
     const it = state.items[id];
     if (it?.dealId !== dealId) return fail(notFound('That checklist item is not on this deal', id));

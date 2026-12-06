@@ -51,13 +51,13 @@ it('the hosted catalog marks only the named questions seen', async () => {
   }
 });
 
-/** A deal of 200 questions whose log holds a recorded update that changed every response. */
+/** A deal of 2,000 questions whose log holds a recorded update that changed every response. */
 async function updatedLog() {
   const app = recoveryApp();
   const { store } = app;
   const dealId = await recoveryDeal(app);
   expect(await keepImportedLog(store, dealId, { ...importedLog, path: PATH })).toMatchObject({ ok: true });
-  const rows = Array.from({ length: 200 }, (_, index) => [String(index + 1), `Question ${index + 1}`, '']);
+  const rows = Array.from({ length: 2000 }, (_, index) => [String(index + 1), `Question ${index + 1}`, '']);
   const prepared = prepareImport(rows, importedLog.mapping);
   expect(await store.dispatch(ImportQuestions, { dealId, rows: prepared.rows }, { quiet: true }))
     .toMatchObject({ ok: true });
