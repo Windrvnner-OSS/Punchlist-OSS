@@ -1,6 +1,6 @@
 import { fail, type Result } from '../domain/result';
-
 import type { CommandReceipt } from './command';
+
 type Identity = { idempotencyKey?: string; submissionId?: string };
 type Reservation = { keys: string[]; opId?: string };
 

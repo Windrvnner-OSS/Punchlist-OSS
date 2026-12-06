@@ -10,7 +10,7 @@ import { storedConflict, type Conflict } from '../state';
 import { dealField, pageField, paged, readDeal } from './reads';
 
 
-/** Family link clashes are read with `ListFamilies`; a firm checklist clash is in no deal, so every deal lists it. */
+/** ListFamilies reads family link clashes. Firm checklist clashes are listed with or without a deal. */
 const CONFLICT_KINDS = ['question', 'finding', 'deal', 'item', 'firmList'] as const;
 
 /** What names a record in a clash: the words of its first readable version, or nothing. */
