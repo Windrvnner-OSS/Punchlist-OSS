@@ -56,8 +56,8 @@ type UsageFolder = Pick<Folder, 'append' | 'read'> & Partial<Pick<Folder, 'move'
 
 /**
  * Before a run that would take the current file past half the cap, or the two files past the cap, the older file is
- * deleted and the current file becomes the older one, so the two together never pass the cap and each holds about
- * half of it. When the current file and the new run alone are over the cap (runs larger than half of it), the
+ * deleted and the current file becomes the older one, so the two together never pass the cap and at least about
+ * half of it is always kept. When the current file and the new run alone are over the cap (runs larger than half of it), the
  * current file is deleted too. Nothing is rewritten, so a run another process appends meanwhile is never lost. A
  * folder type that cannot move or remove files (the `Folder` interface makes both optional) keeps one growing file.
  * Returns whether the current file was moved aside or deleted.
