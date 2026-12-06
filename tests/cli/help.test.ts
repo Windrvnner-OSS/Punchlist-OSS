@@ -97,3 +97,37 @@ test('help never shows the sign-in address as a value to type after --callback',
   expect(text).toContain('--callback');
   expect(text).not.toMatch(/--callback <|--key/);
 });
+
+test('required flags and nested JSON structure come from the schema', () => {
+  const row = { name: 'add deal', entries: ['CreateDeal'], aliases: [] };
+  const folders = {
+    type: 'array', items: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+  };
+  const entry = described('CreateDeal', 'Add a deal', { folders, name: { type: 'string' } });
+  Object.assign(entry.inputSchema, { required: ['folders', 'name'] });
+  const text = commandHelp(row, [entry], {}, 25);
+  expect(text).toContain('Usage: punchlist add deal --folders <JSON> --name <text>');
+  expect(text).toContain('[{"path": "string"}]');
+});
+
+test('JSON dictionary help shows the schema of arbitrary values', () => {
+  const row = { name: 'import questions', entries: ['ImportQuestions'], aliases: [] };
+  const mapping = { type: 'object', additionalProperties: { anyOf: [{ type: 'integer' }, { type: 'null' }] } };
+  const entry = described('ImportQuestions', 'Import a log', { mapping });
+  const text = commandHelp(row, [entry], {}, 25);
+  expect(text).toContain('{"<key>": integer | null}');
+});
+
+test('help prints each alternative set of required flags on its own usage line', () => {
+  const row = { name: 'remove issues', entries: ['RemoveIssuesList'], aliases: [] };
+  const entry: EntryDescription = {
+    name: 'RemoveIssuesList', description: 'Remove listed issues',
+    inputSchema: { anyOf: [
+      { properties: { list: { type: 'integer' } }, required: ['list'] },
+      { properties: { doc: { type: 'string' } }, required: ['doc'] },
+    ] },
+  };
+  const text = commandHelp(row, [entry], { RemoveIssuesList: ['list'] }, 25);
+  expect(text).toContain('Usage: punchlist remove issues <list>\n');
+  expect(text).toContain(': punchlist remove issues --doc <text>\n');
+});

@@ -159,3 +159,8 @@ test('the shipped build selects the configured model service and the test build 
     rmSync(shipped, { recursive: true, force: true });
   }
 }, processTimeout);
+
+test('version prints the build version without connecting to a host', async () => {
+  const result = await punchlist(fixture().home, '--version');
+  expect(result).toMatchObject({ code: 0, stdout: `${manifest.version}\n`, stderr: '' });
+}, processTimeout);
