@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { control } from '../control';
 import type { UsageEntry, UsageFilter, UsageLine, UsageRun } from '../ports/usage';
@@ -53,7 +54,7 @@ export function matchesUsage(entry: UsageRun, filter?: UsageFilter): boolean {
 }
 
 type UsageFolder = Pick<Folder, 'append' | 'read'>
-  & Partial<Pick<Folder, 'move' | 'remove' | 'modifiedAt'>> & { createExclusive?(name: string): void };
+  & Partial<Pick<Folder, 'move' | 'remove' | 'modifiedAt' | 'write'>> & { createExclusive?(name: string): void };
 
 const claimFile = 'usage.rotating';
 /** A claim older than this was left by a process that stopped part-way (Decision: rotation is claimed). */
@@ -69,15 +70,16 @@ const staleClaimMs = 30_000;
  * remove or claim files keeps one growing file. Returns whether the current file was moved aside or deleted.
  */
 function rotateBefore(local: UsageFolder, current: string, run: string): boolean {
-  if (!wantsRotation(local, current, run)) return false;
-  if (!local.move || !local.remove || !local.createExclusive || !claimRotation(local)) return false;
+  if (!wantsRotation(local, current, run) || !local.move || !local.remove || !local.createExclusive) return false;
+  const token = claimRotation(local);
+  if (token === null) return false;
   try {
     const now = local.read(file) ?? '';
-    return wantsRotation(local, now, run) && rotate(local, now, run);
+    return ownsClaim(local, token) && wantsRotation(local, now, run) && rotate(local, now, run);
   } catch {
     return false; // the next run tries again
   } finally {
-    releaseClaim(local);
+    if (ownsClaim(local, token)) releaseClaim(local);
   }
 }
 
@@ -97,16 +99,25 @@ function rotate(local: UsageFolder, current: string, run: string): boolean {
   return true;
 }
 
-/** Takes the rotation claim; false when another process holds it. A stale claim is removed first. */
-function claimRotation(local: UsageFolder): boolean {
+/**
+ * Takes the rotation claim and returns the token written in it, or null when another process holds it. A stale claim
+ * is removed first. The token lets the holder see that a process taking over a stale claim has replaced its own.
+ */
+function claimRotation(local: UsageFolder): string | null {
   try {
     const held = local.read(claimFile) !== null;
     if (held && Date.now() - (local.modifiedAt?.(claimFile) ?? Date.now()) > staleClaimMs) local.remove?.(claimFile);
     local.createExclusive?.(claimFile);
-    return true;
+    const token = randomUUID();
+    local.write?.(claimFile, token);
+    return token;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function ownsClaim(local: UsageFolder, token: string): boolean {
+  return local.read(claimFile) === token;
 }
 
 function releaseClaim(local: UsageFolder): void {

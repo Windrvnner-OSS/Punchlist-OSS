@@ -34,6 +34,7 @@ function memoryFolder() {
       files.set(key, '');
       claimedAt.set(key, Date.now());
     },
+    write: (key: string, text: string) => { files.set(key, text); },
     modifiedAt: (key: string) => claimedAt.get(key) ?? 0,
   };
 }
@@ -225,4 +226,20 @@ it('rotates on a real folder and leaves no claim behind', async () => {
   expect(existsSync(join(dir, 'usage.old.jsonl'))).toBe(true);
   expect(existsSync(join(dir, 'usage.rotating'))).toBe(false);
   expect((await names(log)).at(-1)).toBe('run-40');
+});
+
+it('does not rotate or release a claim another process has taken over', async () => {
+  cap.bytes = 3_000;
+  const folder = memoryFolder();
+  const takenOver = {
+    ...folder,
+    write: (key: string, text: string) => {
+      folder.write(key, text);
+      if (key === 'usage.rotating') folder.files.set(key, 'another-process');
+    },
+  };
+  const log = usageLog(takenOver as never);
+  for (let n = 1; n <= 40; n++) log.append(run(`run-${n}`, 1));
+  expect(folder.files.has('usage.old.jsonl')).toBe(false);
+  expect(folder.files.get('usage.rotating')).toBe('another-process');
 });
