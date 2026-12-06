@@ -271,12 +271,15 @@ describe('documents on real folders', { timeout: INDEXING_DEADLINE_MS }, () => {
       const root = tmp(); const vdr = path.join(root, 'vdr');
       for (let i = 0; i < 100; i++) put(vdr, `doc ${i}.pdf`, pdf(`document ${i}`));
       const types = ['pdf', 'docx', 'xlsx', 'csv', 'txt', 'msg'];
-      for (let i = 0; i < 60; i++) put(vdr, `empty ${i}.${types[i % types.length]}`, '');
+      const names = Array.from({ length: 60 }, (_, index) => `empty ${index}.${types[index % types.length]}`);
+      for (const name of names) put(vdr, name, '');
       put(vdr, 'empty without extension', '');
       const a = pc(root, 'office');
       for (let run = 0; run < 2; run++) {
         const log = (await indexAll(a, vdr)).log;
-        expect(log).toContainEqual(expect.stringMatching(/^61 files are empty: empty 0\.pdf, empty 1\.docx, .* and 56 more$/));
+        const empty = log.find((line) => line.startsWith('61 files are empty: '));
+        expect(empty?.slice('61 files are empty: '.length).split(', ').sort())
+          .toEqual([...names, 'empty without extension'].sort());
         // an empty file is named once: not again as unread, not paged, or without text
         expect(log.filter((line) => !/^Indexed |^61 files are empty/.test(line))).toEqual([]);
       }
