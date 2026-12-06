@@ -25,3 +25,8 @@ export function liveExclude(env) {
 
 // Release measurements require staged artifacts and run outside the ordinary gate (#1823).
 export const releaseTests = ['tests/backend/searchRelevance/meaningReal.test.ts'];
+
+// A CI job that runs one part of a folder names the files it leaves out here, as globs separated by commas or line
+// breaks. The command-line --exclude does not reach the projects of a gate run, so the root config reads this instead.
+export const excludedByEnv = (env) =>
+  (env.PUNCHLIST_EXCLUDE_TESTS ?? '').split(/[,\s]+/).filter(Boolean);

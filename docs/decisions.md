@@ -530,6 +530,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   check keeps the current key (#1739).
 - Decision: ChatGPT account sign-in returns an approval link. A loopback callback or a URL read through hidden input
   completes it. The host keeps registration and refresh state only in memory and tries refresh before sign-in (#1739).
+- Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
+  persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
@@ -545,7 +547,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Use test fixtures and stand-ins for routine verification.
 - `npm run check:all` first proves LibreOffice converts a two-sheet workbook and then requires it: its LibreOffice
   tests fail rather than skip. A plain test run still skips them without LibreOffice (#85).
-- The required GitHub checks (`check` and `pr-body-attribution`) and an adversarial review gate merging.
+- The required GitHub checks (`check`, `cli-windows` and `pr-body-attribution`) and an adversarial review gate merging.
   The local `npm run check:all` is optional (#710, #718).
 - The optional offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
   on Arm are outside the supported and tested target (#1823).
