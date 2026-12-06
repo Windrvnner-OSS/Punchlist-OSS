@@ -53,11 +53,12 @@ import type { MeaningSearch } from './meaningSearch';
 import { automaticFamilies } from './families';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { familyDraftRefs, familyListing } from './familyClues';
-import { copyPlace, takeDescription, takeTimes, timesOf } from './placeTimes';
+import { timesOf } from './placeTimes';
+import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
+import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot, needsNativeParentTraversal, physicalFolderRoot } from './insideRoot';
 import { checkFolderPaths, folderPlacement, isDir } from './folderPlacement';
-import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
 
@@ -331,15 +332,6 @@ const folderFailure = (error: unknown) => ((error as { code?: string }).code ===
 
 type Serially = <T>(run: () => Promise<T>) => Promise<T>;
 
-/** The content counts carried by a document journal entry. */
-function contentCounts(record: Pick<DocRecord, 'tracked' | 'comments' | 'notes'>) {
-  return {
-    ...(record.tracked !== undefined ? { tracked: record.tracked } : {}),
-    ...(record.comments ? { comments: record.comments } : {}),
-    ...(record.notes ? { notes: record.notes } : {}),
-  };
-}
-
 /** A document's tracked changes as `read` lists them, kept by its id; a listing that throws keeps its text (#1646). */
 async function listChanges(
   kept: Map<string, ChangeList>,
@@ -506,35 +498,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   // ---- the shared records
-  const mine = (dealId: string) => `docs-${o.installId}-${dealId}.jsonl`;
-  interface Journal {
-    sizes: string;
-    docs: Map<string, DocRecord>;
-    sight: Sight;
-    reads: Reads;
-    shuts: Shuts;
-    lastOrder: number;
-  }
-  const cache = new Map<string, Journal>();
-  const journalOrder = (line: DocLine) => line.order ?? Date.parse(line.at);
-  // a sync client's copy of a file set aside in a conflict is read too
-  const filesOf = (dealId: string) => dealFiles(o.shared.list(), 'docs', dealId);
-  const sizesOf = (names: string[]) => names.map((n) => `${n}:${o.shared.size(n)}`).join('|');
-  /**
-   * For each document, every place its file has been seen, and which PCs see it there now; and whether any PC has said it left a
-   * place. A document is there while any PC sees it at any place; it is gone once no PC does.
-   */
-  type Places = Map<string, DocPlace & { by: Set<string>; first: string; /** when a PC first found no file here, since it was last seen here */ missed?: string }>;
-  type Sight = Map<string, { places: Places; left: boolean }>;
-  /** for each folder, when each PC last said anything about it: that it read it, or what it found there, part-way through a run included */
-  type Reads = Map<string, Map<string, string>>;
-  const noteRead = (reads: Reads, l: DocLine) => {
-    const folder = l.read ?? l.folder ?? l.left?.folder ?? l.missed?.folder ?? l.cleared?.folder; if (folder === undefined) return;
-    const by = reads.get(folder) ?? new Map<string, string>(); reads.set(folder, by); if ((by.get(l.pc) ?? '') < l.at) by.set(l.pc, l.at);
-  };
-  /** for each folder, the folders inside it that each PC could not open when it last finished reading it */
-  type Shuts = Map<string, Map<string, { at: string; shut: string[]; opened: string[] }>>;
-  const noteShut = (shuts: Shuts, l: DocLine) => { if (l.read === undefined) return; const by = shuts.get(l.read) ?? new Map<string, { at: string; shut: string[]; opened: string[] }>(); shuts.set(l.read, by); by.set(l.pc, { at: l.at, shut: l.shut ?? [], opened: l.opened ?? [] }); };
+  const { read: both, append: say } = documentJournal({ ...o, clock });
   /** whether a folder is one of these or inside one of them */
   const within = (shut: string[], rel: string) => shut.some((s) => s === rel || rel.startsWith(`${s}/`));
   /**
@@ -551,7 +515,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     return [...others].filter((r) => !within(mine, r) && here(r)).sort();
   };
   const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
-  const placeKey = (folder: string, rel: string) => `${folder}\u0000${rel}`;
   /**
    * Whether a document's most-used words, read again, are to be saved: when none were saved, or when this PC's index is
    * rebuilt and the words now differ from those saved under older rules (#1147). An empty list never replaces saved
@@ -559,72 +522,11 @@ export function nodeDocuments(o: DocumentsOptions) {
    */
   const wordsChanged = (saved: string[] | undefined, now: string[] | undefined) =>
     now !== undefined && (saved === undefined || (now.length > 0 && !sameList(saved, now)));
-  const seers = (sg: { places: Places } | undefined) => { const by = new Set<string>(); for (const p of sg?.places.values() ?? []) for (const pc of p.by) by.add(pc); return by; };
-  function apply(docs: Map<string, DocRecord>, sight: Sight, l: DocLine) {
-    const d = docs.get(l.docId) ?? ({ docId: l.docId, hash: '', name: '', folder: '', rel: '', size: 0 } as DocRecord);
-    const sg = sight.get(l.docId) ?? { places: new Map(), left: false }; sight.set(l.docId, sg);
-    if (l.rel !== undefined && l.folder !== undefined) {
-      const k = placeKey(l.folder, l.rel); const p = sg.places.get(k) ?? { folder: l.folder, rel: l.rel, name: l.name ?? path.basename(l.rel), by: new Set<string>(), first: l.at };
-      if (l.name) p.name = l.name;
-      p.by.add(l.pc);
-      delete p.missed;
-      takeTimes(p, l);
-      sg.places.set(k, p);
-    }
-    if (l.left) { sg.places.get(placeKey(l.left.folder, l.left.rel))?.by.delete(l.pc); sg.left = true; }
-    if (l.cleared) { const p = sg.places.get(placeKey(l.cleared.folder, l.cleared.rel)); for (const pc of l.cleared.by ?? []) p?.by.delete(pc); if (p) delete p.missed; sg.left = true; }      // until one of them sees it there again
-    if (l.missed) { const p = sg.places.get(placeKey(l.missed.folder, l.missed.rel)); if (p && !p.missed) p.missed = l.at; }
-    if (l.rel !== undefined && l.folder !== undefined) {
-      Object.assign(d, {
-        hash: l.hash ?? d.hash,
-        size: l.size ?? d.size,
-        ...(l.pages !== undefined ? { pages: l.pages } : {}),
-        ...(l.via !== undefined ? { via: l.via } : {}),
-        ...contentCounts(l),
-        ...(l.words !== undefined ? { words: l.words } : {}),
-        ...(l.properties !== undefined ? { properties: l.properties } : {}),
-      });
-    }
-    // its pages, made when it was first converted after indexing (a Word or PowerPoint file is indexed from its text): said with no place, since it is not about where it is
-    else if (l.pages !== undefined) Object.assign(d, {
-      pages: l.pages, ...(l.via !== undefined ? { via: l.via } : {}), ...contentCounts(l),
-    });
-    // where it is: its first place still seen, and the others as copies; with none seen, the last place it was seen at
-    const seen = [...sg.places.values()].filter((p) => p.by.size).sort((a, b) => (a.first < b.first ? -1 : a.first > b.first ? 1 : placeKey(a.folder, a.rel) < placeKey(b.folder, b.rel) ? -1 : 1));
-    const main = seen[0] ?? (l.rel !== undefined && l.folder !== undefined ? sg.places.get(placeKey(l.folder, l.rel)) : undefined);
-    if (main) {
-      Object.assign(d, copyPlace(main));
-      if (!main.times) delete d.times;
-    }
-    const copies = seen.slice(1).map(copyPlace);
-    if (copies.length) d.copies = copies;
-    else delete d.copies;
-    takeDescription(d, l);
-    if (l.tried !== undefined && d.summary === undefined && l.tried >= (d.undescribed?.tries ?? 0)) d.undescribed = { tries: l.tried, at: l.at };     // a failed try to say what it is: the highest count, and when
-    docs.set(l.docId, d);
-  }
   const roomIn = roomCache();
   /** the name the deal's attached folder is shown by (#1678) */
   const roomOf = (dealId: string) => roomIn(both(dealId), () => records(dealId).values());
   /** every line about a deal's documents, from every copy of the app, put in one order and combined */
   function all(dealId: string): Map<string, DocRecord> { return both(dealId).docs; }
-  function both(dealId: string): Journal {
-    healOwn(o.shared, o.local, mine(dealId));
-    const names = filesOf(dealId); const sizes = sizesOf(names); const had = cache.get(dealId); if (had && had.sizes === sizes) return had;
-    const lines: DocLine[] = []; const seen = new Set<string>();             // a line in a file and in a conflict copy of it counts once
-    for (const n of names) { for (const raw of wholeLines(o.shared.read(n) ?? '', 0, seen)) { try { const x = JSON.parse(raw) as DocLine; if (x?.v === 1 && typeof x.docId === 'string' && typeof x.at === 'string') lines.push(x); } catch { /* a damaged line is left out */ } } }
-    lines.sort((a, b) => journalOrder(a) - journalOrder(b) || (a.pc < b.pc ? -1 : a.pc > b.pc ? 1 : 0));
-    const docs = new Map<string, DocRecord>(); const sight: Sight = new Map(); const reads: Reads = new Map(); const shuts: Shuts = new Map(); for (const l of lines) { noteRead(reads, l); noteShut(shuts, l); if (l.read === undefined) apply(docs, sight, l); }
-    const last = lines.at(-1);
-    const made = { sizes, docs, sight, reads, shuts, lastOrder: last ? journalOrder(last) : -Infinity };
-    cache.set(dealId, made);
-    return made;
-  }
-  /** no PC sees its file any more */
-  const isGone = (sight: Sight, docId: string) => {
-    const seen = sight.get(docId);
-    return !!seen && seen.left && seers(seen).size === 0;
-  };
   /** whether this PC has said it sees the document at this place, and still does */
   const seenHereAt = (dealId: string, docId: string, folder: string, rel: string) => !!both(dealId).sight.get(docId)?.places.get(placeKey(folder, rel))?.by.has(o.installId);
   /** the documents of a deal: those whose file is known (a review can arrive before the line that says where its document is) and has not gone */
@@ -689,19 +591,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     });
   };
   const known = (dealId: string, docId: string): DocRecord | undefined => { const d = all(dealId).get(docId); return d?.name ? d : undefined; };
-  function say(dealId: string, line: Omit<DocLine, 'v' | 'pc' | 'at' | 'order'>) {
-    const before = both(dealId);
-    const at = clock();
-    const time = Date.parse(at);
-    // A new observation follows those already read, even after a clock correction. Keep the real time for expiry.
-    const order = Math.max(time, before.lastOrder + 1);
-    const full: DocLine = { ...line, v: 1, pc: o.installId, at, ...(order > time ? { order } : {}) };
-    appendOwn(o.shared, o.local, mine(dealId), JSON.stringify(full) + '\n');
-    noteRead(before.reads, full);
-    noteShut(before.shuts, full);
-    if (full.read === undefined) apply(before.docs, before.sight, full);
-    cache.set(dealId, { ...before, lastOrder: order, sizes: sizesOf(filesOf(dealId)) });
-  }
 
   // ---- where a document is on this PC
   /**
@@ -1511,33 +1400,6 @@ export function nodeDocuments(o: DocumentsOptions) {
       });
     } catch { /* A refused note can wait for the next look; other folders may need indexing now. */ }
   }
-  /** An unchanged listing still needs a run if its local word index is missing an entry (#1023). */
-  function wordsIndexed(dealId: string, files: Listed[]): boolean {
-    const index = o.index;
-    if (!index) return true;
-    if (!index.built(dealId)) return false;
-    return files.every((file) => {
-      if (!file.size || file.unreadable) return true;
-      const saved = hashes[file.abs];
-      return !!saved && index.has(dealId, docIdFor(saved.hash));
-    });
-  }
-
-  /** Attachments have no folder listing. Retry an available attachment whose local entry is missing. */
-  function attachmentNeedsWords(dealId: string): boolean {
-    const index = o.index;
-    if (!index) return false;
-    for (const record of records(dealId).values()) {
-      if (index.has(dealId, record.docId)) continue;
-      for (const place of [record, ...(record.copies ?? [])]) {
-        if (place.folder !== ATTACHED) continue;
-        const file = insideRoot(attachments, place.rel);
-        if (file && fs.existsSync(file)) return true;
-      }
-    }
-    return false;
-  }
-
   const meaning = new DocumentMeaning({
     search: o.meaning,
     attachments,
@@ -1563,7 +1425,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     const on = new Set(await o.folders(dealId));
     const check = await meaning.recheck(dealId, on, !!Object.keys(kept).length);
     const again: DealFolder[] = [];
-    const attachedNeedsRead = check.missing.has(ATTACHED) || attachmentNeedsWords(dealId);
+    const attachedNeedsRead = check.missing.has(ATTACHED)
+      || attachmentNeedsWords(o.index, dealId, attachments, () => records(dealId).values());
     if (!check.known && !attachedNeedsRead) return ok('unknown');
     for (const [p, f] of Object.entries(kept)) {
       if (!on.has(p)) continue;                                            // taken off the deal: never read again
@@ -1579,7 +1442,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const opened = openedHere(dealId, p, at, mine); const vouched = had?.opened ?? [];
       const unchanged = printed[dealId]?.[p] === listingPrint(files)
         && sameList([...mine].sort(), [...(had?.shut ?? [])].sort()) && sameList(opened, [...vouched].sort());
-      if (f.finished && unchanged && !check.missing.has(p) && wordsIndexed(dealId, files)) {
+      if (f.finished && unchanged && !check.missing.has(p) && wordsIndexed(o.index, dealId, files, hashes)) {
         check.listed(p, files, closed);
         noteUnchangedRead(dealId, p, mine, opened);
         continue;

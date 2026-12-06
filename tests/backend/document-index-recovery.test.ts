@@ -70,7 +70,7 @@ it('names a departed document and its last place without putting it back on the 
   expect(listed.total).toBe(4);
 });
 
-it('replays a restored document after the clock moves back, even across restarts', async () => {
+it.each([false, true])('replays a restore after clock rollback and restart (invalid time: %s)', async (invalid) => {
   const { root, vdr } = room();
   const computer = pc(root, 'office');
   const name = '01 Legal/Credit Agreement.pdf';
@@ -79,6 +79,10 @@ it('replays a restored document after the clock moves back, even across restarts
   fs.unlinkSync(path.join(vdr, name));
   await index(computer, vdr);
   expect(computer.docs.goneRecords('d1').map((record) => record.docId)).toContain(document);
+  if (invalid) {
+    const damaged = { v: 1, pc: 'other', at: 'invalid time', docId: '', read: vdr };
+    fs.writeFileSync(path.join(root, 'shared', 'docs-other-d1.jsonl'), JSON.stringify(damaged) + '\n');
+  }
   later(-1 / 24);
   try {
     put(vdr, name, FA);
