@@ -60,7 +60,7 @@ import type { ToolMode } from './agent';
 import { trackBackground, withoutSignInRequest, withSignInCap } from './signInToken';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
-import { usageRecorder } from './usageRecorder';
+import { usageRecorder, usageWhenOn } from './usageRecorder';
 import type { StoreKeeper } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
 import { familyBlock, visibleFamily } from './familyClues';
@@ -761,7 +761,7 @@ export function nodeAi(o: AiOptions) {
   };
 
   // ── what it costs ───────────────────────────────────────────────────────────────────────────────────────────────────
-  const costs = usageRecorder({ local: o.local, usage: o.usage, clock });
+  const costs = usageRecorder({ local: o.local, usage: o.usage && usageWhenOn(o.usage), clock });
   const { count, logged } = costs;
   /** a call: what it is for (`kind`, for the usage log), and with `split`, a caller that asks about less when a reply is cut off rather than for a shorter reply */
   // `unusable`: a reply its caller cannot use however it reads, asked again as an empty one is (#1105)

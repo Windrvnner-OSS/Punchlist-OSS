@@ -88,7 +88,7 @@ it('keeps the reported standings until the checklist rows arrive, including afte
   const checked = state.checklists[dealId];
   delete state.checklists[dealId];
   const reported = {
-    all: 2140, finding: 120, gap: 2, open: 2, satisfied: 2016, person: 0, gone: 0, off: 3,
+    all: 2143, finding: 120, gap: 2, open: 2, satisfied: 2016, person: 0, gone: 0, off: 3,
     offOpen: 1, toResolve: 122, settled: 2016,
   };
   expect(checklistStandingCounts(state, dealId)).toEqual(reported);
