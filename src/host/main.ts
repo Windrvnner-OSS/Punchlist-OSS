@@ -140,6 +140,7 @@ async function main() {
       }),
       storeServices: hostServices,
       signin,
+      holder,
       ...(setupMode ? { allowNoFolder: true as const } : {}),
     }));
   }, (peer) => accept(peer));
@@ -149,6 +150,7 @@ async function main() {
 
   async function teardown() {
     signin.close();
+    holder.giveUp();
     accept = rejectPeer;
     try {
       await host.close();

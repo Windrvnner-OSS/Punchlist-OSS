@@ -53,6 +53,7 @@ const LABELS: Record<string, string> = {
   SetDealMember: 'Add to my deals',
   SetQuestionStatus: 'Status',
   SetResponse: 'Response',
+  SignIn: 'Sign in',
   Undo: 'Undo',
   UndoLastImport: 'Undo last import',
   UseAsResponse: 'Use as response',

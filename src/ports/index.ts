@@ -553,6 +553,7 @@ export interface SharedPlace {
 
 export interface SignInStatus {
   signedIn: boolean;
+  waiting: boolean;
   sso: boolean;
   apiKey: boolean;
   problem?: string;

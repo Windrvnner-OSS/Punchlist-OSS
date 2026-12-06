@@ -26,7 +26,7 @@ test.each(contexts)('SignIn keeps credentials out of $kind replies and diagnosti
     .mockResolvedValueOnce(fail({ kind: 'unreachable', message: key }))
     .mockRejectedValueOnce(new Error(key))
     .mockResolvedValueOnce(ok(key));
-  const status = { signedIn: true, sso: true, apiKey: true };
+  const status = { signedIn: true, waiting: false, sso: true, apiKey: true };
   const signin = { paste, status: async () => ok(status), signIn: vi.fn().mockResolvedValue(ok(key)) };
 
   await withCatalogHost(async (host) => {

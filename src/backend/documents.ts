@@ -16,6 +16,7 @@
  *                 folders.json                                where a deal's folders are on this PC, when not where the deal says
  *                 folder-rules.json                           what folders located here taught: this start of a path is that one on this PC
  */
+import { withoutSignInRequest } from './signInToken';
 import { docIdFor } from '../domain/documentId';
 import { pageOf } from '../domain/cite';
 import fs from 'node:fs';
@@ -1705,7 +1706,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         const job: Job = { folders: list.map((f) => ({ ...f, indexed: 0, reviewed: 0 })), log: [`Indexing ${list.length} folder${list.length === 1 ? '' : 's'}`], done: false, run: Promise.resolve() };
         brokeWhy.delete(dealId);
         jobs.set(dealId, job);
-        job.run = run(dealId, job).catch(async (error) => {
+        job.run = withoutSignInRequest(() => run(dealId, job)).catch(async (error) => {
           if (!job.done) await meaning.end();
           if (jobs.get(dealId) === job) jobs.delete(dealId);
           if (error instanceof Broken) brokeWhy.set(dealId, error.message);
