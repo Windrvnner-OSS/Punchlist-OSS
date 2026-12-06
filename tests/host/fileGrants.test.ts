@@ -36,6 +36,18 @@ describe('file grants', () => {
     expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([1, 2, 3, 4]);
   });
 
+  test('allows 32 MiB of decoded bytes per chunk rather than per file', () => {
+    const grants = createFileGrants();
+    const name = 'large.pdf';
+    const boundary = 32 * 1024 * 1024;
+    const bytes = new Uint8Array(boundary + 1);
+    expect(grants.stage({ name, bytes })).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+    expect(resultValue(grants.stage({ name, bytes: bytes.subarray(0, boundary), last: false })))
+      .toEqual({ received: boundary });
+    const final = grants.stage({ name, bytes: bytes.subarray(boundary), offset: boundary });
+    expect(resultValue(final)).toMatchObject({ fileGrant: expect.any(String) });
+  });
+
   test('a chunk with a different name drops the partial file', () => {
     const grants = createFileGrants();
     const file = { name: 'room.pdf', bytes: Uint8Array.of(1) };

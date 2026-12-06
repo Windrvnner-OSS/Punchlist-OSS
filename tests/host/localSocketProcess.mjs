@@ -6,9 +6,11 @@ import { folderKeeper } from '../../src/host/folderKeeper';
 import { resolveInstall } from '../../src/host/install';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
 import { ownershipEndpoint, startOwned } from '../../src/host/ownership';
-import { handshake, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+import { readFrames, writeFrame } from '../../src/host/socketFrames';
+import { answerPublicHello, receivePublicHello } from '../../src/host/publicHello';
 import { measureLock } from './localSocketLockProbe.mjs';
 
+const key = Buffer.alloc(32);
 const [role, endpoint, barrier] = process.argv.slice(2);
 const text = 'é漢🙂'.repeat(162_000);
 assert.ok(Buffer.byteLength(text) >= 1_452_495);
@@ -34,7 +36,7 @@ function pauseAfterOwnership() {
 
 async function servePeer(peer) {
   const frames = readFrames(peer);
-  await handshake(peer, frames, { kind: 'hello', version: WIRE_VERSION, installId: 'fixture', epoch: 'fixture-epoch' });
+  await answerPublicHello(peer, frames, { installId: 'fixture', epoch: 'fixture-epoch', key });
   for await (const request of frames) {
     assert.equal(request.kind, 'request');
     assert.equal(request.method, 'catalog.stageFile');
@@ -49,7 +51,7 @@ async function runClient() {
   const peer = await connectLocal(endpoint);
   const frames = readFrames(peer);
   try {
-    await handshake(peer, frames, { kind: 'hello', version: WIRE_VERSION, installId: 'fixture', epoch: null });
+    await receivePublicHello(peer, frames, 'fixture', async () => key);
     await writeFrame(peer, { kind: 'request', id: 'round-trip', method: 'catalog.stageFile', payload: text, bytes });
     const response = (await frames.next()).value;
     assert.equal(response.kind, 'response');

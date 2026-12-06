@@ -31,7 +31,7 @@ const shared = [
   'ListAvailableDeals', 'SearchAllDeals',
   'ListDocuments', 'GetDocument',
   'ReadSuggestions',
-  'RankDocuments', 'ListFamilies', 'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
+  'RankDocuments', 'ListFailures', 'ListFamilies', 'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved',
   'RetryUnresolved', 'ApplyUnresolved', 'Undo',
   'Retry', 'ReadDocumentFile', 'ReadSheet', 'SignIn', 'TeamFolder', 'Model',
