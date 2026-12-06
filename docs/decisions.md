@@ -66,11 +66,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   caps it and the oldest lines are trimmed once it is over. `punchlist failures` lists them.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
 - Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
-  documents say. Whether a question was already asked is decided only when a response is drafted: a model searches
-  the Q&A log with its own query, among questions marked Answered or Closed that have a response, and no check runs
-  in the background (#1571). The model sees earlier responses and questions only by their permanent ids, never their
-  numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming an earlier response's id is
-  dropped with the source only it cited (#286, #1105).
+  documents say. When a response is drafted, a model searches the Q&A log among questions marked Answered or
+  Closed that have a response (#1571). Before writing a new gap question, the model instead searches open questions
+  (#1961). The model sees questions by
+  permanent ids, never their numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming
+  an earlier response's id is dropped with the source only it cited (#286, #1105).
 - A typed response, or one taken from a conversation, doesn't change the status; a person marks the question Answered.
 - Clearing a response supports Undo.
 - A response on a question linked to a finding marks that finding; a response on an unlinked question is checked once against the open findings.
@@ -242,19 +242,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   suggestions can be disabled with `--ask-same false` and `--ask-reword false` (#1739).
 - `add unresolved` keeps a chosen link with its exact question and point, and writes it only if both are unchanged
   at commit (#88).
-- `add unresolved` offers an open question under **Already Asked?** for a gap or open finding only when
-  it passes two steps (#1218). First, a cheap screen by keyword matching with the search index's own words (numbers
-  and short words such as DSCR, EPC, and O&M count; its filler words are left out and plurals are folded): a point's confidence is the
-  share of its words (its wording and what it needs) that the open question naming most of them names, reached when
-  shared x 100 is at least `limits.askedCutoff` x the point's words (default 80; whole percent from 0, which checks
-  every point that shares a word with a question, to 100, only a point whose words a question names all of); ties go
-  to the lower question number. A question is a candidate for one point only, the one with the larger share. A point
-  of one or two words fully named is checked like any other: there is no minimum word count. Second, only then,
-  the model is asked for all such pairs, in calls sized to its limits, whether the question already asks for what the
-  point lacks. A pair it does not confirm, or a service that cannot check, makes no offer and the point is asked as a
-  new question. A person ticks each offer; nothing is linked automatically. A link a person approved is kept (#88).
-  The duplicate check proper is made when an answer is drafted: a model searches the Q&A log for earlier questions that
-  already ask the same (#1571).
+- Decision: before a gap question is created, the model searches the Q&A questions and checks whether one already asks it.
+- Decision: the model errs on the side of caution in that check: it links only a question that clearly asks the same thing, and when in doubt writes the new question.
 - `add unresolved` sizes its calls to the model's limits and retries quietly; whatever still fails is offered for Retry.
 
 ## Conversations
@@ -302,8 +291,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
-- Chat returns whole findings and Q&A records in BM25 pages up to `limits.searchPage` and half the kept conversation
-  before compaction. The model can ask for any page (#1102, #1091).
+- Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).
+  Pages hold up to `limits.searchPage` records and half the kept conversation before compaction.
+  The model can ask for any page (#1102, #1091).
 - A question asked across deals reaches only the person's own deals.
 - A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.

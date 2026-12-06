@@ -8,6 +8,8 @@ import type { QaRecord } from './qaRow';
 import type { ChangeShare } from './limits';
 import type { TreeKit } from './agentTreeKit';
 import type { CitationCheck } from './quoteCheck';
+import type { meaningRecords } from './meaningRecords';
+import type { recordWordCounts } from './recordSearch';
 import type { SendBack } from './reportTypes';
 
 /** a document a model was given, cited by its id (recordIds.ts `docHandle`, #1162) */
@@ -57,7 +59,7 @@ type Talked = { reply: Record<string, unknown> | null; conversation: string; tok
 export type FolderFound = { folders: string[]; docs: DealDoc[]; near: string[]; asked?: string };
 /** what the search helper read: its reply and the documents it gave the model */
 export type Looked = Result<{ reply: Record<string, unknown>; sent: Sent[] }>;
-type FindingRecord = { title: string; body: string[]; status: string };
+type FindingRecord = { id: string; title: string; body: string[]; status: string };
 /** a question of the Q&A log as the store holds it (qaRow.ts) */
 export type QuestionRecord = QaRecord;
 
@@ -111,6 +113,11 @@ export interface AgentKit {
   cleanDrafts?(dealId: string): Map<string, DocRecord>;
   /** null when the deal's records cannot be read just now: the agent is told so, never that the deal has none */
   findings(dealId: string): Promise<FindingRecord[] | null>;
+  /** Local record meaning search, absent when no meaning engine is configured. */
+  recordMeaning?: ReturnType<typeof meaningRecords>;
+  /** Only the Q&A search tool may be used for the filtered gap check. */
+  gapSearch?: boolean;
+  recordWords?: ReturnType<typeof recordWordCounts>;
   questions(dealId: string): Promise<QuestionRecord[] | null>;
   dealName(dealId: string): Promise<string>;
   /**

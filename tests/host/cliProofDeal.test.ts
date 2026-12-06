@@ -47,8 +47,8 @@ office('unresolved points become questions, settled questions close, and the wor
   const retried = done(await pc.json('retry', 'unresolved', '--points', JSON.stringify([unresolved.points[0]]),
     '--keys', JSON.stringify([unresolved.points[1].key]), '--deal', '1'));
   expect(retried.points).toHaveLength(2);
-  const added = done(await pc.json('add', 'unresolved', '--points', JSON.stringify(unresolved.points), '--links',
-    '[]', '--deal', '1'));
+  const added = (await approved(pc, 'add', 'unresolved', '--points', JSON.stringify(unresolved.points), '--links',
+    '[]', '--deal', '1')).data;
   expect(added).toMatchObject({ added: 2, linked: 0 });
   const questions = done(await pc.json('questions', '--deal', '1'));
   expect(questions.counts.all).toBe(2);

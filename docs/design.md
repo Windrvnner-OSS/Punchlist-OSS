@@ -52,6 +52,12 @@ the compatible replacement if another caller already started one. Both forms rep
 or if a stop is already in progress. A host with a different catalog wire version can still be stopped if it
 supports the lifecycle request.
 
+`add unresolved` shows new questions, proposed links with their fingerprints, and any points still needing Retry.
+One confirmation applies the whole batch. Use `--preview` to see the same lists without starting an apply.
+`retry unresolved` takes the keys in `out` and searches again. When retrying before applying, send the preview’s
+`points` and `links` so the retry preserves them. When retrying after applying, pass an empty points list and only
+the failed keys.
+
 ## Sign-in and files
 
 `login` reads a key through hidden input or stdin, never from an argument. A provider that uses account

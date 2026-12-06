@@ -57,7 +57,7 @@ it('quietly retries a transient model failure and adds every question to its che
   });
   const { store, rows } = env;
   const { preview, counts } = await previewOf(env);
-  expect(counts).toEqual([rows.length]);
+  expect(counts).toEqual(Array.from({ length: rows.length + 1 }, (_, index) => rows.length - index));
   expect(calls[1]).toEqual(calls[0]);
   expect(preview.out).toEqual([]);
   expect(preview.points.map(({ itemId, text }) => [itemId, text])).toEqual(
@@ -83,11 +83,12 @@ it('retries only the missing question and keeps the selected link, unchecked poi
   const existingText = `Can you confirm the following: ${rows[1].text}?`;
   val(await store.dispatch(CreateQuestion, { dealId, text: existingText }));
   const existing = Object.values(store.get().questions)[0];
+  store.services.ai.askedAlready = async ({ point }) => ok(point === rows[1].text ? existing.id : null);
   const { preview } = await previewOf(env);
   expect(preview.out.map((p) => p.itemId)).toEqual([rows[4].id]);
   expect(requested.filter((texts) => texts.includes(missing)).length).toBeGreaterThan(1);
   expect(preview.links.map(({ point, q }) => [point.itemId, q.id])).toEqual([[rows[1].id, existing.id]]);
-  const off = new Set([preview.points[2].key]);
+  const off = new Set([preview.points.find(({ itemId }) => itemId === rows[2].id)!.key]);
   const selection = preview.links[0];
   const linked = new Map([[selection.point.key, linkApproval(selection)]]);
   const old = selectUnresolved(preview, off, linked);
@@ -99,10 +100,10 @@ it('retries only the missing question and keeps the selected link, unchecked poi
   expect(selectUnresolved(preview, off, linked)).toEqual(old);
   available = true;
   const retried = val(await retry());
-  const ready = { ...preview, ...retried };
+  const ready = { ...preview, points: retried.points, out: retried.out };
   expect(requested.at(-1)).toEqual([missing]);
   expect(ready.out).toEqual([]);
-  expect(ready.points[4].text).toBe(missing);
+  expect(ready.points.find(({ key }) => key === preview.out[0].key)?.text).toBe(missing);
   const selected = selectUnresolved(ready, off, linked);
   expect(selected.links).toEqual(old.links);
   expect(selected.points.filter((p) => p.text !== missing)).toEqual(old.points);
