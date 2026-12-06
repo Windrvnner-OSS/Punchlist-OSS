@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { replaceFile } from '../../src/backend/temporaryFile.mjs';
 import { fileSession } from '../../src/host/chatgptSession';
 import { chatgptSignIn } from '../../src/host/chatgptSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
@@ -58,6 +59,26 @@ describe('file session', () => {
     expect(() => store.write(session)).toThrow();
     expect(store.read()).toEqual(session);
     expect(fileSession(file()).read()).toBeUndefined();
+  });
+
+  it('still has the saved token after a removal that failed to save, so a retry saves it again', () => {
+    fileSession(file()).write(session);
+    let failing = true;
+    const store = fileSession(file(), (target, data, options) => {
+      if (failing) throw new Error('locked');
+      replaceFile(target, data, options);
+    });
+    expect(() => store.write({ hostId: session.hostId, clientId: session.clientId })).toThrow('locked');
+    expect(store.read()?.refreshToken).toBe('test-refresh');
+    failing = false;
+    store.write({ hostId: session.hostId, clientId: session.clientId });
+    expect(fileSession(file()).read()?.refreshToken).toBeUndefined();
+  });
+
+  it('keeps a rotated token in memory when its save failed', () => {
+    const store = fileSession(file(), () => { throw new Error('locked'); });
+    expect(() => store.write(session)).toThrow('locked');
+    expect(store.read()).toEqual(session);
   });
 
   it('does not put the saved tokens in a write error', () => {

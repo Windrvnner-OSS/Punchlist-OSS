@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, it, vi } from 'vitest';
+import { afterAll, expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { modelService } from '../../src/backend/model';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -19,6 +19,11 @@ import { ISSUED, ISSUER, standIn, tokenReply } from './chatgptStandIn';
 import { withCatalogHost } from './dispatchCatalogFixture';
 import { processTimeout } from './hostLifecycleHarness';
 
+const folders: string[] = [];
+afterAll(() => {
+  for (const folder of folders) fs.rmSync(folder, { recursive: true, force: true });
+});
+
 function setup() {
   const identity = standIn();
   const model = planServer([{ text: 'first answer' }, { text: 'second answer' }]);
@@ -32,7 +37,9 @@ function setup() {
     signIn: { ...control.signIn, sso: true, apiKey: false },
   };
 
-  const sessionFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'chatgpt-e2e-')), 'account-session.json');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'chatgpt-e2e-'));
+  folders.push(folder);
+  const sessionFile = path.join(folder, 'account-session.json');
 
   function host() {
     let account: AccountHost;
@@ -79,7 +86,7 @@ async function finishInSecondClient(signin: ReturnType<typeof hostSignIn>, appro
   }, undefined, (backend) => ({ ...hostServices(backend), signin }));
 }
 
-it('signs in by command, asks, renews at expiry, and is signed in again after a restart from the saved sign-in', async () => {
+it('signs in by command, asks, renews at expiry, and signs in again after a restart from the saved one', async () => {
   const { identity, model, host, approved } = setup();
   const first = host();
   try {

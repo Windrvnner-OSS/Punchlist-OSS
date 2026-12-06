@@ -17,18 +17,26 @@ export interface SessionStore {
 }
 
 /**
- * The session saved in this PC's own app folder, readable by its owner only, so a restart signs in again without the
- * browser and each PC signs in once (#1739). The last good session is also kept in memory: a rotated refresh token
+ * The session saved in this PC's own app folder, readable by its owner only (file mode 0600; on Windows the
+ * folder's own access rules apply), so a restart signs in again without the browser and each PC signs in once
+ * (#1739). The last good session is also kept in memory: a rotated refresh token
  * whose save failed still serves the running host. An unusable file reads as signed out and the next write replaces it.
  */
-export function fileSession(file: string): SessionStore {
+export function fileSession(file: string, save: typeof replaceFile = replaceFile): SessionStore {
   let kept: ChatgptSession | undefined;
   return {
     read: () => kept ?? readSessionFile(file),
     write(session) {
+      const before = kept;
       kept = structuredClone(session);
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      replaceFile(file, JSON.stringify(session), { mode: 0o600 });
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        save(file, JSON.stringify(session), { mode: 0o600 });
+      } catch (error) {
+        // Only a new token is worth keeping unsaved; a removal that failed must not look done on a retry.
+        if (!session.refreshToken) kept = before;
+        throw error;
+      }
     },
   };
 }

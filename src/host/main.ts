@@ -9,6 +9,7 @@ import { assertControl, control } from '../control';
 import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
 import { fileSession, type SessionStore } from './chatgptSession';
+import { takeTurn } from './oauth';
 import { configuredAccount, hostAccount } from './hostAccount';
 import { hostKeyProbe, hostModelOptions, realBuild } from './hostModel';
 import { hostSetup } from './hostSetup';
@@ -218,6 +219,8 @@ async function main() {
   async function teardown() {
     signin.close();
     holder.giveUp();
+    // A renewal already sent finishes and saves its token before ownership passes to the next host.
+    await takeTurn(session, async () => undefined);
     if (!stop.socket()) accept = rejectPeer;
     // A socket stop must finish replies too: a TeamFolder reply can commit its folder after sending success.
     if (stop.socket()) await Promise.all(replies);
