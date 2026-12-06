@@ -91,9 +91,9 @@ it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, 
     shared: new Mem(), installId: 'pc', agent: agent(), checklist: () => ({ broad: items, product: [], sector: [] }),
   } as never);
   await deal(s.repo);
-  const t = performance.now();
+  const startedAt = performance.now();
   val(await s.ai.firstPass('d1'));
-  const ms = performance.now() - t;
+  const ms = performance.now() - startedAt;
   const rows = val(await s.ai.checklist('d1'));
   const prompts = s.agentCalls.map((call) => call.prompt).join('\n');
   const attachments = room.filter((r) => r.folder === ATTACHED);

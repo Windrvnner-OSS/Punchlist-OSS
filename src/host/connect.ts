@@ -13,13 +13,14 @@ import type { FileGrant, FileStageReply } from './fileGrants';
 import type { Install } from './install';
 import { connectLocal } from './localSocket';
 import { installIdentity, ownershipEndpoint } from './ownership';
+import { receivePublicHello } from './publicHello';
+import { readPublicHostKey } from './publicHostKey';
 import {
-  handshake, readFrames, validateHello, wirePayload, WIRE_VERSION, writeFrame, type Hello, type WireFrame,
+  FILE_CHUNK_BYTES, MAX_HELLO_BYTES, readFrames, validateHello, wirePayload, WIRE_VERSION, writeFrame,
+  type Hello, type PublicHostHello, type WireFrame,
 } from './socketFrames';
 
 type Request = Omit<Extract<WireFrame, { kind: 'request' }>, 'payload'> & { payload: unknown };
-
-const FILE_CHUNK_BYTES = 32 * 1024 * 1024;
 
 type StageFile = (file: { name: string; bytes: Uint8Array }) => Promise<Result<{ fileGrant: FileGrant }>>;
 
@@ -93,7 +94,7 @@ function fileStager(request: SendRequest): StageFile {
   };
 }
 
-function catalogConnection(remote: Hello, channel: Channel): HostConnection {
+function catalogConnection(remote: Pick<PublicHostHello, 'installId' | 'epoch'>, channel: Channel): HostConnection {
   let closed = false;
   const pending = new Map<string, (response: unknown) => void>();
   const close = () => {
@@ -123,7 +124,7 @@ function catalogConnection(remote: Hello, channel: Channel): HostConnection {
   };
   return {
     installId: remote.installId,
-    epoch: remote.epoch!,
+    epoch: remote.epoch,
     catalog: {
       describe: () => request('catalog.describe', null) as Promise<Result<CatalogDescription[]>>,
       stageFile: fileStager(request),
@@ -134,7 +135,9 @@ function catalogConnection(remote: Hello, channel: Channel): HostConnection {
   };
 }
 
-async function probe(endpoint: string, local: Hello): Promise<Result<HostConnection> | null> {
+async function probe(
+  endpoint: string, install: Install, installId: string,
+): Promise<Result<HostConnection> | null> {
   let peer: Awaited<ReturnType<typeof connectLocal>>;
   try {
     peer = await connectLocal(endpoint);
@@ -144,9 +147,10 @@ async function probe(endpoint: string, local: Hello): Promise<Result<HostConnect
     return unavailable('The host endpoint could not be accessed.');
   }
 
-  const frames = readFrames(peer);
+  const frames = readFrames(peer, MAX_HELLO_BYTES);
   try {
-    const remote = await handshake(peer, frames, local);
+    const remote = await receivePublicHello(peer, frames, installId,
+      (signal) => readPublicHostKey(install, installId, signal));
     return ok(catalogConnection(remote, {
       send: async (request) => writeFrame(peer, { ...request, payload: wirePayload.parse(request.payload) }),
       receive(response, lost) {
@@ -159,7 +163,7 @@ async function probe(endpoint: string, local: Hello): Promise<Result<HostConnect
   } catch (error) {
     peer.destroy();
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'EOF' || code === 'ECONNRESET' || code === 'EPIPE') return busy();
+    if (code === 'EOF' || code === 'ECONNRESET' || code === 'EPIPE' || code === 'ETIMEDOUT') return busy();
     return unavailable('The host did not provide a compatible hello.');
   }
 }
@@ -215,7 +219,9 @@ async function stopIncompatibleChild(child: ChildProcess): Promise<void> {
   await exited;
 }
 
-async function launch(args: string[], endpoint: string, local: Hello): Promise<Result<HostConnection>> {
+async function launch(
+  args: string[], endpoint: string, install: Install, local: Hello,
+): Promise<Result<HostConnection>> {
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
   const child = childProcess.fork(entry, args, {
     execArgv: [],
@@ -230,7 +236,7 @@ async function launch(args: string[], endpoint: string, local: Hello): Promise<R
     const message = await bootstrap(child) as { kind: string; code?: string; message?: string };
     if (message.kind === 'startupFailed') {
       // #1739: Only the child's ownership failure authorizes a single contender probe.
-      if (message.code === 'EADDRINUSE') return (await probe(endpoint, local)) ?? busy();
+      if (message.code === 'EADDRINUSE') return (await probe(endpoint, install, local.installId)) ?? busy();
       return fail({ kind: 'failed', message: message.message ?? 'The Punchlist host failed during startup.' });
     }
     try {
@@ -239,7 +245,7 @@ async function launch(args: string[], endpoint: string, local: Hello): Promise<R
       await stopIncompatibleChild(child);
       return unavailable('The started host did not provide a compatible hello.');
     }
-    return (await probe(endpoint, local)) ?? unavailable('The started host is no longer available.');
+    return (await probe(endpoint, install, local.installId)) ?? unavailable('The started host is no longer available.');
   } finally {
     if (child.connected) child.disconnect();
   }
@@ -252,11 +258,11 @@ export async function connectOrStart(install: Install): Promise<Result<HostConne
     const local: Hello = {
       kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: null,
     };
-    const attached = await probe(endpoint, local);
+    const attached = await probe(endpoint, install, local.installId);
     if (attached) return attached;
     const args = await launchArgs(install);
     if (!args) return unavailable('Install LibreOffice and check that any saved Punchlist folder can be opened.');
-    return await launch(args, endpoint, local);
+    return await launch(args, endpoint, install, local);
   } catch (error) {
     return failedWith('Could not start the Punchlist host', error);
   }

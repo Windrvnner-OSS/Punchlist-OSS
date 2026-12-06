@@ -28,9 +28,8 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { failedAs, failedWith, ok, fail, type Result } from '../domain/result';
 import type {
-  DocumentService, DocumentRef, PageView, IndexTiming, FolderPlace, DocListing, DraftFamily,
+  DocumentService, DocumentRef, PageView, IndexTiming, DocListing, DraftFamily,
 } from '../ports';
-import { candidates, profileCandidate, ruleFrom, rewrite, topsOf, key, deeper, type Rule, type DealFolder as MissingFolder } from '../domain/relink';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
 import { BUSY_WAITS } from './nodeFolder';
@@ -56,7 +55,8 @@ import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { copyPlace, takeDescription, takeTimes, timesOf } from './placeTimes';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
-import { insideRoot } from './insideRoot';
+import { insideRoot, needsNativeParentTraversal, physicalFolderRoot } from './insideRoot';
+import { checkFolderPaths, folderPlacement, isDir } from './folderPlacement';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
@@ -181,6 +181,12 @@ const DAY = 24 * 60 * 60 * 1000;
  * not open: not documents, so left out. Every other file is read, dot-named and empty ones included.
  */
 const SKIP = /^~\$|^(\.ds_store|thumbs\.db|desktop\.ini|\$recycle\.bin|system volume information)$/i;
+
+/** Dot-named folders and housekeeping do not establish presence. The walk still indexes inside dot-named folders. */
+function idle(parent: string, name: string): boolean {
+  return SKIP.test(name) || (name.startsWith('.') && isDir(insideRoot(parent, name)));
+}
+
 const size = (bytes: number) => (!bytes ? '0 KB' : bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' KB');
 const tick = () => new Promise<void>((r) => setImmediate(r));
 const PDF = /\.pdf$/i;
@@ -233,12 +239,15 @@ export interface Listed {
  */
 export async function walk(dir: string, failed?: { dir: string; code: string }[]): Promise<Listed[]> {
   const out: Listed[] = [];
-  const into = async (d: string, rel: string) => {
+  const into = async (folder: string, rel: string) => {
     let entries: fs.Dirent[] = [];
+    let onDisk = folder;
     try {
-      entries = await fs.promises.readdir(d, { withFileTypes: true });
-    } catch (e) {
-      failed?.push({ dir: d, code: (e as { code?: string })?.code ?? '' });
+      if (!rel && needsNativeParentTraversal(folder)) onDisk = await fs.promises.realpath(folder);
+      entries = await fs.promises.readdir(onDisk, { withFileTypes: true });
+    } catch (error) {
+      // Callers classify errors against the selected root, not its physical spelling.
+      failed?.push({ dir: rel ? path.join(dir, rel) : dir, code: (error as { code?: string })?.code ?? '' });
       return;
     }
     const kept = entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).filter((e) => !SKIP.test(e.name));
@@ -250,7 +259,7 @@ export async function walk(dir: string, failed?: { dir: string; code: string }[]
     for (let i = 0; i < files.length; i += 32) {
       await Promise.all(files.slice(i, i + 32).map(async (e) => {
         try {
-          const st = await fs.promises.stat(path.join(d, e.name));
+          const st = await fs.promises.stat(path.join(onDisk, e.name));
           if (st.isFile()) stats.set(e.name, st);
           else unreadable.set(e.name, st.isDirectory() ? 'EISDIR' : 'UNKNOWN');
         } catch (err) {
@@ -261,7 +270,7 @@ export async function walk(dir: string, failed?: { dir: string; code: string }[]
       }));
     }
     for (const e of kept) {
-      const abs = path.join(d, e.name);
+      const abs = path.join(onDisk, e.name);
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) await into(abs, r);
       else {
@@ -374,19 +383,6 @@ export function nodeDocuments(o: DocumentsOptions) {
   const clock = o.clock ?? (() => new Date().toISOString());
   const attachments = path.join(o.sharedPath, 'attachments');
 
-  // ---- where a deal's folders are on this PC
-  let places: Record<string, Record<string, string>> = {};
-  try { places = JSON.parse(o.local.read('folders.json') ?? '{}'); } catch { /* none set */ }
-  const localOf = (dealId: string, folder: string) => places[dealId]?.[folder] ?? folder;
-  const isDir = (p: string) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-  /**
-   * A name in a folder that does not show the folder to be there: a housekeeping file, or a dot-named folder (a share
-   * that has dropped can show only a snapshot folder, say). Such names do not make the folder read as holding anything;
-   * the walk still lists every file inside them, so a document there is indexed.
-   */
-  const idle = (parent: string, name: string) => {
-    return SKIP.test(name) || (name.startsWith('.') && isDir(path.join(parent, name)));
-  };
   /**
    * A folder that opens and holds nothing but files the system keeps for itself: emptied, or a network drive not connected,
    * which cannot be told apart. As `spot` takes a deal folder, only its own names count. Read only up to the first
@@ -402,10 +398,10 @@ export function nodeDocuments(o: DocumentsOptions) {
   const holds = (dealId: string, folder: string) => { for (const d of records(dealId).values()) if (d.folder === folder) return true; return false; };
   /** a deal folder that is here to read: it opens, and holds something or had nothing recorded in it to hold */
   const here = (dealId: string, folder: string, p: string) => isDir(p) && (!holds(dealId, folder) || !readsEmpty(p));
-  // what folders located on this PC taught, kept so a deal added later is found without asking
-  let rules: Rule[] = [];
-  try { const r = JSON.parse(o.local.read('folder-rules.json') ?? '[]'); if (Array.isArray(r)) rules = r.filter((x) => typeof x?.from === 'string' && typeof x?.to === 'string'); } catch { /* none kept */ }
-  const savePlaces = () => o.local.write('folders.json', JSON.stringify(places));
+  const placements = folderPlacement({
+    local: o.local, folders: (dealId) => o.folders(dealId), home: o.home, here, same,
+  });
+  const { localOf } = placements;
 
   const changeLists = new Map<string, ChangeList>();             // a document's id is its contents, so its changes never change
 
@@ -708,7 +704,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       return lists.get(dir) ?? null;
     };
     const closedOn = (place: { folder: string; rel: string }) => {
-      const root = localOf(dealId, place.folder);
+      const root = physicalFolderRoot(localOf(dealId, place.folder));
+      if (root === null) return null;
       let dir = root;
       const on: string[] = [];
       for (const part of place.rel.split('/').slice(0, -1)) {
@@ -766,7 +763,9 @@ export function nodeDocuments(o: DocumentsOptions) {
    * `lists` keeps each folder's names for one pass over many places.
    */
   function spot(dealId: string, p: { folder: string; rel: string }, hash: string, lists: Lists = new Map(), shut?: { rel?: string }): 'there' | 'left' | 'unread' | 'away' | 'shut' {
-    const root = localOf(dealId, p.folder); const at = insideRoot(root, p.rel);
+    const root = physicalFolderRoot(localOf(dealId, p.folder));
+    if (root === null) return 'away';
+    const at = insideRoot(root, p.rel);
     const names = (dir: string) => {
       if (!lists.has(dir)) { try { lists.set(dir, fs.readdirSync(dir)); } catch (e) { const code = (e as { code?: string })?.code ?? ''; lists.set(dir, code === 'ENOTDIR' ? 'file' : dir !== root && NO_ENTRY.includes(code) ? 'shut' : null); } }
       return lists.get(dir) ?? null;
@@ -1687,9 +1686,14 @@ export function nodeDocuments(o: DocumentsOptions) {
   });
 
   const service: DocumentService = {
+    checkFolderPaths,
     scanFolder: safe(async (p) => {
+      const checked = checkFolderPaths([p]);
+      if (!checked.ok) return checked;
       if (!isDir(p)) return fail({ kind: 'notFound', message: `${p} could not be opened` });
-      listed.delete(p); const files = await listing(p); return ok({ files: files.length, size: size(files.reduce((a, f) => a + f.size, 0)) });
+      listed.delete(p);
+      const files = await listing(p);
+      return ok({ files: files.length, size: size(files.reduce((total, file) => total + file.size, 0)) });
     }),
     index: safe(async (dealId, folders) => {
       // That this PC was asked to index these folders is remembered before anything is checked: if the start is refused now
@@ -1833,50 +1837,10 @@ export function nodeDocuments(o: DocumentsOptions) {
       const room = roomOf(dealId);
       return ok([r, ...(r.copies ?? [])].map((p) => ({ folder: shownFolder(p, room), name: p.name })));
     }),
-    findFolders: safe(async (dealIds) => {
-      const known = rulesHere(); const home = o.home ?? os.homedir(); const missing: MissingFolder[] = []; const empty: MissingFolder[] = []; let placed = 0;
-      for (const dealId of dealIds) for (const folder of await o.folders(dealId)) {
-        // a folder that reads as empty is looked for elsewhere as a missing one is, and else said apart: it is there, with nothing in it
-        const local = localOf(dealId, folder); if (here(dealId, folder, local)) continue;
-        const tries = [...candidates(folder, known), profileCandidate(folder, home)].filter((c): c is string => !!c);
-        const at = tries.find((c) => same(dealId, folder, c, false));
-        if (at) { places = { ...places, [dealId]: { ...places[dealId], [folder]: at } }; placed++; } else (isDir(local) ? empty : missing).push({ dealId, folder });
-      }
-      if (placed) savePlaces();
-      return ok({ placed, missing: missing.length, tops: topsOf([...missing, ...empty]), ...(empty.length ? { empty } : {}) });
-    }),
-    locateTop: safe(async (dealIds, top, picked) => {
-      if (!isDir(picked)) return fail({ kind: 'notFound', message: `${picked} could not be opened` });
-      const find = async (at: string) => {
-        const taught = ruleFrom(top, at); const out: FolderPlace[] = [];
-        for (const dealId of dealIds) for (const folder of await o.folders(dealId)) {
-          if (here(dealId, folder, localOf(dealId, folder))) continue;
-          const tries = [rewrite(folder, top, at), taught && rewrite(folder, taught.from, taught.to)].filter((c): c is string => !!c);
-          const hit = tries.find((c) => same(dealId, folder, c, true));
-          if (hit) out.push({ dealId, folder, local: hit });
-        }
-        return out;
-      };
-      // nothing in the folder picked: it may be one above the top folder, so look there too before saying nothing is in it
-      for (const at of [picked, ...deeper(top, picked).filter(isDir)]) { const out = await find(at); if (out.length) return ok(out); }
-      return ok([]);
-    }),
-    placeFolders: safe(async (list) => {
-      let saved = 0;
-      for (const p of list) {
-        if (!(await o.folders(p.dealId)).includes(p.folder) || !same(p.dealId, p.folder, p.local, true)) continue;   // gone from the deal, or no longer there, since it was found
-        places = { ...places, [p.dealId]: { ...places[p.dealId], [p.folder]: p.local } }; saved++;
-        const r = ruleFrom(p.folder, p.local); if (r) rules = [...rules.filter((x) => key(x.from) !== key(r.from)), r];
-      }
-      if (saved) { savePlaces(); o.local.write('folder-rules.json', JSON.stringify(rules)); }
-      return ok(saved);
-    }),
+    findFolders: safe(placements.findFolders),
+    locateTop: safe(placements.locateTop),
+    placeFolders: safe(placements.placeFolders),
   };
-  /** the rules kept here, and those the places already set on this PC teach */
-  function rulesHere(): Rule[] {
-    const all = [...rules]; for (const [, byFolder] of Object.entries(places)) for (const [folder, local] of Object.entries(byFolder)) { const r = ruleFrom(folder, local); if (r && !all.some((x) => key(x.from) === key(r.from) && key(x.to) === key(r.to))) all.push(r); }
-    return all;
-  }
   /**
    * Whether `candidate` on this PC is the deal's `folder`: it opens, and the documents checked by content are the same. Taken
    * without a person (`shown` false), every document recorded there must be there too at the same place and size (a stat
@@ -1992,8 +1956,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (m.checked > 0 && m.matched === 0) return fail({ kind: 'rejected', message: `None of the ${m.checked} documents checked are in ${local}. It is not the same folder.` });
       const sure = m.checked > 0 && m.matched === m.checked;
       if (!sure && !accept) return ok({ ...m, saved: false });
-      places = { ...places, [dealId]: { ...places[dealId], [folder]: local } }; if (local === folder) delete places[dealId][folder];
-      o.local.write('folders.json', JSON.stringify(places)); return ok({ ...m, saved: true });
+      placements.saveMapping(dealId, folder, local);
+      return ok({ ...m, saved: true });
     },
   });
 }

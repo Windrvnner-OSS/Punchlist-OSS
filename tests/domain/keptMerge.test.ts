@@ -3,9 +3,7 @@
 // version they edited, into the log as it is now. At deal scale: 2,000 questions.
 import { describe, it, expect } from 'vitest';
 import { mergeKept } from '../../src/domain/keptMerge';
-import { N, table, after } from './keptMergeTables';
-
-const HEAD = ['No.', 'Question', 'Response', 'Notes'];
+import { N, LOG_HEAD as HEAD, table, after } from './keptMergeTables';
 const q = (i: number) => `Question ${i}: please confirm item ${i}.`;
 const grid = () => [HEAD, ...Array.from({ length: N }, (_, k) => [String(k + 1), q(k + 1), '', ''])];
 const set = (g: string[][], row: number, col: number, v: string) => { g[row][col] = v; return g; };

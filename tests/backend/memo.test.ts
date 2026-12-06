@@ -156,7 +156,7 @@ describe('the deal memo’s ratings and summary', () => {
     await deal(s.repo);
     await finding(s.repo, 'f_1', 'One');
     const r = await s.ai.memo!('d1');
-    expect(!r.ok && r.error).toEqual({ kind: 'failed', message: 'The summary could not be written' });
+    expect(!r.ok && r.error).toMatchObject({ kind: 'failed', message: 'The summary could not be written' });
     expect(s.sums.length).toBeGreaterThan(1);   // retried before it fails
   });
 
@@ -174,7 +174,7 @@ describe('the deal memo’s ratings and summary', () => {
     await deal(s.repo);
     await finding(s.repo, 'f_1', 'One');
     const r = await s.ai.memo!('d1');
-    expect(!r.ok && r.error).toEqual({ kind: 'failed', message: TOO_LONG_REPLY });
+    expect(!r.ok && r.error).toMatchObject({ kind: 'failed', message: TOO_LONG_REPLY });
   });
 
   it('rates a deal with many findings a part at a time', async () => {

@@ -127,6 +127,7 @@ import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
+import { failure } from './aiFailure';
 import {
   view, openRounds, serves, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor, docsHash, isItem,
   itemOf, findingOf, counts, keptRound, resultGroups, isLatestCheck, Observer,
@@ -314,7 +315,6 @@ const jsonEnd = (raw: string, key: string): 'closed' | 'open' | 'none' => {
   return 'open';
 };
 const UNMOORED = 'The documents it was settled on are no longer in this deal.';
-const failure = (e: unknown, what: string) => { const code = (e as { code?: string })?.code; return fail<never>(code === 'unreachable' ? { kind: 'unreachable', message: (e as { signedOut?: boolean }).signedOut ? (e as Error).message : `${SERVICE} could not be reached.` } : { kind: 'failed', message: code === 'spent' ? (e as Error).message.replace(/\.$/, '') : code === 'cutoff' ? TOO_LONG_REPLY : code === 'toolong' ? TOO_LONG_ASK : what }); };   // a search out of calls says so; signed out, it says that rather than blame the service
 /** A run in parts that stopped: a reply that could not be read says so, anything else is a failed call. */
 const stoppedOn = (stopped: unknown) => (stopped as { code?: string }).code === 'unread'
   ? fail<never>({ kind: 'failed', message: UNREAD_REPLY })
