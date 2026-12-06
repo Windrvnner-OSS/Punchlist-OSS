@@ -19,13 +19,19 @@ its arguments and flags. The same command names, inputs, and defaults work from 
 ## Writes and approval
 
 A command sends submitted arguments or file contents to the host. A write can pass `--base <rev>` to notice if a
-record changed after it was read. Actions that need approval first describe what would change and return a receipt.
+record, including a deal, changed after it was read. Actions that need approval first describe what would change and return a receipt.
 A separate `--approve <receipt>` call sends approval. Deal deletion also requires typing the deal name exactly.
 An approval is not permission to write over changes made after the preview.
 
 Successful writes that can be reversed return an operation identifier for `undo`. Use `status` to inspect pending
 work and `retry` or `discard` with its operation identifier. Records and operations are saved before success is
 returned.
+
+Unsent text is kept on this PC: `keep text <target> <text>` saves it, `texts` reads every kept text in full with
+whether its record changed since, and `discard texts <target>` returns what it removes. `status` lists notices with
+their numbers and actions. `dismiss notices <number>` clears a notice, including a kept one, and `run notices
+<intent id>` runs the action it offers, once. `status` also lists each firm checklist list with who brought it in,
+when, and how many versions it has.
 
 ## Host lifecycle
 

@@ -177,7 +177,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The master checklist has four layers: general, structure, sector, and technology. There is always a general list.
 - The app includes default checklists (#1754).
 - Decision: `import items --preview` returns a paged review. Apply with `--preview-handle` and no second confirmation.
-  Only a successful apply consumes the handle. The command does not keep unfinished drafts or unsent text (#1739).
+  Only a successful apply consumes the handle. The apply does not keep an unfinished review (#1739).
 - Decision: `undo imports --checklist` uses the one handle the checklist apply returns for the list and every
   deal. It refuses if the list changed and names any deal operations left alone (#1739).
 - A deal has no "Add an item": the checklist stays based on the master checklist.
@@ -596,6 +596,16 @@ decisions. Beyond it, these rules apply:
 - Command-line deal deletion requires interactive confirmation (#1739).
 - Decision: `stop host` drains work before releasing the local host. With `--restart` it starts the current build
   after release. Neither form starts a host when none is running.
+- Decision: `keep text <target> <text>` saves unsent text on this PC, `texts [target]` reads it in full with whether its
+  record changed since, and `discard texts <target>` returns what it discards. Keeping a target again returns the
+  earlier text (#1739).
+- Decision: `status` lists each notice with its number and action. `dismiss notices <number>` also clears a kept copy
+  saved on this PC, and `run notices <intent id>` runs the action once. The host keeps every notice until it is
+  dismissed or run (#1739).
+- Decision: `edit deals --base <rev>` refuses the edit when the deal changed since it was read, before a receipt is
+  issued (#1739).
+- Decision: `status` lists each firm checklist list with its layer, name, item count, who brought it in, when, and its
+  number of versions, with the totals (#1739).
 - Outside access is off by default (#1739).
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
   filesystem socket (#1739).
