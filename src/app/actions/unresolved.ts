@@ -13,7 +13,9 @@ import { ChosenQuestion, NewQuestion, NOTHING_TO_ADD } from '../commands/addUnre
 import { unresolvedTargets, type Unresolved } from '../state';
 import type { Store } from '../store';
 import { linkApproval } from '../unresolvedLinks';
+import { reportUnresolvedProgress } from '../unresolvedProgress';
 
+import { samePerson } from '../../domain/names';
 import { fail, ok, rejected } from '../../domain/result';
 import { loadedDeal } from './loadedDeal';
 
@@ -24,12 +26,15 @@ const pointKey = z.string().min(1).describe('The key of the unresolved point, as
 
 const dealId = z.string().min(1).describe('The id of a deal');
 
+const LinkInput = z.object({ point: pointKey, questionId, fingerprint: approval });
 const ApplyInput = z.object({
   dealId,
   points: z.array(z.object({ key: pointKey, text }))
     .describe('The phrased points to add as questions, as the preview returned them; leave one out to skip it'),
-  links: z.array(z.object({ point: pointKey, questionId, fingerprint: approval }))
+  links: z.array(LinkInput)
     .describe('The offered links to make instead of a new question, as the preview returned them'),
+  out: z.array(z.looseObject({ key: pointKey })).optional()
+    .describe('The points left for Retry, displayed at confirmation and not applied'),
 });
 
 /** The preview as plain data: each point's key and wording, each offered link by ids, and the points left unphrased. */
@@ -81,7 +86,8 @@ const RetryInput = z.object({
   dealId,
   points: z.array(z.object({ key: pointKey, text }))
     .describe('The phrased points the preview returned, so the result lists them in order with the retried ones'),
-  keys: z.array(pointKey).min(1).describe('The keys of the points the preview left unphrased (its `out`)'),
+  keys: z.array(pointKey).min(1).describe('The keys of the points the preview could not search or phrase (its `out`)'),
+  links: z.array(LinkInput).optional().describe('The links already offered in the preview, with their approvals'),
 });
 
 /**
@@ -100,20 +106,24 @@ function currentPoints(store: Store, input: z.infer<typeof RetryInput>) {
 
 export const RetryUnresolved = defineAction({
   name: 'RetryUnresolved',
-  description: 'Phrase again only the unresolved points the preview could not phrase; returns every point in order',
+  description: 'Search and phrase only the failed points, preserving the earlier offers and their approvals',
   confirms: false,
   input: RetryInput,
-  async run(store, input) {
+  async run(store, input, _mode, connection) {
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
     // the points are checked against the checklist's gaps, so it is read first, as the apply does
     await store.refreshChecklist(input.dealId);
     const current = currentPoints(store, input);
     if (!current.ok) return current;
-    const retried = await retryUnresolved(store, input.dealId, current.value.out);
+    const links = input.links ?? [];
+    const taken = new Set(links.map((link) => link.questionId));
+    const retried = await reportUnresolvedProgress(store, input.dealId, connection,
+      (progress) => retryUnresolved(store, input.dealId, current.value.out, taken, progress));
     if (!retried.ok) return retried;
     const preview = retried.value({ points: current.value.sent, links: [], out: current.value.out });
-    return ok({ points: preview!.points, out: preview!.out });
+    const offered = plainPreview(preview!).links;
+    return ok({ points: preview!.points, links: [...links, ...offered], out: preview!.out });
   },
 });
 
@@ -122,11 +132,12 @@ export const PreviewUnresolved = defineAction({
   description: 'Phrase a question for each unresolved gap and finding, and offer open questions that cover one',
   confirms: false,
   input: z.object({ dealId }),
-  async run(store, input) {
+  async run(store, input, _mode, connection) {
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
-    // without a progress signal the preparation is never abandoned, so it always gives a result
-    const prepared = (await prepareUnresolved(store, input.dealId))!;
+    const prepared = await reportUnresolvedProgress(store, input.dealId, connection,
+      (progress) => prepareUnresolved(store, input.dealId, progress));
+    if (!prepared) return fail(rejected('The unresolved search stopped'));
     if (!prepared.ok) return prepared;
     return ok(plainPreview(prepared.value));
   },
@@ -136,7 +147,7 @@ export const PreviewUnresolved = defineAction({
 export const ApplyUnresolved = defineAction({
   name: 'ApplyUnresolved',
   description: 'Add the previewed questions and make the previewed links; refused if the points changed since',
-  confirms: false,
+  confirms: true,
   input: ApplyInput,
   async run(store, input) {
     const loaded = await loadedDeal(store, input.dealId);
@@ -148,3 +159,27 @@ export const ApplyUnresolved = defineAction({
     return appliedOutcome(await submitUnresolved(store, input.dealId, selected), selected);
   },
 });
+
+/** One hosted confirmation for the entire submitted preview, with the same apply-time guards on approval (#1961). */
+export async function prepareHostedUnresolved(store: Store, input: z.output<typeof ApplyInput>) {
+  const loaded = await loadedDeal(store, input.dealId);
+  if (!loaded.ok) return loaded;
+  if (!input.points.length && !input.links.length) return fail(rejected(NOTHING_TO_ADD));
+  const affected = input.links.map(({ questionId }) => {
+    const record = store.get().questions[questionId];
+    const q = record?.dealId === input.dealId ? record : undefined;
+    return { kind: 'question' as const, id: questionId, label: q?.text ?? questionId, rev: q?.rev ?? null };
+  });
+  // the approval belongs to the person who was signed in when it was issued, as for any guarded confirmation
+  const actor = store.get().user?.name;
+  return ok({
+    confirms: true,
+    affected,
+    impact: { points: input.points, links: input.links, out: input.out ?? [] },
+    async run() {
+      if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+      const outcome = await ApplyUnresolved.runParsed(store, input, 'hosted');
+      return outcome.ok ? ok({ kind: 'action' as const, data: outcome.value }) : outcome;
+    },
+  });
+}

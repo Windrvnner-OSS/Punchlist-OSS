@@ -5,7 +5,7 @@ import { type MeaningFile, openMeaningFile } from './meaningFile';
 import { meaningModelSpec } from './meaningModels';
 import { scoreMeaning } from './meaningScores';
 import { meaningSession, type MeaningCoverage, type MeaningEncoder, type MeaningRanking } from './meaningSearch';
-import type { MeaningSearch } from './meaningSearch';
+import { serialQueue, type MeaningSearch } from './meaningSearch';
 import type { RetryOptions } from './retry';
 import { nodeFolder } from './nodeFolder';
 
@@ -27,15 +27,6 @@ interface Options {
 
 const fileName = (dealId: string, model: MeaningModel) => `meaning1-${model}-${dealId}.bin`;
 const manifestName = (dealId: string) => `meaning-manifest-${dealId}.json`;
-
-function serialQueue() {
-  let pending: Promise<unknown> = Promise.resolve();
-  return <T>(run: () => Promise<T>): Promise<T> => {
-    const next = pending.then(run);
-    pending = next.then(() => undefined, () => undefined);
-    return next;
-  };
-}
 
 function readManifest(folder: ReturnType<typeof nodeFolder>, dealId: string): Manifest | null | undefined {
   try {
@@ -287,7 +278,10 @@ class LocalMeaningIndex implements MeaningSearch {
       const scores = scoreMeaning([...splitRows(vectors, dimensions)], rows, dimensions);
       return { result: ok(scores), status };
     } catch (error) {
-      return { result: fail({ kind: 'failed', message: errorText(error) }), status };
+      const missingModel = (error as NodeJS.ErrnoException | null)?.code === 'missingModel';
+      return {
+        result: fail({ kind: 'failed', message: errorText(error) }), status, ...(missingModel && { missingModel }),
+      };
     } finally {
       await this.state(() => this.releasePin(dealId));
     }

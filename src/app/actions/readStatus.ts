@@ -10,6 +10,7 @@ import {
 } from '../dealCounts';
 import type { State } from '../state';
 import type { Store } from '../store';
+import { unresolvedProgress } from '../unresolvedProgress';
 import { dealField, readDeal } from './reads';
 
 /** The last check of the deal and which check is due (`line`: running, failed, left out, spot check, unchecked). */
@@ -70,6 +71,7 @@ function dealStatus(store: Store, deal: Deal) {
     memo: activity.memoBusy.includes(deal.id),
     indexing: indexingOf(state, deal),
     reviewProgress: state.progress[deal.id] ?? null,
+    unresolvedSearch: unresolvedProgress(store, deal.id),
     missingFolders: missingFoldersOf(state, deal.id),
     interrupted: interruptedOf(state, deal.id),
     readOnly: dealLockReason(state, deal, store.readOnly()),

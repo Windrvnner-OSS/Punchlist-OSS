@@ -21,7 +21,7 @@ import {
 import { wordStartMatcher } from '../domain/words';
 import { capabilities, type Capabilities } from './capabilities';
 import { askBlock } from './asking';
-import { askedCandidates, canLinkUnresolved, type ApprovedLinks } from './unresolvedLinks';
+import { canLinkUnresolved } from './unresolvedLinks';
 
 type BootStage = 'session' | 'deals' | 'journal' | 'ready';
 
@@ -396,16 +396,12 @@ export function unresolvedTargets(s: UnresolvedState, dealId: string, qs = dealQ
   return [...points, ...unresolvedGaps(s, dealId, askedItems)];
 }
 
-/**
- * An unresolved point gets at most one offer, and each eligible question is offered once: `links` are the ones a person
- * approved, and `candidates` are the questions that clear the cutoff, still to be checked by the model (#1218).
- */
-export function unresolvedPoints(s: UnresolvedState, dealId: string, approved?: ApprovedLinks) {
+/** The unresolved points and the open questions eligible to link to them (#1961). */
+export function unresolvedPoints(s: UnresolvedState, dealId: string) {
   const questions = dealQuestions(s as State, dealId);
   const points = unresolvedTargets(s, dealId, questions);
   const pool = questions.filter((q) => canLinkUnresolved(q, !!s.conflicts[q.id]));
-  const { kept, candidates } = askedCandidates(points, pool, approved);
-  return { points, links: kept, candidates };
+  return { points, pool };
 }
 
 /** A checklist item as a finding or a question names it: its id, its wording, and whether it is turned off. */
