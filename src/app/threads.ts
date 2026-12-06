@@ -91,20 +91,15 @@ const Research = z.object({ steps: z.array(z.object({ kind: z.enum(['search', 'r
 // Drop a bad handle list while keeping the saved chat.
 const ListedHandles = modelThreadSchema.shape.listedHandles.catch(undefined);
 
-/**
- * the model service's conversation an answer left, as it is kept with the answer. A thread kept before it named its
- * opened documents (it named them by label, as `tags`) still loads, without `opened`: the app then carries on from
- * the history text instead (`carriedThread`), so no saved conversation is lost (#1162)
- */
+/** The model service's conversation an answer left, as it is kept with the answer. */
 const Thread = modelThreadSchema.extend({
   id: z.string().min(1),
-  opened: modelThreadSchema.shape.opened.optional(),
   listedHandles: ListedHandles,
 });
-/** the thread to carry on: the last answer's, unless it was kept without `opened`, which is no thread (#1162) */
+/** The thread to carry on, from the last answer that kept one. */
 export function carriedThread(prior: readonly Pick<KeptMessage, 'role' | 'state' | 'thread'>[]) {
   const last = [...prior].reverse().find((m) => m.role === 'ai' && m.state === 'done' && m.thread)?.thread;
-  if (!last || !Array.isArray(last.opened)) return undefined;
+  if (!last) return undefined;
   // The shared conversation log can supply a thread that bypassed the local schema.
   const { listedHandles, ...thread } = last;
   const handles = ListedHandles.parse(listedHandles);

@@ -18,8 +18,3 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
     } catch { /* The working file may be held too. Keep the original result. */ }
   }
 }
-
-/** Strip a unique temp suffix or the bare .tmp left by older releases. */
-export function temporaryFileTarget(file) {
-  return file.replace(/(?:\.\d+-[0-9a-f-]{36})?\.tmp$/, '');
-}
