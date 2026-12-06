@@ -3,11 +3,11 @@
 import { describe, it, expect } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
-import { mockAi, mockDocuments } from '../../src/adapters/mocks';
-import { MemoryLocal } from '../../src/adapters/local';
+import { mockAi, mockDocuments } from '../adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
-import { AddDealItems, SetItemsOff, BringInList, offeredItems, unlistedItems } from '../../src/app/commands/checklist';
+import { AddDealItems, SetItemsOff, BringInList, offeredItems } from '../../src/app/commands/checklist';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { CreateQuestion, SetQuestionsStatus } from '../../src/app/commands/questions';
 import { settledQuestions, unresolvedPoints } from '../../src/app/state';
@@ -15,7 +15,8 @@ import { AddUnresolved } from '../../src/app/commands/addUnresolved';
 import { linkApproval } from '../../src/app/unresolvedLinks';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { Undo } from '../../src/app/commands/undo';
-import { bringIn, undoBringIn } from '../../src/app/checklistImport';
+import { bringIn } from '../../src/app/checklistImport';
+import { undoChecklistImport } from '../../src/app/checklistImportUndo';
 import { conflictLabel } from '../../src/app/recordLabel';
 import { itemId, firmOf, listId, type Layer } from '../../src/domain/checklist';
 import { allHits, loadAllForSearch, type HitKind } from '../../src/app/search';
@@ -37,7 +38,7 @@ function pc(label: string, user: string) {
   const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.replace(/\W/g, '').toLowerCase() });
   const opts = { latency: [0, 0] as [number, number] };
   const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null }, sheets: csvCodec,
+    fs: {}, sheets: csvCodec,
     session: {
       load: async () => ({ ok: true as const, value: {
         user: { name: user, initials: 'XX' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',
@@ -203,7 +204,7 @@ describe('the firm’s checklist and each deal’s items', () => {
     expect(firmOf(A.store.get().firmList).lists.map((l) => [l.layer, l.items.length, l.by])).toEqual([
       ['broad', 3, 'adoe'],
     ]);
-    expect((await undoBringIn(A.store, (r as any).value.opIds)).ok).toBe(true);
+    expect(await undoChecklistImport(A.store, (r as any).value.opIds)).toMatchObject({ ok: true, value: { left: [] } });
     expect(itemsOf(A, live).map((i) => i.off)).toEqual([true, true]);                      // items are never removed: Undo turns them off
     expect(firmOf(A.store.get().firmList).lists).toEqual([]);
   });
@@ -217,7 +218,7 @@ describe('the firm’s checklist and each deal’s items', () => {
     const r = await bringIn(A.store, grouped); expect(r.ok && { items: r.value.items, deals: r.value.deals }).toEqual({ items: 1, deals: 1 });
     const shown = () => itemsOf(A, id).map((i) => [i.text, i.section ?? null, i.subsection ?? null, i.off]);
     expect(shown()).toEqual([['Insurance is in place', 'Insurance', null, false], ['Taxes are paid', 'Tax', null, false], ['The model is audited.', 'Model', 'Audit', true]]);
-    expect((await undoBringIn(A.store, (r as any).value.opIds)).ok).toBe(true);
+    expect(await undoChecklistImport(A.store, (r as any).value.opIds)).toMatchObject({ ok: true, value: { left: [] } });
     expect(shown()).toEqual([['Insurance is in place', null, null, false], ['Taxes are paid', 'Tax', null, true], ['The model is audited.', null, null, true]]);
   });
 
@@ -476,7 +477,7 @@ describe('each list of the firm’s is a record of its own', () => {
     expect(A.store.get().deals[id]).toMatchObject(edited);
   });
 
-  it('a list changed on another PC: its new items are offered as Add them, its dropped ones are marked, and nothing is offered on a Closed or unloaded deal (linking design, section 5)', async () => {
+  it('a list changed on another PC offers new items only to loaded deals that are not closed', async () => {
     const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
     await A.store.boot(); await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Model is audited', 'Hedging is in place']));
     const a = await deal(A, 'Proseware');
@@ -485,13 +486,10 @@ describe('each list of the firm’s is a record of its own', () => {
     expect((await B.store.dispatch(BringInList, { list: list('broad', '', ['insurance is in place.', 'Model is audited', 'Lenders’ counsel opinion', 'Security is perfected']) })).ok).toBe(true);
     await syncAll(A, B);
     const offered = () => offeredItems(A.store.get(), a).map((w) => w.text);
-    const marked = () => [...unlistedItems(A.store.get(), A.store.get().deals[a])].map((id) => A.store.get().items[id].text);
     expect(offered()).toEqual(['Lenders’ counsel opinion', 'Security is perfected']);
-    expect(marked()).toEqual(['Hedging is in place']);                      // case and a trailing period do not make an item new
     expect(offeredItems(B.store.get(), a)).toEqual([]);                      // not loaded on B: what it holds is not known there
     await A.store.dispatch(EditDeal, { dealId: a, group: 'closed' });
     expect(offered()).toEqual([]);
-    expect(marked()).toEqual(['Hedging is in place']);
     await A.store.dispatch(EditDeal, { dealId: a, group: 'live' });
     const r = await A.store.dispatch(AddDealItems, { dealId: a, items: offeredItems(A.store.get(), a) }); expect(r.ok).toBe(true);
     expect(offered()).toEqual([]);
@@ -499,14 +497,13 @@ describe('each list of the firm’s is a record of its own', () => {
     expect((await A.store.dispatch(Undo, { opId: (r as any).value.opId })).ok).toBe(true);
     expect(itemsOf(A, a).filter((i) => i.off).map((i) => i.text)).toEqual(['Lenders’ counsel opinion', 'Security is perfected']);
     expect(offered()).toEqual([]);
-    // the same list changed on both PCs at once: only the items both versions hold are offered, and neither version's items are marked
+    // the same list changed on both PCs at once: only the items both versions hold are offered
     await syncAll(A, B);
     await A.store.dispatch(BringInList, { list: list('broad', '', ['Insurance is in place', 'Model is audited', 'Tax opinion', 'Hedging is in place']) });
     await B.store.dispatch(BringInList, { list: list('broad', '', ['Insurance is in place', 'Model is audited', 'Tax opinion', 'Hedging is in place', 'Fire plan']) });
     await syncAll(A, B);
     expect(Object.keys(A.store.get().conflicts)).toEqual([listId('broad', '')]);
     expect(offered()).toEqual(['Tax opinion']);
-    expect(marked()).toEqual(['Lenders’ counsel opinion', 'Security is perfected']);
   });
 
   it('a PC whose copy of a list is older than the one that added a deal’s items offers no Add them (linking design, section 5)', async () => {
@@ -533,7 +530,7 @@ describe('each list of the firm’s is a record of its own', () => {
     const id = await deal(A, 'Proseware', {}); await A.store.dispatch(EditDeal, { dealId: id, sector: 'Solar' });
     const g = await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Taxes are paid']));
     await bringIn(A.store, list('sector', 'Solar', ['Insurance is in place', 'Module warranties']));
-    expect((await undoBringIn(A.store, (g as any).value.opIds)).ok).toBe(true);
+    expect(await undoChecklistImport(A.store, (g as any).value.opIds)).toMatchObject({ ok: true, value: { left: [] } });
     expect(A.store.get().firmList[listId('broad', '')]).toBeUndefined();
     expect(itemsOf(A, id).map((i) => [i.text, i.off])).toEqual([['Insurance is in place', false], ['Module warranties', false], ['Taxes are paid', true]]);
   });
@@ -543,7 +540,7 @@ describe('each list of the firm’s is a record of its own', () => {
     const id = await deal(A, 'Proseware');
     const g = await bringIn(A.store, list('broad', '', ['Insurance is in place']));
     await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Taxes are paid']));
-    expect((await undoBringIn(A.store, (g as any).value.opIds)).ok).toBe(false);
+    expect((await undoChecklistImport(A.store, (g as any).value.opIds)).ok).toBe(false);
     expect(itemsOf(A, id).map((i) => [i.text, i.off])).toEqual([['Insurance is in place', false], ['Taxes are paid', false]]);
   });
 
@@ -567,7 +564,7 @@ describe('each list of the firm’s is a record of its own', () => {
     await bringIn(B.store, { ...list('sector', 'Storage', ['Fire protection plan']), file: 'Storage (1).xlsx' });
     await syncAll(A, B);
     expect(Object.keys(A.store.get().conflicts)).toEqual([]);
-    const u = await undoBringIn(A.store, (a as any).value.opIds);
+    const u = await undoChecklistImport(A.store, (a as any).value.opIds);
     expect(!u.ok && u.error.message).toBe('sroe imported this list too, from PC B, so nothing was undone');
     await syncAll(A, B);
     for (const p of [A, B]) expect(lists(p)).toEqual([['sector', 'Storage', 1]]);

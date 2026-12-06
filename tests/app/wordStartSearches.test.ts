@@ -1,8 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { pickNames } from '../../src/app/dealUi';
 import { qaListed } from '../../src/app/state';
-import { findQuestions } from '../../src/domain/suggest';
 import { PORTFOLIO_ASSETS } from '../fixtures/portfolioQuestions';
 
 const textBuilders = [
@@ -37,29 +35,8 @@ const cases: [string, number[]][] = [
 const resultNumbers = (positions: number[]) => questions.filter(({ n }) => positions.includes((n - 1) % 10 + 1))
   .map(({ n }) => n);
 
-it('the question finder keeps its numeric route across 2,500 questions', () => {
-  expect(findQuestions('contrac', questions)).toHaveLength(250);
-  expect(findQuestions('ontract', questions)).toEqual([]);
-  expect(findQuestions(' - ', questions)).toEqual([]);
-  expect(findQuestions('  ', questions)).toHaveLength(2500);
-  expect(findQuestions('12 contrac', questions)).toEqual([]);
-  for (const query of ['Q12', '12', 'q 12']) {
-    const found = findQuestions(query, questions).map(({ n }) => n);
-    expect(found.slice(0, 3)).toEqual([12, 120, 121]);
-  }
-});
-
-it('the list picker keeps only literal word-start matches across 2,500 names', () => {
-  const names = questions.map(({ n, text: name }) => ({ n, name }));
-  for (const [query, positions] of cases) {
-    const shown = pickNames(names, query, '').shown.map(({ n }) => n).sort((a, b) => a - b);
-    expect(shown, query).toEqual(resultNumbers(positions));
-  }
-  expect(pickNames(names, ' ', '').shown).toHaveLength(2500);
-});
-
-it('the Q&A filter keeps the same matches without joining separate fields', () => {
-  const state = { conflicts: {}, deals: {}, prefs: {} } as Parameters<typeof qaListed>[0];
+it('the Q&A filter keeps the same matches without joining separate fields across 2,500 questions', () => {
+  const state = { conflicts: {}, deals: {}, prefs: { model: null, qaSeen: {} } };
   const rows = questions.map((q) => ({ ...q, response: 'Receipt acknowledged', askedBy: 'Lender', workstream: '' }));
   const listed = (text: string) => rows.filter((row) => qaListed(state, row as never, {
     status: 'all', workstream: '', text,

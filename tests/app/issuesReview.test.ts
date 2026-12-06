@@ -6,12 +6,12 @@
 import { it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { DeleteFinding, SetFindingStatus } from '../../src/app/commands/findings';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { dealFindings } from '../../src/app/state';
 import type { Finding } from '../../src/domain/model';
 import type { IssuePoint } from '../../src/ports';
@@ -68,7 +68,7 @@ it(caseName, async () => {
       repo,
       ai: mockAi(opts, repo),
       docs: mockDocuments(opts),
-      fs: { pickFolders: null, pathFor: null },
+      fs: {},
       sheets: csvCodec,
       session: mockSession(opts),
       local: new MemoryLocal(),

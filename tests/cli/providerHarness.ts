@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { KeptMessage } from '../../src/ports';
-import { replaceFixtureSource } from '../desktop/fixtureSource';
+import { replaceFixtureSource } from '../host/fixtureSource';
 
 const execute = promisify(execFile);
 type Api = 'responses' | 'chat';
@@ -54,6 +54,7 @@ async function build(root: string, provider: Provider, address: string, api: Api
   const source = path.join(root, 'src');
   await Promise.all([
     cp('src', source, { recursive: true }), cp('scripts/cli-build.mjs', path.join(root, 'cli-build.mjs')),
+    cp('package.json', path.join(root, '..', 'package.json')), // cli-build.mjs reads ../package.json for the version
   ]);
   const control = path.join(source, 'control.ts');
   const code = await readFile(control, 'utf8');

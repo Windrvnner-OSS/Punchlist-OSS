@@ -6,8 +6,8 @@ import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
 import { derivedId } from '../../src/domain/derivedId';
 import { key } from '../../src/domain/checklist';
-import { mockAi, mockDocuments } from '../../src/adapters/mocks';
-import { MemoryLocal } from '../../src/adapters/local';
+import { mockAi, mockDocuments } from '../adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -20,7 +20,6 @@ import {
 } from '../../src/app/commands/questions';
 import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions } from '../../src/app/state';
-import '../ui/keptTextSession';
 import { visibleDeletedNotes as deletedOf } from '../../src/app/deletedView';
 
 class Mem implements Folder {
@@ -40,7 +39,7 @@ function pc(label: string, user: string, startMin = 0) {
   const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.replace(/\W/g, '').toLowerCase() });
   const opts = { latency: [0, 0] as [number, number] };
   const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null }, sheets: csvCodec,
+    fs: {}, sheets: csvCodec,
     session: {
       load: async () => ({ ok: true as const, value: {
         user: { name: user, initials: 'XX' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',

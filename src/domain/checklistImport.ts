@@ -11,23 +11,6 @@ export function checklistTemplateHeadings(hasSubsections: boolean) {
   return hasSubsections ? ['No.', 'Section', 'Subsection', 'Request'] : ['No.', 'Section', 'Request'];
 }
 
-const squash = (c: string) => String(c ?? '').toLowerCase().replace(/[^a-z]/g, '');
-const ITEM_HEADINGS = ['item', 'items', 'checklistitem', 'requirement', 'requirements', 'description', 'diligenceitem', 'request', 'requested', 'documentrequested', 'question', 'check', 'criterion', 'criteria', 'condition', 'text'];
-const SECTION_HEADINGS = ['section', 'area', 'category', 'workstream', 'topic', 'heading', 'group', 'subject'];
-const SUBSECTION_HEADINGS = ['subsection', 'subsections', 'subarea', 'subcategory', 'subtopic', 'subheading', 'subgroup'];
-
-/**
- * Which column holds the items, and which their section and subsection headings: each is the first column whose
- * heading is one of the known names, or none, for the person to choose. Nothing is guessed from the cells.
- */
-export function suggestChecklistColumns(columns: string[]): ChecklistMapping {
-  const find = (names: string[]) => {
-    const at = columns.findIndex((column) => names.includes(squash(column)));
-    return at < 0 ? null : at;
-  };
-  return { item: find(ITEM_HEADINGS), section: find(SECTION_HEADINGS), subsection: find(SUBSECTION_HEADINGS) };
-}
-
 export function checklistColumnItem(row: string[], column: number | null) {
   const text = column === null ? '' : String(row[column] ?? '');
   return key(text) ? text : null;

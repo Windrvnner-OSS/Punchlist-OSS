@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The AI check (tests/e2e/aiCheck.ts) on a stand-in for each backend the control file can choose, built the way the app
-// and `npm run ai:check -- <backend>` build it (src/desktop/model.ts), so the command is known to work before it is run
+// and `npm run ai:check -- <backend>` build it (src/backend/model.ts), so the command is known to work before it is run
 // against a real service. No network and no key: real services are never reached from here.
 import { it, expect, vi } from 'vitest';
 
@@ -10,7 +10,7 @@ vi.mock('../../src/control', async (orig) => {
   const names = { fast: 'model-fast', standard: 'model-standard', thorough: 'model-thorough' };
   return { ...m, control: { ...m.control, models: { ...m.control.models, ...names } } };
 });
-const { modelService } = await import('../../src/desktop/model');
+const { modelService } = await import('../../src/backend/model');
 import { tokenHolder } from '../../src/backend/signInToken';
 import { northStandIn } from '../backend/northStandIn';
 import { fakeApi } from '../backend/claudeStandIn';

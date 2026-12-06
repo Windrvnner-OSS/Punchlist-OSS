@@ -21,6 +21,7 @@ import { pageOf } from '../domain/cite';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { control } from '../control';
 import { Transform } from 'node:stream';
@@ -59,7 +60,6 @@ import { copyPlace, takeDescription, takeTimes, timesOf } from './placeTimes';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
-import { documentTokens } from './documentTokens';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
 
@@ -173,8 +173,6 @@ export interface DocumentsOptions {
   atOnce?: number;
   /** how long a folder's listing must stay the same before what changed in it is read: a file still being copied in is not read part-way (default 2 s) */
   settleMs?: number;
-  /** the URL the window fetches a page's file from, given an opaque token; the shell serves it and asks `fileFor(token)` which file is meant */
-  urlFor?: (token: string) => string;
   clock?: () => string;
 }
 
@@ -377,11 +375,7 @@ async function pdfFor(name: string, differs: boolean, make: () => Promise<string
 
 export function nodeDocuments(o: DocumentsOptions) {
   const clock = o.clock ?? (() => new Date().toISOString());
-  const urlFor = o.urlFor ?? ((token: string) => `punchlist-doc://${token}`);
   const attachments = path.join(o.sharedPath, 'attachments');
-
-  // ---- the window is given a token, never a path
-  const { tokenFor, fileFor } = documentTokens();
 
   // ---- where a deal's folders are on this PC
   let places: Record<string, Record<string, string>> = {};
@@ -1790,7 +1784,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         const i = open.indexOf(d.docId); if (i >= 0) open.splice(i, 1); open.push(d.docId);
         while (open.length > control.limits.openPdfsKept) { const old = open.shift() as string; discard(old); }
       }
-      return ok({ kind: 'pdf', url: urlFor(tokenFor(shown.value)), page: pageOf(loc) ?? 1,
+      return ok({ kind: 'pdf', url: pathToFileURL(shown.value).href, page: pageOf(loc) ?? 1,
         ...(d.pages !== undefined ? { pages: d.pages } : {}) });
     }),
     attach: (dealId, file, options) => meaning.attach(dealId, () => attach(dealId, file, options)),
@@ -1984,7 +1978,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     notes: deckAnnotations(officeNotes),
     deckComments: deckAnnotations(deckComments),
     /** the file a page URL's token stands for; null for a token this run did not give out */
-    fileFor,
     /** each of the deal's folders: where it is on this PC, and whether it can be opened there */
     folders: async (dealId: string) => (await o.folders(dealId)).map((folder) => ({ folder, local: localOf(dealId, folder), found: isDir(localOf(dealId, folder)) })),
     /** how a folder on this PC compares with each folder the deal has, best match first */

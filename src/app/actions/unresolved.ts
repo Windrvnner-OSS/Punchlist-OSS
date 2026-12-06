@@ -1,7 +1,7 @@
 /**
  * Preview and apply "add all unresolved to Q&A" (#1627): the preview phrases each unresolved point and offers the open
  * questions that cover one, writing nothing; the apply takes that data back, asks the model nothing, and adds the
- * questions and links through the window's own submit, which refuses whatever moved since the preview.
+ * questions and links in one guarded write, which refuses whatever moved since the preview.
  */
 import { z } from 'zod';
 import { defineAction } from '../action';
@@ -66,8 +66,8 @@ function sentSelection(store: Store, input: z.infer<typeof ApplyInput>) {
 }
 
 /**
- * What the apply wrote, or the window's refusal: one of the command's own, or, when points or links moved since the
- * preview, how many did, as the window says it. The command adds every point and links every link, or refuses all.
+ * What the apply wrote, or the refusal: one of the command's own, or, when points or links moved since the
+ * preview, how many did. The command adds every point and links every link, or refuses all.
  */
 function appliedOutcome(
   submitted: Awaited<ReturnType<typeof submitUnresolved>>, sent: { points: unknown[]; links: unknown[] },

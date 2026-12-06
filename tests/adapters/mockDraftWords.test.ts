@@ -1,7 +1,7 @@
 // The stand-in for drafting finds a finding by the words the search index keeps, so a number or a short token such as
 // DSCR is a word that counts (#1220).
 import { describe, it, expect } from 'vitest';
-import { mockAi } from '../../src/adapters/mocks';
+import { mockAi } from './mocks';
 import type { Repository } from '../../src/ports';
 
 const finding = (title: string) => ({

@@ -1,7 +1,7 @@
 /** When this PC first saw another PC's pending drafts, kept per deal on this PC (#24). */
 import { describe, it, expect } from 'vitest';
 import { seenSince } from '../../src/app/draftsSeen';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import type { LocalStore } from '../../src/ports';
 
 const DEAL = 'deal_1';

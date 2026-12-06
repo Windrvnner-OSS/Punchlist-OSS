@@ -20,7 +20,7 @@ async function fixture() {
   const { store } = app;
   const workbook = files();
   store.services.qaLogs = workbook.f;
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   cleanups.push(() => session.dispose());
   return {
     app, store, dealId, workbook,
@@ -115,7 +115,7 @@ it('names the other deal when adopting a claimed workbook', async () => {
   expect(await link(other)).toMatchObject({ ok: true });
   // adopting takes the file as an import does: the typed path names the log, the staged file holds its rows
   const staged = { name: 'Lender A Q&A.xlsx', arrayBuffer: async () => new ArrayBuffer(0) };
-  const session = createCatalogSession(app.store, { kind: 'outside' });
+  const session = createCatalogSession(app.store);
   const request = { name: 'KeepImportedLog', input: { dealId, path: PATH }, fileGrant: 'staged' };
   expect(await session.dispatch(request, () => ok(staged))).toMatchObject({
     ok: false, error: { message: expect.stringContaining('Second borrower') },

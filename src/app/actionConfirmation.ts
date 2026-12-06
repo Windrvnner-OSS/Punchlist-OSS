@@ -15,13 +15,7 @@ export type ConfirmationPreview = {
   stage: 'approve' | 'typeDealName' | 'deleteFinal';
   affected: AffectedRecord[];
   impact?: unknown;
-  checklistSwap?: { off: number; on: number };
 };
-
-export function sameConfirmationTarget(first: ConfirmationPreview, next: ConfirmationPreview): boolean {
-  return first.stage === next.stage && sameConfirmationValue(first.affected, next.affected)
-    && sameConfirmationValue(first.impact, next.impact);
-}
 
 export const ConfirmationAnswer = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('approve') }),

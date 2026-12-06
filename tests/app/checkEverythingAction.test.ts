@@ -1,15 +1,15 @@
 // @vitest-environment node
 // Check everything is an action: it runs through the one catalog and returns the check's summary as data (#1624).
 import { afterEach, describe, expect, it } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { CheckEverything, CHECK_RUNNING } from '../../src/app/actions/checkEverything';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { Store } from '../../src/app/store';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../adapters/mocks';
 import { memRepo } from '../adapters/memRepo';
 import { dealFindings } from '../../src/app/state';
 import type { Failure, Result } from '../../src/domain/result';
@@ -30,7 +30,7 @@ function make(ai: Record<string, unknown> = {}) {
     repo,
     ai: { ...mockAi(opts, repo), ...ai } as any,
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),

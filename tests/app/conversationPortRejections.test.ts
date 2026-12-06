@@ -4,16 +4,13 @@ import { stopAnswer } from '../../src/app/conversations';
 import { ok } from '../../src/domain/result';
 import { recoveryApp } from './recoveryKit';
 
-it('leaves attachments in place when their readiness check rejects', async () => {
+it('reports a rejected file check and reads the same files again', async () => {
   const { store, repo } = recoveryApp();
   try {
     const message = 'The attachment folder is unavailable';
     const file = { doc: 'Credit agreement.pdf', docId: 'credit-agreement' };
-    const chip = { ...file, name: file.doc, id: 'file', conv: 'deal:deal', dealId: 'deal', state: 'done' as const };
-    store.ui({ attachments: [chip] });
     store.services.docs.unsendable = vi.fn().mockRejectedValueOnce(new Error(message)).mockResolvedValue(ok([]));
     await expect(filesSendable(store, 'deal', [file])).resolves.toBe(false);
-    expect(store.get().ui.attachments).toEqual([chip]);
     expect(store.get().ui.toasts.at(-1)?.text).toBe(message);
     await expect(filesSendable(store, 'deal', [file])).resolves.toBe(true);
   } finally {

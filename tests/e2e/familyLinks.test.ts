@@ -1,8 +1,8 @@
 // @vitest-environment node
 import path from 'node:path';
 import { expect, it } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
-import { CATALOG } from '../../src/app/catalog';
+import { MemoryLocal } from '../adapters/local';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { Undo } from '../../src/app/commands/undo';
 import { composeBackend } from '../../src/backend/compose';
 import { docIdFor, hashBytes, type DocRecord } from '../../src/backend/documents';

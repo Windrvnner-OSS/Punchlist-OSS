@@ -7,7 +7,6 @@ import { setup } from '../backend/reviewKit';
 import { checklistOmissions } from '../fixtures/checklistOmissions';
 import { recoveryApp } from './recoveryKit';
 
-const outside = { kind: 'outside' } as const;
 const text = 'Provide the signed lease\nFor counsel only\nProvide the signed lease\nSend the cap table';
 const path = '/imports/Checklist.txt';
 const file = (name: string, content: string) => ok({ name, bytes: new TextEncoder().encode(content) });
@@ -22,7 +21,7 @@ async function previewFixture() {
   store.services.ai.sameMeaning = async () => ok({ pairs: [] });
   store.services.ai.reword = async () => ok([{ at: 2, text: 'Provide the capitalization table' }]);
   store.services.fs.readPath = async () => file('Checklist.txt', text);
-  const peer = createCatalogSession(store, outside);
+  const peer = createCatalogSession(store);
   const dispatch = async (input: { path?: string; [field: string]: unknown }) => {
     const request = { name: 'PreviewChecklistImport', input };
     if (!input.path) return peer.dispatch(request);
@@ -82,7 +81,7 @@ it('includes selected source lines as written and applies both model toggles', a
   unchanged();
 });
 
-it('uses the exact worksheet, heading row and physical columns without a model read', async () => {
+it.each(['Diligence', 'dILIGENCE'])('uses worksheet %s, heading and columns without a model read', async (sheet) => {
   const { store, read, dispatch, unchanged } = await previewFixture();
   store.services.fs.readPath = async () => file('Checklist.xlsx', 'Workbook fixture');
   const sheets = [
@@ -96,7 +95,7 @@ it('uses the exact worksheet, heading row and physical columns without a model r
     return table ? ok(table) : fail({ kind: 'invalid', message: 'No table' });
   };
   const input = {
-    path: '/imports/Checklist.xlsx', layer: 'broad', sheet: 'Diligence', headerRow: 3,
+    path: '/imports/Checklist.xlsx', layer: 'broad', sheet, headerRow: 3,
     columns: { item: 3, section: 1, subsection: 4 }, askSame: false, askReword: false,
   };
   expect(previewData(await dispatch(input))).toMatchObject({
@@ -175,7 +174,7 @@ it('pages one reviewed copy of all 2,376 items and keeps the handle on its peer'
   }
   expect(actual).toEqual(items.map((text, at) => ({ at, text })));
   expect(read).toHaveBeenCalledTimes(1);
-  const other = createCatalogSession(store, outside);
+  const other = createCatalogSession(store);
   expect(await other.dispatch({ name: 'PreviewChecklistImport', input: { previewHandle: first.preview, page: 2 } }))
     .toMatchObject({ ok: false, error: { code: 'notFound', fix: expect.any(String) } });
   other.dispose();

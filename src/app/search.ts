@@ -1,6 +1,6 @@
 /**
  * Search across the person's own deals: deals, findings, checklist items, the documents findings cite, and
- * questions. Pure over state; the palette loads unvisited deals' records first.
+ * questions. The search actions load unvisited deals' records first.
  */
 import type { Store } from './store';
 import type { TwinFocus } from './dealLabel';
@@ -51,7 +51,7 @@ function itemsByDeal(items: Record<string, Item>) {
   return groups;
 }
 
-/** Every match, best first within its type (titles that start with the query, then a word that does, then the rest), checklist items after the other types. */
+/** Every match, best first within its type, with checklist items after the other types. */
 export const allHits = (s: State, query: string, dealId?: string): Hit[] => gather(s, query, dealId);
 
 /** The deals a search walks: the person's own, or only the one named (none when it is not the person's own). */
@@ -105,7 +105,7 @@ function findingHits(findings: Finding[], matches: TextMatches, inDeal: InDeal):
   return hits;
 }
 
-/** A deal as a hit: the sidebar's second line, and the hover that gives both of two deals' names. */
+/** A deal hit with a short label and the full disambiguation label. */
 function dealHit(d: Deal, twinOf: ReturnType<typeof dealTwinLabels>): Hit {
   return {
     key: d.id, dealId: d.id, kind: 'deal', title: d.name, where: twinOf(d, true) || d.sector,

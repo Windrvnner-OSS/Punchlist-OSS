@@ -10,8 +10,8 @@ import { foundHit, hitCounts, unreadFailure } from './searchDeal';
 /** Search lists deals first, then findings, checklist items, questions and documents. */
 const KIND_ORDER: HitKind[] = ['deal', 'finding', 'item', 'question', 'document'];
 
-/** Hits grouped by kind in the window's order, each kind keeping its own best-first order; none when it has no hits. */
-const inWindowOrder = (hits: Hit[]): Hit[] => (
+/** Hits grouped by kind in the catalog order, each kind keeping its own best-first order; none when it has no hits. */
+const inCatalogOrder = (hits: Hit[]): Hit[] => (
   KIND_ORDER.flatMap((kind) => hits.filter((hit) => hit.kind === kind))
 );
 
@@ -36,7 +36,7 @@ export const SearchAllDeals = defineAction({
     await loadAllForSearch(store);
     const unread = unreadDeals(store);
     const page = input.page ?? 1;
-    const hits = inWindowOrder(allHits(store.get(), input.query));
+    const hits = inCatalogOrder(allHits(store.get(), input.query));
     const first = (page - 1) * GROUP_PAGE;
     const shown = hits.slice(first, first + GROUP_PAGE).map((hit) => ({
       dealId: hit.dealId,

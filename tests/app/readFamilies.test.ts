@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { ListFamilies } from '../../src/app/actions/readFamilies';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { control } from '../../src/control';
 import { familyLinkId } from '../../src/domain/familyLink';
 import { ok, resultValue } from '../../src/domain/result';

@@ -2,7 +2,7 @@ import { ask } from './conversationFixtures';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import {
   mockAi,
@@ -11,10 +11,10 @@ import {
   mockFirstPass,
   mockDocId,
   type MockOptions,
-} from '../../src/adapters/mocks';
+} from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, AttachDocumentToFinding } from '../../src/app/commands/findings';
-import { conversationDocs, docIndex, pageKeyFor, convKey } from '../../src/app/conversations';
+import { pageKeyFor, convKey } from '../../src/app/conversations';
 import { allHits } from '../../src/app/search';
 import { dealFindings } from '../../src/app/state';
 import { readPage } from '../../src/app/actions/readCitedPage';
@@ -30,7 +30,7 @@ function make(over: { opts?: Partial<MockOptions>; ai?: Partial<AiService>; docs
     repo,
     ai: { ...mockAi(opts, repo), ...over.ai },
     docs: { ...mockDocuments(opts), ...over.docs },
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),
@@ -93,17 +93,14 @@ describe('which documents are loaded', () => {
 });
 
 describe('documents are told apart by id, not name', () => {
-  it('two files with the same name are separate in reading mode, in search and when attached to a finding', async () => {
+  it('two files with the same name are separate in search and when attached to a finding', async () => {
     const m = make(); await m.store.boot(); await m.store.dispatch(CreateDeal, { name: 'Twin', folders: [] });
     const dealId = Object.keys(m.store.get().deals)[0]; await m.store.loadDeal(dealId);
     await m.store.dispatch(CreateFinding, { dealId, title: 'Two drafts', workstream: 'Legal' }); const f = dealFindings(m.store.get(), dealId)[0];
     for (const docId of ['doc_one', 'doc_two', 'doc_two']) await m.store.dispatch(AttachDocumentToFinding, { dealId, findingId: f.id, doc: 'Agreement.pdf', docId });
     const srcs = m.store.get().findings[f.id].sources;
     expect(srcs.map((s) => s.docId)).toEqual(['doc_one', 'doc_two']);                       // the repeat of doc_two is not added twice
-    const docs = conversationDocs(m.store.get(), { kind: 'finding', dealId, findingId: f.id });
-    expect(docs.map((d) => d.docId)).toEqual(['doc_one', 'doc_two']);
-    expect(docIndex(docs, srcs[1])).toBe(1);
-    expect(pageKeyFor(dealId, docs[0])).not.toBe(pageKeyFor(dealId, docs[1]));
+    expect(pageKeyFor(dealId, srcs[0])).not.toBe(pageKeyFor(dealId, srcs[1]));
     const hits = allHits(m.store.get(), 'agreement.pdf');
     expect(hits.map((h) => h.doc?.docId)).toEqual(['doc_one', 'doc_two']);
   });

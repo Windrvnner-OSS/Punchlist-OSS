@@ -8,7 +8,6 @@ import { ELSEWHERE } from '../adapters/memRepo';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp } from './recoveryKit';
 
-export const outside = { kind: 'outside' } as const;
 export const generalId = listId('broad', '');
 const sampleItems = portfolioQuestions().slice(0, 3);
 type Peer = ReturnType<typeof createCatalogSession>;
@@ -31,7 +30,7 @@ export async function checklistHost(deals = 0, lines = sampleItems) {
   }));
   store.services.ai.readList = read;
   store.services.ai.reword = async () => ok([{ at: 1, text: 'Reworded second request' }]);
-  const peer = createCatalogSession(store, outside);
+  const peer = createCatalogSession(store);
   const preview = () => peer.dispatch({ name: 'PreviewChecklistImport', input: {
     layer: 'broad', text: lines.join('\n'), askSame: false, askReword: true,
   } });

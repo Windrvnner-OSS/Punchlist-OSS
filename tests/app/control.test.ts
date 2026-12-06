@@ -1,23 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
 import {
-  control, checkControl, assertControl, notes, shownName, signInBinding, SERVICE, AI_LABEL, type Control,
+  control, checkControl, assertControl, notes, shownName, SERVICE, AI_LABEL, type Control,
 } from '../../src/control';
-import { COLOR_NAMES } from '../../src/palette';
-
-/** every color CSS knows by name, and the system colors, which only Windows High Contrast may use */
-const CSS_COLOR_NAMES = `aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse
-chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen
-darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey
-dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory
-khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon
-lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid
-mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace
-olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple
-red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal
-thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen
-Canvas CanvasText GrayText Highlight HighlightText ButtonFace ButtonText ButtonBorder LinkText VisitedText ActiveText Field FieldText Mark MarkText AccentColor AccentColorText`.split(/\s+/).join('|');
-
 /** the shipped values with some changed, as an edit to the control file would change them */
 const edited = (change: (c: Record<string, Record<string, unknown>>) => void): Control => {
   const c = structuredClone(control) as unknown as Record<string, Record<string, unknown>>; change(c); return c as unknown as Control;
@@ -176,21 +160,6 @@ describe('the control file', () => {
     ]);
   });
 
-  it('binds a cloud sign-in to the address and sign-in fields, not to the model IDs', () => {
-    const azure = (change: (c: Record<string, Record<string, unknown>>) => void = () => {}) => edited((c) => {
-      c.models.service = 'azure';
-      c.models.address = 'https://a.example.test/openai/v1';
-      Object.assign(c.azure, { tenant: 't' });
-      c.signIn.clientId = 'c';
-      c.models.standard = 'm1';
-      change(c);
-    });
-    const bound = signInBinding(azure());
-    expect(signInBinding(azure((c) => { c.models.standard = 'm2'; c.models.fast = 'm3'; }))).toBe(bound);
-    expect(signInBinding(azure((c) => { c.models.address = 'https://b.example.test/openai/v1'; }))).not.toBe(bound);
-    expect(signInBinding(azure((c) => { c.signIn.clientId = 'other'; }))).not.toBe(bound);
-    expect(signInBinding(edited((c) => { c.models.service = 'claude'; }))).toBeUndefined();
-  });
   it.each(['gateway', 'azure', 'bedrock', 'vertex'] as const)('validates the %s route at startup', (provider) => {
     const apiKeyOnly = edited((c) => {
       c.models.service = provider;
@@ -249,11 +218,6 @@ describe('the control file', () => {
       expect(checkControl(chatgpt((c) => { c.signIn.sso = false; })).join('\n'))
         .toContain('signIn.sso and signIn.apiKey cannot both be off');
     });
-    it('binds a saved sign-in to the service, not to the model names', () => {
-      const bound = signInBinding(chatgpt());
-      expect(bound).toBeDefined();
-      expect(signInBinding(chatgpt((c) => { c.models.fast = 'other'; }))).toBe(bound);
-    });
   });
   it('checks each provider\'s address and Azure client ID at startup', () => {
     const route = (provider: string, address: string, clientId = '') => edited((c) => {
@@ -276,23 +240,22 @@ describe('the control file', () => {
       expect(checkControl(route(provider, address, clientId)), `${provider} ${address}`).toHaveLength(1);
     }
   });
-  it('takes a North address and SSO site as https and a host only, or empty while not set', () => {
-    for (const ok of ['', 'https://north.example.com', 'https://sso.example.com:8443']) {
+  it('requires a North endpoint on an HTTPS host without a path', () => {
+    for (const address of ['https://north.example.com', 'https://north.example.com:8443']) {
       const north = edited((c) => {
-        c.models.address = ok;
-        c.north.ssoSite = ok;
+        c.models.service = 'north';
+        c.models.address = address;
+        c.signIn.sso = false;
       });
       expect(checkControl(north)).toEqual([]);
-    }
-    for (const bad of ['http://north.example.com', 'https://north.example.com/', 'https://north.example.com/login', 'north.example.com']) {
-      expect(checkControl(edited((c) => { c.north.ssoSite = bad; })), bad).toHaveLength(1);
     }
   });
 
   it('checks lists entry by entry, and takes each base color as #rrggbb', () => {
     expect(checkControl(edited((c) => { c.lists.searchFiller = ['the', 'The']; }))).toEqual(["lists.searchFiller lists 'The' twice."]);
     expect(checkControl(edited((c) => { c.lists.indexFiller = ['the', ' ']; }))[0]).toMatch(/empty entry/);
-    expect(checkControl(edited((c) => { c.colors.accent = '#d9c5a'; }))).toEqual(['colors.accent must be a hex color like #2e4a63.']);
+    const badColor = edited((c) => { c.colors.neutral = '#d9c5a'; });
+    expect(checkControl(badColor)).toEqual(['colors.neutral must be a hex color like #2e4a63.']);
     for (const bad of ['', 'red', '#fff', 'rgb(1,2,3)', '#000000;}body{display:none', 7]) expect(checkControl(edited((c) => { c.colors.red = bad; })), String(bad)).toHaveLength(1);
   });
 
@@ -311,28 +274,11 @@ describe('the control file', () => {
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Corporate structure', 'x'.repeat(40)]; }))).toEqual([]);
   });
 
-  it('holds every color the stylesheets use: no color is written in them, and each token they read is defined', () => {
-    const sheets = ['src/styles.css', 'src/ui/ui.css'].map((f) => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')).join('\n');
-    // the only literal left is black in a mask (--mask, and mask-image fades), which uses only its opacity and is never painted
-    const unmasked = sheets.replace(/--mask:#000;/g, '').replace(/mask-image:linear-gradient\(to right,#000 /g, '');
-    // a color written out: hex (in CSS or in an SVG drawn inline, %23 being #), or a color function
-    const literals = [...unmasked.matchAll(/(?:#|%23)[0-9a-f]{3,8}(?![-\w])|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi)].map((m) => unmasked.slice(m.index, m.index + 24));
-    expect(literals).toEqual([]);
-    // nor a color by its name, in any declaration (system colors only in the Windows High Contrast blocks)
-    const outsideHighContrast = unmasked.replace(/@media \(forced-colors:active\)\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
-    const values = [...outsideHighContrast.matchAll(/(?:^|[;{\s])(-{0,2}[a-z][a-z0-9-]*):([^;{}]*)/gim)].map((m) => `${m[1]}:${m[2]}`).filter((d) => !/^[a-z-]+:(?:hover|focus|active|not|is|where|has|before|after|first|last|nth|disabled|checked|focus-visible|focus-within|placeholder|empty|root)\b/.test(d));
-    const named = values.filter((d) => new RegExp(`:.*?(?<![\\w-])(?:${CSS_COLOR_NAMES})(?![\\w-])`, 'i').test(d.replace(/url\([^)]*\)|"[^"]*"|'[^']*'/g, '')));
-    expect(named).toEqual([]);
-    const PAINT = /(?:color|background|border|shadow|fill|stroke|outline|caret|decoration|filter|mask|column-rule|text-emphasis)[a-z-]*:[^;}]*/gi;
-    const declared = [...sheets.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map((m) => m[1]);
-    const defined = new Set(declared.concat(COLOR_NAMES.map((n) => `--${n}`), '--select-arrow'));
-    // the tokens read where a color is painted (other tokens, such as widths the code sets, are not colors)
-    const used = new Set([...sheets.matchAll(PAINT)].flatMap((m) => [...m[0].matchAll(/var\((--[a-z0-9-]+)/gi)].map((v) => v[1])));
-    expect([...used].filter((u) => !defined.has(u))).toEqual([]);
-  });
-
   it('takes a folder name Windows accepts for the shared folder', () => {
-    for (const bad of ['Team/Punchlist', 'a:b', '..']) expect(checkControl(edited((c) => { c.desktop.sharedFolder = bad; })), bad).toHaveLength(1);
+    for (const bad of ['Team/Punchlist', 'a:b', '..']) {
+      const badFolder = edited((c) => { c.host.sharedFolder = bad; });
+      expect(checkControl(badFolder), bad).toHaveLength(1);
+    }
   });
 
   /** the three model names every service reads */
@@ -343,7 +289,6 @@ describe('the control file', () => {
     expect(checkControl(edited((c) => { c.timings.roundRenew = c.timings.roundLapse; }))[0]).toMatch(/^timings\.roundRenew must be shorter/);
     expect(checkControl(edited((c) => { c.models.service = 'north'; }))).toEqual([
       "models.service 'north' needs models.address set.",
-      'signIn.sso on North needs north.ssoSite set (or turn signIn.sso off).',
     ]);
     expect(
       checkControl(
@@ -361,7 +306,6 @@ describe('the control file', () => {
           c.models.service = 'north';
           named(c);
           c.models.address = 'https://north.example.com';
-          c.north.ssoSite = 'https://sso.example.com';
         }),
       ),
     ).toEqual([]);
@@ -383,17 +327,6 @@ describe('the control file', () => {
     expect(checkControl(claudeWithoutKey)).toEqual([
       "signIn.apiKey cannot be off with models.service 'claude': that service requires an API key.",
     ]);
-    expect(
-      checkControl(
-        edited((c) => {
-          c.models.service = 'north';
-          named(c);
-          c.models.address = 'https://north.example.com';
-          c.north.ssoSite = 'https://sso.example.com';
-          c.signIn.apiKey = false;
-        }),
-      ),
-    ).toEqual([]);
     expect(checkControl(edited((c) => { c.signIn.sso = false; c.signIn.apiKey = false; }))[0]).toMatch(/^signIn\.sso and signIn\.apiKey cannot both be off/);
     expect(checkControl(edited((c) => { c.picker.fast = false; c.picker.standard = false; c.picker.thorough = false; }))[0]).toMatch(/^picker\.fast, picker\.standard and picker\.thorough cannot all be off/);
   });
@@ -419,4 +352,13 @@ describe('the names shown on screen', () => {
     expect(shownName('  Lamna Brain ', 'Intelligence')).toBe('Lamna Brain');
     expect(checkControl(edited((c) => { c.names.service = ''; c.names.aiContent = 7; }))).toEqual([]);
   });
+});
+
+it('does not accept an account-only setup for a provider that needs a developer token', () => {
+  const value = edited((config) => {
+    config.models.service = 'north';
+    config.models.address = 'https://north.example.com';
+    config.signIn.apiKey = false;
+  });
+  expect(checkControl(value).join('\n')).toContain('requires an API key');
 });

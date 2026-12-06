@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { fail, ok, rejected, type Result } from '../../domain/result';
 import { qaLogPlace } from '../../domain/qaLogPath';
+import { sameSheetName } from '../../domain/sheets';
 import type { Mapping } from '../../domain/importExport';
 import { logTakenBy } from '../qaLog';
 import { prepareQaImport } from '../qaImport';
@@ -17,7 +18,7 @@ export const QaColumnChoices = z.record(z.string(), column.nullable())
 
 export const QaPath = {
   path: ImportPath,
-  sheet: z.string().optional().describe('The exact worksheet name, when selected'),
+  sheet: z.string().optional().describe('The worksheet name, ignoring case'),
   headerRow: z.number().int().positive().optional().describe('The exact worksheet row that holds the headings'),
   mapping: QaColumnChoices.optional(),
 };
@@ -50,7 +51,8 @@ export async function readQaPath(store: Store, dealId: string, input: QaPath) {
   const read = await readImportFile(store, file, { sheet, headerRow });
   if (!read.ok) return read;
   let table = read.value;
-  if ((sheet !== undefined && table.sheet !== sheet) || (headerRow !== undefined && table.headerRow !== headerRow)) {
+  const otherSheet = sheet !== undefined && !sameSheetName(sheet, table.sheet);
+  if (otherSheet || (headerRow !== undefined && table.headerRow !== headerRow)) {
     return fail(rejected('The selected worksheet or heading row is not in the file'));
   }
   if (table.mapping.text === null && mapping === undefined && sheet === undefined && headerRow === undefined

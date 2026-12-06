@@ -7,7 +7,7 @@ import { PreviewQaImport, ApplyQaImport, HostedQaApplyInput } from '../../src/ap
 import { PreviewIssuesList, ApplyIssuesList } from '../../src/app/actions/issuesList';
 import { PreviewChecklistImport, ApplyChecklistImport } from '../../src/app/actions/checklistImport';
 import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
-import { readFileAtPath } from '../../src/backend/importFile';
+import { readFileAtPath } from '../adapters/readFileAtPath';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
 import type { FolderRuntime } from '../../src/host/runtime';
 import { dealQuestions } from '../../src/app/state';
@@ -53,7 +53,7 @@ it('previews and applies every question from a real CSV path without rereading i
 
 function hostedImports(store: ReturnType<typeof make>['store']) {
   const controller = new AbortController();
-  const peer = createCatalogPeer('outside', controller.signal);
+  const peer = createCatalogPeer(controller.signal);
   const runtime = { store, retired: controller.signal } as FolderRuntime;
   return {
     async preview(input: { dealId: string; path: string; page?: number; list?: string }) {
@@ -109,6 +109,9 @@ it('uses the requested worksheet and heading and keeps the reviewed log metadata
     return table ? ok(table) : fail({ kind: 'invalid', message: 'No table' });
   };
   const input = { dealId, path: file, sheet: 'Lenders', headerRow: 3, mapping: { text: 1 } };
+  expect(await PreviewQaImport.run(store, { ...input, sheet: 'LENDERS' })).toMatchObject({
+    ok: true, value: { source: { sheet: 'Lenders', headerRow: 3, cols: [0, 2, 3] } },
+  });
   expect(await PreviewQaImport.run(store, { ...input, sheet: 'Missing' })).toMatchObject({ ok: false });
   expect(await PreviewQaImport.run(store, { ...input, headerRow: 99 })).toMatchObject({ ok: false });
   expect(await PreviewQaImport.run(store, { ...input, mapping: { text: 9 } })).toMatchObject({ ok: false });
@@ -183,7 +186,7 @@ it('reads and reviews the captured checklist through the public catalog after th
     { n: 1, k: 'section' }, { n: 2, k: 'left' }, { n: 3, k: 'left' },
   ] });
   const controller = new AbortController();
-  const peer = createCatalogPeer('outside', controller.signal);
+  const peer = createCatalogPeer(controller.signal);
   const runtime = { store, retired: controller.signal } as FolderRuntime;
   const dispatch = async (name: string, input: unknown, grant?: object) => value(await peer(runtime, {
     method: 'catalog.dispatch', payload: { name, input, ...grant },

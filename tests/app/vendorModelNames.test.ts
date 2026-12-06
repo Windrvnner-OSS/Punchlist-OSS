@@ -9,7 +9,7 @@ import { nodeSession } from '../../src/backend/session';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { Mem } from '../adapters/memRepo';
 import { northStandIn } from '../backend/northStandIn';
-import { screenVendorMatches, srcSources, VENDOR } from './vendorNamesKit';
+import { appVendorMatches, srcSources, VENDOR } from './vendorNamesKit';
 // @ts-expect-error the script is plain JavaScript
 import { allowanceProblems, decisionEntries } from '../../scripts/allowance.mjs';
 
@@ -22,9 +22,9 @@ async function shownModels(service: Pick<ModelService, 'models' | 'whoami'>, pic
   return loaded.value.models;
 }
 
-describe('vendor names in screen code and in the shown model list', () => {
-  it('accounts for each vendor name in screen code', () => {
-    const found = screenVendorMatches(srcSources(), (file) => readFileSync(file, 'utf8'));
+describe('vendor names in app code and in the shown model list', () => {
+  it('accounts for each vendor name in app code', () => {
+    const found = appVendorMatches(srcSources(), (file) => readFileSync(file, 'utf8'));
     const allowance = JSON.parse(readFileSync('scripts/vendor-names-allowance.json', 'utf8'));
     const options = {
       decisions: decisionEntries(readFileSync('docs/decisions.md', 'utf8')),

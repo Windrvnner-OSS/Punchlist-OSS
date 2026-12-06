@@ -12,7 +12,6 @@
     "tests/app/issuesListTwoPcs.test.ts": 129442,
     "tests/app/qaLogKept.test.ts": 19018,
     "tests/app/qaLogUpdate.test.ts": 6626,
-    "tests/app/queuedFieldSaves.test.ts": 8789,
     "tests/app/restoreSameNumber.test.ts": 5198,
     "tests/app/sharedImport.test.ts": 29092,
     "tests/app/undoLastImport.test.ts": 24415,
@@ -27,10 +26,10 @@
     "tests/backend/cut-off.test.ts": 18812,
     "tests/backend/documents.test.ts": 237696,
     "tests/backend/draft-reuse.test.ts": 5747,
-    "tests/backend/folderLook.test.ts": 140611,
-    "tests/backend/folderRead.test.ts": 53651,
     "tests/backend/foldFuzz.test.ts": 6120,
     "tests/backend/foldMemo.test.ts": 21133,
+    "tests/backend/folderLook.test.ts": 140611,
+    "tests/backend/folderRead.test.ts": 53651,
     "tests/backend/indexing-runs.test.ts": 11285,
     "tests/backend/logEdit.test.ts": 40618,
     "tests/backend/logEditAwkward.test.ts": 14832,
@@ -51,9 +50,6 @@
     "tests/e2e/newDocuments.test.ts": 16833,
     "tests/e2e/split-merge.test.ts": 39818,
     "tests/e2e/split.test.ts": 68315,
-    "tests/scripts/checkAllowanceHistory.test.ts": 15120,
-    "tests/scripts/checkPaneOfGlass.test.ts": 13496,
-    "tests/ui/editField.test.tsx": 11702,
-    "tests/ui/keptTextPutBack.test.tsx": 9085
+    "tests/scripts/checkAllowanceHistory.test.ts": 15120
   }
 }

@@ -5,7 +5,7 @@ import { readJournalOperation } from '../../src/app/operationControls';
 import { dealQuestions } from '../../src/app/state';
 import { Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
-import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
+import { seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
 import { largeDeal, make, operations } from './dealKit';
 
 const newRows = (count: number) => Array.from({ length: count }, (_, index) => ({
@@ -21,7 +21,7 @@ test('an import confirmation refuses once a conflict is resolved, and writes not
     await store.loadDeal(dealId);
     const conflicts = Object.values(store.get().conflicts).filter(({ kind }) => kind === 'question');
     expect(conflicts.length).toBeGreaterThanOrEqual(100);
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const pending = resultValue(await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, rows: newRows(50) } }));
     if (pending.kind !== 'confirmation') throw new Error('Expected import confirmation');
     const [conflict] = conflicts;
@@ -43,7 +43,7 @@ test('retrying an interrupted hosted undo asks for a new approval and writes not
   const made = make();
   const { store } = made;
   const dealId = await largeDeal(made);
-  const peer = createCatalogSession(store, { kind: 'outside' });
+  const peer = createCatalogSession(store);
   const importing = resultValue(await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, rows: newRows(100) } }));
   if (importing.kind !== 'confirmation') throw new Error('Expected import confirmation');
   resultValue(await peer.confirm(importing.receipt, { kind: 'approve' }));
@@ -82,7 +82,7 @@ test('an undo refused after another PC changed the import entry writes nothing a
   const made = make();
   const { store } = made;
   const dealId = await largeDeal(made);
-  const peer = createCatalogSession(store, { kind: 'outside' });
+  const peer = createCatalogSession(store);
   const importing = resultValue(await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, rows: newRows(100) } }));
   if (importing.kind !== 'confirmation') throw new Error('Expected import confirmation');
   resultValue(await peer.confirm(importing.receipt, { kind: 'approve' }));

@@ -4,7 +4,7 @@ import type { Folder } from './logRepository';
 import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
 import { shareOwn, wholeLines } from './ownFile';
 
-export interface Attempt {
+interface Attempt {
   readonly file: string;
   readonly sidecar: string;
   readonly pc: string;

@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, quota, toAQuestion, type Disk } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
 import { RequestDraft, AcceptDraft } from '../../src/app/commands/drafts';
@@ -13,7 +13,7 @@ import { CreateFinding, SetFindingStatus, DeleteFinding, Reassess } from '../../
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { AiService, Repository } from '../../src/ports';
@@ -26,7 +26,7 @@ const foundDraft: AiService['draft'] = async (i) => ok({ status: 'found', text: 
 
 /**
  * One window of the app. Windows given the same `kv` share storage: a restart opens the same install again, and a second
- * `tab` is another install on the same shared folder, as the browser demo runs each tab.
+ * `tab` is another install on the same shared folder, using a separate local profile.
  */
 function windowOn(kv = disk(), wrap: (r: Repository) => Repository = (r) => r, tab = false) {
   const opts = { latency: [0, 0] as [number, number] };
@@ -34,7 +34,7 @@ function windowOn(kv = disk(), wrap: (r: Repository) => Repository = (r) => r, t
     repo: wrap(memRepo(clock.now, tab ? { shared: kv.shared } : kv)),
     ai: { ...mockAi(opts), draft: foundDraft },
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),
@@ -111,7 +111,7 @@ describe('data integrity', () => {
     const op = opOf(await store.dispatch(AcceptDraft, { dealId: proseware, questionId: q.id }));
     expect(store.get().questions[q.id].status).toBe('answered');
     // the person is now on another deal
-    store.ui({ route: { name: 'qa', dealId: trey } });
+    await store.loadDeal(trey);
     expect((await store.undo(op)).ok).toBe(true);
     const saved = (await restarted(kv, proseware)).get().questions[q.id];
     expect(saved.status).toBe('open'); expect(saved.response).toBe('');
