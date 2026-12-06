@@ -2,7 +2,7 @@
 // Previewing and applying "add all unresolved to Q&A" are actions: the preview phrases the points and writes no
 // operation; the apply takes the preview's data back, asks the model nothing, and reports what it wrote (#1627).
 import { describe, expect, it, vi } from 'vitest';
-import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
+import { ApplyUnresolved, PreviewUnresolved, prepareHostedUnresolved } from '../../src/app/actions/unresolved';
 import { changedSinceShown } from '../../src/app/addUnresolved';
 import { NOTHING_TO_ADD } from '../../src/app/commands/addUnresolved';
 import { CATALOG } from '../fixtures/catalogEntries';
@@ -75,6 +75,16 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     expect(phrase.mock.calls.flatMap(([input]) => input.items)).toHaveLength(targets.length - 1);
     expect(operations(store)).toBe(before);
     expect(questions(store, dealId)).toHaveLength(QUESTIONS + 1);
+  });
+
+  it('refuses a confirmation approved after the signed-in person changed', async () => {
+    const { store, dealId } = await unresolvedDeal();
+    const preview = await previewOf(store, dealId);
+    const prepared = await prepareHostedUnresolved(store, { dealId, ...preview });
+    if (!prepared.ok) throw new Error(prepared.error.message);
+    const state = store.get();
+    vi.spyOn(store, 'get').mockReturnValue({ ...state, user: { ...state.user!, name: 'Second analyst' } });
+    expect(await prepared.value.run()).toMatchObject({ ok: false, error: { message: 'Sign-in changed' } });
   });
 
   it('applies the preview on another store, asking the model nothing; Undo takes it back', async () => {

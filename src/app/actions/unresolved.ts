@@ -15,6 +15,7 @@ import type { Store } from '../store';
 import { linkApproval } from '../unresolvedLinks';
 import { reportUnresolvedProgress } from '../unresolvedProgress';
 
+import { samePerson } from '../../domain/names';
 import { fail, ok, rejected } from '../../domain/result';
 import { loadedDeal } from './loadedDeal';
 
@@ -169,11 +170,14 @@ export async function prepareHostedUnresolved(store: Store, input: z.output<type
     const q = record?.dealId === input.dealId ? record : undefined;
     return { kind: 'question' as const, id: questionId, label: q?.text ?? questionId, rev: q?.rev ?? null };
   });
+  // the approval belongs to the person who was signed in when it was issued, as for any guarded confirmation
+  const actor = store.get().user?.name;
   return ok({
     confirms: true,
     affected,
     impact: { points: input.points, links: input.links, out: input.out ?? [] },
     async run() {
+      if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
       const outcome = await ApplyUnresolved.runParsed(store, input, 'hosted');
       return outcome.ok ? ok({ kind: 'action' as const, data: outcome.value }) : outcome;
     },
