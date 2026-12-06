@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -80,15 +80,31 @@ test('any other entry says to set the folder first, and a confirmation is not fo
   expect(await setup(confirm)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
 });
 
-test('setting the folder starts the runtime, and a bad folder is refused', async () => {
-  const { host, home, setup } = await setupHost();
-  const missing = path.join(home, 'nope');
-  const bad = { method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder: missing } } };
-  expect(await setup(bad as never)).toMatchObject({ ok: false });
+test.each(['empty', 'missing'])('setup starts the runtime in a(n) %s team folder', async (state) => {
+  const { host, home, install, setup } = await setupHost();
+  const folder = path.join(home, 'new', 'team');
+  if (state === 'empty') mkdirSync(folder, { recursive: true });
+  expect(existsSync(folder)).toBe(state === 'empty');
+
+  const use = { method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder } } } as const;
+  expect(await setup(use)).toMatchObject({ ok: true });
+  expect(existsSync(folder)).toBe(true);
+  expect(host.active()?.folder).toBe(folder);
+  expect(install.places().sharedPath).toBe(folder);
+});
+
+test('setup refuses a file or a nonempty folder without Punchlist records', async () => {
+  const { host, home, install, setup } = await setupHost();
+  const unrelated = path.join(home, 'unrelated');
+  mkdirSync(unrelated);
+  const file = path.join(unrelated, 'document.txt');
+  writeFileSync(file, 'not a team folder');
+  for (const folder of [file, unrelated]) {
+    const use = { method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder } } } as const;
+    expect(await setup(use)).toMatchObject({ ok: false });
+  }
   expect(host.active()).toBeNull();
-  const use = { method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder: teamFolder(home) } } };
-  expect(await setup(use as never)).toMatchObject({ ok: true });
-  expect(host.active()).not.toBeNull();
+  expect(install.places().sharedPath).toBeNull();
 });
 
 test('a pasted key reaches sign-in and never comes back in a reply', async () => {
