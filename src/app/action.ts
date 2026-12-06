@@ -35,10 +35,14 @@ export const defineAction = <I, In, D>(action: Omit<Action<I, In, D>, 'kind' | '
     }),
   });
 
-export function actionParseFailure(error: z.ZodError): Result<never> {
+export function actionParseFailure(error: z.ZodError, includePath = false): Result<never> {
   const issue = closestIssues(error.issues)[0];
   const kind = issue?.code === 'custom' ? 'rejected' : 'invalid';
-  return fail({ kind, message: issue?.message ?? 'Invalid action input' });
+  const message = issue?.message ?? 'Invalid action input';
+  if (kind === 'invalid' && includePath && issue?.path.length) {
+    return fail({ kind, message, fields: { [issue.path.join('.')]: message } });
+  }
+  return fail({ kind, message });
 }
 
 /** The refusal for a deal that is not in the store, or nothing when it is: no action starts work on it (#1642). */

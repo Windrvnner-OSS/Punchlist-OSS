@@ -21,6 +21,7 @@
 import { sameContent } from '../domain/versions';
 import type { AuditEntry, RecordKind } from '../domain/model';
 import { DraftFold } from './changeLogDrafts';
+import { basesForBesideWrite } from './changeLogBases';
 import {
   bookkeepingGivesWay,
   restoredTwiceGivesWay,
@@ -415,7 +416,10 @@ export class Combined {
     if (kind === 'tombstone') heads = tombstoneHeads(heads, () => this.state('question', id).live);
     if (kind === 'item' && heads.length > 1) heads = bookkeepingGivesWay(heads, this.graph);
     if (kind === 'finding' && heads.length > 1) heads = restoredTwiceGivesWay(heads, this.graph);
-    if (kind === 'question' && heads.length > 1) heads = this.withDraftFolded(heads, tips);
+    // #1931: An explicit restore keeps the choice even when one side says the same as the shared ancestor.
+    if (kind === 'question' && heads.length > 1 && !tips.some((tip) => tip.beside)) {
+      heads = this.withDraftFolded(heads, tips);
+    }
     // A delete made without knowledge of an edit (or an edit made without knowledge of a delete) is a clash like any
     // other: a person chooses between the deleted record and the edited one. The software never picks. The record's
     // readable versions come first, so that what a PC shows while the choice is open is a version that can be read.
@@ -441,13 +445,8 @@ export class Combined {
   bases(kind: RecordKind, id: string, asHad = false): string[] {
     return this.state(kind, id, asHad).tips;
   }
-  /**
-   * What a version written beside the record's current one is based on: what the current one was based on, so the two
-   * stand side by side.
-   */
   basesBeside(kind: RecordKind, id: string, asHad = false): string[] {
-    const tips = this.state(kind, id, asHad).tips;
-    return [...new Set(tips.flatMap((tip) => this.vers.get(tip)?.base ?? []))];
+    return basesForBesideWrite(this.state(kind, id, asHad).tips, this.graph);
   }
   /**
    * The version of another record written in the same line as this one (the deletion note written with a delete), if

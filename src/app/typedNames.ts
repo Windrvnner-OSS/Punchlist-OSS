@@ -1,12 +1,12 @@
 /**
- * What a person types for each command: one table, next to the policy list (#1739). A typed name maps to one catalog
- * entry or to one documented group (a list and its get, a preview and its apply). Nouns work as singular or plural;
- * the plural is the name `--help` shows and the singular is its alias. Names are at most two words.
+ * What a person types for each command: one table, next to the policy list (#1739). A typed name maps to a catalog
+ * entry, a documented group of entries, or a CLI-local command. Nouns work as singular or plural. The plural is
+ * the name `--help` shows and the singular is its alias. Names are at most two words.
  */
 export type TypedName = {
   name: string;
   aliases: readonly string[];
-  /** The catalog entries the name runs; a group lists each of them. */
+  /** The catalog entries the name runs, or none for a CLI-local command. */
   entries: readonly string[];
   /** Flags a spelling presets, such as `reopen findings` setting the status (the spelling to the flag it sets). */
   flags?: Readonly<Record<string, string>>;
@@ -40,7 +40,7 @@ const SINGULAR: Readonly<Record<string, string>> = {
   questions: 'question', findings: 'finding', deals: 'deal', docs: 'doc', items: 'item', chats: 'chat',
   folders: 'folder', sources: 'source', lists: 'list', drafts: 'draft', answers: 'answer',
   suggestions: 'suggestion', files: 'file', sheets: 'sheet', pages: 'page', families: 'family', issues: 'issue',
-  conflicts: 'conflict', versions: 'version', imports: 'import', edits: 'edit',
+  conflicts: 'conflict', notices: 'notice', texts: 'text', versions: 'version', imports: 'import', edits: 'edit',
 };
 
 type Extra = { aliases?: string[]; flags?: Record<string, string>; by?: Pick[]; planned?: true };
@@ -66,7 +66,6 @@ function row(name: string, entries: string[], extra: Extra = {}): TypedName {
   };
 }
 
-const planned = { planned: true } as const;
 /** A record id typed after the name reads that record. */
 const get = (entry: string): Pick => ({ entry, when: { ids: 'some' } });
 /** `--preview` runs the preview; without it the same name applies. */
@@ -75,7 +74,7 @@ const previewThen = (preview: string, apply: string): Pick[] => [
 ];
 
 export const TYPED_NAMES: readonly TypedName[] = [
-  row('open', ['OpenDeal'], planned),
+  row('open', []),
   row('deals', ['ListDeals', 'ListAvailableDeals', 'GetDeal'], {
     by: [get('GetDeal'), { entry: 'ListAvailableDeals', when: { flag: 'available' } }, { entry: 'ListDeals' }],
   }),
@@ -201,6 +200,13 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('undo', ['Undo']),
   row('retry', ['Retry']),
   row('discard', ['DiscardOperation']),
+  // A notice `status` shows: its number to dismiss it, its intent id to run the action it offers.
+  row('dismiss notices', ['DismissNotice']),
+  row('run notices', ['RunNotice']),
+  // Unsent text kept on this PC: save it under a target, read it back in full, or discard it (returned).
+  row('keep text', ['KeepText']),
+  row('texts', ['ReadKeptText']),
+  row('discard texts', ['DiscardKeptText']),
   row('search', ['SearchDeal', 'SearchAllDeals'], {
     by: [{ entry: 'SearchAllDeals', when: { flag: 'all' } }, { entry: 'SearchDeal' }],
   }),
@@ -236,5 +242,6 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('place edits', ['PlaceKeptEdit']),
   row('login', ['SignIn']),
   row('team', ['TeamFolder']),
+  row('stop host', ['StopHost']),
   row('model', ['Model']),
 ];

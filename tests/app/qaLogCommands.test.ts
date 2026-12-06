@@ -109,7 +109,7 @@ it('keeps a pending edit until the matching file and hash are placed', async () 
 });
 
 it('names the other deal when adopting a claimed workbook', async () => {
-  const { app, call, dealId, link } = await fixture();
+  const { app, dealId, link } = await fixture();
   await emptyDeal(app, 'Second borrower');
   const other = Object.keys(app.store.get().deals).find((id) => id !== dealId)!;
   expect(await link(other)).toMatchObject({ ok: true });

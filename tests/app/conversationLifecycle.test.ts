@@ -4,9 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../adapters/local';
 import { mockFirstPass } from '../adapters/mocks';
 import { convKey, type Scope } from '../../src/app/conversations';
-import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { fail, ok, resultValue } from '../../src/domain/result';
-import { ownFilesId } from '../../src/domain/model';
 import type { AiService } from '../../src/ports';
 import { disk } from '../adapters/memRepo';
 import { gate } from '../fixtures/gate';
@@ -17,7 +15,7 @@ it('asks, shows pending, then the answer; the thread is saved locally and surviv
   const kv = disk();
   const { store, repo } = make({ kv, local });
   const dealId = await deal(store);
-  resultValue(await mockFirstPass(repo, dealId, 'Project Datum'));
+  resultValue(await mockFirstPass(repo, dealId));
   for (const row of resultValue(await repo.list('finding', dealId))) {
     await store['reloadRecord']('finding', row.id);
   }

@@ -17,7 +17,6 @@ import { keepImportedLog, updateQaLog, logOf } from '../../src/app/qaLog';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { temporaryFixtureName } from '../backend/qaLogWorkingFiles';
-import { ok } from '../../src/domain/result';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };

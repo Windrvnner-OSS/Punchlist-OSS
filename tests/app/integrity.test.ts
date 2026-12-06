@@ -12,7 +12,7 @@ vi.mock('../../src/control', async (original) => {
   return { ...actual, control: { ...actual.control, limits } };
 });
 import { Store } from '../../src/app/store';
-import { memRepo, disk, type Disk } from '../adapters/memRepo';
+import { memRepo, disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
@@ -44,11 +44,12 @@ async function deal(m: ReturnType<typeof make>, name: string) {
   if (m.store.get().boot.stage !== 'ready') await m.store.boot();
   await m.store.dispatch(CreateDeal, { name, folders: [] });
   const d = Object.values(m.store.get().deals).find((x) => x.name === `Project ${name}`)!;
-  await mockFirstPass(m.repo, d.id, d.name, m.opts); await m.store.loadDeal(d.id);
+  await mockFirstPass(m.repo, d.id, m.opts);
+  await m.store.loadDeal(d.id);
   return d.id;
 }
 /** a change file another PC is writing to, under a deal */
-const theirs = (kv: Disk, dealId: string) => `changes-pc-elsewhere-${dealId}-0001.jsonl`;
+const theirs = (dealId: string) => `changes-pc-elsewhere-${dealId}-0001.jsonl`;
 const WHO = { by: 'sroe', from: 'PC B', at: '2026-11-09T17:00:00.000Z' };
 
 describe('deleting a deal', () => {
@@ -136,10 +137,11 @@ describe('damaged storage', () => {
   it('a change to a deal\'s index that is not a list, or holds junk entries, is ignored instead of thrown on', async () => {
     const m = make(); const dealId = await deal(m, 'Datum');
     const line = (n: number, index: unknown) => JSON.stringify({ v: 1, pc: 'pc-elsewhere', seq: n, at: WHO.at, by: WHO.by, from: WHO.from, recs: [], index }) + '\n';
-    m.kv.shared.append(theirs(m.kv, dealId), line(1, { dealId, add: { not: 'a list' } }));
+    m.kv.shared.append(theirs(dealId), line(1, { dealId, add: { not: 'a list' } }));
     const fresh = make(m.kv); await fresh.store.boot(); await fresh.store.loadDeal(dealId);
     expect(fresh.store.get().dealLoad[dealId]).toBe('loaded');
-    m.kv.shared.append(theirs(m.kv, dealId), line(2, { dealId, add: [null, 7, { kind: 'finding' }, { kind: 'finding', id: 'f_missing' }] }));
+    const add = [null, 7, { kind: 'finding' }, { kind: 'finding', id: 'f_missing' }];
+    m.kv.shared.append(theirs(dealId), line(2, { dealId, add }));
     const fresh2 = make(m.kv); await fresh2.store.boot(); await fresh2.store.loadDeal(dealId);
     expect(fresh2.store.get().dealLoad[dealId]).toBe('loaded');
   });
@@ -198,14 +200,19 @@ describe('data integrity follow-ups', () => {
     expect(m.store.get().questions[q.id].rev).toBe(was.rev + 1);
   });
 
-  it('an import error names the line in the person’s file, blank rows counted', async () => {
+  it('an unread Status names the line in the file, counting blank rows', async () => {
     const { prepareImport, suggestMapping } = await import('../../src/domain/importExport');
-    const { ImportQuestions } = await import('../../src/app/commands/importQuestions');
-    const m = make(); const a = await deal(m, 'Proseware');
-    const tb = readCsv(new TextEncoder().encode('Number,Question,Status\n20,Fine,Open\n,,\n,,\n21,Answered without a response,Answered\n')); if (!tb.ok) throw new Error('csv');
-    const rows = prepareImport(tb.value.rows, suggestMapping(tb.value.columns), tb.value.lines).rows;
-    const r = await m.store.dispatch(ImportQuestions, { dealId: a, rows }, { quiet: true });
-    expect(r.ok).toBe(false); expect((r as any).error.message).toMatch(/^Row 5:/);
+    const { previewImport } = await import('../../src/app/transfer');
+    const made = make();
+    const dealId = await deal(made, 'Proseware');
+    const csv = 'Number,Question,Status\n20,Fine,Open\n,,\n,,\n21,Answered without a response,Answered\n';
+    const table = readCsv(new TextEncoder().encode(csv));
+    if (!table.ok) throw new Error(table.error.message);
+    const { columns, lines, rows } = table.value;
+    const prepared = prepareImport(rows, suggestMapping(columns), lines);
+    expect(previewImport(made.store, dealId, prepared.rows)).toMatchObject({
+      ok: true, value: { created: 2, unreadStatus: ['Row 5 Status: Answered'] },
+    });
   });
 
   it('an import keeps each workstream as written, capitals included, and keeps controls', async () => {

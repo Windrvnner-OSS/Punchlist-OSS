@@ -2,8 +2,9 @@ import { type Duplex } from 'node:stream';
 import { TextDecoder } from 'node:util';
 import { z } from 'zod';
 
-// Version 5 uses proof-bearing public hellos and removes GUI-only requests and events (#1882, #1884).
-export const WIRE_VERSION = 5;
+// Version 6 uses proof-bearing public hellos, removes GUI-only requests and events, and adds the request-scoped
+// sign-in wait frame and the lifecycle hello that stops a host of another version (#1882, #1884, #1739).
+export const WIRE_VERSION = 6;
 export const MAX_HELLO_BYTES = 4 * 1024;
 export const FILE_CHUNK_BYTES = 32 * 1024 * 1024;
 // #1884: Fits one staged chunk in base64 plus the request envelope.
@@ -42,14 +43,17 @@ const envelope = z.discriminatedUnion('kind', [
     kind: z.literal('publicClientHello'),
     ...helloIdentity,
     challenge: proofBytes,
+    // Only host.stop uses this stable form: the host checks the install, not the wire version (#1739).
+    lifecycle: z.literal(true).optional(),
   }),
   publicHostHello,
   z.strictObject({
     kind: z.literal('request'),
     id: z.string().min(1),
-    method: z.enum(catalogMethods),
+    method: z.enum([...catalogMethods, 'host.stop']),
     ...payloadFields,
   }),
+  z.strictObject({ kind: z.literal('waitingForSignIn'), id: z.string().min(1) }),
   z.strictObject({ kind: z.literal('response'), id: z.string().min(1), ...payloadFields }),
 ]);
 
@@ -72,8 +76,10 @@ export function writeFrame(peer: Duplex, frame: WireFrame): Promise<void> {
   });
 }
 
-export function validateHelloIdentity(remote: Pick<Hello, 'version' | 'installId'>, installId: string): void {
-  if (remote.version !== WIRE_VERSION) throw new Error('Incompatible socket wire version');
+export function validateHelloIdentity(
+  remote: Pick<Hello, 'version' | 'installId'>, installId: string, lifecycle = false,
+): void {
+  if (!lifecycle && remote.version !== WIRE_VERSION) throw new Error('Incompatible socket wire version');
   if (remote.installId !== installId) throw new Error('Incompatible install identity');
 }
 

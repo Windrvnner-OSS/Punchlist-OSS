@@ -21,10 +21,11 @@ describe('resolveDeal', () => {
     await made.store.boot();
     await made.store.dispatch(CreateDeal, { name: 'Atlas', folders: [] });
     const [id] = Object.keys(made.store.get().deals);
-    for (const name of ['Atlas', 'Project  Atlas', 'project Atlas', 'Project Atlas']) {
+    for (const name of ['Atlas', 'project Atlas', 'Project Atlas']) {
       expect(resolveDealReference(made.store.get(), name)).toEqual({ ok: true, value: id });
       expect(refusal(resolveDeal(made.store, name))?.kind).toBe('notFound');
     }
+    expect(refusal(resolveDealReference(made.store.get(), 'Project  Atlas'))?.kind).toBe('notFound');
   });
 
   it('takes the id of either deal', async () => {

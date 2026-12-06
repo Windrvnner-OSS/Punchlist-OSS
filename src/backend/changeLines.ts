@@ -5,8 +5,8 @@
 import type { AuditEntry, RecordKind } from '../domain/model';
 
 /**
- * One record written by one transaction. `base` is what the writer had in front of them: none for a new record,
- * several when a person chose between versions.
+ * One record written by one transaction. `base` names earlier versions the write builds on, several when a person
+ * chose between versions.
  */
 export interface RecChange {
   kind: RecordKind;
@@ -15,6 +15,8 @@ export interface RecChange {
   base: string[];
   data?: unknown;
   del?: true;
+  /** A restored alternative beside the current version, not another creation even if it has no bases (#1928). */
+  beside?: true;
   /** the schema this version's content needs (see schemaOf); absent on older lines, which then take the line's */
   schema?: number;
   /** Original id for a save forwarded to a recovered copy; absent on direct edits and older lines. */

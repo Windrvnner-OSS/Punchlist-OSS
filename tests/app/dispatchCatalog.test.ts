@@ -6,7 +6,6 @@ import { AcceptDraft, RequestDraft } from '../../src/app/commands/drafts';
 import { CreateFinding, Reassess } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { SetResponse } from '../../src/app/commands/questions';
-import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import type { Question } from '../../src/domain/model';
 import { readCsv } from '../../src/domain/sheets';
@@ -15,7 +14,6 @@ import { fail, ok, resultValue } from '../../src/domain/result';
 import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../host/dispatchCatalogFixture';
 import { deferred, processTimeout, seed } from '../host/hostLifecycleHarness';
 
-import { make } from './importKit';
 import { call, transactions } from './dispatchCatalogWrites';
 const busy = { ok: false, error: { kind: 'rejected', reason: 'busy' } };
 

@@ -48,10 +48,10 @@ export function unrunTestFiles(files, runFiles) {
 }
 
 // The files Vitest itself would run, from its configuration's include and exclude, as paths from the repository root.
-// The live switches are cleared so the list is the one a plain run uses.
+// The live switches and the job's exclusions are cleared so the list is the one a plain run uses.
 export function vitestRunFiles(args = []) {
   const vitest = path.resolve('node_modules/vitest/vitest.mjs');
-  const env = { ...process.env, PUNCHLIST_LIVE: '', PUNCHLIST_AI_CHECK: '' };
+  const env = { ...process.env, PUNCHLIST_LIVE: '', PUNCHLIST_AI_CHECK: '', PUNCHLIST_EXCLUDE_TESTS: '' };
   const listed = execFileSync(process.execPath, [vitest, 'list', '--filesOnly', '--json', ...args], { env });
   const fromRoot = (file) => path.relative(process.cwd(), file).split(path.sep).join('/');
   return JSON.parse(listed.toString('utf8')).map(({ file }) => fromRoot(file));

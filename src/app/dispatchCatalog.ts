@@ -3,7 +3,7 @@ import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
 import {
-  confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry, type ReceiptLifetime,
+  confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry, type GuardedOptions, type ReceiptLifetime,
 } from './actionConfirmation';
 import {
   prepareHostedFolderAddition, prepareHostedCreation, prepareMembership, prepareEdit,
@@ -22,7 +22,7 @@ import { parseBase, staleBaseAdmission } from './staleBase';
 import { numberedIssuesLists } from './issuesList';
 import { dealFindings } from './state';
 import { EditDeal, RestoreFolder } from './commands/deals';
-import { commandParseFailure } from './command';
+import { commandParseFailure, type CommandReceipt } from './command';
 import { resolveDealReference } from './dealReference';
 import { previewDiscard, undoOperation } from './operationControls';
 import { attachIntake, hostedIntakeRequired, stageFirst, type TakeIntake } from './intakeFile';
@@ -34,9 +34,11 @@ export type CatalogRequest = {
   submissionId?: string;
   base?: unknown;
   fileGrant?: string;
+  /** The CLI uses action schema paths to name flags. Other callers receive the action's message only. */
+  includeActionPaths?: true;
 };
 export type ActionOutcome =
-  | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string }
+  | ({ kind: 'command'; navigate?: string } & CommandReceipt)
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
   | ConfirmationPreview;
@@ -44,12 +46,16 @@ export type ActionOutcome =
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
 const validationDealId = 'd_00000000000000000000000000';
 
-type InputEntry = { kind: CatalogEntry['kind']; name: string; input: z.ZodType };
+type InputEntry = { kind: CatalogEntry['kind']; name: string; input: z.ZodType; includeActionPaths?: true };
+
+function catalogParseFailure(entry: InputEntry, error: z.ZodError) {
+  return entry.kind === 'command' ? commandParseFailure(error) : actionParseFailure(error, entry.includeActionPaths);
+}
 
 function lookupRefusal(entry: InputEntry, input: unknown, slot: ReferenceSlot, refusal: Failure) {
   const parsed = entry.input.safeParse(input);
   if (!parsed.success) {
-    return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error);
+    return catalogParseFailure(entry, parsed.error);
   }
   if (refusal.kind === 'invalid' && entry.kind === 'command') {
     return fail(invalid(refusal.message, { [slot]: refusal.message }));
@@ -80,21 +86,22 @@ function parseHostedRequest(store: Store, request: CatalogRequest) {
   if (!base.ok) return base;
   const refused = catalogAdmission(store, entry, policy);
   if (refused) return refused;
-  const parsed = parseCatalogInput(store, entry, request.input, policy.reference);
+  const parsed = parseCatalogInput(store, entry, request, policy.reference);
   return parsed.ok
     ? ok({ entry, policy, input: parsed.value, submissionId: request.submissionId, base: base.value })
     : parsed;
 }
 
 function parseCatalogInput(
-  store: Store, entry: Parameters<typeof hostedInput>[0], input: unknown, slot: ReferenceSlot | undefined,
+  store: Store, entry: Parameters<typeof hostedInput>[0], request: CatalogRequest, slot: ReferenceSlot | undefined,
 ) {
   const schema = hostedInput(entry);
-  const adapted = adaptInput(store, { ...entry, input: schema }, input, slot);
+  const validation = { ...entry, input: schema, includeActionPaths: request.includeActionPaths };
+  const adapted = adaptInput(store, validation, request.input, slot);
   if (!adapted.ok) return adapted;
   const parsed = schema.safeParse(adapted.value);
   if (!parsed.success) {
-    return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error);
+    return catalogParseFailure(validation, parsed.error);
   }
   return ok(structuredClone(parsed.data));
 }
@@ -212,6 +219,10 @@ function runHostedRequest(
 ): Promise<Result<ActionOutcome>> {
   const { entry, input, submissionId } = request;
   if (entry.name === 'Retry') return retryOperation(store, input as { opId: string }, confirmations);
+  if (entry.name === 'DismissNotice') return Promise.resolve(dismissNotice(store, input as { noticeId: number }));
+  if (entry.name === 'RunNotice') {
+    return runNotice(store, input as { intentId: string }, confirmations, connection);
+  }
   if (entry.name === 'Undo') {
     return undoOperation(store, input as { opId: string }, confirmations.live, submissionId);
   }
@@ -230,6 +241,19 @@ function restoreHostedFolder(store: Store, request: ParsedRequest) {
   return executeHostedRequest(store, { ...request, input: { ...input, indexHere: true } });
 }
 
+function dismissNotice(store: Store, { noticeId }: { noticeId: number }): Result<ActionOutcome> {
+  const dismissed = store.dismissToast(noticeId);
+  return dismissed.ok ? ok({ kind: 'action', data: null }) : dismissed;
+}
+
+/** #1739: A notice's own retry of a saved operation goes through `Retry`, so it keeps its guards. */
+function runNotice(
+  store: Store, { intentId }: { intentId: string }, confirmations: ConfirmationRegistry, connection?: AbortSignal,
+) {
+  const live = () => confirmations.live() && !connection?.aborted;
+  return store.runNotice(intentId, (opId) => retryOperation(store, { opId }, confirmations), live);
+}
+
 async function retryOperation(
   store: Store, { opId }: { opId: string }, confirmations: ConfirmationRegistry,
 ): Promise<Result<ActionOutcome>> {
@@ -246,7 +270,7 @@ async function retryOperation(
 async function guardHostedRequest(
   store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry,
 ): Promise<Result<ActionOutcome>> {
-  const { entry, policy, input, submissionId } = request;
+  const { entry, policy, input, submissionId, base } = request;
   const actor = store.get().user?.name;
   if (policy.loadRecords || entry.name === 'DraftAll') {
     const load = recordsLoader(policy.loadRecords);
@@ -260,7 +284,7 @@ async function guardHostedRequest(
   if (entry.name === 'DraftAll') return previewDraftBatch(store, (input as { dealId: string }).dealId, confirmations);
   const handler = guardedWorkflows.get(entry.name);
   if (!handler) return fail(notFound('Catalog entry not found', entry.name));
-  const prepared = await handler(store, input, submissionId);
+  const prepared = await handler(store, input, submissionId, base === undefined ? undefined : { base });
   if (!prepared.ok) return prepared;
   if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
   if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
@@ -299,7 +323,7 @@ function prepareNumberedListRemoval(
 }
 
 const guardedWorkflows = new Map<string, (
-  store: Store, input: any, submissionId?: string,
+  store: Store, input: any, submissionId?: string, options?: GuardedOptions,
 ) => ReturnType<typeof prepareMembership> | Promise<ReturnType<typeof prepareMembership>>>([
   ['CreateDeal', prepareHostedCreation],
   ['AddFolders', prepareHostedFolderAddition],

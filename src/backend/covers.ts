@@ -5,11 +5,9 @@
  */
 import { asData } from './documentData';
 import { list as listOf } from './lenient';
+import { foldWhitespace } from '../domain/whitespace';
 
 type CoverPair = { point: string; question: string };
-
-/** a text on one line, as the prompt shows it */
-const oneLine = (text: string) => text.replace(/\s+/g, ' ');
 
 /**
  * n tags of three consonants, different from each other, to name the pairs of one covers call: a pair has no record
@@ -28,7 +26,7 @@ export function tagsFor(n: number): string[] {
 /** The prompt for one part: each pair under its own tag. */
 export function coversPrompt(tags: string[], pairs: CoverPair[]): string {
   const shown = pairs.map((pair, k) => {
-    return `${tags[k]}:\nPoint: ${oneLine(pair.point)}\nQuestion: ${oneLine(pair.question)}`;
+    return `${tags[k]}:\nPoint: ${foldWhitespace(pair.point)}\nQuestion: ${foldWhitespace(pair.question)}`;
   });
   return [
     'Each pair below holds an unresolved point in the due diligence of a project-finance deal (a checklist item no',

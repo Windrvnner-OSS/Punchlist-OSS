@@ -44,7 +44,7 @@ it('leaves the demo first pass incomplete after an unreadable item list', async 
   const list = repo.list.bind(repo);
   vi.spyOn(repo, 'list').mockImplementation((kind, dealId) => kind === 'item'
     ? Promise.resolve(refusal) : list(kind, dealId));
-  await expect(mockFirstPass(repo, 'unread-demo', 'Project Recovery', opts)).resolves.toMatchObject({ ok: false });
+  await expect(mockFirstPass(repo, 'unread-demo', opts)).resolves.toMatchObject({ ok: false });
   await expect(mockAi(opts, repo).checked!('unread-demo')).resolves.toMatchObject({ ok: true, value: { at: null } });
   expect(await list('finding', 'unread-demo')).toEqual({ ok: true, value: [] });
 });

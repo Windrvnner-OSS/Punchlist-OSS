@@ -32,8 +32,6 @@ const FolderInput = z.object({
 
 /** A deal's name as it is kept: the spaces at both ends trimmed, and everything else as typed (#1121). */
 export const cleanName = (n: string) => n.trim();
-// Deal lookup trims edge whitespace and treats each whitespace run, including non-breaking spaces, as one space.
-export const sameName = (n: string) => n.trim().replace(/\s+/g, ' ');
 /** the longest name a deal can have, "Project " included, whether it was made or renamed */
 export const DEAL_NAME_MAX = control.limits.dealNameMax;
 /**
@@ -96,6 +94,7 @@ export const CreateDeal = define({
       log: input.folders.length ? [`Indexing ${input.folders.length} folder${input.folders.length > 1 ? 's' : ''}`] : [],
     });
     return ok({
+      created: { id },
       dealId: id,
       // the deal goes into the list of the person who created it
       upserts: [{ kind: 'deal', record: deal, expectedRev: null }, { kind: 'member', record: firstMember(id, ctx.actor, ctx.at), expectedRev: null }],
@@ -457,8 +456,6 @@ function swapItems(state: State, deal: Deal, next: Deal, before: DealHeader) {
   }
   return { off, on };
 }
-
-export const matchesDealName = (typed: string, name: string) => sameName(typed) === sameName(name);
 
 export const DeleteDeal = define({
   name: 'DeleteDeal',

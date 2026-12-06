@@ -112,7 +112,6 @@ const failedAs = (reply: { ok: boolean; error?: { kind: string } } | null): 'unr
   reply && !reply.ok && reply.error?.kind === 'unreachable' ? 'unreachable' : 'failed';
 type RewordReply = Awaited<ReturnType<NonNullable<AiService['reword']>>>;
 type SameMeaningReply = Awaited<ReturnType<NonNullable<AiService['sameMeaning']>>>;
-type SameMeaning = Extract<SameMeaningReply, { ok: true }>['value'];
 
 /** two items that ask for the same thing; `inAgainst` means `b` is an item of the general list, not of this one */
 interface Pair { a: number; b: number; inAgainst: boolean; why: string }

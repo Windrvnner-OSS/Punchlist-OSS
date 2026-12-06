@@ -31,16 +31,18 @@ export function usageRecorder(o: { local?: Folder; usage?: (entry: UsageRun) => 
 
   return {
     /** One call to the model service, with the counts it reported (none: the call is `unreported`). */
-    count(kind: string, input: Parameters<ModelService['complete']>[0], reply: string, use?: TokenUse): void {
-      addToTally(total, kind, input, reply, use);
+    count(
+      kind: string, input: Parameters<ModelService['complete']>[0], reply: string, use?: TokenUse, sentChars?: number,
+    ): void {
+      addToTally(total, kind, input, reply, use, sentChars);
       const run = runs.getStore();
       if (run) {
-        addToTally(run, kind, input, reply, use);
+        addToTally(run, kind, input, reply, use, sentChars);
         return;
       }
       // Decision (#1739): a call that no entry wraps as a run is logged as a run of its own kind, never left out.
       const alone: Tally = new Map();
-      addToTally(alone, kind, input, reply, use);
+      addToTally(alone, kind, input, reply, use, sentChars);
       save(kind, undefined, alone);
     },
     /** Run something as one run for the usage log. */
