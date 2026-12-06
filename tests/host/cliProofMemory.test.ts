@@ -3,8 +3,9 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
-import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
-import { done } from '../cli/proof/team';
+import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
+import { done, startTeam } from '../cli/proof/team';
+import { pdf, put } from '../e2e/kit';
 import { processTimeout } from './hostLifecycleHarness';
 
 test('deal memory is written and party lines are added, edited and removed', async () => {
@@ -19,6 +20,10 @@ test('deal memory is written and party lines are added, edited and removed', asy
     expect(login.code, login.stdout + login.stderr).toBe(0);
     done(await pc.json('team', '--folder', shared));
     const { id } = done(await pc.json('add', 'deals', '--name', 'Memory Proof', '--folders', '[]'));
+
+    expect(done(await pc.json('look', 'up', '--deal', id))).toMatchObject({
+      sent: 0, message: 'No documents to look up',
+    });
 
     done(await pc.json('edit', 'memory', 'parties', '--text', '# Parties\n', '--deal', id));
     done(await pc.json('add', 'parties', '--role', 'Target', '--name', 'Proseware Holdings', '--deal', id));
@@ -38,6 +43,29 @@ test('deal memory is written and party lines are added, edited and removed', asy
     done(await pc.json('--approve', asked.body.data.receipt));
     expect(done(await pc.json('memory', 'parties', '--deal', id)).memory)
       .toEqual([{ topic: 'parties', text: '# Parties\n' }]);
+  } finally {
+    await stopHostsUnder(root);
+    rmSync(program.dir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+}, processTimeout);
+
+test('first ingestion writes a sourced party to deal memory', async () => {
+  const program = await buildProofProgram();
+  const root = mkdtempSync(path.resolve('out/cli-proof-keyinfo-'));
+  const pc = profile(program.file, path.join(root, 'pc'));
+  try {
+    const room = path.join(root, 'room');
+    put(room, 'Legal/Purchase agreement.pdf', pdf('The target is Proseware Holdings.'));
+    await startTeam(pc, root, room, 1, 'Key Information Proof');
+
+    const memory = await until('the sourced target to be written', async () => (
+      done(await pc.json('memory', 'parties', '--deal', '1')).memory
+    ), (rows) => rows.some(({ text }: { text: string }) => text.includes('Proseware Holdings')), 15);
+    expect(memory).toEqual([{
+      topic: 'parties',
+      text: '- Target: Proseware Holdings — Purchase agreement.pdf, p. 1',
+    }]);
   } finally {
     await stopHostsUnder(root);
     rmSync(program.dir, { recursive: true, force: true });

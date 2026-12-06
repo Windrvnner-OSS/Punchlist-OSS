@@ -12,7 +12,7 @@ import type { CoverageRow } from './coverage/types';
 // The number of rows each area has; a row cannot be dropped or added without changing its count.
 const AREAS: Record<string, { rows: CoverageRow[]; count: number }> = {
   conversations: { rows: conversations, count: 27 },
-  dealRecords: { rows: dealRecords, count: 106 },
+  dealRecords: { rows: dealRecords, count: 107 },
   display: { rows: display, count: 68 },
   files: { rows: files, count: 50 },
   shell: { rows: session, count: 48 },

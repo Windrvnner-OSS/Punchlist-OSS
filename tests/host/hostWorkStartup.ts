@@ -57,6 +57,11 @@ test('unattached host finishes indexing and discovers moved and new documents', 
   let host: RunningHost | undefined;
   const time = fakeTime(base);
   const firstPass = vi.fn<(dealId: string) => void>();
+  const lookup = gate<void>();
+  const keyInformation = vi.fn(async (_dealId: string) => {
+    await lookup.promise;
+    return fail({ kind: 'failed', message: 'Lookup test failure' });
+  });
   const sideLetter = path.join(moved, 'Side letter.pdf');
   const looked = gate<void>();
   try {
@@ -70,6 +75,7 @@ test('unattached host finishes indexing and discovers moved and new documents', 
           return pass(dealId);
         };
         const services = hostServices(backend);
+        services.ai.keyInformation = keyInformation;
         const freshen = services.docs.freshen!.bind(services.docs);
         // the folder check has looked at the new file and started indexing it
         services.docs.freshen = async (...args) => {
@@ -87,14 +93,17 @@ test('unattached host finishes indexing and discovers moved and new documents', 
       expect(runtime.store.get().ui.indexStalled).toContain(newDeal.id);
       expect(readFileSync(path.join(local, 'folders.json'), 'utf8')).toContain(JSON.stringify(moved));
     });
+    await vi.waitFor(() => expect(keyInformation).toHaveBeenCalledExactlyOnceWith(known.id));
+    expect(runtime.store.get().deals[known.id].keyInfoAt).toBe('');
     const recorded = resultValue(await runtime.backend.repo.get('deal', known.id));
     expect(recorded?.envelope.data).toMatchObject({ folders: [{ indexed: 1, path: room }] });
     expect(resultValue(await runtime.backend.docs.poll(newDeal.id))).toMatchObject({ folders: [] });
+    // the first pass waits for the lookup to end, so let the lookup fail before the next indexing is awaited
+    lookup.resolve();
     writeFileSync(sideLetter, pdf('A newly filed side letter.'));
     time.advance(FOLDER_CHECK.every);
     await looked.promise;
-    // wait for the operation itself, not a fixed time: indexing the new file ends, then one poll records it
-    await runtime.backend.drain();
+    // the first pass and the lookup wait for the folder look to record the new counts, so advance time first
     await vi.waitFor(async () => {
       time.advance(FOLDER_CHECK.poll);
       const row = resultValue(await runtime.backend.repo.get('deal', known.id));
@@ -104,7 +113,9 @@ test('unattached host finishes indexing and discovers moved and new documents', 
       .toEqual(['Credit agreement.pdf', 'Side letter.pdf']);
     await runtime.backend.drain();
     expect(firstPass).toHaveBeenCalledExactlyOnceWith(known.id);
+    expect(runtime.store.get().deals[known.id].keyInfoAt).toBe('');
   } finally {
+    lookup.resolve();
     await host?.close();
   }
 }, processTimeout);

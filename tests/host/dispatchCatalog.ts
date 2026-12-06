@@ -22,7 +22,7 @@ const privateNames = [
   'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs',
   'RestoreIssuesList', 'RestoreList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
   'TakeFromQaLog', 'ImportQuestions', 'ImportIssuesList', 'MoveQaLogFolder', 'WriteFamilyLinks',
-  'KeepQaLog', 'RequestDraft', 'AddUnresolved',
+  'KeepQaLog', 'RequestDraft', 'AddUnresolved', 'RequestKeyInformation', 'ApplyKeyInformation',
 ];
 const confirming = [
   'CreateDeal', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList',
@@ -39,7 +39,7 @@ const sharedNames = [
   'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
-  'ReadMemory', 'AddParties', 'EditMemory', 'EditParties',
+  'ReadMemory', 'AddParties', 'EditMemory', 'EditParties', 'LookUpKeyInformation',
   'ListDeals', 'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems',
   'GetChecklistItem', 'ListOfferedItems', 'ReadCitedPage', 'History', 'Conflicts', 'Deleted', 'DealStatus', 'AppStatus',
   'Usage',

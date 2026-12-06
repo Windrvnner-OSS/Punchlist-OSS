@@ -19,6 +19,9 @@ const ROLE = 'You are researching a question about a project-finance deal from i
   + 'log. You work in turns.';
 export const SENTENCE_CITATIONS = 'End every sentence with a [n] marker whose source names the document, page or cell, '
   + 'and a verbatim "quote" of its words. End an unsupported sentence with [absent].';
+export const DOCUMENT_JSON_RULE = 'Answer only from the documents you are given. '
+  + 'Reply with one JSON object and nothing else.';
+export const DOCUMENT_CITATION_RULE = 'Never cite a document you were not given.';
 const CITE_RULE = 'Cite only documents listed under "Documents opened so far", by their ids. '
   + 'Name a question of the Q&A log only as "response <id>", with the id its row is shown by. '
   + SENTENCE_CITATIONS;
