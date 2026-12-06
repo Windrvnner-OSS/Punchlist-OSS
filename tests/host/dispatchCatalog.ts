@@ -121,14 +121,19 @@ test('catalog lookup reports every original spelling among 200 deals without loa
   const names = ['Project Kestrel Ridge', 'Project Kestrel  Ridge', 'Project Kestrel\u00a0Ridge'];
   const onList = [...names, 'Project Kestrel ridge'];
   for (let index = onList.length; index < 200; index++) onList.push(`Project Unrelated ${index}`);
-  const matches = names.map((name, index) => ({ id: id(index), name }));
+  const matches = [0, 3].map((index) => ({ id: id(index), name: onList[index] }));
   await withCatalogHost(
     (host) => noCatalogEffects(host, async (store) => {
-      for (const reference of ['Kestrel Ridge', 'pRoJeCt Kestrel Ridge']) {
+      for (const reference of ['Kestrel Ridge', 'pRoJeCt Késtrél Ridge']) {
         const refused = await getDeal(store, reference);
         expect(refused).toMatchObject({ ok: false, error: { kind: 'rejected', reason: 'ambiguous' } });
         if (refused.ok || refused.error.kind !== 'rejected') throw new Error('Expected ambiguity');
         expect(refused.error.matches).toEqual(matches);
+      }
+      for (const index of [1, 2]) {
+        expect(resultValue(await getDeal(store, names[index]))).toMatchObject({
+          kind: 'action', data: { id: id(index), name: names[index] },
+        });
       }
       expect(await GetDeal.run(store, { deal: 'Kestrel Ridge' })).toMatchObject({
         ok: false, error: { kind: 'notFound' },
@@ -142,12 +147,12 @@ test('catalog lookup honors own IDs, membership and original name spelling', asy
   const names = ['Project  Unique', 'Project', `Project ${id(3)}`, 'Project Off list'];
   await withCatalogHost(
     (host) => noCatalogEffects(host, async (store) => {
-      expect(resultValue(await getDeal(store, '  Unique  '))).toMatchObject({
+      expect(resultValue(await getDeal(store, '  PrOjEcT  Únique  '))).toMatchObject({
         kind: 'action', data: { id: id(0), name: names[0] },
       });
       expect(resultValue(await GetDeal.run(store, { deal: names[0] })).id).toBe(id(0));
       expect(resultValue(await getDeal(store, id(3)))).toMatchObject({ kind: 'action', data: { id: id(3) } });
-      for (const reference of ['Off list', 'constructor', 'toString']) {
+      for (const reference of ['Unique', 'Off list', 'constructor', 'toString']) {
         expect(await getDeal(store, reference)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
       }
       for (const reference of ['', ' \t\u00a0']) {

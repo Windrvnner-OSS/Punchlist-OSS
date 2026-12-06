@@ -74,7 +74,9 @@ are read and applied in batches, with one state publication per batch.
   `RetryUnresolved` (phrases again the points the preview left out; returns every point in order), `ReadCitedPage`
   (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
   returning the local PDF path, page count and selected page), `ReadSheet` (deal and document IDs, document name and
-  optional worksheet, inclusive row and column bounds and citation, returning display text, coordinates and formatting),
+  optional worksheet, inclusive row and column bounds and citation, returning display text, coordinates and formatting).
+  Worksheet names match in any case, with spaces and accents as written. Citing a missing worksheet returns an invalid
+  result, not the first worksheet. Other document commands include
   `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
@@ -138,8 +140,8 @@ are read and applied in batches, with one state publication per batch.
   receives a typed `invalid` refusal.
 Party and workstream equality comes from `src/domain/names.ts`. An operation that needs a lookup key chooses one
 existing spelling per matching group.
-Derived question IDs use the party in lowercase with Latin and Greek accents removed, and
-sync compares the three name fields for records with matching IDs. Individual displayed and exported cells keep their
+Derived question IDs use the same comparison key as name matching.
+Sync compares the three name fields for records with matching IDs. Individual displayed and exported cells keep their
 stored spelling.
 
 ## The control file
@@ -271,8 +273,8 @@ the session before another command can use it. `Model` reports the available tie
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
 An exact deal ID can select any loaded header. Lookup by typed name searches the person's deal list, applies the
-"Project " prefix rule, and ignores how many spaces lie between words. If several deals match, the refusal lists
-each ID and stored name.
+"Project " prefix rule and compares names without regard to capitals or accents, but with written inner spaces.
+If several deals match, the refusal lists each ID and stored name.
 Direct read actions and the chat's deal pointer (#1054) match stored names exactly.
 Reference lookup uses deal headers. A command that needs deal records loads them after validation and rechecks sign-in
 before planning. Deal edits that can change checklist items use that preparation. A rename compares the new name with
@@ -304,7 +306,8 @@ then passes all returned
 files. `Chat` checks the references before saving the turn and keeps them in history and for retry.
 
 `PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
-put the prepared input on each outcome row. Each page of a file preview stages the file again. Hosted
+put the prepared input on each outcome row. Each hosted file page stages the file again, but later pages reuse
+the workbook read and import plan when the source and choices match. Page one starts a fresh preview. Hosted
 `ApplyQaImport` takes the reviewed rows or a staged file (`fileGrant`, read as the preview reads it) and returns
 counts and the first page for approval, binding the matching and numbering records. A new confirmation for the same deal
 replaces the earlier one of the same peer (of every outside connection, which share receipts). A caller sends accepted suggestions with the apply request and approves once
@@ -626,6 +629,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
 ## Q&A log, imports, and the memo
 
 - **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
+  The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
+  update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or
+  response the app cannot hold.
+  Those cells stay in the workbook, and the rest of the row still updates.
   `watchQaLogs` in `src/app/qaLogWatch.ts` polls the workbook stamp and waits for app edits to settle using
   `timings.logRetryEvery`. If an update finds retained edits, it schedules one follow-up even if the workbook stamp
   stays unchanged. The host runs it automatically. `log` shows status and pending placements.
@@ -640,7 +647,11 @@ A deal's checklist is made up of its own item records, linked to the findings an
 - **Q&A import** reads a typed path and uses `src/app/transfer.ts` to read and propose the worksheet layout.
   `PreviewQaImport` pages the import plan without writing and returns an identity for its prepared rows and choices.
   `ApplyQaImport` confirms the plan before dispatching `ImportQuestions`. Conflicted rows wait while the rest import.
-  The `import questions` receipt returns the handle that `undo imports` checks against the last import.
+  An Answered cell without a response is reported as unread and leaves the question's status alone.
+  The import files displaced nonblank responses under Deleted in the same transaction, except for spacing-only
+  differences. The `import questions` receipt returns the handle that `undo imports` checks against the last import.
+  A successful apply clears the paged preview. An explicitly restored response stands beside the file's response
+  for a person to choose, and Undo leaves that question alone.
 - **The master checklist** is imported with `import items --preview` from a paste or a typed path. The model
   reads text whole in one call (in halves through `parts.ts` when the service refuses it as too long or cuts
   the reply off). The thorough model rereads unplaced lines, and the app accounts for each line
@@ -658,7 +669,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   `src/backend/issuesListReplies.ts` use the shared retry budget without a separate repair request. A cutoff fails
   the whole-file read. Sorting and match confirmation can keep entries before the last and ask about the rest.
   `import issues --preview` pages the points and destinations without writing deal records or attaching the file.
-  Applying previewed points attaches the exact bytes the preview read without another model call.
+  Applying previewed points attaches the exact bytes the preview read without another model call and clears the
+  paged preview after success.
   Apply uses the join rules in `src/app/issuesListJoins.ts` and refuses if its destinations changed while queued.
   Points on findings in two versions wait. Apply returns an Undo handle for a write.
   `remove issues <list>` takes the list number from `findings` or the preview and asks for confirmation.

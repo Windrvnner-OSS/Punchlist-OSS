@@ -199,9 +199,16 @@ function sentenceProblem(sentence: string, sources: Source[]): string | undefine
   if (problems.length) return `has incomplete citations (${problems.join(', ')}).`;
 }
 
+/** A citation's note starts after its first place, outside an Excel-quoted tab name (#1889). */
+export function firstCitationPlace(loc: string): string {
+  const quotedTab = /^'(?:[^']|'')*'/.exec(loc);
+  const note = loc.indexOf(' · ', quotedTab?.[0].length ?? 0);
+  return note === -1 ? loc : loc.slice(0, note);
+}
+
 /** The page a citation's place names ("p. 12 · cl. 4" is page 12), or null when it names none ("Ops!F12"). */
 export function pageOf(loc: string): number | null {
-  const match = /p\.\s*(\d+)/.exec(loc);
+  const match = /p\.\s*(\d+)/.exec(firstCitationPlace(loc));
   return match ? +match[1] : null;
 }
 

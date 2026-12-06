@@ -13,6 +13,11 @@ export const IMPORT_FIELDS = [['n', 'Number'], ['text', 'Question'], ['askedBy',
 export type ImportField = typeof IMPORT_FIELDS[number][0];
 export type Mapping = Record<ImportField, number | null>;
 
+export function mappedCell(mapping: Mapping, row: string[], field: ImportField): string {
+  const column = mapping[field];
+  return column == null ? '' : String(row[column] ?? '');
+}
+
 /**
  * Which row of a sheet holds the column headings. A log often sits under a title and some padding, so this is the first
  * row, anywhere in the sheet, with a heading we recognize as the question column; failing that the first row. It is a
@@ -182,10 +187,18 @@ function keepRawCells(
     }
   }
   // in row order, as the file reads; the sort keeps each row's own order
-  prepared.unread.sort((left, right) => +left.split(' ')[1] - +right.split(' ')[1]);
+  sortUnreadImportCells(prepared.unread);
 }
 
 const fieldName = (field: ImportField) => IMPORT_FIELDS.find(([key]) => key === field)?.[1] ?? field;
+export function unreadImportCell(line: number, field: ImportField, value: string): string {
+  return `Row ${line} ${fieldName(field)}: ${value}`;
+}
+
+export function sortUnreadImportCells(unread: string[]): string[] {
+  return unread.sort((left, right) => +left.split(' ')[1] - +right.split(' ')[1]);
+}
+
 type DateCell = { raw: string; readings: string[]; done: (d: string) => void; bad: () => void };
 
 /**
@@ -204,7 +217,7 @@ export function prepareImport(
   table: string[][], mapping: Mapping, lines?: number[], o: PrepareOptions = {},
 ): Prepared {
   const today = o.today ?? localYmd(new Date().toISOString());
-  const get = (r: string[], k: ImportField) => (mapping[k] == null ? '' : String(r[mapping[k]!] ?? ''));
+  const get = mappedCell.bind(null, mapping);
   // a value read as a number, date, priority or status is read without control characters; text is
   // kept whole
   const read = (r: string[], k: ImportField) => (
@@ -215,7 +228,7 @@ export function prepareImport(
   for (const [at, r] of table.entries()) {
     const text = get(r, 'text'); if (!text) { out.skipped++; continue; }
     const line = lines?.[at] ?? at + 2;
-    const unread = (k: ImportField, v: string) => out.unread.push(`Row ${line} ${fieldName(k)}: ${v}`);
+    const unread = (k: ImportField, v: string) => out.unread.push(unreadImportCell(line, k, v));
     const date = (k: 'received' | 'responded') => {
       const raw = read(r, k);
       const c = {

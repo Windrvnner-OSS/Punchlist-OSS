@@ -3,10 +3,11 @@
  * (.xlsx, .xlsm, .xls, .xlsb, .ods) into one CSV per sheet, values as the file shows them; a .csv is read as it is.
  * Everything here is pure: which sheet and heading row an import uses, and the workbook an export is written as.
  */
+import { firstCitationPlace } from './cite';
 import { CsvCells } from './csvCells';
 import { findHeaderRow, suggestMapping } from './importExport';
 import type { SheetPreview } from '../ports';
-import { fail, ok } from './result';
+import { fail, invalid, notFound, ok, type Result } from './result';
 import { decodeText, encodingOf } from './textEncoding';
 
 export interface Sheet { name: string; grid: string[][] }
@@ -70,18 +71,31 @@ export type SheetReadOptions = { sheet?: string; headerRow?: number; preserveWhi
 /** `date`: the value is a date, YYYY-MM-DD; a writer that can goes on to write it as a date in the column's own date format, else as that text */
 export type SheetEdit = { kind: 'rows'; after: number; count: number } | { kind: 'cell'; row: number; col: number; value: string | number; date?: true };
 
+/** Use when a caller only needs to know whether a table exists. */
+export function tableFrom(all: Sheet[], opts?: SheetReadOptions): ReadTable | null {
+  const result = readSheetTable(all, opts);
+  return result.ok ? result.value : null;
+}
+
 /**
  * The table an import reads from a file's sheets. Which sheet: the one asked for; otherwise the first that has a question
  * heading; otherwise the first with anything in it. Which row holds the headings: the one asked for, otherwise found
  * (findHeaderRow). Rows above it are titles and padding; columns with neither a heading nor a value are left out. Blank
  * rows are dropped, and each kept row remembers its row number in the sheet, so an error can point at it.
  */
-export function tableFrom(all: Sheet[], opts?: SheetReadOptions): ReadTable | null {
-  const grids = new Map(all.map((s) => [s.name, used(s.grid)] as const));
-  const sheets = all.map((s) => s.name).filter((n) => grids.get(n));
-  if (!sheets.length) return null;
-  const sheet = opts?.sheet && sheets.includes(opts.sheet) ? opts.sheet : sheets.find((n) => { const g = grids.get(n)!; return suggestMapping(g.table[findHeaderRow(g.table)]).text != null; }) ?? sheets[0];
-  const { table, first } = grids.get(sheet)!;
+export function readSheetTable(all: Sheet[], opts?: SheetReadOptions): Result<ReadTable> {
+  const requested = opts?.sheet;
+  const selected = requested === undefined ? undefined : findSheet(all, requested, ({ name }) => name);
+  if (requested !== undefined && selected === undefined) return fail(notFound('The requested sheet does not exist.'));
+  const grids = new Map(all.map((sheet) => [sheet.name, used(sheet.grid)] as const));
+  const sheets = all.map(({ name }) => name).filter((name) => grids.get(name));
+  const sheet = selected?.name ?? sheets.find((name) => {
+    const { table } = grids.get(name)!;
+    return suggestMapping(table[findHeaderRow(table)]).text != null;
+  }) ?? sheets[0];
+  const grid = grids.get(sheet);
+  if (!grid) return fail(invalid('The file has no rows'));
+  const { table, first } = grid;
   const width = Math.max(...table.map((row) => row.length));
   const square = table.map((row) => [...row, ...Array(width - row.length).fill('')]);
   const h = opts?.headerRow != null ? Math.max(0, Math.min(square.length - 1, Math.round(opts.headerRow) - first)) : findHeaderRow(square);
@@ -90,49 +104,89 @@ export function tableFrom(all: Sheet[], opts?: SheetReadOptions): ReadTable | nu
   const hasValue = (value: string) => opts?.preserveWhitespace ? value !== '' : value.trim() !== '';
   const keep = header.map((label, column) => !!label.trim() || kept.some(({ r }) => hasValue(r[column])));
   const cut = (r: string[]) => r.filter((_, ci) => keep[ci]);
-  return {
+  return ok({
     columns: cut(header), cols: header.map((_, ci) => ci).filter((ci) => keep[ci]), rows: kept.map((x) => cut(x.r)), lines: kept.map((x) => x.line), sheets, sheet, headerRow: first + h, lastRow: first + table.length - 1,
     previews: sheets.map((n) => { const g = grids.get(n)!; return { name: n, first: g.first, rows: g.table.slice(0, 30).map((r) => r.slice(0, 40).map((c) => (c.length > 80 ? c.slice(0, 80) : c))) }; }),
-  };
+  });
 }
 
 /** column letters for a 0-based index: 0 → A, 26 → AA */
 export const colName = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : colName(Math.floor(i / 26) - 1) + String.fromCharCode(65 + (i % 26)));
 
-/** A place such as "Model!B12", "B12" or "'Debt'!$C$3": the sheet (if any), the column letters and the row. */
-const CELL_PLACE = /^(?:(.*)!)?\$?([A-Za-z]{1,3})\$?(\d+)\s*$/;
+/** A workbook tab uses its written name, ignoring case only (#1889). */
+export const sameSheetName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-/** The sheet, 0-based row and 0-based column a citation of one cell names ("Model!B12"); null when it names none. */
-export function cellPlace(loc: string): { sheet: string; row: number; column: number } | null {
-  const m = CELL_PLACE.exec(loc.trim());
-  if (!m?.[1]) return null;
-  const column = [...m[2].toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
-  return { sheet: m[1].trim().replace(/^'(.*)'$/, '$1'), row: +m[3] - 1, column };
+export function findSheet<T>(all: readonly T[], name: string, nameOf: (item: T) => string): T | undefined {
+  return all.find((item) => nameOf(item) === name) ?? all.find((item) => sameSheetName(nameOf(item), name));
 }
 
-/** The text of the one cell a citation names ("Model!B12", the sheet's name in any case); null when there is none. */
+const unquoteSheet = (name: string) => name.replace(/^'(.*)'$/, (_, sheet: string) => sheet.replaceAll("''", "'"));
+
+const UNQUOTED_CELL = /^(?:(.+)!)?\$?([A-Za-z]{1,3})\$?(\d+)$/;
+const QUOTED_CELL = /^('(?:[^']|'')*')!\$?([A-Za-z]{1,3})\$?(\d+)$/;
+
+type SheetCellPlace = { sheet?: string; row: number; column: number; cell: string };
+
+/** Trim citation padding, not spaces inside a quoted tab name (#1889). */
+const sheetCitationPlace = (loc: string): string => firstCitationPlace(loc.trim()).trim();
+
+/** The written worksheet (if present) and the coordinates for the cell before any citation note. */
+export function citedCellPlace(loc: string): SheetCellPlace | null {
+  return cellAtPlace(sheetCitationPlace(loc));
+}
+
+function cellAtPlace(place: string): SheetCellPlace | null {
+  const match = (place.startsWith("'") ? QUOTED_CELL : UNQUOTED_CELL).exec(place);
+  if (!match) return null;
+  const [, sheet, letters, number] = match;
+  const columnName = letters.toUpperCase();
+  const column = [...columnName].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+  return { sheet: sheet === undefined ? undefined : unquoteSheet(sheet), row: +number - 1, column,
+    cell: columnName + number };
+}
+
+/** Cell evidence must name a worksheet, even though a preview can open an unqualified address. */
+export function cellPlace(loc: string): { sheet: string; row: number; column: number } | null {
+  const place = citedCellPlace(loc);
+  return place?.sheet === undefined ? null : { sheet: place.sheet, row: place.row, column: place.column };
+}
+
+/** The text of the one cell a citation names; null when the sheet or cell is missing. */
 export function cellText(all: Sheet[], loc: string): string | null {
   const place = cellPlace(loc);
   if (!place) return null;
-  const sheet = all.find((x) => x.name === place.sheet)
-    ?? all.find((x) => x.name.toLowerCase() === place.sheet.toLowerCase());
+  const sheet = findSheet(all, place.sheet, (item) => item.name);
   return sheet?.grid[place.row]?.[place.column] ?? null;
 }
 
-/** The part of a sheet a citation points at ("Model!B12", "B12" or a sheet name): the cited row with eight either side, or the top of the sheet. */
-export function sheetPart(all: Sheet[], loc: string): { cols: string[]; rows: { r: number; cells: string[] }[]; cell?: string } {
-  const m = CELL_PLACE.exec(loc.trim());
-  const asked = (m ? m[1] ?? '' : loc).trim().replace(/^'(.*)'$/, '$1');
-  const s = all.find((x) => x.name === asked) ?? all.find((x) => x.name.toLowerCase() === asked.toLowerCase()) ?? all[0];
-  const grid = s?.grid ?? [];
-  const at = m ? { r: +m[3] - 1, c: [...m[2].toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1 } : null;
-  const WIDE = 12; const lastCol = Math.max(0, ...grid.map((r) => r.length - 1), at?.c ?? 0);
-  const c0 = at && at.c >= WIDE ? at.c - WIDE + 4 : 0; const c1 = Math.min(lastCol, c0 + WIDE - 1);
-  const r0 = at ? Math.max(0, at.r - 8) : 0; const r1 = at ? at.r + 8 : Math.min(grid.length - 1, 39);
-  const cols: string[] = []; for (let c = c0; c <= c1; c++) cols.push(colName(c));
-  const rows: { r: number; cells: string[] }[] = [];
+type SheetPart = { cols: string[]; rows: { r: number; cells: string[] }[]; cell?: string };
+
+function sheetPreviewPlace(all: Sheet[], place: string): { sheet: Sheet | undefined; at: SheetCellPlace | null } {
+  const at = cellAtPlace(place);
+  if (at?.sheet !== undefined) return { sheet: findSheet(all, at.sheet, (item) => item.name), at };
+  // A known tab wins over an unqualified cell-shaped place such as Q1 (#1889).
+  const named = place ? findSheet(all, unquoteSheet(place), (item) => item.name) : undefined;
+  if (named) return { sheet: named, at: null };
+  return { sheet: at || !place ? all[0] : undefined, at };
+}
+
+/** Show the cited row with eight on either side, or the top of the sheet. */
+export function sheetPart(all: Sheet[], loc: string): SheetPart | null {
+  const { sheet, at } = sheetPreviewPlace(all, sheetCitationPlace(loc));
+  if (!sheet) return null;
+  const { grid } = sheet;
+  const wide = 12;
+  let lastCol = at?.column ?? 0;
+  for (const row of grid) lastCol = Math.max(lastCol, row.length - 1);
+  const c0 = at && at.column >= wide ? at.column - wide + 4 : 0;
+  const c1 = Math.min(lastCol, c0 + wide - 1);
+  const r0 = at ? Math.max(0, at.row - 8) : 0;
+  const r1 = at ? at.row + 8 : Math.min(grid.length - 1, 39);
+  const cols: string[] = [];
+  for (let c = c0; c <= c1; c++) cols.push(colName(c));
+  const rows: SheetPart['rows'] = [];
   for (let r = r0; r <= r1; r++) rows.push({ r: r + 1, cells: cols.map((_, i) => grid[r]?.[c0 + i] ?? '') });
-  return { cols, rows, ...(m ? { cell: `${m[2].toUpperCase()}${m[3]}` } : {}) };
+  return { cols, rows, ...(at && { cell: at.cell }) };
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -253,6 +307,5 @@ export function readCsv(bytes: Uint8Array, opts?: SheetReadOptions) {
   } catch (e) {
     return fail({ kind: 'invalid' as const, message: (e as Error).message });
   }
-  const table = tableFrom([{ name: CSV_SHEET, grid: parseCsv(text) }], opts);
-  return table ? ok(table) : fail({ kind: 'invalid' as const, message: 'The file has no rows' });
+  return readSheetTable([{ name: CSV_SHEET, grid: parseCsv(text) }], opts);
 }

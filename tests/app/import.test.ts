@@ -112,15 +112,19 @@ describe('ImportQuestions', () => {
     expect(dealQuestions(store.get(), dealId).length).toBe(1);
   });
 
-  it('is all-or-nothing: a row that breaks a rule fails the whole file and names the row', async () => {
-    const { store } = make(); const dealId = await deal(store);
-    const r = await store.dispatch(ImportQuestions, { dealId, rows: rowsFrom(
+  it('imports both questions when one Status cell cannot be applied', async () => {
+    const { store } = make();
+    const dealId = await deal(store);
+    const rows = rowsFrom(
       'Number,Question,Status\n'
       + '1,Fine,Open\n'
       + '2,Not fine,Answered\n',
-    ) });
-    expect(!r.ok && r.error.message).toMatch(/Row 3: .*response/);
-    expect(dealQuestions(store.get(), dealId).length).toBe(0);
+    );
+    expect(await store.dispatch(ImportQuestions, { dealId, rows })).toMatchObject({ ok: true });
+    expect(dealQuestions(store.get(), dealId)).toMatchObject([
+      { text: 'Fine', status: 'open' },
+      { text: 'Not fine', status: 'open', importedCells: { status: 'Answered' } },
+    ]);
   });
 
   it('a response imported onto a linked question marks the finding, and undoing the import unmarks it and removes created rows', async () => {

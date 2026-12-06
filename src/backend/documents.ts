@@ -27,7 +27,7 @@ import { createHash } from 'node:crypto';
 import { control } from '../control';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { failedAs, failedWith, ok, fail, type Result } from '../domain/result';
+import { failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
 import type {
   DocumentService, DocumentRef, PageView, IndexTiming, DocListing, DraftFamily,
 } from '../ports';
@@ -39,7 +39,9 @@ import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type Cha
 import { pageTextReader } from './pageText';
 import { openSheet, selectSheetRectangle } from './sheetRead';
 import { documentFileView, retainDocumentPdf } from './documentFile';
-import { isSheetName, parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
+import {
+  CSV_SHEET, isSheetName, parseCsv, sheetPart, windowsPath, type Sheet,
+} from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import { topWords } from './words';
 import { countPages, countWords, type WordIndex } from './wordIndex';
@@ -360,7 +362,8 @@ async function listChanges(
 /** A spreadsheet's page as the file shows it now; one that cannot be opened keeps the thrown text (#1646). */
 async function sheetView(name: string, loc: string, read: () => Promise<Sheet[]>): Promise<Result<PageView>> {
   try {
-    return ok({ kind: 'sheet', name, ...sheetPart(await read(), loc) });
+    const part = sheetPart(await read(), loc);
+    return part ? ok({ kind: 'sheet', name, ...part }) : fail(invalid('The requested sheet does not exist.'));
   } catch (error) {
     return failedWith(`${name} could not be opened`, error);
   }
@@ -897,7 +900,7 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   /** a spreadsheet's sheets: a .csv is text already; any other is read through LibreOffice */
   async function sheetsOf(at: string, asShown = false): Promise<Sheet[]> {
-    if (/\.csv$/i.test(at)) return [{ name: 'Sheet1', grid: parseCsv(decodeText(fs.readFileSync(at))) }];
+    if (/\.csv$/i.test(at)) return [{ name: CSV_SHEET, grid: parseCsv(decodeText(fs.readFileSync(at))) }];
     if (!o.convert?.sheets) throw new Error('no converter');
     return o.convert.sheets(at, asShown);
   }

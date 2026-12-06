@@ -21,7 +21,7 @@ async function readDocumentPage(store: Store, dealId: string, ref: PageRef, key:
   const cited = { doc: ref.doc, docId: ref.docId };
   const shown = shownPage(store, key);
   if (!shown) store.setPage(key, 'loading'); // A cached page stays until a successful replacement.
-  const result = await settled(() => store.services.docs.page(dealId, cited, ref.loc.split(' · ')[0]));
+  const result = await settled(() => store.services.docs.page(dealId, cited, ref.loc));
   store.touchCached(); // opening a document loads it into the store
   // Distinguish missing files from failed reads when there is no cached page.
   if (result.ok) {
