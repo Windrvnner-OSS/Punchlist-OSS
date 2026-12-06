@@ -1,6 +1,6 @@
 import type { Credential } from '../backend/signInToken';
 import { accessToken, accountAccessError } from './accessToken';
-import type { AccountFlow } from './accountHost';
+import { RefreshUnavailable, type AccountFlow } from './accountHost';
 import { authorize, exchange, nonce, refusalCode, refreshSignal, takeTurn, type BrowserSignIn } from './oauth';
 
 interface NorthOptions {
@@ -23,20 +23,27 @@ export function northSignIn(options: NorthOptions): AccountFlow {
   const turn = {};
   let refreshToken: string | undefined;
 
+  /** One token request. A renewal the service cannot answer is retried without a new approval (#1892). */
   async function request(signal: AbortSignal, fields: Record<string, string>) {
-    const reply = await exchange(go, tokenUrl, signal, { ...fields, client_id: clientId });
+    const renewing = fields.grant_type === 'refresh_token';
+    const reply = await exchange(go, tokenUrl, signal, { ...fields, client_id: clientId }).catch((error: unknown) => {
+      signal.throwIfAborted();
+      throw renewing ? new RefreshUnavailable() : error;
+    });
+    if (renewing && reply.status >= 500) throw new RefreshUnavailable();
     const body = await reply.json().catch(() => undefined);
     signal.throwIfAborted();
     if (!reply.ok) {
-      if (fields.grant_type === 'refresh_token' && reply.status < 500 && refusalCode(body) === 'invalid_grant') {
+      if (renewing && refusalCode(body) === 'invalid_grant') {
         refreshToken = undefined;
         return undefined;
       }
       throw new Error('The account sign-in refused the token request.');
     }
-    // The old refresh token is spent even if the new access token is not usable.
+    // The latest refresh token is kept; a reply that returns none leaves the one just used in place.
     const tokens: Tokens = body ?? {};
-    refreshToken = typeof tokens.refresh_token === 'string' && tokens.refresh_token ? tokens.refresh_token : undefined;
+    const rotated = typeof tokens.refresh_token === 'string' && tokens.refresh_token ? tokens.refresh_token : undefined;
+    refreshToken = rotated ?? (renewing ? fields.refresh_token : undefined);
     return accessToken(tokens, { bearer: 'optional', jwtExpiryFallback: true, error: accountAccessError });
   }
 

@@ -535,6 +535,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   uses the existing foreground service wait (`timings.modelWait`), independently of the browser deadline (#1739).
 - Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
   persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
+  A request waiting on that renewal stays paused until the renewal succeeds, the caller disconnects, the host stops
+  or sign-in is given up. North account renewals follow the same rule (#1739).
 - Decision: North account sign-in uses the registered redirect `http://127.0.0.1:8765/callback` and requests the
   `offline_access` scope (#1739).
 - Decision: A North token reply with a missing or null lifetime uses the JWT expiry (#1739).

@@ -14,7 +14,7 @@ beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-notices-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
@@ -31,4 +31,4 @@ test('a notice that is gone is dismissed quietly and refuses to run', async () =
   expect(gone.stderr).toContain('no longer available');
   const malformed = await pc.run(['run', 'notices', 'not-an-id']);
   expect(malformed.code).toBe(1);
-}, processTimeout * 3);
+}, processTimeout);

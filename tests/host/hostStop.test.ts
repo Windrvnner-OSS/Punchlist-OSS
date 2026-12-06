@@ -24,6 +24,10 @@ async function stopSocket(options: ReturnType<typeof fixture>) {
       await writeFrame(socket, { kind: 'request', id: 'stop', method: 'host.stop', payload: null });
       expect((await frames.next()).value).toEqual({ kind: 'response', id: 'stop', payload: null });
     },
+    async answerOf(method: 'catalog.describe' | 'catalog.dispatch', id: string) {
+      await writeFrame(socket, { kind: 'request', id, method, payload: null });
+      return (await frames.next()).value;
+    },
     async finished() {
       expect((await frames.next()).value).toMatchObject({
         kind: 'response', id: 'stop', payload: { ok: true },
@@ -58,6 +62,23 @@ test('a socket stop acknowledges before draining and completes only after saving
   } finally {
     socket.close();
     await second.close();
+    await host.close();
+    options.clean();
+  }
+}, processTimeout);
+
+test('a lifecycle connection is refused every request except host.stop', async () => {
+  const options = fixture();
+  const host = await processHost(options);
+  const socket = await stopSocket(options);
+  try {
+    for (const method of ['catalog.describe', 'catalog.dispatch'] as const) {
+      expect(await socket.answerOf(method, method)).toMatchObject({
+        kind: 'response', id: method, payload: { ok: false, error: { message: expect.stringContaining('only stop') } },
+      });
+    }
+  } finally {
+    socket.close();
     await host.close();
     options.clean();
   }

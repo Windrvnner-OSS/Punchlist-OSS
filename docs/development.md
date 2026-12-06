@@ -87,7 +87,9 @@ line breaks); the command-line `--exclude` does not reach the projects of a gate
 Re-run a failing Vitest file on its own before treating a timing failure under load as real.
 
 Vitest keeps its default test and hook deadlines. The real-folder test in `tests/backend/logRepository.test.ts`
-sets its own deadline because it flushes writes to disk. Run one `check:all` at a time on a shared runner. If CPU
+sets its own deadline because it flushes writes to disk. The issues-import undo proof waits up to 150 seconds for the
+import's follow-up work, which took over 60 seconds on a loaded runner, and the provider sign-in polls wait up to 30
+seconds for a request to reach the service. Run one `check:all` at a time on a shared runner. If CPU
 contention pushes a test past its deadline, retry that file with one worker on an idle runner.
 
 `check:all` records stage times and Vitest results under `out/gate/`. Compare two runs with

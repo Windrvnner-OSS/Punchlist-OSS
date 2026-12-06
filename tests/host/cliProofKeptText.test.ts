@@ -14,7 +14,7 @@ beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-kept-text-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
@@ -34,4 +34,4 @@ test('unsent text is kept, read in full, replaced with the earlier text returned
   expect(done(await pc.json('texts', target)).texts).toMatchObject([{ target, text: 'Second wording' }]);
   expect(done(await pc.json('discard', 'texts', target))).toMatchObject({ target, text: 'Second wording' });
   expect((await pc.run(['texts', target])).code).toBe(1);
-}, processTimeout * 4);
+}, processTimeout);

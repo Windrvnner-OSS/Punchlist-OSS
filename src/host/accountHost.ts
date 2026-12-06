@@ -90,6 +90,7 @@ export function accountHost(
 
   /** A temporary outage starts another renewal cycle without a new browser approval (#1892). */
   function retryRenewal() {
+    // Waiting requests stay waiting: the refresh token is kept and the timer, not a new request, drives the retry.
     holder.expectRenewal(flow.hasRefresh());
     retry = setTimeout(() => {
       retry = undefined;

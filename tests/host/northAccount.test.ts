@@ -13,6 +13,12 @@ import { hostServices } from '../../src/host/runtime';
 import { deferred } from '../fixtures/deferred';
 import { withCatalogHost } from './dispatchCatalogFixture';
 
+vi.mock(import('../../src/control'), async (actual) => {
+  const real = await actual();
+  const { timings } = real.control;
+  return { ...real, control: { ...real.control, timings: { ...timings, aiRetryWait: 100 } } };
+});
+
 const origin = 'https://north.example.test';
 const config = {
   ...control,
@@ -33,6 +39,8 @@ interface Scenario {
   deadline?: () => AbortSignal;
   refreshGate?: Promise<void>;
   lifetime?: null;
+  serverErrors?: number;
+  omitRotation?: boolean;
   hangRefresh?: boolean;
 }
 
@@ -55,6 +63,7 @@ function setup(scenario: Scenario = {}) {
   const grants: string[] = [];
   let link: URL;
   let latestRefresh = '';
+  let serverErrorsLeft = scenario.serverErrors ?? 0;
   const exp = Math.floor(Date.now() / 1000) + (expired ? -1 : 3600);
   const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`;
   const fetcher: typeof fetch = async (url, init) => {
@@ -80,9 +89,16 @@ function setup(scenario: Scenario = {}) {
       expect(body.get('refresh_token')).toBe(latestRefresh);
       if (scenario.hangRefresh) await once(init!.signal!, 'abort');
       if (grants.length === 2) await refreshGate;
+      if (serverErrorsLeft > 0 && grants.length === 2) {
+        serverErrorsLeft--;
+        return new Response('unavailable', { status: 503 });
+      }
     }
     if (grant === 'authorization_code' ? refuseCode : refuseRefresh) {
       return Response.json({ error: 'invalid_grant', error_description: 'test-code' }, { status: 400 });
+    }
+    if (grant === 'refresh_token' && scenario.omitRotation) {
+      return Response.json({ access_token: jwt, expires_in: scenario.lifetime });
     }
     latestRefresh = `refresh-${grants.length}`;
     return Response.json({
@@ -250,7 +266,7 @@ it('starts and finishes North account sign-in through the existing catalog comma
   }, undefined, (backend) => ({ ...hostServices(backend), signin }));
 });
 
-it('releases a paused request after an unreachable renewal and allows another attempt', async () => {
+it('keeps a paused request waiting through an unreachable renewal and resumes it on the retry', async () => {
   const gate = deferred<void>();
   const { account, holder, signin, start } = setup({ refreshGate: gate.promise });
   expect((await signin.complete!((await start()).href)).ok).toBe(true);
@@ -258,21 +274,36 @@ it('releases a paused request after an unreachable renewal and allows another at
     holder.refused(await holder.get());
     return holder.get();
   });
-  const completion = Promise.allSettled([request]);
   await expect.poll(() => holder.waiting()).toBe(true);
   const renewal = account!.renew();
-  try {
-    expect(holder.waiting()).toBe(true);
-    gate.reject(new Error('Service unreachable'));
-    await renewal;
-    expect(holder.waiting()).toBe(false);
-  } finally {
-    holder.giveUp();
-  }
-  expect(await completion).toEqual([
-    { status: 'rejected', reason: expect.objectContaining({ signedOut: true }) },
-  ]);
-  expect((await signin.signIn()).ok).toBe(true);
+  gate.reject(new Error('Service unreachable'));
+  await renewal;
+  // The refresh token is kept, so the renewal runs again after the retry wait without a new approval (#1892).
+  await expect(request).resolves.toEqual(expect.any(String));
+  expect(holder.waiting()).toBe(false);
+});
+
+it('retries a renewal the service answers with a server error', async () => {
+  const { account, grants, holder, signin, start } = setup({ serverErrors: 1 });
+  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  const request = holder.withRequest(new AbortController().signal, async () => {
+    holder.refused(await holder.get());
+    return holder.get();
+  });
+  await expect.poll(() => holder.waiting()).toBe(true);
+  await account!.renew();
+  await expect(request).resolves.toEqual(expect.any(String));
+  expect(grants).toEqual(['authorization_code', 'refresh_token', 'refresh_token']);
+});
+
+it('keeps the refresh token when a renewal returns none', async () => {
+  const { account, grants, holder, signin, start } = setup({ omitRotation: true });
+  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  holder.refused(await holder.get());
+  await account!.renew();
+  holder.refused(await holder.get());
+  await account!.renew();
+  expect(grants).toEqual(['authorization_code', 'refresh_token', 'refresh_token']);
 });
 
 it('bounds a hung refresh without waiting for the browser deadline', async () => {
