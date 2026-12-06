@@ -28,6 +28,17 @@ import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 let n = 0; const L = (o: Partial<RLine>, pc = 'a'): RLine => ({ at: '2026-11-12T09:00:00.000Z', n: ++n, pc, ...o });
 const item = (id: string, stage: Piece['stage'] = 'check'): Piece => ({ key: `item:${id}`, text: id, reason: 'new', stage });
+function lookedLine(round: string, looks: [string, boolean][], pc = 'a'): RLine {
+  const items = looks.map(([item, same]): LookedItem => ({
+    item, same, result: same ? 'ok' : 'finding', was: 'ok', docs: [],
+  }));
+  return L({ looked: { round, items } }, pc);
+}
+
+function passingLooks(round: string, pieces: Piece[], pc = 'a'): RLine {
+  return lookedLine(round, pieces.map((piece) => [piece.key.slice(5), true]), pc);
+}
+
 const plan = (id: string, kind: RoundDef['kind'], pieces: Piece[], more: Partial<RoundDef> = {}): RoundDef => ({
   id, kind, by: 'a', docs: 'h', docList: [], block: 2,
   sample: { percent: 10, least: 5 }, pieces, ...more,
@@ -144,21 +155,35 @@ describe('what each piece still needs', () => {
     expect([...log.rounds.get('A')!.ids].sort()).toEqual(['A', 'B']);
   });
 
-  it('a first pass: an item is done by its result line; one to revisit is looked at first; a finding by the fast model, then the standard where it doubts', () => {
-    const P = plan('r', 'first', [item('x'), item('y', 'revisit'), { key: 'finding:f1' }, { key: 'finding:f2' }]);
-    const base = [L({ plan: P })]; let v = view(base); let R = v.rounds.get('r')!;
-    expect(R.pieces.map((p) => need(R, factsOf(v, R), p))).toEqual(['check', 'glance', 'fast', 'fast']);
-    v = view([...base, L({ item: 'x', result: 'ok', round: 'r' }), L({ glanced: { round: 'r', items: [{ item: 'y', same: false, was: 'ok' }] } }), L({ verified: { round: 'r', stage: 'fast', findings: [{ finding: 'f1', stands: true, marked: false }, { finding: 'f2', stands: null, marked: false }] } })]);
-    R = v.rounds.get('r')!; expect(R.pieces.map((p) => need(R, factsOf(v, R), p))).toEqual([null, 'check', null, 'standard']);
-    v = view([...v.lines, L({ item: 'y', result: 'gap', round: 'r' }), L({ verified: { round: 'r', stage: 'standard', findings: [{ finding: 'f2', stands: false, marked: true }] } })]);
-    R = v.rounds.get('r')!; expect(undone(R, factsOf(v, R))).toEqual([]);
+  it('a first pass checks flagged items and escalates findings the fast model doubts', () => {
+    const pieces = [item('x', 'glance'), item('y', 'glance'), { key: 'finding:f1' }, { key: 'finding:f2' }];
+    const needsOf = (...lines: RLine[]) => {
+      const log = view([L({ plan: plan('r', 'first', pieces) }), ...lines]);
+      const round = log.rounds.get('r')!;
+      return pieces.map((piece) => need(round, factsOf(log, round), piece));
+    };
+    expect(needsOf()).toEqual(['glance', 'glance', 'fast', 'fast']);
+    const looks = lookedLine('r', [['x', false], ['y', false]]);
+    const checked = L({ item: 'x', result: 'ok', round: 'r' });
+    const fast = L({ verified: { round: 'r', stage: 'fast', findings: [
+      { finding: 'f1', stands: true, marked: false },
+      { finding: 'f2', stands: null, marked: false },
+    ] } });
+    expect(needsOf(looks, checked, fast)).toEqual([null, 'check', null, 'standard']);
+    const gap = L({ item: 'y', result: 'gap', round: 'r' });
+    const standard = L({ verified: { round: 'r', stage: 'standard', findings: [
+      { finding: 'f2', stands: false, marked: true },
+    ] } });
+    expect(needsOf(looks, checked, fast, gap, standard)).toEqual([null, null, null, null]);
   });
 
   it('a quick check: a look that passes is done unless sampled; a sample waits until every look is in; a skipped piece is done', () => {
     const items = Array.from({ length: 12 }, (_, i) => item(`i${i}`, 'glance')); const P = plan('r', 'quick', [...items, { key: 'finding:f' }], { block: 20 });
-    const looks = L({ glanced: { round: 'r', items: items.slice(0, 11).map((p) => ({ item: p.key.slice(5), same: true, was: 'ok' as const })) } });
+    const looks = passingLooks('r', items.slice(0, 11));
     let v = view([L({ plan: P }), looks]); let R = v.rounds.get('r')!; let f = factsOf(v, R);
-    expect(need(R, f, items[0])).toBe('wait'); expect(sampled(R, f, items[0].key)).toBeNull();                 // one look and the finding's fast answer are not in yet
+    // One look and the finding's fast answer are not in yet.
+    expect(need(R, f, items[0])).toBe('wait');
+    expect(sampled(R, f, items[0].key)).toBeNull();
     v = view([...v.lines, L({ skipped: { round: 'r', key: 'item:i11', why: 'It is no longer on the checklist' } }), L({ verified: { round: 'r', stage: 'fast', findings: [{ finding: 'f', stands: true, marked: false }] } })]);
     R = v.rounds.get('r')!; f = factsOf(v, R);
     // twelve passed (eleven items and the finding): 10 percent, but at least 5
@@ -170,8 +195,7 @@ describe('what each piece still needs', () => {
   it('a quick check: an item its look flagged waits for its full check until every look is in (#131)', () => {
     const items = Array.from({ length: 4 }, (_, i) => item(`i${i}`, 'glance'));
     const P = plan('r', 'quick', items, { block: 2 });
-    const looked = (pairs: [string, boolean][], pc = 'a') =>
-      L({ glanced: { round: 'r', items: pairs.map(([id, same]) => ({ item: id, same })) } }, pc);
+    const looked = (pairs: [string, boolean][], pc = 'a') => lookedLine('r', pairs, pc);
     const flagged = looked([['i0', false], ['i1', true]]);
     let v = view([L({ plan: P }), flagged]);
     let R = v.rounds.get('r')!;
@@ -188,23 +212,35 @@ describe('what each piece still needs', () => {
   });
 
   it('the sample is drawn by hash from the round id: the same on every PC, whoever did the looks; and a different round draws differently', () => {
-    const items = Array.from({ length: 30 }, (_, i) => item(`i${i}`, 'glance')); const lines = (id: string, pc: string) => [L({ plan: plan(id, 'quick', items, { block: 30 }) }), L({ glanced: { round: id, items: items.map((p) => ({ item: p.key.slice(5), same: true })) } }, pc)];
+    const items = Array.from({ length: 30 }, (_, i) => item(`i${i}`, 'glance'));
+    const lines = (id: string, pc: string) => [
+      L({ plan: plan(id, 'quick', items, { block: 30 }) }),
+      passingLooks(id, items, pc),
+    ];
     const pick = (id: string, pc: string) => { const v = view(lines(id, pc)); const R = v.rounds.get(id)!; const f = factsOf(v, R); return R.pieces.filter((p) => sampled(R, f, p.key)).map((p) => p.key); };
     expect(pick('r1', 'a')).toEqual(pick('r1', 'b')); expect(pick('r1', 'a').length).toBe(5); expect(pick('r1', 'a')).not.toEqual(pick('r2', 'a'));
   });
 
   it('the sample is drawn once for a round and its facts, and drawn again when a merge adds pieces to the round', () => {
-    const items = Array.from({ length: 60 }, (_, i) => item(`i${i}`, 'glance')); const glanced = (ps: Piece[]) => L({ glanced: { round: 'r', items: ps.map((p) => ({ item: p.key.slice(5), same: true })) } });
-    const v = view([L({ plan: plan('r', 'quick', items.slice(0, 50), { block: 60 }) }), glanced(items)]); const R = v.rounds.get('r')!; const f = factsOf(v, R);
+    const items = Array.from({ length: 60 }, (_, i) => item(`i${i}`, 'glance'));
+    const v = view([L({ plan: plan('r', 'quick', items.slice(0, 50), { block: 60 }) }), passingLooks('r', items)]);
+    const R = v.rounds.get('r')!;
+    const f = factsOf(v, R);
     const drawn = () => R.pieces.filter((p) => sampled(R, f, p.key)).map((p) => p.key);
     // fifty passed: 10 percent is 5, the least
     const before = drawn();
     expect(before.length).toBe(5);
-    for (const p of items.slice(50)) R.pieces.push(p);                                                         // as a merge adds them, on the same round and facts
-    const fresh = view([L({ plan: plan('r', 'quick', items, { block: 60 }) }), glanced(items)]); const F = fresh.rounds.get('r')!; const ff = factsOf(fresh, F);
-    expect(drawn()).toEqual(F.pieces.filter((p) => sampled(F, ff, p.key)).map((p) => p.key)); expect(drawn().length).toBe(6);   // sixty passed: drawn again, six
-    const other = view([L({ plan: plan('r2', 'quick', items, { block: 60 }) }), L({ glanced: { round: 'r2', items: items.map((p) => ({ item: p.key.slice(5), same: true })) } })]).rounds.get('r2')!;
-    expect(other.pieces.filter((p) => sampled(other, ff, p.key)).map((p) => p.key)).not.toEqual(drawn());     // another round asked with these facts draws by its own id, not the kept draw
+    // A merge adds pieces to the same round and facts.
+    for (const piece of items.slice(50)) R.pieces.push(piece);
+    const fresh = view([L({ plan: plan('r', 'quick', items, { block: 60 }) }), passingLooks('r', items)]);
+    const F = fresh.rounds.get('r')!;
+    const ff = factsOf(fresh, F);
+    expect(drawn()).toEqual(F.pieces.filter((p) => sampled(F, ff, p.key)).map((p) => p.key));
+    expect(drawn()).toHaveLength(6);
+    // Another round asked with these facts draws by the same rule, not by the kept draw.
+    const otherLog = view([L({ plan: plan('r2', 'quick', items, { block: 60 }) }), passingLooks('r2', items)]);
+    const other = otherLog.rounds.get('r2')!;
+    expect(other.pieces.filter((p) => sampled(other, ff, p.key)).map((p) => p.key)).not.toEqual(drawn());
   });
 });
 
@@ -303,11 +339,10 @@ describe('a look leads every check but a deep one (#1553)', () => {
     expect(needs('deep', [item('x', 'check')], L({ item: 'x', result: 'ok', round: 'r' }))).toEqual([null]);
   });
 
-  it('a first pass of old plans (check and revisit stages) is unchanged, '
-    + 'and a glanced line still counts as a look', () => {
-    expect(needs('first', [item('a', 'check'), item('b', 'revisit')])).toEqual(['check', 'glance']);
-    const glanced = { round: 'r', items: [{ item: 'b', same: true, was: 'ok' as const }] };
-    expect(needs('first', [item('b', 'revisit')], L({ glanced }))).toEqual(['check']);
+  it('does not count retired look records as work', () => {
+    const line = { ...L({}), glanced: { round: 'r', items: [{ item: 'b', same: true, was: 'ok' }] } };
+    expect(roundOfWork(line)).toBeUndefined();
+    expect(needs('quick', [item('b', 'glance')], line)).toEqual(['glance']);
   });
 
   it('a result with no look yet leaves the sample unknown: every PC draws from the same pool', () => {

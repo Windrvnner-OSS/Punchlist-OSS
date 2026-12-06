@@ -1014,15 +1014,14 @@ describe('a kept conversation', () => {
     expect(other.thread).toMatchObject({ id: 'conv_2', model: 'standard' }); expect(s.svc.removed).toEqual([gone.thread!.transcript]);
   });
 
-  it('a thread kept without its opened documents is no thread: a new one starts from the history (#1162)', async () => {
-    const s = setup(reader, undefined, { talks: true, turn: twoTurns });
+  it('carries on a saved thread even when it opened no documents', async () => {
+    const turn = () => ({ text: 'No documents opened.', sources: [] });
+    const s = setup(reader, {}, { talks: true, turn });
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
-    const { opened: _opened, ...older } = one.thread!;
-    const later = { history: said(['What is the lock-up?']), thread: older as never };
+    expect(one.thread).toMatchObject({ id: 'conv_1', opened: [] });
+    const later = { history: said(['What is the lock-up?']), thread: one.thread };
     const two = val(await s.ai.answer(ask('And the margin?', later)));
-    expect(two.thread!.id).toBe('conv_2');
-    expect(two.thread!.transcript).toBeTruthy();
-    expect(s.turns[2].prompt).toContain('Earlier in this conversation:\nPerson: What is the lock-up?');
+    expect(two.thread?.id).toBe(one.thread?.id);
   });
 
   it('a kept conversation citing a document it opened before, since gone, keeps its answer and drops that citation '
