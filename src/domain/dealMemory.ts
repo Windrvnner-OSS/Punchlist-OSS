@@ -34,6 +34,7 @@ export function partyFormatProblem({ role, name }: { role: string; name: string 
   if (!role.trim() || !name.trim()) return 'Enter both a role and a name';
   if (role.includes(ROLE_SEPARATOR)) return 'The role cannot contain ": "';
   if (name.includes(NOTE_SEPARATOR)) return 'The name cannot contain " — "';
+  if (name.endsWith(NOTE_SEPARATOR.trimEnd())) return 'The name cannot end with " —" before a note';
 }
 
 export function isPartyBullet(line: string): boolean {

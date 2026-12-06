@@ -13,13 +13,13 @@ function sourceNote(source: Source): string {
   return source.loc ? `${source.doc}, ${source.loc}` : source.doc;
 }
 
-function notAdded(party: Proposal, existing: PartyName[]): string | undefined {
+function notAdded(party: Proposal): string | undefined {
   if (!party.sources.length) return party.reason || 'no source opened';
-  const problem = partyFormatProblem(party);
-  if (problem) return problem;
-  if (existing.some(({ role, name }) => namesMatch(role, party.role) && namesMatch(name, party.name))) {
-    return 'already listed';
-  }
+  return partyFormatProblem(party);
+}
+
+function alreadyListed(party: Proposal, existing: PartyName[]): boolean {
+  return existing.some(({ role, name }) => namesMatch(role, party.role) && namesMatch(name, party.name));
 }
 
 function addParties(deal: Deal, parties: Proposal[]) {
@@ -29,7 +29,8 @@ function addParties(deal: Deal, parties: Proposal[]) {
   let text = original;
   let next = deal;
   for (const party of parties) {
-    const reason = notAdded(party, existing);
+    if (alreadyListed(party, existing)) continue;
+    const reason = notAdded(party);
     if (reason) {
       skipped.push(`Not added: ${party.role}: ${party.name}: ${reason}`);
       continue;

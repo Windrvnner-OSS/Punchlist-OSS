@@ -6,6 +6,7 @@ import { AddFolders, CreateDeal, RecordIndexingProgress } from '../../src/app/co
 import { followDeals, pickUpIndexing, watchIndexing } from '../../src/app/indexing';
 import { freshenOutcome } from '../../src/app/folderWatch';
 import { fail, ok } from '../../src/domain/result';
+import type { KeyInformationResult } from '../../src/ports';
 import { make } from './dealKit';
 import { gate } from '../fixtures/gate';
 
@@ -77,6 +78,32 @@ it('starts the automatic lookup when a manual lookup is still running at the end
   }
   expect(await manual).toMatchObject({ ok: false });
   await lookUpTarget(made, dealId);
+});
+
+it('returns a fresh manual result while automatic lookup is queued', async () => {
+  const hooks = services();
+  const entered = gate<void>();
+  const release = gate<void>();
+  const firstReply = { sent: 1, parties: [party], details: '' };
+  const secondReply: KeyInformationResult = { sent: 1, parties: [], details: 'The purchase price is $2 million.' };
+  const keyInformation = vi.fn(async () => ok(secondReply)).mockImplementationOnce(async () => {
+    entered.resolve();
+    await release.promise;
+    return ok(firstReply);
+  });
+  const made = make({ ...hooks, ai: { keyInformation } });
+  const dealId = await deal(made);
+  const first = LookUpKeyInformation.run(made.store, { dealId });
+  let second: typeof first;
+  try {
+    await entered.promise;
+    await watchIndexing(made.store, dealId);
+    second = LookUpKeyInformation.run(made.store, { dealId });
+  } finally {
+    release.resolve();
+  }
+  expect(await first).toMatchObject({ ok: true, value: firstReply });
+  expect(await second).toMatchObject({ ok: true, value: secondReply });
 });
 
 it('does not look up key information again when another folder finishes indexing', async () => {

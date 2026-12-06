@@ -1,0 +1,95 @@
+import type { nodeAi } from './ai';
+import type { Folder } from './folder';
+
+type FirstPassAi = Pick<ReturnType<typeof nodeAi>, 'checkAll' | 'firstPass' | 'settled'>;
+type OwedPass = { checking: boolean; timer: ReturnType<typeof setTimeout>; ready?: Promise<unknown> };
+
+/**
+ * A look before a check of everything may find new documents. That check reads them first, then the first pass
+ * fills in anything it did not cover. If the check never starts, the first pass runs anyway. Queued work stays on
+ * this PC so the next host can recover it if this one stops early.
+ */
+export class IndexedFirstPass {
+  private readonly running = new Set<Promise<unknown>>();
+  private readonly owed = new Map<string, OwedPass>();
+
+  constructor(
+    private readonly local: Pick<Folder, 'read' | 'write'>,
+    private readonly ai: () => FirstPassAi,
+    private readonly beforePass: (dealId: string) => Promise<unknown> | undefined,
+  ) {}
+
+  indexed(dealId: string, how?: { forCheck?: boolean }) {
+    const ready = this.beforePass(dealId)?.catch(() => undefined);
+    if (how?.forCheck) this.owe(dealId, ready);
+    else this.firstPass(dealId, ready);
+  }
+
+  /** Install the check handoff and resume first passes owed by the previous host. */
+  start() {
+    const ai = this.ai();
+    const checkAll = ai.checkAll;
+    ai.checkAll = async (input) => {
+      const work = this.owed.get(input.dealId);
+      if (work) work.checking = true;
+      try {
+        return await checkAll(input);
+      } finally {
+        if (this.owed.has(input.dealId)) this.pay(input.dealId);
+      }
+    };
+    this.resumeOwed();
+  }
+
+  async idle() {
+    while (this.running.size) await Promise.allSettled([...this.running]);
+    await this.ai().settled();
+  }
+
+  close() {
+    for (const work of this.owed.values()) clearTimeout(work.timer);
+  }
+
+  private firstPass(dealId: string, ready?: Promise<unknown>) {
+    const run = () => this.ai().firstPass(dealId);
+    const promise = ready ? ready.then(run) : run();
+    this.running.add(promise);
+    void promise.finally(() => this.running.delete(promise));
+  }
+
+  private keepOwed() {
+    try {
+      this.local.write('owed.json', JSON.stringify([...this.owed.keys()]));
+    } catch { /* the first pass then waits for the next check */ }
+  }
+
+  private pay(dealId: string) {
+    const work = this.owed.get(dealId);
+    if (work) clearTimeout(work.timer);
+    this.owed.delete(dealId);
+    this.keepOwed();
+    this.firstPass(dealId, work?.ready);
+  }
+
+  private owe(dealId: string, ready?: Promise<unknown>) {
+    if (this.owed.has(dealId)) return;
+    const timer = setTimeout(() => {
+      if (this.owed.get(dealId)?.checking === false) this.pay(dealId);
+    }, 2 * 60_000);
+    timer.unref?.();
+    this.owed.set(dealId, { checking: false, timer, ready });
+    this.keepOwed();
+  }
+
+  private resumeOwed() {
+    let left: unknown;
+    try {
+      left = JSON.parse(this.local.read('owed.json') ?? '[]');
+    } catch { /* none */ }
+    if (!Array.isArray(left) || !left.length) return;
+    try {
+      this.local.write('owed.json', '[]');
+    } catch { /* run again next time */ }
+    for (const id of left) if (typeof id === 'string') this.firstPass(id);
+  }
+}

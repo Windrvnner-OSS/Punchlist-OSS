@@ -15,6 +15,7 @@ import { LogRepository } from './logRepository';
 import { nodeDocuments } from './documents';
 import { wordIndex } from './wordIndex';
 import { nodeAi, type AiOptions } from './ai';
+import { IndexedFirstPass } from './indexedFirstPass';
 import { nodeSession } from './session';
 import { usageLog } from './usageLog';
 import { nodeFolder } from './nodeFolder';
@@ -71,7 +72,7 @@ export interface BackendOptions {
 
 export interface Backend {
   repo: Repository;
-  ai: AiService & Pick<ReturnType<typeof nodeAi>, 'usage' | 'firstPass'>;
+  ai: AiService & Pick<ReturnType<typeof nodeAi>, 'usage'>;
   docs: DocumentService;
   /** spreadsheets in and out, through LibreOffice (the converter) */
   sheets?: SpreadsheetCodec;
@@ -128,17 +129,6 @@ export function composeBackend(o: BackendOptions): Backend {
   const repo = new LogRepository({ shared, local, label: o.label, user: o.user, clock, machine: o.machine, place, inTouch: o.inTouch });
   const installId = repo.id;
   const keeper = new StoreKeeper(o.service, local, { clock });
-  const running = new Set<Promise<unknown>>();
-  const track = (p: Promise<unknown>) => { running.add(p); void p.finally(() => running.delete(p)); };
-  const firstPass = (dealId: string, ready?: Promise<unknown>) => {
-    const run = () => ai.firstPass(dealId);
-    track(ready ? ready.then(run) : run());
-  };
-  const indexed = (dealId: string, how?: { forCheck?: boolean }) => {
-    const ready = backend.beforeIndexedFirstPass?.(dealId)?.catch(() => undefined);
-    if (how?.forCheck) owe(dealId, ready);
-    else firstPass(dealId, ready);
-  };
   const folders = (dealId: string) => dealFolders(repo, dealId);
   const foldersNow = (dealId: string) => dealFoldersNow(repo, dealId);
   const linksNow = (dealId: string) => familyLinksNow(repo, dealId);
@@ -146,11 +136,12 @@ export function composeBackend(o: BackendOptions): Backend {
   let ai: ReturnType<typeof nodeAi>;
   const meaning = control.search.meaningSearch ? o.meaning : undefined;
   const index = wordIndex(local);                 // each PC's own, in its local folder
+  const indexedPass = new IndexedFirstPass(local, () => ai, (dealId) => backend.beforeIndexedFirstPass?.(dealId));
   const docs = nodeDocuments({
     index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
     meaning, settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),
     // a deal whose folders have all been indexed has its first pass, as the product does; one a check is about to read waits for it (below)
-    onIndexed: indexed,
+    onIndexed: (dealId, how) => indexedPass.indexed(dealId, how),
   });
   ai = nodeAi({
     service: o.service, linksNow, meaning,
@@ -180,52 +171,20 @@ export function composeBackend(o: BackendOptions): Backend {
     },
   };
   const conversations = conversationLog({ shared, local, installId, user: () => person ?? o.user(), clock });
-  // New documents a look found for a check of everything: the check reads them, so their first pass runs only once that
-  // check has ended. By then the check has covered them, and the first pass has nothing left to ask about them; if the check
-  // did not finish (stopped, signed out, the service failing, or refused), the first pass still checks the files.
-  // If no check starts within a minute or two, the first pass runs anyway. Nothing is skipped.
-  // The queued work stays on this PC (owed.json) so the next host can finish it if this one stops early.
-  const owed = new Map<string, { checking: boolean; timer: ReturnType<typeof setTimeout>; ready?: Promise<unknown> }>();
-  const keepOwed = () => { try { local.write('owed.json', JSON.stringify([...owed.keys()])); } catch { /* the first pass then waits for the next check */ } };
-  const pay = (dealId: string) => {
-    const work = owed.get(dealId);
-    if (work) clearTimeout(work.timer);
-    owed.delete(dealId);
-    keepOwed();
-    firstPass(dealId, work?.ready);
-  };
-  const owe = (dealId: string, ready?: Promise<unknown>) => {
-    if (owed.has(dealId)) return;
-    const timer = setTimeout(() => { if (owed.get(dealId)?.checking === false) pay(dealId); }, 2 * 60_000);
-    timer.unref?.();
-    owed.set(dealId, { checking: false, timer, ready });
-    keepOwed();
-  };
-  const checkAll = ai.checkAll;
-  ai.checkAll = async (input) => {
-    const w = owed.get(input.dealId); if (w) w.checking = true;
-    try { return await checkAll(input); }
-    finally { if (owed.has(input.dealId)) pay(input.dealId); }
-  };
-  let left: unknown = []; try { left = JSON.parse(local.read('owed.json') ?? '[]'); } catch { /* none */ }
-  if (Array.isArray(left) && left.length) { try { local.write('owed.json', '[]'); } catch { /* run again next time */ } for (const id of left) if (typeof id === 'string') track(ai.firstPass(id)); }
-  ai.watchDeals();                                                                 // a checklist round a PC left unfinished is picked up by another that has the deal open
-  async function idle() {
-    while (running.size) await Promise.allSettled([...running]);
-    await ai.settled();
-  }
+  indexedPass.start();
+  ai.watchDeals(); // a checklist round a PC left unfinished is picked up by another that has the deal open
 
   const backend: Backend = {
     repo, ai, docs, session, conversations, installId, person: () => person, trim: () => keeper.trim(),
     ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
     qaLogs: nodeQaLogs({ convert: o.convert }),
-    idle,
+    idle: () => indexedPass.idle(),
     async drain() {
       await docs.drainIndexing();
-      await idle();
+      await indexedPass.idle();
     },
     async close() {
-      for (const work of owed.values()) clearTimeout(work.timer);
+      indexedPass.close();
       conversations.close();
       await Promise.all([ai.close(), repo.close(), meaning?.close()]);
     },

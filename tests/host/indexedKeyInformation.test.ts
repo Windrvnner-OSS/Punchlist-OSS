@@ -11,7 +11,7 @@ import { StandInService } from '../../src/backend/service';
 import { memoryText, PARTIES_TOPIC } from '../../src/domain/dealMemory';
 import type { Deal } from '../../src/domain/model';
 import { fail, ok, resultValue } from '../../src/domain/result';
-import { createFolderRuntime, hostServices } from '../../src/host/runtime';
+import { createFolderRuntime, hostServices, type FolderRuntime } from '../../src/host/runtime';
 import { MemoryLocal } from '../adapters/local';
 import { gate } from '../fixtures/gate';
 
@@ -23,7 +23,44 @@ async function lookupWithTarget(backend: Backend, dealId: string) {
   return ok({ sent: 1, parties, details: '' });
 }
 
-const cases = ['success', 'failure', 'empty', 'new documents'] as const;
+const cases = ['success', 'failure', 'empty', 'new documents', 'poll error', 'write refusal'] as const;
+
+function refuseFinishedPoll(backend: Backend) {
+  const poll = backend.docs.poll.bind(backend.docs);
+  let refused = false;
+  vi.spyOn(backend.docs, 'poll').mockImplementation(async (dealId) => {
+    const result = await poll(dealId);
+    if (!refused && result.ok && result.value.done) {
+      refused = true;
+      return fail({ kind: 'unreachable', message: 'Indexing progress temporarily unavailable' });
+    }
+    return result;
+  });
+}
+
+function refuseFinishedWrite(backend: Backend) {
+  const transaction = backend.repo.transaction.bind(backend.repo);
+  let refused = false;
+  vi.spyOn(backend.repo, 'transaction').mockImplementation(async (input) => {
+    if (!refused && input.writes.some((write) => write.kind === 'deal' && (write.data as Deal).stage === 'ready')) {
+      refused = true;
+      return fail({ kind: 'storageFull', message: 'Progress write temporarily unavailable' });
+    }
+    return transaction(input);
+  });
+}
+
+/** Observe the deal the host hands off to the real first pass, without replacing the check. */
+function recordFirstPassHandoffs({ backend, store }: FolderRuntime): Deal[] {
+  const released: Deal[] = [];
+  const original = backend.beforeIndexedFirstPass!;
+  backend.beforeIndexedFirstPass = async (dealId) => {
+    await original(dealId);
+    released.push(store.get().deals[dealId]);
+  };
+  return released;
+}
+
 it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-indexed-'));
   const room = path.join(root, 'room');
@@ -39,6 +76,8 @@ it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) =
     service: new StandInService(() => ''),
     settleMs: 0,
   });
+  if (end === 'poll error') refuseFinishedPoll(backend);
+  if (end === 'write refusal') refuseFinishedWrite(backend);
   const release = gate<void>();
   const lookup = vi.spyOn(backend.ai, 'keyInformation').mockImplementation(async (dealId) => {
     await release.promise;
@@ -46,13 +85,8 @@ it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) =
     if (end === 'empty') return ok({ sent: 0, parties: [], details: '' });
     return lookupWithTarget(backend, dealId);
   });
-  const pass = backend.ai.firstPass;
-  let dealAtFirstPass: Deal | undefined;
-  const firstPass = vi.spyOn(backend.ai, 'firstPass').mockImplementation((dealId) => {
-    dealAtFirstPass = runtime.store.get().deals[dealId];
-    return pass(dealId);
-  });
   const runtime = createFolderRuntime(root, backend, { ...hostServices(backend), local: new MemoryLocal() });
+  const released = recordFirstPassHandoffs(runtime);
   try {
     resultValue(await runtime.ready());
     const { store } = runtime;
@@ -63,18 +97,18 @@ it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) =
     await beginIndexing(store, dealId, store.get().deals[dealId].folders);
     if (end === 'new documents') {
       // An empty room has nothing to look up and still reaches the first pass.
-      await vi.waitFor(() => expect(firstPass).toHaveBeenCalledExactlyOnceWith(dealId), { timeout: 4_000 });
+      await vi.waitFor(() => expect(released.map((deal) => deal.id)).toEqual([dealId]), { timeout: 4_000 });
       expect(lookup).not.toHaveBeenCalled();
-      firstPass.mockClear();
+      released.length = 0;
       addDocument();
       expect(await freshenOutcome(store, dealId)).toBe('finished');
     }
-    await vi.waitFor(() => expect(lookup).toHaveBeenCalledOnce(), { timeout: 4_000 });
-    expect(firstPass).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalledOnce(), { timeout: 5_000 });
+    expect(released).toEqual([]);
     release.resolve();
-    await vi.waitFor(() => expect(firstPass).toHaveBeenCalledExactlyOnceWith(dealId));
-    expect(await firstPass.mock.results[0].value).toEqual(ok({ written: [], gaps: [], unsettled: [], marked: [] }));
-    expect(dealAtFirstPass).toBeDefined();
+    await vi.waitFor(() => expect(released.map((deal) => deal.id)).toEqual([dealId]));
+    await backend.idle();
+    const [dealAtFirstPass] = released;
     if (end === 'failure') expect(dealAtFirstPass?.keyInfoError).toBe('Lookup unavailable');
     else if (end === 'empty') expect(dealAtFirstPass?.keyInfoAt).toBe('');
     else expect(memoryText(dealAtFirstPass!, PARTIES_TOPIC)).toContain('Target: Proseware');

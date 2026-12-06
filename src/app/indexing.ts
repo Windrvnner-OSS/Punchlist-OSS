@@ -164,7 +164,7 @@ export function watchIndexing(store: Store, dealId: string, opts: { wanted?: Fol
   return indexingWatch(store, dealId, opts).run;
 }
 
-/** First pass waits for the first attempt to hand the finished run to the app, not for progress-write retries. */
+/** First pass waits until the app takes over the lookup or the indexing watcher ends. */
 export function indexingRecorded(store: Store, dealId: string) {
   const watch = indexingWatch(store, dealId, {});
   if (!watch.handoff) {
@@ -200,10 +200,7 @@ async function recordFinishedIndexing(store: Store, deal: Deal, polled: Folder[]
   const dealId = deal.id;
   const folders = withProgress(deal.folders, polled);
   const result = await store.dispatch(RecordIndexingProgress, { dealId, folders, log, done: true }, { quiet: true });
-  if (!result.ok) {
-    releaseIndexedFirstPass(store, dealId);
-    return false;
-  }
+  if (!result.ok) return false;
   store.setIndexing(dealId, undefined);
   startAutomaticKeyInformation(store, dealId);
   releaseIndexedFirstPass(store, dealId);
@@ -262,12 +259,10 @@ async function pollIndexing(store: Store, dealId: string, options: IndexingOptio
   // #1739: Record completed progress that the original backend already returned.
   if (store.quiescing && !(result.ok && result.value.done && result.value.folders.length)) return false;
   if (!result.ok) {
-    releaseIndexedFirstPass(store, dealId);
     await store.wait(2000);
     return true;
   }
   if (!result.value.folders.length || result.value.stopped) {
-    releaseIndexedFirstPass(store, dealId);
     return !current() || retryStoppedIndexing(store, deal, result.value, options, retry, current);
   }
   return publishIndexingProgress(store, deal, result.value);

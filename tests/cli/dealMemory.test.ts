@@ -59,6 +59,14 @@ it('refuses a role that would read back as part of the party name', async ({ onT
   expect(err.at(-1)).toContain('The role cannot contain');
 });
 
+it('refuses a party name whose final dash would be read as the note separator', async ({ onTestFinished }) => {
+  const { go, err, store, dealId } = await memoryCli(onTestFinished);
+  const args = ['--role', 'Sponsor', '--name', 'Aster —', '--note', 'Agreement.pdf, p. 1'];
+  expect(await go('add', 'parties', ...args, '--deal', dealId)).toBe(1);
+  expect(err.at(-1)).toContain('The name cannot end with " —"');
+  expect(store.get().deals[dealId].memory).toEqual([]);
+});
+
 it('runs the documented deal memory examples against the public CLI', async ({ onTestFinished }) => {
   const cli = await memoryCli(onTestFinished);
   const { go, out, store, dealId } = cli;

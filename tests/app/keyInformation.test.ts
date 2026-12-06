@@ -17,8 +17,7 @@ const parties = [
   { role: 'Target', name: 'Uncited', sources: [], reason: 'No verified source' },
 ];
 const reply = { sent: 1, parties, details: 'A credit facility.' };
-const savedDetails = 'A credit facility.\n\nNot added: Sponsor: Áster: already listed'
-  + '\nNot added: Sponsor: ASTER FUND: already listed\nNot added: Target: Uncited: No verified source';
+const savedDetails = 'A credit facility.\n\nNot added: Target: Uncited: No verified source';
 const docs = { list: async () => ok([{ name: sources[0].doc, docId: sources[0].docId, folder: '' }]) };
 
 it('parses only party bullets, leaving name punctuation and spacing alone', () => {
@@ -114,6 +113,17 @@ it('keeps the failure reason without setting the marker and lets a person retry'
   expect(f.deal().keyInfoError).toBe('');
 });
 
+it('does not revise the deal for another lookup with the same saved failure', async (test) => {
+  const f = await fixture(async () => fail({ kind: 'failed', message: 'Model did not answer' }));
+  test.onTestFinished(() => f.session.dispose());
+  const failed = { ok: false, error: { message: 'Model did not answer' } };
+  expect(await f.lookup()).toMatchObject(failed);
+  const { rev } = f.deal();
+  expect(f.deal().keyInfoError).toBe('Model did not answer');
+  expect(await f.lookup()).toMatchObject(failed);
+  expect(f.deal().rev).toBe(rev);
+});
+
 it('replans the reply over a peer edit that reached the shared folder during the read', async (test) => {
   const reading = deferred<void>();
   const finish = deferred<ReturnType<typeof ok<typeof reply>>>();
@@ -134,8 +144,7 @@ it('replans the reply over a peer edit that reached the shared folder during the
   }
   expect(await lookup).toMatchObject({ ok: true });
   expect(f.deal().memory).toContainEqual({
-    topic: 'details', text: 'Peer notes\n\n## Key information lookup\n\nA credit facility.'
-      + '\n\nNot added: Sponsor: ASTER FUND: already listed\nNot added: Target: Uncited: No verified source',
+    topic: 'details', text: 'Peer notes\n\n## Key information lookup\n\n' + savedDetails,
   });
 });
 
@@ -215,6 +224,7 @@ it('explains ambiguous party separators instead of appending misparsed lines', a
   const proposals = [
     { role: 'Lender: Agent', name: 'Bank', sources },
     { role: 'Sponsor', name: 'North — West', sources },
+    { role: 'Sponsor', name: 'Trailing —', sources },
   ];
   let loc = 'p. 12';
   const f = await fixture(async () => ok({
@@ -228,6 +238,7 @@ it('explains ambiguous party separators instead of appending misparsed lines', a
   const details = memory.memoryText(f.deal(), 'details');
   expect(details).toContain('Not added: Lender: Agent: Bank: The role cannot contain ": "');
   expect(details).toContain('Not added: Sponsor: North — West: The name cannot contain " — "');
+  expect(details).toContain('Not added: Sponsor: Trailing —:');
   expect(details.match(/## Key information lookup/g)).toHaveLength(1);
 });
 
@@ -243,6 +254,54 @@ it('does not append an identical details section again', async (test) => {
   expect(memory.memoryText(f.deal(), 'details')).toBe(
     '## Key information lookup\n\nFirst reply\n\n## Key information lookup\n\nSecond reply',
   );
+});
+
+it('does not revise the deal when later successful lookups add nothing', async (test) => {
+  const f = await fixture(async () => ok({ sent: 1, parties: [], details: 'A credit facility.' }));
+  test.onTestFinished(() => f.session.dispose());
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  const { rev, keyInfoAt } = f.deal();
+  expect(keyInfoAt).not.toBe('');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(await f.lookup()).toMatchObject({ ok: true });
+    expect(f.deal()).toMatchObject({ rev, keyInfoAt });
+  }
+});
+
+it('does not append another details section when the same parties are now listed', async (test) => {
+  const f = await fixture(async () => ok(reply));
+  test.onTestFinished(() => f.session.dispose());
+  for (let attempt = 0; attempt < 3; attempt++) {
+    expect(await f.lookup()).toMatchObject({ ok: true });
+  }
+  expect(memory.memoryText(f.deal(), 'details')).toBe(
+    '## Key information lookup\n\n' + savedDetails,
+  );
+});
+
+it('clears a local save failure when a successful retry adds nothing', async (test) => {
+  let details = 'Original reply';
+  const f = await fixture(async () => ok({ sent: 1, parties: [], details }));
+  test.onTestFinished(() => f.session.dispose());
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  const { rev } = f.deal();
+  const repo = f.store.services.repo;
+  const transact = repo.transaction.bind(repo);
+  repo.transaction = (tx) => tx.writes.some((write) => write.kind === 'deal')
+    ? Promise.resolve(fail({ kind: 'conflict', message: 'The deal changed during the apply' }))
+    : transact(tx);
+  const status = () => f.session.dispatch({ name: 'DealStatus', input: { deal: f.dealId } });
+  details = 'Changed reply';
+  expect(await f.lookup()).toMatchObject({ ok: false, error: { kind: 'conflict' } });
+  expect(await status()).toMatchObject({
+    ok: true, value: { data: { keyInformationError: 'Key information lookup failed: Could not save the lookup: '
+      + 'The deal changed during the apply' } },
+  });
+  repo.transaction = transact;
+  details = 'Original reply';
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(await status()).toMatchObject({ ok: true, value: { data: { keyInformationError: null } } });
+  expect(f.deal().rev).toBe(rev);
 });
 
 it('recognizes a repeated Markdown reply that itself uses the lookup heading', async (test) => {

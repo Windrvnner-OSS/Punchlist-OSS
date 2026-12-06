@@ -4,13 +4,13 @@ import type { KeyInformationResult } from '../../ports';
 import { dealMissing, defineAction } from '../action';
 import { ApplyKeyInformation, lookupTarget, RequestKeyInformation } from '../commands/keyInformation';
 import { recordFailure } from '../failureLog';
-import { keepKeyInformationWriteFailure } from '../keyInformationStatus';
+import { clearKeyInformationWriteFailure, keepKeyInformationWriteFailure } from '../keyInformationStatus';
 import { settled } from '../settled';
 import type { DispatchOptions, Store } from '../store';
 
 type LookupOutcome = KeyInformationResult & { message?: string; undoOpId?: string };
 type LookupResult = Result<LookupOutcome>;
-type PendingLookup = { automatic: boolean; lookup: Promise<LookupResult> };
+type PendingLookup = { latest: Promise<LookupResult>; automatic?: Promise<LookupResult> };
 const pending = new WeakMap<Store, Map<string, PendingLookup>>();
 const emptyRoom = () => ok({ sent: 0, parties: [], details: '', message: 'No documents to look up' });
 
@@ -40,6 +40,7 @@ async function runLookup(store: Store, dealId: string, automatic: boolean): Prom
       ended = fail({ kind: 'failed', message: outcome.error.message });
       return;
     }
+    if (outcome.value.sent) clearKeyInformationWriteFailure(store.services.local, dealId);
     const { opId } = receipt.value;
     const undoOpId = store.get().ops[opId]?.inverse ? opId : undefined;
     ended = outcome.value.sent
@@ -74,17 +75,25 @@ function startLookup(store: Store, dealId: string, automatic: boolean): Promise<
   const running = pending.get(store) ?? new Map<string, PendingLookup>();
   pending.set(store, running);
   const active = running.get(dealId);
-  if (active && (!automatic || active.automatic)) return active.lookup;
-  // An admitted manual lookup may succeed, but a manual failure cannot use the automatic opportunity.
-  const afterManual = () => automaticKeyInformationDue(store, dealId) && store.get().deals[dealId]?.stage === 'ready'
+  if (automatic && active?.automatic) return active.automatic;
+  const run = automatic
+    ? () => runAutomaticLookupIfDue(store, dealId)
+    : () => runLookup(store, dealId, false);
+  const work = active ? active.latest.then(run, run) : run();
+  const lookup = work.finally(() => {
+    const current = running.get(dealId);
+    if (current?.latest === lookup) running.delete(dealId);
+    else if (current?.automatic === lookup) delete current.automatic;
+  });
+  running.set(dealId, { latest: lookup, automatic: automatic ? lookup : active?.automatic });
+  return lookup;
+}
+
+async function runAutomaticLookupIfDue(store: Store, dealId: string): Promise<LookupResult> {
+  // #1739: A successful manual lookup consumes the automatic opportunity, but a failed read does not.
+  return automaticKeyInformationDue(store, dealId) && store.get().deals[dealId]?.stage === 'ready'
     ? runLookup(store, dealId, true)
     : ok({ sent: 0, parties: [], details: '' });
-  const work = active ? active.lookup.then(afterManual, afterManual) : runLookup(store, dealId, automatic);
-  const lookup = work.finally(() => {
-    if (running.get(dealId)?.lookup === lookup) running.delete(dealId);
-  });
-  running.set(dealId, { automatic, lookup });
-  return lookup;
 }
 
 export function automaticKeyInformationDue(store: Store, dealId: string): boolean {
@@ -98,8 +107,7 @@ export function startAutomaticKeyInformation(store: Store, dealId: string) {
 }
 
 export function pendingKeyInformation(store: Store, dealId: string) {
-  const active = pending.get(store)?.get(dealId);
-  return active?.automatic ? active.lookup : undefined;
+  return pending.get(store)?.get(dealId)?.automatic;
 }
 
 export const LookUpKeyInformation = defineAction({

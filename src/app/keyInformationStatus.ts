@@ -3,11 +3,16 @@ import type { LocalStore } from '../ports';
 
 const failureKey = (dealId: string) => `key-information-write-failure:${dealId}`;
 
-/** A refused deal write cannot carry its own error. Keep that status on this PC until a lookup records a result. */
+/** A refused deal write cannot carry its own error. Keep that status on this PC until the lookup recovers. */
 export function keepKeyInformationWriteFailure(local: LocalStore, deal: Deal, message: string): void {
   local.write(failureKey(deal.id), {
     message, lookupAt: deal.keyInfoAt, savedError: deal.keyInfoError,
   });
+}
+
+export function clearKeyInformationWriteFailure(local: LocalStore, dealId: string): void {
+  const key = failureKey(dealId);
+  if (local.read(key) !== null) local.write(key, null);
 }
 
 function localFailure(local: LocalStore, deal: Deal): string | undefined {

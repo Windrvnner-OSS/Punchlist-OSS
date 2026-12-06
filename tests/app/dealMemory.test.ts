@@ -35,15 +35,15 @@ it('edits and removes only the numbered party line and keeps all other text', as
   const held = () => made.store.get().deals[dealId];
   expect(await write('EditMemory', { topic: 'parties', text })).toMatchObject({ ok: true });
   expect(await write('EditParties', { line: 2, role: 'Target', name: 'X' })).toMatchObject({ ok: false });
-  expect(await write('EditParties', { line: 3, role: 'Target', name: 'A-B: C — D', note: 'note' }))
+  expect(await write('EditParties', { line: 3, role: 'Target', name: 'A-B: C—D', note: 'note' }))
     .toMatchObject({ ok: true });
   expect(held()).toMatchObject({
-    target: 'A-B: C — D',
-    memory: [{ topic: 'parties', text: '# Parties\r\n\r\n- Target: A-B: C — D — note\r\nUnstructured  ' }],
+    target: 'A-B: C—D',
+    memory: [{ topic: 'parties', text: '# Parties\r\n\r\n- Target: A-B: C—D — note\r\nUnstructured  ' }],
   });
   const preview = await write('RemoveParties', { line: 3 });
   expect(preview).toMatchObject({ ok: true, value: { kind: 'confirmation', impact: { line: 3 } } });
-  expect(held().memory[0].text).toContain('- Target: A-B: C — D — note');
+  expect(held().memory[0].text).toContain('- Target: A-B: C—D — note');
   if (!preview.ok || preview.value.kind !== 'confirmation') throw new Error('Expected an approval receipt');
   expect(await session.confirm(preview.value.receipt, { kind: 'approve' })).toMatchObject({ ok: true });
   expect(held().memory).toEqual([{ topic: 'parties', text: '# Parties\r\n\r\nUnstructured  ' }]);
@@ -58,12 +58,12 @@ it('fills blank party fields using the app name rule and takes the fill back wit
   const held = () => made.store.get().deals[dealId];
   expect(await add('Counter party', 'Not a match')).toMatchObject({ ok: true });
   expect(held().counterparty).toBe('');
-  const added = await add(' COUNTÉRPARTY ', 'North-West: Holdings — LLC');
+  const added = await add(' COUNTÉRPARTY ', 'North-West: Holdings—LLC');
   if (!added.ok || added.value.kind !== 'command') throw new Error('Party was not added');
   expect(held()).toMatchObject({
-    counterparty: 'North-West: Holdings — LLC',
+    counterparty: 'North-West: Holdings—LLC',
     memory: [{
-      topic: 'parties', text: '- Counter party: Not a match\n-  COUNTÉRPARTY : North-West: Holdings — LLC',
+      topic: 'parties', text: '- Counter party: Not a match\n-  COUNTÉRPARTY : North-West: Holdings—LLC',
     }],
   });
   expect(await made.store.undo(added.value.opId)).toMatchObject({ ok: true });

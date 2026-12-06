@@ -80,6 +80,7 @@ function applyRead(
 ): Result<Plan> {
   const { id: dealId } = deal;
   if (!outcome.ok) {
+    if (deal.keyInfoError === outcome.error.message) return noWrite();
     return ok({
       dealId,
       expects: [currentDeal(deal)],
@@ -92,6 +93,7 @@ function applyRead(
   const fields = keyInformationMemory(deal, outcome.value);
   const edited = EditDeal.plan(state, { dealId, ...fields }, ctx);
   if (!edited.ok) return edited;
+  if (deal.keyInfoAt && !deal.keyInfoError && !edited.value.upserts.length) return noWrite();
   return ok({
     ...edited.value,
     expects: [currentDeal(deal)],
