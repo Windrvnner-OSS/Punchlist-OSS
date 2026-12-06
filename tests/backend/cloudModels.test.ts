@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { control, type CloudProvider, type Control } from '../../src/control';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { modelService } from '../../src/backend/model';
+import { timedOutBody } from './fixtures/transportFailure';
 
 /** the ChatGPT account service has its own tests (chatgptRoute.test.ts) */
 type Provider = Exclude<CloudProvider, 'chatgpt'>;
@@ -30,7 +31,7 @@ function modelReply(provider: Provider) {
 function standIn(provider: Provider) {
   const route = ROUTES[provider];
   const seen: { path: string; headers: Headers; body: string }[] = [];
-  let reject = false;
+  let rejection: Response | undefined;
   const address = `https://models.example.test${route.root}`;
   const models = { address, api: 'chat' as const, fast: 'small', standard: 'medium', thorough: 'large' };
   const config: Control = {
@@ -41,18 +42,16 @@ function standIn(provider: Provider) {
     expect(String(url)).toMatch(/^https:\/\/models\.example\.test/);
     const path = new URL(String(url)).pathname;
     seen.push({ path, headers: new Headers(init?.headers), body: String(init?.body ?? '') });
-    if (reject) {
-      reject = false;
-      if (provider === 'bedrock') {
-        return Response.json({}, { status: 400, headers: { 'x-amzn-errortype': 'ExpiredTokenException' } });
-      }
-      return Response.json({}, { status: 401 });
+    if (rejection) {
+      const response = rejection;
+      rejection = undefined;
+      return response;
     }
     if (path === route.root + route.probe) return Response.json({ input_tokens: 1 });
     expect(path).toBe(route.root + route.call);
     return Response.json(modelReply(provider));
   };
-  return { config, fetch, seen, rejectNext: () => { reject = true; } };
+  return { config, fetch, seen, rejectNext: (reply: Response) => { rejection = reply; } };
 }
 
 function expectHeaders(provider: Provider, headers: Headers, sso: boolean, token: string) {
@@ -97,7 +96,9 @@ describe.each(['gateway', 'azure', 'bedrock', 'vertex'] as const)('%s sign-in', 
     const token = tokenHolder({ token: accessToken, details: { kind: 'sso' }, needed, waitMs: 3000 });
     const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
     const files = provider === 'gateway' ? [] : [await service.upload({ name: 'Original.pdf', bytes: PDF })];
-    fake.rejectNext();
+    fake.rejectNext(provider === 'bedrock'
+      ? Response.json({}, { status: 400, headers: { 'x-amzn-errortype': 'ExpiredTokenException' } })
+      : Response.json({}, { status: 401 }));
     const pending = service.complete({ model: 'fast', prompt: 'Keep this prompt', files });
     await vi.waitFor(() => expect(needed).toHaveBeenCalledTimes(1));
     expect(token.waiting()).toBe(true);
@@ -126,24 +127,124 @@ describe.each(['gateway', 'azure', 'bedrock', 'vertex'] as const)('%s sign-in', 
   });
 });
 
-it.each(['bedrock', 'vertex'] as const)('does not replay a dropped inference POST on %s', async (provider) => {
+it.each(['bedrock', 'vertex'] as const)('%s keeps a credential after a permission refusal', async (provider) => {
   const fake = standIn(provider);
-  const token = tokenHolder({ token: 'pasted-key' });
-  const fetch = vi.fn<typeof globalThis.fetch>(async () => {
-    throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_SOCKET' } });
-  });
-  const { service } = modelService({ config: fake.config, fetch, token });
-  await expect(service.complete({ model: 'fast', prompt: 'Keep this prompt' })).rejects.toMatchObject({
-    code: 'unreachable',
-  });
-  expect(fetch).toHaveBeenCalledOnce();
+  const needed = vi.fn();
+  const token = tokenHolder({ token: 'unchanged', waitMs: 0, needed });
+  const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
+  const input = { model: 'fast', prompt: 'q' };
+  fake.rejectNext(Response.json({ message: 'Cannot use model API_KEY_INVALID' }, { status: 403 }));
+  await expect(service.complete(input)).rejects.toMatchObject({ status: 403 });
+  expect(token.signedIn()).toBe(true);
+  await expect(service.complete(input)).resolves.toBe('Accepted');
+  expect(fake.seen).toHaveLength(2);
+  for (const { headers } of fake.seen) expectHeaders(provider, headers, false, 'unchanged');
+  expect(needed).not.toHaveBeenCalled();
 });
 
-it.each(['bedrock', 'vertex'] as const)('retries %s inference after a failed connection', async (provider) => {
+it.each(['bedrock', 'vertex'] as const)('keeps the %s refusal when its error body times out', async (provider) => {
+  const fake = standIn(provider);
+  const token = tokenHolder({ token: 'unchanged', waitMs: 0 });
+  const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
+  fake.rejectNext(timedOutBody(new Response(null, { status: 403 })));
+  const error = await service.complete({ model: 'fast', prompt: 'q' }).catch((failure: unknown) => failure);
+  expect(error).toMatchObject({ status: 403 });
+  expect(error).not.toHaveProperty('code', 'unreachable');
+  expect(fake.seen).toHaveLength(1);
+  expect(await token.get()).toBe('unchanged');
+});
+
+it('drops an explicitly expired Bedrock credential without replaying it when the error body times out', async () => {
+  const fake = standIn('bedrock');
+  const needed = vi.fn();
+  const token = tokenHolder({ token: 'old', waitMs: 0, needed });
+  const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
+  const input = { model: 'fast', prompt: 'q' };
+  const headers = { 'x-amzn-errortype': 'ExpiredTokenException' };
+  fake.rejectNext(timedOutBody(new Response(null, { status: 403, headers })));
+  await expect(service.complete(input)).rejects.toMatchObject({ signedOut: true });
+  expect(needed).toHaveBeenCalledOnce();
+  expect(fake.seen).toHaveLength(1);
+  token.set('new');
+  await expect(service.complete(input)).resolves.toBe('Accepted');
+  expectHeaders('bedrock', fake.seen[1].headers, false, 'new');
+});
+
+it.each([
+  { code: 'ExpiredTokenException', signsOut: true },
+  { code: 'ExpiredToken', signsOut: true },
+  { code: 'com.amazonaws.bedrock#ExpiredTokenException:http', signsOut: true },
+  { code: 'UnrecognizedClientException', signsOut: true },
+  { code: 'UnrecognizedClient', signsOut: true },
+  { code: 'InvalidClientTokenIdException', signsOut: true },
+  { code: 'InvalidClientTokenId', signsOut: true },
+  { code: 'MissingAuthenticationTokenException', signsOut: true },
+  { code: 'MissingAuthenticationToken', signsOut: true },
+  { code: 'AccessDeniedException', signsOut: false },
+] as const)('Bedrock 403 $code requires sign-in again: $signsOut', async ({ code, signsOut }) => {
+  const fake = standIn('bedrock');
+  const needed = vi.fn(() => {
+    expect(token.signedIn()).toBe(false);
+    token.set('new');
+  });
+  const token = tokenHolder({ token: 'old', waitMs: 0, needed });
+  const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
+  const headers = { 'x-amzn-errortype': code };
+  fake.rejectNext(Response.json({}, { status: 403, headers }));
+  const result = service.complete({ model: 'fast', prompt: 'q' });
+  if (signsOut) {
+    await expect(result).resolves.toBe('Accepted');
+    expect(needed).toHaveBeenCalledOnce();
+    expect(fake.seen).toHaveLength(2);
+    expectHeaders('bedrock', fake.seen[1].headers, false, 'new');
+  } else {
+    await expect(result).rejects.toMatchObject({ status: 403 });
+    expect(needed).not.toHaveBeenCalled();
+    expect(token.signedIn()).toBe(true);
+    expect(fake.seen).toHaveLength(1);
+  }
+  expectHeaders('bedrock', fake.seen[0].headers, false, 'old');
+});
+
+it.each([
+  { provider: 'bedrock', body: { __type: 'UnrecognizedClientException' } },
+  { provider: 'bedrock', body: { code: 'UnrecognizedClientException' } },
+  { provider: 'vertex', body: { error: { details: [{ reason: 'API_KEY_INVALID' }] } } },
+] as const)('$provider signs in again for an explicit credential error (400)', async (fixture) => {
+  const fake = standIn(fixture.provider);
+  const needed = vi.fn(() => {
+    expect(token.signedIn()).toBe(false);
+    token.set('new');
+  });
+  const token = tokenHolder({ token: 'old', waitMs: 0, needed });
+  const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
+  fake.rejectNext(Response.json(fixture.body, { status: 400 }));
+  await expect(service.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('Accepted');
+  expect(needed).toHaveBeenCalledOnce();
+  expect(fake.seen).toHaveLength(2);
+  expectHeaders(fixture.provider, fake.seen[0].headers, false, 'old');
+  expectHeaders(fixture.provider, fake.seen[1].headers, false, 'new');
+});
+
+it('does not mistake an ordinary 400 mentioning a credential code for a sign-out', async () => {
+  const fake = standIn('vertex');
+  const token = tokenHolder({ token: 'unchanged', waitMs: 0 });
+  const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
+  fake.rejectNext(Response.json({ error: { message: 'Cannot use model API_KEY_INVALID' } }, { status: 400 }));
+  await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ status: 400 });
+  expect(token.signedIn()).toBe(true);
+});
+
+it.each([
+  { provider: 'bedrock', code: 'ECONNREFUSED' },
+  { provider: 'bedrock', code: 'ECONNRESET' },
+  { provider: 'vertex', code: 'ECONNREFUSED' },
+  { provider: 'vertex', code: 'ECONNRESET' },
+] as const)('retries $provider inference after $code', async ({ provider, code }) => {
   const fake = standIn(provider);
   const token = tokenHolder({ token: 'pasted-key' });
   const fetch = vi.fn<typeof globalThis.fetch>(fake.fetch).mockRejectedValueOnce(
-    new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }),
+    new TypeError('fetch failed', { cause: { code } }),
   );
   const { service } = modelService({ config: fake.config, fetch, token });
   await expect(service.complete({ model: 'fast', prompt: 'Same prompt' })).resolves.toBe('Accepted');

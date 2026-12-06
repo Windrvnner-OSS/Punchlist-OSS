@@ -5,6 +5,7 @@ import type { HostConnection } from '../host/connect';
 import type { Page } from '../domain/page';
 import { entryFor, type Use } from '../app/typedNames';
 import { fail, invalid, ok, rejected, type Result } from '../domain/result';
+import { resolveQuestionInput } from './questionReferences';
 import { parseArgv, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
@@ -13,7 +14,9 @@ import {
 } from './current';
 import { commandHelp, topHelp, type EntryDescription } from './help';
 import { resolveFolderInput, type PathStyle } from './folderPaths';
-import { allowedFlagNames, booleanFlagNames, chooseRequest, kebab, propertiesOf } from './input';
+import {
+  allowedFlagNames, booleanFlagNames, chooseRequest, DEAL_SLOTS, dealRequired, kebab, propertiesOf,
+} from './input';
 import { stageFileAtPath } from '../host/stageFile';
 import { hostedIntakeRequired } from '../app/intakeFile';
 import { EXIT, type DealLabel } from './output';
@@ -44,7 +47,6 @@ interface Deps {
 
 const SHORT = { c: 'continue', f: 'file', h: 'help', m: 'model', s: 'chat' };
 const GLOBAL_FLAGS = ['deal', 'format', 'approve', 'base', 'file', 'help'];
-const DEAL_SLOTS = ['deal', 'dealId'];
 /** Deleting a deal needs a person at a terminal, and has no Undo (decisions #1739). */
 const TERMINAL_ONLY = ['DeleteDeal'];
 
@@ -70,12 +72,6 @@ const flag = (parsed: Parsed, name: string) => parsed.flags.get(name)?.at(-1);
 const schemaOf = (deps: Deps, name: string): object =>
   deps.descriptions.find((entry) => entry.name === name)?.inputSchema ?? {};
 const dealSlot = (schema: object) => DEAL_SLOTS.find((property) => property in propertiesOf(schema));
-/** Whether the schema insists on a deal: its deal slot is required, in every `anyOf` choice when there are some. */
-function dealRequired(schema: object): boolean {
-  const { required = [], anyOf } = schema as { required?: string[]; anyOf?: object[] };
-  if (DEAL_SLOTS.some((slot) => required.includes(slot))) return true;
-  return anyOf !== undefined && anyOf.length > 0 && anyOf.every(dealRequired);
-}
 const label = ({ number, name, id }: NumberedDeal): DealLabel => ({ number, name, id });
 
 /** Flags that only choose which entry runs (`--preview`): in the table's picks, not a property of any entry. */
@@ -421,7 +417,12 @@ async function sendRequest(
       ? report.usage(row.name, resolved.error.message)
       : report.show(row.name, shown, resolved);
   }
-  const request: CatalogRequest = { name, input: resolved.value };
+  const questions = await resolveQuestionInput((request) => client.dispatch(request), name, resolved.value);
+  if (!questions.ok) return report.show(row.name, shown, questions);
+  const request: CatalogRequest = { name, input: questions.value };
+  if (deps.descriptions.some((entry) => entry.name === name && entry.kind === 'action')) {
+    request.includeActionPaths = true;
+  }
   if (context.base !== undefined) request.base = context.base;
   const withFile = await attachFile(context, request);
   if (typeof withFile === 'number') return withFile;

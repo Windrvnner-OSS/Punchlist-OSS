@@ -409,7 +409,8 @@ export type Operation = z.infer<typeof Operation>;
 /** Stored envelope: what the repository reads and writes. */
 export const Envelope = z.object({ schema: z.number().int(), kind: z.string(), rev: z.number().int().nonnegative(), updatedAt: z.string(), data: z.unknown() });
 export type Envelope = z.infer<typeof Envelope>;
-export const CURRENT_SCHEMA = 2;
+export const QUESTION_RESTORE_SCHEMA = 3;
+export const CURRENT_SCHEMA = QUESTION_RESTORE_SCHEMA;
 
 /** Drafts, accepted responses, and journal or deletion snapshots can carry the boundary for their citations (#287). */
 function containsDraftCitationBoundary(data: unknown): boolean {

@@ -35,6 +35,20 @@ test('creates a header-only deal through the hosted session', async () => {
   });
 });
 
+test('regroups a checklist item through the hosted session', async () => {
+  await usingHostedCatalog(async ({ store }, session) => {
+    const dealId = await deal(store);
+    const text = 'Confirm delivery of the security documents';
+    const items = [{ text, from: [{ layer: 'broad' }] }];
+    resultValue(await session.dispatch({ name: 'AddDealItems', input: { dealId, items } }));
+    const [id] = Object.keys(store.get().items);
+    const groups = [{ id, section: 'Security', subsection: 'Perfection' }];
+    const result = await session.dispatch({ name: 'RegroupDealItems', input: { dealId, groups } });
+    expect(result).toMatchObject({ ok: true, value: { kind: 'command', opId: expect.any(String) } });
+    expect(store.get().items[id]).toMatchObject({ dealId, text, ...groups[0] });
+  });
+});
+
 test('membership removal waits for a hosted receipt and cancellation preserves membership', async () => {
   await usingHostedCatalog(async ({ store }, session) => {
     const dealId = await deal(store);

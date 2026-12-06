@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { listTarget } from '../../src/app/checklistReview';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { BringInList } from '../../src/app/commands/checklist';
@@ -6,31 +7,34 @@ import { firmOf, listId } from '../../src/domain/checklist';
 import { resultValue } from '../../src/domain/result';
 import { recoveryApp } from './recoveryKit';
 
-it('reviews and replaces the same list when the input spelling has a finer ID part', async () => {
+it('keeps two lists when their names differ by more than case and accents', async () => {
   const app = recoveryApp();
   try {
     await app.store.boot();
     const layer = 'sector';
     const id = listId(layer, 'Øresund');
+    const another = listId(layer, 'Oresund');
     const original = { layer, name: 'Øresund', items: [{ text: 'First request' }], file: '', fileDate: '' } as const;
     expect((await app.store.dispatch(BringInList, { list: { ...original, items: [...original.items] } })).ok)
       .toBe(true);
     const state = app.store.get();
     const target = listTarget(state, firmOf(state.firmList), layer, 'Oresund');
-    expect(target.id).toBe(id);
-    expect(target.revision).toBe(state.firmList[id].rev);
+    expect(target.id).toBe(another);
+    expect(target.revision).toBeNull();
     const list = { ...original, name: 'Oresund', items: [{ text: 'Second request' }] };
     expect((await app.store.dispatch(BringInList, { list, reviewed: { destination: target.revision } })).ok)
       .toBe(true);
-    expect(Object.keys(app.store.get().firmList)).toEqual([id]);
-    expect(app.store.get().firmList[id]).toMatchObject({ name: list.name, items: list.items });
+    const { firmList } = app.store.get();
+    expect(Object.keys(firmList)).toEqual([id, another]);
+    expect(firmList[id]).toMatchObject({ name: original.name, items: original.items });
+    expect(firmList[another]).toMatchObject({ name: list.name, items: list.items });
   } finally {
     app.store.closing();
     await app.repo.close();
   }
 });
 
-it('writes a capitalization-only re-import to the same list', async () => {
+it('writes a capitalization-only re-import to the same list', async ({ onTestFinished }) => {
   const app = recoveryApp();
   try {
     const { store } = app;
@@ -42,10 +46,12 @@ it('writes a capitalization-only re-import to the same list', async () => {
     resultValue(await store.dispatch(BringInList, { list }));
     const id = listId(layer, list.name);
     const revision = store.get().firmList[id].rev;
-    resultValue(await store.dispatch(BringInList, {
-      list: { ...list, name: 'CAFE' },
-      reviewed: { destination: revision },
-    }));
+    const session = createCatalogSession(store);
+    onTestFinished(() => session.dispose());
+    expect(await session.dispatch({
+      name: 'BringInList',
+      input: { list: { ...list, name: 'CAFE' }, reviewed: { destination: revision } },
+    })).toMatchObject({ ok: true, value: { kind: 'command', opId: expect.any(String) } });
     const { firmList } = store.get();
     expect(Object.keys(firmList)).toEqual([id]);
     expect(firmList[id].name).toBe('CAFE');

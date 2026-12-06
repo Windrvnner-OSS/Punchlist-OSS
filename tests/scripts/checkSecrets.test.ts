@@ -8,6 +8,8 @@ const script = path.resolve('scripts/check-secrets.mjs');
 // built at run time, so this file itself holds nothing that looks like a key
 const pem = ['-----BEGIN', 'PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----'].join(' ');
 const google = 'AI' + 'za' + 'Q7w'.repeat(11) + 'xy';
+const temporaryCloudKey = 'AS' + 'IA' + 'A1B2'.repeat(4);
+const bearerToken = 'ya' + '29.' + 'aB5_-'.repeat(4);
 const fake = { anthropic: 'sk-' + 'ant-' + 'a1B2'.repeat(6), openaiProject: 'sk-' + 'proj-' + 'Z9y8'.repeat(10), jwt: ['eyJ' + 'h'.repeat(20), 'eyJ' + 'p'.repeat(30), 's'.repeat(30)].join('.') };
 
 function repo() {
@@ -22,6 +24,30 @@ function repo() {
 }
 
 describe('the secrets check', () => {
+  it.each([
+    ['temporary cloud key', temporaryCloudKey, 'utf8'],
+    ['bearer token', bearerToken, 'utf8'],
+    ['UTF-16 credential', google, 'utf16le'],
+  ] as const)('refuses a %s in staged and tracked content without printing it', (_name, key, encoding) => {
+    const r = repo();
+    const file = 'credentials.txt';
+    fs.writeFileSync(path.join(r.dir, file), `token=${key}\n`, encoding);
+    r.git('add', file);
+    for (const args of [[], ['--all']]) {
+      const out = r.check(...args);
+      expect(out.status).toBe(1);
+      expect(out.stderr).toContain(`${file} (looks like an API key or token)`);
+      expect(out.stderr).not.toContain(key);
+    }
+  });
+  it.each(['prod.env', '.envrc', 'prod.envrc'])('refuses a staged %s by name', (file) => {
+    const r = repo();
+    r.write(file, 'X=1\n');
+    r.git('add', '-f', file);
+    const out = r.check();
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain(`${file} (an env file)`);
+  });
   it('refuses a key that is staged even when the file on disk no longer has it', () => {
     const r = repo(); r.write('a.ts', `const k = '${fake.anthropic}';\n`); r.git('add', 'a.ts'); r.write('a.ts', 'const k = process.env.KEY;\n');
     const out = r.check(); expect(out.status).toBe(1); expect(out.stderr).toContain('a.ts'); expect(out.stderr).not.toContain(fake.anthropic);
@@ -108,6 +134,21 @@ describe('the secrets check over a branch', () => {
     expect(out.stderr).toContain('a.ts');
     expect(out.stderr).not.toContain(fake.anthropic);
   });
+  it('refuses a deleted UTF-16 credential file from branch history', () => {
+    const r = repo();
+    r.git('checkout', '-q', '-b', 'feature');
+    const file = 'credentials.txt';
+    const filename = path.join(r.dir, file);
+    fs.writeFileSync(filename, `token=${google}\n`, 'utf16le');
+    commitAll(r, 'add');
+    const added = shortId(r);
+    fs.rmSync(filename);
+    commitAll(r, 'remove');
+    const out = r.check('--all');
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain(`${file} (looks like an API key or token, added in ${added}`);
+    expect(out.stderr).not.toContain(google);
+  });
   it('refuses a .env file added in one commit and deleted in the next', () => {
     const r = repo();
     r.git('checkout', '-q', '-b', 'feature');
@@ -143,6 +184,8 @@ describe('the secrets check over a branch', () => {
     const r = repo();
     r.git('checkout', '-q', '-b', 'feature');
     r.write('.env.example', 'X=\n');
+    r.git('add', '-f', '.env.example');
+    expect(r.check().status).toBe(0);
     commitAll(r, 'add');
     expect(r.check('--all').status).toBe(0);
   });

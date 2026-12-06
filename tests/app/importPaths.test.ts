@@ -109,6 +109,9 @@ it('uses the requested worksheet and heading and keeps the reviewed log metadata
     return table ? ok(table) : fail({ kind: 'invalid', message: 'No table' });
   };
   const input = { dealId, path: file, sheet: 'Lenders', headerRow: 3, mapping: { text: 1 } };
+  expect(await PreviewQaImport.run(store, { ...input, sheet: 'LENDERS' })).toMatchObject({
+    ok: true, value: { source: { sheet: 'Lenders', headerRow: 3, cols: [0, 2, 3] } },
+  });
   expect(await PreviewQaImport.run(store, { ...input, sheet: 'Missing' })).toMatchObject({ ok: false });
   expect(await PreviewQaImport.run(store, { ...input, headerRow: 99 })).toMatchObject({ ok: false });
   expect(await PreviewQaImport.run(store, { ...input, mapping: { text: 9 } })).toMatchObject({ ok: false });

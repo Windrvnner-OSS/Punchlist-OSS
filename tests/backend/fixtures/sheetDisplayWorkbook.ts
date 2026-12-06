@@ -23,7 +23,7 @@ const styles = `<styleSheet xmlns="${spreadsheet}">
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
 
-function workbook(worksheet: string): Uint8Array {
+function workbook(worksheet: string, name = 'Display'): Uint8Array {
   const parts = {
     '[Content_Types].xml': `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
       <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -36,7 +36,7 @@ function workbook(worksheet: string): Uint8Array {
       <Relationship Id="rId1" Type="${officeRel}/officeDocument" Target="xl/workbook.xml"/>
     </Relationships>`,
     'xl/workbook.xml': `<workbook xmlns="${spreadsheet}" xmlns:r="${officeRel}">
-      <sheets><sheet name="Display" sheetId="1" r:id="rId1"/></sheets>
+      <sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets>
     </workbook>`,
     'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${packageRel}">
       <Relationship Id="rId1" Type="${officeRel}/worksheet" Target="worksheets/sheet1.xml"/>
@@ -72,12 +72,12 @@ export function coordinateWorkbook(): Uint8Array {
   `);
 }
 
-export function pagingWorkbook(rowCount: number, columnCount: number): Uint8Array {
+export function pagingWorkbook(rowCount: number, columnCount: number, name?: string): Uint8Array {
   const columns = Array.from({ length: columnCount }, (_, index) => colName(index));
   const rows = Array.from({ length: rowCount }, (_, index) => {
     const row = index + 1;
     const cells = columns.map((column) => textCell(`${column}${row}`, `Entry ${column}${row}`));
     return `<row r="${row}">${cells.join('')}</row>`;
   });
-  return workbook(`<sheetData>${rows.join('')}</sheetData>`);
+  return workbook(`<sheetData>${rows.join('')}</sheetData>`, name);
 }

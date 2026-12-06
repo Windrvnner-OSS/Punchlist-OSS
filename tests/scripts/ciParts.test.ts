@@ -33,6 +33,15 @@ describe('the Linux cli job', () => {
   });
 });
 
+describe('the scale job', () => {
+  it('runs the check agent scale test alone, and the unit shards leave it out', () => {
+    const commands = vitestSteps(job('scale'));
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).toContain('tests/backend/check-agent-scale.test.ts');
+    expect(job('unit')).toContain('PUNCHLIST_EXCLUDE_TESTS: tests/backend/check-agent-scale.test.ts');
+  });
+});
+
 describe('the Windows parts', () => {
   const part = job('cli-windows-part');
 
@@ -79,10 +88,12 @@ describe('the required roll-ups', () => {
     expect(rollUp).not.toContain('continue-on-error');
   });
 
-  it('fail unless static, unit and cli succeeded', () => {
+  it('fail unless static, unit, scale and cli succeeded', () => {
     const rollUp = job('check');
-    expect(rollUp).toContain('needs: [static, unit, cli]');
-    for (const name of ['static', 'unit', 'cli']) expect(rollUp).toContain(`needs.${name}.result }}" = success`);
+    expect(rollUp).toContain('needs: [static, unit, scale, cli]');
+    for (const name of ['static', 'unit', 'scale', 'cli']) {
+      expect(rollUp).toContain(`needs.${name}.result }}" = success`);
+    }
     expect(rollUp).not.toContain('continue-on-error');
   });
 });

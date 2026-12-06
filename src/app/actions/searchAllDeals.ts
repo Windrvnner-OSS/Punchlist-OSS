@@ -29,7 +29,7 @@ export const SearchAllDeals = defineAction({
     + '(with no words, the deals)',
   confirms: false,
   input: z.object({
-    query: z.string().describe('The words to look for, whatever their case or accents'),
+    query: z.string().describe('Phrase from a word start. Spaces and punctuation count, but case and accents do not.'),
     page: z.number().int().min(1).optional().describe('Which page of hits, counted from 1; the first when left out'),
   }),
   async run(store, input) {
