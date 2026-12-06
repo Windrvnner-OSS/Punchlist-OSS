@@ -4,33 +4,50 @@
  */
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { type Converter } from './convert';
+import { convertedOnce } from './convertedOnce';
 import { pdfLines } from './pdfText';
 import type { SpreadsheetCodec } from '../ports';
 import { failedAs, failedWith, ok, fail } from '../domain/result';
 import {
   cellsAsShown, encodeLike, exportDocument, isWorkbook, readCsv, tableFrom,
 } from '../domain/sheets';
-import type { SheetEdit } from '../domain/sheets';
+import type { Sheet, SheetEdit } from '../domain/sheets';
 import { editCsv } from '../domain/csvEdit';
 import { decodeText } from '../domain/textEncoding';
 import { editXlsx } from './xlsxEdit';
 import { refusal } from './refusal';
 
+/** How many workbooks' converted cells are kept: a paged read of one file, or two being compared, never reconvert. */
+const CONVERTED_KEPT = 2;
+
+async function convertWorkbook(convert: Converter, bytes: Uint8Array, ext: string): Promise<Sheet[]> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-import-'));
+  try {
+    const file = path.join(dir, `import${ext}`);
+    fs.writeFileSync(file, bytes);
+    // cells as the file shows them; a real date cell stays YYYY-MM-DD, which is how the import reads a date
+    return cellsAsShown(await convert.sheets!(file), await convert.sheets!(file, true));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
+  const converted = convertedOnce<Sheet[]>(CONVERTED_KEPT);
+  const workbookSheets = (bytes: Uint8Array, name: string) => {
+    const ext = path.extname(name).toLowerCase() || '.xlsx';
+    return converted(bytes, ext, () => convertWorkbook(convert, bytes, ext));
+  };
   return {
     async read(bytes, name, opts) {
       if (/\.csv$/i.test(name)) return readCsv(bytes, opts);
       if (!isWorkbook(bytes) || !convert.sheets) return fail({ kind: 'invalid', message: 'That file could not be read as a spreadsheet' });
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-import-'));
       try {
-        const file = path.join(dir, `import${path.extname(name).toLowerCase() || '.xlsx'}`); fs.writeFileSync(file, bytes);
-        // cells as the file shows them; a real date cell stays YYYY-MM-DD, which is how the import reads a date
-        const t = tableFrom(cellsAsShown(await convert.sheets(file), await convert.sheets(file, true)), opts);
+        const t = tableFrom(await workbookSheets(bytes, name), opts);
         return t ? ok(t) : fail({ kind: 'invalid', message: 'The file has no rows' });
       } catch (error) {
         return failedAs('invalid', 'That file could not be read as a spreadsheet', error);
       }
-      finally { fs.rmSync(dir, { recursive: true, force: true }); }
     },
     async write(sheetName, rows) {
       if (!convert.workbook) return fail({ kind: 'failed', message: 'Couldn’t build the workbook' });

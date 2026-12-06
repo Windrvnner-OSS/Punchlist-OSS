@@ -24,10 +24,14 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-office('a 2,376-question log is previewed in full, imported, paged and filtered', async () => {
+let questions: string[] = [];
+
+office('a 2,376-question log is previewed in full and imported', async () => {
   pc = profile(program.file, path.join(root, 'pc'), { PUNCHLIST_PROOF_UNHANDLED: path.join(root, 'unhandled.jsonl') });
   await startTeam(pc, root, writeDataRoom(root));
-  const { file, questions } = await qaWorkbook(root);
+  const made = await qaWorkbook(root);
+  const { file } = made;
+  questions = made.questions;
 
   const preview = done(await pc.json('import', 'questions', '--preview', '-f', file, '--deal', '1'));
   expect(preview).toMatchObject({ created: questions.length, updated: 0, skipped: 0, total: questions.length });
@@ -39,7 +43,10 @@ office('a 2,376-question log is previewed in full, imported, paged and filtered'
     '1');
   expect(imported.data).toMatchObject({ created: questions.length, updated: 0 });
   expect(imported.affected).toHaveLength(questions.length);
+}, processTimeout * 6);
 
+// the read-back is its own test: each page is a process of the built program, so it has a budget of its own
+office('every imported question is paged back and filtered', async () => {
   const read = await allPages(pc, (data) => data.items, 'questions', '--deal', '1');
   expect(read.rows).toHaveLength(questions.length);
   expect(new Set(read.rows.map((row: { id: string }) => row.id)).size).toBe(questions.length);

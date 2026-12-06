@@ -77,6 +77,12 @@ office('checklist items are listed, added, grouped, turned off and on, and a fir
   const list = { layer: 'sector', name: 'Solar', items: [{ text: 'The panels carry a warranty' },
     { text: 'The site is surveyed' }] };
   done(await pc.json('add', 'lists', '--list', JSON.stringify(list)));
+  // the list goes out as the Excel template and the same file previews back item for item
+  const template = path.join(root, 'items.xlsx');
+  done(await pc.json('export', 'items', '--layer', 'sector', '--name', 'Solar', '--to', template));
+  const again = done(await pc.json('import', 'items', '--preview', '--layer', 'sector', '--name', 'Solar',
+    '--path', template));
+  expect(again.items.items.map((item: { text: string }) => item.text)).toEqual(list.items.map((item) => item.text));
   const wanted = list.items.map((item) => ({ ...item, from: [{ layer: 'sector', value: 'Solar' }] }));
   done(await pc.json('add', 'items', '--items', JSON.stringify(wanted), '--deal', '1'));
   const items = done(await pc.json('items', '--deal', '1')).items as { id: string; text: string }[];

@@ -227,17 +227,21 @@ export const files: CoverageRow[] = [
     reason: 'Hover, busy marks and dialog chrome are window-only state.',
   },
   {
-    id: 'files#50', command: 'add lists', step: 'public',
+    id: 'files#50', command: 'export items', step: 'public',
+    what: 'Export a master checklist list to an importable Excel template with room for new items.',
+  },
+  {
+    id: 'files#51', command: 'add lists', step: 'public',
     what: 'Bring a list into the firm checklist or replace the matching list.',
     test: 'tests/app/checklistNameRule.test.ts > writes a capitalization-only re-import to the same list',
   },
   {
-    id: 'files#51', command: 'add docs', step: 'public',
+    id: 'files#52', command: 'add docs', step: 'public',
     what: 'Attach a selected file to the deal without adding it to the conversation composer.',
     test: 'tests/host/catalogFiles.test.ts > attachment uses the selected PDF without modifying the composer',
   },
   {
-    id: 'files#52', command: 'scan docs', step: 'public',
+    id: 'files#53', command: 'scan docs', step: 'public',
     what: 'Look for new documents and update the recorded counts for the indexed folders.',
     test:
       'tests/app/lookForNewDocumentsAction.test.ts > follows the run it starts, records its counts and gives finished',

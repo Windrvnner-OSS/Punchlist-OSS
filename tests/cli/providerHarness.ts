@@ -1,0 +1,167 @@
+import { execFile, fork, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
+import { createServer } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import type { KeptMessage } from '../../src/ports';
+import { replaceFixtureSource } from '../desktop/fixtureSource';
+
+const execute = promisify(execFile);
+type Api = 'responses' | 'chat';
+interface FixtureSettings {
+  processWait?: number;
+  northNativeTools?: boolean;
+  busyTries?: number;
+  dropTries?: number;
+}
+type Provider = 'north' | 'openai' | 'azure' | 'gateway';
+
+async function localHttps(root: string, target: URL) {
+  const cert = path.join(root, 'cert.pem');
+  const key = path.join(root, 'key.pem');
+  await execute('openssl', [
+    'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=127.0.0.1',
+    '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', key, '-out', cert,
+  ]);
+  const server = createServer({ cert: await readFile(cert), key: await readFile(key) }, (incoming, outgoing) => {
+    const upstream = request({
+      hostname: target.hostname, port: target.port, path: incoming.url,
+      method: incoming.method, headers: incoming.headers,
+    }, (reply) => {
+      outgoing.writeHead(reply.statusCode ?? 500, reply.headers);
+      reply.on('error', () => outgoing.destroy());
+      reply.pipe(outgoing);
+    });
+    upstream.on('error', () => outgoing.destroy());
+    incoming.pipe(upstream);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = `https://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const close = () => {
+    const closed = once(server, 'close');
+    server.close();
+    server.closeAllConnections();
+    return closed;
+  };
+  return { origin, cert, close };
+}
+
+async function build(root: string, provider: Provider, address: string, api: Api, settings: FixtureSettings) {
+  const source = path.join(root, 'src');
+  await Promise.all([
+    cp('src', source, { recursive: true }), cp('scripts/cli-build.mjs', path.join(root, 'cli-build.mjs')),
+  ]);
+  const control = path.join(source, 'control.ts');
+  const code = await readFile(control, 'utf8');
+  const overrides = {
+    service: provider, address, api, fast: 'model-fast', standard: 'model-standard', thorough: 'model-thorough',
+  };
+  const modelLines = Object.entries(overrides).map(([name, value]) =>
+    `Object.assign(SPEC.models.${name}, { value: ${JSON.stringify(value)} });`);
+  const timingLines = settings.processWait === undefined ? [] : [
+    `Object.assign(SPEC.timings.processWait, { value: ${settings.processWait} });`,
+  ];
+  const retryLines = (['busyTries', 'dropTries'] as const).flatMap((name) => {
+    const count = settings[name];
+    return count === undefined ? [] : [`Object.assign(SPEC.limits.${name}, { value: ${count} });`];
+  });
+  const tools = settings.northNativeTools ? [
+    "Object.assign(SPEC.models.toolCalls, { value: 'native' });",
+    "Object.assign(SPEC.north.hostedTools, { value: ['file_reader'] });",
+  ] : [];
+  const anchor = 'export const control: Control = valuesOf(SPEC);';
+  const sso = 'Object.assign(SPEC.signIn.sso, { value: false });';
+  const configured = [...modelLines, ...timingLines, ...retryLines, ...tools, sso, anchor].join('\n');
+  await writeFile(control, replaceFixtureSource(code, anchor, configured));
+  await execute(process.execPath, ['cli-build.mjs'], { cwd: root });
+}
+
+function run(root: string, env: NodeJS.ProcessEnv, args: string[], input = '') {
+  const child = execFile(process.execPath, [path.join(root, 'dist-cli/punchlist.mjs'), ...args], {
+    env, timeout: 45_000,
+  });
+  child.stdin?.end(input);
+  return new Promise<{ code: number; stdout: string; stderr: string }>((resolve, reject) => {
+    child.on('error', reject);
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (chunk) => { stdout += chunk; });
+    child.stderr?.on('data', (chunk) => { stderr += chunk; });
+    child.once('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
+  });
+}
+
+async function stop(host: ChildProcess) {
+  if (host.exitCode !== null || host.signalCode !== null) return;
+  const exited = once(host, 'exit');
+  if (host.connected) host.send('shutdown', (error) => {
+    if (error && host.exitCode === null) host.kill();
+  });
+  else host.kill();
+  await exited;
+}
+
+export async function providerHarness(
+  provider: Provider, address: string, api: Api = 'responses', settings: FixtureSettings = {},
+) {
+  const target = new URL(address);
+  if (target.protocol !== 'http:' || target.hostname !== '127.0.0.1') throw new Error('Expected a loopback stand-in');
+  await mkdir('out', { recursive: true });
+  const root = await mkdtemp(path.resolve('out/provider-'));
+  let tls: Awaited<ReturnType<typeof localHttps>> | undefined;
+  let host: ChildProcess | undefined;
+  const close = async () => {
+    if (host) await stop(host);
+    await tls?.close();
+    await rm(root, { recursive: true, force: true });
+  };
+  try {
+    tls = await localHttps(root, target);
+    const route = provider === 'azure' ? '/openai/v1' : provider === 'north' ? '' : '/v1';
+    await build(root, provider, tls.origin + route, api, settings);
+    const home = path.join(root, 'home');
+    const shared = path.join(root, 'shared');
+    await mkdir(shared);
+    await writeFile(path.join(shared, 'changes-fixture.jsonl'), '');
+    const env = {
+      PATH: process.env.PATH, APPDATA: root, LOCALAPPDATA: root,
+      PUNCHLIST_HOME: home, NODE_EXTRA_CA_CERTS: tls.cert,
+    };
+    // All inputs are already PDFs, so the lazy converter is never called.
+    host = fork(path.join(root, 'dist-cli/host.mjs'), [home, 'soffice', 'setup'], {
+      env, execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    });
+    const [hello] = await Promise.race([
+      once(host, 'message'),
+      once(host, 'exit').then(() => { throw new Error('Host exited during startup'); }),
+    ]);
+    if (hello.kind !== 'hello') throw new Error(JSON.stringify(hello));
+    const invoke = (args: string[], input?: string) => run(root, env, [...args, '--format', 'json'], input);
+    const ok = async (args: string[], input?: string) => {
+      const result = await invoke(args, input);
+      if (result.code !== 0) throw new Error(`${args[0]} failed: ${result.stdout} ${result.stderr}`);
+      return JSON.parse(result.stdout).data;
+    };
+    const setup = async (key: string) => {
+      await ok(['login'], key + '\n');
+      await ok(['team', '--folder', shared]);
+      await ok(['add', 'deals', '--name', 'Provider Proof', '--folders', '[]']);
+      await ok(['open', '1']);
+    };
+    const saved = async (messageId: string) => {
+      const files = (await readdir(shared)).filter((name) => /^talk-.*\.jsonl$/.test(name));
+      const logs = await Promise.all(files.map((name) => readFile(path.join(shared, name), 'utf8')));
+      const lines = logs.flatMap((log) => log.trim().split('\n')
+        .map((line) => JSON.parse(line) as { m?: KeptMessage }));
+      return lines.reverse().find((line) => line.m?.id === messageId)?.m;
+    };
+    return { root, setup, close, ok, invoke, saved };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
