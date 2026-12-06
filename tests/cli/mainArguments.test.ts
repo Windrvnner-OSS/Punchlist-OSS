@@ -189,7 +189,7 @@ test('conflicts accepts no deal and still accepts an explicit deal number', asyn
   expect(await go('conflicts', '--kind', 'firmList', '--format', 'json')).toBe(0);
   expect(await go('conflicts', '--deal', '1')).toBe(0);
   expect(wrote('Conflicts')).toEqual([
-    { name: 'Conflicts', input: { kind: 'firmList' } },
-    { name: 'Conflicts', input: { deal: 'd_a' } },
+    { name: 'Conflicts', input: { kind: 'firmList' }, includeActionPaths: true },
+    { name: 'Conflicts', input: { deal: 'd_a' }, includeActionPaths: true },
   ]);
 });
