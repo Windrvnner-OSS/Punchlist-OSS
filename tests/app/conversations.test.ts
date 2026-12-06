@@ -1,22 +1,20 @@
-import { addToSources, ask, attachFiles } from './conversationFixtures';
-import { control } from '../../src/control';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { ask } from './conversationFixtures';
 import { retryConversation } from '../../src/app/conversationControls';
-import { windowCatalog } from '../../src/app/windowCatalog';
 import { applyShownAnswer, shownAnswer } from './shownAnswerFixture';
-import { runNoticeAction } from './runNoticeAction';
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
-import { mockAi, mockFirstPass, mockAttachedId } from '../../src/adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
+import { mockAi, mockFirstPass } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
 import { CreateFinding } from '../../src/app/commands/findings';
-import { convKey, conversationDocs, docIndex, answerText, type Scope } from '../../src/app/conversations';
-import { checkedOffer, runOffer } from '../../src/app/answerOffer';
+import { convKey, answerText, type Scope } from '../../src/app/conversations';
+import { checkedOffer } from '../../src/app/answerOffer';
 import { SetDealMember } from '../../src/app/commands/members';
 import { dealFindings, type Message } from '../../src/app/state';
-import type { AiService, DocumentService, Loaded } from '../../src/ports';
-import { ok, fail } from '../../src/domain/result';
+import type { AiService, Loaded } from '../../src/ports';
+import { ok, fail, resultValue } from '../../src/domain/result';
 import type { SuggestedEntry } from '../../src/domain/suggested';
 import { deal, make } from './conversationsKit';
 import { dealList } from '../backend/dealList';
@@ -173,18 +171,6 @@ describe('conversations', () => {
     expect(s2.get().threads[convKey({ kind: 'deal', dealId })][1].state).toBe('failed');
   });
 
-  it('lists the documents a conversation refers to, one entry per page, and finds a source in it', async () => {
-    const { store, repo } = make(); const dealId = await deal(store);
-    await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20);
-    const f = dealFindings(store.get(), dealId).find((x) => /Lock-up/.test(x.title))!;
-    const scope: Scope = { kind: 'finding', dealId, findingId: f.id };
-    await ask(store, scope, 'Why does this matter?');
-    const docs = conversationDocs(store.get(), scope);
-    expect(docs.map((d) => d.doc)).toEqual(['Credit agreement (draft 1).pdf', 'Term sheet (signed).pdf']); // the answer cites the same pages: no duplicates
-    expect(docIndex(docs, f.sources[1])).toBe(1);                                             // found by the document's id
-    expect(docIndex(docs, { doc: 'Term sheet (signed).pdf', loc: 'p. 6', docId: 'doc_another_file_with_that_name' })).toBe(0); // a different file with the same name is not this one
-  });
-
   it('use as response records the text with chat provenance and leaves the status for a person ' +
     '', async () => {
     const { store } = make(); const dealId = await deal(store);
@@ -311,97 +297,32 @@ describe('conversations', () => {
 
 });
 
-describe('attachments', () => {
-  it('attaching on a finding changes nothing on the finding; it joins the sources only when the person says so, with Undo', async () => {
-    const { store } = make(); const a = await deal(store, 'Datum');
-    await store.dispatch(CreateFinding, { dealId: a, title: 'x', workstream: 'Legal' }); const f = dealFindings(store.get(), a)[0];
-    const conv = convKey({ kind: 'finding', dealId: a, findingId: f.id });
-    await attachFiles(store, { dealId: a, findingId: f.id, conv }, [new File(['x'], 'side-letter.pdf')]); await sleep(30);
-    const att = store.get().ui.attachments[0];
-    expect(att).toMatchObject({ dealId: a, conv, state: 'done', doc: 'side-letter.pdf' });
-    expect(store.get().findings[f.id]).toEqual(f);                       // not a field touched
-    const r = await addToSources(store, a, f.id, { doc: att.doc!, docId: att.docId! });
-    const after = store.get().findings[f.id];
-    expect(after.sources).toEqual([{ doc: 'side-letter.pdf', loc: '', docId: att.docId }]);   // no page is guessed
-    expect(store.get().ui.toasts.at(-1)).toMatchObject({ text: 'side-letter.pdf added to the finding’s sources', action: { label: 'Undo' } });
-    await addToSources(store, a, f.id, { doc: att.doc!, docId: att.docId! });                  // twice is once
-    expect(store.get().findings[f.id].sources).toHaveLength(1);
-    await store.undo((r as any).value.opId);
-    expect(store.get().findings[f.id].sources).toEqual([]);
-  });
-
-  it('an attachment belongs to one conversation: another finding and the deal chat do not see or send it; the message records it', async () => {
-    const seen: any[] = [];
-    const { store } = make({ ai: { answer: async (i) => { seen.push(i.attachments); return ok({ text: 'ok', sources: [] }); } } });
-    const a = await deal(store, 'Datum');
-    await store.dispatch(CreateFinding, { dealId: a, title: 'one', workstream: 'Legal' }); await store.dispatch(CreateFinding, { dealId: a, title: 'two', workstream: 'Legal' });
-    const [f1, f2] = dealFindings(store.get(), a);
-    const s1 = { kind: 'finding' as const, dealId: a, findingId: f1.id }, s2 = { kind: 'finding' as const, dealId: a, findingId: f2.id }, sd = { kind: 'deal' as const, dealId: a };
-    await attachFiles(store, { dealId: a, findingId: f1.id, conv: convKey(s1) }, [new File(['x'], 'one.pdf')]); await sleep(30);
-    await ask(store, s2, 'other finding'); await ask(store, sd, 'deal chat');
-    expect(seen).toEqual([[], []]);
-    expect(store.get().ui.attachments.map((x) => x.name)).toEqual(['one.pdf']);
-    await ask(store, s1, 'this one');
-    expect(seen[2]).toEqual([{ doc: 'one.pdf', docId: mockAttachedId(a, 'one.pdf', new TextEncoder().encode('x')) }]);
-    expect(store.get().ui.attachments).toEqual([]);
-    expect(store.get().threads[convKey(s1)][0].attached).toEqual([{ doc: 'one.pdf', docId: mockAttachedId(a, 'one.pdf', new TextEncoder().encode('x')) }]);
-    expect(store.get().threads[convKey(sd)][0].attached).toBeUndefined();
-  });
-
-  it('a failed attach retries against the original deal even after the person has moved on', async () => {
-    let failOnce = true; const calls: string[] = [];
-    const docs: Partial<DocumentService> = { attach: async (dealId, file) => { calls.push(dealId); if (failOnce) { failOnce = false; return fail({ kind: 'failed', message: 'x' }); } return ok({ doc: file.name, docId: 'doc_test' }); } };
-    const { store } = make({ docs }); const a = await deal(store, 'Datum');
-    await attachFiles(store, { dealId: a, conv: convKey({ kind: 'deal', dealId: a }) }, [new File(['x'], 'proseware-confidential.pdf')]); await sleep(20);
-    const toast = store.get().ui.toasts.find((t) => /Couldn’t attach/.test(t.text))!;
-    expect(toast.text).toMatch(/Project Datum/);
-    store.ui({ route: { name: 'home' } });                // the person navigates away
-    await runNoticeAction(store, toast.action);
-    expect(calls).toEqual([a, a]);
-    expect(store.get().ui.attachments[0].dealId).toBe(a);
-  });
-
-  it('sending takes only the attachments of that deal and leaves others in place', async () => {
-    const seen: any[] = [];
-    const { store } = make({ ai: { answer: async (i) => { seen.push(i.attachments); return ok({ text: 'ok', sources: [] }); } } });
-    const a = await deal(store, 'Datum'); await store.dispatch(CreateDeal, { name: 'Other', folders: [] }); const b = Object.values(store.get().deals).find((d) => d.name === 'Project Other')!.id;
-    await attachFiles(store, { dealId: a, conv: convKey({ kind: 'deal', dealId: a }) }, [new File(['x'], 'a.pdf')]); await attachFiles(store, { dealId: b, conv: convKey({ kind: 'deal', dealId: b }) }, [new File(['x'], 'b.pdf')]); await sleep(30);
-    await ask(store, { kind: 'deal', dealId: a }, 'with file');
-    expect(seen[0]).toEqual([{ doc: 'a.pdf', docId: mockAttachedId(a, 'a.pdf', new TextEncoder().encode('x')) }]);
-    expect(store.get().ui.attachments.map((x) => x.name)).toEqual(['b.pdf']);
-  });
-  it('Retry asks only with every file the question had: one gone is named and nothing is asked (#671)', async () => {
-    const seen: { docId: string }[][] = []; let answers = 0; let gone: string[] = [];
-    const answer: AiService['answer'] = async (i) => {
-      seen.push(i.attachments ?? []);
-      return answers++ ? ok({ text: 'ok', sources: [] }) : fail({ kind: 'failed', message: 'down' });
-    };
-    const unsendable = async (_dealId: string, ids: string[]) => ok(ids.filter((id) => gone.includes(id)));
-    const { store } = make({ ai: { answer }, docs: { unsendable } });
-    const a = await deal(store, 'Datum'); const scope: Scope = { kind: 'deal', dealId: a };
-    const files = Array.from({ length: control.limits.docsPerCall }, (_, index) =>
-      new File([String(index)], `Consent ${index + 1}.pdf`));
-    await attachFiles(store, { dealId: a, conv: convKey(scope) }, files); await sleep(30);
-    await ask(store, scope, 'Do the consents cover the change of control?');
-    const failed = store.get().threads[convKey(scope)].at(-1)!; expect(failed.state).toBe('failed');
-    gone = [seen[0][0].docId];
-    await retryConversation(store, convKey(scope), failed.id);
-    expect(seen).toHaveLength(1); expect(store.get().threads[convKey(scope)].at(-1)!.state).toBe('failed');
-    expect(store.get().ui.toasts.at(-1)?.text).toBe('Couldn’t find Consent 1.pdf — attach it again');
-    gone = [];
-    const retry = () => retryConversation(store, convKey(scope), failed.id);
-    await Promise.all([retry(), retry()]);
-    expect(seen.map((x) => x.length)).toEqual([control.limits.docsPerCall, control.limits.docsPerCall]);
-    expect(store.get().threads[convKey(scope)].at(-1)!.state).toBe('done');
-  });
-  it('no more files are attached to one message than one call takes; the rest are not attached, and the person is told', async () => {
-    const { store } = make(); const a = await deal(store, 'Datum'); const conv = convKey({ kind: 'deal', dealId: a });
-    const files = (n: number, from = 0) => Array.from({ length: n }, (_x, i) => new File(['x'], `f${from + i}.pdf`));
-    await attachFiles(store, { dealId: a, conv }, files(6)); await attachFiles(store, { dealId: a, conv }, files(4, 6)); await sleep(30);
-    const attached = store.get().ui.attachments.filter((attachment) => attachment.conv === conv);
-    expect(attached).toHaveLength(control.limits.docsPerCall);
-    expect(store.get().ui.toasts.at(-1)!.text).toBe('2 not attached: 8 files is the most for one message');
-  });
+it('a staged chat file joins a finding only on request, once, and can be undone', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  resultValue(await store.dispatch(CreateFinding, { dealId, title: 'Original', workstream: 'Legal' }));
+  const [finding] = dealFindings(store.get(), dealId);
+  const session = createCatalogSession(store);
+  try {
+    const doc = 'Side letter.pdf';
+    const attached = resultValue(await session.dispatch({
+      name: 'AttachChatFile', input: { dealId, finding: finding.id }, fileGrant: 'selection',
+    }, () => ok({ name: doc, arrayBuffer: async () => Uint8Array.of(1).buffer })));
+    if (attached.kind !== 'action') throw new Error('Expected attached metadata');
+    const { docId } = attached.data as { docId: string };
+    expect(store.get().findings[finding.id]).toEqual(finding);
+    const request = { name: 'AttachDocumentToFinding', input: { dealId, findingId: finding.id, doc, docId } };
+    const added = resultValue(await session.dispatch(request));
+    if (added.kind !== 'command') throw new Error('Expected a finding write');
+    expect(store.get().findings[finding.id].sources).toEqual([{ doc, loc: '', docId }]);
+    await session.dispatch(request);
+    expect(store.get().findings[finding.id].sources).toHaveLength(1);
+    expect(await session.dispatch({ name: 'Undo', input: { opId: added.opId } })).toMatchObject({ ok: true });
+    expect(store.get().findings[finding.id].sources).toEqual([]);
+  } finally {
+    session.dispose();
+    await store.quiesce();
+  }
 });
 
 describe('actions the model offers under its answer (#1054)', () => {
@@ -438,25 +359,5 @@ describe('actions the model offers under its answer (#1054)', () => {
     await ask(odd, oddScope, 'Take me to the checklist');
     expect(odd.get().threads[convKey(oddScope)][1]).toMatchObject({ text: 'Here it is.', state: 'done' });
     expect(odd.get().threads[convKey(oddScope)][1].offer).toBeUndefined();
-  });
-  it('runs only when pressed, checks the deal again then, and runs nothing read-only', async () => {
-    const { store } = make(); const dealId = await deal(store, 'Kestrel'); const navigate = vi.fn();
-    runOffer(store, { kind: 'page', dealId, page: 'qa' }, navigate);
-    expect(navigate).toHaveBeenCalledWith(`qa-${dealId}`);
-    runOffer(store, { kind: 'unresolved', dealId }, navigate);
-    expect(store.get().ui.dialog).toEqual({ kind: 'addUnresolved', dealId });
-    runOffer(store, { kind: 'page', dealId: 'd_gone', page: 'qa' }, navigate);
-    expect(navigate).toHaveBeenCalledTimes(1);
-    expect(store.get().ui.toasts.at(-1)!.text).toBe('That deal has been deleted');
-    // a deal taken off the person's list keeps its conversations, and their offers run as its slash commands do
-    await store.dispatch(SetDealMember, { dealId, on: false });
-    store.ui({ dialog: null });
-    runOffer(store, { kind: 'unresolved', dealId }, navigate);
-    expect(store.get().ui.dialog).toEqual({ kind: 'addUnresolved', dealId });
-    runOffer(store, { kind: 'page', dealId, page: 'qa' }, navigate);
-    expect(navigate).toHaveBeenCalledTimes(2);
-    vi.spyOn(store, 'readOnly').mockReturnValue('Read-only');
-    runOffer(store, { kind: 'page', dealId, page: 'qa' }, navigate);
-    expect(navigate).toHaveBeenCalledTimes(2);
   });
 });

@@ -8,7 +8,7 @@
  *                       that changes on each save, and has to be carried by the sync client, stays small.
  *   local folder    install.json    this copy's random id, and the shared folder it is for (another folder, another id)
  *                   changes-…       a full copy of each of its own change files, outside the synced folder
- *                   ops.json        the undo journal, which stays on this PC (on the desktop ops-<id>.json, one for each shared folder)
+ *                   ops.json        the local undo journal (ops-<id>.json, one for each shared folder)
  *
  * No file is ever written by two PCs, so the sync client has nothing to reconcile. A file that turns up twice (a cloned
  * install, a restored folder, a conflict copy) is read like any other: lines are told apart by what they say, not by
@@ -66,7 +66,7 @@ export interface LogRepositoryOptions {
    * files, its undo journal) is put into the new one.
    */
   place?: string;
-  /** where the undo journal (`ops.json`) is kept, if not in `local`: the browser demo keeps it where all its tabs share it */
+  /** override the local directory for the undo journal */
   journal?: Pick<Folder, 'read' | 'write'>;
   /** whether this PC's files are in touch with the shared folder (OneDrive running, the folder reachable): the shell asks Windows */
   inTouch?: () => boolean | Promise<boolean>;
@@ -174,7 +174,7 @@ function hasReadPreconditions(tx: Transaction): boolean {
 const UNREADABLE = { kind: 'unreachable' as const, message: 'The Punchlist folder cannot be read' };
 /**
  * what they are told when the folder can be read but one of the files needed cannot be opened just now (a sync client holding
- * it): not "unreachable", which the window takes for being offline, since nothing is wrong with the connection
+ * it): not "unreachable", which the Store treats as offline, since nothing is wrong with the connection
  */
 const LOCKED = { kind: 'failed' as const, message: 'Part of the Punchlist folder can’t be opened just now. Try again in a moment.' };
 /** The folder could not be listed: the failure that says so, with the text of what was thrown (#1646). */
@@ -182,13 +182,15 @@ const unreadable = (error: unknown): Failure => ({
   ...UNREADABLE,
   message: `${UNREADABLE.message}: ${errorText(error)}`,
 });
-// Said on screen as they are (an Undo's refusal, say), so they name no record id: the failure carries it as `recordId`.
+// Reported verbatim to the caller (an Undo's refusal, say), so they name no record id: the failure carries it as
+// `recordId`.
 // A held draft's notice tells this refusal apart by its type (`versionsOpen`), not by its words.
 const TWO_VERSIONS = 'Another PC changed this at the same time, and nobody has chosen between the two versions yet, so nothing was changed';
 /**
  * Is this a kind whose versions a person is asked to choose between? Only those refuse a write while the choice is open.
  * A deletion note or a person's own list of deals can have two versions too (a record deleted on two PCs writes two
- * notes), but no screen offers a choice between them, so refusing would shut the record for good: a deleted record could
+ * notes), but the catalog offers no choice between them, so refusing would shut the record for good: a deleted
+ * record could
  * never be restored, and a delete beside an edit could never be chosen between. A write to such a kind is
  * taken when the writer had seen every version there is (`seen` on the write); it is based on all of them, so it
  * replaces them all, on every PC. One that had not seen them all is refused as a conflict, to be read again first.
@@ -248,7 +250,7 @@ export class LogRepository implements Repository {
    * Start-up reads the deals first and each deal's files in the background; an opened deal jumps the queue (decisions:
    * Storage). The deals and the list of them (`_`), and any file whose deal its name does not tell, are read before the
    * constructor returns. Each deal's files are then read one deal at a time, between other work. A deal asked for before
-   * its turn (opened in the window, read by a check, written to) is read at once, so nothing is ever judged or shown from
+   * its turn (loaded by a command, read by a check, written to) is read at once, so nothing is judged or shown from
    * a deal only partly read.
    */
   private readScopes = new Set<string>();
@@ -304,9 +306,9 @@ export class LogRepository implements Repository {
     // the number of its last line, from its own copy of every deal's files: a change written before a deal is read must not
     // reuse a number. A line starts {"v":1,"schema":…,"pc":"<id>","seq":N, so the first "seq" in it is the line's own
     for (const l of this.ownLines) { const m = /"seq":(\d+)/.exec(l); if (m) this.seq = Math.max(this.seq, Number(m[1])); }
-    // The undo journal speaks of one folder's records: undone in another folder, it would write them there. On the desktop
+    // The undo journal speaks of one folder's records: undone in another folder, it would write them there. The host
     // (which names its shared folder) each folder's install id has a journal file of its own, so a change of folder moves
-    // nothing, and no step of one can lose Undo. The browser demo's tabs share one journal.
+    // nothing, and no step of one can lose Undo.
     this.ops = new Journal(o.journal ?? o.local, this.clock, o.place ? `ops-${id}.json` : 'ops.json');
     if (o.inTouch) try { const t = JSON.parse(o.local.read('touch.json') ?? '{}'); if (typeof t?.outSince === 'string') this.outSince = t.outSince; } catch { /* in touch, as far as is known */ }
     this.restore();
@@ -315,7 +317,7 @@ export class LogRepository implements Repository {
     // Each is marked succeeded, so it is not offered for a Retry that would do it twice. Read from the copy kept here,
     // not the shared files, since a deal's files are read only later, in the background.
     // A journal that cannot be read just now (another program holding it) is settled at its first good read instead, before
-    // anything reads or writes an entry, so the window never takes such an entry for interrupted.
+    // anything reads or writes an entry, so the Store never takes such an entry for interrupted.
     const settle = () => this.settleWrittenOperations();
     if (this.ops.readable()) settle(); else this.settle = settle;
     // where each of its own files has got to
@@ -378,7 +380,7 @@ export class LogRepository implements Repository {
   /**
    * Read a deal's files now, ahead of its turn; false when the shared folder cannot be listed, and the deal stays unread. The
    * deal's own records are not announced, since every way of reading them comes here first; a record read before (a deal, the
-   * list of them, a record of a deal already read) that changes with it is, so the window takes in the new version. That
+   * list of them, a record of a deal already read) that changes with it is, so the Store takes in the new version. That
    * happens when a change was held back because part of it was built on this deal's lines (a deal's edit that also changes
    * its checklist items, say).
    */
@@ -395,8 +397,8 @@ export class LogRepository implements Repository {
     }
     const changed = new Set<string>(); const whole = this.readFiles(mine, changed);
     if (!whole) this.miss = LOCKED;
-    // A file of the deal that cannot be opened just now leaves the deal unread: a read of it fails, not as unreachable (the window
-    // offers Retry) and a change to it is refused, rather than either going by part of it. The files that did open
+    // A file that cannot be opened leaves the deal unread. Refuse the read or write rather than use partial data.
+    // The files that did open
     // are kept, so a later try opens only the rest. There is no giving up: a deal read without one of its files would show
     // as complete when it is not, and a change made to it then could clash or repeat a question's number.
     if (!whole) { this.tellEarlier(changed, scope); return false; }
@@ -502,7 +504,7 @@ export class LogRepository implements Repository {
   }
   /**
    * This PC's id in this shared folder, from its own change files, when what it kept about itself is lost. An id is
-   * taken only when it is recorded for this folder (`place-<id>.json`, on the desktop, which names its folder), with a copy
+   * taken only when it is recorded for this folder (`place-<id>.json`, which names its folder), with a copy
    * kept here of every file it has in the folder, and no whole line there under that id that the copies here do not hold:
    * its lines are written here first, so such a line is another PC writing under that id (this local folder was copied from
    * it). An id it is known to use in another folder, or to have left behind in one, is passed over. Of several, the one
@@ -641,7 +643,7 @@ export class LogRepository implements Repository {
     this.keepPlaceRecord(this.id, true);
     try { this.keepInstall(JSON.stringify(this.install((this.o.newId ?? (() => globalThis.crypto.randomUUID()))()))); } catch { /* the check runs again at the next start */ }
   }
-  /** Tell whoever is watching about a record written here by something other than the window (the first pass writing a finding). */
+  /** Notify watchers of a write outside the Store, such as a finding from the first pass. */
   announce(kind: RecordKind, id: string) { for (const w of this.watchers) w({ kind, id }); }
   /** set by close: a change that arrives later (a check finishing after the shared folder was changed) is refused, not written */
   private closed = false;
@@ -1068,7 +1070,7 @@ export class LogRepository implements Repository {
     const shared = hasSharedChanges(asked, writes, deletes);
     if (!shared && !hasReadPreconditions(asked)) return this.saveJournal(opTx);
 
-    // Without a window observation, use what this PC had seen before refreshing.
+    // Without a caller's observation, use what this PC had seen before refreshing.
     const seen = asked.purgeDeal ? asked.seen ?? this.view.seenNow() : undefined;
     const ready = this.prepareCommit(asked, writes, deletes, seen);
     if (!ready.ok) return ready;
@@ -1254,7 +1256,7 @@ export class LogRepository implements Repository {
   }
 
   private tellForwarded({ asHad, moved, writes, deletes }: PreparedChange) {
-    // The window needs the recovered copy and the records that changed in it.
+    // The Store needs the recovered copy and the records that changed in it.
     if (asHad.size) {
       for (const watcher of this.watchers) watcher({ kind: 'sync', id: '' });
     }
@@ -1366,7 +1368,7 @@ export class LogRepository implements Repository {
 
   /**
    * A save to a deleted deal that nothing would keep: a person's place on it (members are not copied), or anything
-   * once this PC's recovered copy was deleted too (#222). It is refused, so the window keeps what was typed.
+   * once this PC's recovered copy was deleted too (#222). It is refused, so the caller can keep the submitted text.
    */
   private lateWriteDropped(record: Write | Delete, copyId: string): boolean {
     if (!('data' in record)) return false;

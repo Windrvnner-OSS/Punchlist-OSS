@@ -7,10 +7,9 @@ import path from 'node:path';
 import { composeBackend, type Backend } from '../../src/backend/compose';
 import { StandInService, type ModelService } from '../../src/backend/service';
 import { Store } from '../../src/app/store';
-import { COMMANDS } from '../../src/app/commands/all';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { MemoryLocal } from '../../src/adapters/local';
-import { ulidIds } from '../../src/adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
+import { ulidIds } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { startIndexing } from '../../src/app/indexing';
 import type { Checklist, Timing } from '../../src/backend/ai';
@@ -39,12 +38,6 @@ export function carry(a: string, b: string) {
   }
 }
 
-/** the shell's scheduler: a frame, looked up when it is asked for, so a test can stand in for the frame (peerRender) */
-const onFrame = (fn: () => void) => {
-  const frame = requestAnimationFrame(fn);
-  return () => cancelAnimationFrame(frame);
-};
-
 export interface PcApp { backend: Backend; store: Store; service: ModelService; dirs: { shared: string; local: string; work: string } }
 /** one PC: its own local and work folders, its copy of the sync folder, the real backend, and the app's store on it */
 export async function pcApp(root: string, name: string, o: {
@@ -65,9 +58,9 @@ export async function pcApp(root: string, name: string, o: {
   });
   const store = new Store({
     repo: backend.repo, ai: backend.ai, docs: backend.docs, session: backend.session,
-    fs: { pickFolders: null, pathFor: null } as any, sheets: csvCodec, local: new MemoryLocal(),
+    fs: {}, sheets: csvCodec, local: new MemoryLocal(),
     clock: { now: () => new Date().toISOString() }, ids: ulidIds,
-  }, COMMANDS, { schedule: onFrame });
+  });
   await store.boot();
   return { backend, store, service: o.service, dirs };
 }

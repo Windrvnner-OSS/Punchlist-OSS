@@ -150,7 +150,9 @@ test('login reads status before it reads an enabled key from the pipe and never 
 test('login never prints a refused key', async () => {
   const refused = setup({
     stdin: 'sk-secret-456\n',
-    reply: (request) => isSignInStatus(request) ? undefined : fail(invalid('The key sk-secret-456 was not accepted')),
+    reply: ({ input }) => 'key' in (input as object)
+      ? fail(invalid('The key sk-secret-456 was not accepted'))
+      : undefined,
   });
   expect(await refused.go('login', '--format', 'json')).toBe(1);
   expect(refused.out.join('') + refused.err.join('')).not.toContain('sk-secret-456');
@@ -158,8 +160,8 @@ test('login never prints a refused key', async () => {
 });
 
 test.each([
-  { signedIn: false, sso: true, apiKey: false },
   { signedIn: false, sso: true, apiKey: 'true' },
+  { signedIn: false, sso: 'true', apiKey: false },
   { signedIn: false, sso: true },
   undefined,
 ])('login shows status without prompting for a key when given %j', async (data) => {
@@ -189,6 +191,21 @@ test('login --status does not ask for a key even when key sign-in is enabled', a
   expect(calls).toEqual([{ name: 'SignIn', input: { status: true } }]);
   expect(JSON.parse(out.join('')).data.apiKey).toBe(true);
   expect(err.join('')).toBe('');
+  expect(stdin.readableEnded).toBe(false);
+});
+
+test('login starts account-only single sign-on without prompting for a key', async () => {
+  const { go, calls, err, stdin } = setup({
+    stdin: 'sk-unused\n',
+    tty: true,
+    reply: ({ input }) => action({ signedIn: 'sso' in (input as object), sso: true, apiKey: false }),
+  });
+  expect(await go('login', '--format', 'json')).toBe(0);
+  expect(calls).toEqual([
+    { name: 'SignIn', input: { status: true } },
+    { name: 'SignIn', input: { sso: true } },
+  ]);
+  expect(err.join('')).not.toContain('API key:');
   expect(stdin.readableEnded).toBe(false);
 });
 
@@ -224,7 +241,7 @@ test('login takes one way at a time, and the address is never an argument', asyn
 
 test('what cannot be understood is a usage error and sends nothing', async () => {
   const cases = [
-    ['questions', '--help', '--bogus=x'], ['deals', '--bogus=x'], ['login', '--key', 'dummy'],
+    ['questions', '--help', '--bogus=x'], ['deals', '--bogus=x'], ['login', '--key', 'dummy'], ['login', '--callback', 'not-an-argument'],
     ['questions', '--bogus', 'x', '--deal', '1'], ['questions', '--format', 'xml'], ['questions', '--deal'],
     ['questions', '--from', '--deal', '1'],
   ];

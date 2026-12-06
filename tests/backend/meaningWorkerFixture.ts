@@ -1,5 +1,5 @@
 import { workerData } from 'node:worker_threads';
-import { serveMeaningWorker } from '../../src/desktop/meaningWorker';
+import { serveMeaningWorker } from '../../src/host/meaningWorker';
 import type { MeaningEncoder } from '../../src/backend/meaningSearch';
 
 const gate = new Int32Array(workerData.gate);

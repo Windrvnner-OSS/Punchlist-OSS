@@ -1,9 +1,9 @@
 // @vitest-environment node
 // Reading a cited page is an action: it always reads the page and returns it as data (#1629).
 import { describe, expect, it } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
-import { mockDocId } from '../../src/adapters/mocks';
+import { mockDocId } from '../adapters/mocks';
 import { make } from './dealKit';
 import { CreateDeal } from '../../src/app/commands/deals';
 

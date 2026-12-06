@@ -1,3 +1,4 @@
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 // @vitest-environment node
 // The suggested open question under a chat answer is the one the model proposed when the answer finished (#1120);
 // code picks the candidates and keeps one question per answer, the newest answer winning.
@@ -10,7 +11,6 @@ import { convKey, type Scope } from '../../src/app/conversations';
 import { suggestedCards } from '../../src/app/suggestedQuestion';
 import { Store } from '../../src/app/store';
 import { localConversations } from '../../src/app/threads';
-import { windowCatalog } from '../../src/app/windowCatalog';
 import { conversationLog } from '../../src/backend/conversationLog';
 import { fail, ok } from '../../src/domain/result';
 import type { AiService, ConversationStore } from '../../src/ports';
@@ -217,7 +217,7 @@ it('offers each question under the newest answer that proposed it, and never one
   const operating = env.byText(OPERATING);
   expect([...env.cards().keys()]).toEqual([second.id]);
   expect(env.cards().get(second.id)).toMatchObject([{ question: { id: operating.id } }]);
-  val(await windowCatalog(env.store).dispatch({
+  val(await createCatalogSession(env.store).dispatch({
     name: 'DismissSuggestion',
     input: { conversation: convKey(env.scope), answerId: second.id, questionId: operating.id },
   }));
@@ -307,7 +307,7 @@ it('edited back to the same text, the proposal holds again; a dismissal stays by
   val(await edit(OPERATING));
   expect(env.cards().get(answer.id)?.map(({ question }) => question.id)).toEqual([q.id]);
   // put away, then reworded and put back: it was put away for this answer and question, so it stays away
-  val(await windowCatalog(env.store).dispatch({
+  val(await createCatalogSession(env.store).dispatch({
     name: 'DismissSuggestion', input: { conversation: convKey(env.scope), answerId: answer.id, questionId: q.id },
   }));
   val(await edit('Which lock-up ratio was agreed?'));

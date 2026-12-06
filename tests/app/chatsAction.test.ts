@@ -8,7 +8,7 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { ok, resultValue } from '../../src/domain/result';
 import { deal, make } from './conversationsKit';
 
-test('lists and reads saved conversations through the desktop catalog, including after restart', async () => {
+test('lists and reads saved conversations through the host catalog, including after restart', async () => {
   const sources = [{ doc: 'Lease.pdf', docId: 'lease', loc: 'p. 2', quote: 'The lease term is ten years.' }];
   const { store, kv, local } = make({ ai: { answer: async () => ok({ text: 'Ten years.', sources }) } });
   const dealId = await deal(store);
@@ -17,7 +17,7 @@ test('lists and reads saved conversations through the desktop catalog, including
     if (!accepted.ok) throw new Error(accepted.error.message);
     await accepted.value.done;
   }
-  const session = createCatalogSession(store, { kind: 'desktop' });
+  const session = createCatalogSession(store);
   expect(await session.dispatch({ name: 'Chats', input: { deal: dealId, text: 'leas' } })).toMatchObject({
     ok: true, value: { data: { items: [{ number: 2, title: 'Check the lease' }] } },
   });
@@ -34,11 +34,11 @@ test('lists and reads saved conversations through the desktop catalog, including
   });
   const again = make({ kv, local });
   await again.store.boot();
-  const restarted = createCatalogSession(again.store, { kind: 'desktop' });
+  const restarted = createCatalogSession(again.store);
   expect(await restarted.dispatch(request)).toEqual(transcript);
 });
 
-test('shows the live research of an answer started by another desktop session', async () => {
+test('shows the live research of an answer started by another host session', async () => {
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
   const live = { steps: [{ kind: 'search' as const, text: 'Searching the lease', result: '', done: false }], ms: 20 };
@@ -51,8 +51,8 @@ test('shows the live research of an answer started by another desktop session', 
     research: async () => ok(live),
   } });
   await store.boot();
-  const writer = createCatalogSession(store, { kind: 'desktop' });
-  const reader = createCatalogSession(store, { kind: 'desktop' });
+  const writer = createCatalogSession(store);
+  const reader = createCatalogSession(store);
   const request = { name: 'Chats', input: { chat: '1' } };
   try {
     expect(await writer.dispatch({
@@ -86,7 +86,7 @@ test('names a pending reply that waits for sign-in', async () => {
   const get = store.get.bind(store);
   const signin = { out: true, sso: true, apiKey: true };
   const state = vi.spyOn(store, 'get').mockImplementation(() => ({ ...get(), signin }));
-  const session = createCatalogSession(store, { kind: 'desktop' });
+  const session = createCatalogSession(store);
   const read = () => session.dispatch({ name: 'Chats', input: { chat: 'all' } });
   const withoutWait = expect.not.objectContaining({ waitingForSignIn: expect.anything() });
   const withMessages = (...messages: unknown[]) => ({ ok: true, value: { data: { messages } } });
@@ -135,7 +135,7 @@ test("says which sent files can be added to the finding's sources", async () => 
     attached: [lease, amendment],
   };
   for (const key of [finding, onDeal, onQuestion]) store.setThread(key, [sent]);
-  const session = createCatalogSession(store, { kind: 'desktop' });
+  const session = createCatalogSession(store);
   const addSources = async (file: typeof lease) => resultValue(await session.dispatch({
     name: 'AttachDocumentToFinding', input: { dealId, findingId, ...file },
   }));

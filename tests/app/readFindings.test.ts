@@ -1,7 +1,7 @@
 // ListFindings and GetFinding: a deal's findings, paged and read by id (#1616).
 import { describe, expect, it } from 'vitest';
 import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { dealFindings, groupedFindings } from '../../src/app/state';

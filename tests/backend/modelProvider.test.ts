@@ -1,0 +1,41 @@
+// @vitest-environment node
+import { expect, it } from 'vitest';
+import { envKey, modelService } from '../../src/backend/model';
+import { StandInService } from '../../src/backend/service';
+
+it('runs on Claude when a key is in the environment of a live run, every tier on the fast model unless routing is asked for', async () => {
+  expect(modelService({ env: {} }).service).toBeInstanceOf(StandInService);
+  const blankKey = { PUNCHLIST_LIVE: '1', PUNCHLIST_AI_KEY: '  ' };
+  expect(modelService({ env: blankKey }).service).toBeInstanceOf(StandInService);
+  const claude = modelService({ env: { PUNCHLIST_LIVE: '1', PUNCHLIST_AI_KEY: 'test-key-not-real' } });
+  // only the Claude connector counts its use
+  expect(claude.service).toHaveProperty('use');
+  expect((await claude.service.models()).fast).toBeTruthy();
+});
+
+// a key merely set in the shell made every check run paid calls; only a run that asks with PUNCHLIST_LIVE=1 uses it
+it('never uses a key from the environment unless the run asks for live calls', () => {
+  for (const live of [undefined, '', '0', 'true', ' 1']) {
+    const env = { PUNCHLIST_AI_KEY: 'test-key-not-real', ...(live === undefined ? {} : { PUNCHLIST_LIVE: live }) };
+    expect(envKey(env)).toBeUndefined();
+    expect(modelService({ env }).service).toBeInstanceOf(StandInService);
+  }
+  expect(envKey({ PUNCHLIST_LIVE: '1', PUNCHLIST_AI_KEY: ' test-key-not-real ' })).toBe('test-key-not-real');
+});
+
+it('runs on North when the control file says so, whatever key is in the environment', () => {
+  const token = { get: async () => 't', refused: () => {} };
+  // only the North connector lists its own hosted tools
+  expect(modelService({ env: { PUNCHLIST_AI_KEY: 'test-key-not-real' }, service: 'north', token }).service)
+    .toHaveProperty('agentTools');
+  expect(() => modelService({ service: 'north' })).toThrow(/token/);
+});
+
+it('runs on the OpenAI-compatible server when the control file says so, signed in with its key', () => {
+  const token = { get: async () => 't', refused: () => {} };
+  const { service } = modelService({ env: { PUNCHLIST_AI_KEY: 'test-key-not-real' }, service: 'openai', token });
+  expect(service).not.toBeInstanceOf(StandInService);
+  expect(service).not.toHaveProperty('use');
+  expect(service).not.toHaveProperty('agentTools');
+  expect(() => modelService({ service: 'openai' })).toThrow(/token/);
+});

@@ -7,10 +7,10 @@ export function temporaryFileName(target, extension = '.tmp') {
 }
 
 /** Flush a unique working file beside the target before placing it there (#213, #217). */
-export function replaceFile(target, data, { mode, place = fs.renameSync, attempt = (step) => step() } = {}) {
+export function replaceFile(target, data, { place = fs.renameSync, attempt = (step) => step() } = {}) {
   const temporary = temporaryFileName(target);
   try {
-    attempt(() => fs.writeFileSync(temporary, data, { mode, flush: true }));
+    attempt(() => fs.writeFileSync(temporary, data, { flush: true }));
     attempt(() => place(temporary, target));
   } finally {
     try {

@@ -2,8 +2,8 @@
 // The questions the chat model took from a paste are added as one import with one Undo, to a log that already holds
 // 2,000+ questions.
 import { expect, it } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -30,7 +30,7 @@ async function start() {
   const repo = memRepo(clock.now, disk());
   const store = new Store({
     repo, ai: mockAi(opts, repo), docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids,
   });
   await store.boot();

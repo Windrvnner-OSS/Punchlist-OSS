@@ -4,10 +4,10 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 import { createCatalogSession, type ActionOutcome } from '../../src/app/dispatchCatalog';
 import { ok, resultValue, type Result } from '../../src/domain/result';
-import { saveSharedFolder } from '../../src/desktop/host';
+import { saveSharedFolder } from '../../src/host/folderKeeper';
 import type { RunningHost } from '../../src/host/lifecycle';
-import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { fixture } from '../desktop/hostLifecycleHarness';
+import { withCatalogHost } from '../host/dispatchCatalogFixture';
+import { fixture } from '../host/hostLifecycleHarness';
 import { gate } from '../fixtures/gate';
 
 const status = (path: string) => ({ path, found: [], suggested: null });
@@ -15,7 +15,7 @@ const action = (path: string) => ok({ kind: 'action', data: status(path) });
 
 function dispatchTeamFolder(host: RunningHost, input: { folder?: string }) {
   return host.accept(async ({ store, retired }) => {
-    const session = createCatalogSession(store, { kind: 'outside' }, retired);
+    const session = createCatalogSession(store, retired);
     try {
       return await session.dispatch({ name: 'TeamFolder', input });
     } finally {

@@ -101,7 +101,7 @@ it('sends a response reverted to its last saved value during an in-flight save',
 
 it('sends a pending app edit to the replacement log after a folder move', async () => {
   const { dealId, edit, port, rows, store } = await fixture();
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   const folder = 'X:\\Moved';
   await edit('Original response');
   await tick();
@@ -144,7 +144,7 @@ it('takes a response placed on an existing row on the next poll', async () => {
       }],
     } });
   });
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   expect(await session.dispatch({
     name: 'PlaceKeptEdit', input: { dealId, choices: [{ file: 'retained.xlsx', hash: 'retained', row: 2 }] },
   })).toMatchObject({ ok: true, value: { data: { kind: 'updated' } } });
@@ -341,7 +341,7 @@ it('exposes a public retry that replaces the waiting attempt', async () => {
   port.save.mockResolvedValueOnce(ok({ status: 'later', by: 'Lender A' }));
   await edit('Ready to save');
   await tick();
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   const retry = await session.dispatch({ name: 'RetryQaLog', input: { dealId } });
   expect(retry).toMatchObject({ ok: true, value: { kind: 'action', data: { kind: 'updated' } } });
   session.dispose();

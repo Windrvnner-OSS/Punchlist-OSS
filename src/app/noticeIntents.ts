@@ -9,7 +9,7 @@ import { settled } from './settled';
 type Notice = State['ui']['toasts'][number];
 const CAN_CLEAR: ReadonlySet<string> = new Set(['storageFull', 'unreachable']);
 
-export function keepNoticeAfter(result: { error: Failure; keepNotice?: boolean }) {
+function keepNoticeAfter(result: { error: Failure; keepNotice?: boolean }) {
   if (result.keepNotice) return true;
   const { error } = result;
   return CAN_CLEAR.has(error.kind) || error.kind === 'failed'
@@ -21,10 +21,9 @@ export type NoticeWork = (
   retry: (opId: string) => Promise<Result<ActionOutcome>>, live: () => boolean,
 ) => Promise<Result<ActionOutcome> & { keepNotice?: boolean }>;
 
-export type NoticeSignIn = 'local' | 'intelligence';
+type NoticeSignIn = 'local' | 'intelligence';
 type NoticeIntent = {
   actor: string | undefined;
-  sessionBound: boolean;
   running: boolean;
   signIn: NoticeSignIn;
   run: NoticeWork;
@@ -40,36 +39,32 @@ export function noticeIntentsFor(store: Store): NoticeIntents {
   return registry;
 }
 
-export function createNoticeIntent(store: Store, label: string, signIn: NoticeSignIn, work: NoticeWork) {
-  return noticeIntentsFor(store).create(label, signIn, work);
-}
-
 export function noticeEffect(
   store: Store, label: string, signIn: NoticeSignIn, effect: () => void | Promise<unknown>,
 ) {
-  return createNoticeIntent(store, label, signIn, async () => {
+  return noticeIntentsFor(store).create(label, signIn, async () => {
     await effect();
     return ok({ kind: 'action', data: null });
   });
 }
 
-// #1739: An opaque intent is usable only while its notice and actor still belong to the window.
+// #1739: An opaque intent is usable only while its notice and actor still belong to this Store.
 export class NoticeIntents {
   private readonly intents = new Map<string, NoticeIntent>();
 
   constructor(private readonly store: Store) {}
 
   create(label: string, signIn: NoticeSignIn, run: NoticeWork) {
-    return this.register(label, signIn, run, false);
+    return this.register(label, signIn, run);
   }
 
-  createLocal(label: string, work: () => Result<ActionOutcome>, scope: 'actor' | 'window' = 'actor') {
-    return this.register(label, 'local', async () => work(), scope === 'window');
+  createLocal(label: string, work: () => Result<ActionOutcome>) {
+    return this.register(label, 'local', async () => work());
   }
 
-  private register(label: string, signIn: NoticeSignIn, run: NoticeWork, sessionBound: boolean) {
+  private register(label: string, signIn: NoticeSignIn, run: NoticeWork) {
     const intentId = globalThis.crypto.randomUUID();
-    this.intents.set(intentId, { actor: this.store.get().user?.name, sessionBound, run, signIn, running: false });
+    this.intents.set(intentId, { actor: this.store.get().user?.name, run, signIn, running: false });
     return { label, intentId };
   }
 
@@ -84,7 +79,7 @@ export class NoticeIntents {
     const intent = this.intents.get(intentId);
     const state = this.store.get();
     const notice = state.ui.toasts.find(({ action }) => action?.intentId === intentId);
-    if (!live() || !intent || !notice || (!intent.sessionBound && !samePerson(intent.actor, state.user?.name))) {
+    if (!live() || !intent || !notice || !samePerson(intent.actor, state.user?.name)) {
       return fail(notFound('The notice action is no longer available'));
     }
     if (intent.running) return commandBusy();

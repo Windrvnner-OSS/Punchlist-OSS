@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { mockAi, mockFirstPass, type Announcing } from '../../src/adapters/mocks';
+import { mockAi, mockFirstPass, type Announcing } from '../adapters/mocks';
 import { fail } from '../../src/domain/result';
 import { memRepo } from '../adapters/memRepo';
 

@@ -2,9 +2,9 @@
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
 import { KeepQaLog, MoveQaLogFolder, RestoreQaLogs } from '../../src/app/commands/qaLogs';
@@ -31,8 +31,8 @@ async function make(qaLogs: QaLogFiles, path: string | null = PATH, rows = LOG) 
     ai: mockAi(opts, repo),
     docs: mockDocuments(opts),
     fs: {
-      pickFolders: null,
-      pathFor: null,
+
+
     },
     sheets: csvCodec,
     session: mockSession(opts),
@@ -100,7 +100,7 @@ describe('a deal\'s Q&A log', () => {
     const { store, dealId } = await make(files().f);
     expect(logChoice(store, dealId, PATH.toLowerCase().replace(/\\/g, '/'))).toBe('same');
   });
-  it('is not kept from a file whose place is not known (the browser demo)', async () => {
+  it('is not kept from a file whose place is not known', async () => {
     const { store, dealId } = await make(files().f, null);
     expect(store.get().deals[dealId].qaLogs).toEqual([]);
   });

@@ -104,7 +104,7 @@ function settledRows(state: State, dealId: string) {
   return ok(close.map(({ q, item, where }) => ({ questionId: q.id, n: q.n, text: q.text, item, where })));
 }
 
-/** The settled-looking questions the close leaves out and why: the list the Close Settled screen shows (#1739). */
+/** The settled-looking questions the close leaves out and why: reported by the Close Settled preview (#1739). */
 function leftOutRows(state: State, dealId: string) {
   return settledPreview(state, dealId, new Set()).out.map(({ q, why }) => ({
     questionId: q.id, n: q.n, text: q.text, why,

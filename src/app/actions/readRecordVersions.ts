@@ -42,7 +42,7 @@ export const Conflicts = defineAction({
   },
 });
 
-/** A deleted record as the Deleted dialog showed it: its words, a question's number, and what tells versions apart. */
+/** A deleted record: its words, a question's number, and what tells versions apart. */
 function deletedRowView(row: DeletedRow) {
   const question = row.t.kind === 'question' ? (row.snapshot as Question | undefined) : undefined;
   const finding = row.t.kind === 'finding' ? (row.snapshot as Finding | undefined) : undefined;
@@ -62,7 +62,7 @@ function deletedRowView(row: DeletedRow) {
   };
 }
 
-/** An issues list in Deleted as the dialog showed it: its import, revision and what removing it would do. */
+/** A removed issues list: its import, revision and what removing it would do. */
 function deletedListView(list: ReturnType<typeof deletedIssuesLists>[number]) {
   return {
     doc: list.doc,

@@ -1,13 +1,13 @@
 import { expect, test, vi } from 'vitest';
-import { ulidIds } from '../../src/adapters/mocks';
+import { ulidIds } from '../adapters/mocks';
 import { prepareGuardedCommand } from '../../src/app/actionConfirmation';
 import { EditQuestionField } from '../../src/app/commands/questions';
 import { entryId } from '../../src/app/commands/keptVersions';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { Finding, Operation, Question, Tombstone } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
-import { beforeCommit, seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness';
+import { beforeCommit, seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
+import { deferred, processTimeout, seed } from '../host/hostLifecycleHarness';
 
 type Session = ReturnType<typeof createCatalogSession>;
 
@@ -40,7 +40,7 @@ test.each([
           dealId, findingId: finding.id, title: 'Keep this finding', workstream: finding.workstream, body: finding.body,
         }));
       }
-      const client = createCatalogSession(store, { kind: 'outside' });
+      const client = createCatalogSession(store);
       const args = name === 'DeleteFinding' ? { dealId, findingId: finding.id } : { dealId, doc: 'list' };
       const approval = await receipt(client, name, args);
       const repo = backend.repo;
@@ -72,7 +72,7 @@ test.each([
   processTimeout,
 );
 
-test.each([false, true])('conflict selection rejects a new head (window: %s)', async (window) => {
+test('conflict selection rejects a new head', async () => {
   let seeded!: Awaited<ReturnType<typeof seedCatalogPortfolio>>;
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
@@ -80,7 +80,7 @@ test.each([false, true])('conflict selection rejects a new head (window: %s)', a
     await store.loadDeal(dealId);
     const conflict = Object.values(store.get().conflicts).find(({ kind }) => kind === 'question')!;
     const { id } = conflict;
-    const client = createCatalogSession(store, window ? { kind: 'desktop', window: true } : { kind: 'desktop' });
+    const client = createCatalogSession(store);
     const approval = await receipt(client, 'ResolveConflict', { dealId, recordId: id, keep: conflict.versions[0].id });
     const repo = backend.repo;
     const before = resultValue(await repo.list('question', dealId));
@@ -147,7 +147,7 @@ test.each(['retained note edit', 'unrelated question delete'] as const)(
         index: { dealId, add: [{ kind: 'tombstone', id }] },
       }));
       await store.retryDeal(dealId);
-      const peer = createCatalogSession(store, { kind: 'outside' });
+      const peer = createCatalogSession(store);
       const request = { name: 'ResolveConflict', input: { dealId, recordId: question.id, keep: kept.id } };
       if (change === 'retained note edit') {
         const approval = await receipt(peer, request.name, request.input);
@@ -189,7 +189,7 @@ test.each(['parent', 'unrelated'] as const)('queued approval after a %s deal edi
   await withCatalogHost(async (host) => {
     const { dealId, questionId } = seeded;
     const { store } = host.active()!;
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const input = { dealId, questionId };
     if (scope === 'unrelated') {
       resultValue(await store.dispatch(store.commandNamed('CreateDeal')!, { name: 'Other deal', folders: [] }));
@@ -249,7 +249,7 @@ test('list removal refuses a question linked during the write', async () => {
       points: [{ n: '1', text: 'Review the covenant', title: 'Covenant', workstream: 'Legal' }],
     }));
     const [finding] = Object.values(store.get().findings);
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const approval = await receipt(peer, 'RemoveIssuesList', { dealId, doc: 'list' });
     const repo = backend.repo;
     const race = beforeCommit(repo, 'RemoveIssuesList', async (write) => {
@@ -277,7 +277,7 @@ test('guarded approval refuses a different signed-in person before the write', a
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
     const { dealId, questionId } = seeded;
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const approval = await receipt(peer, 'DeleteQuestion', { dealId, questionId });
     const journal = resultValue(await backend.repo.list('op'));
     const session = resultValue(await store.services.session.load());

@@ -346,7 +346,7 @@ export function lastImport(state: Pick<State, 'ops'>, dealId: string): Operation
   return last?.state === 'succeeded' && !last.undoneBy && last.inverse?.command === 'RevertImport' && last.results ? last : undefined;
 }
 
-/** how many questions a notice names before "and N more": the notice shows what fits on its line, and the whole text on hover */
+/** Number of changed questions named in the summary. The preview returns the full list. */
 const NAMED = 50;
 /**
  * What "Undo last import" would do now, worked out without writing anything: the confirmation shows it before the person
@@ -404,7 +404,7 @@ export const UndoLastImport = define({
     const w = undoLastImportPlan(state, input.dealId, false, input.importId);
     if (!w.ok) return w;
     const { op, keep, named, removed } = w.value;
-    // the notice is one line: the count leads, then the numbers, and what does not fit shows on hover
+    // Lead with the total and show the question numbers from the full undo preview.
     const kept = named.length ? `, except ${named.length} changed since: ${named.slice(0, NAMED).map((n) => `Q${n}`).join(', ')}${named.length > NAMED ? ` and ${named.length - NAMED} more` : ''}` : '';
     const r = RevertImport.plan(state, keep, ctx);
     if (!r.ok) return r;

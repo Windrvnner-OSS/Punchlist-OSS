@@ -6,12 +6,12 @@
  * when it runs out; a refresh the account refuses starts a new sign-in whose link shows in the status.
  */
 import type { Credential, TokenHolder } from '../backend/signInToken';
-import { SERVICE, type Control } from '../control';
-import { chatgptSignIn, RefreshUnavailable, scheduleRenewal, type ChatgptDeps } from '../desktop/chatgptSignIn';
+import { control, SERVICE, type Control } from '../control';
+import { chatgptSignIn, RefreshUnavailable, type ChatgptDeps } from './chatgptSignIn';
 
 export interface ChatgptHost {
-  /** begins a sign-in, replacing any pending one; returns once its link is ready or it has ended */
-  start(): Promise<void>;
+  /** Replaces a pending attempt and reports whether the link is ready or sign-in has already succeeded. */
+  start(): Promise<boolean>;
   /** finishes the pending sign-in with the address the browser ended on; false when it was not taken or failed */
   complete(address: string): Promise<boolean>;
   /** the pending sign-in's link, while there is one */
@@ -51,39 +51,35 @@ export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): Chatgp
   let retry: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
 
-  function use(credential: Credential) {
-    deps.holder.set(credential.token, credential);
-    clearTimeout(renewal);
-    renewal = closed ? undefined : renewAt(credential, () => { void host.renew(); });
-  }
-
   const host: ChatgptHost = {
     async start() {
-      if (closed) return;
+      if (closed) return false;
       clearTimeout(retry);
       retry = undefined;
       attempt?.controller.abort();
       const mine: Attempt = { controller: new AbortController() };
       attempt = mine;
       problem = undefined;
-      await beginAttempt(deps, mine, (credential) => {
+      return beginAttempt(deps, mine, (credential) => {
         if (attempt !== mine) return false;
         attempt = undefined;
-        use(credential);
+        deps.holder.set(credential.token, credential);
+        clearTimeout(renewal);
+        renewal = renewAt(credential, () => { void host.renew(); });
         return true;
       }, (error: unknown) => {
         if (attempt !== mine) return false;
         attempt = undefined;
+        // #1892: a temporary outage starts another cycle without a new browser approval.
         if (error instanceof RefreshUnavailable) {
-          retry = scheduleRenewal(() => {
+          retry = setTimeout(() => {
             retry = undefined;
             void host.renew();
-          });
-          deps.holder.tryAgain();
+          }, control.timings.aiRetryWait).unref();
         } else {
           problem = `Signing in to ${SERVICE} with the account did not work.`;
-          if (deps.store.read()?.refreshToken) deps.holder.tryAgain();
         }
+        if (deps.store.read()?.refreshToken) deps.holder.tryAgain();
         return false;
       });
     },
@@ -102,7 +98,6 @@ export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): Chatgp
       closed = true;
       clearTimeout(renewal);
       clearTimeout(retry);
-      retry = undefined;
       attempt?.controller.abort();
       attempt = undefined;
     },
@@ -110,18 +105,17 @@ export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): Chatgp
   return host;
 }
 
-
 /** Sets up the approval link and retains the attempt's completion for a pasted callback. */
 function beginAttempt(
   deps: ChatgptDeps, mine: Attempt, accept: (credential: Credential) => boolean, decline: (error: unknown) => boolean,
-) {
-  let ready!: () => void;
-  const linked = new Promise<void>((resolve) => { ready = resolve; });
+): Promise<boolean> {
+  let ready!: (linked: true) => void;
+  const linked = new Promise<true>((resolve) => { ready = resolve; });
   mine.done = chatgptSignIn(deps, {
     signal: mine.controller.signal,
     openBrowser: async (url) => {
       mine.link = url;
-      ready();
+      ready(true);
     },
     pasted: (submit) => { mine.submit = submit; },
   }).then(accept, decline);
