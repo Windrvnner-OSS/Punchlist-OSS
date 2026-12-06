@@ -5,11 +5,12 @@ import type { Question } from '../domain/model';
 import type { AiService } from '../ports';
 import { AddUnresolved, isLinkChanged } from './commands/addUnresolved';
 import { unresolvedPoints, unresolvedTargets, type State, type Unresolved } from './state';
+import { searchUnresolved, type SearchProgress } from './searchUnresolved';
 import { settled } from './settled';
 import { unreadChecklist } from './settledView';
 import type { Store } from './store';
 import {
-  canLinkUnresolved, confirmedLinks, isApprovedLink, linkApproval, unresolvedPointFingerprint,
+  canLinkUnresolved, isApprovedLink, linkApproval, unresolvedPointFingerprint,
   type ApprovedLinks, type LinkApproval, type UnresolvedLink,
 } from './unresolvedLinks';
 
@@ -78,11 +79,21 @@ function drafts(points: Unresolved[], text: (string | null)[]) {
   return { points: drafted, out };
 }
 
+async function previewPoints(
+  store: Store, dealId: string, points: Unresolved[], pool: Question[], progress?: SearchProgress,
+): Promise<Result<UnresolvedPreview> | undefined> {
+  const searched = await searchUnresolved(store, dealId, points, pool, progress);
+  if (progress?.signal.aborted) return;
+  const result = searched.ask.length ? await phrasePoints(store, dealId, searched.ask) : ok([]);
+  if (progress?.signal.aborted) return;
+  if (!result.ok) return result;
+  const drafted = drafts(searched.ask, result.value);
+  const failed = new Set([...searched.out, ...drafted.out].map((point) => point.key));
+  return ok({ points: drafted.points, links: searched.links, out: points.filter((point) => failed.has(point.key)) });
+}
+
 export async function prepareUnresolved(
-  store: Store,
-  dealId: string,
-  progress?: { count: (count: number) => void; signal: AbortSignal },
-  approved?: ApprovedLinks,
+  store: Store, dealId: string, progress?: SearchProgress,
 ): Promise<Result<UnresolvedPreview> | undefined> {
   await store.refreshChecklist(dealId);
   if (progress?.signal.aborted) return;
@@ -90,34 +101,25 @@ export async function prepareUnresolved(
   if (!Array.isArray(state.checklists[dealId])) {
     return fail({ kind: 'failed', message: unreadChecklist(state, dealId), reason: 'checklistUnread' });
   }
-  const { points, links: kept, candidates } = unresolvedPoints(state, dealId, approved);
-  progress?.count(points.length);
-  if (!points.length) return ok({ points: [], links: [], out: [] });
-  const result = await phrasePoints(store, dealId, points);
-  if (progress?.signal.aborted) return;
-  if (!result.ok) return result;
-  // Asked only once the points are phrased: a failed phrasing makes no model call for links.
-  const confirmed = await confirmedLinks(store.services.ai, dealId, candidates);
-  if (progress?.signal.aborted) return;
-  const byKey = new Map(points.map((p) => [p.key, p]));
-  const order = new Map(points.map((p, index) => [p.key, index]));
-  const links = [...kept, ...confirmed].sort((a, b) => order.get(a.point)! - order.get(b.point)!);
-  const suggested = links.map((link) => ({ point: byKey.get(link.point)!, q: link.q }));
-  return ok({ ...drafts(points, result.value), links: suggested });
+  const { points, pool } = unresolvedPoints(state, dealId);
+  return previewPoints(store, dealId, points, pool, progress);
 }
 
-/** Retry only the failed points, applying the replies to the preview as it stands when they return (#1643). */
-export async function retryUnresolved(store: Store, dealId: string, out: Unresolved[]) {
-  const result = await phrasePoints(store, dealId, out);
+/** Retry both search and phrasing for the failed points, without reusing a question already offered (#1961). */
+export async function retryUnresolved(
+  store: Store, dealId: string, out: Unresolved[], offered: ReadonlySet<string> = new Set(), progress?: SearchProgress,
+) {
+  const { points, pool } = unresolvedPoints(store.get(), dealId);
+  const available = pool.filter((q) => !offered.has(q.id));
+  const result = await previewPoints(store, dealId, out, available, progress);
+  if (!result) return fail(rejected('The unresolved search stopped'));
   if (!result.ok) return result;
-  const text = new Map(out.map((point, index) => [point.key, result.value[index]]));
-  const order = new Map(unresolvedTargets(store.get(), dealId).map((point, index) => [point.key, index]));
+  const order = new Map(points.map((point, index) => [point.key, index]));
   return ok((preview: UnresolvedPreview | null): UnresolvedPreview | null => {
     if (!preview) return preview;
-    const retried = drafts(preview.out, preview.out.map((point) => text.get(point.key) ?? null));
-    const points = [...preview.points, ...retried.points];
-    points.sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0));
-    return { ...preview, points, out: retried.out };
+    const drafted = [...preview.points, ...result.value.points];
+    drafted.sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0));
+    return { points: drafted, links: [...preview.links, ...result.value.links], out: result.value.out };
   });
 }
 

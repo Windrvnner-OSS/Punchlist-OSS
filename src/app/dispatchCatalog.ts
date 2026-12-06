@@ -13,6 +13,7 @@ import {
 } from './confirmationPolicy';
 import { actionParseFailure } from './action';
 import { loadedDeal } from './actions/loadedDeal';
+import { prepareHostedUnresolved } from './actions/unresolved';
 import { prepareHostedQaImport } from './actions/qaImport';
 import { checklistImportFix, checklistPreviewRegistry } from './actions/checklistImportHeld';
 import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './actions/qaMaintenance';
@@ -298,9 +299,13 @@ function prepareNumberedListRemoval(
     : fail(notFound('Issues list not found', String(list)));
 }
 
+type PreparedWorkflow = Result<{
+  confirms: boolean; affected: ConfirmationPreview['affected']; impact: unknown;
+  run(): Promise<Result<ActionOutcome>>;
+}>;
 const guardedWorkflows = new Map<string, (
   store: Store, input: any, submissionId?: string,
-) => ReturnType<typeof prepareMembership> | Promise<ReturnType<typeof prepareMembership>>>([
+) => PreparedWorkflow | Promise<PreparedWorkflow>>([
   ['CreateDeal', prepareHostedCreation],
   ['AddFolders', prepareHostedFolderAddition],
   ['SetDealMember', prepareMembership],
@@ -313,6 +318,7 @@ const guardedWorkflows = new Map<string, (
   ['ResolveConflict', prepareConflict],
   ['AcceptDraft', prepareDraftAcceptance],
   ['ApplyQaImport', prepareHostedQaImport],
+  ['ApplyUnresolved', prepareHostedUnresolved],
   ['CloseSettledQuestions', prepareHostedCloseSettled],
   ['UndoLastImport', prepareHostedUndoLastImport],
 ]);
