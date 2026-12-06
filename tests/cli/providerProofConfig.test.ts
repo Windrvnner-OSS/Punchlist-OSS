@@ -17,3 +17,22 @@ test('does not rewrite a neighboring bundle with the same path prefix', async ()
   const original = await load(`${bundle}-other/assets/control.js`, {}, async () => source);
   expect(original).toBe(source);
 });
+
+test('a changed settings line is refused instead of left on the real settings', async () => {
+  initialize({ bundle, control: { models: { service: 'vertex' } } });
+  const changed = async () => ({ format: 'module', source: 'let control = valuesOf(SPEC);' });
+  await expect(load(`${bundle}/assets/control.js`, {}, changed)).rejects.toThrow('settings line');
+});
+
+test('a file that has no settings is passed through unchanged', async () => {
+  initialize({ bundle, control: {} });
+  const plain = { format: 'module', source: 'export const nothing = 1;' };
+  expect(await load(`${bundle}/assets/other.js`, {}, async () => plain)).toBe(plain);
+});
+
+test('a file already given the test settings is passed through unchanged', async () => {
+  initialize({ bundle, control: { models: { service: 'vertex' } } });
+  const configured = await load(`${bundle}/host.mjs`, {}, async () => source);
+  const again = await load(`${bundle}/host.mjs`, {}, async () => configured);
+  expect(again).toBe(configured);
+});
