@@ -28,8 +28,7 @@ async function refused(cli: Cli, script: FaultScript, status: number, provider: 
   expect(await cli.saved(failed.messageId)).toMatchObject({ state: 'failed' });
   expect(script.chatAttempts()).toHaveLength(before + 1);
   expect(script.chatAttempts()[before].key).toBe(auth(currentKey));
-  const signInAgain = status === 401 || provider === 'openai' || provider === 'gateway';
-  if (signInAgain) {
+  if (status === 401) {
     expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: false });
     await cli.ok(['login'], 'replacement-token\n');
     const result = await cli.ok(['ask', '--retry']);
@@ -103,7 +102,7 @@ async function modelReplyFailures(cli: Cli, script: FaultScript) {
   expect(script.chatAttempts()).toHaveLength(before + 1);
 }
 
-async function exhaustedDrops(cli: Cli, script: FaultScript, tries: number) {
+async function connectionDrops(cli: Cli, script: FaultScript, tries: number) {
   const probe = script.probeAttempts().length;
   for (let attempt = 0; attempt < tries; attempt++) script.probe({ drop: true });
   const failedLogin = await cli.invoke(['login'], 'replacement-token\n');
@@ -114,8 +113,10 @@ async function exhaustedDrops(cli: Cli, script: FaultScript, tries: number) {
   const socket = script.chatAttempts().length;
   script.chat({ drop: true });
   const dropped = await cli.ok(['ask', '--message', 'Question whose submitted POST disconnected']);
-  expect(dropped.state).toBe('failed');
-  expect(script.chatAttempts()).toHaveLength(socket + 1);
+  expect(dropped).toMatchObject({ state: 'done', text: recovered });
+  const attempts = script.chatAttempts().slice(socket);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1].body).toBe(attempts[0].body);
 }
 
 export async function runProviderFailures(cli: Cli, script: FaultScript, provider: Provider) {
@@ -127,7 +128,7 @@ export async function runProviderFailures(cli: Cli, script: FaultScript, provide
   expect(script.probeAttempts().length).toBe(dropTries + (provider === 'north' ? 2 : 1));
   await busyRetries(cli, script, provider, busyTries);
   await modelReplyFailures(cli, script);
-  await exhaustedDrops(cli, script, dropTries + 1);
+  await connectionDrops(cli, script, dropTries + 1);
   await refused(cli, script, 401, provider);
   await refused(cli, script, 403, provider);
 }

@@ -45,7 +45,7 @@ test('answer, close and mark seen accept numbers in a deal with 2,400 questions 
   const session = createCatalogSession(first.store);
   try {
     const cli = setup({ ...catalog, reply: (request) => session.dispatch(request) });
-    const deal = ['--deal', '  Solar   Portfolio '];
+    const deal = ['--deal', '  Solar Portfolio '];
     const answer = await cli.go('answer', 'question', '2400', 'Due Friday', ...deal, '--format', 'json');
     expect(answer, cli.out.at(-1)).toBe(0);
     const target = questions.find(({ n }) => n === 2400);

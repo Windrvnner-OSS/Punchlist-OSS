@@ -1,6 +1,7 @@
 import type { Deal } from '../domain/model';
+import { namesMatch } from '../domain/names';
 import { fail, notFound, ok, type Result } from '../domain/result';
-import { cleanName, matchesDealName, withProject } from './commands/deals';
+import { cleanName, withProject } from './commands/deals';
 import { myDeals } from './dealUi';
 import type { State } from './state';
 
@@ -13,7 +14,7 @@ export const dealLine = (deal: Deal) => `${deal.name} (${deal.counterparty}) [${
 export function dealsMatchingReference<T extends { name: string }>(deals: readonly T[], reference: string): T[] {
   if (!nonblankDealReference.test(reference)) return [];
   const name = withProject(cleanName(reference));
-  return deals.filter((deal) => matchesDealName(name, deal.name));
+  return deals.filter((deal) => namesMatch(name, deal.name));
 }
 
 export function resolveDealReference(state: State, reference: string): Result<string> {
