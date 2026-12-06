@@ -6,7 +6,8 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import { tmp, pdf, pcApp } from './kit';
-import { claudeService } from '../../src/backend/claude';
+import { claudeService, CLAUDE_MODELS } from '../../src/backend/claude';
+import { liveModels } from '../../src/backend/model';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
@@ -19,7 +20,7 @@ const roots: string[] = []; afterAll(() => { for (const r of roots) fs.rmSync(r,
 describe.skipIf(!KEY)('an issues list on Claude (live)', () => {
   it('reads every point in its words, finds the repeat of a finding and of an earlier point, and imports them', async () => {
     const root = tmp(); roots.push(root);
-    const service = claudeService({ key: KEY!, maxCalls: 10 });
+    const service = claudeService({ key: KEY!, models: liveModels(process.env, CLAUDE_MODELS), maxCalls: 10 });
     const A = await pcApp(root, 'Office', { service, user: 'Live test' });
     try {
       await A.store.dispatch(CreateDeal, { name: 'Proseware live', folders: [] }); const dealId = Object.values(A.store.get().deals)[0].id; await A.store.loadDeal(dealId);

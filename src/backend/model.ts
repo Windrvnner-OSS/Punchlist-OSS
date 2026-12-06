@@ -20,6 +20,18 @@ export function envKey(env: NodeJS.ProcessEnv = process.env): string | undefined
   return env.PUNCHLIST_LIVE === '1' ? env.PUNCHLIST_AI_KEY?.trim() || undefined : undefined;
 }
 
+/** the model for each tier */
+export type Tiers = { fast: string; standard: string; thorough: string };
+
+/**
+ * The models for a live test run (PUNCHLIST_LIVE=1, no signed-in user): every tier on the fast model to keep paid
+ * calls light, unless PUNCHLIST_LIVE_ROUTING=1 asks for each tier's own model. A real run never calls this (#1739).
+ */
+export function liveModels(env: NodeJS.ProcessEnv, tiers: Tiers): Tiers {
+  if (env.PUNCHLIST_LIVE_ROUTING === '1') return tiers;
+  return { fast: tiers.fast, standard: tiers.fast, thorough: tiers.fast };
+}
+
 /**
  * `address` stands in for models.address (the AI check, tests/e2e/ai-check-live.test.ts, takes it from
  * PUNCHLIST_AI_ADDRESS); `fetch` is for tests on a stand-in service.
@@ -63,8 +75,9 @@ export function modelService(o: ModelOptions = {}): { service: ModelService } {
   }
   const key = o.token ?? envKey(env);
   if (key) {
-    const routing = env.PUNCHLIST_LIVE_ROUTING === '1';
-    return { service: claudeService({ key, convert: o.convert, fetch: o.fetch, routing, models: tiers }) };
+    // a signed-in person gets each tier's own model; only the env-key live run is light
+    const models = o.token ? tiers : liveModels(env, tiers);
+    return { service: claudeService({ key, convert: o.convert, fetch: o.fetch, models }) };
   }
   // the stand-in names nobody, so the person shown is the PC's signed-in user (no guessed identities)
   return { service: new StandInService(() => '', '') };
