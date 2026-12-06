@@ -2,15 +2,14 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { build, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
 import { resultValue } from '../../src/domain/result';
 import type { HostConnection } from '../../src/host/connect';
+import { buildHostFixture } from './buildHostFixture';
 import { replaceFixtureSource } from './fixtureSource';
 import {
   base, cleanFixture, fixture, fixtureConnector, instrumentHostLifecycle, processHost, processTimeout, seed,
 } from './hostLifecycleHarness';
-// @ts-expect-error The builder is a standalone JavaScript script.
-import { buildHost } from '../../scripts/host-build.mjs';
 
 const canary = 'sk-test-CANARY';
 const verdict = { verdict: 'yes', why: 'The answer gives the notice period.' };
@@ -18,6 +17,17 @@ const status = { name: 'SignIn', input: { status: true } };
 let output: string;
 
 // Keep the real key check and holder. Replace only the external probe and script the host's existing stand-in.
+function refuseDuringCheck(source: string) {
+  return replaceFixtureSource(source, '    await holder.get();\n    return complete(...args);', `
+    const key = await holder.get();
+    if (args[0].prompt.includes('Refuse during this check') && key === ${JSON.stringify(canary)}) {
+      holder.refused(key);
+      await holder.get();
+    }
+    return complete(...args);
+  `);
+}
+
 const modelFixture: Plugin = {
   name: 'host-sign-in-fixture',
   enforce: 'pre',
@@ -25,18 +35,21 @@ const modelFixture: Plugin = {
     if (id.endsWith('/src/backend/model.ts')) {
       return `export const modelService = ({ token }) => ({ service: { async checkSignIn() {
         const candidate = await token.get();
-        if (candidate !== ${JSON.stringify(canary)}) token.refused(candidate);
+        if (![${JSON.stringify(canary)}, "replacement-key"].includes(candidate)) token.refused(candidate);
       } } });`;
     }
     if (id.endsWith('/src/host/hostModel.ts')) {
       // An absent key is the host's responsibility. The stand-in only refuses an incorrect active key.
       const probed = replaceFixtureSource(source, 'async checkSignIn() { await token.get(); }', `async checkSignIn() {
         const candidate = await token.get();
-        if (candidate !== ${JSON.stringify(canary)}) token.refused(candidate);
+        if (![${JSON.stringify(canary)}, "replacement-key"].includes(candidate)) token.refused(candidate);
       }`);
-      return replaceFixtureSource(probed, "new StandInService(() => '', '')", `new StandInService(async () => {
+      const scripted = refuseDuringCheck(probed);
+      return replaceFixtureSource(scripted, "new StandInService(() => '', '')", `new StandInService(async () => {
         const key = await holder.get(0).catch(() => null);
-        if (key !== null && key !== ${JSON.stringify(canary)}) throw new Error('The model refused the fixture key.');
+        if (key !== null && ![${JSON.stringify(canary)}, "replacement-key"].includes(key)) {
+          throw new Error('The model refused the fixture key.');
+        }
         return ${JSON.stringify(JSON.stringify(verdict))};
       }, '')`);
     }
@@ -46,15 +59,7 @@ const modelFixture: Plugin = {
 beforeAll(async () => {
   mkdirSync('out', { recursive: true });
   output = mkdtempSync(path.resolve('out/host-sign-in-'));
-  const plugins = [instrumentHostLifecycle(true, false), modelFixture];
-  await buildHost(output, plugins);
-  await build({
-    configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins,
-    build: {
-      outDir: output, emptyOutDir: false, target: 'node22', ssr: 'src/host/connect.ts',
-      rollupOptions: { output: { entryFileNames: 'connect.mjs' } },
-    },
-  });
+  await buildHostFixture(output, [instrumentHostLifecycle(true, false), modelFixture]);
 }, processTimeout);
 afterAll(() => cleanFixture(output));
 
@@ -91,11 +96,11 @@ test('a socket sign-in serves a second outside client until the host restarts', 
     const connect = await fixtureConnector(output);
     const peer = resultValue(await connect(options.install));
     try {
-      const signedOut = action({ signedIn: false, sso: false, apiKey: true });
+      const signedOut = action({ signedIn: false, waiting: false, sso: false, apiKey: true });
       expect(await dispatch(status)).toEqual(signedOut);
       expect(await peer.catalog.dispatch(status)).toEqual(signedOut);
       expect(await dispatch({ name: 'SignIn', input: { key: canary } }))
-        .toEqual(action({ signedIn: true, sso: false, apiKey: true }));
+        .toEqual(action({ signedIn: true, waiting: false, sso: false, apiKey: true }));
       expect(await peer.catalog.dispatch(check)).toEqual(action(verdict));
       const refused = await dispatch({ name: 'SignIn', input: { key: `refused-${canary}` } });
       expect(refused).toMatchObject({ ok: false, error: { kind: 'invalid' } });
@@ -107,7 +112,7 @@ test('a socket sign-in serves a second outside client until the host restarts', 
   });
   await withPeers(options, async (socket) => {
     const { dispatch } = socket.catalog;
-    expect(await dispatch(status)).toEqual(action({ signedIn: false, sso: false, apiKey: true }));
+    expect(await dispatch(status)).toEqual(action({ signedIn: false, waiting: false, sso: false, apiKey: true }));
     expect(await dispatch(check)).toMatchObject({
       ok: false, error: { kind: 'unreachable', message: expect.stringMatching(/sign in/i) },
     });
@@ -135,5 +140,44 @@ test('the socket sets the model and switches to another Punchlist folder', async
       expect(await dispatch({ name: 'TeamFolder', input: {} })).toMatchObject(action({ path: replacement }));
     });
     expect(await dispatch({ name: 'Model', input: {} })).toMatchObject(action({ using: 'thorough' }));
+  });
+}, processTimeout);
+
+test.each(['login', 'disconnect', 'shutdown'] as const)('a refused socket request waits until %s', async (end) => {
+  const options = fixture();
+  const { dealId } = await seed(options);
+  await withPeers(options, async (socket, host) => {
+    const connect = await fixtureConnector(output);
+    const caller = resultValue(await connect(options.install));
+    const { dispatch } = socket.catalog;
+    const check = {
+      name: 'CheckAnswer', input: { dealId, question: 'Refuse during this check', answer: 'Thirty days.' },
+    };
+    try {
+      expect(await dispatch({ name: 'SignIn', input: { key: canary } })).toMatchObject({ ok: true });
+      const pending = caller.catalog.dispatch(check);
+      await vi.waitFor(async () => {
+        expect(await dispatch(status)).toMatchObject(action({ signedIn: false, waiting: true }));
+      });
+      expect(await dispatch(check)).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+
+      if (end === 'login') {
+        expect(await dispatch({ name: 'SignIn', input: { key: 'replacement-key' } })).toMatchObject({ ok: true });
+        expect(await pending).toEqual(action(verdict));
+      } else if (end === 'disconnect') {
+        await caller.close();
+        expect(await pending).toMatchObject({ ok: false });
+      } else {
+        await host.command('close');
+        await host.eof;
+        expect(await pending).toMatchObject({ ok: false });
+        return;
+      }
+      await vi.waitFor(async () => {
+        expect(await dispatch(status)).toMatchObject(action({ waiting: false }));
+      });
+    } finally {
+      await caller.close();
+    }
   });
 }, processTimeout);

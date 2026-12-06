@@ -63,7 +63,11 @@ are read and applied in batches, with one state publication per batch.
 
 - Work that needs a service after the commit, such as an AI call, is an effect whose only output is a follow-up command, for example `RequestDraft` followed by `ApplyDraft`. A late result is dropped when it is planned, because it names the request it answers. A draft that can't be written yet is kept and retried, never dropped (`Store.waitReply`).
 - **Undo** runs the stored inverse command as a normal operation, and is refused if the records have changed since.
-- Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that failed. Operations that a crash left pending are offered with **Retry** and **Discard**. **Retry** waits for other saves, loads its target records, and checks their original revisions. It then reuses the interrupted entry with its current journal revision until the result is durable.
+- Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that
+  failed. Operations that a crash left pending are offered with **Retry** and **Discard**. **Retry** waits for other
+  saves, loads its target records, and checks their original revisions.
+  It validates the recorded input against the command schema without rewriting it and reuses the interrupted entry
+  with its current journal revision until the result is durable.
 - A save that couldn't be written stays pending in the journal and is offered again, including after a restart. The
   app never re-runs a person's submitted operation by itself.
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
@@ -106,12 +110,12 @@ are read and applied in batches, with one state publication per batch.
   `planned` until every command it names is public; `entryFor` picks the entry a call runs from the ids and flags typed,
   never one that is not public yet), and an `mcp` flag in the policy list. A caller may send the `rev`
   a read returned as `base`; `src/app/staleBase.ts` compares it inside the record queue, right before planning, and
-  refuses a command that cannot compare it. `tests/app/coverage/` lists public workflow coverage.
+  refuses a command that cannot compare it. `EditDeal` compares it when its preview observes the deal, so a deal edit whose deal this host has seen change is refused before a receipt is issued, and the receipt's own guard refuses a write over a change that arrives later. `tests/app/coverage/` lists public workflow coverage.
   `ACTIONS` (`src/app/actions/all.ts`) lists actions. `CATALOG` (`src/app/catalog.ts`) collects commands and actions,
   each marked by `kind`. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
   `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`, `ListFamilies`)
-  take a deal by id or name and a question by id or number, refuse a name or number that matches more than one
-  record and list the matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`).
+  take a deal ID after the catalog resolves any name. They take a question by ID or number, list the matches
+  when a number is ambiguous, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`).
   `ListQuestions` and `ListFindings` take the filters (`status`, `workstream`, `text`, `from`,
   `reviewed`; `src/app/questionRows.ts`, `src/app/findingRows.ts`, over `qaListed` and `findingListed`), list in the
   catalog order and return each row's marks (a question's marks include what the Q&A log's change replaced, the
@@ -121,11 +125,12 @@ are read and applied in batches, with one state publication per batch.
   the audit log: a record's history, records in two versions, deleted records, a deal's progress and work in flight,
   the app's account, connection, sign-in, models and notices, every shared deal, and a search across all deals.
   The documents are every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the
-  findings that cite each, and each cited document no longer in it under its cited name. `RankDocuments` takes a deal id or name and a
-  query. It pages the search ranking before chat batching by `control.limits.searchPage` and returns the document
-  id, name, folder, and one-based rank across all pages. Every page includes `meaningIndex` for the full eligible
-  inventory, including empty and out-of-range pages. `indexed/total` tracks the requested model, and
-  `unembedded` counts documents without vectors for the serving model. Keyword ranking returns null status.
+  findings that cite each, and each cited document no longer in it under its cited name.
+  `RankDocuments` takes a deal reference and a query. It pages the search ranking before chat batching by
+  `control.limits.searchPage` and returns the document ID, name, folder, and one-based rank across all pages.
+  Every page includes `meaningIndex` for the full eligible inventory, including empty and out-of-range pages.
+  `indexed/total` tracks the requested model, and `unembedded` counts documents without vectors for the serving model.
+  Keyword ranking returns null status.
   A failed meaning read carries its error and available status through the catalog. The catalog and
   chat share the per-deal order: exact best-passage cosine, path and id ties, then the existing secondary-document
   and draft-family presentation for scored rows. Documents without vectors follow in path and id order.
@@ -241,6 +246,12 @@ starting another host. An invalid proof or unreadable key refuses the connection
 48 MiB per frame before the line feed. File staging sends the whole file in decoded chunks of up to 32 MiB, and
 replies keep their existing payloads, including the full worksheet for `ReadSheet` without a range (#1884).
 
+The socket lifecycle method `host.stop` uses a lifecycle hello: the host checks the install identity and proof but
+not the catalog version, so it can stop a host with a different catalog version that still supports that method.
+A lifecycle connection may send only `host.stop`. The method works in setup mode and runs outside folder admission.
+It acknowledges first, then drains work and completes after releasing the endpoint. A second stop during the drain
+is a no-op.
+
 `src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. `team` uses the configured
 shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
 authoritative until its admitted work drains. The host sends the folder switch reply before retiring that runtime,
@@ -253,22 +264,32 @@ updates without an attached CLI. Shutdown stops intake, drains pending writes an
 `SignIn` accepts exactly one of `status`, `key`, `sso`, or `callback`. The CLI reads keys and pasted callback URLs
 from hidden input or stdin. The host shares one token holder with the model connector across folder changes. A refused
 key check keeps the active credential, and catalog results and the journal never retain either secret.
+The host and catalog use the same wording for API-key validation failures, including malformed keys refused before
+a check.
 
-For a ChatGPT account, `login --sso` starts one pending authorization and returns its link. A newer attempt replaces
-it. The loopback callback or `login --callback` can complete the attempt. The host keeps the account session in memory
-only and renews it from the refresh token. When a sign-in succeeds, the caller waits for the Store to load the session
-before another command can use it. `Model` reports the available tiers and saves a preferred tier locally.
+The host wraps an admitted caller in `holder.withRequest` so a call admitted while signed in can wait after its
+credential is refused or expires locally. `withoutSignInRequest` keeps background work out of that scope.
+When a request begins waiting, the host sends a `waitingForSignIn` frame with its request ID. The CLI prints
+one stderr notice while the request is pending. The shared-check wait cap still applies, and the connection's
+abort signal ends the wait.
+
+For a ChatGPT or configured North account, `login --sso` starts a pending authorization and returns its link. A newer
+browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host keeps the session
+in memory only and renews it from the refresh token. When sign-in succeeds, the caller waits for the Store to load
+the session before another command can use it. `Model` reports the available tiers and saves a preferred tier locally.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
 An exact deal ID can select any loaded header. Lookup by typed name searches the person's deal list, applies the
 "Project " prefix rule and compares names without regard to capitals or accents, but with written inner spaces.
 If several deals match, the refusal lists each ID and stored name.
-Direct read actions and the chat's deal pointer (#1054) match stored names exactly.
+The catalog passes resolved deal IDs to actions. The chat's deal pointer (#1054) matches the stored name exactly.
 Reference lookup uses deal headers. A command that needs deal records loads them after validation and rechecks sign-in
 before planning. Deal edits that can change checklist items use that preparation. A rename compares the new name with
 the exact name in the header. Read actions load through their existing workflows. Commands return their Store
-operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
+operation ID and any unchanged marker. A deal, question or finding creation also returns the identity from its
+committed write plan, including the assigned number for a question. Actions return their own data, including any
+receipts they produce.
 Hosted callers preview typed data-room paths with `ScanDealFolder`, then use `AddFolders` or `CreateDeal`.
 Both writes scan any supplied paths before saving and ask for approval if the paths hold another deal's room.
 `CreateDeal` also accepts a header without folders. `RemoveFolder` requires approval and supports Undo.
@@ -367,8 +388,9 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 
 The Store keeps clashing records in `state.conflicts`, returns the alternatives through `Conflicts`, and refuses any
 write except the person's choice (`ResolveConflict`). Restoring a set-aside entry beside a choice does not supersede
-the versions the choice joined, so they can stand again if the choice is undone. `sameContent` and `distinctVersions` in
-`src/domain/versions.ts` define what counts as "the same" and the order that every PC agrees on.
+the versions the choice joined, so they can stand again if the choice is undone. `sameContent` in
+`src/domain/versions.ts` defines what counts as "the same". The change log orders versions the same way on every PC,
+with readable versions before deletions.
 
 Some things are left out on purpose: a coordinator, edit leases, host handover, and compaction. The design relies on OneDrive behavior that can't be tested here: programs can write in the synced folder, changes arrive within a minute, and a file changed in two places is kept as two files.
 
@@ -540,8 +562,9 @@ documents, including for an item with no baseline. An item's evidence has no per
 call carries at most `limits.docsPerCall` documents. Items with identical chunks share calls, and the item's
 replies are combined in code.
 The check agent can search for items with no baseline or whose settled documents cannot be sent.
-A look is a `looked` line in the round (`looked` in `rounds.ts`, read through `roundsLook.ts`) with the documents it
-cited or was sent directly, so any PC can settle a flagged item from the log alone.
+A look is a `looked` line in the round (`rounds.ts`) with the documents it cited or was sent directly, so any PC
+can settle a flagged item from the log alone. The round plan starts
+items at `glance` for a first pass, quick check, or check of what was left out, and at `check` for a deep check.
 A new item the look passes is written as a result; a finding or a look that could not tell is flagged, and the standard
 model settles it on the documents from the look, with any named arrivals, once every look in the round is in.
 The standard model also settles a sample of the passes again: a share of them (a tenth, at least five, as shipped, by
@@ -680,7 +703,8 @@ combines facts for each pair. Any dismissal puts the suggestion away. A proposal
 matches its wording. `ReadSuggestions` (`suggestions`) and `Chats` return the same kept entries with any live
 check state. Recovery reads conversation history before making a copy of a deleted deal and keeps suggestion facts
 under the copied question IDs.
-A suggestion retry saves the same fact to the conversation log.
+A suggestion retry saves the same fact to the conversation log. A saved model thread records the documents
+it opened, using an empty list if it opened none.
 
 The host catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves the question and pending reply
 together before the worker runs and waits by default. Answers for one chat run in order. The saved reply names the
@@ -707,7 +731,8 @@ dismissing suggestions. Checking keeps the verdict for that wording and dismissi
 
 `src/cli/` is a client of the host like any other. `run` (`main.ts`) parses the words and flags (`argv.ts`), resolves
 the typed name to a row of the typed-name table (`resolve.ts`), picks the entry the table names for the words and
-flags typed (`entryFor`), and builds its input (`input.ts`). A deal number from `deals` is the deal's place in an
+flags typed (`entryFor`), and builds its input (`input.ts`). The `open` row names no catalog entry. The CLI uses
+the existing deal lookup and saves the selected deal locally. A deal number from `deals` is the deal's place in an
 append-only record of the deals seen on this install (`current.ts`), so a number never names another deal; a deleted
 deal's number is refused until `deals` is run. Every request carries the deal explicitly. Results print through `output.ts` as text or the JSON envelope. The runner holds no business rule.
 

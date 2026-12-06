@@ -4,7 +4,7 @@
 // naming the earlier one); one a person deleted is not raised again by that item. Another item's problem is its own
 // finding, however alike the two are worded.
 import { describe, it, expect } from 'vitest';
-import { setup, val, deal, finding, doc, itemsIn, Mem, checkLines, nth } from './reviewKit';
+import { setup, val, deal, finding, doc, itemsIn, Mem, nth } from './reviewKit';
 
 const DOCS = { d1: [doc(1, 'Credit Agreement.pdf'), doc(2, 'Term sheet.pdf')] };
 const SAME = 'Lock-up ratio differs between the credit agreement and the term sheet';

@@ -1016,15 +1016,14 @@ describe('a kept conversation', () => {
     expect(other.thread).toMatchObject({ id: 'conv_2', model: 'standard' }); expect(s.svc.removed).toEqual([gone.thread!.transcript]);
   });
 
-  it('a thread kept without its opened documents is no thread: a new one starts from the history (#1162)', async () => {
-    const s = setup(reader, undefined, { talks: true, turn: twoTurns });
+  it('carries on a saved thread even when it opened no documents', async () => {
+    const turn = () => ({ text: 'No documents opened.', sources: [] });
+    const s = setup(reader, {}, { talks: true, turn });
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
-    const { opened: _opened, ...older } = one.thread!;
-    const later = { history: said(['What is the lock-up?']), thread: older as never };
+    expect(one.thread).toMatchObject({ id: 'conv_1', opened: [] });
+    const later = { history: said(['What is the lock-up?']), thread: one.thread };
     const two = val(await s.ai.answer(ask('And the margin?', later)));
-    expect(two.thread!.id).toBe('conv_2');
-    expect(two.thread!.transcript).toBeTruthy();
-    expect(s.turns[2].prompt).toContain('Earlier in this conversation:\nPerson: What is the lock-up?');
+    expect(two.thread?.id).toBe(one.thread?.id);
   });
 
   it('a kept conversation citing a document it opened before, since gone, keeps its answer and drops that citation '
@@ -1368,8 +1367,6 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
       const once = setup((c, n) => (n === 1 ? bad : good(c))); await deal(once.repo); await finding(once.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
       expect(val(await once.ai.reassess({ dealId: 'd1', findingId: 'f_1' })).body).toEqual(['Still 1.25x. [1]']); expect(once.calls.map((c) => c.model)).toEqual(['standard', 'standard']);   // one failure: the standard model again, not a dearer one
       // what could be read is sent back with what is wrong with it; what could not be read at all is simply asked again
-      const putRight = 'That cannot be used: "body" has no paragraphs in it, or is over 29,490 characters. '
-        + 'Send the whole reply again, put right.';
       const replied = `${once.calls[0].prompt}\n\nYou replied:\n`;
       const sent = once.calls[1].prompt;
       const body = typeof bad === 'object' && 'body' in bad;
@@ -3007,7 +3004,7 @@ describe('checking everything again', () => {
   const s0 = { done: false };
 
   it('a finding the fast model doubts is marked only if the standard model agrees; the mark changes nothing else', async () => {
-    const { s, f1 } = await start({ verify: (c) => ({ stands: false }) });
+    const { s, f1 } = await start({ verify: () => ({ stands: false }) });
     const r = val(await s.ai.checkAll({ dealId: 'd1' })); expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']); expect(r.toReassess).toBe(1);
     expect(await findingData(s.repo, f1)).toMatchObject({ updated: true, updatedWhy: 'Check of everything', title: 'Lock-up ratio differs between the credit agreement and the term sheet', status: 'open' });
     const calm = await start({ verify: (c) => ({ stands: c.model !== 'fast' }) }); const q = val(await calm.s.ai.checkAll({ dealId: 'd1' }));

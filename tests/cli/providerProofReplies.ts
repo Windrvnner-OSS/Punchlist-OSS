@@ -65,7 +65,7 @@ function claudeMessage(api: ReturnType<typeof fakeApi>, body: string) {
 
 function inferenceFault(provider: ClaudeProvider, fault: Exclude<Fault, 'disconnect'>, attempt: number, body: string) {
   if (fault === 'busy' && attempt <= 2) return modelError(provider, fault, attempt);
-  if (fault === 'unauthorized' || fault === 'forbidden' || fault === 'context') {
+  if ((fault === 'unauthorized' && attempt === 1) || fault === 'forbidden' || fault === 'context') {
     return modelError(provider, fault, attempt);
   }
   if ((fault === 'empty' || fault === 'cutoff') && attempt === 1) {
@@ -115,7 +115,9 @@ export function planFault(fault: Fault | undefined, attempt: number): Plan | und
     return { status: attempt === 1 ? 429 : 503, error: { code: 'fixture_busy' }, retryAfter: '3' };
   }
   if (fault === 'forbidden') return { status: 403, error: { code: 'subscription_sharing_user_not_eligible' } };
-  if (fault === 'unauthorized') return { status: 401, error: { code: 'subscription_sharing_invalid_user' } };
+  if (fault === 'unauthorized' && attempt === 1) {
+    return { status: 401, error: { code: 'subscription_sharing_invalid_user' } };
+  }
   if (fault === 'context') return { failed: 'Fixture context refusal', code: 'context_length_exceeded' };
   if (fault === 'empty' && attempt === 1) return { emptyCompleted: true };
   if (fault === 'cutoff' && attempt === 1) return { cut: true };

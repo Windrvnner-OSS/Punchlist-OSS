@@ -29,13 +29,13 @@ export function canLinkUnresolved(q: Question, conflicted: boolean): boolean {
 }
 
 /** An open question that names enough of a point's words for the model to be asked whether it covers the point. */
-export type AskedCandidate = { point: Unresolved; q: Question; confidence: number; share: Share };
+type AskedCandidate = { point: Unresolved; q: Question; confidence: number; share: Share };
 
 /**
  * What a point says, to the keyword match and to the model alike: its wording and what it needs (a finding needs
  * nothing, so its title alone). The confidence is worked out the same way for a gap and a finding.
  */
-export const pointText = (point: Unresolved) => `${point.what} ${point.need}`.trim();
+const pointText = (point: Unresolved) => `${point.what} ${point.need}`.trim();
 
 /** The exact links a person approved that still hold, by point key: each question is kept for one point only. */
 function keepApproved(points: Unresolved[], pool: Question[], approved?: ApprovedLinks) {

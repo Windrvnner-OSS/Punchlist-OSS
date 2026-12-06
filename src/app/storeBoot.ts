@@ -9,7 +9,7 @@ import type { State } from './state';
 import type { StoreLifetime } from './storeLifetime';
 
 /** Start-up retries at the pace of the offline check. */
-export const BOOT_RETRY_MS = 10_000;
+const BOOT_RETRY_MS = 10_000;
 
 interface BootHost {
   services: Services;

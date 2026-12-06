@@ -48,7 +48,7 @@ export function distinctWordOverlap(query: ReadonlySet<string>, documentWords: R
 const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
 const INSIDE_WORD = /(?<=[\p{L}\p{N}\p{M}])/uy;
 
-export type WordStartRank = 0 | 1 | 2;
+type WordStartRank = 0 | 1 | 2;
 
 /** Match one contiguous phrase from a word start, with written separators (#1889). */
 export function wordStartSearch(typed: string) {

@@ -1,10 +1,10 @@
 import { settled } from '../settled';
 import { z } from 'zod';
 import { control } from '../../control';
-import { define } from '../command';
-import { Finding, FindingId, DealId, Source, Tombstone, docKey, wordingHash } from '../../domain/model';
+import { define, type Plan } from '../command';
+import { Finding, FindingId, DealId, Source, Tombstone, docKey, wordingHash, type AuditKind } from '../../domain/model';
 import { setFindingStatus, reviewFinding, checkFinding } from '../../domain/transitions';
-import { ok, fail, notFound, rejected, invalid } from '../../domain/result';
+import { ok, fail, notFound, rejected, invalid, type Result } from '../../domain/result';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { inSources } from '../citations';
 
@@ -13,7 +13,7 @@ const live = (state: any, i: { dealId: string; findingId: string }): Finding | n
 
 /** the longest title a person can give a finding */
 export const TITLE_MAX = control.limits.titleMax;
-export const trimmedFindingTitle = z.string().trim();
+const trimmedFindingTitle = z.string().trim();
 
 export const CreateFinding = define({
   name: 'CreateFinding',
@@ -40,6 +40,7 @@ export const CreateFinding = define({
     });
     const chk = checkFinding(f); if (!chk.ok) return chk;
     return ok({
+      created: { id },
       dealId: d.id,
       upserts: [{ kind: 'finding', record: f, expectedRev: null }],
       index: { dealId: d.id, add: [{ kind: 'finding', id }] },
@@ -63,6 +64,41 @@ export function typedParagraphs(typed: string[], held: string[]): string[] {
   });
 }
 
+const sameWords = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+type FindingWords = Pick<Finding, 'title' | 'workstream' | 'body'>;
+
+/** Keep exact snapshot matches before trimming typed words, including blank paragraphs (#1935). */
+function mergeFindingWords(input: FindingWords & { base?: FindingWords }, held: Finding) {
+  const base = input.base;
+  const before = base ?? held;
+  const title = input.title === before.title ? before.title : input.title.trim();
+  if (!title) return fail(invalid('Give the finding a title', { title: 'Give the finding a title' }));
+  const body = sameWords(input.body, before.body) ? before.body : typedParagraphs(input.body, before.body);
+  if (!base) return ok({ title, workstream: input.workstream, body });
+
+  const clashes: string[] = [];
+  const merge = <T,>(name: string, mine: T, was: T, now: T): T => {
+    if (sameWords(mine, was)) return now;
+    if (!sameWords(now, was) && !sameWords(now, mine)) clashes.push(name);
+    return mine;
+  };
+  const merged = {
+    title: merge('title', title, base.title, held.title),
+    workstream: merge('workstream', input.workstream, base.workstream, held.workstream),
+    body: merge('detail', body, base.body, held.body),
+  };
+  if (!clashes.length) return ok(merged);
+  const message = `The ${clashes.join(' and ')} changed elsewhere while you were editing. `
+    + 'Cancel to see the latest, then make your change again';
+  return fail(rejected(message));
+}
+
+export const FindingEditSnapshot = z.object({
+  title: z.string().describe('The title when the edit began'),
+  workstream: z.string().describe('The workstream when the edit began'),
+  body: z.array(z.string()).describe('The detail when the edit began'),
+});
+
 /**
  * A person corrects a finding's own words: title, workstream, detail. Its status, its review
  * mark and its sources are not touched. Citation markers in the detail are kept as typed.
@@ -72,40 +108,31 @@ export const EditFinding = define({
   description: 'Change a finding\'s title, workstream or detail',
   confirms: false,
   input: Target.extend({
-    title: trimmedFindingTitle.min(1, 'Give the finding a title').describe('The finding\'s title'),
+    title: z.string().describe('The finding\'s title'),
     /** blank where the model left it blank (an issues-list point): the rest stays editable (#1062) */
     workstream: z.string().describe('The workstream the finding belongs to; may be blank'),
     body: z.array(z.string()).describe('The paragraphs of the finding\'s detail'),
     /** the finding as the edit began: only fields the person changed from it are written, so a change made elsewhere
      *  meanwhile stays */
-    base: z.object({
-      title: z.string().describe('The title when the edit began'),
-      workstream: z.string().describe('The workstream when the edit began'),
-      body: z.array(z.string()).describe('The detail when the edit began'),
-    }).optional().describe('The finding as it was when the edit began, so that only changed fields are written'),
+    base: FindingEditSnapshot.optional()
+      .describe('A JSON snapshot of title, workstream and body, so that only changed fields are written'),
   }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
     const f = live(state, input);
     if (!f) return fail(notFound('Finding not found', input.findingId));
-    // a title may not grow past the limit, but one already longer (written before the limit, or by the model) can still be edited
-    if (input.title.length > TITLE_MAX && input.title.length > f.title.length) return fail(invalid(`Keep the title under ${TITLE_MAX} characters`, { title: `Keep the title under ${TITLE_MAX} characters` }));
-    let body = typedParagraphs(input.body, input.base?.body ?? f.body);
-    let title = input.title;
-    let workstream = input.workstream;
-    if (input.base) {
-      // Field by field: left as it was when the edit began → keep what the finding holds now (a change made elsewhere stays);
-      // changed here only → write it; changed here and differently elsewhere → refuse and say which, rather than one silently winning.
-      const b = input.base; const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y); const clashes: string[] = [];
-      const merge = <T,>(name: string, mine: T, was: T, now: T): T => { if (same(mine, was)) return now; if (!same(now, was) && !same(now, mine)) clashes.push(name); return mine; };
-      title = merge('title', title, b.title, f.title); workstream = merge('workstream', workstream, b.workstream, f.workstream);
-      body = merge('detail', body, b.body.filter((x) => x.trim()), f.body);
-      if (clashes.length) return fail(rejected(`The ${clashes.join(' and ')} changed elsewhere while you were editing. Cancel to see the latest, then make your change again`));
+    const words = mergeFindingWords(input, f);
+    if (!words.ok) return words;
+    const { title, workstream, body } = words.value;
+    // A title that is already over the limit can still be edited, but cannot grow.
+    if (title.length > TITLE_MAX && title.length > f.title.length) {
+      const message = `Keep the title under ${TITLE_MAX} characters`;
+      return fail(invalid(message, { title: message }));
     }
     const changed = [
       title !== f.title && 'title',
       workstream !== f.workstream && 'workstream',
-      JSON.stringify(body) !== JSON.stringify(f.body) && 'detail',
+      !sameWords(body, f.body) && 'detail',
     ].filter(Boolean) as string[];
     if (!changed.length) return ok({ upserts: [], audit: [] });
     const record: Finding = {
@@ -124,10 +151,21 @@ export const EditFinding = define({
   },
 });
 
-/**
- * Two findings hold the same code (each was raised on a different PC before either saw the other). A person picks one
- * of them and it takes the next free code. Only a finding whose code is held twice can be given a new one.
- */
+function findingTransitionPlan(
+  finding: Finding, transition: ReturnType<typeof setFindingStatus>, message: string,
+): Result<Plan> {
+  if (!transition.ok) return transition;
+  const { record, audit } = transition.value;
+  if (!audit.length) return ok({ upserts: [], audit: [] });
+  const { id, dealId, rev } = finding;
+  return ok({
+    dealId,
+    upserts: [{ kind: 'finding', record, expectedRev: rev }],
+    audit: audit.map((entry) => ({ ...entry, kind: entry.kind as AuditKind, recordId: id, dealId })),
+    inverse: { command: 'RestoreFindingSnapshot', input: { dealId, findingId: id, snapshot: finding } },
+    message,
+  });
+}
 
 export const SetFindingStatus = define({
   name: 'SetFindingStatus',
@@ -139,18 +177,12 @@ export const SetFindingStatus = define({
   }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
-    const f = live(state, input);
-    if (!f) return fail(notFound('Finding not found', input.findingId));
-    const r = setFindingStatus(f, input.status, input.note, { at: ctx.at, actor: ctx.actor });
-    if (!r.ok) return r;
-    if (!r.value.audit.length) return ok({ upserts: [], audit: [] });
-    return ok({
-      dealId: f.dealId,
-      upserts: [{ kind: 'finding', record: r.value.record, expectedRev: f.rev }],
-      audit: r.value.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: f.id, dealId: f.dealId })),
-      inverse: { command: 'RestoreFindingSnapshot', input: { dealId: f.dealId, findingId: f.id, snapshot: f } },
-      message: f.status !== input.status ? `Finding ${input.status === 'closed' ? 'closed' : 'reopened'}` : 'Note added',
-    });
+    const finding = live(state, input);
+    if (!finding) return fail(notFound('Finding not found', input.findingId));
+    const transition = setFindingStatus(finding, input.status, input.note, { at: ctx.at, actor: ctx.actor });
+    const message = finding.status !== input.status
+      ? `Finding ${input.status === 'closed' ? 'closed' : 'reopened'}` : 'Note added';
+    return findingTransitionPlan(finding, transition, message);
   },
 });
 
@@ -161,18 +193,11 @@ export const ReviewFinding = define({
   input: Target.extend({ reviewed: z.boolean().describe('True to mark it reviewed, false to take the mark back') }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
-    const f = live(state, input);
-    if (!f) return fail(notFound('Finding not found', input.findingId));
-    const r = reviewFinding(f, input.reviewed, { at: ctx.at, actor: ctx.actor });
-    if (!r.ok) return r;
-    if (!r.value.audit.length) return ok({ upserts: [], audit: [] });
-    return ok({
-      dealId: f.dealId,
-      upserts: [{ kind: 'finding', record: r.value.record, expectedRev: f.rev }],
-      audit: r.value.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: f.id, dealId: f.dealId })),
-      inverse: { command: 'RestoreFindingSnapshot', input: { dealId: f.dealId, findingId: f.id, snapshot: f } },
-      message: input.reviewed ? 'Finding marked reviewed' : 'Review cleared',
-    });
+    const finding = live(state, input);
+    if (!finding) return fail(notFound('Finding not found', input.findingId));
+    const transition = reviewFinding(finding, input.reviewed, { at: ctx.at, actor: ctx.actor });
+    const message = input.reviewed ? 'Finding marked reviewed' : 'Review cleared';
+    return findingTransitionPlan(finding, transition, message);
   },
 });
 

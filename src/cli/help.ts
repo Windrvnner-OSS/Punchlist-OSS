@@ -51,7 +51,8 @@ const columns = (pairs: string[][]) => {
 /** The top-level help: each command once with its alias, and the flags every command takes. */
 export function topHelp(rows: readonly TypedRow[], descriptions: readonly EntryDescription[]): string {
   const described = new Map(descriptions.map((entry) => [entry.name, entry.description]));
-  const shown = rows.filter((row) => !row.planned).map((row) => {
+  const catalogRows = rows.filter((row) => !row.planned && row.entries.length > 0);
+  const shown = catalogRows.map((row) => {
     const label = row.aliases.length ? `${row.name} (${row.aliases[0]})` : row.name;
     return [label, described.get(row.entries[0]) ?? ''];
   });
@@ -145,6 +146,7 @@ export function commandHelp(
     const shape = takesJson(property) ? `JSON shape: ${jsonShape(property)}` : '';
     return [flagLabel(name, property), [property.description, shape].filter(Boolean).join(' ')];
   });
+  const globals = GLOBALS.filter(([label]) => !(flags.has('base') && label.startsWith('--base ')));
   const pages = flags.has('page') ? [`Lists show ${pageSize} rows a page; --page <number> reads another page.`] : [];
   return [
     ...usage.map((line, at) => `${at === 0 ? 'Usage' : '      '}: ${line}`),
@@ -154,7 +156,7 @@ export function commandHelp(
     ...pages,
     '',
     'Flags:',
-    ...columns([...own, ...GLOBALS]),
+    ...columns([...own, ...globals]),
     '',
     EXIT_LINE,
   ].filter((line, at, all) => line !== '' || all[at - 1] !== '').join('\n');

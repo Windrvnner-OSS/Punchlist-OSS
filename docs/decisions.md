@@ -191,7 +191,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The master checklist has four layers: general, structure, sector, and technology. There is always a general list.
 - The app includes default checklists (#1754).
 - Decision: `import items --preview` returns a paged review. Apply with `--preview-handle` and no second confirmation.
-  Only a successful apply consumes the handle. The command does not keep unfinished drafts or unsent text (#1739).
+  Only a successful apply consumes the handle. The apply does not keep an unfinished review (#1739).
 - Decision: `undo imports --checklist` uses the one handle the checklist apply returns for the list and every
   deal. It refuses if the list changed and names any deal operations left alone (#1739).
 - A deal has no "Add an item": the checklist stays based on the master checklist.
@@ -544,17 +544,26 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The model service sits behind one connector interface, chosen by `models.service`.
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
-- Decision: ChatGPT account sign-in returns an approval link. A loopback callback or a URL read through hidden input
-  completes it. The host keeps registration and refresh state only in memory and tries refresh before sign-in (#1739).
+- Decision: ChatGPT and configured North account sign-in return an approval link and accept a loopback or pasted
+  callback. The host keeps session state in memory and tries refresh before browser sign-in. A refresh exchange
+  uses the existing foreground service wait (`timings.modelWait`), independently of the browser deadline (#1739).
 - Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
   persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
+  A request waiting on that renewal stays paused until the renewal succeeds, the caller disconnects, the host stops
+  or sign-in is given up. North account renewals follow the same rule (#1739).
+- Decision: North account sign-in uses the registered redirect `http://127.0.0.1:8765/callback` and requests the
+  `offline_access` scope (#1739).
+- Decision: A North token reply with a missing or null lifetime uses the JWT expiry (#1739).
+- Decision: If the North loopback port is occupied, sign-in keeps that redirect and accepts the final browser
+  address through `login --callback` (#1739).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
   address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
   (#1739).
-- Decision: API keys stay in the host’s memory. When signed out, model calls fail without waiting and the Store
-  keeps submitted work (#1739).
+- Decision: API keys stay in the host’s memory and the Store keeps submitted work. A CLI request admitted while
+  signed in waits after credential refusal or local expiry and resumes on replacement. Failed renewal, sign-out,
+  disconnect, and host shutdown release the wait. Background work and calls admitted signed out do not wait (#1739).
 - Decision: A Bedrock 403 signs out only for a recognized credential error type in the header or structured body.
   Other 403s fail only the call (#1886, #1900).
 - Live tests run through the Claude connector on Haiku 5.5 by default (with model routing only to test the full document pipeline), and only when asked for (`npm run e2e:live`, or `npm run ai:check` for one service).
@@ -621,6 +630,19 @@ decisions. Beyond it, these rules apply:
 - The shipped command-line host uses the configured model service with the shared sign-in. Other builds use the
   stand-in (#1884).
 - Command-line deal deletion requires interactive confirmation (#1739).
+- Decision: `stop host` drains and releases the local host across catalog wire versions that support `host.stop`.
+  With `--restart` it starts the current build or uses a compatible replacement already running. Both forms are
+  no-ops when no host is running or a stop is already in progress (#1739).
+- Decision: `keep text <target> <text>` saves unsent text on this PC, `texts [target]` reads it in full with whether its
+  record changed since, and `discard texts <target>` returns what it discards. Keeping a target again returns the
+  earlier text (#1739).
+- Decision: `status` lists each notice with its number and action. `dismiss notices <number>` also clears a kept copy
+  saved on this PC, and `run notices <intent id>` runs the action once. The host keeps every notice until it is
+  dismissed or run (#1739).
+- Decision: `edit deals --base <rev>` refuses the edit when the deal changed since it was read, before a receipt is
+  issued (#1739).
+- Decision: `status` lists each firm checklist list with its layer, name, item count, who brought it in, when, and its
+  number of versions, with the totals (#1739).
 - Outside access is off by default (#1739).
 - Public socket hellos allow 4 KiB before the line feed and have five seconds by default (minimum one) to finish.
   Later incoming public frames allow 48 MiB before the line feed, enough for a 32 MiB staged chunk in base64

@@ -7,7 +7,7 @@ import { settled } from '../settled';
 
 type Polled = Extract<Awaited<ReturnType<DocumentService['poll']>>, { ok: true }>['value'];
 /** The poll as the service gave it, and the review's progress when the model service has it. */
-export interface IndexingResult { indexing: Polled; review?: DealProgress }
+interface IndexingResult { indexing: Polled; review?: DealProgress }
 
 export const IndexingProgress = defineAction({
   name: 'IndexingProgress',

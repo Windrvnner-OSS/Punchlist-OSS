@@ -8,6 +8,7 @@ import type { ModelService } from '../../src/backend/service';
 import { nodeSession } from '../../src/backend/session';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { Mem } from '../adapters/memRepo';
+import { northStandIn } from '../backend/northStandIn';
 import { appVendorProblems, srcSources } from './vendorNamesKit';
 // @ts-expect-error the script is plain JavaScript
 import { decisionEntries } from '../../scripts/allowance.mjs';
@@ -58,29 +59,18 @@ describe('vendor names in command paths and in the shown model list', () => {
     ]);
   });
 
-  it.each([false, true])('uses tier labels for returned model metadata (legacy: %s)', async (legacy) => {
-    const models = [{ id: 'm1', name: 'gpt-model', display_name: 'GPT Model' }, { id: 'm2', name: 'gpt-plain' }];
-    const fetch: typeof globalThis.fetch = async (url, init) => {
-      expect(init?.method).toBe('GET');
-      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer good-token');
-      switch (String(url)) {
-        case 'https://models.example/api/v1/users/me':
-          return Response.json({ id: 'u1', first_name: 'Tester', last_name: '' });
-        case 'https://models.example/api/v2/models?limit=100':
-          return legacy
-            ? Response.json({ error_type: 'not_found', message: 'Not found.' }, { status: 404 })
-            : Response.json({ data: models, next_token: null });
-        case 'https://models.example/api/v1/models':
-          expect(legacy).toBe(true);
-          return Response.json(models.map(({ name }) => ({ id: name })));
-        default:
-          throw new Error(`Unexpected model-service request: ${url}`);
-      }
-    };
-    const token = tokenHolder({ token: 'good-token' });
-    const service = northService({ address: 'https://models.example', token, models: vendorTiers, fetch });
-    expect(await shownModels(service)).toEqual([
-      { id: 'gpt-model', name: 'Fast' }, { id: 'gpt-plain', name: 'Standard' },
-    ]);
+  it('uses tier labels for returned model metadata', async () => {
+    const north = await northStandIn({
+      models: [{ name: 'gpt-model', display_name: 'GPT Model' }, { name: 'gpt-plain' }],
+    });
+    try {
+      const token = tokenHolder({ token: 'good-token' });
+      const service = northService({ address: north.address, token, models: vendorTiers });
+      expect(await shownModels(service)).toEqual([
+        { id: 'gpt-model', name: 'Fast' }, { id: 'gpt-plain', name: 'Standard' },
+      ]);
+    } finally {
+      await north.close();
+    }
   });
 });

@@ -51,11 +51,18 @@ test('the MCP flag is on unless a command turns it off', () => {
   // a pasted key and a folder switch never reach the MCP server; the default model does
   expect(mcpEnabled('SignIn')).toBe(false);
   expect(mcpEnabled('TeamFolder')).toBe(false);
+  expect(mcpEnabled('StopHost')).toBe(false);
   expect(mcpEnabled('Model')).toBe(true);
   expect(mcpEnabled('NoSuchCommand')).toBe(false);
 });
 
 const rowNamed = (name: string) => TYPED_NAMES.find((row) => row.name === name)!;
+
+test('open is available locally and does not name a catalog entry', () => {
+  const open = rowNamed('open');
+  expect(open.planned).toBeUndefined();
+  expect(open.entries).toEqual([]);
+});
 
 test('a row that names several public entries says which one each call runs, and none shadows another', () => {
   for (const row of TYPED_NAMES) {

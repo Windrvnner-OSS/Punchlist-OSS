@@ -7,8 +7,8 @@
  */
 export { stopAnswer } from './chatResearch';
 export { answerText } from './threads';
-export { submitConversation, type ConversationSubmission, type ConversationReceipt } from './conversationIntake';
-export { convKey, dealIdOf, filesDealOf, scopeOfKey, scopeValid, type Scope } from './conversationScope';
+export { submitConversation } from './conversationIntake';
+export { convKey, type Scope } from './conversationScope';
 import { docKey } from '../domain/model';
 
 export const pageKeyFor = (dealId: string, ref: { doc: string; docId: string; loc: string }) => `${dealId}|${docKey(ref)}|${ref.loc}`;

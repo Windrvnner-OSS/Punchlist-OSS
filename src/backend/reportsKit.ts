@@ -13,7 +13,7 @@ import { doubled } from './retry';
 import type { Known, Issue } from './reports';
 
 /** what the finding writes need beside the store */
-export interface FindingWrites {
+interface FindingWrites {
   repo: Repository;
   clock: () => string;
   /** tell the app a finding was written, so it shows without a refresh */
@@ -118,7 +118,7 @@ export async function citeFinding(w: FindingWrites, id: string, add: Source[]): 
 }
 
 /** what tells which of a deal's documents the sweep may read */
-export interface Candidates {
+interface Candidates {
   where: (rec: DocRecord) => string;
   /** documents in a folder this person may not open */
   shut: { has: (docId: string) => boolean };

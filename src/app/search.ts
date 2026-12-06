@@ -10,10 +10,11 @@ import { docKey, type Deal, type Finding, type Question } from '../domain/model'
 import { wordStartSearch } from '../domain/words';
 import { comparisonKey } from '../domain/names';
 import type { Item } from '../domain/checklist';
+import { oneLine } from '../domain/whitespace';
 
 export type HitKind = 'deal' | 'finding' | 'item' | 'question' | 'document';
 // The deal, its disambiguator and the place within the deal (for example, Q7 or p. 4).
-export interface Place {
+interface Place {
   deal: string;
   twin: string;
   focus?: TwinFocus;
@@ -125,7 +126,7 @@ function hitLocation(deal: Deal, twinOf: ReturnType<typeof dealTwinLabels>): InD
   let twins: [string, string, TwinFocus?] | undefined;
   return (place = '') => {
     const [twin, short, focus] = twins ??= [twinOf(deal), twinOf(deal, true), twinOf(deal, 'focus')];
-    const at = place.replace(/\s+/g, ' ').trim();
+    const at = oneLine(place);
     return {
       dealId: deal.id,
       where: [deal.name, twin, at].filter(Boolean).join(' · '),

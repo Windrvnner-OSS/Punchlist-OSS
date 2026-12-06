@@ -22,7 +22,8 @@ describe('a draft folded over versions remembered from earlier reads', () => {
   });
   it('released Use as response read before the draft it was built on arrives, then that draft arrives: same as fresh', () => {
     const c = new Combined(); for (const l of [made, asked, used, discarded]) c.add(l);
-    c.release(() => true); const before = view(c);
+    c.release(() => true);
+    view(c);
     c.add(written);
     const fresh = new Combined(); for (const l of [made, asked, written, used, discarded]) fresh.add(l);
     expect(view(c)).toEqual(view(fresh));

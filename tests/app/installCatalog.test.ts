@@ -11,7 +11,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const contexts = [{ kind: 'outside' }, { kind: 'outside' }] as const;
 
-test.each(contexts)('SignIn keeps credentials out of $kind replies and diagnostics', async (context) => {
+test.each(contexts)('SignIn keeps credentials out of $kind replies and diagnostics', async () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   const key = 'sk-test-CANARY';
@@ -26,7 +26,7 @@ test.each(contexts)('SignIn keeps credentials out of $kind replies and diagnosti
     .mockResolvedValueOnce(fail({ kind: 'unreachable', message: key }))
     .mockRejectedValueOnce(new Error(key))
     .mockResolvedValueOnce(ok(key));
-  const status = { signedIn: true, sso: true, apiKey: true };
+  const status = { signedIn: true, waiting: false, sso: true, apiKey: true };
   const signin = { paste, status: async () => ok(status), signIn: vi.fn().mockResolvedValue(ok(key)) };
 
   await withCatalogHost(async (host) => {

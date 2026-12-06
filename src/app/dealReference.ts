@@ -9,7 +9,7 @@ import type { State } from './state';
 export const nonblankDealReference = /\S/;
 export const blankDealReferenceMessage = 'Enter a deal ID or name';
 
-export const dealLine = (deal: Deal) => `${deal.name} (${deal.counterparty}) [${deal.id}]`;
+const dealLine = (deal: Deal) => `${deal.name} (${deal.counterparty}) [${deal.id}]`;
 
 export function dealsMatchingReference<T extends { name: string }>(deals: readonly T[], reference: string): T[] {
   if (!nonblankDealReference.test(reference)) return [];

@@ -53,8 +53,10 @@ async function localHttps(root: string, target: URL) {
 async function build(root: string, provider: Provider, address: string, api: Api, settings: FixtureSettings) {
   const source = path.join(root, 'src');
   await Promise.all([
-    cp('src', source, { recursive: true }), cp('scripts/cli-build.mjs', path.join(root, 'cli-build.mjs')),
-    cp('package.json', path.join(root, '..', 'package.json')), // cli-build.mjs reads ../package.json for the version
+    cp('src', source, { recursive: true }),
+    cp('scripts/cli-build.mjs', path.join(root, 'scripts/cli-build.mjs')),
+    cp('scripts/host-build.mjs', path.join(root, 'scripts/host-build.mjs')),
+    cp('package.json', path.join(root, 'package.json')),
   ]);
   const control = path.join(source, 'control.ts');
   const code = await readFile(control, 'utf8');
@@ -78,12 +80,12 @@ async function build(root: string, provider: Provider, address: string, api: Api
   const sso = 'Object.assign(SPEC.signIn.sso, { value: false });';
   const configured = [...modelLines, ...timingLines, ...retryLines, ...tools, sso, anchor].join('\n');
   await writeFile(control, replaceFixtureSource(code, anchor, configured));
-  await execute(process.execPath, ['cli-build.mjs'], { cwd: root });
+  await execute(process.execPath, ['scripts/cli-build.mjs'], { cwd: root });
 }
 
-function run(root: string, env: NodeJS.ProcessEnv, args: string[], input = '') {
+function run(root: string, env: NodeJS.ProcessEnv, args: string[], input = '', signal?: AbortSignal) {
   const child = execFile(process.execPath, [path.join(root, 'dist-cli/punchlist.mjs'), ...args], {
-    env, timeout: 45_000,
+    env, timeout: 45_000, signal, killSignal: signal ? 'SIGINT' : 'SIGTERM',
   });
   child.stdin?.end(input);
   return new Promise<{ code: number; stdout: string; stderr: string }>((resolve, reject) => {
@@ -141,7 +143,8 @@ export async function providerHarness(
       once(host, 'exit').then(() => { throw new Error('Host exited during startup'); }),
     ]);
     if (hello.kind !== 'hello') throw new Error(JSON.stringify(hello));
-    const invoke = (args: string[], input?: string) => run(root, env, [...args, '--format', 'json'], input);
+    const invoke = (args: string[], input?: string, signal?: AbortSignal) =>
+      run(root, env, [...args, '--format', 'json'], input, signal);
     const ok = async (args: string[], input?: string) => {
       const result = await invoke(args, input);
       if (result.code !== 0) throw new Error(`${args[0]} failed: ${result.stdout} ${result.stderr}`);

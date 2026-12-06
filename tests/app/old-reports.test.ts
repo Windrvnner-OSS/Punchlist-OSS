@@ -9,7 +9,7 @@ import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
 import { RequestDraft, AcceptDraft } from '../../src/app/commands/drafts';
-import { CreateFinding, SetFindingStatus, DeleteFinding, Reassess } from '../../src/app/commands/findings';
+import { CreateFinding, SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';

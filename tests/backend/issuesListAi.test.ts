@@ -248,7 +248,6 @@ describe('reading an issues list', () => {
   }, 120_000);
   it('a join named from opening words or titles is kept only when a call with both in full confirms it', async () => {
     const L = Array.from({ length: 1200 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1}: ${'The borrower shall deliver the executed direct agreement with the offtaker and the EPC contractor before financial close, in a form satisfactory to the lenders. '.repeat(4).trim()}` }));
-    const F = Array.from({ length: 126 }, (_, k) => ({ id: `f${k}`, title: `Finding ${k}`, text: 'What it says.' }));
     // the sorter names a finding for point 900 and an earlier point for point 1000; the confirmation says only the first is the same
     const sort = (c: Call) => { const named = /For each of points ([P\d, ]+):/.exec(c.prompt); const asked = named ? named[1].split(', ').map((x) => +x.slice(1)) : [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => +m[1]);
       const same = (p: number) => (p === 900 ? 'f2' : p === 1000 ? 'P2' : '');

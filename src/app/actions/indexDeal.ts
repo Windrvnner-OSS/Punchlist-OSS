@@ -17,7 +17,7 @@ async function startRun(store: Store, dealId: string, folders: Folder[]): Promis
   )) ?? ok(undefined));
 }
 
-export const indexDealInput = z.object({
+const indexDealInput = z.object({
   dealId: z.string().min(1).describe('The deal whose folders to index'),
 });
 

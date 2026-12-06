@@ -40,7 +40,7 @@ function addedWorkstreamsStillMatch(
   });
 }
 
-export const UNRESOLVED_LINK_CHANGED = 'A chosen link changed since, so nothing was added. Review the link again.';
+const UNRESOLVED_LINK_CHANGED = 'A chosen link changed since, so nothing was added. Review the link again.';
 
 function approvedLinksStillMatch(state: State, dealId: string, questions: Question[], links: ChosenLink[]) {
   if (!links.length) return true;

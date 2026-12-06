@@ -34,21 +34,28 @@ function punchlist(home: string, ...argv: string[]) {
     .catch((error: { code: number; stdout: string; stderr: string }) => error);
 }
 
-test('the built program lists deals, opens one and reads its questions from a running host', async () => {
+test.each(['number', 'name', 'id'] as const)('open by %s selects the deal for later commands', async (selector) => {
   const options = fixture();
-  await seed(options);
+  const { dealId } = await seed(options);
   await processHost(options, undefined, {}, undefined, host);
+  const name = 'Project Journal fixture';
+  const references = { number: '1', name, id: dealId };
 
   const deals = await punchlist(options.home, 'deals', '--format', 'json');
   expect(deals.code).toBe(0);
   expect(JSON.parse(deals.stdout)).toMatchObject({
-    ok: true, command: 'deals', data: { items: [{ number: 1, name: 'Project Journal fixture' }], total: 1 },
+    ok: true, command: 'deals', data: { items: [{ number: 1, name, id: dealId }], total: 1 },
   });
 
-  expect((await punchlist(options.home, 'open', '1')).code).toBe(0);
+  const opened = await punchlist(options.home, 'open', references[selector], '--format', 'json');
+  expect(opened.code, opened.stderr).toBe(0);
+  expect(JSON.parse(opened.stdout)).toMatchObject({
+    ok: true, command: 'open', data: { opened: { name, id: dealId } },
+  });
   const questions = await punchlist(options.home, 'questions', '--format', 'json');
+  expect(questions.code, questions.stderr).toBe(0);
   expect(JSON.parse(questions.stdout)).toMatchObject({
-    ok: true, deal: { number: 1, name: 'Project Journal fixture' }, data: { items: [{ text: 'Original' }] },
+    ok: true, deal: { number: 1, name, id: dealId }, data: { items: [{ text: 'Original' }] },
   });
 }, processTimeout);
 
@@ -156,14 +163,27 @@ test.each([
   }
 }, processTimeout * 3);
 
+function hostBundle(dir: string) {
+  return readFileSync(path.join(dir, 'host.mjs'), 'utf8');
+}
+
+function expectHostVersion(dir: string) {
+  const version = hostBundle(dir).match(/^\s*(?:var|let|const) APP_VERSION = ("[^"]*");/m)?.[1];
+  expect(version, dir).toBe(JSON.stringify(manifest.version));
+}
+
+test('the program host and standalone test host embed the package version', () => {
+  expectHostVersion(program as string);
+  expectHostVersion(host);
+});
+
 test('the shipped build selects the configured model service and the test build the stand-in', async () => {
   const shipped = mkdtempSync(path.resolve('out/cli-shipped-'));
   try {
     await buildCli(shipped);
-    const host = (dir: string) => readFileSync(path.join(dir, 'host.mjs'), 'utf8');
-    expect(host(shipped)).toContain('var realBuild = () => true;');
-    expect(host(shipped).includes(`var APP_VERSION = ${JSON.stringify(manifest.version)};`)).toBe(true);
-    expect(host(program as string)).toContain('var realBuild = () => false;');
+    expect(hostBundle(shipped)).toContain('var realBuild = () => true;');
+    expectHostVersion(shipped);
+    expect(hostBundle(program as string)).toContain('var realBuild = () => false;');
   } finally {
     rmSync(shipped, { recursive: true, force: true });
   }

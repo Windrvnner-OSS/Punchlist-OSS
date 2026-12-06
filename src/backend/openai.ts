@@ -35,6 +35,7 @@ import {
 } from './requestRetry';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
+import { sleep } from './sleep';
 
 interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
@@ -157,7 +158,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   }
   const wait = (tries: number, after?: number) => {
     const delay = busyWait(tries, o.retryMs ?? REQUEST_RETRY_FIRST_MS, after);
-    return new Promise((res) => setTimeout(res, delay));
+    return sleep(delay);
   };
   /** the body of a response that should have succeeded; an error that says what the server said otherwise */
   function parseReply<T>(r: Reply, upload = false): T {

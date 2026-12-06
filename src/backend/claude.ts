@@ -22,7 +22,7 @@ import { storable } from './modelDocuments';
 export const CLAUDE_MODELS = { fast: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', thorough: 'claude-opus-5-5' };
 const NAMES: Record<string, string> = { 'claude-haiku-5-5': 'Claude Haiku 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-opus-5-5': 'Claude Opus 5.5' };
 
-export interface ClaudeOptions {
+interface ClaudeOptions {
   /** the API key, or where the person's signed-in key comes from (src/backend/signInToken.ts): calls wait while there is none */
   key: string | SignInToken;
   /** false (the default): every tier goes to the fast model; true: each tier to its own model */
@@ -50,7 +50,15 @@ export interface ClaudeOptions {
 }
 
 /** What the calls cost, for the usage log and for the person who pays. `uploaded` is what this service put in the store and has not removed. */
-export interface ClaudeUse { calls: number; input: number; output: number; byModel: Record<string, number>; uploaded: string[]; /** each call's question line, files and reply (the last 200), for reading a failure */ log: { ask: string; files: string[]; reply: string }[] }
+interface ClaudeUse {
+  calls: number;
+  input: number;
+  output: number;
+  byModel: Record<string, number>;
+  uploaded: string[];
+  /** Each call's question line, files and reply (the last 200), for reading a failure. */
+  log: { ask: string; files: string[]; reply: string }[];
+}
 
 /** a failure the app shows as "cannot be reached, retrying" rather than as one answer that failed */
 const unreachable = (e: unknown) => Object.assign(new Error(`${SERVICE} could not be reached: ${(e as Error).message}`), { code: 'unreachable' });

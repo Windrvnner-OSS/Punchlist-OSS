@@ -3,7 +3,7 @@ import type { DocRecord } from './documents';
 import type { Page } from '../domain/page';
 
 /** one document of the list at its place (from 1), with the records it is read with (its clean draft, if any) */
-export type Unit = { at: number; recs: DealDoc[] };
+type Unit = { at: number; recs: DealDoc[] };
 /** the documents in one batch and the positions of its first and last requests, and the units they are made of */
 export type Batch = { first: number; last: number; recs: DealDoc[]; units: Unit[] };
 /** whether two documents are the same document of the same deal */

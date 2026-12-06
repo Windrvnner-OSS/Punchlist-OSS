@@ -59,7 +59,7 @@ it('can import a lender file directly and rejects a new request carrying the rem
   expect(await store.dispatch(ImportQuestions, obsolete)).toMatchObject({ ok: false, error: { kind: 'invalid' } });
 });
 
-it('reads an older interrupted import that still carries mode in the journal', async () => {
+it('retries a saved import with the current input shape', async () => {
   const made = make();
   const { store, repo } = made;
   const dealId = await largeDeal(made);
@@ -76,10 +76,9 @@ it('reads an older interrupted import that still carries mode in the journal', a
   expect(dealQuestions(store.get(), dealId).filter(({ response }) => response === 'Sent.')).toHaveLength(125);
   const saved = Operation.parse(resultValue(await repo.get('op', id))?.envelope.data);
   expect(saved).toMatchObject({ state: 'succeeded', input: { dealId } });
-  expect(saved.input).not.toHaveProperty('mode');
 });
 
-it('keeps a legacy interrupted append without replaying it as an overwrite', async () => {
+it('keeps a malformed interrupted import without replaying it as an overwrite', async () => {
   const made = make();
   const { store, repo } = made;
   const dealId = await largeDeal(made);
@@ -89,12 +88,13 @@ it('keeps a legacy interrupted append without replaying it as an overwrite', asy
   const id = store.services.ids.next('op');
   const operation = Operation.parse({
     id, dealId, command: 'ImportQuestions', targets: [], state: 'interrupted', startedAt: store.services.clock.now(),
-    input: { dealId, mode: 'append', rows, leftOut: rows.map((_, index) => index + 2) },
+    input: { dealId, mode: 'merge', rows, leftOut: rows.map((_, index) => index + 2) },
   });
   resultValue(await repo.transaction({ writes: [{ kind: 'op', id, data: operation, expectedRev: null }] }));
   const before = store.get().questions;
   expect(await store.retryOp(id)).toMatchObject({
-    ok: false, error: { kind: 'rejected', message: expect.stringContaining('preview') },
+    ok: false,
+    error: { kind: 'invalid', fields: { mode: 'Unexpected input field', leftOut: 'Unexpected input field' } },
   });
   expect(store.get().questions).toEqual(before);
   expect(resultValue(await repo.get('op', id))?.envelope.data).toEqual(operation);

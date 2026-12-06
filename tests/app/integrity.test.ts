@@ -12,7 +12,7 @@ vi.mock('../../src/control', async (original) => {
   return { ...actual, control: { ...actual.control, limits } };
 });
 import { Store } from '../../src/app/store';
-import { memRepo, disk, type Disk } from '../adapters/memRepo';
+import { memRepo, disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
@@ -44,11 +44,12 @@ async function deal(m: ReturnType<typeof make>, name: string) {
   if (m.store.get().boot.stage !== 'ready') await m.store.boot();
   await m.store.dispatch(CreateDeal, { name, folders: [] });
   const d = Object.values(m.store.get().deals).find((x) => x.name === `Project ${name}`)!;
-  await mockFirstPass(m.repo, d.id, d.name, m.opts); await m.store.loadDeal(d.id);
+  await mockFirstPass(m.repo, d.id, m.opts);
+  await m.store.loadDeal(d.id);
   return d.id;
 }
 /** a change file another PC is writing to, under a deal */
-const theirs = (kv: Disk, dealId: string) => `changes-pc-elsewhere-${dealId}-0001.jsonl`;
+const theirs = (dealId: string) => `changes-pc-elsewhere-${dealId}-0001.jsonl`;
 const WHO = { by: 'sroe', from: 'PC B', at: '2026-11-09T17:00:00.000Z' };
 
 describe('deleting a deal', () => {
@@ -136,10 +137,11 @@ describe('damaged storage', () => {
   it('a change to a deal\'s index that is not a list, or holds junk entries, is ignored instead of thrown on', async () => {
     const m = make(); const dealId = await deal(m, 'Datum');
     const line = (n: number, index: unknown) => JSON.stringify({ v: 1, pc: 'pc-elsewhere', seq: n, at: WHO.at, by: WHO.by, from: WHO.from, recs: [], index }) + '\n';
-    m.kv.shared.append(theirs(m.kv, dealId), line(1, { dealId, add: { not: 'a list' } }));
+    m.kv.shared.append(theirs(dealId), line(1, { dealId, add: { not: 'a list' } }));
     const fresh = make(m.kv); await fresh.store.boot(); await fresh.store.loadDeal(dealId);
     expect(fresh.store.get().dealLoad[dealId]).toBe('loaded');
-    m.kv.shared.append(theirs(m.kv, dealId), line(2, { dealId, add: [null, 7, { kind: 'finding' }, { kind: 'finding', id: 'f_missing' }] }));
+    const add = [null, 7, { kind: 'finding' }, { kind: 'finding', id: 'f_missing' }];
+    m.kv.shared.append(theirs(dealId), line(2, { dealId, add }));
     const fresh2 = make(m.kv); await fresh2.store.boot(); await fresh2.store.loadDeal(dealId);
     expect(fresh2.store.get().dealLoad[dealId]).toBe('loaded');
   });

@@ -31,7 +31,7 @@ it('north: signs in, lists the models, uploads a file, asks about it, deletes it
     const { service } = modelService({ service: 'north', address: north.address, token: token() });
     const lines: string[] = [];
     expect(await aiCheck(service, (l) => lines.push(l))).toEqual({ who: 'jdoe', models: 4, found: true, gone: true });
-    expect(lines).toHaveLength(7); expect(lines[6]).toBe("The service's own tools on your agents: file_reader, web_search"); expect(north.files.size).toBe(0);
+    expect(lines).toHaveLength(7); expect(lines[6]).toBe("The service's own tools on your agents: file_reader, late_tool, web_search"); expect(north.files.size).toBe(0);
   } finally { await north.close(); }
 });
 

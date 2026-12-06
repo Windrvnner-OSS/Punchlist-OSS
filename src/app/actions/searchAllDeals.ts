@@ -5,6 +5,7 @@ import { defineAction } from '../action';
 import { myDeals } from '../dealUi';
 import { allHits, GROUP_PAGE, loadAllForSearch, type Hit, type HitKind } from '../search';
 import type { Store } from '../store';
+import { paged } from './reads';
 import { foundHit, hitCounts, unreadFailure } from './searchDeal';
 
 /** Search lists deals first, then findings, checklist items, questions and documents. */
@@ -35,14 +36,13 @@ export const SearchAllDeals = defineAction({
   async run(store, input) {
     await loadAllForSearch(store);
     const unread = unreadDeals(store);
-    const page = input.page ?? 1;
     const hits = inCatalogOrder(allHits(store.get(), input.query));
-    const first = (page - 1) * GROUP_PAGE;
-    const shown = hits.slice(first, first + GROUP_PAGE).map((hit) => ({
+    const { items, page, total } = paged(hits, input.page, GROUP_PAGE);
+    const shown = items.map((hit) => ({
       dealId: hit.dealId,
       deal: store.get().deals[hit.dealId]?.name ?? '',
       ...foundHit(hit, store.get()),
     }));
-    return ok({ total: hits.length, counts: hitCounts(hits), page, pageSize: GROUP_PAGE, hits: shown, unread });
+    return ok({ total, counts: hitCounts(hits), page, pageSize: GROUP_PAGE, hits: shown, unread });
   },
 });

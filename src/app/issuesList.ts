@@ -78,7 +78,7 @@ export function reviewIssuesList(state: State, dealId: string, list: ReadIssuesL
 }
 
 /** What Import sends for the list: the points as reviewed (reviewIssuesList's input). */
-export interface IssuesListSubmission {
+interface IssuesListSubmission {
   dealId: string;
   list: ReadIssuesList;
   points: ReturnType<typeof reviewIssuesList>['input'];

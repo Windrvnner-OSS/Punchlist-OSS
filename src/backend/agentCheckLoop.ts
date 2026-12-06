@@ -27,9 +27,9 @@ import type { TreeKit } from './agentTreeKit';
 
 /** a batch of checklist items: `items` are their ids, as `message` lists them */
 export type CheckQuestion = AgentQuestion & { items: string[] };
-export type CheckResult = 'ok' | 'finding' | 'gap';
+type CheckResult = 'ok' | 'finding' | 'gap';
 /** one item as the model answered it, its places already checked against the documents it was given */
-export interface CheckedItem { id: string; result: CheckResult; where: Source[]; need: string }
+interface CheckedItem { id: string; result: CheckResult; where: Source[]; need: string }
 export interface Checked {
   outcome: 'answered' | 'capped' | 'failed';
   items: CheckedItem[];
@@ -43,7 +43,7 @@ export interface Checked {
   docs: string[];
 }
 type CheckLimits = { turns: number; width: number; searchPage: number; compactAt: (model: string) => number };
-export type CheckOptions = Partial<Omit<CheckLimits, 'compactAt'>> & { compactAt?: number | CheckLimits['compactAt'] };
+type CheckOptions = Partial<Omit<CheckLimits, 'compactAt'>> & { compactAt?: number | CheckLimits['compactAt'] };
 
 const RESULTS: readonly string[] = ['ok', 'finding', 'gap'];
 

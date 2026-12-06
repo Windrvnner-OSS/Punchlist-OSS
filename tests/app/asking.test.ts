@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { findingAskTarget } from '../../src/app/asking';
 import { AddDealItems } from '../../src/app/commands/checklist';
-import { CloseSettledQuestions, closeSettledQuestions } from '../../src/app/commands/closeSettled';
+import { CloseSettledQuestions } from '../../src/app/commands/closeSettled';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, SetFindingStatus } from '../../src/app/commands/findings';
 import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
@@ -12,7 +12,7 @@ import { Store } from '../../src/app/store';
 import { itemId, type Item } from '../../src/domain/checklist';
 import { derivedId } from '../../src/domain/derivedId';
 import { Question } from '../../src/domain/model';
-import { fail, ok } from '../../src/domain/result';
+import { fail, ok, resultValue } from '../../src/domain/result';
 import type { ChecklistRow } from '../../src/ports';
 import { quota, refuse, toAQuestion } from '../adapters/memRepo';
 import { scaleMemoInput } from '../fixtures/memoScale';
@@ -90,33 +90,42 @@ async function closeFixture() {
   return { store, repo, kv, dealId, ids, statuses, rows };
 }
 
+const changedSelection = {
+  ok: false,
+  error: {
+    kind: 'rejected', message: '1 question changed since, so nothing was closed',
+    closeBlocked: { kind: 'changed', count: 1 },
+  },
+};
+
 it('refuses stale single and bulk closes, and closes and undoes a fresh selection', async () => {
   const { store, dealId, ids, statuses, rows } = await closeFixture();
   const run = (questionIds: string[]) =>
-    closeSettledQuestions(store, dealId, questionIds, `close-settled-${dealId}`);
+    store.dispatch(CloseSettledQuestions, { dealId, questionIds }, { idempotencyKey: `close-settled-${dealId}` });
   expect([...settledQuestionIds(store.get(), dealId)]).toEqual(ids);
   rows([agreement, asGap(insurance)]);
-  const direct = await store.dispatch(CloseSettledQuestions, { dealId, questionIds: ids }, { quiet: true });
-  expect(direct).toMatchObject({ ok: false, error: { message: '1 question changed since, so nothing was closed' } });
-  expect(await run(ids)).toEqual({ kind: 'changed', count: 1 });
-  expect(await run([ids[1]])).toEqual({ kind: 'changed', count: 1 });
+  expect(await run(ids)).toMatchObject(changedSelection);
+  expect(await run([ids[1]])).toMatchObject(changedSelection);
   // the screen lists only what the public preview returns: a question whose item stopped being settled is not listed
   const preview = settledPreview(store.get(), dealId, new Set());
   expect(preview.pickedIds).toEqual([ids[0]]);
   expect(preview.out).toEqual([]);
   expect(statuses()).toEqual(['open', 'open']);
 
-  store.services.ai.checklist = async () => fail({ kind: 'failed', message: 'The checklist could not be read' });
-  expect(await run(ids)).toEqual({ kind: 'checklist-unavailable', message: 'The checklist could not be read' });
+  const message = 'The checklist could not be read';
+  store.services.ai.checklist = async () => fail({ kind: 'failed', message });
+  expect(await run(ids)).toMatchObject({
+    ok: false, error: { kind: 'rejected', message, closeBlocked: { kind: 'checklist-unavailable', message } },
+  });
   expect(statuses()).toEqual(['open', 'open']);
 
   rows([agreement, insurance]);
-  expect(await run(ids)).toEqual({ kind: 'closed' });
+  const close = await run(ids);
+  expect(close.ok).toBe(true);
   expect(statuses()).toEqual(['closed', 'closed']);
-  const close = Object.values(store.get().ops).find((op) => op.command === CloseSettledQuestions.name)!;
   rows([asGap(agreement), asGap(insurance)]);
   await store.refreshChecklist(dealId);
-  expect((await store.undo(close.id)).ok).toBe(true);
+  expect((await store.undo(resultValue(close).opId)).ok).toBe(true);
   expect(statuses()).toEqual(['open', 'open']);
 });
 
@@ -133,9 +142,7 @@ it('refreshes a retry with unchanged question revisions', async () => {
   store.closing();
   const restarted = new Store({ ...store.services });
   await restarted.boot();
-  expect(await restarted.retryOp(close.id)).toMatchObject({
-    ok: false, error: { message: '1 question changed since, so nothing was closed' },
-  });
+  expect(await restarted.retryOp(close.id)).toMatchObject(changedSelection);
   expect(ids.map((id) => restarted.get().questions[id].status)).toEqual(['open', 'open']);
 });
 
@@ -163,12 +170,12 @@ it('reads the checklist after queued work finishes and refuses a selection that 
     dealId, questionId: ids[0], field: 'text', value: 'Provide the signed direct agreement and lender consent letters.',
   });
   await pending.held;
-  const close = closeSettledQuestions(store, dealId, ids, `close-settled-${dealId}`);
+  const close = store.dispatch(CloseSettledQuestions, { dealId, questionIds: ids });
   await new Promise((resolve) => setTimeout(resolve, 0));
   rows([agreement, asGap(insurance)]);
   pending.release();
   expect((await edit).ok).toBe(true);
-  expect(await close).toEqual({ kind: 'changed', count: 1 });
+  expect(await close).toMatchObject(changedSelection);
   expect(statuses()).toEqual(['open', 'open']);
 });
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { control, SERVICE } from '../../control';
+import { control } from '../../control';
+import { keyFailureMessage } from '../../domain/keyFailure';
 import {
   fail, invalid, notFound, ok, rejected, settled, unavailable, type Failure, type Result,
 } from '../../domain/result';
@@ -24,6 +25,7 @@ function statusProblem(sso: boolean, apiKey: boolean) {
 // #1739: Validate the public flags without returning unexpected fields or data in a parse error.
 const signInFlags = z.object({
   signedIn: z.boolean(),
+  waiting: z.boolean(),
   sso: z.boolean(),
   apiKey: z.boolean(),
   revision: z.number().int().optional(),
@@ -42,9 +44,9 @@ export async function readSignInRevision(signin: AiSignIn | undefined): Promise<
   if (!result.ok) return result;
   const flags = signInFlags.safeParse(result.value);
   if (!flags.success) return unreadableStatus('failed');
-  const { signedIn, sso, apiKey, revision, link } = flags.data;
+  const { signedIn, waiting, sso, apiKey, revision, link } = flags.data;
   const problem = result.value.problem ? statusProblem(sso, apiKey) : {};
-  return ok({ signedIn, sso, apiKey, revision, ...(link ? { link } : {}), ...problem });
+  return ok({ signedIn, waiting, sso, apiKey, revision, ...(link ? { link } : {}), ...problem });
 }
 
 /** Sign-in status for callers outside the app: the revision is the app's own business and is not passed on. */
@@ -55,16 +57,16 @@ export async function readSignIn(signin: AiSignIn | undefined): Promise<Result<S
   return ok(status);
 }
 
-function keyFailure(kind: Failure['kind']) {
-  if (kind === 'invalid') return `${SERVICE} didn’t accept that key.`;
-  if (kind === 'unreachable') return `${SERVICE} can’t be reached.`;
-  return `${SERVICE} couldn’t check that key.`;
+function safeKeyFailure(error: Failure) {
+  const { kind } = error;
+  const reason = 'reason' in error ? error.reason : undefined;
+  return fail({ kind, message: keyFailureMessage(kind, reason) });
 }
 
 async function pasteSignInKey(signin: AiSignIn | undefined, key: string): Promise<Result<void>> {
   if (!signin) return missingSignIn();
-  if (!control.signIn.apiKey) return fail({ kind: 'failed', message: 'Signing in with an API key is turned off.' });
-  const result = await safeSignIn(() => signin.paste(key), ({ kind }) => fail({ kind, message: keyFailure(kind) }));
+  if (!control.signIn.apiKey) return fail({ kind: 'failed', message: keyFailureMessage('failed', 'keyDisabled') });
+  const result = await safeSignIn(() => signin.paste(key), safeKeyFailure);
   return result.ok ? ok(undefined) : result;
 }
 

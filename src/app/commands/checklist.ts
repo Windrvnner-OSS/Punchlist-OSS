@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import { define, type Plan, type PlanCtx, type Upsert } from '../command';
 import { DealId } from '../../domain/model';
+import { plural } from '../../domain/counts';
 import { namesMatch } from '../../domain/names';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import {
@@ -19,8 +20,7 @@ import { type State, versionsWord } from '../state';
 import { conflictLabel } from '../recordLabel';
 import { sameContent } from '../../domain/versions';
 
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
-export const Wanted = z.object({
+const Wanted = z.object({
   text: z.string().describe('The item\'s wording'),
   section: z.string().optional().describe('The section heading it goes under'),
   subsection: z.string().optional().describe('The subsection heading it goes under'),
@@ -88,7 +88,10 @@ export const AddDealItems = define({
       index: { dealId: input.dealId, add: ids.map((id) => ({ kind: 'item' as const, id })) },
       audit: ids.map((id) => ({ kind: 'created' as const, recordId: id, dealId: input.dealId, text: (upserts.find((u) => u.record.id === id)!.record as Item).text })),
       // the items a new deal starts with are part of creating it, which has no Undo either
-      ...(input.fresh ? {} : { inverse: { command: 'SetItemsOff', input: { dealId: input.dealId, off: ids } }, message: `${plural(ids.length, 'item')} added` }),
+      ...(input.fresh ? {} : {
+        inverse: { command: 'SetItemsOff', input: { dealId: input.dealId, off: ids } },
+        message: `${plural(ids.length, 'item')} added`,
+      }),
     });
   },
 });
@@ -113,12 +116,15 @@ export const SetItemsOff = define({
     if (!b.ok) return b;
     const upserts = [...a.value.upserts, ...b.value.upserts];
     if (!upserts.length) return ok({ dealId: input.dealId, upserts: [], audit: [] });
-    const n = a.value.changed.length + b.value.changed.length;
+    const count = a.value.changed.length + b.value.changed.length;
+    const items = plural(count, 'item');
+    const label = count === 1 ? 'Item' : items;
     return ok({
       dealId: input.dealId, upserts,
       audit: [...a.value.changed.map((id) => ({ kind: 'edited' as const, recordId: id, dealId: input.dealId, field: 'off', from: false, to: true })), ...b.value.changed.map((id) => ({ kind: 'edited' as const, recordId: id, dealId: input.dealId, field: 'off', from: true, to: false }))],
       inverse: { command: 'SetItemsOff', input: { dealId: input.dealId, off: b.value.changed, on: a.value.changed, offBySwap: b.value.changed.filter((id) => state.items[id]?.offBySwap) } },
-      message: !b.value.changed.length ? `${n === 1 ? 'Item' : plural(n, 'item')} turned off` : !a.value.changed.length ? `${n === 1 ? 'Item' : plural(n, 'item')} turned on again` : `${plural(n, 'item')} changed`,
+      message: !b.value.changed.length ? `${label} turned off`
+        : !a.value.changed.length ? `${label} turned on again` : `${items} changed`,
     });
   },
 });
@@ -178,7 +184,11 @@ export const RegroupDealItems = define({
       upserts.push({ kind: 'item', record: { ...rest, ...(g.section ? { section: g.section } : {}), ...(g.subsection ? { subsection: g.subsection } : {}), updatedAt: ctx.at }, expectedRev: it.rev });
       was.push({ id: it.id, ...(it.section ? { section: it.section } : {}), ...(it.subsection ? { subsection: it.subsection } : {}) });
     }
-    return ok({ dealId: input.dealId, upserts, audit: [], inverse: { command: 'RegroupDealItems', input: { dealId: input.dealId, groups: was } }, message: `${plural(upserts.length, 'item')} grouped as the firm’s list` });
+    return ok({
+      dealId: input.dealId, upserts, audit: [],
+      inverse: { command: 'RegroupDealItems', input: { dealId: input.dealId, groups: was } },
+      message: `${plural(upserts.length, 'item')} grouped as the firm’s list`,
+    });
   },
 });
 

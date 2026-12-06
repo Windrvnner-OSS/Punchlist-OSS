@@ -12,7 +12,7 @@ import { isNameField, namesMatch, partyIdPart } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '../command';
 import {
-  Question, Finding, Tombstone, DealId, QuestionId, FindingId, QuestionStatus, ImportedColumn, isRealDate,
+  Question, Finding, Tombstone, DealId, QuestionId, QuestionStatus, ImportedColumn, isRealDate,
 } from '../../domain/model';
 import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
 import { numbering } from './questions';
@@ -23,6 +23,7 @@ import { conflictFor } from '../recordBuckets';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { key } from '../../domain/checklist';
 import { namesSomeone, sameQuestionExceptRepeatedCells, withImportedCells } from '../../domain/importedCells';
+import { snapshotTitle } from '../../domain/tombstoneTitle';
 import { derivedId } from '../../domain/derivedId';
 import { displacedResponses, type ShownNote } from './keptVersions';
 import { changedSince } from './undo';
@@ -365,7 +366,14 @@ export const RevertImport = define({
     for (const id of input.created) {
       const q = state.questions[id]; if (!q) continue;
       removes.push({ kind: 'question' as const, id, rev: q.rev, undoesImport: true as const });
-      if (!state.tombstones[id]) { upserts.push({ kind: 'tombstone', record: Tombstone.parse({ kind: 'question', dealId: q.dealId, id, title: q.text.slice(0, 120), at: ctx.at, actor: ctx.actor, snapshot: q, undoesImport: true }), expectedRev: null }); binned.push(id); }
+      if (!state.tombstones[id]) {
+        const record = Tombstone.parse({
+          kind: 'question', dealId: q.dealId, id, title: snapshotTitle(q),
+          at: ctx.at, actor: ctx.actor, snapshot: q, undoesImport: true,
+        });
+        upserts.push({ kind: 'tombstone', record, expectedRev: null });
+        binned.push(id);
+      }
     }
     for (const t of input.buried) { const q = state.questions[t.id]; if (!q) continue; removes.push({ kind: 'question' as const, id: t.id, rev: q.rev }); upserts.push({ kind: 'tombstone', record: t, expectedRev: null }); reburied.push(t.id); }
     for (const snap of input.restore) { const q = state.questions[snap.id]; if (!q) return fail(rejected(`Q${snap.n} was deleted since the import`)); upserts.push({ kind: 'question', record: { ...snap, rev: q.rev, updatedAt: ctx.at }, expectedRev: q.rev }); }
@@ -488,4 +496,3 @@ export const UndoLastImport = define({
     });
   },
 });
-export { FindingId };

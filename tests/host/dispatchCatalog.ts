@@ -47,7 +47,7 @@ const sharedNames = [
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
   'SearchDeal', 'PreviewUnresolved', 'RetryUnresolved', 'ApplyUnresolved',
   'ReadDocumentFile', 'ReadSheet', 'MakeDealMemo',
-  'ExportQuestions', 'ExportFindings', 'ExportItems', 'SignIn', 'TeamFolder', 'Model',
+  'ExportQuestions', 'ExportFindings', 'ExportItems', 'SignIn', 'TeamFolder', 'Model', 'StopHost',
   'AddFolders', 'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
   'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
   'UndoChecklistImport',
@@ -56,6 +56,7 @@ const sharedNames = [
 const publicNames = [
   ...sharedNames, ...confirming.filter((name) => !sharedNames.includes(name)), 'StopDraftAll',
   'Chat', 'Chats', 'AttachChatFile', 'Undo', 'DiscardOperation', 'Retry',
+  'DismissNotice', 'RunNotice', 'KeepText', 'ReadKeptText', 'DiscardKeptText',
 ];
 const cases = [
   ...privateNames.map((name) => ({ name, admitted: false })),
@@ -149,7 +150,7 @@ test('catalog lookup honors own IDs, membership and original name spelling', asy
       expect(resultValue(await getDeal(store, '  PrOjEcT  Únique  '))).toMatchObject({
         kind: 'action', data: { id: id(0), name: names[0] },
       });
-      expect(resultValue(await GetDeal.run(store, { deal: names[0] })).id).toBe(id(0));
+      expect(await GetDeal.run(store, { deal: names[0] })).toMatchObject({ ok: false, error: { kind: 'notFound' } });
       expect(resultValue(await getDeal(store, id(3)))).toMatchObject({ kind: 'action', data: { id: id(3) } });
       for (const reference of ['Unique', 'Off list', 'constructor', 'toString']) {
         expect(await getDeal(store, reference)).toMatchObject({ ok: false, error: { kind: 'notFound' } });

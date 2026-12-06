@@ -60,7 +60,7 @@ async function deal(m: ReturnType<typeof make>, name: string, firstPass = false)
   if (m.store.get().boot.stage !== 'ready') await m.store.boot();
   await m.store.dispatch(CreateDeal, { name, folders: [] });
   const d = Object.values(m.store.get().deals).find((x) => x.name === withProject(name))!;
-  if (firstPass) await mockFirstPass(m.repo, d.id, d.name, m.opts);
+  if (firstPass) await mockFirstPass(m.repo, d.id, m.opts);
   await m.store.loadDeal(d.id);
   return d.id;
 }

@@ -1,6 +1,5 @@
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { ask } from './conversationFixtures';
-import { retryConversation } from '../../src/app/conversationControls';
 import { applyShownAnswer, shownAnswer } from './shownAnswerFixture';
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { disk } from '../adapters/memRepo';
@@ -11,10 +10,9 @@ import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/comman
 import { CreateFinding } from '../../src/app/commands/findings';
 import { convKey, answerText, type Scope } from '../../src/app/conversations';
 import { checkedOffer } from '../../src/app/answerOffer';
-import { SetDealMember } from '../../src/app/commands/members';
 import { dealFindings, type Message } from '../../src/app/state';
 import type { AiService, Loaded } from '../../src/ports';
-import { ok, fail, resultValue } from '../../src/domain/result';
+import { ok, resultValue } from '../../src/domain/result';
 import type { SuggestedEntry } from '../../src/domain/suggested';
 import { deal, make } from './conversationsKit';
 import { dealList } from '../backend/dealList';
@@ -46,7 +44,13 @@ describe('conversations', () => {
     const steps = { steps: [{ kind: 'search' as const, text: 'Searched documents, findings and Q&A for “lock-up”', result: '', done: false }], ms: 900 };
     const asked: string[] = [];
     const ai: Partial<AiService> = {
-      answer: async (i) => { await gate; return ok({ text: 'It is 1.25x.', sources: [], research: { steps: [{ ...steps.steps[0], done: true, result: '3 listed · 1 opened · 0 passages' }], ms: 1800 } }); },
+      answer: async () => {
+        await gate;
+        return ok({ text: 'It is 1.25x.', sources: [], research: {
+          steps: [{ ...steps.steps[0], done: true, result: '3 listed · 1 opened · 0 passages' }],
+          ms: 1800,
+        } });
+      },
       research: async (runId) => { asked.push(runId); return ok(steps); },
     };
     const { store } = make({ kv, local, ai }); const dealId = await deal(store); const scope: Scope = { kind: 'deal', dealId };
@@ -88,62 +92,12 @@ describe('conversations', () => {
     expect(saved).toMatchObject({ id: 'conv_1', tokens: 200, questions: ['q_1'], listedHandles: ['doc_unread'] });
   });
 
-  describe('a conversation saved before threads named opened documents (#1162)', () => {
-    const oldThread = { id: 'conv_old', model: 'standard', tokens: 50, tags: [{ tag: 'D1', dealId: 'd', docId: 'x' }] };
-    const kept = (id: string, role: string, text: string, thread?: object) =>
-      ({ id, role, text, state: 'done', at: `2026-01-0${id}T10:00:00.000Z`, ...(thread ? { thread } : {}) });
-    const oldStore = () => {
-      const local = new MemoryLocal();
-      local.write('threads', {
-        k: [kept('1', 'me', 'first question'), kept('2', 'ai', 'The answer cites D1', oldThread)],
-        j: [kept('3', 'me', 'other')],
-      });
-      return local;
-    };
-
-    it('loads, and a save keeps every conversation, its messages and its history text', async () => {
-      const local = oldStore();
-      const ai: Partial<AiService> = { answer: async () => ok({ text: 'New answer', sources: [] }) };
-      const { store } = make({ local, ai });
-      await store.boot();
-      expect(store.get().threads.k.map((m) => m.text)).toEqual(['first question', 'The answer cites D1']);
-      expect(Object.keys(store.get().threads).sort()).toEqual(['j', 'k']);
-      const dealId = await deal(store);
-      await ask(store, { kind: 'deal', dealId }, 'a new question');
-      const again = make({ local });
-      await again.store.boot();
-      expect(Object.keys(again.store.get().threads)).toEqual(expect.arrayContaining(['j', 'k']));
-      expect(again.store.get().threads.k).toHaveLength(2);
-    });
-
-    it('starts a fresh model conversation from the history text, not the old one', async () => {
-      const local = new MemoryLocal();
-      const kv = disk();
-      const first = make({ kv, local });
-      const dealId = await deal(first.store);
-      const scope: Scope = { kind: 'deal', dealId };
-      local.write('threads', {
-        [convKey(scope)]: [kept('1', 'me', 'first question'), kept('2', 'ai', 'The answer cites D1', oldThread)],
-      });
-      const given: { thread?: unknown; history?: { text: string }[] }[] = [];
-      const answer: AiService['answer'] = async (i) => {
-        given.push(i);
-        return ok({ text: 'ok', sources: [] });
-      };
-      const ai: Partial<AiService> = { answer };
-      const { store } = make({ kv, local, ai });
-      await store.boot();
-      await store.loadDeal(dealId);
-      await ask(store, scope, 'next');
-      expect(given[0].thread).toBeUndefined();
-      expect(given[0].history!.map((m) => m.text)).toEqual(['first question', 'The answer cites D1']);
-    });
-  });
-
   it('two windows asking in one conversation keep both questions and both answers', async () => {
     const local = new MemoryLocal(); const kv = disk();
     let release: (() => void)[] = []; const slow: Partial<AiService> = { answer: (i) => new Promise((r) => release.push(() => r({ ok: true, value: { text: `Answer to: ${i.message}`, sources: [] } } as any))) };
-    const { store: a, repo } = make({ kv, local, ai: slow }); const dealId = await deal(a); await mockFirstPass(repo, dealId, 'Project Datum');
+    const { store: a, repo } = make({ kv, local, ai: slow });
+    const dealId = await deal(a);
+    await mockFirstPass(repo, dealId);
     const { store: b } = make({ kv, local, ai: slow, repo }); await b.boot();
     const scope: Scope = { kind: 'deal', dealId, conv: 'c1' };
     const pa = ask(a, scope, 'Asked in window A'); const pb = ask(b, scope, 'Asked in window B');      // both while the model is slow
@@ -157,7 +111,8 @@ describe('conversations', () => {
   it('the deal is the boundary: an answer on one deal never cites another deal’s documents', async () => {
     const { store, repo } = make(); const a = await deal(store, 'Datum');
     await store.dispatch(CreateDeal, { name: 'Empty', folders: [] }); const b = Object.values(store.get().deals).find((d) => d.name === 'Project Empty')!.id;
-    await mockFirstPass(repo, a, 'Project Datum'); await sleep(20);
+    await mockFirstPass(repo, a);
+    await sleep(20);
     await ask(store, { kind: 'deal', dealId: b }, 'What supports the lock-up ratio?');
     const m = store.get().threads[convKey({ kind: 'deal', dealId: b })][1];
     expect(m.sources ?? []).toEqual([]); expect(m.text).toMatch(/Nothing in the documents/);
@@ -192,7 +147,9 @@ describe('conversations', () => {
   it('suggests an open question under the newest answer that may address it, and only a person uses it', async () => {
     const { store, repo } = make({ ai: proposing(OPERATING) });
     const dealId = await deal(store);
-    await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20); await store.loadDeal(dealId);
+    await mockFirstPass(repo, dealId);
+    await sleep(20);
+    await store.loadDeal(dealId);
     await store.dispatch(CreateQuestion, { dealId, text: 'Confirm the operating assumption in the base case, and whether the technical advisor and the information memorandum agree.' });
     await store.dispatch(CreateQuestion, { dealId, text: 'Provide the insurance certificates.' });
     const q = Object.values(store.get().questions).find((x) => x.n === 1)!;
@@ -215,7 +172,9 @@ describe('conversations', () => {
   it('a question whose response differs from an answer only by a space is still suggested for it', async () => {
     const { store, repo } = make({ ai: proposing(OPERATING) });
     const dealId = await deal(store);
-    await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20); await store.loadDeal(dealId);
+    await mockFirstPass(repo, dealId);
+    await sleep(20);
+    await store.loadDeal(dealId);
     await store.dispatch(CreateQuestion, { dealId, text: OPERATING });
     const q = Object.values(store.get().questions)[0];
     const scope: Scope = { kind: 'deal', dealId };
@@ -285,7 +244,9 @@ describe('conversations', () => {
       return ok({ text: `Answered: ${i.message}`, sources: [] });
     } } });
     const dealId = await deal(store);
-    await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20); await store.loadDeal(dealId);
+    await mockFirstPass(repo, dealId);
+    await sleep(20);
+    await store.loadDeal(dealId);
     const scope: Scope = { kind: 'deal', dealId };
     await ask(store, scope, 'Which of these would hold up financial close?');
     await ask(store, scope, 'Does this answer any of our open questions?');

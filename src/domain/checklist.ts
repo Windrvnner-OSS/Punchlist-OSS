@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import { namesMatch, partyIdPart } from './names';
 import { DealId } from './model';
+import { oneLine } from './whitespace';
 
 /** The layers in the order the checks and the Checklist page take them. `broad` is the general list, `product` the structure. */
 export const LAYERS = ['broad', 'product', 'sector', 'technology'] as const;
@@ -28,14 +29,13 @@ export const LAYER_NAMES: Record<Layer, { one: string; many: string }> = {
  * spaces; the common ligatures unfolded; white space trimmed, and each run of it made one space.
  */
 export function norm(text: string): string {
-  return text.normalize('NFC')
+  return oneLine(text.normalize('NFC')
     .replace(/[​-‍⁠﻿­]/g, '')
     .replace(/[‘’‚‛′ʼʹ]/g, "'")
     .replace(/[“”„‟″]/g, '"')
     .replace(/[‐-―−]/g, '-')
     .replace(/[   ]/g, ' ')
-    .replace(/[ﬀ-ﬆ]/g, (c) => c.normalize('NFKC'))
-    .replace(/\s+/g, ' ').trim();
+    .replace(/[ﬀ-ﬆ]/g, (c) => c.normalize('NFKC')));
 }
 
 /**

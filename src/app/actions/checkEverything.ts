@@ -11,7 +11,7 @@ import type { Store } from '../store';
 export const CHECK_RUNNING = 'A check is already running for this deal';
 
 /** Whether a check of the deal is running here: one check a deal at a time. */
-export const checkIsRunning = (state: State, dealId: string): boolean => !!state.checks[dealId]?.busy;
+const checkIsRunning = (state: State, dealId: string): boolean => !!state.checks[dealId]?.busy;
 
 /**
  * The deal's folders are listed first, and anything added, changed or removed since they were read is indexed before
@@ -49,7 +49,7 @@ export function runCheck(
   }));
 }
 
-export const checkEverythingInput = z.object({
+const checkEverythingInput = z.object({
   dealId: z.string().min(1).describe('The deal to check'),
   deep: z.boolean().optional().describe('Check every finding in full, in place of a quick sample'),
   onlyLeft: z.boolean().optional().describe('Check only what the latest check left out'),
