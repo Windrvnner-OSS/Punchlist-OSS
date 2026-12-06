@@ -56,6 +56,16 @@ async function openOrSetup(
   return failedWith('Could not start the Punchlist host', reason);
 }
 
+/** Runs a command's work inside its caller's sign-in wait, which host shutdown also releases (#1739). */
+function scopedAccept(
+  accept: RunningHost['accept'], holder: TokenHolder | undefined, closing: AbortSignal,
+): RunningHost['accept'] {
+  return (run, signal, onPause) => accept((runtime) => {
+    if (!signal || !holder) return run(runtime);
+    return holder.withRequest(AbortSignal.any([signal, closing]), () => run(runtime), onPause);
+  }, signal);
+}
+
 export async function startHost(options: HostOptions): Promise<Result<RunningHost>> {
   const { install, backendOptions, storeServices, signin, time, allowNoFolder } = options;
   const local = hostPreferences(nodeFolder(install.preferencesPath), (message) => process.stderr.write(`${message}\n`));
@@ -101,11 +111,7 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   const started = await openOrSetup({ keeper, install, allowNoFolder, startupError: () => startupError });
   if (!started.ok) return started;
   const closing = new AbortController();
-  const accept: RunningHost['accept'] = (run, signal, onPause) => requests.accept((runtime) => {
-    if (!signal || !options.holder) return run(runtime);
-    const connection = AbortSignal.any([signal, closing.signal]);
-    return options.holder.withRequest(connection, () => run(runtime), onPause);
-  }, signal);
+  const accept = scopedAccept(requests.accept, options.holder, closing.signal);
   return ok<RunningHost>({
     active,
     place,
