@@ -17,5 +17,7 @@ const shortFailure = (e: unknown, what: string) => {
 
 /** The short failure above, with what the service itself said kept beside it: a failure is never blind. */
 export const failure = (e: unknown, what: string) => {
-  return fail<never>({ ...shortFailure(e, what), cause: errorText(e) });
+  const short = shortFailure(e, what);
+  const cause = errorText(e);
+  return fail<never>(cause === short.message ? short : { ...short, cause });
 };
