@@ -19,8 +19,8 @@ it('the failed handoff notice retries the original creation exactly once', async
   const retry = next.store.get().ui.toasts.find((notice) => notice.text === 'Couldn’t save ·')!.action!;
   next.repo.transaction = original;
   expect(retry).toEqual({ label: 'Retry', intentId: expect.any(String) });
-  const window = createCatalogSession(next.store, { kind: 'desktop', window: true });
-  const request = { name: 'RunNotice', input: { intentId: retry.intentId } };
+  const window = createCatalogSession(next.store);
+  const request = { name: 'Retry', input: { opId: next.store.interruptedOps()[0].id } };
   const first = window.dispatch(request);
   await expect(window.dispatch(request)).resolves.toMatchObject({ ok: false });
   await expect(first).resolves.toMatchObject({ ok: true });

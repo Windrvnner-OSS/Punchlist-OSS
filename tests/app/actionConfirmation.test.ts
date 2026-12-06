@@ -12,11 +12,11 @@ import { Deal, Operation, Question, wordingHash } from '../../src/domain/model';
 import * as dispatch from '../../src/app/dispatchCatalog';
 import type { Store } from '../../src/app/store';
 import { resultValue } from '../../src/domain/result';
-import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness';
-import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../desktop/dispatchCatalogFixture';
+import { deferred, processTimeout, seed } from '../host/hostLifecycleHarness';
+import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../host/dispatchCatalogFixture';
 
 const shared = [
-  'ExportQuestions', 'ExportFindings', 'MakeDealMemo',
+  'ExportQuestions', 'ExportFindings', 'ExportItems', 'MakeDealMemo',
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
   'PreviewCloseSettledQuestions', 'PreviewUndoLastImport', 'SetResponse', 'RestoreQuestion',
   'DiscardDraft',
@@ -48,25 +48,20 @@ const confirmed = [
   'CloseSettledQuestions', 'UndoLastImport',
 ];
 
-test('both peers discover the hosted confirmation policy', () => {
-  for (const client of ['desktop', 'outside'] as const) {
-    const described = catalog.describeCatalog(client);
-    expect(described.map(({ name }) => name).sort()).toEqual([...shared, ...confirmed].sort());
-    expect(described.filter(({ confirms }) => confirms).map(({ name }) => name).sort()).toEqual(confirmed.sort());
-  }
+test('catalog discovery identifies confirmation requirements', () => {
+  const described = catalog.describeCatalog();
+  expect(described.map(({ name }) => name).sort()).toEqual([...shared, ...confirmed].sort());
+  expect(described.filter(({ confirms }) => confirms).map(({ name }) => name).sort()).toEqual(confirmed.sort());
 });
 
 test('hosted input transforms once', async () => {
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
-    const request = (name: string, input: unknown) => dispatch.parseHostedRequest(store, { name, input });
-    expect(request('EditDeal', { dealId: 'Only', name: '  Revised  ' })).toMatchObject({
-      ok: true, value: { input: { dealId: id(0), name: 'Project Revised' } },
-    });
+    const peer = dispatch.createCatalogSession(store);
+    const request = (name: string, input: unknown) => peer.dispatch({ name, input });
     expect(store.get().dealLoad[id(0)]).toBeUndefined();
     const legacyParser = vi.spyOn(EditDeal.input, 'safeParse');
     try {
-      const peer = dispatch.createCatalogSession(store, { kind: 'outside' });
       await expect(peer.dispatch({ name: 'EditDeal', input: { dealId: 'Only', name: '  Revised  ' } }))
         .resolves.toMatchObject({ ok: true, value: { kind: 'command' } });
       expect(legacyParser).not.toHaveBeenCalled();
@@ -74,26 +69,25 @@ test('hosted input transforms once', async () => {
     } finally {
       legacyParser.mockRestore();
     }
-    expect(request('EditDeal', { dealId: 'Shared', name: 4 })).toMatchObject({
+    await expect(request('EditDeal', { dealId: 'Shared', name: 4 })).resolves.toMatchObject({
       ok: false, error: { kind: 'invalid', fields: { name: expect.any(String) } },
     });
-    expect(request('EditDeal', { dealId: 'Shared', name: 'Revised' })).toMatchObject({
+    await expect(request('EditDeal', { dealId: 'Shared', name: 'Revised' })).resolves.toMatchObject({
       ok: false, error: { kind: 'rejected', reason: 'ambiguous' },
     });
-    expect(request('ResolveConflict', { dealId: '', recordId: 'firm list', keep: 'version' })).toMatchObject({
-      ok: true, value: { input: { dealId: '' } },
-    });
+    await expect(request('ResolveConflict', { dealId: '', recordId: 'firm list', keep: 'version' }))
+      .resolves.toMatchObject({ ok: false, error: { kind: 'notFound' } });
     const fields = [
       ['EditDeal', 'actor'], ['EditDeal', 'offBySwap'], ['DeleteDeal', 'seen'],
       ['AcceptDraft', 'replace'], ['RemoveIssuesList', 'approvedImpact'], ['AddDealItems', 'fresh'],
     ];
     for (const [name, field] of fields) {
-      expect(request(name, { dealId: id(0), [field]: true })).toMatchObject({
+      await expect(request(name, { dealId: id(0), [field]: true })).resolves.toMatchObject({
         ok: false, error: { kind: 'invalid' },
       });
     }
     for (const name of ['RestoreList', 'ImportQuestions']) {
-      expect(dispatch.parseHostedRequest(store, {
+      expect(await peer.dispatch({
         name,
         get input(): never { throw new Error('Unexpected input access'); },
       })).toMatchObject({ ok: false, error: { kind: 'notFound', recordId: name } });
@@ -105,7 +99,7 @@ test('creation previews the matching twin', async () => {
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
     const before = await backend.repo.list('op');
-    const peer = dispatch.createCatalogSession(store, { kind: 'outside' });
+    const peer = dispatch.createCatalogSession(store);
     const twin = await peer.dispatch({
       name: 'CreateDeal', input: { name: 'Only', counterparty: 'North', folders: [] },
     });
@@ -145,7 +139,7 @@ test('creation previews the matching twin', async () => {
 test('membership previews removal', async () => {
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
-    const peer = dispatch.createCatalogSession(store, { kind: 'desktop' });
+    const peer = dispatch.createCatalogSession(store);
     const before = await backend.repo.list('op');
     const removal = await peer.dispatch({ name: 'SetDealMember', input: { dealId: id(0), on: false } });
     expect(removal).toMatchObject({
@@ -163,7 +157,7 @@ test('membership previews removal', async () => {
 test('edit previews actual checklist writes', async () => {
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
-    const peer = dispatch.createCatalogSession(store, { kind: 'outside' });
+    const peer = dispatch.createCatalogSession(store);
     const dealId = id(0);
     await store.loadDeal(dealId);
     await direct(store, 'AddDealItems', { dealId, items: [{ text: 'Contracts', from: [{ layer: 'broad' }] }] });
@@ -184,7 +178,7 @@ test('edit previews actual checklist writes', async () => {
 
 test('chat previews response replacement', async () => {
   await withSeededQuestion(async (store, input) => {
-    const peer = dispatch.createCatalogSession(store, { kind: 'outside' });
+    const peer = dispatch.createCatalogSession(store);
     const { dealId, questionId } = input;
     const chat = (text: string) => peer.dispatch({ name: 'UseAsResponse', input: { dealId, questionId, text } });
     await expect(chat('Initial')).resolves.toMatchObject({ ok: true, value: { kind: 'command' } });
@@ -198,7 +192,7 @@ test('chat previews response replacement', async () => {
 test('question deletion names the question', async () => {
   await withSeededQuestion(async (store, input) => {
     const { dealId, questionId } = input;
-    const peer = dispatch.createCatalogSession(store, { kind: 'outside' });
+    const peer = dispatch.createCatalogSession(store);
     await expect(peer.dispatch({ name: 'DeleteQuestion', input: { dealId, questionId } })).resolves.toMatchObject({
       ok: true, value: {
         kind: 'confirmation', affected: [{ kind: 'question', id: questionId, label: 'Original' }],
@@ -212,7 +206,7 @@ test('finding deletion names the finding', async () => {
   await withSeededQuestion(async (store, { dealId }) => {
     await direct(store, 'CreateFinding', { dealId, title: 'Covenant', workstream: 'Legal' });
     const [findingId] = Object.keys(store.get().findings);
-    const peer = dispatch.createCatalogSession(store, { kind: 'desktop' });
+    const peer = dispatch.createCatalogSession(store);
     await expect(peer.dispatch({ name: 'DeleteFinding', input: { dealId, findingId } })).resolves.toMatchObject({
       ok: true, value: {
         kind: 'confirmation', affected: [{ kind: 'finding', id: findingId, label: 'Covenant' }],
@@ -228,7 +222,7 @@ test('folder removal identifies the existing folder', async () => {
     const dealId = id(0);
     const path = options.folder;
     await direct(store, 'AddFolders', { dealId, folders: [{ path, label: 'Contracts', files: 0, size: '0 B' }] });
-    const peer = dispatch.createCatalogSession(store, { kind: 'outside' });
+    const peer = dispatch.createCatalogSession(store);
     await expect(peer.dispatch({ name: 'RemoveFolder', input: { dealId, path } })).resolves.toMatchObject({
       ok: true, value: { kind: 'confirmation', impact: { path, label: 'Contracts' } },
     });
@@ -258,7 +252,7 @@ test('list removal reports kept marks', async () => {
     });
     const [findingId] = Object.keys(store.get().findings);
     await direct(store, 'EditFinding', { dealId, findingId, title: 'Edited covenant', body: [], workstream: 'Legal' });
-    const peer = dispatch.createCatalogSession(store, { kind: 'outside' });
+    const peer = dispatch.createCatalogSession(store);
     await expect(peer.dispatch({ name: 'RemoveIssuesList', input: { dealId, doc: 'list-1' } })).resolves.toMatchObject({
       ok: true, value: { kind: 'confirmation', impact: { kept: 1, removed: 1 } },
     });
@@ -268,7 +262,7 @@ test('list removal reports kept marks', async () => {
 
 test('batch preview freezes eligible questions', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
-    const peer = dispatch.createCatalogSession(store, { kind: 'outside' });
+    const peer = dispatch.createCatalogSession(store);
     const result = resultValue(await peer.dispatch({ name: 'DraftAll', input: { dealId } }));
     expect(result).toMatchObject({
       kind: 'confirmation', affected: [{ kind: 'question', id: questionId, label: 'Original' }],
@@ -285,7 +279,7 @@ test('delete preview captures the first observation', async () => {
     const { store, backend } = host.active()!;
     const read = vi.spyOn(backend.repo, 'seen');
     const before = await backend.repo.list('op');
-    const peer = dispatch.createCatalogSession(store, { kind: 'outside' });
+    const peer = dispatch.createCatalogSession(store);
     const result = resultValue(await peer.dispatch({ name: 'DeleteDeal', input: { dealId: id(0) } }));
     expect(result).toMatchObject({
       kind: 'confirmation', stage: 'typeDealName', impact: { dealLabel: 'Project Only' },
@@ -314,7 +308,7 @@ test('draft replacement preserves editor text', async () => {
     resultValue(await repo.transaction({
       writes: [{ kind: 'question', id: questionId, expectedRev: saved.rev, data: { ...row, draft } }],
     }));
-    const peer = dispatch.createCatalogSession(store, { kind: 'desktop' });
+    const peer = dispatch.createCatalogSession(store);
     const input = { dealId, questionId, replacement: { over: '', typed: '  Exact typed response  ' } };
     const preview = resultValue(await peer.dispatch({ name: 'AcceptDraft', input }));
     expect(preview).toMatchObject({ kind: 'confirmation', impact: { typed: input.replacement.typed } });
@@ -331,8 +325,8 @@ test('draft replacement preserves editor text', async () => {
 test('receipt belongs to one peer and runtime', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
     const signal = new AbortController();
-    const peer = dispatch.createCatalogSession(store, { kind: 'outside' }, signal.signal);
-    const other = dispatch.createCatalogSession(store, { kind: 'outside' });
+    const peer = dispatch.createCatalogSession(store, signal.signal);
+    const other = dispatch.createCatalogSession(store);
     const request = { name: 'DeleteQuestion', input: { dealId, questionId } };
     const preview = resultValue(await peer.dispatch(request));
     if (preview.kind !== 'confirmation') throw new Error('Expected confirmation');
@@ -350,7 +344,7 @@ test('receipt belongs to one peer and runtime', async () => {
 
 test('only one answer consumes a receipt', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
-    const peer = dispatch.createCatalogSession(store, { kind: 'outside' });
+    const peer = dispatch.createCatalogSession(store);
     const preview = resultValue(await peer.dispatch({ name: 'DeleteQuestion', input: { dealId, questionId } }));
     if (preview.kind !== 'confirmation') throw new Error('Expected confirmation');
     await expect(peer.confirm(preview.receipt, { kind: 'typeName', name: 'Original' })).resolves.toMatchObject({
@@ -367,9 +361,9 @@ test('only one answer consumes a receipt', async () => {
 
 test('Undo uses the durable operation from either peer', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
-    const desktop = dispatch.createCatalogSession(store, { kind: 'desktop' });
-    const outside = dispatch.createCatalogSession(store, { kind: 'outside' });
-    for (const [writer, reader] of [[desktop, outside], [outside, desktop]]) {
+    const internal = dispatch.createCatalogSession(store);
+    const outside = dispatch.createCatalogSession(store);
+    for (const [writer, reader] of [[internal, outside], [outside, internal]]) {
       const edited = resultValue(await writer.dispatch({
         name: 'EditQuestionField', input: { dealId, questionId, field: 'text', value: 'Revised' },
       }));
@@ -399,18 +393,18 @@ test('discard confirms only the displayed unfinished operation', async () => {
       failWrite.mockRestore();
     }
     const [shown] = store.interruptedOps();
-    const outside = dispatch.createCatalogSession(store, { kind: 'outside' });
-    const desktop = dispatch.createCatalogSession(store, { kind: 'desktop' });
+    const outside = dispatch.createCatalogSession(store);
+    const internal = dispatch.createCatalogSession(store);
     const request = { name: 'DiscardOperation', input: { opId: shown.id } };
     const declined = resultValue(await outside.dispatch(request));
     if (declined.kind !== 'confirmation') throw new Error('Expected confirmation');
     expect(await outside.confirm(declined.receipt, { kind: 'cancel' })).toEqual({
       ok: true, value: { kind: 'canceled' },
     });
-    const approved = resultValue(await desktop.dispatch(request));
+    const approved = resultValue(await internal.dispatch(request));
     expect(approved).toMatchObject({ kind: 'confirmation', impact: { commandLabel: 'Question' } });
     if (approved.kind !== 'confirmation') throw new Error('Expected confirmation');
-    await expect(desktop.confirm(approved.receipt, { kind: 'approve' })).resolves.toMatchObject({ ok: true });
+    await expect(internal.confirm(approved.receipt, { kind: 'approve' })).resolves.toMatchObject({ ok: true });
     expect(resultValue(await repo.get('op', shown.id))?.envelope.data).toMatchObject({ state: 'discarded' });
     expect(store.get().questions[questionId].text).toBe('Original');
   });
@@ -418,7 +412,7 @@ test('discard confirms only the displayed unfinished operation', async () => {
 
 test('queued approval checks its actual write set', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
-    const peer = dispatch.createCatalogSession(store, { kind: 'outside' });
+    const peer = dispatch.createCatalogSession(store);
     const input = { dealId, questionId };
     const preview = resultValue(await peer.dispatch({ name: 'DeleteQuestion', input }));
     if (preview.kind !== 'confirmation') throw new Error('Expected confirmation');
@@ -454,7 +448,7 @@ test('queued approval checks its actual write set', async () => {
 
 test('question delete preserves a concurrent edit', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
-    const peer = dispatch.createCatalogSession(store, { kind: 'desktop' });
+    const peer = dispatch.createCatalogSession(store);
     const preview = resultValue(await peer.dispatch({ name: 'DeleteQuestion', input: { dealId, questionId } }));
     if (preview.kind !== 'confirmation') throw new Error('Expected confirmation');
     const repo = store.services.repo;
@@ -492,7 +486,7 @@ test('conflict preview identifies each alternative', async () => {
     const conflict = Object.values(store.get().conflicts).find(({ kind }) => kind === 'question')!;
     expect(conflict.versions).toHaveLength(2);
     const keep = conflict.versions[1].id;
-    const peer = dispatch.createCatalogSession(store, { kind: 'outside' });
+    const peer = dispatch.createCatalogSession(store);
     const preview = await peer.dispatch({
       name: 'ResolveConflict', input: { dealId: seeded.dealId, recordId: conflict.id, keep },
     });

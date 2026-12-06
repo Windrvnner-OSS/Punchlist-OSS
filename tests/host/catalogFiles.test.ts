@@ -9,19 +9,17 @@ import type { ActionOutcome } from '../../src/app/dispatchCatalog';
 import { resultValue, type Result } from '../../src/domain/result';
 import { emptyDeal, make } from '../app/dealKit';
 
-test('catalog staging accepts empty bytes but refuses missing bytes and desktop staging', async () => {
+test('catalog staging accepts empty bytes but refuses missing bytes', async () => {
   const retirement = new AbortController();
   const runtime = { retired: retirement.signal } as FolderRuntime;
   const signal = new AbortController().signal;
-  const outside = createCatalogPeer('outside', signal);
-  const desktop = createCatalogPeer('desktop', signal);
+  const outside = createCatalogPeer(signal);
   const request = { method: 'catalog.stageFile' as const, payload: { name: 'é log.csv' } };
   const framed = { ...request, bytes: new Uint8Array() };
   await expect(outside(runtime, framed)).resolves.toMatchObject({
     ok: true, value: { fileGrant: expect.any(String) },
   });
   await expect(outside(runtime, request)).resolves.toMatchObject({ ok: false, error: { kind: 'invalid' } });
-  await expect(desktop(runtime, request)).resolves.toMatchObject({ ok: false, error: { kind: 'notFound' } });
 });
 
 test('hosted spreadsheet intake uses the grant, not a caller path', async () => {
@@ -33,16 +31,14 @@ test('hosted spreadsheet intake uses the grant, not a caller path', async () => 
   const retirement = new AbortController();
   const runtime = { store, retired: retirement.signal } as FolderRuntime;
   const owner = new AbortController();
-  const peer = createCatalogPeer('outside', owner.signal);
-  const other = createCatalogPeer('outside', new AbortController().signal);
+  const peer = createCatalogPeer(owner.signal);
+  const other = createCatalogPeer(new AbortController().signal);
   const stage = { method: 'catalog.stageFile' as const, payload: { name: 'Questions été.csv' },
     bytes: Buffer.from('No.,Question,Submitted by\n1,Exact question?,Counsel') };
   const preview = { method: 'catalog.dispatch' as const, payload: { name: 'PreviewQaImport', input: { dealId } } };
   const unnamed = { ...preview, payload: { ...preview.payload, input: { dealId, path: '/etc/hostname' } } };
   const stageFirst = { ok: false, error: { message: 'stage the file first: pass the file with fileGrant' } };
   expect(await peer(runtime, unnamed)).toMatchObject(stageFirst);
-  const desktop = createCatalogPeer('desktop', new AbortController().signal);
-  expect(await desktop(runtime, unnamed)).toMatchObject(stageFirst);
   expect(reads).not.toHaveBeenCalled();
   const staged = await peer(runtime, stage);
   expect(staged.ok).toBe(true);
@@ -68,7 +64,7 @@ test('hosted spreadsheet intake uses the grant, not a caller path', async () => 
   owner.abort();
 });
 
-test('attachment uses the selected PDF without modifying the composer', async () => {
+test('attachment uses the selected PDF and settles the grant once', async () => {
   const bytes = readFileSync('tests/fixtures/data-room-away/e2e/Legal A/Agreement 0.pdf');
   const hash = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
   const serviceError = { kind: 'storageFull' as const, message: 'No more room' };
@@ -76,11 +72,9 @@ test('attachment uses the selected PDF without modifying the composer', async ()
   const made = make({ docs: { attach } });
   const dealId = await emptyDeal(made);
   const { store } = made;
-  const composer = store.get().ui.attachments;
   const retirement = new AbortController();
   const runtime = { store, retired: retirement.signal } as FolderRuntime;
-  const peer = createCatalogPeer('outside', new AbortController().signal);
-  const desktop = createCatalogPeer('desktop', new AbortController().signal);
+  const peer = createCatalogPeer(new AbortController().signal);
   const name = 'Accord été.pdf';
   const staged = await peer(runtime, { method: 'catalog.stageFile', payload: { name }, bytes });
   const { fileGrant } = resultValue(staged as Result<{ fileGrant: string }>);
@@ -93,18 +87,14 @@ test('attachment uses the selected PDF without modifying the composer', async ()
   expect(attach).toHaveBeenCalledWith(dealId, { name, bytes: expect.any(Uint8Array) });
   const [, attached] = attach.mock.calls[0] as unknown as [string, { bytes: Uint8Array }];
   expect(hash(attached.bytes)).toBe(hash(bytes));
-  expect(store.get().ui.attachments).toBe(composer);
   expect(await peer(runtime, send(dealId))).toMatchObject({ ok: false, error: { kind: 'notFound' } });
-  expect(await desktop(runtime, send(dealId))).toMatchObject({
-    ok: false, error: { message: 'stage the file first: pass the file with fileGrant' },
-  });
   retirement.abort();
 });
 
 test('typed paths resolve in the caller and filesystem errors return failed results', async () => {
   const retirement = new AbortController();
   const runtime = { retired: retirement.signal } as FolderRuntime;
-  const peer = createCatalogPeer('outside', new AbortController().signal);
+  const peer = createCatalogPeer(new AbortController().signal);
   const client = { catalog: {
     async stageFile({ name, bytes }: { name: string; bytes: Uint8Array }) {
       const staged = await peer(runtime, { method: 'catalog.stageFile', payload: { name }, bytes });
@@ -127,7 +117,7 @@ test('reviewed preview rows apply without the consumed grant', async () => {
   const dealId = await emptyDeal(made);
   const controller = new AbortController();
   const runtime = { store: made.store, retired: controller.signal } as FolderRuntime;
-  const peer = createCatalogPeer('outside', controller.signal);
+  const peer = createCatalogPeer(controller.signal);
   const selection = await peer(runtime, {
     method: 'catalog.stageFile', payload: { name: 'Review.csv' },
     bytes: Buffer.from('No.,Question,Submitted by\n1,Confirm the closing date.,Counsel'),
@@ -151,7 +141,7 @@ test('reviewed preview rows apply without the consumed grant', async () => {
 });
 
 test('a partly staged file does not continue on another runtime', async () => {
-  const peer = createCatalogPeer('outside', new AbortController().signal);
+  const peer = createCatalogPeer(new AbortController().signal);
   const first = { retired: new AbortController().signal } as FolderRuntime;
   const second = { retired: new AbortController().signal } as FolderRuntime;
   const method = 'catalog.stageFile' as const;

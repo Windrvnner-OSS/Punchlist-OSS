@@ -1,12 +1,10 @@
 import { ask } from './conversationFixtures';
 import { retryConversation, stopConversation } from '../../src/app/conversationControls';
 import { expect, it, vi } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
-import { mockFirstPass } from '../../src/adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
+import { mockFirstPass } from '../adapters/mocks';
 import { convKey, type Scope } from '../../src/app/conversations';
-import { initializeKeptText } from '../../src/app/keptText';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { ownFilesId } from '../../src/domain/model';
 import type { AiService } from '../../src/ports';
@@ -73,7 +71,6 @@ it('a late answer is applied only to the message it was asked for; a failed one 
   expect(store.get().threads[convKey(scope)][1]).toMatchObject({ state: 'done', text: 'now fine' });
 });
 
-initializeKeptText(new MemoryLocal());
 
 const scope = { kind: 'all', conv: 'crestored' } as const;
 const key = convKey(scope);

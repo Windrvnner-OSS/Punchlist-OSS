@@ -44,7 +44,7 @@ export async function readJournalOperation(
     : fail(rejected('The saved action could not be read'));
 }
 
-// #1739: This predicate is shared with the window's interruption projection.
+// #1739: This predicate identifies interrupted operations.
 type Interruption = Operation & { state: 'interrupted' | 'failed' };
 
 export function isInterrupted(operation: Operation | undefined): operation is Interruption {
@@ -56,7 +56,7 @@ export function pendingInLiveWindow(operation: Operation, windowId: string, isLi
 }
 
 export function runningRefusal() {
-  return fail(rejected('This action is still running in another window'));
+  return fail(rejected('This action is still running in another host session'));
 }
 
 export async function withOperationLock<T>(locked: Set<string>, opId: string, work: () => Promise<T>) {

@@ -1,8 +1,8 @@
 # Punchlist
 
-Punchlist is a Windows desktop app for deal due diligence. It checks data room documents against the master checklist
-and cites supporting sources. It uses TypeScript, Preact, Node.js, and Electron. The browser build uses mock services
-so development and testing can run without model credentials, OneDrive, or Windows.
+Punchlist is a Node.js command-line program for deal due diligence. It checks data room documents against the master
+checklist and cites supporting sources. The tests use stand-ins for model services and temporary local and shared
+folders.
 
 CLAUDE.md and AGENTS.md contain the same text for different coding tools. Change both together.
 
@@ -13,57 +13,41 @@ Start with these documents:
 - [README.md](README.md) describes what the app does.
 - [docs/development.md](docs/development.md) covers setup, scripts, the code layout, test hooks, and how issues and pull requests work.
 - [docs/architecture.md](docs/architecture.md) explains how the app works, including how to add a command.
-- [docs/requirements.md](docs/requirements.md) lists what you need to run the Windows app.
+- [docs/requirements.md](docs/requirements.md) lists what you need to run the program.
 - [docs/decisions.md](docs/decisions.md) lists the decisions in force.
-- [docs/design.md](docs/design.md) describes how the app looks. Read it before you work on any screen.
+- [docs/design.md](docs/design.md) describes the terminal commands and output.
 - [docs/linking-design.md](docs/linking-design.md) describes the parts, not yet built, of the design that links checklist items to findings and Q&A questions.
 - [docs/facts-design.md](docs/facts-design.md) describes the deal facts record, not yet built (#67).
-- [docs/deal-screen-design.md](docs/deal-screen-design.md) holds the mock-up and screens, not yet built, of the rebuilt deal screen.
 - [docs/review-prompt.md](docs/review-prompt.md) is the adversarial review prompt for every pull request.
 - The repository's **Issues** tab tracks every bug and every planned feature. The planned features make up the Build list.
 
 ## Commands
 
-These commands need Node.js 22, Google Chrome at `/usr/bin/google-chrome`, and LibreOffice at `/usr/bin/soffice`.
-Tests that need LibreOffice are skipped when it is missing, except under `npm run check:all`, which checks LibreOffice
-first and fails without it. `check:all` also needs LibreOffice Impress and Calibri or Carlito (docs/development.md).
+Use Node.js 22 and LibreOffice. A plain test run skips the tests that require LibreOffice if it is missing.
+`check:all` requires LibreOffice, Impress, and Calibri or Carlito (see `docs/development.md`).
 
 ```sh
-npm ci                                       # install dependencies and the pre-commit hook
+npm ci                                      # install dependencies and the pre-commit hook
 npx tsc -p . --noEmit                        # type-check
 npx biome lint --diagnostic-level=error .    # lint (errors block commits)
-npx vitest run [path/to/file.test.ts]        # unit, backend, and end-to-end tests, or one file
-npm run check                                # static checks and unit tests
-npm run build                                # build into dist/
-npm run browser -- --jobs 2 [suites]         # browser suites against dist/ on port 4178 (set PUNCHLIST_PORT to change it)
-npm run check:all                            # everything CI runs, including the desktop app, on this machine
-npm run e2e:live [-- tests/e2e/live-agent.test.ts]  # live tests on the real model (paid): only when asked for
-npm run ai:check -- <openai|claude|north>    # the AI check on a live service, with the key in PUNCHLIST_AI_KEY: only when asked for
+npx vitest run [path/to/file.test.ts]        # unit, backend, host and end-to-end tests, or one file
+npm run check                               # static checks and the test suite
+npm run cli:build                           # build punchlist.mjs, its host and worker into dist-cli/
+npm run check:all                           # local gate with LibreOffice and test reports
+npm run e2e:live                            # live tests on the real model (paid), only when asked for
+npm run ai:check -- <openai|claude|north>     # live model check, only when asked for
 ```
 
-- `npm run check` takes about 10 minutes. Timing-sensitive tests fail on a busy machine (for example, `tests/e2e/split.test.ts` occasionally; see #131). Re-run a failing file on its own before you treat the failure as real. The browser runner automatically re-runs a suite that fails under load, this time on its own with no other suites running.
-- CI on GitHub runs the steps of `npm run check:all` as parallel jobs on every pull request and push to `main`. Its
-  required checks (`check`, `desktop`, `browser (1)` to `browser (4)`, and `pr-body-attribution`) are the test gate for
-  merging (`desktop-windows` also runs but does not gate it); a local `npm run check:all` is optional. Start or
-  re-run the workflow on GitHub whenever it helps. Run `npm run package` only when every test passes.
+- `npm run check` takes several minutes. Re-run a timing-sensitive file on its own before treating a failure as real.
+- CI runs static, unit and CLI checks. The required checks are `check` and `pr-body-attribution`. The separate
+  Windows job checks named-pipe authorization and Windows path handling. A local `check:all` is optional.
 
 ## Code
 
-- **The command line is the app. The window is a pane of glass.** The only actions come from the command line
-  (#1739). `src/ui` only shows state, sends commands, and calls `src/app` functions. It
-  makes no AI or model calls and holds no business rules, data transforms, retries, or persistence (no `localStorage`
-  or IndexedDB), and it doesn't decide which items a list shows, how they are grouped, or what is counted. Those live
-  in `src/app` (commands, selectors in `src/app/state.ts`, and workflow functions) or `src/backend`, reaching storage
-  and services only through `src/ports`, so that every workflow can run without a window. The UI never imports the
-  backend, adapters, desktop, or shell. Formatting a value for display, and screen-only state such as focus, an open
-  menu, or scroll position, stay in `src/ui`. New or changed UI code that breaks this is a review blocker.
-  Every screen action and display is a public command, named in `src/app/typedNames.ts` and listed in
-  `tests/app/coverage/`; a test fails when they disagree (#1739).
-  `npm run check` fails on forbidden UI imports, service or repository access, browser storage, cookies, the Cache
-  API, and network calls, and on timers, list work, loops, length limits, dates, and patterns in screens. Each one is
-  listed line by line in `scripts/pane-of-glass-baseline.json` with an open issue or a verified decision
-  (`scripts/check-pane-of-glass.mjs`). Fix small problems even when the baseline lists them. Review still covers
-  what the check cannot see (docs/development.md).
+- **The command line is the app** (#1735). `src/cli` parses arguments and formats results. It sends commands to
+  `src/host`, which owns the active folder runtime and its Store. Business rules and selectors live in `src/app`
+  or `src/backend`. Services and storage reach the Store through `src/ports`. Each public command has a typed name
+  in `src/app/typedNames.ts`, a catalog policy and tests for the correct caller-facing behavior (#1739).
 - **Readable code.** Every change must be easy for a person to review on GitHub. New or changed code that breaks the
   rules below is a review blocker, just like lost work or a crash.
   - Put one statement on each line, and keep lines to 120 characters at most, comments included.
@@ -85,8 +69,10 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
   then be confused with; give it neutral handles (a record's permanent id) and map them back in code. A
   model's answer is a proposal that code checks against the data. Even inside an AI feature, do everything around the
   model call in code (selecting, matching, formatting, validating), so the model service does as little as possible.
-- **Reuse before building.** Rework an existing screen, dialog, component, or piece of code rather than building something new, and name what you reused.
-- **Keep it simple.** Use the plain approach and the tools already in the app. LibreOffice ships with the app, and spreadsheets go through it. Take dependencies only from npm or GitHub.
+- **Reuse before building.** Reuse an existing command, workflow, or service before adding another one, and name
+  what you reused.
+- **Keep it simple.** Use the plain approach and the tools already in the app. Use installed LibreOffice for
+  spreadsheet and document conversions. Take dependencies only from npm or GitHub.
 - **Do the simplest thing that meets the ask.** Treat the file as the source of truth, as its own
   application shows it: never change, repair, normalize, or reinterpret content handed to the app, and never guess.
   Use plain code before a model call. Build nothing beyond the person's stated requirements or a recorded decision
@@ -155,7 +141,7 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
 - The Claude API key for live tests lives only in the git-ignored `.env` file, as `PUNCHLIST_AI_KEY=…`. Never print
   it, commit it, zip it, or put it in any output. Other tools and test runs never read `.env` or anything under
   `~/.config/`.
-- Only `npm run e2e:live`, `npm run desktop:live` (both set `PUNCHLIST_LIVE=1`), and `npm run ai:check` use the key;
+- Only `npm run e2e:live` (sets `PUNCHLIST_LIVE=1`) and `npm run ai:check` use the key;
   every other run ignores it. Never export `PUNCHLIST_LIVE=1` in a shell. Never export `PUNCHLIST_AI_CHECK` in a
   shell either: with it set, every plain test run includes the paid AI check (`vitest.config.ts`). `npm run ai:check`
   reads `.env` only for the Claude backend. Live runs make paid calls, so they are rare. Claude sends every tier to
@@ -175,13 +161,10 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
   records follow the next bullet.
 - The app may update its own AI-written content when documents change, and keeps the earlier text so nothing is lost.
   A person decides anything that resolves or closes a record, and anything that changes a person's own edits or
-  reviews. Big actions, including deletes, ask first in the app's own confirmation dialog and keep their **Undo**.
+  reviews. Big actions, including deletes, require approval first and keep their **Undo**.
   Deleting a deal asks twice and has no **Undo**.
-- Screens carry no explainer or helper text; explanations go in tooltips. Use en-US throughout.
-- The look follows Perplexity, Harvey, and Apple, in glass: no generic AI look and no thin full-height lines down a left edge. Match the existing screens and never regress them.
+- Command output and help use en-US. Keep service names provider-neutral and the user's source text verbatim.
 - Research prior art and follow patterns from proven products.
-- Add no new screens while the UI is being rebuilt. Mock up every change that touches a screen in dark and light
-  at 1280x736 and 1024x640 before implementation. Check both sizes and themes by script and by eye.
 
 ## How decisions are made
 
@@ -190,13 +173,14 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
   them and cite where they are recorded. Ask only when a genuine choice about scope, taste, or trade-offs remains.
 - Nothing is reported, merged, or called done unless it is verified in the code and, where it runs, by running it.
   A finding that is unverified or inferred is verified, or fixed, before it is reported.
-- Check claims before making them. File a bug only once it is reproduced on the current build. Close a UI bug whose element no longer exists as not planned, with the label `no longer applies`.
+- Check claims before making them. File a bug only once it is reproduced on the current build. Close a bug for
+  retired behavior as not planned, with the label `no longer applies`.
 
 ## Documentation and decisions
 
 - All documentation is Markdown in this repo, never in hosted document tools, web pages, or spreadsheets. Docs describe the app as it is now; how it got there lives in issues, pull requests, and git history.
 - Record only what is decided in `docs/decisions.md`. Use one or two present-tense lines and cite the issue or pull
-  request, for example: "A finding's stripe is red while it is open and gray once closed." Put the reasoning in the
+  request, for example: "A deleted question’s number is never reused." Put the reasoning in the
   issue or pull request, not in the decision.
 - Issues, comments, pull requests, and docs never attribute a decision or ask to anyone and never date a decision.
 - A changed decision replaces its line in place, here and in the other docs. Old plans are not kept.

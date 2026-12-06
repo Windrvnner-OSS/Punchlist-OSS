@@ -1,4 +1,4 @@
-/** The Q&A list as data: the rows a filter lists, each with the marks the screen showed, and the status counts. */
+/** The Q&A list as data: the rows a filter lists, each with its status marks, and the status counts. */
 import type { Question } from '../domain/model';
 import { nameCanon, namesMatch } from '../domain/names';
 import { byName } from '../domain/order';
@@ -61,7 +61,7 @@ function logChangeWas(state: State, question: Question): Record<string, string> 
   return Object.fromEntries(qaChanged(state, question).map((field) => [field, held[field]]));
 }
 
-/** The rows the filter lists, in the Q&A list's order, and the deal's status counts (the tabs' counts). */
+/** Filtered question rows in Q&A order and the deal's status counts. */
 export function questionRows(state: State, dealId: string, filter: QuestionFilter) {
   const apart = listedApartFromStatus(state, dealId, filter);
   const status = filter.status ?? 'all';
@@ -81,7 +81,7 @@ export function questionRows(state: State, dealId: string, filter: QuestionFilte
   return { rows, counts: qaStatusCounts(state, all), workstreams: qaWorkstreamChoices(all), askers: askerCounts(rows) };
 }
 
-/** How many listed questions each sender asked (the export dialog's per-firm counts), A to Z, by the name rule. */
+/** How many listed questions each sender asked (the per-firm counts for export), A to Z, by the name rule. */
 function askerCounts(rows: Question[]): { name: string; count: number }[] {
   const canon = nameCanon(rows.map(({ askedBy }) => askedBy));
   const counts = new Map<string, number>();

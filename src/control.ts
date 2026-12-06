@@ -2,12 +2,10 @@
  * The control file: every value an end user may change, in one place, like the inputs tab of a model.
  *
  * Each value sits beside a one-line note and the range it may take. The app checks every value when it starts
- * (`assertControl`, called by the shell, the desktop main process and `composeBackend`), and so does the build, so a
+ * (`assertControl`, called by the host and `composeBackend`), so a
  * typo stops the app with a message naming the value instead of running on it. Changing a value means rebuilding.
  *
  * Any layer may read this file. Code reads the plain values from `control`, never the notes.
- * The three base colors are worked out into every color of the app in src/palette.ts. Windows High Contrast is not
- * here: in it, colors come from the system (the forced-colors block in src/styles.css).
  */
 import { namesMatch } from './domain/names';
 import type { MeaningModel } from './domain/meaningSearch';
@@ -56,16 +54,8 @@ const choice = <T extends string>(value: T, note: string, allowed: readonly T[])
 });
 /** on or off */
 const flag = (value: boolean, note: string): Entry<boolean> => ({ value, note, problem: (v) => typeof v === 'boolean' ? null : 'must be true or false' });
-/** a name shown on screen; never stops the app: a value that cannot be shown is replaced by the default (see `shownName`) */
+/** A name shown in output. An unusable value falls back to the default (see `shownName`). */
 const label = (value: string, note: string): Entry<string> => ({ value, note, problem: () => null });
-/** a web address of the form https://host (no path), or '' while it is not set */
-const site = (value: string, note: string): Entry<string> => ({
-  value, note, problem: (v) => {
-    if (v === '') return null;
-    try { const u = new URL(v); return u.protocol === 'https:' && u.origin === v ? null : 'must be https:// and a host name only, with no path or slash at the end, like https://north.example.com'; }
-    catch { return 'must be a web address like https://north.example.com, or empty while not set'; }
-  },
-});
 function matchingEntries(names: string[]): string | null {
   for (const [index, name] of names.entries()) {
     const earlier = names.slice(0, index).find((candidate) => namesMatch(candidate, name));
@@ -179,7 +169,8 @@ const SPEC = {
     ),
   },
   names: {
-    service: label('Intelligence', 'What screens, messages and exports call the model service ("Intelligence sign-in", "Intelligence could not be reached"). Never a vendor\'s name. Empty or unusable: "Intelligence".'),
+    service: label('Intelligence', 'What messages and exports call the model service ("Intelligence sign-in", '
+      + '"Intelligence could not be reached"). Never a vendor\'s name. Empty or unusable: "Intelligence".'),
     aiContent: label('AI', 'What marks text the model wrote ("Drafted by AI", "AI draft, accepted by …", the AI tag, and the same in exports). Empty or unusable: "AI".'),
   },
   quotes: {
@@ -213,7 +204,6 @@ const SPEC = {
     ),
   },
   north: {
-    ssoSite: site('', 'The exact site whose sign-in cookie the app takes as the North token. Empty until set.'),
     hostedTools: words([], "North's own tools, by their registry names, sent with the chat agent's tools in hybrid and native modes, so that North still reads the attached files: a call that lists tools does not use North's default tools. North's reference does not name them; `npm run ai:check -- north` lists the ones its agents show.", 0, 20),
   },
   gateway: {
@@ -271,14 +261,14 @@ const SPEC = {
   picker: {
     fast: flag(
       true,
-      'Offer Fast in the model picker (conversations, and Default model in Settings). ' +
+      'Offer Fast in chat and when choosing a preferred model. ' +
         'The model behind it is models.fast.',
     ),
     standard: flag(true, 'Offer Standard in the model picker. The model behind it is models.standard.'),
     thorough: flag(true, 'Offer Thorough in the model picker. The model behind it is models.thorough.'),
   },
   signIn: {
-    sso: flag(true, "Offer single sign-on: available on North and the configured gateway or cloud providers."),
+    sso: flag(true, "Offer single sign-on: available on the configured gateway or cloud providers."),
     apiKey: flag(true, 'Offer signing in with a provider API key or a North developer token.'),
     clientId: text('', 'The public OAuth client ID of the gateway, Azure (a UUID) or Vertex AI sign-in.', 0, 300),
   },
@@ -462,8 +452,6 @@ const SPEC = {
       + 'stops asking.', 1),
     replanNow: count(10, 'Times a reply refused because another PC\'s change reached the folder first is planned again '
       + 'at once while more changes keep arriving.', 1),
-    ssoTries: count(3, 'Times single sign-on opens by itself when its tokens are refused soon after they were taken, '
-      + 'before the person is asked to sign in.', 1),
   },
   timings: {
     roundLapse: time(
@@ -649,14 +637,10 @@ page pages www http https com`.split(/\s+/),
       'with their reports in draft grouping.', 1, 200),
   },
   colors: {
-    neutral: color('#606469', 'The cool slate gray every background, text, glass, line, shadow and document page '
-      + 'is worked out from, in both themes, the accent (light gray in the dark theme, graphite in the light one), '
-      + 'and the gray for done. Only its hue and strength are used: each theme sets how light each part is.'),
-    accent: color('#d9c5a3', 'The highlight and mark on a document page, in both themes. The accent itself (the main '
-      + 'action, what is chosen, in progress, focus, links and AI marks) is a gray worked out from the neutral.'),
-    red: color('#a8392a', 'Needs you: open findings, flagged items, failures and warnings, worked out for each theme from this one color.'),
+    neutral: color('#606469', 'Base hue and chroma for the deal memo’s paper and neutral ink.'),
+    red: color('#a8392a', 'Base hue and chroma for a High risk rating in the deal memo.'),
   },
-  desktop: {
+  host: {
     outsideAccess,
     sharedFolder: text('Punchlist', "The folder inside the person's OneDrive that holds the team's shared records; every PC must use the same name.", 1, 64, folderName),
     trimEvery: time(
@@ -684,17 +668,6 @@ const valueAt = (c: Control, path: string): unknown => {
 
 /** The ChatGPT account service's address is fixed in code (src/backend/chatgptRoute.ts); the rest use it. */
 const needsAddress = (provider: CloudProvider) => provider !== 'chatgpt';
-
-/**
- * What a cloud service's saved sign-in belongs to: the service, its address and its sign-in fields. A change to any of
- * them asks the person to sign in again; a change to anything else, such as a model ID, does not.
- */
-export function signInBinding(c: Control): string | undefined {
-  const provider = c.models.service;
-  if (!isCloudProvider(provider)) return undefined;
-  const paths = [...(needsAddress(provider) ? ['models.address'] : []), ...ssoFields[provider]];
-  return JSON.stringify({ provider, ...Object.fromEntries(paths.map((path) => [path, valueAt(c, path)])) });
-}
 
 function cloudProblem(c: Control): string | null {
   const provider = c.models.service;
@@ -728,14 +701,13 @@ const ACROSS: ((c: Control) => string | null)[] = [
   // Direct services still require a key.
   (c) => c.models.service !== 'chatgpt' || !c.signIn.apiKey ? null
     : "signIn.apiKey must be off with models.service 'chatgpt': it signs in with the account",
-  (c) => c.models.service === 'north' || isCloudProvider(c.models.service) || c.signIn.apiKey ? null
+  (c) => isCloudProvider(c.models.service) || c.signIn.apiKey ? null
     : `signIn.apiKey cannot be off with models.service '${c.models.service}': that service requires an API key`,
   (c) => c.models.service !== 'north' && c.models.service !== 'openai' || c.models.address ? null
     : `models.service '${c.models.service}' needs models.address set`,
   // North takes the host only, like https://north.example.com
   (c) => c.models.service !== 'north' || !c.models.address || hostOnly(c.models.address) ? null
     : 'models.address must be a host name only with north, like https://north.example.com',
-  (c) => c.models.service !== 'north' || !c.signIn.sso || c.north.ssoSite ? null : "signIn.sso on North needs north.ssoSite set (or turn signIn.sso off)",
   (c) => c.limits.outputTokens < c.limits.inputTokens ? null : 'limits.outputTokens must be less than limits.inputTokens',
   (c) => c.timings.roundRenew < c.timings.roundLapse ? null : 'timings.roundRenew must be shorter than timings.roundLapse, or a live PC would be taken for gone',
   (c) => c.timings.describeRenew < c.timings.describeLapse ? null : 'timings.describeRenew must be shorter than timings.describeLapse',
@@ -765,7 +737,7 @@ export function shownName(v: unknown, fallback: string): string {
   const t = v.trim();
   return t.length >= 1 && t.length <= 40 && !/[\u0000-\u001f\u007f<>]/.test(t) ? t : fallback;
 }
-/** what the model service is called on screen (control: names.service) */
+/** what the model service is called in output (control: names.service) */
 export const SERVICE = shownName(control.names.service, 'Intelligence');
 /** what marks text the model wrote (control: names.aiContent) */
 export const AI_LABEL = shownName(control.names.aiContent, 'AI');

@@ -31,7 +31,7 @@ export const setDealMemberInput = z.object({
 export const SetDealMember = define({
   name: 'SetDealMember',
   description: 'Add a deal to the person\'s deals, or take it off their list; nothing is deleted',
-  // The window asks first when taking a deal off: the Remove from My Deals dialog (src/ui/addDeal.tsx)
+  // The host asks for approval before removing a deal from the person's list.
   confirms: true,
   input: setDealMemberInput,
   targets: (s, i) => [memberId(i.dealId, s.user?.name ?? '')],

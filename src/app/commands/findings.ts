@@ -179,7 +179,7 @@ export const ReviewFinding = define({
 export const DeleteFinding = define({
   name: 'DeleteFinding',
   description: 'Delete a finding; it can be restored from Deleted',
-  // The window asks first: the Delete on a finding (src/ui/findings.tsx)
+  // The host asks for approval before deleting a finding.
   confirms: true,
   input: Target,
   targets: (_s, i) => [i.findingId],
@@ -335,13 +335,13 @@ export const ApplyReassessment = define({
     // Only an open finding is updated from the documents. One a person closed while the update ran stays as they closed it
     // (and the Undo on "Finding closed" still works); its mark stays, so the closed finding offers Reopen as any marked one does.
     // Both refusals are said as 'failed': this runs as the update's follow-up, which says only a failure, and the person
-    // pressed the button and waited, so the update ending with no word would read as one that did nothing.
+    // requested an update and waited, so the update ending with no word would read as one that did nothing.
     if (f.status !== 'open') return fail({ kind: 'failed', message: 'Not updated: the finding was closed meanwhile' });
     // someone changed the words or the review while the update ran: their work is not replaced; the update can be run again
     if (input.from && (JSON.stringify(f.body) !== JSON.stringify(input.from.body) || JSON.stringify(f.reviewed ?? null) !== JSON.stringify(input.from.reviewed ?? null)))
       return fail({ kind: 'failed', message: 'Not updated: the finding was changed meanwhile' });
     // A review is of the words that were read. When the update replaces them, the review no longer applies and is
-    // cleared with it (the person pressed the button; Undo puts both back). An update that leaves the words as they
+    // cleared with it (Undo restores both). An update that leaves the words as they
     // were leaves the review standing.
     const reworded = JSON.stringify(f.body) !== JSON.stringify(input.result.body); const cleared = reworded && f.reviewed ? f.reviewed : null;
     // Sources a person added while the update ran. They go after the reply's own, so the [n] markers in the new words still

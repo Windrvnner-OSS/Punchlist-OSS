@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Looking for new documents is an action: it waits for the run it starts and records its counts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';

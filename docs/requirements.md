@@ -1,12 +1,12 @@
 # Requirements
 
-The installer supports Windows x64. Native Arm64 and x64 emulation on Windows on Arm are outside the supported
-and tested target. Offline meaning search requires the x64 [Visual C++ runtime][vc-runtime].
-
-To run the Windows app, configure a model provider, set the organization name, and connect a writable Punchlist folder.
+Punchlist runs on Node.js 22 with LibreOffice on Windows x64 or Linux. macOS is unsupported. The Windows offline
+meaning worker uses the x64 [Visual C++ runtime][vc-runtime]. Use a writable local app directory and a writable shared
+Punchlist folder. The optional [meaning search models](../vendor/meaning-models/README.md) are staged separately.
 
 Set these values in the control file, `src/control.ts`. It describes each setting and its allowed range.
-Rebuild the app for changes to take effect. If a value is outside its range, the app stops and names the setting.
+Rebuild the program after changing settings. The settings apply to a newly started host. If a value is outside its
+range, the app stops and names the setting.
 
 ## 1. Model service
 
@@ -16,7 +16,8 @@ The app reaches its model service through one interface (`ModelService` in `src/
 - Standard, for answers and drafts
 - Thorough, a fallback after Standard fails twice on automated checks and an option in chat when enabled
 
-The control file sets which model serves each tier. On screen, the service is only ever called by the name in `names.service` ("Intelligence" by default), never by a vendor's name.
+The control file sets which model serves each tier. In output, the service is called by the name in `names.service`
+("Intelligence" by default), never by a vendor's name.
 
 | Provider | `models.service` | API and sign-in |
 | --- | --- | --- |
@@ -27,7 +28,7 @@ The control file sets which model serves each tier. On screen, the service is on
 | Google Vertex AI | `'vertex'` | Claude publisher models, with Google OAuth or a bound API key. |
 | ChatGPT account | `'chatgpt'` | Responses API on the person's ChatGPT plan, with account sign-in only (no API key). |
 | Anthropic (Claude API) | `'claude'` | Messages API, with an API key. |
-| North (Cohere) | `'north'` | North API, with single sign-on or a developer token. |
+| North (Cohere) | `'north'` | North API, with a developer token. |
 
 Stand-in tests cover each route. An opt-in live smoke check covers sign-in, model discovery, file upload, a question
 about that file, and cleanup on OpenAI-compatible, Anthropic, or North. The broader live end-to-end suite uses
@@ -39,18 +40,16 @@ The three original connectors follow these references. The other routes cite the
 - Anthropic: the [Claude API documentation](https://platform.claude.com/docs/en/api/overview).
 - North (Cohere): see the [product overview](https://cohere.com/north). The setup section below names the relevant guide pages.
 
-The control file turns on API key sign-in with `signIn.apiKey` and single sign-on with `signIn.sso`. Catalog
-sign-in status reports the enabled methods. Direct Anthropic and OpenAI require the API key
-option. North, custom model gateways, Azure OpenAI, Bedrock and Vertex support either or both. Each PC keeps its
-credential encrypted on that PC, outside the shared folder. A refused or expired credential pauses model calls until the
-person signs in again. The gateway, Azure, Bedrock and Vertex use the PC's browser for sign-in and repeat the sign-in flow
-when the credential expires or is refused. The ChatGPT account uses the PC's browser too and renews its sign-in from a
-saved refresh token before it opens the browser again. North uses its own sign-in window.
+`signIn.apiKey` enables the key prompt. `signIn.sso` enables account authorization for providers that offer it.
+Run `punchlist login`. When the key method is enabled, the command accepts a key through a hidden prompt or stdin.
+Use `punchlist login --sso` to choose enabled account authorization explicitly. Access tokens, pasted keys, and
+ChatGPT account state are kept in memory only. A refused or expired credential needs renewal or a valid sign-in.
 
-For OAuth with a custom model gateway, Azure OpenAI, or Google Vertex AI, register a public desktop client for
+For OAuth with a custom model gateway, Azure OpenAI, or Google Vertex AI, register a public native client for
 authorization code with PKCE (S256). Use `http://127.0.0.1` as the loopback redirect with an ephemeral port
 (`http://localhost` for Microsoft Entra). The browser returns a one-time code to the app on the same PC. The app
-keeps the token until it expires and starts a fresh authorization flow when needed. Bedrock uses IAM Identity
+keeps the token until it expires. Run `punchlist login` again when fresh authorization is needed. Bedrock uses IAM
+Identity
 Center's device authorization flow. [OAuth for native apps](https://datatracker.ietf.org/doc/html/rfc8252)
 
 Every connector asks for at most `limits.outputTokens` output tokens per call (32,000 by default). The app sizes the
@@ -68,9 +67,9 @@ counts as unreachable.
 The connector uses the OpenAI-compatible API, so it can also reach an organization's own models behind a compatible server.
 
 - **Account:** An OpenAI organization and project, with a standard API key created on the organization's API keys page ([API overview](https://developers.openai.com/api/reference/overview)). Rate limits apply per organization and project, not per user ([Rate limits](https://developers.openai.com/api/docs/guides/rate-limits)).
-- **Sign-in:** Paste an API key in **Settings**. The app sends it as `Authorization: Bearer <key>`
+- **Sign-in:** Paste an API key at the `punchlist login` prompt. The app sends it as `Authorization: Bearer <key>`
   ([API overview](https://developers.openai.com/api/reference/overview)). If the service refuses it with 401 or 403,
-  the app waits for the person to sign in again.
+  sign in again with `punchlist login` before retrying.
 - **Endpoints:** The API root comes from `models.address` (`https://api.openai.com/v1` for OpenAI).
   - `POST /responses` by default, or `POST /chat/completions` when `models.api` is `'chat'`
   - `GET /responses/{id}` to recover the tool calls of a stored chat response when resuming a conversation
@@ -108,7 +107,8 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 ### Anthropic (Claude API)
 
 - **Account:** An organization in the Claude Console, with API keys created on its API keys page. Workspaces keep keys and spending separate ([API overview](https://platform.claude.com/docs/en/api/overview)). The key must be created for a single workspace. A key that is not needs an `anthropic-workspace-id` header, which the app does not send ([API overview](https://platform.claude.com/docs/en/api/overview)).
-- **Sign-in:** Paste an API key in **Settings**. The SDK sends it as `Authorization: Bearer <key>` with an
+- **Sign-in:** Paste an API key at the `punchlist login` prompt. The SDK sends it as `Authorization: Bearer <key>`
+  with an
   `anthropic-version` header ([API overview](https://platform.claude.com/docs/en/api/overview)). When the service
   returns 401, calls wait for the person to sign in again. Opt-in live tests use `PUNCHLIST_AI_KEY`.
 - **Endpoints:** Requests go to `https://api.anthropic.com`.
@@ -144,7 +144,7 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 
 ### Custom model gateway
 
-- **Account and sign-in.** For OAuth, register a public desktop client with the identity provider configured for
+- **Account and sign-in.** For OAuth, register a public native client with the identity provider configured for
   the gateway. Grant it the gateway's inference audience and the required scopes. The gateway accepts the resulting
   bearer access token. For API key sign-in, use a key issued by the gateway. Both send an `Authorization: Bearer`
   header. The OAuth token response gives the lifetime in `expires_in`.
@@ -186,6 +186,9 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   [Models API](https://learn.microsoft.com/en-us/rest/api/aifoundry/azureopenai/models)
 - **Models and limits.** Set the deployment name for each tier. For document work, use vision-capable deployments that
   support both Responses and PDF inputs. Set the input and output limits for those deployments.
+- **Retries.** A 401 refuses the credential. A 403 denies access without clearing the sign-in. For a busy response,
+  a valid `retry-after-ms` takes precedence over `Retry-After`.
+  [Azure OpenAI errors](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/troubleshoot-errors)
 
 | Setting | Value |
 | --- | --- |
@@ -266,12 +269,13 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 - **Account:** An eligible ChatGPT plan (Go, Plus, Pro, or Business). Business workspaces enable plan usage for apps in
   their admin settings. Calls count toward the plan's own limits. See the
   [sign-in documentation for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source).
-- **Sign-in:** Single sign-on only: `signIn.sso` on and `signIn.apiKey` off. The app registers itself once per PC, then
+- **Sign-in:** Single sign-on only: `signIn.sso` on and `signIn.apiKey` off. The host registers itself, then
   signs in with authorization code and PKCE (S256), asking for the scopes `openid profile email offline_access
   resource.invoke chatgpt.tokens.use.direct`, on `http://127.0.0.1:1455/auth/callback`, or another free port. It
   checks the ID token's signature, issuer, audience, expiry and nonce, and requires that the person allowed plan usage.
-  The host id, issued client id and refresh token are kept encrypted on that PC, apart from the access token. A refresh
-  token the service no longer accepts starts the browser sign-in again with the same client.
+  Run `punchlist login --sso` and open the link it prints. If the loopback callback cannot reach the host, paste the
+  browser's final address into `punchlist login --callback`. Check progress with `punchlist login --status`. A refused
+  refresh token starts a new approval attempt with the same client while the host is running.
 - **Endpoints:** `POST https://api.openai.com/v1/responses` (the address is fixed in code, not a setting), sent with `store: false` and
   `stream: true`, with the whole conversation and any documents inline in `input`. The service keeps nothing, takes
   no native tool calls (the app calls tools in the reply text), and takes none of the sampling or length fields. A
@@ -293,15 +297,13 @@ The reference titles below are from Cohere's North documentation.
 - **Account:** A North instance and a North account for each person, with access to all three models the app uses.
   When model role-based access control (RBAC) is on, which is the default, an administrator grants access under
   **Admin > Models**. See **Managing models and providers**.
-- **Sign-in:** The app supports single sign-on or a developer token pasted in **Settings**. For single sign-on, the
-  app opens the instance's sign-in page in its own window and reads the session token from the exact site in
-  `north.ssoSite`. Find the developer token on the instance's `/developer` page under **Retrieve your token**. Each
-  call sends `Authorization: Bearer <token>`. Calls wait for a new sign-in if a token is refused or expires. See
-  **Quickstart** and **About the North API**.
+- **Sign-in:** Use a developer token at the `punchlist login` prompt, with `signIn.apiKey` enabled. Find the token
+  on the instance's `/developer` page under **Retrieve your token**. A rejected or expired token requires a new login.
 - **Endpoints:** The API root is `<models.address>/api`. The app uses these endpoints.
   - `POST /v1/chat` with `stream: false`, the model name, and document IDs in `file_ids`. See **Chat**.
   - `POST /v1/files` and `GET /v1/files/{id}` to upload a file and wait for processing, `GET /v1/files` to list the
-    app's files, and `DELETE /v1/files/{id}` to remove one
+    app's files, and `DELETE /v1/files/{id}` to remove one. If polling the newly uploaded file fails, the app
+    attempts to delete that upload before reporting the failure.
   - `GET /v1/users/me` for the person's name, and to check a pasted token before accepting it
   - `GET /v2/models` to list models, or `GET /v1/models` on instances without that route. See **List models**.
 
@@ -321,7 +323,6 @@ The reference titles below are from Cohere's North documentation.
 | --- | --- |
 | `models.service` | `'north'` |
 | `models.address` | The instance's address, such as `https://north.example.com` (HTTPS, host only). Required. |
-| `north.ssoSite` | The exact site whose sign-in cookie is the token. Required while `signIn.sso` is on. |
 | `models.fast`, `models.standard`, `models.thorough` | The instance's API model identifiers for Fast, Standard, and Thorough. All three are required. |
 | `north.hostedTools` | North's own tools, sent along with the chat agent's tools only when `models.toolCalls` is `'hybrid'` or `'native'`. `npm run ai:check -- north` lists the tools the instance offers. |
 | `signIn.sso`, `signIn.apiKey` | Which ways to sign in the app offers. |
@@ -335,14 +336,14 @@ Other files in a provider's store are left alone.
 
 | Setting | Value |
 | --- | --- |
-| `names.service` | The name screens use for the model service (default "Intelligence"). |
+| `names.service` | The name command output uses for the model service (default "Intelligence"). |
 | `names.aiContent` | The label that marks text the model wrote (default "AI"). |
 | `models.fast`, `models.standard`, `models.thorough` | The model names for the three tiers, the same settings for every provider. They default to Claude Haiku, Sonnet and Opus; any other service needs its own names set. |
 | `models.address` | The API root for North, OpenAI-compatible servers, gateways, Azure, Bedrock and Vertex AI; not used by Claude or a ChatGPT account. |
 | `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
 | `signIn.clientId` | The public OAuth client ID for gateway, Azure and Vertex AI single sign-on. |
 | `models.toolCalls` | How the chat agent calls its tools: `'inline'` (the default), `'hybrid'`, or `'native'`. |
-| `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers the model picker offers. At least one must be on. |
+| `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |
 | `limits.outputTokens` | Most tokens one reply may hold (default 32,000); not above what the models allow. |
 | `limits.inputTokens` | The most tokens one request may send, documents included (default 180,000). Must not exceed the models' context window, less the output limit. |
 
@@ -352,33 +353,21 @@ Set the following in the control file:
 
 - **Name:** `firm.name` is the name Punchlist uses for questions you submit, responses you give, and deal memos.
   Set it before building. The app uses `[firm name]` if you leave the default unchanged (#635).
-- **Workstreams** (optional): `firm.workstreams`, the list from which people and the model choose a finding's or question's workstream. The default is a starter list of 14. Each name may appear only once and may be up to 40 characters.
-- **Colors** (optional): `colors.neutral`, `colors.accent`, and `colors.red`, each a `#rrggbb` color. The app works out every other color from these three. The current colors are the defaults. After a change, build the app again. If a base color would make text hard to read, the build stops and names the base color to change.
+- **Workstreams** (optional): `firm.workstreams` lists the workstreams for findings and questions. The default list
+  has 14 entries. Each name may appear only once and may be up to 40 characters.
+- **Memo colors** (optional): `colors.neutral` sets the neutral hue for paper and ink, and `colors.red` sets the
+  High risk hue. Use `#rrggbb` values and rebuild after editing them.
 
-## 3. Install
+## 3. Build and connect
 
-- On a Windows x64 PC, copy [LibreOffice](../vendor/libreoffice/README.md) into `vendor/libreoffice` and stage
-  both [meaning search models](../vendor/meaning-models/README.md). Run `npm ci` and `npm run installer`.
-  The build verifies the staged models and writes the unsigned installer to `out/installer`. Windows SmartScreen
-  shows a warning the first time you run it.
-- **Set up the Punchlist folder in OneDrive:** OneDrive provides automatic folder discovery and sync. Give the team
-  edit access to the same folder.
-  1. In OneDrive, create a folder named `Punchlist` (the name set in `desktop.sharedFolder`).
-  2. Share the folder with everyone on the team, with the permission set to **Can edit**.
-  Use OneDrive's **Add shortcut to My files** and wait for the folder to sync. The `TeamFolder` catalog
-  action lists discovered folders and takes the path of the folder to use. See the [README](../README.md).
-- **Select a folder outside OneDrive:** Check that each PC can read and write the same records through the
-  chosen storage. With OneDrive closed, Windows can report a reachable folder as out of sync and pause this
-  PC's work on shared checks. NAS and SMB support is tracked in #111.
-
-## 4. Checks after the first install
-
-After the first install, check the following:
-
-- That changes in the shared folder appear on both PCs
-- That the Windows installer works
-- That the chosen model service's replies keep to the JSON the app asks for and cite pages correctly
-
-The live tests (`npm run e2e:live`) check model replies on the Claude API only. The AI check (`npm run ai:check -- <openai|claude|north>`) runs a short check on any of the three services, with the API key or North token in `PUNCHLIST_AI_KEY`.
+1. Install Node.js 22 and LibreOffice. On Windows use the standard LibreOffice installation path.
+2. Set `firm.name` and the model configuration in `src/control.ts`.
+3. Run `npm ci`, then `npm run cli:build`.
+4. Run `node dist-cli/punchlist.mjs --help` to check the build. For the commands below, use that entry point or set up
+   a `punchlist` alias or wrapper that calls Node with the entry path.
+5. Run `punchlist login`. Then inspect folder discovery with `punchlist team` and connect with
+   `punchlist team --folder <absolute-path>`.
+6. Run `punchlist deals` to verify that the shared folder is readable. See [Development](development.md) for the
+   test suite and required Office components.
 
 [vc-runtime]: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist

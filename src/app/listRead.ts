@@ -13,16 +13,11 @@ import {
   type TiedOut,
 } from '../domain/listRead';
 import { prepareChecklist, type ChecklistMapping } from '../domain/checklistImport';
-import { keptImport, keepImport } from './keptImports';
 import type { ImportTable } from './transfer';
 import type { Store } from './store';
 import { settled } from './settled';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
 import { ok, fail, type Result } from '../domain/result';
-
-/** The sheet picker is offered only for a workbook with more than one sheet (#1410). */
-export const offersSheetPicker = <T extends { sheets: string[] }>(table: T | null | undefined): table is T =>
-  !!table && table.sheets.length > 1;
 
 /** `cellRows`: the numbers of the lines built from cells, the only lines read as cell rows (domain/listRead) */
 export async function readList(
@@ -157,115 +152,4 @@ export function checklistItemsAsRead(
   }
   if (!tied) return null;
   return { items: tied.items.map(({ lines: _, ...item }) => item), skipped: 0, count: tied.count.items };
-}
-
-export type Heading = Pick<ImportTable, 'sheet' | 'headerRow' | 'lastRow'>;
-export type ReadRow = (row: number, accept: (heading: Heading) => void) => Promise<void>;
-// The numeric forms a native number input accepts, including integral decimals and exponents.
-const NUMBER_TEXT = /^-?(?:(\d+)(?:\.(\d+))?|\.(\d+))(?:[eE]([+-]?\d+))?$/;
-
-/** The heading row a number input's text names, or null when it is not a whole row on the sheet. */
-export function headingRow(text: string, lastRow: number): number | null {
-  const number = NUMBER_TEXT.exec(text);
-  if (!number) return null;
-  const value = Number(text);
-  if (!Number.isInteger(value) || value < 1 || value > lastRow) return null;
-  // A decimal near an integer can round to that integer as a Number. Check the original digits.
-  const [, whole = '', fraction, fractionOnly = '', exponent = '0'] = number;
-  const afterDot = fraction ?? fractionOnly;
-  const decimalPlaces = afterDot.length - Number(exponent);
-  return decimalPlaces > 0 && /[1-9]/.test((whole + afterDot).slice(-decimalPlaces)) ? null : value;
-}
-
-type HeadingDraft = Pick<Heading, 'sheet' | 'headerRow'> & { text: string };
-
-export function keptHeadingDraft(key: string, { sheet, headerRow }: Heading) {
-  const draft = keptImport(key)?.headingDraft as Partial<HeadingDraft> | null | undefined;
-  return draft?.sheet === sheet && draft.headerRow === headerRow && typeof draft.text === 'string'
-    ? draft.text : String(headerRow);
-}
-
-export function keepHeadingDraft(key: string, { sheet, headerRow }: Heading, text: string) {
-  const headingDraft: HeadingDraft | null = text === String(headerRow) ? null : { sheet, headerRow, text };
-  keepImport(key, { headingDraft });
-}
-
-/** A typed heading follows the accepted preview; bounds come from its sheet only (#380). */
-export class HeadingRowDraft {
-  private text: string;
-  private sheet: string;
-  private queuedSheet?: string;
-  private pending?: { sheet: string; row: number };
-
-  constructor(private key: string, private table: Heading, private changed: () => void) {
-    this.sheet = table.sheet;
-    this.text = keptHeadingDraft(key, table);
-  }
-
-  get view() {
-    const { headerRow, lastRow } = this.table;
-    const max = this.sheet === this.table.sheet ? lastRow : undefined;
-    const row = headingRow(this.text, max ?? Number.POSITIVE_INFINITY);
-    const unused = !this.pending && max !== undefined && row !== headerRow;
-    const reason = row === null ? 'range' : unused ? 'preview' : undefined;
-    return { text: this.text, max, headerRow, reason };
-  }
-
-  dispose() {
-    this.pending = undefined;
-    this.queuedSheet = undefined;
-  }
-
-  async pick(text: string, read: ReadRow) {
-    this.text = text;
-    keepHeadingDraft(this.key, this.table, text);
-    if (this.sheet !== this.table.sheet) {
-      this.queuedSheet = this.sheet;
-      this.changed();
-      return;
-    }
-    const row = headingRow(text, this.table.lastRow);
-    if (row === null || row === (this.pending?.row ?? this.table.headerRow)) {
-      this.changed();
-      return;
-    }
-    const request = { sheet: this.sheet, row };
-    this.pending = request;
-    this.changed();
-    try {
-      await read(row, (accepted) => {
-        if (this.pending !== request) return;
-        this.table = accepted;
-        keepHeadingDraft(this.key, accepted, this.text);
-      });
-    } finally {
-      if (this.pending === request) {
-        this.pending = undefined;
-        this.changed();
-      }
-    }
-  }
-
-  update(table: Heading, sheet: string, read: ReadRow, onEdit?: () => void) {
-    const before = this.table;
-    const previousSheet = this.sheet;
-    this.sheet = sheet;
-    this.table = table;
-    if (this.pending?.sheet !== sheet) this.pending = undefined;
-    if (this.queuedSheet !== sheet) this.queuedSheet = undefined;
-    if (before.sheet !== table.sheet || before.headerRow !== table.headerRow) {
-      if (this.queuedSheet === table.sheet) {
-        this.queuedSheet = undefined;
-        // The queued row is read now, which is an edit like its typing (in Q&A it drops a proposed layout).
-        onEdit?.();
-        void this.pick(this.text, read);
-        return;
-      }
-      this.text = String(table.headerRow);
-      keepHeadingDraft(this.key, table, this.text);
-    } else if (previousSheet === sheet && before.lastRow === table.lastRow) {
-      return;
-    }
-    this.changed();
-  }
 }

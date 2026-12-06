@@ -80,6 +80,7 @@ import {
   readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
+import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LONG_ASK,
   withFewerChanges, type ChangeShare } from './limits';
 import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
@@ -141,7 +142,7 @@ import { retrier, type RetryOptions } from './retry';
 import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import {
   addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
-  findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPairsPrompt, issuesListPrompt,
+  findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPrompt,
   jsonRepairPrompt, memoRatingsPrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
   spreadsheetLayoutPrompt, suggestPrompt, withoutMarks, type Redo, type RiskDefinitions,
@@ -201,7 +202,7 @@ export interface AiOptions {
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
-  /** tell the window about a finding the first pass wrote */
+  /** notify the Store about a finding the first pass wrote */
   announce?: (kind: 'finding', id: string) => void;
   /** what each run cost in calls, told when the run ends; a run that made no call tells nothing */
   usage?: (entry: UsageRun) => void;
@@ -587,7 +588,6 @@ const unasked = (mine: number[], total: number) => {
   return range(mine[0] + 1, total).filter((g) => !own.has(g));
 };
 /** the size of a part of the issues check's pair comparisons (`limits.issuesBatch`, fewer when the limits are small) */
-type PairPart = { a: string; b: string };
 const pairSize = (pairs: PairPart[], each: (texts: string[]) => number, outLimit: number, inLimit: number) =>
   partSize({
     cap: control.limits.issuesBatch, out: 8, outLimit, in: each(pairs.map((p) => `${p.a} ${p.b}`)), inLimit,
@@ -1063,70 +1063,9 @@ export function nodeAi(o: AiOptions) {
     return unshownIdsReason(text, shown, named);
   };
 
-  type IssueArrayField = 'points' | 'same';
-  const issueArray = <T>(
-    reply: Record<string, unknown> | null | undefined, field: IssueArrayField,
-  ): T[] | undefined => {
-    const rows = reply?.[field];
-    return Array.isArray(rows) ? rows : undefined;
-  };
-  const arrayFieldUnusable = (text: string, field: IssueArrayField) => !issueArray(json(text, field), field);
-
-  /** Malformed issues-list replies share the call's retry budget, without a separate model repair (#1887). */
-  async function askIssueArray<T = unknown>(input: Ask, field: IssueArrayField): Promise<T[]> {
-    const check = input.unusable;
-    const unusable = (text: string) => arrayFieldUnusable(text, field) || check?.(text) || false;
-    // Disable the separate model repair explicitly. The repair shape is unused when repair is off.
-    const reply = await askJson({ ...input, unusable }, [field], undefined, false);
-    const rows = issueArray<T>(reply, field);
-    if (!rows) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
-    return rows;
-  }
-
-  /** The last entry of a cut-off reply may itself be cut short (#1162). */
-  const cutIssueArray = <T = unknown>(
-    partial: Record<string, unknown> | null | undefined, field: IssueArrayField,
-  ): T[] => issueArray<T>(partial, field)?.slice(0, -1) ?? [];
-  type IssueCutoff = { text?: string; partial?: Record<string, unknown> | null };
-
-  type SortedIssuePoint = { p?: unknown; workstream?: unknown; same?: unknown };
-  async function askIssueSort(input: Ask, unusable: ReturnType<typeof sameUnusable>): Promise<SortedIssuePoint[]> {
-    try {
-      return await askIssueArray<SortedIssuePoint>({ ...input, unusable }, 'points');
-    } catch (error) {
-      if (!isCutOff(error)) throw error;
-      const text = (error as IssueCutoff).text ?? '';
-      const partial = readJson(text, ['points'], { tailFirst: true });
-      const points = cutIssueArray<SortedIssuePoint>(partial, 'points');
-      // A shown-ID check applies to the whole retained prefix, just as it does to a complete reply (#1162).
-      return unusable(JSON.stringify({ points })) ? [] : points;
-    }
-  }
-
-  async function askIssuePairs(part: PairPart[], model: string): Promise<PartReply<boolean>> {
-    // A pair is not a saved record, so the pairs are numbered per prompt (#1162).
-    const prompt = issuesListPairsPrompt(part);
-    const input: Ask = { kind: 'issuesList', split: true, model, system: JSON_ONLY, prompt };
-    let reply: unknown[];
-    let cut = false;
-    try {
-      reply = await askIssueArray(input, 'same');
-    } catch (error) {
-      if (!isCutOff(error)) throw error;
-      reply = cutIssueArray((error as IssueCutoff).partial, 'same');
-      cut = true;
-    }
-    const yes = new Set(reply.map(int));
-    const got = new Map<number, boolean>();
-    const pending: number[] = [];
-    // An unmentioned pair is a negative only in a complete reply.
-    for (let k = 0; k < part.length; k++) {
-      if (yes.has(k + 1)) got.set(k, true);
-      else if (cut) pending.push(k);
-      else got.set(k, false);
-    }
-    return cut ? { got, cut: pending } : { got };
-  }
+  // Issues-list replies use the shared retry path without a separate model repair (#1887).
+  const { askIssueArray, askIssueSort, askIssuePairs } = issuesListReplies((input, keys) =>
+    askJson({ ...input, kind: 'issuesList', split: true, system: JSON_ONLY }, keys, undefined, false));
 
   /**
    * An issues list's points, read from its file in one call, as every other document is read: the model gives each
@@ -1144,7 +1083,7 @@ export function nodeAi(o: AiOptions) {
       'and notes that raise no point.',
       'Reply as JSON: {"points": [{"n": "1", "text": "…"}]}',
     ].join('\n');
-    const ask: Ask = { kind: 'issuesList', split: true, model, system: JSON_ONLY, files: [fileId], prompt };
+    const ask = { model, files: [fileId], prompt };
     try {
       const reply = await askIssueArray<{ n?: unknown; text?: unknown }>(ask, 'points');
       // the list's own words, number and point alike, are the reply's as given, spacing and line breaks included;
@@ -3287,7 +3226,7 @@ export function nodeAi(o: AiOptions) {
         let rows: SortedIssuePoint[];
         const own = new Set(mine);
         const prompt = promptOf(mine, level, share);
-        const input: Ask = { kind: 'issuesList', split: true, model: fast, system: JSON_ONLY, prompt };
+        const input = { model: fast, prompt };
         try {
           rows = await askIssueSort(input, sameUnusable(i.findings, share));
         } catch (error) {

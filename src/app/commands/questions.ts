@@ -219,9 +219,10 @@ export const SetResponse = define({
   plan(state, input, ctx) {
     const q = state.questions[input.questionId];
     if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
+    const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
+    if (linked && linked.dealId !== input.dealId) return fail(notFound('Finding not found', linked.id));
     const text = responseText(input.response);
     if (q.response === text) return ok({ upserts: [], audit: [] });
-    const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
     // a drafted or quoted response stays so only while its words do: once a person changes them it is theirs, and the
     // draft's label and sources go, as an import already does with a changed response
     const kept = q.provenance && q.provenance.origin !== 'human' && sameWords(text, q.response);
@@ -260,7 +261,7 @@ function responseUndo(
 export const DeleteQuestion = define({
   name: 'DeleteQuestion',
   description: 'Delete a question; it can be restored from Deleted',
-  // The window asks first: the Delete on a question (src/ui/questionRecordActions.tsx)
+  // The host asks for approval before deleting a question.
   confirms: true,
   input: z.object({ dealId: DealId, questionId: QuestionId }),
   targets: (_s, i) => [i.questionId],

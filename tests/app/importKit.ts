@@ -1,10 +1,10 @@
 // A store and deal for Q&A import tests, and files to import into it: each test makes its own.
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 
@@ -14,7 +14,7 @@ let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${Strin
 /** a store on an in-memory repository, with mock services */
 export function make() {
   const opts = { latency: [0, 0] as [number, number] }; const kv = disk(); const repo = memRepo(clock.now, kv);
-  const fs = { pickFolders: null, pathFor: null };
+  const fs = {};
   const services = { repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs, sheets: csvCodec,
     session: mockSession(opts), local: new MemoryLocal(), clock, ids };
   const store = new Store(services);

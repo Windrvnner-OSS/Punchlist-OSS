@@ -1,4 +1,4 @@
-/** The Findings list as data: the rows a filter lists in the screen's order, their marks, and the status counts. */
+/** The Findings list as data: the rows a filter lists in finding order, their marks, and the status counts. */
 import type { Finding } from '../domain/model';
 import { findingListed, groupedFindings, type State } from './state';
 
@@ -29,7 +29,7 @@ function statusCounts(findings: Finding[]): FindingStatusCounts {
   return counts;
 }
 
-/** The rows the filter lists, grouped by workstream with those to update first, and the deal's counts (the tabs'). */
+/** Filtered findings by workstream, with updates first, and the deal's status counts. */
 export function findingRows(state: State, dealId: string, filter: FindingFilter) {
   const { workstream = '', reviewed = '', status = 'all' } = filter;
   const apart = groupedFindings(state, dealId).findings.filter((finding) => (

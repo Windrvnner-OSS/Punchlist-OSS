@@ -1,10 +1,10 @@
 // @vitest-environment node
-// Every command describes itself and its input, and says whether the window asks first (#1614).
-import { readFileSync, readdirSync } from 'node:fs';
+// Every command describes itself and its input, and says whether approval is required (#1614).
+import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ACTIONS } from '../../src/app/actions/all';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { inputSchemaOf } from '../../src/app/commandSchema';
 import { VENDOR } from './vendorNamesKit';
 
@@ -45,7 +45,7 @@ function propertiesOf(root: any, node: any, path: string, followed: string[] = [
 }
 
 describe('command descriptions', () => {
-  it('gives every command a one-line description and a yes or no for whether the window asks first', () => {
+  it('gives every command a one-line description and a yes or no for whether approval is required', () => {
     for (const command of ALL) {
       expect(command.description, command.name).toMatch(/^\S[^\n]*\S$/);
       expect(typeof command.confirms, command.name).toBe('boolean');
@@ -93,11 +93,13 @@ describe('the catalog', () => {
     expect(ALL.some((entry) => entry.kind === 'action')).toBe(true);
   });
 
-  it('lists every public action exported from src/app/actions', () => {
-    const modules = import.meta.glob('../../src/app/actions/**/*.ts', { eager: true });
-    const exported = Object.entries(modules)
-      .filter(([file]) => !file.endsWith('/all.ts') && !file.endsWith('/ask.ts'))
-      .flatMap(([, found]) => Object.values(found as object).filter((value) => value?.kind === 'action'));
+  it('lists every public action exported from src/app/actions', async () => {
+    const files = readdirSync(new URL('../../src/app/actions', import.meta.url), { recursive: true, encoding: 'utf8' });
+    const sources = files.filter((file) => file.endsWith('.ts') && file !== 'all.ts' && file !== 'ask.ts');
+    const modules = await Promise.all(sources.map((file) =>
+      import(new URL(`../../src/app/actions/${file}`, import.meta.url).href)));
+    const exported = modules.flatMap((found) => Object.values(found).filter((value) =>
+      value !== null && typeof value === 'object' && 'kind' in value && value.kind === 'action'));
     expect(exported.length).toBeGreaterThan(0);
     expect(ACTIONS).toEqual(expect.arrayContaining(exported));
     expect(ACTIONS.length).toBe(exported.length);
@@ -111,88 +113,5 @@ describe('the schema walk', () => {
     const Tree: z.ZodType = z.object({ name: z.string(), kids: z.array(z.lazy(() => Tree)) });
     const generated = z.toJSONSchema(Tree);
     expect(propertiesOf(generated, generated, 'Tree').map((found) => found.path)).toContain('Tree.kids[].name');
-  });
-});
-
-// Every shape a confirm takes in src/ui: the app's confirm, the footer that asks before leaving an import, the
-// dialogs and prompts that stand in for it, and a button that asks again ("Draft 3 · confirm").
-const CONFIRM_SHAPES = new RegExp([
-  '<AskFirst', '<LeaveFoot', '<RemoveDealDialog', '<DeleteDealDialog',
-  '<ReplacePrompt', 'role="alertdialog"', '· Confirm', '· confirm',
-].join('|'), 'g');
-
-/** A confirm shape in a file, `count` times, and what it guards. */
-interface Ask { file: string; shape: string; count: number; guards: string }
-const UI = 'src/ui/';
-const ask = (file: string, shape: string, guards: string, count = 1): Ask =>
-  ({ file: UI + file, shape, count, guards });
-
-/** Where the window asks first about a command: the command, and the confirm shape that guards it. */
-const ASKS_OF_COMMANDS: [string, Ask][] = [
-  ['DeleteQuestion', ask('questionRecordActions.tsx', '<AskFirst', 'Delete on a question')],
-  ['DeleteFinding', ask('findings.tsx', '<AskFirst', 'Delete on a finding')],
-  ['EditDeal', ask('overview.tsx', '<AskFirst', 'Swap a checklist list')],
-  ['DeleteDeal', ask('app.tsx', '<DeleteDealDialog', 'Delete a deal')],
-  ['SetDealMember', ask('app.tsx', '<RemoveDealDialog', 'Remove from my deals')],
-  ['AcceptDraft', ask('qa.tsx', '· Confirm', 'Replace Your Text')],
-  ['DraftAll', ask('draftAllButton.tsx', '· confirm', 'Draft all, in its long and short labels', 2)],
-];
-
-/** The confirms that guard something that is not a command, and what. */
-const ASKS_NOT_OF_COMMANDS: Ask[] = [
-  ask('app.tsx', '<AskFirst', 'Discard an interrupted action (DiscardOperation)'),
-];
-
-const ACCOUNTED: Ask[] = [...ASKS_OF_COMMANDS.map(([, found]) => found), ...ASKS_NOT_OF_COMMANDS];
-
-/** The confirm shapes in each source, as "file shape: count" lines, in order. */
-function confirmsIn(sources: Record<string, string>): string[] {
-  const lines = Object.entries(sources).flatMap(([file, source]) => {
-    const counts = new Map<string, number>();
-    for (const found of source.match(CONFIRM_SHAPES) ?? []) counts.set(found, (counts.get(found) ?? 0) + 1);
-    return [...counts].map(([shape, count]) => `${file} ${shape}: ${count}`);
-  });
-  return lines.sort();
-}
-
-/** What the tables account for, in the same lines. */
-const accountedLines = (): string[] => {
-  const totals = new Map<string, number>();
-  for (const { file, shape, count } of ACCOUNTED) {
-    const key = `${file} ${shape}`;
-    totals.set(key, (totals.get(key) ?? 0) + count);
-  }
-  return [...totals].map(([key, count]) => `${key}: ${count}`).sort();
-};
-
-function uiSources(dir = 'src/ui'): Record<string, string> {
-  const files = readdirSync(dir, { withFileTypes: true }).flatMap((item): string[] => {
-    const path = `${dir}/${item.name}`;
-    return item.isDirectory() ? Object.keys(uiSources(path)) : /\.tsx?$/.test(path) ? [path] : [];
-  });
-  return Object.fromEntries(files.map((file) => [file, readFileSync(file, 'utf8')]));
-}
-
-const HOSTED_CONFIRMATIONS = [
-  'AddFolders', 'ApplyQaImport', 'CloseSettledQuestions', 'CreateDeal', 'RemoveFolder', 'RemoveIssuesList',
-  'UndoLastImport', 'UseAsResponse',
-];
-
-describe('entries that ask first', () => {
-  it('are exactly the commands marked as confirming', () => {
-    const marked = ALL.filter((command) => command.confirms).map((command) => command.name).sort();
-    const window = new Set(ASKS_OF_COMMANDS.map(([command]) => command));
-    expect([...window, ...HOSTED_CONFIRMATIONS].sort()).toEqual(marked);
-  });
-
-  it('account for every confirm in the window, each occurrence', () => {
-    expect(confirmsIn(uiSources())).toEqual(accountedLines());
-  });
-
-  it('notice a confirm added to a file that already has one', () => {
-    const sources = uiSources();
-    sources['src/ui/questionRecordActions.tsx'] += '\n{asking && <AskFirst ask="Delete?" />}';
-    expect(confirmsIn(sources)).not.toEqual(accountedLines());
-    expect(confirmsIn(sources)).toContain('src/ui/questionRecordActions.tsx <AskFirst: 2');
   });
 });

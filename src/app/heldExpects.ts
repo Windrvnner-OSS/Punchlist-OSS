@@ -3,7 +3,7 @@ import type { Plan } from './command';
 import type { State } from './state';
 
 /**
- * #1739: A plan with nothing to write was made against this window's copy of its target records. Expecting the
+ * #1739: A plan with nothing to write was made against this Store's copy of its target records. Expecting the
  * revisions held makes the repository refuse it when another PC's newer copy is already stored.
  */
 export function heldExpects(state: State, targets: string[]): NonNullable<Plan['expects']> {

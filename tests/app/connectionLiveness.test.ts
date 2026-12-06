@@ -4,15 +4,15 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
 import type { FolderRuntime } from '../../src/host/runtime';
 import { resultValue, type Result } from '../../src/domain/result';
-import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { processTimeout, seed } from '../desktop/hostLifecycleHarness';
+import { seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
+import { processTimeout, seed } from '../host/hostLifecycleHarness';
 
 // #1739: Outside connections share one session, so each request carries its own connection's signal.
 test('a request from a connection that has closed is refused, and its Undo never reaches the Store', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
-    const shared = createCatalogSession(store, { kind: 'outside' });
+    const shared = createCatalogSession(store);
     const { dealId, questionId } = input;
     const edited = resultValue(await shared.dispatch({
       name: 'EditQuestionField', input: { dealId, questionId, field: 'text', value: 'Revised' },
@@ -34,7 +34,7 @@ test('a receipt from the shared session expires after its lifetime, as the host 
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
     let clock = 0;
-    const shared = createCatalogSession(store, { kind: 'outside' }, undefined, 'hosted', {
+    const shared = createCatalogSession(store, undefined, {
       lifetimeMs: 1000, now: () => clock,
     });
     const { dealId, questionId } = input;
@@ -56,7 +56,7 @@ test('a second connection\'s import preview replaces the first one\'s receipt in
     const { store } = host.active()!;
     const { dealId } = seeded;
     await store.loadDeal(dealId);
-    const shared = createCatalogSession(store, { kind: 'outside' });
+    const shared = createCatalogSession(store);
     const rows = [{
       n: 1, text: 'Has the lender signed the waiver?', askedBy: 'Lender A', received: '', workstream: '',
       priority: '' as const, response: '', respondedBy: '', responded: '', status: '' as const,
@@ -74,7 +74,7 @@ test('a connection that closes while its Undo reads the journal never reaches th
   let input!: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
-    const shared = createCatalogSession(store, { kind: 'outside' });
+    const shared = createCatalogSession(store);
     const { dealId, questionId } = input;
     const edited = resultValue(await shared.dispatch({
       name: 'EditQuestionField', input: { dealId, questionId, field: 'text', value: 'Revised' },
@@ -99,7 +99,7 @@ test('a deal delete begun on one connection is finished by another after the fir
   let input!: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
-    const shared = createCatalogSession(store, { kind: 'outside' });
+    const shared = createCatalogSession(store);
     const first = new AbortController();
     const request = { name: 'DeleteDeal', input: { dealId: input.dealId } };
     const begun = resultValue(await shared.dispatch(request, undefined, first.signal));
@@ -123,8 +123,8 @@ test('the host peer ties each outside request to its own connection and shares r
     const payload = { name: 'DeleteQuestion', input: { dealId, questionId } };
     const request = { method: 'catalog.dispatch', payload } as const;
     const closing = new AbortController();
-    const closed = createCatalogPeer('outside', closing.signal);
-    const open = createCatalogPeer('outside', new AbortController().signal);
+    const closed = createCatalogPeer(closing.signal);
+    const open = createCatalogPeer(new AbortController().signal);
     const preview = resultValue(await closed(runtime, request) as Result<{ kind?: string; receipt?: string }>);
     if (preview.kind !== 'confirmation') throw new Error('Expected confirmation');
     closing.abort();

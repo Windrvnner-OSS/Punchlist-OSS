@@ -9,7 +9,7 @@ import type { MeaningSearch } from './meaningSearch';
 import type { RetryOptions } from './retry';
 import { nodeFolder } from './nodeFolder';
 
-export const MEANING_MANIFEST_VERSION = 1;
+const MEANING_MANIFEST_VERSION = 1;
 
 interface Manifest {
   version: typeof MEANING_MANIFEST_VERSION;

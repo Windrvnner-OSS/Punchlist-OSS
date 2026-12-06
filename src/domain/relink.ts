@@ -9,7 +9,7 @@
 
 export interface DealFolder { dealId: string; folder: string }
 /** one place a person can point at: every missing folder under `top` is found from it */
-export interface Top { top: string; folders: DealFolder[] }
+interface Top { top: string; folders: DealFolder[] }
 /** the start of a path on the PC that recorded it, and what it is on this PC */
 export interface Rule { from: string; to: string }
 
@@ -26,7 +26,7 @@ export function parse(p: string): Parsed {
 }
 const names = (rest: string) => rest.split(/[\\/]+/).filter(Boolean);
 
-export function join(root: string, parts: string[], sep: '\\' | '/'): string {
+function join(root: string, parts: string[], sep: '\\' | '/'): string {
   if (root === '/') return '/' + parts.join('/');
   if (/^[A-Za-z]:$/.test(root)) return root + '\\' + parts.join('\\');
   if (!root) return parts.join(sep);

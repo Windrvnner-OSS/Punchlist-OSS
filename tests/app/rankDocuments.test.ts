@@ -52,7 +52,7 @@ it('preserves unsupported and failed reads', async () => {
 
   const failed = fail({ kind: 'failed', message: 'Index unavailable', meaningIndex });
   made.store.services.ai.rankDocuments = async () => failed;
-  const catalog = createCatalogSession(made.store, { kind: 'outside' });
+  const catalog = createCatalogSession(made.store);
   expect(await catalog.dispatch({ name: 'RankDocuments', input: { deal, query: 'credit' } })).toEqual(failed);
   made.store.services.ai.rankDocuments = async () => {
     throw new Error('Ranking interrupted');
@@ -80,7 +80,7 @@ it('pages all 1,101 ranked documents with global positions', async () => {
     ok({ items: dealId === deal && words === query ? rows : [], meaningIndex });
   const size = control.limits.searchPage;
   const pages = Math.ceil(total / size);
-  const catalog = createCatalogSession(made.store, { kind: 'outside' });
+  const catalog = createCatalogSession(made.store);
   expect(catalog.describe().find(({ name }) => name === 'RankDocuments')?.description).toContain('meaning');
   const read = (page?: number) => catalog.dispatch({ name: 'RankDocuments', input: { deal, query, page } });
   const data = (items: typeof rows, page: number) =>
@@ -96,7 +96,7 @@ it('pages all 1,101 ranked documents with global positions', async () => {
 it('dispatches the browser stand-in through the catalog', async () => {
   const made = make();
   const deal = await emptyDeal(made);
-  const catalog = createCatalogSession(made.store, { kind: 'outside' });
+  const catalog = createCatalogSession(made.store);
   await made.store.services.docs.attach(deal, { name: 'Closing.pdf', bytes: new Uint8Array([2]) });
   await made.store.services.docs.attach(deal, { name: 'Credit.pdf', bytes: new Uint8Array([1]) });
   const result = await catalog.dispatch({ name: 'RankDocuments', input: { deal, query: 'credit' } });

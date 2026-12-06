@@ -45,14 +45,17 @@ export async function approved(pc: Pc, ...argv: string[]) {
   return { affected, data: done(finished) };
 }
 
+/** Pages read together: each page is a process of the built program, so a long list is read a batch at a time. */
+const pagesTogether = 8;
+
 /** Every page of a paged read: the rows of each page in order, and the page count the first page reported. */
 export async function allPages(pc: Pc, rowsOf: (data: any) => any[], ...argv: string[]) {
-  const rows: any[] = [];
-  let pages = 1;
-  for (let page = 1; page <= pages; page++) {
-    const data = done(await pc.json(...argv, '--page', String(page)));
-    pages = data.pages;
-    rows.push(...rowsOf(data));
+  const readPage = async (page: number) => done(await pc.json(...argv, '--page', String(page)));
+  const first = await readPage(1);
+  const rows = [...rowsOf(first)];
+  for (let from = 2; from <= first.pages; from += pagesTogether) {
+    const numbers = Array.from({ length: Math.min(pagesTogether, first.pages - from + 1) }, (_, at) => from + at);
+    for (const data of await Promise.all(numbers.map(readPage))) rows.push(...rowsOf(data));
   }
-  return { rows, pages };
+  return { rows, pages: first.pages as number };
 }

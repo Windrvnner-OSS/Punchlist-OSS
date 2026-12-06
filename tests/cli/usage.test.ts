@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { describeCatalog } from '../../src/app/catalog';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
 import { run } from '../../src/cli/main';
@@ -35,10 +34,10 @@ it('lists usage and prints each full entry and every numeric total as JSON', asy
   const stdout = new PassThrough();
   let out = '';
   stdout.on('data', (chunk) => { out += String(chunk); });
-  const catalog = createCatalogSession(store, { kind: 'outside' });
+  const catalog = createCatalogSession(store);
   onTestFinished(catalog.dispose);
   const go = (...argv: string[]) => run({
-    argv, home, rows: TYPED_NAMES, descriptions: describeCatalog('outside'), positionals: POSITIONALS,
+    argv, home, rows: TYPED_NAMES, descriptions: catalog.describe(), positionals: POSITIONALS,
     pageSize: 25, io: { stdin: new PassThrough(), stdout, stderr: new PassThrough() },
     connect: async () => ok({
       dispatch: catalog.dispatch,
@@ -58,4 +57,8 @@ it('lists usage and prints each full entry and every numeric total as JSON', asy
     byKind: { review: doubled, check: counts },
     byRun: { firstPass: doubled, checkAll: counts },
   });
+
+  expect(await go('open', 'Project Ledger')).toBe(0);
+  expect(await go('usage')).toBe(0);
+  expect(usageLog).toHaveBeenLastCalledWith({ dealId: undefined, since: undefined });
 });
