@@ -1219,7 +1219,7 @@ export class Store {
     const { dealId, findingId, result } = follow.input as { dealId?: string; findingId?: string; result?: object };
     if (follow.command !== 'ApplyReassessment' || !dealId || !findingId || !result || !('error' in result)) return;
     // #1739: A Retry notice starts the reassessment through the registered intent.
-    return this.noticeIntents.create('Retry', 'intelligence', async () => {
+    return this.noticeIntents.create('Retry', 'modelService', async () => {
       await reassess(this, dealId, findingId);
       return ok({ kind: 'action', data: null });
     });

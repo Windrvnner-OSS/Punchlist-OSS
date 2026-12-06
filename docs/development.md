@@ -83,6 +83,15 @@ line breaks); the command-line `--exclude` does not reach the projects of a gate
 `check` (which needs `scale`), `cli-windows` and `pr-body-attribution` gate merges. A local `check:all` is optional.
 Re-run a failing Vitest file on its own before treating a timing failure under load as real.
 
+The tracked-file checks scan text for secrets and attribution, including text introduced and then removed on the
+branch. The pull request check separately uses the shared AI-tool and person attribution rules on the title and
+description. It reports the location and kind without quoting the text, and fails when the GitHub API read fails.
+
+The vendor-name test checks TypeScript strings and template text under `src/app`, `src/cli`, and `src/host`.
+It excludes fixed host protocol and registry inputs, and does not scan connector or control source. It does not
+sanitize runtime text. A separate assertion verifies that model labels use generic tiers while preserving model IDs
+for routing.
+
 Vitest keeps its default test and hook deadlines. The real-folder test in `tests/backend/logRepository.test.ts`
 sets its own deadline because it flushes writes to disk. Run one `check:all` at a time on a shared runner. If CPU
 contention pushes a test past its deadline, retry that file with one worker on an idle runner.

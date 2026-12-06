@@ -38,7 +38,7 @@ function retryNotice(store: Store, runtime: NoticeRuntime, intent: RetryIntent) 
   const actor = store.get().user?.name;
   const savedInput = structuredClone(intent.input);
   const savedRecovery = pending ? structuredClone(pending.input) : savedInput;
-  return runtime.intents.create('Retry', 'intelligence', async (retry, live) => {
+  return runtime.intents.create('Retry', 'modelService', async (retry, live) => {
     const admit = () => live() && samePerson(store.get().user?.name, actor) ? undefined : operationChanged(opId);
     const next = await withOperationLock(runtime.locks, opId, async () => {
       const read = await readJournalOperation(store.services.repo, opId);
