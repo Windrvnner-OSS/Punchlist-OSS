@@ -93,7 +93,10 @@ export class NoticeIntents {
     intent.running = true;
     try {
       const result = await settled(() => intent.run(retry, live));
-      if (result.ok || !keepNoticeAfter(result)) this.intents.delete(intentId);
+      if (result.ok || !keepNoticeAfter(result)) {
+        this.intents.delete(intentId);
+        this.store.hideToast(notice.id);
+      }
       if (!result.ok) this.store.toast(result.error.message, 'warn');
       return result;
     } finally {

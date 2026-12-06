@@ -46,6 +46,32 @@ test('a notice action runs once by its intent id and is then gone', async () => 
   });
 }, processTimeout);
 
+test('newer notices never push out a notice whose action has not been run', async () => {
+  await withCatalogHost(async (host) => {
+    const { store } = host.active()!;
+    const session = createCatalogSession(store);
+    let runs = 0;
+    const action = noticeEffect(store, 'Retry now', 'local', () => { runs++; });
+    store.toast('Could not start indexing', 'warn', action);
+    for (const text of ['Saved one', 'Saved two', 'Saved three', 'Saved four']) store.toast(text, 'done');
+    expect((await noticeTexts(session)).map(({ text }) => text)).toContain('Could not start indexing');
+    expect(await session.dispatch({ name: 'RunNotice', input: { intentId: action.intentId } }))
+      .toMatchObject({ ok: true });
+    expect(runs).toBe(1);
+  });
+}, processTimeout);
+
+test('a notice whose action ran is no longer listed with that action', async () => {
+  await withCatalogHost(async (host) => {
+    const { store } = host.active()!;
+    const session = createCatalogSession(store);
+    const action = noticeEffect(store, 'Retry now', 'local', () => undefined);
+    store.toast('Could not start indexing', 'warn', action);
+    await session.dispatch({ name: 'RunNotice', input: { intentId: action.intentId } });
+    expect((await noticeTexts(session)).map(({ text }) => text)).not.toContain('Could not start indexing');
+  });
+}, processTimeout);
+
 test('the host keeps every notice until it is dismissed, so a later command can still act on it', async () => {
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;

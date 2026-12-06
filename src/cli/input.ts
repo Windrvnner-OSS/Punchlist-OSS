@@ -71,7 +71,9 @@ function jsonValues(value: string): unknown[] {
 /** A number typed as text, refused when it is not one (or not whole for an integer). */
 function toNumber(label: string, type: string, value: unknown): Result<number> {
   const number = typeof value === 'number' ? value : Number(value);
-  const whole = type === 'number' || Number.isInteger(number);
+  // An integer typed as text is digits only, so a long decimal is refused rather than rounded onto another number.
+  const digits = typeof value === 'number' || /^\s*[+-]?\d+\s*$/.test(String(value));
+  const whole = type === 'number' || (Number.isInteger(number) && digits);
   return String(value).trim() !== '' && Number.isFinite(number) && whole
     ? ok(number)
     : fail(invalid(`--${label} needs a number, not "${String(value)}"`));
