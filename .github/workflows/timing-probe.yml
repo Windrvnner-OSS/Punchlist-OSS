@@ -1,0 +1,35 @@
+# Temporary probe: measures timing reports on the Windows runner. Not for merge.
+name: timing-probe
+on:
+  push:
+    branches: [claude/project-thread-4nw91z]
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: timing, cmd: 'npx vitest run --config tests/scratch/vitest.config.mts tests/scratch/timing-scale.test.ts' }
+          - { name: backend-folders, cmd: 'npx vitest run tests/backend/folderLook.test.ts tests/backend/sameRoom.test.ts tests/backend/documents.test.ts' }
+          - { name: split-1, cmd: 'npx vitest run tests/e2e/split.test.ts' }
+          - { name: split-2, cmd: 'npx vitest run tests/e2e/split.test.ts' }
+          - { name: split-3, cmd: 'npx vitest run tests/e2e/split.test.ts' }
+          - { name: host-work, cmd: 'npx vitest run tests/host/hostWork.test.ts' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - if: matrix.name == 'host-work'
+        run: |
+          ./scripts/ci-install-office-windows.ps1
+          node scripts/socket-test-build.mjs
+          node scripts/host-build.mjs
+          npm run cli:build
+      - run: ${{ matrix.cmd }}
+        env:
+          PUNCHLIST_OFFICE: required
