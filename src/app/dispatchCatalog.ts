@@ -22,6 +22,7 @@ import { hostedPolicy, publicRetry, type ReferenceSlot } from './catalogPolicy';
 import { parseBase, staleBaseAdmission } from './staleBase';
 import { numberedIssuesLists } from './issuesList';
 import { dealFindings } from './state';
+import { CreateQuestion, DeleteQuestion } from './commands/questions';
 import { EditDeal, RestoreFolder } from './commands/deals';
 import { commandParseFailure, type CommandReceipt } from './command';
 import { resolveDealReference } from './dealReference';
@@ -39,7 +40,7 @@ export type CatalogRequest = {
   includeActionPaths?: true;
 };
 export type ActionOutcome =
-  | ({ kind: 'command'; navigate?: string } & CommandReceipt)
+  | ({ kind: 'command'; navigate?: string; workstream?: string } & CommandReceipt)
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
   | ConfirmationPreview;
@@ -296,6 +297,15 @@ async function guardHostedRequest(
   return confirmations.publish('approve', affected, run, impact, undefined, replace);
 }
 
+/** #1960: Read the question named by the completed add's Undo, not by its place in the Q&A list. */
+function addedQuestionWorkstream(store: Store, opId: string): { workstream?: string } {
+  const inverse = store.get().ops[opId]?.inverse;
+  if (inverse?.command !== DeleteQuestion.name) return {};
+  const parsed = DeleteQuestion.input.safeParse(inverse.input);
+  const question = parsed.success ? store.get().questions[parsed.data.questionId] : undefined;
+  return question ? { workstream: question.workstream } : {};
+}
+
 async function executeHostedRequest(
   store: Store, { entry, policy, input, submissionId, base }: ParsedRequest, connection?: AbortSignal,
 ) {
@@ -310,7 +320,9 @@ async function executeHostedRequest(
   const result = await store.dispatchParsed(entry, input, { submissionId, admit }, policy.loadRecords
     ? (input) => prepare(store, input)
     : undefined);
-  return result.ok ? ok({ kind: 'command' as const, ...result.value }) : result;
+  if (!result.ok) return result;
+  const details = entry.name === CreateQuestion.name ? addedQuestionWorkstream(store, result.value.opId) : {};
+  return ok({ kind: 'command' as const, ...result.value, ...details });
 }
 
 function prepareNumberedListRemoval(

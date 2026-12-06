@@ -213,6 +213,19 @@ test('mark questions --seen takes the question ids as words', () => {
   expect(result).toMatchObject({ ok: true, value: { input: { dealId: 'd_1', questions: ['q_1', 'q_2'] } } });
 });
 
+test('a workstream flag is accepted for question creation', () => {
+  expect(build(schemaOf('CreateQuestion'), ['--text', 'Which permit applies?', '--workstream', 'Tax'], {}, 'd_1'))
+    .toEqual({ ok: true, value: { dealId: 'd_1', text: 'Which permit applies?', workstream: 'Tax' } });
+});
+
+test('a checklist ask origin is read as a JSON object', () => {
+  const origin = { kind: 'checklist', itemId: 'direct' };
+  const argv = ['--text', 'Which permit applies?', '--ask-origin', JSON.stringify(origin)];
+  expect(build(schemaOf('CreateQuestion'), argv, {}, 'd_1')).toEqual({
+    ok: true, value: { dealId: 'd_1', text: 'Which permit applies?', askOrigin: origin },
+  });
+});
+
 test('a typed word for a number property is a number, and one that is not a number is refused', () => {
   const spec = { positionals: ['noticeId'] };
   expect(build(schemaOf('DismissNotice'), ['12'], spec)).toEqual({ ok: true, value: { noticeId: 12 } });

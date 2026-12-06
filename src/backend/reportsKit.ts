@@ -59,7 +59,7 @@ export async function raiseFinding(w: FindingWrites, dealId: string, id: string,
   const now = w.clock();
   const data = {
     id, dealId, rev: 0, createdAt: now, updatedAt: now,
-    title: f.title, workstream: f.workstream, status: 'open', raisedAt: now,
+    title: f.title, workstream: f.workstream, aiWorkstream: true, status: 'open', raisedAt: now,
     body: f.body, sources: f.sources, report: f.report,
     origin: 'ai', note: '', reviewed: null, updated: false,
     ...(f.earlier ? { earlier: f.earlier } : {}),

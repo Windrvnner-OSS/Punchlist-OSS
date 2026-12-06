@@ -167,13 +167,17 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Title, workstream, and detail stay editable; a finding has no next step. The fast model fills in the
   workstream from the firm's list only, or leaves it blank.
 - The workstreams are Technical, Legal, Commercial, Financial, Structure, Insurance, Tax, Regulatory & permits, Real estate, HR & benefits, IT & cyber, Antitrust & FDI, Compliance, and Environmental & social. A firm can set its own in `firm.workstreams`, and a record keeps a workstream that was taken off the list.
+- Decision: workstreams come from the checklist at least partially: a gap's or blank finding's workstream is the
+  firm-list workstream whose name matches its item's subsection, else section, else blank, and never overrides
+  a person's value.
 - `import issues` imports a file (PDF, Word, or email) or supplied text into Findings. `--preview` pages every point
   and its destination without attaching the source. A point joins a finding it repeats or becomes its own finding.
   Points on findings in two versions wait while the rest import (#1229, #1739).
 - `remove issues <list>` uses the list number shown in Findings or the import preview and asks before removing the
   list (#410, #1739).
 - A finding read returns the checklist item that raised it and questions about the finding or item. `add questions`
-  links to both and uses the finding's workstream while the finding is open and its item is on (#2).
+  links to both while the finding is open and its item is on (#2). It uses the finding's workstream, or the
+  checklist heading match when the model left the workstream blank (#1960).
 - A file attached on a finding goes with the next message only.
 - Decision: A sent file offers **Add to Sources** only in a live finding's chat while it is not among its sources
   (#1739).

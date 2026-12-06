@@ -11,6 +11,7 @@ export interface Property {
   type?: string;
   description?: string;
   anyOf?: Property[];
+  oneOf?: Property[];
   items?: Property;
   properties?: Record<string, Property>;
   additionalProperties?: Property | boolean;
@@ -19,10 +20,10 @@ export interface Property {
   const?: unknown;
 }
 
-/** A property's type: its own, or the one every `anyOf` choice shares (the host validates which choice fits). */
-export function typeOfProperty({ type, anyOf }: Property): string | undefined {
+/** A property's type: its own, or the one every union choice shares (the host validates which choice fits). */
+export function typeOfProperty({ type, anyOf, oneOf }: Property): string | undefined {
   if (type) return type;
-  const types = new Set((anyOf ?? []).map(typeOfProperty));
+  const types = new Set((anyOf ?? oneOf ?? []).map(typeOfProperty));
   return types.size === 1 ? [...types][0] : undefined;
 }
 

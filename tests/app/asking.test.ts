@@ -50,7 +50,7 @@ it('shares the existing finding, gap and off-item rules for linked questions and
   expect(questions.length).toBeGreaterThan(2000);
   state.questions = Object.fromEntries(questions.map((question) => [question.id, question]));
 
-  const target = () => findingAskTarget(state.findings[finding.id], findingItem(state, finding));
+  const target = () => findingAskTarget(state, state.findings[finding.id], findingItem(state, finding));
   const points = () => unresolvedPoints(state, deal.id).points.map(({ key }) => key);
   expect(target()).toMatchObject({ why: null, links: { linkedFinding: finding.id, linkedItem: row.id } });
   expect(points()).toEqual([`f:${finding.id}`, `i:${gap.id}`]);

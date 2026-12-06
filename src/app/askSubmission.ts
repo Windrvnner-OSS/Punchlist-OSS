@@ -22,7 +22,7 @@ function fromFinding(state: State, dealId: string, findingId: string, itemId: st
   const finding = state.findings[findingId];
   if (finding?.dealId !== dealId) return fail(notFound('That finding is not on this deal', findingId));
   const item = findingItem(state, finding);
-  const target = findingAskTarget(finding, item);
+  const target = findingAskTarget(state, finding, item);
   if (target.why) return fail(rejected(target.why));
   if (itemId !== null && item?.id !== itemId) return fail(rejected('The checklist item changed or could not be read'));
   // A row that appeared while the ask waited cannot add a link the person did not submit.
@@ -37,7 +37,7 @@ function fromChecklist(state: State, dealId: string, itemId: string, findingId?:
   // A gap draft cannot silently switch to a newly raised finding while its save waits.
   const unchecked = { id: item.id, text: item.text, result: 'unchecked' as const, docs: [] };
   const row = !findingId && checked?.result !== 'gap' ? unchecked : checked ?? unchecked;
-  const target = checklistQuestionTarget(state, row, item.off, findingId);
+  const target = checklistQuestionTarget(state, dealId, row, item.off, findingId);
   return target.why ? fail(rejected(target.why)) : ok(target.links);
 }
 

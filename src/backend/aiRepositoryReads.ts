@@ -28,8 +28,9 @@ export async function readDealItems(repo: Repository, dealId: string) {
     const parsed = Item.safeParse({ ...(row.envelope.data as object), rev: row.rev });
     return parsed.success ? [parsed.data] : [];
   });
-  return orderItems(items.filter((item) => !item.off), firmOf(lists)).map((item) => {
-    const heads = [item.section, item.subsection].filter(Boolean).join(' / ');
-    return { id: item.id, text: item.text, ...(heads ? { heads } : {}) };
+  return orderItems(items.filter((item) => item.dealId === dealId && !item.off), firmOf(lists)).map((item) => {
+    const { id, text, section, subsection } = item;
+    const heads = [section, subsection].filter(Boolean).join(' / ');
+    return { id, text, section, subsection, ...(heads ? { heads } : {}) };
   });
 }
