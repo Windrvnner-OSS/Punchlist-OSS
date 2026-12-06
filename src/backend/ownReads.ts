@@ -34,6 +34,7 @@ export function combineOwnLooks(previous: Seen | undefined, reply: Seen): Seen {
 export type CheckHow = {
   model: string;
   share: ChangeShare;
+  shared?: string;
   quick: boolean;
   redo?: Map<string, { why: string; said?: unknown }>;
   fix: boolean;
