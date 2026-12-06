@@ -37,9 +37,8 @@ function wholeFileLines(text: string): string[] {
 /** Each line of one file, with its number in that file; a damaged one names its file when more than one is read. */
 function entriesOf(text: string, where: string): UsageEntry[] {
   return wholeFileLines(text)
-    .map((raw, index) => ({ raw, index }))
-    .filter(({ raw }) => raw !== '')
-    .map(({ raw, index }) => readEntry(raw, index, where));
+    .filter((raw) => raw !== '')
+    .map((raw, index) => readEntry(raw, index, where));
 }
 
 function readEntry(raw: string, index: number, where: string): UsageEntry {
@@ -75,9 +74,10 @@ interface Placement { target: string; afterAdding?: () => void }
  * Where the next run goes. Once the newest file would pass half the cap, or all the files would pass the cap, a
  * newer file is created exclusively, so of several processes that decide together exactly one succeeds and the others
  * add to its file. Only after the run is in the new file are the older files deleted: every file but the previous
- * one, which goes too when the new run alone would take the two past the cap. A deletion therefore never touches a
- * file anyone is still choosing to add to, and a run that cannot be added deletes nothing. Nothing is rewritten. A
- * folder that cannot create exclusively or remove keeps one growing file.
+ * one, which goes too when it and the new run together pass the cap. A deletion therefore never touches a
+ * file anyone is still choosing to add to (the previous one, dropped only for a run that large, is the exception),
+ * and a run that cannot be added deletes nothing. Nothing is rewritten. A folder that cannot create exclusively or
+ * remove keeps one growing file.
  */
 function placementFor(local: UsageFolder, run: string): Placement {
   const generations = generationsOf(local);

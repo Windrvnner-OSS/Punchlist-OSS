@@ -184,7 +184,8 @@ it('rotates on a real folder', async () => {
   cap.bytes = 3_000;
   const log = usageLog(nodeFolder(dir));
   for (let n = 1; n <= 80; n++) log.append(run(`run-${n}`, 1));
-  expect(readdirSync(dir).length).toBeLessThanOrEqual(3);
+  const sizes = readdirSync(dir).map((name) => nodeFolder(dir).size(name));
+  expect(sizes.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(cap.bytes);
   expect((await names(log)).at(-1)).toBe('run-80');
 });
 
