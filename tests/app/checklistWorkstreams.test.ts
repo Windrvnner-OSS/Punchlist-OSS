@@ -124,8 +124,11 @@ it('prints the workstream when adding a previewed gap question', async () => {
   expect(await go('add', 'unresolved', '--preview', '--deal', '1', '--format', 'json')).toBe(0);
   const { points, links } = JSON.parse(takeOutput()).data;
   expect(await go('add', 'unresolved', '--points', JSON.stringify(points), '--links', JSON.stringify(links),
-    '--deal', '1')).toBe(0);
-  expect(takeOutput()).toContain('"Financial"');
+    '--deal', '1')).toBe(3);
+  const asked = takeOutput();
+  expect(asked).toContain('"Financial"');
+  const receipt = /--approve (\S+)/.exec(asked)![1].replace(/[^\w-].*$/, '');
+  resultValue(await session.confirm(receipt, { kind: 'approve' }));
   expect(Object.values(store.get().questions)).toMatchObject([{ workstream: 'Financial' }]);
   session.dispose();
 });
@@ -133,7 +136,7 @@ it('prints the workstream when adding a previewed gap question', async () => {
 it('refuses a previewed link after only the section workstream changes', async () => {
   const { store, dealId, id } = await checkedDeal();
   resultValue(await store.dispatch(CreateQuestion, { dealId, text }));
-  store.services.ai.covers = async () => ok([true]);
+  store.services.ai.askedAlready = async ({ questions }) => ok(questions[0]?.id ?? null);
   const preview = resultValue(await PreviewUnresolved.run(store, { dealId }));
   expect(preview.links).toHaveLength(1);
   resultValue(await store.dispatch(RegroupDealItems, { dealId, groups: [{ id, section: 'Legal' }] }));
@@ -147,7 +150,7 @@ it('refuses an approved finding link when its check row’s item is regrouped du
   const { store } = await checkedFinding(original, repo, dealId, id, '', true);
   await store.loadDeal(dealId);
   resultValue(await store.dispatch(CreateQuestion, { dealId, text }));
-  store.services.ai.covers = async () => ok([true]);
+  store.services.ai.askedAlready = async ({ questions }) => ok(questions[0]?.id ?? null);
   const preview = resultValue(await PreviewUnresolved.run(store, { dealId }));
   expect(preview.links).toHaveLength(1);
   const commit = repo.transaction.bind(repo);
