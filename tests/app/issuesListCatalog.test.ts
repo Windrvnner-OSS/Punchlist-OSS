@@ -167,3 +167,36 @@ it('refuses an import whose destination disappeared while the command was queued
     transactions.mockRestore();
   }
 });
+
+async function conflictedDeal() {
+  const app = await listDeal();
+  const { store, repo, finding } = app;
+  expect(repo.peer.edit('finding', finding.id, { ...finding, title: 'Peer version' }, ELSEWHERE)).toBe('conflict');
+  await store.refreshSync();
+  expect(store.get().conflicts[finding.id]).toBeDefined();
+  return app;
+}
+
+it('says how many points wait on a finding in two versions while the rest import', async () => {
+  const { dispatch } = await conflictedDeal();
+  const applied = val(await dispatch('ApplyIssuesList', { path }));
+  if (applied.kind !== 'action') throw new Error('Expected an apply result');
+  expect(applied.data).toMatchObject({
+    created: 499, waiting: 1,
+    message: '1 point waits on a finding in two versions',
+  });
+});
+
+it.each([
+  [1, '1 point waits on a finding in two versions'],
+  [40, '40 points wait on a finding in two versions'],
+])('says so when all %i point(s) wait and nothing imports', async (count, message) => {
+  const { store, dealId, finding, dispatch, repo } = await conflictedDeal();
+  const rows = points.slice(0, count).map((point) => ({ ...point, same: { finding: finding.id } }));
+  store.services.ai.issuesList = vi.fn(async () => ok({ points: rows }));
+  const before = await repo.list('finding', dealId);
+  const applied = val(await dispatch('ApplyIssuesList', { path }));
+  if (applied.kind !== 'action') throw new Error('Expected an apply result');
+  expect(applied.data).toMatchObject({ created: 0, joined: 0, waiting: count, message });
+  expect(await repo.list('finding', dealId)).toEqual(before);
+});
