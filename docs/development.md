@@ -86,6 +86,15 @@ line breaks); the command-line `--exclude` does not reach the projects of a gate
 `pr-body-attribution` gate merges. A local `check:all` is optional.
 Re-run a failing Vitest file on its own before treating a timing failure under load as real.
 
+The tracked-file checks scan text for secrets and attribution, including text introduced and then removed on the
+branch. The pull request check separately uses the shared AI-tool and person attribution rules on the title and
+description. It reports the location and kind without quoting the text, and fails when the GitHub API read fails.
+
+The vendor-name test checks TypeScript strings and template text under `src/app`, `src/cli`, and `src/host`.
+It excludes fixed host protocol and registry inputs, and does not scan connector or control source. It does not
+sanitize runtime text. A separate assertion verifies that model labels use generic tiers while preserving model IDs
+for routing.
+
 Vitest keeps its default test and hook deadlines. The real-folder test in `tests/backend/logRepository.test.ts`
 sets its own deadline because it flushes writes to disk. The issues-import undo proof waits up to 150 seconds for the
 import's follow-up work, which took over 60 seconds on a loaded runner, and the provider sign-in polls wait up to 30
@@ -102,7 +111,10 @@ shard prints the last snapshot from its own gate folder before the process and m
 
 The search relevance suite ranks 2,000 labelled questions against 1,000 documents and 12,000 pages. It reports
 where the correct document ranks for each question class. Run it in isolation if other tests are putting it under
-load. The opt-in native meaning benchmark uses both staged bundles and 2,100 questions.
+load. The manual Windows `meaning-models` job verifies the staged bundles, runs the CLI smoke test, and benchmarks
+offline meaning search on all 2,100 seed-1 questions. Both bundles must reach 99% exact hit@8. Partial and
+paraphrase hit@8 must be within two percentage points of 89.4% and 70.9% for medium and 82.3% and 60.9% for small,
+respectively. Verify and stage both bundles to run the benchmark locally.
 
 ```sh
 npm run models:verify

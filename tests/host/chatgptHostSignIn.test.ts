@@ -2,8 +2,9 @@
 // The standalone host signing in with a ChatGPT account through the public sign-in, with the session in memory (#1739).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { accountSignInOn } from '../../src/control';
 import { resultValue } from '../../src/domain/result';
-import { accountSignInOn, chatgptHost } from '../../src/host/chatgptHostSignIn';
+import { chatgptHost } from '../../src/host/chatgptHostSignIn';
 import type { AccountHost } from '../../src/host/accountHost';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';

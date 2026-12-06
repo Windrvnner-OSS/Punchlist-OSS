@@ -1,5 +1,5 @@
 # Runs the steps of `npm run check:all` on every pull request and every push to main, split into jobs that run at
-# the same time. Nothing here reads a model key: the model services used by tests are stand-ins.
+# the same time. Nothing here reads a model key. The manual meaning-models job uses staged offline models.
 name: CI
 
 on:
@@ -205,7 +205,8 @@ jobs:
   meaning-models:
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
-    timeout-minutes: 25
+    # Allow the benchmark's 45-minute test deadline after staging and smoke verification.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -223,3 +224,7 @@ jobs:
       - run: npm run models:verify
       - run: npm run cli:build
       - run: node tests/host/meaningStaged.spec.mjs
+      - name: Test offline meaning relevance
+        env:
+          PUNCHLIST_MEANING_RELEVANCE: '1'
+        run: npx vitest run tests/backend/searchRelevance/meaningReal.test.ts

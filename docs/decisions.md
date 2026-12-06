@@ -589,7 +589,8 @@ decisions. Beyond it, these rules apply:
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
 - A `Co-authored-by` trailer already on `main` does not block work: the attribution check skips those commits by id and refuses every new AI co-author trailer (#877, #1560).
-- A pull request's title and description never carry AI or chat attribution: a read-only workflow fails on every pull request event and names each line to delete, and it never edits a description (#1808).
+- A pull request's title and description never carry AI-tool or person attribution. A read-only workflow names
+  each offending line and never edits the pull request (#1808).
 - Never guess identities. Never cite finding codes.
 - The unused references module is removed (#770).
 - Deleting a finding or a question requires approval, as do removing a folder and a list swap that turns items off;

@@ -8,12 +8,13 @@ import './confirmationPortfolioCases';
 import { expect, test, vi } from 'vitest';
 import { EditDeal } from '../../src/app/commands/deals';
 import * as catalog from '../../src/app/catalog';
-import { Deal, Operation, Question, wordingHash } from '../../src/domain/model';
+import { Deal, Operation, Question } from '../../src/domain/model';
 import * as dispatch from '../../src/app/dispatchCatalog';
 import type { Store } from '../../src/app/store';
 import { resultValue } from '../../src/domain/result';
-import { deferred, processTimeout, seed } from '../host/hostLifecycleHarness';
+import { deferred, processTimeout } from '../host/hostLifecycleHarness';
 import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../host/dispatchCatalogFixture';
+import { prepareDraft, withSeededQuestion } from './actionConfirmationFixture';
 
 const shared = [
   'ExportQuestions', 'ExportFindings', 'ExportItems', 'MakeDealMemo',
@@ -235,13 +236,6 @@ function direct(store: Store, name: string, input: unknown) {
   return store.dispatch(store.commandNamed(name)!, input).then(resultValue);
 }
 
-async function withSeededQuestion(work: (store: Store, input: Awaited<ReturnType<typeof seed>>) => Promise<void>) {
-  let input!: Awaited<ReturnType<typeof seed>>;
-  await withCatalogHost((host) => work(host.active()!.store, input), async (options) => {
-    input = await seed(options);
-  });
-}
-
 test('list removal reports kept marks', async () => {
   await withSeededQuestion(async (store, { dealId }) => {
     await direct(store, 'ImportIssuesList', {
@@ -302,14 +296,7 @@ test('delete preview captures the first observation', async () => {
 
 test('draft replacement preserves editor text', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
-    const repo = store.services.repo;
-    const saved = resultValue(await repo.get('question', questionId))!;
-    const row = Question.parse(saved.envelope.data);
-    const draft = { status: 'found', text: 'Draft from the documents', forWording: wordingHash(row.text) };
-    resultValue(await repo.transaction({
-      writes: [{ kind: 'question', id: questionId, expectedRev: saved.rev, data: { ...row, draft } }],
-    }));
-    const peer = dispatch.createCatalogSession(store);
+    const { peer } = await prepareDraft(store, questionId);
     const input = { dealId, questionId, replacement: { over: '', typed: '  Exact typed response  ' } };
     const preview = resultValue(await peer.dispatch({ name: 'AcceptDraft', input }));
     expect(preview).toMatchObject({ kind: 'confirmation', impact: { typed: input.replacement.typed } });

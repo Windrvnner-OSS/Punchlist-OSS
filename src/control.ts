@@ -682,6 +682,13 @@ const valueAt = (c: Control, path: string): unknown => {
 /** The ChatGPT account service's address is fixed in code (src/backend/chatgptRoute.ts); the rest use it. */
 const needsAddress = (provider: CloudProvider) => provider !== 'chatgpt';
 
+/** Offer account sign-in only when its service is selected and single sign-on is enabled (North also needs a client). */
+export const accountSignInOn = (c: Pick<Control, 'models' | 'signIn'>) =>
+  c.signIn.sso && (c.models.service === 'chatgpt' || (c.models.service === 'north' && !!c.signIn.clientId));
+
+/** Whether the account sign-in is the North one rather than the ChatGPT one. */
+export const northAccountSignIn = (c: Pick<Control, 'models'>) => c.models.service === 'north';
+
 function cloudProblem(c: Control): string | null {
   const provider = c.models.service;
   if (!isCloudProvider(provider)) return null;

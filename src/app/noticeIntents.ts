@@ -21,7 +21,7 @@ export type NoticeWork = (
   retry: (opId: string) => Promise<Result<ActionOutcome>>, live: () => boolean,
 ) => Promise<Result<ActionOutcome> & { keepNotice?: boolean }>;
 
-type NoticeSignIn = 'local' | 'intelligence';
+type NoticeSignIn = 'local' | 'modelService';
 type NoticeIntent = {
   actor: string | undefined;
   running: boolean;
@@ -90,7 +90,7 @@ export class NoticeIntents {
       return fail(notFound('The notice action is no longer available'));
     }
     if (intent.running) return commandBusy();
-    const unavailable = intent.signIn === 'intelligence' ? this.store.readOnly() : null;
+    const unavailable = intent.signIn === 'modelService' ? this.store.readOnly() : null;
     if (unavailable) {
       this.store.toast(notice.text, notice.glyph, notice.action, true, notice.more, notice.cut, notice.dealIds);
       this.store.hideToast(notice.id);
