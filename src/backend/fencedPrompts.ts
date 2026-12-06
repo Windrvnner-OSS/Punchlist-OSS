@@ -9,7 +9,7 @@ import { AI_DRAFTED } from './qaRow';
 
 export const withoutMarks = (text: string, space = '') => text.replace(/\s*\[(?:\d+|absent)\]/g, space);
 
-export type Redo = Map<string, { why: string; said?: unknown }>;
+type Redo = Map<string, { why: string; said?: unknown }>;
 /** a second look names each item whose first reply could not be used, with why and what was sent */
 function secondLook(items: CheckPromptItem[], redo?: Redo) {
   if (!redo) return '';
@@ -69,7 +69,7 @@ export function riskGroupsPrompt(rows: string[], titleWords: number) {
 }
 
 /** the memo's write-up of one risk: what is asked of the model, in the words of the control file's limits */
-export type RiskDefinitions = { high: string | null; medium: string | null; low: string | null };
+type RiskDefinitions = { high: string | null; medium: string | null; low: string | null };
 type RiskFinding = { title: string; workstream?: string; body: string[] };
 export function riskWriteUpPrompt(
   rating: string | null, definitions: RiskDefinitions, findings: RiskFinding[], riskWords: number,

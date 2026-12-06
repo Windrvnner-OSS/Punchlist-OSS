@@ -14,7 +14,7 @@ import { oneLine } from '../domain/whitespace';
 
 export type HitKind = 'deal' | 'finding' | 'item' | 'question' | 'document';
 // The deal, its disambiguator and the place within the deal (for example, Q7 or p. 4).
-export interface Place {
+interface Place {
   deal: string;
   twin: string;
   focus?: TwinFocus;

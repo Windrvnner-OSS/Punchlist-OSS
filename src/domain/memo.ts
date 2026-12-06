@@ -11,6 +11,7 @@
 import type { Deal, Finding, Question, Source } from './model';
 import { byName, byWorkstream, workstreamGrouper } from './order';
 import { splitCited } from './cite';
+import { num, plural } from './counts';
 
 export type Rating = 'High' | 'Medium' | 'Low';
 export const RATINGS: readonly Rating[] = ['High', 'Medium', 'Low'];
@@ -27,12 +28,11 @@ export function unratedFindings<T extends { id: string }>(
 function checklistCounts(items: MemoItem[]): string {
   if (!items.length) return '';
   const k = (kind: MemoItem['kind']) => items.filter((x) => x.kind === kind).length;
-  const num = (count: number) => count.toLocaleString('en-US');
   const settled = k('satisfied') + k('person');
   const open = k('open') ? `; ${num(k('open'))} not settled` : '';
   const off = k('off') ? `; ${num(k('off'))} turned off` : '';
-  return `Of ${n(items.length, 'checklist item')}, ${num(settled)} ${settled === 1 ? 'is' : 'are'} settled, `
-    + `${num(k('finding'))} flagged and ${n(k('gap'), 'gap')}${open}${off}.`;
+  return `Of ${plural(items.length, 'checklist item')}, ${num(settled)} ${settled === 1 ? 'is' : 'are'} settled, `
+    + `${num(k('finding'))} flagged and ${plural(k('gap'), 'gap')}${open}${off}.`;
 }
 
 /** One checklist item as the memo needs it: the list it comes from, how it stands (as the Overview counts it), and what a gap needs. */
@@ -92,7 +92,6 @@ export const longDate = (ymd: string) => { const p = parts(ymd); return p ? `${M
 /** "Nov 15", or "Nov 15, 2025" in another year than `today`'s */
 const shortDate = (ymd: string, today: string) => { const p = parts(ymd); const t = parts(today); return p ? `${MONTHS[p.m - 1].slice(0, 3)} ${p.d}${t && t.y !== p.y ? `, ${p.y}` : ''}` : ymd; };
 const days = (from: string, to: string) => { const a = parts(from); const b = parts(to); return a && b ? Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 86_400_000) : null; };
-const n = (k: number, one: string, many = `${one}s`) => `${k.toLocaleString('en-US')} ${k === 1 ? one : many}`;
 /** what one open risk of each rating adds to its workstream's place in the risk-at-a-glance table */
 export const RISK_WEIGHT = { High: 9, Medium: 3, Low: 1 } as const;
 const weight = (g: { High: number; Medium: number; Low: number }) => g.High * RISK_WEIGHT.High + g.Medium * RISK_WEIGHT.Medium + g.Low * RISK_WEIGHT.Low;
@@ -156,8 +155,8 @@ function findingCounts(open: Finding[], risks: Grouped[], ratings: Record<string
   const counts = RATINGS.map((rating) => `${risks.filter((risk) => risk.rating === rating).length} ${rating}`);
   // The severity counts describe grouped risks. Missing ratings count individual open findings (#661).
   const unrated = unratedFindings(open, ratings).length;
-  if (unrated) counts.push(`${unrated.toLocaleString('en-US')} unrated`);
-  return `${n(open.length, 'open finding')} in ${n(risks.length, 'risk')}: ${counts.join(', ')}.`;
+  if (unrated) counts.push(`${num(unrated)} unrated`);
+  return `${plural(open.length, 'open finding')} in ${plural(risks.length, 'risk')}: ${counts.join(', ')}.`;
 }
 
 /**
@@ -216,6 +215,15 @@ function riskGlance(
   return glance;
 }
 
+function questionCounts(open: Question[], today: string): string {
+  const oldest = open.filter((question) => question.received)
+    .sort((left, right) => left.received < right.received ? -1 : 1)[0];
+  const age = oldest ? days(oldest.received, today) : null;
+  const ageText = oldest && age !== null && age >= 0
+    ? `; the oldest, Q${oldest.n}, was received ${plural(age, 'day')} ago` : '';
+  return `${plural(open.length, 'question')} to the counterparty ${open.length === 1 ? 'is' : 'are'} open${ageText}.`;
+}
+
 export function memoContent(i: MemoInput): Memo {
   const open = i.findings.filter((f) => f.status === 'open');
   const { refs, refOf } = footnoteNumbering();
@@ -241,14 +249,10 @@ export function memoContent(i: MemoInput): Memo {
   const minor: MemoMinor[] = rest.map((g) => ({ rating: g.rating, title: g.title, workstream: workstreams(g), detail: opening(g.findings.flatMap((id, j) => { const ps = own(byId.get(id)!); return j && ps.length ? [{ text: ' ', refs: [] }, ...ps] : ps; })) }));
   const glance = riskGlance([...key, ...rest], byId, i.ratings, openQs, head);
 
-  const items = i.checklist ?? [];
-  const oldestQ = openQs.filter((q) => q.received).sort((a, b) => (a.received < b.received ? -1 : 1))[0];
-  const age = oldestQ ? days(oldestQ.received, i.today) : null;
-
   const counts = [
     findingCounts(open, grouped, i.ratings),
-    checklistCounts(items),
-    `${n(openQs.length, 'question')} to the counterparty ${openQs.length === 1 ? 'is' : 'are'} open${oldestQ && age !== null && age >= 0 ? `; the oldest, Q${oldestQ.n}, was received ${n(age, 'day')} ago` : ''}.`,
+    checklistCounts(i.checklist ?? []),
+    questionCounts(openQs, i.today),
   ].filter(Boolean).join(' ');
 
   const d = i.deal;

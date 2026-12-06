@@ -97,7 +97,7 @@ async function checklistText(store: Store, file: { name: string; bytes: Uint8Arr
  * `written`: a paste as pasted, line for line with `lines` (which the model reads), for a line brought in (#1061).
  * `cellRows`: the numbers of the lines built from cells, the only lines read as cell rows (#1227).
  */
-export interface ChecklistText {
+interface ChecklistText {
   name: string;
   raw: string;
   lines: string[];

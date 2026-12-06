@@ -50,7 +50,7 @@ export const withProject = (n: string) => {
   if (!startsWithProject(n)) return `Project ${n}`;
   return `Project${n.slice('project'.length)}`;
 };
-export const createDealInput = z.object({
+const createDealInput = z.object({
   name: z.string().trim().min(1, 'Give the deal a name')
     .describe('The deal\'s name; "Project " is put in front when missing'),
   folders: z.array(FolderInput).min(0).describe('The data room folders to add to the deal'),
@@ -111,7 +111,7 @@ export const CreateDeal = define({
   },
 });
 
-export const folderInside = (path: string, parent: string) => windowsPath(path).startsWith(windowsPath(parent) + '\\');
+const folderInside = (path: string, parent: string) => windowsPath(path).startsWith(windowsPath(parent) + '\\');
 
 /** Why `f` cannot go on beside `folders`: it is inside one of them, or holds one. Null when it overlaps none. */
 export function overlap(folders: Folder[], f: { path: string; label?: string }): string | null {
@@ -287,7 +287,7 @@ const GROUP_HEADING: Record<Deal['group'], string> = {
   live: 'Live', monitor: 'Monitoring', pitch: 'Pitches', closed: 'Closed',
 };
 
-export const DealEditInput = z.object({
+const DealEditInput = z.object({
   dealId: DealId,
   name: z
     .string()

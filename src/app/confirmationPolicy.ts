@@ -56,7 +56,7 @@ function dealObservation(state: State, deal: Deal) {
   return { affected: [affectedDeal(state, deal)], expects: [{ kind: 'deal' as const, id: deal.id, rev: deal.rev }] };
 }
 
-export function prepareCreation(
+function prepareCreation(
   store: Store, input: z.output<typeof CreateDeal.input>, submissionId?: string, options?: GuardedOptions,
   room?: RoomMatch,
 ) {

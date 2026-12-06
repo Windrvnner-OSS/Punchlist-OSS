@@ -1,5 +1,5 @@
 import { CURRENT_SCHEMA, Envelope, schemaOf, type Operation } from '../domain/model';
-import { fail, ok, type Failure, type Result } from '../domain/result';
+import { errorText, fail, ok, type Failure, type Result } from '../domain/result';
 import type { Loaded, Transaction } from '../ports';
 import type { Folder } from './folder';
 import { CHANGED, full, NEWER } from './repositoryFailures';
@@ -178,7 +178,7 @@ export class Journal {
       this.folder.write(this.file, text);
     } catch (error) {
       return fail(full(error) ? { kind: 'storageFull', message: 'The disk is full' }
-        : { kind: 'failed', message: error instanceof Error ? error.message : String(error) });
+        : { kind: 'failed', message: errorText(error) });
     }
     this.last = { text, map };
     return ok(undefined);

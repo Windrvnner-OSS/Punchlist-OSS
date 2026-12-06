@@ -128,7 +128,7 @@ export type ExecuteOptions = DispatchOptions & {
  * for anything else. A deal's edit names every field it sets. A finding's edit is not here: it writes only what changed
  * from the form's start, so a later edit need not carry an earlier one's change.
  */
-export function fieldKey(command: string, input: unknown): string | null {
+function fieldKey(command: string, input: unknown): string | null {
   const i = (input ?? {}) as Record<string, unknown>;
   if (command === 'EditQuestionField') return `${command}:${i.questionId}:${i.field}`;
   if (command === 'SetResponse') return `${command}:${i.questionId}`;
@@ -139,7 +139,7 @@ export function fieldKey(command: string, input: unknown): string | null {
  * A field save's field as the record holds it now, so the Store can tell whether it has changed since the person's text
  * was typed over it; undefined when the record is not here or the save is not of one text field.
  */
-export function fieldValue(state: State, command: string, input: unknown): string | undefined {
+function fieldValue(state: State, command: string, input: unknown): string | undefined {
   const i = (input ?? {}) as Record<string, unknown>;
   if (command === 'EditQuestionField' || command === 'SetResponse') {
     const q = state.questions[i.questionId as string] as unknown as Record<string, unknown> | undefined;
@@ -181,7 +181,6 @@ export const ALIVE_MS = 5_000, STALE_MS = 20_000;
  * (`seenSince`, #24): the same 15 minutes after which a quiet PC's round is taken over
  */
 export const DRAFT_GIVE_UP_MS = 15 * 60_000;
-export { BOOT_RETRY_MS } from './storeBoot';
 
 /** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
 const JOURNAL_SLACK = 50;
@@ -1311,7 +1310,7 @@ export class Store {
   private async recordCrashedWrite(operation: Operation, error: unknown, kept?: boolean) {
     const failed: Operation = {
       ...operation, state: 'failed', settledAt: this.services.clock.now(),
-      error: error instanceof Error ? error.message : String(error),
+      error: errorText(error),
     };
     let current = failed;
     if (kept) await this.replaceUnwrittenReply(failed);

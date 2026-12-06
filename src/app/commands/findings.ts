@@ -13,7 +13,7 @@ const live = (state: any, i: { dealId: string; findingId: string }): Finding | n
 
 /** the longest title a person can give a finding */
 export const TITLE_MAX = control.limits.titleMax;
-export const trimmedFindingTitle = z.string().trim();
+const trimmedFindingTitle = z.string().trim();
 
 export const CreateFinding = define({
   name: 'CreateFinding',

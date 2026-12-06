@@ -13,7 +13,7 @@ import { cleanName, withProject } from './commands/deals';
  * when it is that deal's data room, the data room check finds it. The likeliest deal comes back, with what was found,
  * for the person to choose; nothing is ever refused.
  */
-export interface Twin { deal: Deal; room?: RoomMatch; named: boolean }
+interface Twin { deal: Deal; room?: RoomMatch; named: boolean }
 
 export function likelyTwin(
   state: Pick<State, 'deals'>,

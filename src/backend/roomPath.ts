@@ -15,7 +15,7 @@ export const roomPath = (r: { folder: string; rel: string; name?: string }) => {
 };
 
 /** what the attached folder is shown as when a data-room folder is named exactly Attachments (#1678) */
-export const ATTACHED_ROOM_APP = 'Attachments (in the app)';
+const ATTACHED_ROOM_APP = 'Attachments (in the app)';
 /** a place of a document: where it is kept, and the places the same file has elsewhere */
 type Place = { folder: string; rel: string; name?: string; copies?: Place[] };
 

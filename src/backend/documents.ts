@@ -147,7 +147,7 @@ export interface DocLine extends Partial<Pick<DocRecord,
 }
 
 /** How a candidate folder on this PC compares with a folder the deal already has: of `checked` recorded documents, `matched` are there. */
-export interface FolderMatch { folder: string; matched: number; checked: number }
+interface FolderMatch { folder: string; matched: number; checked: number }
 
 export interface DocumentsOptions {
   linksNow?: (dealId: string) => LinkRead[] | null;
@@ -293,7 +293,7 @@ const shutIn = (dir: string, failed: { dir: string; code: string }[]) => {
   return failed.filter((x) => x.dir !== dir && NO_ENTRY.includes(x.code));
 };
 /** Fingerprint of the paths, sizes and times from one listing (#1800). */
-export function listingPrint(files: Pick<Listed, 'rel' | 'size' | 'mtimeMs' | 'birthtimeMs'>[]): string {
+function listingPrint(files: Pick<Listed, 'rel' | 'size' | 'mtimeMs' | 'birthtimeMs'>[]): string {
   const lines = files.map(({ rel, size, mtimeMs, birthtimeMs }) =>
     `${rel}\u0000${size}\u0000${mtimeMs}\u0000${birthtimeMs ?? 0}`);
   return createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 32);

@@ -20,7 +20,7 @@ export type TypedName = {
 export type Use = { ids: 'none' | 'one' | 'many'; flags: readonly string[] };
 
 /** One entry a row can run. `when.ids` is the count of record ids typed, `flag` a flag that must be given. */
-export type Pick = { entry: string; when?: { ids?: 'some' | 'none' | 'one' | 'many'; flag?: string } };
+type Pick = { entry: string; when?: { ids?: 'some' | 'none' | 'one' | 'many'; flag?: string } };
 
 const idsFit = (want: NonNullable<Pick['when']>['ids'], have: Use['ids']) =>
   want === undefined || want === have || (want === 'some' && have !== 'none');

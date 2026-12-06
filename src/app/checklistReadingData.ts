@@ -26,7 +26,7 @@ const cells = z.object({
   subheading: positive.optional().describe('The subheading column'),
 }).describe('The one-based columns named by the model');
 
-export const ChecklistReadingData = z.object({
+const ChecklistReadingData = z.object({
   source,
   reads: z.array(z.object({
     n: positive.describe('The one-based source line'),
@@ -61,7 +61,7 @@ export const ChecklistReviewReading = z.union([
   }),
 ]).describe('A captured model reading or a manually mapped worksheet');
 
-export type ChecklistReadingData = z.infer<typeof ChecklistReadingData>;
+type ChecklistReadingData = z.infer<typeof ChecklistReadingData>;
 
 type Source = ChecklistReadingData['source'];
 

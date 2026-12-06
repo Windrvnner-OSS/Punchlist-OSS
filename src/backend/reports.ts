@@ -37,7 +37,7 @@ import {
   isCut, isTooLong, isUnreachable, yes,
 } from './reportTypes';
 
-export type { ReportKit, ReportLine, ReadIssue, Known, Issue } from './reportTypes';
+export type { ReportKit, ReportLine, Known, Issue } from './reportTypes';
 
 /** a sort's reply that names a file by an id it was not shown: a failed reply, asked again (#1162) */
 const sortUnusable = (part: DocRecord[]) => (text: string) => {

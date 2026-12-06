@@ -17,9 +17,9 @@ import type { UsageEntry, UsageFilter } from './usage';
 import type { ModelThread } from './modelThread';
 import type { Seen, Transaction } from './transactions';
 import type { Loaded } from './loaded';
-export type { AnswerOffer, ConversationStore, KeptMessage } from './conversations';
+export type { ConversationStore, KeptMessage } from './conversations';
 export type { QaLogFiles } from './qaLogs';
-export type { Delete, ExpectedMembers, Seen, Transaction, Version, Write } from './transactions';
+export type { Delete, Seen, Transaction, Version, Write } from './transactions';
 export type { Loaded } from './loaded';
 
 /** What a backend that shares records between PCs can say about the others. */

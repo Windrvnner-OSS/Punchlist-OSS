@@ -4,7 +4,7 @@ import type { Loaded, Repository, Transaction } from '../ports';
 import { settled } from './settled';
 import type { Store } from './store';
 
-export const CANNOT_CLEAR_IMPORT = 'Couldn’t clear the previous import.';
+const CANNOT_CLEAR_IMPORT = 'Couldn’t clear the previous import.';
 
 export type QaStepAdmission = () => Result<never> | undefined;
 
@@ -52,7 +52,7 @@ export async function resumeQaImportStep(
   return recorded?.state === 'succeeded' ? settled(() => store.refreshCommittedImportStep(recorded)) : ok(undefined);
 }
 
-export function stillRunningImport() {
+function stillRunningImport() {
   return fail({ kind: 'rejected', message: 'This import is still running. Retry after it finishes.' });
 }
 

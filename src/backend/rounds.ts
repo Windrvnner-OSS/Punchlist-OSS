@@ -23,7 +23,7 @@ export { serves, type RoundKind } from '../domain/checkRounds';
  *   check   the full check by the standard model;
  *   glance  a look by the fast model before a full check or sampling.
  */
-export type ItemStage = 'check' | 'glance';
+type ItemStage = 'check' | 'glance';
 /**
  * What the fast model's look said of one item (#1553): `result` is its answer ('gap' when it found nothing, 'held'
  * when a folder was closed or a document unread, 'weak' when it could not tell), `docs` and `where` are what it cited
@@ -70,11 +70,11 @@ export interface RoundDef {
   sample: SampleSize;
 }
 /** the size of a sample: a percent of the passes, rounded up, and at least `least` (all of them when fewer passed) */
-export interface SampleSize { percent: number; least: number }
+interface SampleSize { percent: number; least: number }
 
-export type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
+type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
 /** A finding's answer from a look: whether it still stands (null: can't tell), and whether it was marked. */
-export interface VerifiedFinding { finding: string; stands: boolean | null; marked: boolean }
+interface VerifiedFinding { finding: string; stands: boolean | null; marked: boolean }
 /** The fields of a check-log line that rounds read. The line type in ai.ts has these and more. */
 export interface RLine {
   n?: number;
@@ -112,7 +112,7 @@ export interface RLine {
 const sha = (text: string) => createHash('sha256').update(text).digest();
 const hex = (text: string) => sha(text).toString('hex');
 /** rendezvous weight of a PC for a unit of work: the live member with the highest weight owns it */
-export const weight = (pc: string, unit: string) => hex(`${pc}\u0000${unit}`);
+const weight = (pc: string, unit: string) => hex(`${pc}\u0000${unit}`);
 export const docsHash = (ids: string[]) => hex([...ids].sort().join(',')).slice(0, 16);
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 /**
@@ -522,7 +522,7 @@ function draw(r: RoundState, facts: Map<string, PieceFacts>): Set<string> | null
 }
 
 /** What a piece needs next: a stage to run, `wait` while something else must come first, or null when it is done. */
-export type Need = 'check' | 'glance' | 'sample' | 'fast' | 'standard' | 'wait' | null;
+type Need = 'check' | 'glance' | 'sample' | 'fast' | 'standard' | 'wait' | null;
 export function need(r: RoundState, facts: Map<string, PieceFacts>, p: Piece): Need {
   const known = facts.get(p.key) ?? {};
   if (known.skipped) return null;

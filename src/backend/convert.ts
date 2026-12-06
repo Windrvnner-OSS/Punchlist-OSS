@@ -393,9 +393,9 @@ const MACRO = `<?xml version="1.0" encoding="UTF-8"?>
 `;
 
 /** One tracked change or comment: what kind, who made it, when (as the file records it, with no time zone), and the words concerned. */
-export interface TrackedChange { kind: 'insert' | 'delete' | 'format' | 'comment'; by: string; at: string; text: string }
+interface TrackedChange { kind: 'insert' | 'delete' | 'format' | 'comment'; by: string; at: string; text: string }
 /** A paragraph (or table cell) with changes in it: as it was, as it reads with them accepted, and the changes in order. */
-export interface ChangedPassage { before: string; after: string; changes: TrackedChange[] }
+interface ChangedPassage { before: string; after: string; changes: TrackedChange[] }
 /** `tracked` is how many tracked changes the file has. `complete` is false when some of them are in a part of the file the list does not reach. */
 export interface ChangeList { passages: ChangedPassage[]; tracked: number; complete: boolean }
 

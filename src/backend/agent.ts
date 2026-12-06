@@ -76,7 +76,7 @@ import { questionIdsIn, questionsForIds } from './qaRow';
 import { PastedQuestions } from '../domain/pastedQuestions';
 import { docsUnusable } from './recordIds';
 
-export type { AgentKit, AgentOptions, AgentQuestion, Cited, Sent, ToolMode } from './agentKit';
+export type { AgentKit, Cited, Sent, ToolMode } from './agentKit';
 
 type Answered = {
   text: string;

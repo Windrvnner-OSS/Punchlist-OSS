@@ -11,7 +11,7 @@ import { officeText, usesWordQuoteText, WORD_OLD } from './officeText';
 import fs from 'node:fs';
 
 /** what the reader needs of the document service: where a document is, and how to read it */
-export interface PageTextSource<Doc extends { docId: string; name: string }> {
+interface PageTextSource<Doc extends { docId: string; name: string }> {
   record(dealId: string, docId: string): Doc | undefined;
   /** where the document's file is on this PC now, or null */
   locate(dealId: string, doc: Doc): Promise<string | null>;

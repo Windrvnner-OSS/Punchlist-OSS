@@ -22,10 +22,10 @@ export type DocLine = TreeDoc & {
   family?: { drafts: number; chosen: boolean; review: boolean; details: Family };
   review?: boolean;
 };
-export type FolderEntry = { name: string; path: string; docs: number };
+type FolderEntry = { name: string; path: string; docs: number };
 export type FolderView = { path: string; folders: Page<FolderEntry>; files: Page<DocLine> };
 /** a path that is no folder: the data room's top-level listing instead, never a guess at what was meant */
-export type NotAFolder = { notFound: string; root: FolderView };
+type NotAFolder = { notFound: string; root: FolderView };
 
 /** A document's line points to its family's clues and marks any decision or link problem (#1805). */
 export function familyNoteFor(doc?: DocLine, hasBlock = true): string {

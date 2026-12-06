@@ -33,7 +33,7 @@ const isStandIn = (m: Message) => m.id.endsWith('~unanswered');
  *    failed stand-in gives way to any real answer;
  *  - an answer with no question before it is left out of the list (it stays in the person's files).
  */
-export function paired(list: Message[]): Message[] {
+function paired(list: Message[]): Message[] {
   const out: Message[] = [];
   for (let i = 0; i < list.length; ) {
     const q = list[i];
