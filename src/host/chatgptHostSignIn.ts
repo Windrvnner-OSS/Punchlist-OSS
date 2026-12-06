@@ -6,7 +6,7 @@
  * when it runs out; a refresh the account refuses starts a new sign-in whose link shows in the status.
  */
 import type { Credential, TokenHolder } from '../backend/signInToken';
-import { control, SERVICE, type Control } from '../control';
+import { control, SERVICE } from '../control';
 import { chatgptSignIn, RefreshUnavailable, type ChatgptDeps } from './chatgptSignIn';
 
 export interface ChatgptHost {
@@ -30,10 +30,6 @@ interface Attempt {
   done?: Promise<boolean>;
   submit?: (address: string) => boolean;
 }
-
-/** The host signs in with the account when the control file selects that service and switches single sign-on on. */
-export const accountSignInOn = (c: Pick<Control, 'models' | 'signIn'>) =>
-  c.models.service === 'chatgpt' && c.signIn.sso;
 
 /** how long until just after a deadline; a timer holds at most about 24 days, and a later call asks again */
 const waitUntil = (deadline: number) => Math.min(Math.max(deadline - Date.now(), 0) + 100, 2 ** 31 - 1);
