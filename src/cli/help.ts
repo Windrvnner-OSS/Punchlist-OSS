@@ -145,6 +145,7 @@ export function commandHelp(
     const shape = takesJson(property) ? `JSON shape: ${jsonShape(property)}` : '';
     return [flagLabel(name, property), [property.description, shape].filter(Boolean).join(' ')];
   });
+  const globals = GLOBALS.filter(([label]) => !(flags.has('base') && label.startsWith('--base ')));
   const pages = flags.has('page') ? [`Lists show ${pageSize} rows a page; --page <number> reads another page.`] : [];
   return [
     ...usage.map((line, at) => `${at === 0 ? 'Usage' : '      '}: ${line}`),
@@ -154,7 +155,7 @@ export function commandHelp(
     ...pages,
     '',
     'Flags:',
-    ...columns([...own, ...GLOBALS]),
+    ...columns([...own, ...globals]),
     '',
     EXIT_LINE,
   ].filter((line, at, all) => line !== '' || all[at - 1] !== '').join('\n');

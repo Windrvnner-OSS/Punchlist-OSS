@@ -64,6 +64,41 @@ export function typedParagraphs(typed: string[], held: string[]): string[] {
   });
 }
 
+const sameWords = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+type FindingWords = Pick<Finding, 'title' | 'workstream' | 'body'>;
+
+/** Keep exact snapshot matches before trimming typed words, including blank paragraphs (#1935). */
+function mergeFindingWords(input: FindingWords & { base?: FindingWords }, held: Finding) {
+  const base = input.base;
+  const before = base ?? held;
+  const title = input.title === before.title ? before.title : input.title.trim();
+  if (!title) return fail(invalid('Give the finding a title', { title: 'Give the finding a title' }));
+  const body = sameWords(input.body, before.body) ? before.body : typedParagraphs(input.body, before.body);
+  if (!base) return ok({ title, workstream: input.workstream, body });
+
+  const clashes: string[] = [];
+  const merge = <T,>(name: string, mine: T, was: T, now: T): T => {
+    if (sameWords(mine, was)) return now;
+    if (!sameWords(now, was) && !sameWords(now, mine)) clashes.push(name);
+    return mine;
+  };
+  const merged = {
+    title: merge('title', title, base.title, held.title),
+    workstream: merge('workstream', input.workstream, base.workstream, held.workstream),
+    body: merge('detail', body, base.body, held.body),
+  };
+  if (!clashes.length) return ok(merged);
+  const message = `The ${clashes.join(' and ')} changed elsewhere while you were editing. `
+    + 'Cancel to see the latest, then make your change again';
+  return fail(rejected(message));
+}
+
+export const FindingEditSnapshot = z.object({
+  title: z.string().describe('The title when the edit began'),
+  workstream: z.string().describe('The workstream when the edit began'),
+  body: z.array(z.string()).describe('The detail when the edit began'),
+});
+
 /**
  * A person corrects a finding's own words: title, workstream, detail. Its status, its review
  * mark and its sources are not touched. Citation markers in the detail are kept as typed.
@@ -73,40 +108,31 @@ export const EditFinding = define({
   description: 'Change a finding\'s title, workstream or detail',
   confirms: false,
   input: Target.extend({
-    title: trimmedFindingTitle.min(1, 'Give the finding a title').describe('The finding\'s title'),
+    title: z.string().describe('The finding\'s title'),
     /** blank where the model left it blank (an issues-list point): the rest stays editable (#1062) */
     workstream: z.string().describe('The workstream the finding belongs to; may be blank'),
     body: z.array(z.string()).describe('The paragraphs of the finding\'s detail'),
     /** the finding as the edit began: only fields the person changed from it are written, so a change made elsewhere
      *  meanwhile stays */
-    base: z.object({
-      title: z.string().describe('The title when the edit began'),
-      workstream: z.string().describe('The workstream when the edit began'),
-      body: z.array(z.string()).describe('The detail when the edit began'),
-    }).optional().describe('The finding as it was when the edit began, so that only changed fields are written'),
+    base: FindingEditSnapshot.optional()
+      .describe('A JSON snapshot of title, workstream and body, so that only changed fields are written'),
   }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
     const f = live(state, input);
     if (!f) return fail(notFound('Finding not found', input.findingId));
-    // a title may not grow past the limit, but one already longer (written before the limit, or by the model) can still be edited
-    if (input.title.length > TITLE_MAX && input.title.length > f.title.length) return fail(invalid(`Keep the title under ${TITLE_MAX} characters`, { title: `Keep the title under ${TITLE_MAX} characters` }));
-    let body = typedParagraphs(input.body, input.base?.body ?? f.body);
-    let title = input.title;
-    let workstream = input.workstream;
-    if (input.base) {
-      // Field by field: left as it was when the edit began → keep what the finding holds now (a change made elsewhere stays);
-      // changed here only → write it; changed here and differently elsewhere → refuse and say which, rather than one silently winning.
-      const b = input.base; const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y); const clashes: string[] = [];
-      const merge = <T,>(name: string, mine: T, was: T, now: T): T => { if (same(mine, was)) return now; if (!same(now, was) && !same(now, mine)) clashes.push(name); return mine; };
-      title = merge('title', title, b.title, f.title); workstream = merge('workstream', workstream, b.workstream, f.workstream);
-      body = merge('detail', body, b.body.filter((x) => x.trim()), f.body);
-      if (clashes.length) return fail(rejected(`The ${clashes.join(' and ')} changed elsewhere while you were editing. Cancel to see the latest, then make your change again`));
+    const words = mergeFindingWords(input, f);
+    if (!words.ok) return words;
+    const { title, workstream, body } = words.value;
+    // A title that is already over the limit can still be edited, but cannot grow.
+    if (title.length > TITLE_MAX && title.length > f.title.length) {
+      const message = `Keep the title under ${TITLE_MAX} characters`;
+      return fail(invalid(message, { title: message }));
     }
     const changed = [
       title !== f.title && 'title',
       workstream !== f.workstream && 'workstream',
-      JSON.stringify(body) !== JSON.stringify(f.body) && 'detail',
+      !sameWords(body, f.body) && 'detail',
     ].filter(Boolean) as string[];
     if (!changed.length) return ok({ upserts: [], audit: [] });
     const record: Finding = {

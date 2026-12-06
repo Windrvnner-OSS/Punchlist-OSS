@@ -10,6 +10,7 @@ import { resolveQuestionInput } from './questionReferences';
 import { parseArgv, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
+import { findingEditCliSchema, prepareFindingEdit } from './editFinding';
 import {
   allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers, type DealRow, type NumberedDeal,
 } from './current';
@@ -371,7 +372,7 @@ async function runEntry(context: Context): Promise<number> {
   const { deps, client, report, row, args } = context;
   const picked = pickedEntries(context);
   if (typeof picked === 'string') return report.usage(row.name, picked);
-  const entries = picked.map((name) => ({ name, inputSchema: schemaOf(deps, name) }));
+  const entries = picked.map((name) => ({ name, inputSchema: findingEditCliSchema(name, schemaOf(deps, name)) }));
   const wordOf = (name: string) => deps.positionals[name]?.find((property) => DEAL_SLOTS.includes(property));
   const dealWord = entries.some(({ name }) => wordOf(name) !== undefined);
   const scoped = entries.every(({ inputSchema }) => dealSlot(inputSchema) !== undefined);
@@ -415,11 +416,7 @@ async function sendRequest(
     return report.show(row.name, shown, fail(rejected(message)));
   }
   const resolved = resolveFolderInput(name, input, deps.cwd, deps.pathStyle);
-  if (!resolved.ok) {
-    return resolved.error.kind === 'invalid'
-      ? report.usage(row.name, resolved.error.message)
-      : report.show(row.name, shown, resolved);
-  }
+  if (!resolved.ok) return report.inputFailure(row.name, shown, resolved.error);
   const questions = await resolveQuestionInput((request) => client.dispatch(request), name, resolved.value);
   if (!questions.ok) return report.show(row.name, shown, questions);
   const request: CatalogRequest = { name, input: questions.value };
@@ -429,7 +426,9 @@ async function sendRequest(
   if (context.base !== undefined) request.base = context.base;
   const withFile = await attachFile(context, request);
   if (typeof withFile === 'number') return withFile;
-  const sent = await finish(context, await client.dispatch(withFile));
+  const prepared = await prepareFindingEdit(client, withFile, report, row.name, shown);
+  if (typeof prepared === 'number') return prepared;
+  const sent = await finish(context, await client.dispatch(prepared));
   const outcome = name === 'ListDeals' ? numbered(sent, deals) : sent;
   return report.show(row.name, shown, outcome, { undoable: !TERMINAL_ONLY.includes(name) });
 }

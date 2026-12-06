@@ -127,7 +127,7 @@ export function setup(options: Options = {}) {
   const client: CatalogClient = {
     async dispatch(request) {
       calls.push(request);
-      const given = options.reply?.(request);
+      const given = await options.reply?.(request);
       if (given) return given;
       if (request.name === 'ListDeals') return dealPage((request.input as { page: number }).page);
       if (request.name === 'SignIn' && (request.input as { status?: boolean }).status) {
