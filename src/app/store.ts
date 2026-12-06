@@ -1647,7 +1647,11 @@ export class Store {
     const shown = c ? firstReadableVersionData(c.versions) : null;
     if (c && !shown) this.unreadable++;
     const rec = c ? shown : this.parse(kind, l);
-    if (rec) bucket[(rec as { id: string }).id] = kind === 'question' ? this.shownQuestion(rec as Question) : kind === 'tombstone' ? noteWithCopies(rec as Tombstone, l.conflict) : rec;
+    if (rec) {
+      bucket[(rec as { id: string }).id] = kind === 'question'
+        ? this.shownQuestion(rec as Question)
+        : kind === 'tombstone' ? noteWithCopies(rec as Tombstone, l.conflict, l.tombstoneFrom) : rec;
+    }
     if (!(CLASH_KINDS as readonly string[]).includes(kind)) { if (l.conflict) this.versionsRead.set(`${kind}/${l.id}`, l.conflict.map((v) => v.id)); else this.versionsRead.delete(`${kind}/${l.id}`); }
     if (kind === 'tombstone') return;                                          // a tombstone has its record's id: it says nothing about that record's versions
     if ((l.envelope?.schema ?? 1) > CURRENT_SCHEMA) this.newer.add(l.id); else this.newer.delete(l.id);

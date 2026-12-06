@@ -42,14 +42,20 @@ export const schemaOfKind = (kind: string) => recordSchemas.get(kind) ?? null;
  * with the PC it came from, and each other note whose copy says something else rides along as a copy, so the Deleted
  * list shows both and Restore of either keeps the other.
  */
-export function noteWithCopies(t: Tombstone, versions: Version[] | undefined): ShownNote {
+export function noteWithCopies(t: Tombstone, versions: Version[] | undefined, writer?: string): ShownNote {
   const notes = (versions ?? []).filter((v) => !v.deleted && v.data && typeof v.data === 'object');
-  if (notes.length < 2) return t;
   const copies: DeletedCopy[] = [];
   for (const v of notes.slice(1)) {
     const n = v.data as Tombstone;
     if ([t.snapshot, ...copies.map((c) => c.snapshot)].some((x) => sameContent(x, n.snapshot))) continue;
-    copies.push({ ver: v.id, from: v.from, actor: n.actor, at: n.at, snapshot: n.snapshot });
+    copies.push({ ver: v.id, from: noteSource(n) ?? v.from, actor: n.actor, at: n.at, snapshot: n.snapshot });
   }
-  return copies.length ? { ...t, from: notes[0].from, copies } : t;
+  if (copies.length) return { ...t, from: noteSource(t) ?? notes[0].from, copies };
+  const sourcePc = writer ?? notes[0]?.from;
+  return sourcePc && noteSource(t) === undefined ? { ...t, sourcePc } : t;
+}
+
+/** #1928: Undo can rewrite a note on another PC without changing where the deletion happened. */
+function noteSource(note: Tombstone): string | undefined {
+  return typeof note.from === 'string' ? note.from : undefined;
 }
