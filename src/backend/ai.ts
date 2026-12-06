@@ -1470,6 +1470,11 @@ export function nodeAi(o: AiOptions) {
     return right.n - left.n || (left.at < right.at ? -1 : left.at > right.at ? 1 : 0);
   }
 
+  /**
+   * A document whose local text read came back empty (a scan, most often) cannot be ruled out by any words, so a word
+   * search keeps it. The model reads the original file (#1661).
+   */
+  const hasNoLocalText = (r: DocRecord) => r.words !== undefined && !r.words.length;
   /** With `hits`, rank only documents that answer to the words. */
   function ranked(
     dealId: string,
@@ -1484,7 +1489,8 @@ export function nodeAi(o: AiOptions) {
     const recs = eligibleForSearch(all, bl).filter((r) => !not.has(r.docId));
     const s = scores(dealId, recs, q);
     const path = whereIn(dealId);
-    const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) })).filter((x) => !hits || x.n > 0)
+    const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) }))
+      .filter((x) => !hits || x.n > 0 || hasNoLocalText(x.r))
       .sort(byScoreAndPath).map((x) => x.r);
     return presentSearch(dealId, all, order);
   }
@@ -1581,7 +1587,7 @@ export function nodeAi(o: AiOptions) {
     const q = words(what, dealId);
     const list = ranked(dealId, what, not);
     const s = scores(dealId, list, q);
-    return list.filter((r) => (s.get(r.docId) ?? 0) > 0).slice(0, Math.max(0, room));
+    return list.filter((r) => (s.get(r.docId) ?? 0) > 0 || hasNoLocalText(r)).slice(0, Math.max(0, room));
   }
   /** several lists as one, taking each list's first, then each one's second, and so on: no list crowds out the others */
 
@@ -4504,7 +4510,7 @@ export function nodeAi(o: AiOptions) {
      * Every checklist item of a deal and how it stands, from what is recorded: no model is asked. The items are the ones
      * `progress` counts, in the same order, so the two always agree. An item no check has reached is `unchecked`. The
      * documents named are the ones read for the item when it came to its result; a check that came to none names none,
-     * and a document the deal no longer has is left out. On a gap, one with no readable text is named apart, as not read.
+     * and a document the deal no longer has is left out.
      */
     checklist: unreadChecks(async (dealId: string): Promise<Result<ChecklistRow[]>> => {
         const latest = new Map<string, CheckLine>(); let done: string[] | undefined;
@@ -4512,14 +4518,13 @@ export function nodeAi(o: AiOptions) {
         const group = resultGroups(all);
         for (const l of all) { if (l.item) keep(latest, l, group); else if (l.done) done = l.done.items; }
         const recs = o.docs.records(dealId); const name = new Map(recs.map((r) => [r.docId, r.name]));
-        // a document with no readable text (a scan, most often) was given but could not be read: a gap never counts it as checked
-        const textless = new Set(recs.filter((r) => r.words !== undefined && !r.words.length).map((r) => r.docId));
         return ok((await shownItems(dealId, latest, done)).map(({ id, text }) => {
           const l0 = latest.get(id); const l = l0 && unmoored(l0, (d) => name.has(d)) ? { ...l0, result: 'unsettled' as const, why: UNMOORED } : l0; const settled = !!l?.result && l.result !== 'unsettled';
-          const given = settled ? (l!.docs ?? []).filter((d) => name.has(d)) : []; const gap = l?.result === 'gap'; const unread = gap ? given.filter((d) => textless.has(d)) : [];
+          const given = settled ? (l!.docs ?? []).filter((d) => name.has(d)) : [];
+          const gap = l?.result === 'gap';
           return { id, text: l?.text ?? text ?? '', result: !l?.result ? 'unchecked' as const : l.result === 'ok' ? 'satisfied' as const : l.result,
             ...(l?.result === 'finding' && l.finding ? { findingId: l.finding } : {}), ...(l?.result === 'gap' && l.need ? { need: l.need } : {}),
-            docs: given.filter((d) => !unread.includes(d)).map((d) => ({ docId: d, name: name.get(d)! })), ...(unread.length ? { unread: unread.map((d) => ({ docId: d, name: name.get(d)! })) } : {}),
+            docs: given.map((d) => ({ docId: d, name: name.get(d)! })),
             ...(l?.result === 'ok' && l.where?.some((x) => name.has(x.docId))
               ? { sources: placesNamed(l.where, name) }
               : {}),
