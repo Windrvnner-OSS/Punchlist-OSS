@@ -149,7 +149,7 @@ function instrumentShutdown(source: string) {
     process.once('disconnect', detach);
     return receive;
   `);
-  source = replace(source, 'await owner.close();', 'await owner.close(); fixture.control.stream.end();');
+  source = replace(source, 'resultValue(drained);', 'fixture.control.stream.end(); resultValue(drained);');
   source = replace(source, '    bindBootstrap(shutdown);', `
     const receive = bindBootstrap(shutdown);
     fixture.control.send('ready', local.epoch);

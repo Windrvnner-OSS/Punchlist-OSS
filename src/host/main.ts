@@ -5,8 +5,8 @@ import { libreOfficeConverter } from '../backend/convert';
 import { validateKey } from '../backend/keyCheck';
 import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
-import { errorText, failedWith, ok, resultValue, type Result } from '../domain/result';
-import { catalogJson, createCatalogPeer } from './catalogPeer';
+import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
+import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
 import { accountSignInOn, chatgptHost } from './chatgptHostSignIn';
 import { memorySession } from './chatgptSession';
 import { hostAccount } from './hostAccount';
@@ -19,6 +19,7 @@ import { hostServices } from './runtime';
 import { inTouchWith, machineIdentity } from './platform';
 import { resolveInstall } from './install';
 import { installIdentity, startOwned } from './ownership';
+import { hostStopPeer } from './stopPeer';
 import { handshake, readFrames, WIRE_VERSION, writeFrame, type Hello, type WireFrame } from './socketFrames';
 
 const requestFailed = (error: unknown) => failedWith('The Punchlist host request failed', error);
@@ -27,7 +28,10 @@ function reportFolderSwitch(result: Result<void>) {
   if (!result.ok) process.stderr.write(`${result.error.message}\n`);
 }
 
-async function publicPeer(socket: Duplex, local: Hello, host: RunningHost, setup: ReturnType<typeof hostSetup>) {
+async function publicPeer(
+  socket: Duplex, local: Hello, host: RunningHost, setup: ReturnType<typeof hostSetup>,
+  stop: ReturnType<typeof hostStopPeer>, replies: Set<Promise<void>>,
+) {
   const peer = new AbortController();
   const detach = () => peer.abort();
   socket.once('close', detach);
@@ -37,7 +41,7 @@ async function publicPeer(socket: Duplex, local: Hello, host: RunningHost, setup
   // #1739: With no runtime yet (a fresh install), only the setup commands answer.
   const settingUp = () => host.inSetup() || setup.busy();
 
-  function receive(frame: Extract<WireFrame, { kind: 'request' }>) {
+  function receive(frame: Extract<WireFrame, { kind: 'request' }> & { method: Request['method'] }) {
     return host.withReply(async () => {
       const { id, method, payload, bytes } = frame;
       const result = settingUp()
@@ -56,7 +60,16 @@ async function publicPeer(socket: Duplex, local: Hello, host: RunningHost, setup
     for await (const frame of frames) {
       if (frame.kind !== 'request') break;
       // #1739: Continue reading so disconnect can retire the peer while an admitted request is waiting.
-      void receive(frame).catch(() => socket.destroy());
+      if (frame.method === 'host.stop') {
+        void stop.request(socket, frame).catch(() => socket.destroy());
+      } else if (stop.socket()) {
+        const payload = unavailable('The Punchlist host is stopping.');
+        void writeFrame(socket, { kind: 'response', id: frame.id, payload }).catch(() => socket.destroy());
+      } else {
+        const reply = receive({ ...frame, method: frame.method }).catch(() => { socket.destroy(); });
+        replies.add(reply);
+        void reply.then(() => replies.delete(reply));
+      }
     }
   } catch {
     // #1739: Malformed frames and disconnected peers end only this connection.
@@ -120,6 +133,7 @@ async function main() {
   const { holder, signin } = hostModelAccess(real);
   const machine = real ? machineIdentity() : '';
   const peers = new Set<Duplex>();
+  const replies = new Set<Promise<void>>();
   // #1739: Ownership can accept connections while the backend is still starting.
   const rejectPeer = (peer: Duplex) => { peer.destroy(); };
   let accept = rejectPeer;
@@ -146,24 +160,30 @@ async function main() {
 
   let closing: Promise<void> | undefined;
   const shutdown = () => closing ??= teardown();
+  const stop = hostStopPeer(shutdown, () => closing !== undefined);
 
   async function teardown() {
     signin.close();
     accept = rejectPeer;
-    try {
-      await host.close();
-    } finally {
-      // #1739: Shutdown must not signal caller loss to a request that the host is still draining.
-      for (const peer of peers) peer.destroy();
-      await owner.close();
+    // A socket stop must finish replies too: a TeamFolder reply can commit its folder after sending success.
+    if (stop.socket()) await Promise.all(replies);
+    const drained = await host.close().then(ok, requestFailed);
+    // #1739: Shutdown must not signal caller loss to a request that the host is still draining.
+    for (const peer of peers) {
+      if (peer !== stop.socket()) peer.destroy();
     }
+    await owner.close(() => stop.finish(drained)).catch((error) => {
+      stop.socket()?.destroy();
+      throw error;
+    });
+    resultValue(drained);
   }
   try {
     const setup = hostSetup({ place: host.place, signin });
     if (control.host.outsideAccess) accept = (peer) => {
       peers.add(peer);
       peer.once('close', () => peers.delete(peer));
-      void publicPeer(peer, local, host, setup);
+      void publicPeer(peer, local, host, setup, stop, replies);
     };
     bindBootstrap(shutdown);
     if (process.connected) process.send(local, () => undefined);

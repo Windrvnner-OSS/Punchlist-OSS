@@ -8,6 +8,7 @@ import { connectOrStart, type HostConnection } from '../host/connect';
 import { resolveInstall } from '../host/install';
 import { run } from './main';
 import { POSITIONALS } from './positionals';
+import { stopHost } from './stopHost';
 
 /** The executable: connects to the host on this PC and runs one command (#1739). */
 async function main(): Promise<number> {
@@ -23,6 +24,7 @@ async function main(): Promise<number> {
       descriptions: describeCatalog(),
       positionals: POSITIONALS,
       io: { stdin: process.stdin, stdout: process.stdout, stderr: process.stderr },
+      stopHost: (restart) => stopHost(install, restart),
       async connect() {
         const result = await connectOrStart(install);
         if (!result.ok) return result;

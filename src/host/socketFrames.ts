@@ -2,8 +2,8 @@ import { type Duplex } from 'node:stream';
 import { TextDecoder } from 'node:util';
 import { z } from 'zod';
 
-// Version 4 removes the GUI-only service requests and event frames (#1882).
-export const WIRE_VERSION = 4;
+// Version 5 adds the local host shutdown request.
+export const WIRE_VERSION = 5;
 export const catalogMethods = ['catalog.describe', 'catalog.dispatch', 'catalog.confirm', 'catalog.stageFile'] as const;
 export const wirePayload = z.json();
 
@@ -25,7 +25,7 @@ const envelope = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('request'),
     id: z.string().min(1),
-    method: z.enum(catalogMethods),
+    method: z.enum([...catalogMethods, 'host.stop']),
     ...payloadFields,
   }),
   z.strictObject({ kind: z.literal('response'), id: z.string().min(1), ...payloadFields }),

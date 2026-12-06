@@ -235,5 +235,6 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('place edits', ['PlaceKeptEdit']),
   row('login', ['SignIn']),
   row('team', ['TeamFolder']),
+  row('stop host', ['StopHost']),
   row('model', ['Model']),
 ];
