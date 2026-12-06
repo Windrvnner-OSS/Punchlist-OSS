@@ -297,11 +297,13 @@ describe('findings', () => {
 
   it('the first pass writes through the repository; the app hears through the change feed and never re-raises a deleted finding', async () => {
     const { store, repo } = make(); const dealId = await deal(store);
-    await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20);
+    await mockFirstPass(repo, dealId);
+    await sleep(20);
     const fs = dealFindings(store.get(), dealId);
     expect(fs.length).toBe(3); expect(fs.every((f) => f.origin === 'ai' && f.sources.length >= 1)).toBe(true);
     await store.dispatch(DeleteFinding, { dealId, findingId: fs[0].id });
-    await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20);
+    await mockFirstPass(repo, dealId);
+    await sleep(20);
     expect(dealFindings(store.get(), dealId).length).toBe(2);
     expect(dealFindings(store.get(), dealId).some((f) => f.title === fs[0].title)).toBe(false);
   });
@@ -319,7 +321,8 @@ describe('findings', () => {
     const { store, repo } = make(); const dealId = await deal(store);
     let briefs = 0; const brief = store.services.ai.dealBrief; store.services.ai.dealBrief = (id) => { briefs++; return brief(id); };
     let gaps = 0; const g = store.services.ai.gaps; store.services.ai.gaps = (id) => { gaps++; return g(id); };
-    await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(40);
+    await mockFirstPass(repo, dealId);
+    await sleep(40);
     const before = gaps; const fs = dealFindings(store.get(), dealId);
     await store.dispatch(SetFindingStatus, { dealId, findingId: fs[0].id, status: 'closed' }); await sleep(40);
     expect(gaps).toBeGreaterThan(before); expect(store.get().gaps[dealId]).toBeDefined(); expect(briefs).toBe(0);
