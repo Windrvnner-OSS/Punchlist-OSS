@@ -50,7 +50,7 @@ test('an idle switch retires the old runtime and saves the new folder on this PC
   });
 });
 
-test('a folder with Punchlist records or an empty one can replace the active folder, no other', async () => {
+test('a replacement folder must already hold Punchlist records', async () => {
   await withCatalogHost(async (host, { home, folder, install }) => {
     const old = host.active()!;
     const place = old.store.services.place;
@@ -59,15 +59,14 @@ test('a folder with Punchlist records or an empty one can replace the active fol
     mkdirSync(empty);
     const noRecords = path.join(home, 'not-punchlist');
     mkdirSync(path.join(noRecords, 'changes-fixture-_-0001.jsonl'), { recursive: true });
-    for (const candidate of [path.join(home, 'missing'), noRecords]) {
+    const missing = path.join(home, 'missing');
+    for (const candidate of [empty, missing, noRecords]) {
       expect(await place!.use(candidate)).toMatchObject({ ok: false, error: { kind: 'invalid' } });
     }
     expect(old.retired.aborted).toBe(false);
     expect(host.active()).toBe(old);
     expect(install.places().sharedPath).toBe(folder);
-    // a new team's first folder holds nothing yet
-    expect(await place!.use(empty)).toEqual(ok(undefined));
-    expect(host.active()?.folder).toBe(empty);
+    expect(existsSync(missing)).toBe(false);
   });
 });
 
