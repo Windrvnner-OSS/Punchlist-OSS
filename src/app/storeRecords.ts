@@ -1,11 +1,12 @@
 import type { z } from 'zod';
-import { Deal, Finding, Member, Operation, Question, Tombstone } from '../domain/model';
+import { CLASH_KINDS, Deal, Finding, Member, Operation, Question, Tombstone, type RecordKind } from '../domain/model';
 import { FamilyLink } from '../domain/familyLink';
 import { Item, ListRecord } from '../domain/checklist';
-import { fingerprint, sameContent } from '../domain/versions';
-import type { Version } from '../ports';
+import { fingerprint, firstReadableVersionData, sameContent } from '../domain/versions';
+import type { Loaded, Version } from '../ports';
 import type { Plan } from './command';
 import type { DeletedCopy, ShownNote } from './commands/keptVersions';
+import type { RecordConflict } from './state';
 
 /**
  * The records an operation wrote or removed, as they were right after it, keyed by kind and ID.
@@ -36,6 +37,33 @@ const recordSchemas = new Map<string, z.ZodType>([
 ]);
 
 export const schemaOfKind = (kind: string) => recordSchemas.get(kind) ?? null;
+
+/** Read the unchosen versions through the record's own schema, keeping unreadable versions marked. */
+export function conflictOf(
+  kind: RecordKind, id: string, rev: number, versions: Version[] | undefined,
+): RecordConflict | null {
+  if (!versions || versions.length < 2 || !(CLASH_KINDS as readonly string[]).includes(kind)) return null;
+  const schema = schemaOfKind(kind)!;
+  const read = versions.map(({ data: raw, ...metadata }) => {
+    const stored = raw ?? (metadata.deleted ? metadata.held : undefined);
+    const parsed = stored && typeof stored === 'object' ? schema.safeParse({ ...stored, rev }) : null;
+    const data = parsed?.success ? (parsed.data as RecordConflict['versions'][number]['data']) : null;
+    return { ...metadata, data, raw };
+  });
+  const first = firstReadableVersionData(read) as { dealId?: string } | null;
+  return {
+    kind: kind as RecordConflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read,
+  };
+}
+
+export function shownLoadedRecord(
+  kind: RecordKind, record: unknown, loaded: Loaded, shownQuestion: (question: Question) => Question,
+) {
+  if (kind === 'question') return shownQuestion(record as Question);
+  // #1928: A lone deletion note needs its writer PC to keep its origin when Undo rewrites it.
+  if (kind === 'tombstone') return noteWithCopies(record as Tombstone, loaded.conflict, loaded.tombstoneFrom);
+  return record;
+}
 
 /**
  * A deletion note as a Store shows it. Two PCs that deleted different words wrote two notes: the first is shown,

@@ -21,6 +21,7 @@
 import { sameContent } from '../domain/versions';
 import type { AuditEntry, RecordKind } from '../domain/model';
 import { DraftFold } from './changeLogDrafts';
+import { basesForBesideWrite } from './changeLogBases';
 import {
   bookkeepingGivesWay,
   restoredTwiceGivesWay,
@@ -441,17 +442,8 @@ export class Combined {
   bases(kind: RecordKind, id: string, asHad = false): string[] {
     return this.state(kind, id, asHad).tips;
   }
-  /**
-   * A write beside a normal version shares its bases. Beside a choice, it bases on the alternatives' parents
-   * instead, so Undo of the choice can bring back its alternatives without the beside write replacing them (#1928).
-   */
   basesBeside(kind: RecordKind, id: string, asHad = false): string[] {
-    const bases = this.state(kind, id, asHad).tips.map((tip) => this.vers.get(tip)?.base ?? []);
-    const alternatives = new Set(bases.filter((parents) => parents.length > 1).flat());
-    const beside = bases.flatMap((parents) =>
-      parents.length < 2 ? parents : parents.flatMap((parent) => this.vers.get(parent)?.base ?? []));
-    // An equivalent tip can also name an alternative from the choice. Keep those alternatives unconsumed.
-    return [...new Set(beside)].filter((parent) => !alternatives.has(parent));
+    return basesForBesideWrite(this.state(kind, id, asHad).tips, this.graph);
   }
   /**
    * The version of another record written in the same line as this one (the deletion note written with a delete), if
