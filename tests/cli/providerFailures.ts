@@ -1,4 +1,4 @@
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import type { providerHarness } from './providerHarness';
 
 type Cli = Awaited<ReturnType<typeof providerHarness>>;
@@ -7,6 +7,8 @@ type Fault = { status?: number; code?: string; seconds?: number; milliseconds?: 
 export const recovered = 'Received the answer. [absent]';
 export const goodReply = JSON.stringify({ text: recovered, sources: [] });
 // Use different budgets to prove which control values each connector actually reads.
+// A request reaches the service after its upload and checks; a slow runner needs longer than waitFor's one second.
+const signInWait = { timeout: 30_000, interval: 250 };
 export const retrySettings = { busyTries: 2, dropTries: 1 };
 
 export interface FaultScript {
@@ -22,25 +24,50 @@ async function refused(cli: Cli, script: FaultScript, status: number, provider: 
   const question = `Question for status ${status}`;
   const currentKey = status === 401 ? 'good-token' : 'replacement-token';
   const auth = (key: string) => provider === 'azure' ? key : `Bearer ${key}`;
+  const signInAgain = status === 401;
   script.chat({ status });
-  const failed = await cli.ok(['ask', '--message', question]);
-  expect(failed.state).toBe('failed');
-  expect(await cli.saved(failed.messageId)).toMatchObject({ state: 'failed' });
-  expect(script.chatAttempts()).toHaveLength(before + 1);
-  expect(script.chatAttempts()[before].key).toBe(auth(currentKey));
-  if (status === 401) {
-    expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: false });
+  const pending = cli.ok(['ask', '--message', question]);
+  void pending.catch(() => undefined);
+  if (signInAgain) {
+    await vi.waitFor(async () => {
+      expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: false, waiting: true });
+    }, signInWait);
+    expect(script.chatAttempts()).toHaveLength(before + 1);
     await cli.ok(['login'], 'replacement-token\n');
-    const result = await cli.ok(['ask', '--retry']);
-    expect(result).toMatchObject({ state: 'done', text: recovered, messageId: failed.messageId });
+    const result = await pending;
+    expect(result).toMatchObject({ state: 'done', text: recovered });
+    expect(await cli.saved(result.messageId)).toMatchObject({ state: 'done' });
     const attempts = script.chatAttempts().slice(before);
     expect(attempts).toHaveLength(2);
     expect(attempts[1].key).toBe(auth('replacement-token'));
     expect(attempts[0].body).toContain(question);
     expect(attempts[1].body).toBe(attempts[0].body);
   } else {
-    expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: true });
+    const failed = await pending;
+    expect(failed.state).toBe('failed');
+    expect(await cli.saved(failed.messageId)).toMatchObject({ state: 'failed' });
+    expect(script.chatAttempts()).toHaveLength(before + 1);
+    expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: true, waiting: false });
   }
+  expect(script.chatAttempts()[before].key).toBe(auth(currentKey));
+}
+
+async function interruptedSignInWait(cli: Cli, script: FaultScript) {
+  const controller = new AbortController();
+  script.chat({ status: 401 });
+  const pending = cli.invoke(['ask', '--message', 'Interrupt this credential wait'], undefined, controller.signal);
+  const cancelled = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  try {
+    await vi.waitFor(async () => {
+      expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: false, waiting: true });
+    }, signInWait);
+  } finally {
+    controller.abort();
+    await cancelled;
+  }
+  await vi.waitFor(async () => {
+    expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: false, waiting: false });
+  }, signInWait);
 }
 
 async function busyRetries(cli: Cli, script: FaultScript, provider: Provider, tries: number) {
@@ -131,4 +158,5 @@ export async function runProviderFailures(cli: Cli, script: FaultScript, provide
   await connectionDrops(cli, script, dropTries + 1);
   await refused(cli, script, 401, provider);
   await refused(cli, script, 403, provider);
+  if (provider === 'openai') await interruptedSignInWait(cli, script);
 }

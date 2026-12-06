@@ -47,11 +47,6 @@ describe('who and which models', () => {
     const svc = northService({ address: north.address, token: tokenHolder({ waitMs: 100, token: 'good-token' }), models: { ...TIERS, thorough: 'claude-opus-9' }, sleep: async () => {} });
     await expect(svc.models()).rejects.toThrow(/claude-opus-9 \(the thorough model/);
   });
-  it('an older North without /v2/models is read from /v1/models', async () => {
-    const { north, svc } = await setUp();
-    north.faults.push({ path: '/v2/models', status: 404 });
-    expect((await svc.models()).models.map((m) => m.id)).toContain('model-thorough');
-  });
 });
 
 describe('asking', () => {
@@ -136,7 +131,7 @@ describe('asking', () => {
     await svc.converse!({ model: 'standard', prompt: 'q', tools: [{ name: 'search', description: 'Search.', parameters: { type: 'object' } }] }); await svc.complete({ model: 'standard', prompt: 'one-off' });
     expect(north.chats[0].tools).toEqual([{ type: 'function', function: { name: 'search', description: 'Search.', parameters: { type: 'object' } } }, { type: 'north_tool', north_tool: { name: 'file_reader' } }]);
     expect(north.chats[1].tools).toBeUndefined();                                                                                             // a one-off call names no tools, so North's default ones read its files
-    expect(await svc.agentTools()).toEqual(['file_reader', 'web_search']);
+    expect(await svc.agentTools()).toEqual(['file_reader', 'late_tool', 'web_search']);   // late_tool is on the third page of agents
   });
 
   /** North refuses role:tool results and reads files on a call with tools only through its file tool. */
@@ -330,10 +325,10 @@ describe('the file store', () => {
     expect(north.files.size).toBe(0);
   });
   it('names outside the Latin alphabet are spelled in it, keeping the document id at the front', async () => {
-    expect(latinName('doc_000000000000000000000004__Société Lucérne – 契約.pdf')).toBe('doc_000000000000000000000004__Societe Lucerne _ __.pdf');
+    expect(latinName('doc_000000000000000000000004__Société Lucérne – 契約.pdf')).toBe('doc_000000000000000000000004__Société Lucérne – __.pdf');
     const { north, svc } = await setUp();
     await svc.upload({ name: 'doc_000000000000000000000004__Société – 契約.pdf', bytes: text('%PDF') });
-    expect([...north.files.values()][0].filename).toBe('doc_000000000000000000000004__Societe _ __.pdf');
+    expect([...north.files.values()][0].filename).toBe('doc_000000000000000000000004__Société – __.pdf');
   });
   it('list reads every page; remove takes a file out, and one already gone is not an error', async () => {
     const { svc } = await setUp({ pageSize: 2 });

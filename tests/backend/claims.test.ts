@@ -10,6 +10,7 @@ import { memRepo } from '../adapters/memRepo';
 import { owner, blockOf, unitOf, view, docsHash, type RoundDef } from '../../src/backend/rounds';
 import { Mem, itemsIn } from './reviewKit';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { deferred } from '../fixtures/deferred';
 
 let t = 0; const clock = () => new Date(Date.UTC(2026, 10, 12, 9, 0, 0, t++)).toISOString();
 let n = 0; const line = (o: object) => JSON.stringify({ v: 1, at: '2026-11-12T09:00:00.000Z', n: ++n, pc: 'office', ...o }) + '\n';
@@ -61,6 +62,36 @@ describe('a round another PC started', () => {
     shared.append('checks-office-d1.jsonl', line({ release: { keys: [unit], pc: 'office' } }));
     val(await ai.firstPass('d1')); expect(checked(svc)).toContain(mineFirst.id);
     ai.close();
+  });
+
+  it('does not let a shared-check watcher inherit the request’s sign-in wait', async () => {
+    const { ai, shared, svc } = await setUp({ timing: { watch: 10 } });
+    const holder = tokenHolder({ token: 'initial-key', waitMs: 0 });
+    const attempted = deferred<void>();
+    const round = view([{ at: '', plan: ROUND }]).rounds.get(ROUND.id)!;
+    const blocks = blockOf(round);
+    const owned = round.pieces.find((piece) => owner(unitOf(blocks, piece)!, ['office', 'laptop']) === 'laptop')!;
+    const key = `${ROUND.id}:${unitOf(blocks, owned)!}`;
+    const claim = { keys: [key], pc: 'office', label: 'PC A', until: clock() };
+    shared.files.set('checks-office-d1.jsonl', officeLines(line({ claim })));
+    try {
+      await holder.withRequest(new AbortController().signal, async () => {
+        val(await ai.firstPass('d1'));
+        svc.script = async () => {
+          holder.refused(await holder.get());
+          const replacement = holder.get();
+          attempted.resolve();
+          await replacement;
+          throw new Error('The fixture did not issue a replacement.');
+        };
+        shared.append('checks-office-d1.jsonl', line({ release: { keys: [key], pc: 'office' } }));
+        await attempted.promise;
+        expect(holder.waiting()).toBe(false);
+      });
+    } finally {
+      holder.giveUp();
+      ai.close();
+    }
   });
 
   it('a PC signed out mid-check lets go of the pieces it claimed, so the other PC can finish the check', async () => {

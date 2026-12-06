@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import { define, type Upsert, type Remove } from '../command';
 import { DealId, Question, Finding, Tombstone } from '../../domain/model';
+import { sameWords } from '../../domain/importExport';
 import { contentMark, sameContent } from '../../domain/versions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import type { State } from '../state';
@@ -60,6 +61,28 @@ export function keepAside(kind: 'question' | 'finding', dealId: string, recordId
     upserts.push({ kind: 'tombstone', record: t, expectedRev: 'any' }); ids.push(id);
   }
   return { upserts, ids };
+}
+
+// #1739: When the workbook wins, keep the app's previous question in Deleted.
+export function keepDisplacedQuestion(
+  previous: Question, next: Question, actor: string, tombstones: Record<string, Tombstone>,
+) {
+  const version = { snapshot: previous, by: actor, from: 'In the app', at: previous.updatedAt, edited: true };
+  return keepAside('question', previous.dealId, previous.id, [version], [next], tombstones);
+}
+
+// #1931: File replacements keep the pre-import response, not intermediate values from other workbook rows.
+export function displacedResponses(
+  state: State, before: Question[], after: Map<string, Question>, actor: string,
+): Upsert[] {
+  return before.flatMap((previous) => {
+    const next = after.get(previous.id)!;
+    if (!previous.response.trim() || sameWords(previous.response, next.response)) return [];
+    const aside = keepDisplacedQuestion(previous, next, actor, state.tombstones);
+    // An entry already in Deleted was not created by this import and does not belong to its Undo.
+    return aside.upserts.filter(({ record }) => !state.tombstones[record.id])
+      .map((write) => ({ ...write, expectedRev: null }));
+  });
 }
 
 /** The entries of a record that say what is now kept: they would list the same words twice. */

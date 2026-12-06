@@ -64,6 +64,16 @@ describe('Conflicts', () => {
 });
 
 describe('Conflicts of the firm checklist', () => {
+  it('lists only firm checklist clashes when no deal was chosen', async () => {
+    const { store } = make();
+    store.get().conflicts.firm = { kind: 'firmList', id: 'firm', dealId: '', versions: [
+      version('v1', { name: 'Firm list' }), version('v2', { name: 'Firm list copy' }),
+    ] };
+    store.get().conflicts.other = { kind: 'finding', id: 'other', dealId: 'outside', versions: [version('v1', null)] };
+    const result = await Conflicts.run(store, {});
+    expect(result).toMatchObject({ ok: true, value: { total: 1, items: [{ recordId: 'firm' }] } });
+  });
+
   it('lists a firm checklist clash under any deal and filters it by its stored kind', async () => {
     const made: Made = make();
     const dealId = await largeDeal(made);

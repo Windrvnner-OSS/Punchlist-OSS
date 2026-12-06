@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 import { ok } from '../../src/domain/result';
 import { allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers } from '../../src/cli/current';
 
-const rows = Array.from({ length: 60 }, (_, at) => ({ id: `d_${at}`, name: `Deal ${at}` }));
+const rows = Array.from({ length: 60 }, (_, at) => ({ id: `d_${at}`, name: `Project Deal ${at}` }));
 const read = async (page: number) => ok({ items: rows.slice((page - 1) * 25, page * 25), page, pages: 3, total: 60 });
 
 async function dealList() {

@@ -96,10 +96,10 @@ it('writes the change and records what the log holds for a full portfolio', asyn
 it('takes 150 direct edits and saves the competing app versions in one operation across 2,000 questions', async () => {
   const count = 150;
   const { store, dealId, table, questions } = await fixture(2_000, count);
-  const edits = table.rows.slice(1, count + 1)
-    .map(([number, text, , sender]) => [number, text, 'App revision', sender]);
-  expect(await store.dispatch(ImportQuestions, { dealId, rows: prepareImport(edits, MAPPING).rows }, { quiet: true }))
-    .toMatchObject({ ok: true });
+  for (const { id: questionId } of questions.slice(1, count + 1)) {
+    expect(await store.dispatch(SetResponse, { dealId, questionId, response: 'App revision' }, { quiet: true }))
+      .toMatchObject({ ok: true });
+  }
 
   for (let row = 1; row <= count; row++) table.rows[row][2] = 'Workbook revision';
   expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: count } });
@@ -271,7 +271,8 @@ it('stops after 40 retries and offers a fresh manual attempt', async () => {
   if (stopped?.kind !== 'retryLimit') throw new Error('Expected a manual retry after the automatic limit');
   expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated' });
   expect(save).toHaveBeenCalledTimes(42);
-});
+  // 5.1 seconds on a loaded CI runner, past the 5 second default (2,000 questions, 41 timed saves)
+}, 20_000);
 
 it('retries a busy log as often and as many times as the control file says', async () => {
   setting.logRetries = 3;

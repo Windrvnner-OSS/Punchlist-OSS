@@ -1,12 +1,11 @@
 /** Read a deal’s progress and work in flight, or the current app status. */
 import { APP_VERSION } from '../appVersion';
 import { z } from 'zod';
-import { LAYERS } from '../../domain/checklist';
 import type { Deal } from '../../domain/model';
 import { ok } from '../../domain/result';
 import { defineAction } from '../action';
 import {
-  checkLine, checklistListCounts, checklistStandingCounts, dealLockReason, findingCounts, indexingTotals,
+  checkLine, checklistStandingCounts, dealLockReason, findingCounts, firmListRows, firmListTotals, indexingTotals,
   questionCounts,
 } from '../dealCounts';
 import type { State } from '../state';
@@ -98,7 +97,8 @@ export const DealStatus = defineAction({
 
 export const AppStatus = defineAction({
   name: 'AppStatus',
-  description: 'Read the app status: version, account, connection, sign-in, models, notices and the firm lists',
+  description: 'Read the app status: version, account, connection, sign-in, models, notices and the firm lists '
+    + 'with who brought each in, when, and its versions',
   confirms: false,
   input: z.object({}),
   async run(store) {
@@ -116,9 +116,8 @@ export const AppStatus = defineAction({
       notices: state.ui.toasts.map(({ id, text, sticky, action }) => (
         { id, text, sticky: !!sticky, action: action ?? null }
       )),
-      firmLists: LAYERS.flatMap((layer) => (
-        checklistListCounts(state, layer).map(({ name, n }) => ({ layer, name, items: n }))
-      )),
+      firmLists: firmListRows(state),
+      firmTotals: firmListTotals(state),
     });
   },
 });

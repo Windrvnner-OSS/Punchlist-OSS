@@ -110,7 +110,7 @@ export interface Options {
   positionals?: Readonly<Record<string, readonly string[]>>;
   tty?: boolean;
   stdin?: string;
-  reply?: (request: CatalogRequest) => Result<ActionOutcome> | undefined;
+  reply?: (request: CatalogRequest) => Result<ActionOutcome> | Promise<Result<ActionOutcome>> | undefined;
   confirm?: (receipt: string, answer: ConfirmationAnswer) => Result<ActionOutcome>;
 }
 

@@ -34,7 +34,7 @@ import {
 } from './operationControls';
 import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
-import { commandParseFailure, type Command, type Plan, type PlanCtx } from './command';
+import { commandParseFailure, receiptOf, type Command, type CommandReceipt, type Plan, type PlanCtx } from './command';
 import { OperationRetry } from './operationRetry';
 import { operationFailureNotices } from './operationNotice';
 import {
@@ -378,8 +378,9 @@ export class Store {
       ...(sticky === 'stays' || sticky === 'kept' ? { stays: true } : {}),
       ...(sticky === 'kept' ? { kept: true } : {}),
     }];
-    // Keep at most three transient notices. Undo is also available from the journal.
-    while (list.length > 3) {
+    // Keep at most three transient notices. Undo is also available from the journal. The host holds its notices, so
+    // none is pushed out before a later command reads or runs it (#1739).
+    while (!this.toastsHeld && list.length > 3) {
       const index = list.findIndex((toast) => !toast.sticky);
       if (index < 0 || index === list.length - 1) break;
       const [old] = list.splice(index, 1);
@@ -448,7 +449,7 @@ export class Store {
   private async dispatchAction<I, In>(
     command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
     resume?: (input: I) => string | undefined,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     const refused = this.commandAdmission(command.name, opts);
     if (refused) return refused;
     const parsed = command.input.safeParse(rawInput);
@@ -460,7 +461,7 @@ export class Store {
   dispatchParsed<I, In>(
     command: Command<I, In>, input: I, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
     resume?: (input: I) => string | undefined,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     return this.actionKeys.run(command.name, input, opts, async (queued) => {
       const prepared = beforePlanning && await prepareHostedCommand(input, beforePlanning,
         () => this.commandAdmission(command.name, opts));
@@ -566,7 +567,7 @@ export class Store {
   private async execute<I, In>(
     command: Command<I, In>, input: I, opId: string, targets: string[], opts: ExecuteOptions,
     previousRev: number | null = null,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     const refused = opts.admit?.();
     if (refused) return refused;
     const key = opts.over !== undefined ? fieldKey(command.name, input) : null;
@@ -605,7 +606,7 @@ export class Store {
       finishAudit?.();
     }
     await this.finishTarget(plan, settled, command.name, input, opts);
-    return ok({ opId });
+    return ok(receiptOf(opId, plan.created));
   }
 
   /** Compare what a field was typed over when its save reaches the head of the queue. */
@@ -647,7 +648,8 @@ export class Store {
   }
 
   private notifyTarget(plan: Plan, opId: string, opts: ExecuteOptions) {
-    if (this.state.ui.toasts.some((toast) => toast.sticky && !toast.stays)) {
+    // The host holds its notices until a command dismisses or runs them, so a later write never clears one (#1739).
+    if (!this.toastsHeld && this.state.ui.toasts.some((toast) => toast.sticky && !toast.stays)) {
       this.ui((ui) => ({ toasts: ui.toasts.filter((toast) => !toast.sticky || toast.stays) }));
     }
     if (plan.message) this.rememberMessage(opId, plan.message);
@@ -1532,7 +1534,7 @@ export class Store {
   /** Reuse the saved journal entry, checking its original bases after the target queue drains. */
   private async executeRetained<I, In>(
     command: Command<I, In>, input: I, opId: string, targets: string[], opts: ExecuteOptions,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     const retained = opts.opId ? await this.operationRetry.revision(command, input, opId, opts) : ok(null);
     if (!retained.ok) return retained;
     const revision = retained.value;

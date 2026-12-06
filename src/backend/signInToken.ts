@@ -5,10 +5,9 @@
  * A person signs in by pasting an API key or with a provider's browser flow. The host supplies that credential
  * through `set` and the holder drops it on refusal or expiry.
  *
- * A call waits until someone signs in, however long that takes, or until the app is closed: what a
- * person asked for carries on after sign-in instead of failing. The command-line host sets `waitMs: 0` so model calls
- * fail immediately when that host is signed out. A shared check's work runs under `withSignInCap`: a
- * PC signed out mid-check fails its batch after the cap and lets go of its pieces, so the other PCs finish the check.
+ * The CLI host only waits when a request admitted signed in loses its credential to refusal or expiry.
+ * Losing the connection ends the wait. Background calls and requests admitted signed out fail without waiting.
+ * A shared check still releases its claims after the existing `withSignInCap` wait cap.
  * The token is never logged and never put in an error message.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -62,10 +61,12 @@ export async function credentialFrom(source: string | SignInToken): Promise<Cred
 }
 
 export interface TokenHolder extends SignInToken {
+  /** Let a signed-in caller wait for replacement credentials after refusal or expiry. */
+  withRequest<T>(signal: AbortSignal, run: () => Promise<T>, onPause?: () => void): Promise<T>;
   credential(waitMs?: number): Promise<Credential>;
   /** a new token from a sign-in; calls waiting for one carry on */
   set(token: string, details?: Omit<Credential, 'token'>): void;
-  /** sign out: drop the token (calls wait again) */
+  /** sign out: drop the token and release waiting calls */
   clear(): void;
   /** whether a token is held that has not expired */
   signedIn(): boolean;
@@ -77,6 +78,8 @@ export interface TokenHolder extends SignInToken {
   tryAgain(): void;
   /** whether a call is waiting for someone to sign in right now */
   waiting(): boolean;
+  /** the host holds what it needs to renew an access token that runs out: requests that arrive meanwhile wait for it */
+  expectRenewal(on: boolean): void;
 }
 
 interface TokenHolderOptions {
@@ -87,56 +90,208 @@ interface TokenHolderOptions {
   details?: Omit<Credential, 'token'>;
 }
 
-export function tokenHolder(o: TokenHolderOptions): TokenHolder {
-  const now = o.now ?? Date.now;
-  let held: Credential = { kind: 'apiKey', ...o.details, token: o.token?.trim() || '' };
-  let waiting: { go: () => void; no: () => void }[] = [];
-  let revision = 0;
-  let stopped = false;                                           // single sign-on gave up and no key was given: nothing will come by itself
-  let asked = false;                                             // `needed` is called once per sign-out, not once per call
-  const usable = () => {
-    if (!held.token) return false;
-    const expires = held.expiresAt ?? jwtExpiry(held.token);
-    return expires === null || expires > now();
-  };
-  const ask = () => { if (!asked) { asked = true; o.needed?.(); } };
-  const drop = () => { held = { token: '', kind: 'apiKey' }; ask(); };
+type Waiter = (error?: Error) => void;
+
+function waitForSignIn(waiting: Set<Waiter>, waitMs?: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    function finish(error?: Error) {
+      waiting.delete(finish);
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+      if (error) reject(error);
+      else resolve();
+    }
+    const cancel = () => finish(signedOut());
+    const timer = waitMs !== undefined && Number.isFinite(waitMs) ? setTimeout(cancel, waitMs) : undefined;
+    waiting.add(finish);
+    signal?.addEventListener('abort', cancel, { once: true });
+  });
+}
+
+interface SignInRequest {
+  owner: object;
+  signal: AbortSignal;
+  active: boolean;
+  recovering: boolean;
+  generation: number;
+  onPause?: () => void;
+}
+
+const requests = new AsyncLocalStorage<SignInRequest | undefined>();
+
+/** Host background work does not inherit the sign-in wait of the command that starts it. */
+export const withoutSignInRequest = <T,>(run: () => T): T => requests.run(undefined, run);
+
+/** Starts background work outside any sign-in wait and keeps it in `pending` until it settles. */
+export function trackBackground(pending: Set<Promise<unknown>>, go: () => Promise<unknown>) {
+  const work = withoutSignInRequest(go).catch(() => undefined);
+  pending.add(work);
+  void work.finally(() => pending.delete(work));
+}
+
+function requestScope(signedIn: () => boolean, generation: () => number) {
+  const owner = {};
   return {
-    async get(waitMs) { return (await this.credential(waitMs)).token; },
-    async credential(waitMs = o.waitMs ?? capped.getStore()) {
-      if (usable()) return held;
-      if (held.token) drop();                                         // a JWT whose time has run out is not sent at all
-      ask();
-      // The command-line host does not wait for a new credential (#1739).
-      if (stopped || waitMs === 0) throw signedOut();
-      await new Promise<void>((resolve, reject) => {
-        const w = { go: () => { clearTimeout(timer); resolve(); }, no: () => { clearTimeout(timer); reject(signedOut()); } };
-        // no cap: the call waits for the sign-in (a timer of Infinity would fire at once, so none is set)
-        const timer = waitMs != null && Number.isFinite(waitMs) ? setTimeout(() => { waiting = waiting.filter((x) => x !== w); w.no(); }, waitMs) : undefined;
-        waiting.push(w);
-      });
-      return this.credential(waitMs);
+    async withRequest<T>(signal: AbortSignal, run: () => Promise<T>, onPause?: () => void) {
+      const request = { owner, signal, active: signedIn(), recovering: false, generation: generation(), onPause };
+      try {
+        return await requests.run(request, run);
+      } finally {
+        request.active = false;
+      }
     },
-    refused(t) { if (t === held.token) drop(); },
-    set(token, details) {
+    current() {
+      const request = requests.getStore();
+      return request?.owner === owner && request.active ? request : undefined;
+    },
+  };
+}
+
+function credentialSlot({ now = Date.now, token, details }: TokenHolderOptions) {
+  let held: Credential = { kind: 'apiKey', ...details, token: token?.trim() || '' };
+  let revision = 0;
+  let expired = false;
+
+  function drop() {
+    held = { token: '', kind: 'apiKey' };
+  }
+
+  function usable() {
+    if (!held.token) return undefined;
+    const expires = held.expiresAt ?? jwtExpiry(held.token);
+    return expires === null || expires > now() ? held : undefined;
+  }
+
+  return {
+    usable,
+    dropExpired() {
+      if (held.token) {
+        // Other admitted requests can encounter the same expiry after the first reader clears the token (#1739).
+        expired = true;
+        drop();
+      }
+      return expired;
+    },
+    refuse(token: string) {
+      if (token !== held.token) return false;
+      // Requests admitted signed in that have not yet read the credential recover from this loss too (#1739).
+      expired = true;
+      drop();
+      return true;
+    },
+    replace(token: string, details?: Omit<Credential, 'token'>) {
       revision++;
+      expired = false;
       held = { kind: 'apiKey', ...details, token: token.trim() };
-      if (!held.token) return;
-      asked = false;
+      return !!held.token;
+    },
+    /** a credential was held and has since run out or been refused, and no replacement has been set */
+    lost: () => expired || (!!held.token && !usable()),
+    revision: () => revision,
+  };
+}
+
+function signInWaits(defaultWait?: number) {
+  const waiting = new Set<Waiter>();
+  let generation = 0;
+  let stopped = false;
+
+  function check(request?: SignInRequest) {
+    if (!request?.recovering) return;
+    if (request.signal.aborted || request.generation !== generation) throw signedOut();
+  }
+
+  return {
+    check,
+    async wait(waitMs?: number, request?: SignInRequest) {
+      const recovery = request?.recovering ? request : undefined;
+      const cap = waitMs ?? (recovery ? capped.getStore() : defaultWait ?? capped.getStore());
+      check(request);
+      if (stopped || cap === 0) throw signedOut();
+      const pending = waitForSignIn(waiting, cap, recovery?.signal);
+      if (recovery?.onPause) {
+        const notify = recovery.onPause;
+        recovery.onPause = undefined;
+        notify();
+      }
+      await pending;
+    },
+    release(stop = false) {
+      if (stop) stopped = true;
+      generation++;
+      for (const finish of waiting) finish(signedOut());
+    },
+    resume() {
       stopped = false;
-      const ready = waiting;
-      waiting = [];
-      for (const waiter of ready) waiter.go();
+      for (const finish of waiting) finish();
+    },
+    retry() {
+      stopped = false;
+    },
+    generation: () => generation,
+    waiting: () => waiting.size > 0,
+  };
+}
+
+export function tokenHolder(o: TokenHolderOptions): TokenHolder {
+  const slot = credentialSlot(o);
+  const waits = signInWaits(o.waitMs);
+  const signedIn = () => !!slot.usable();
+  let renewalExpected = false;
+  // A request that arrives after the access token ran out waits for its renewal rather than failing signed out.
+  const admitted = () => signedIn() || (renewalExpected && slot.lost());
+  const scope = requestScope(admitted, waits.generation);
+  let asked = false;
+
+  function ask() {
+    if (asked) return;
+    asked = true;
+    o.needed?.();
+  }
+
+  async function credential(waitMs?: number): Promise<Credential> {
+    const request = scope.current();
+    waits.check(request);
+    const current = slot.usable();
+    if (current) return current;
+    const expired = slot.dropExpired();
+    if (expired && request) request.recovering = true;
+    ask();
+    const replacement = slot.usable();
+    if (replacement) return replacement;
+    await waits.wait(waitMs, request);
+    return credential(waitMs);
+  }
+
+  return {
+    withRequest: scope.withRequest,
+    async get(waitMs) {
+      return (await credential(waitMs)).token;
+    },
+    credential,
+    refused(token) {
+      const request = scope.current();
+      if (request) request.recovering = true;
+      if (slot.refuse(token)) ask();
+    },
+    set(token, details) {
+      if (!slot.replace(token, details)) return;
+      asked = false;
+      waits.resume();
     },
     clear() {
-      revision++;
-      held = { token: '', kind: 'apiKey' };
+      slot.replace('');
       asked = false;
+      waits.release();
     },
-    giveUp() { stopped = true; const w = waiting; waiting = []; for (const x of w) x.no(); },
-    tryAgain() { stopped = false; asked = false; },
-    signedIn: usable,
-    revision: () => revision,
-    waiting: () => waiting.length > 0,
+    giveUp: () => waits.release(true),
+    tryAgain() {
+      asked = false;
+      waits.retry();
+    },
+    signedIn,
+    revision: slot.revision,
+    waiting: waits.waiting,
+    expectRenewal(on) { renewalExpected = on; },
   };
 }

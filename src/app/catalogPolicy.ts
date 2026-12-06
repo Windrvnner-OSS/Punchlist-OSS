@@ -52,6 +52,8 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'public' }, ['Undo', 'DiscardOperation']),
 
   ...policyEntries({ disposition: 'public', writeAction: true }, ['Retry']),
+  ...policyEntries({ disposition: 'public' }, ['DismissNotice', 'RunNotice']),
+  ...policyEntries({ disposition: 'public', mcp: false }, ['KeepText', 'ReadKeptText', 'DiscardKeptText']),
 
   ...policyEntries({ disposition: 'public' }, [
     'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
@@ -115,7 +117,7 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'SearchAllDeals', 'Usage', 'ListFailures',
   ]),
   // #1739: A pasted key and a folder switch stay off the MCP server; the default model is a harmless read and set.
-  ...policyEntries({ disposition: 'public', mcp: false }, ['SignIn', 'TeamFolder']),
+  ...policyEntries({ disposition: 'public', mcp: false }, ['SignIn', 'TeamFolder', 'StopHost']),
   ...policyEntries({ disposition: 'public' }, ['Model']),
 ];
 const policy = new Map(catalogPolicy);

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { fakeApi } from '../backend/claudeStandIn';
 import { providerProof } from './providerProofHarness';
 import { claudeProofServer, PDF, QUESTION } from './providerProofReplies';
@@ -118,13 +118,9 @@ test('built ChatGPT account CLI exchanges a callback, refreshes, and reads a cit
     }
     expect(account.refreshes()).toBe(1);
     account.inject('unauthorized');
-    const refused = JSON.parse(await ask());
-    expect(refused.data.state).toBe('failed');
-    expect(attempts).toHaveLength(1);
-    await expect.poll(account.refreshes).toBe(2);
-    account.inject();
-    const chat = String(refused.data.chat.number);
-    verifyAnswer(await run(['ask', '--retry', '-s', chat, '--deal', '1', '--format', 'json']));
+    verifyAnswer(await ask());
+    expect(attempts).toHaveLength(2);
+    expect(account.refreshes()).toBe(2);
   });
   const requests = api.sent.filter((request) => request.path === '/v1/responses');
   expect(requests).not.toHaveLength(0);
@@ -139,10 +135,11 @@ test('built ChatGPT account CLI exchanges a callback, refreshes, and reads a cit
 
 test.each(claudeProviders)('built %s CLI classifies inference failures', async (provider) => {
   const api = claudeProofServer(provider);
-  await providerProof(provider, api.serve, async ({ run, invoke, home }) => {
+  await providerProof(provider, api.serve, async ({ run, home, invoke }) => {
     await run(['login'], 'fixture-key');
     await prepareDeal(run, home);
-    const ask = () => run(['ask', '--message', QUESTION, '--deal', '1', '-f', PDF, '--format', 'json']);
+    const args = ['ask', '--message', QUESTION, '--deal', '1', '-f', PDF, '--format', 'json'];
+    const ask = () => run(args);
     api.inject('busy');
     verifyAnswer(await ask());
     expect(api.attempts).toHaveLength(3);
@@ -167,25 +164,23 @@ test.each(claudeProviders)('built %s CLI classifies inference failures', async (
     expect(api.attempts).toHaveLength(2);
 
     api.inject('unauthorized');
-    const refused = await invoke(['ask', '--message', QUESTION, '--deal', '1', '-f', PDF, '--format', 'json']);
+    const pending = invoke(args);
+    void pending.catch(() => undefined);
+    await vi.waitFor(async () => {
+      const status = JSON.parse(await run(['login', '--status', '--format', 'json'])).data;
+      expect(status).toMatchObject({ signedIn: false, waiting: true });
+    }, { timeout: 30_000, interval: 250 });
     expect(api.attempts).toHaveLength(1);
-    expect(JSON.parse(await run(['login', '--status', '--format', 'json'])).data.signedIn).toBe(false);
-    const { data } = JSON.parse(refused.stdout);
-    expect(data?.chat?.number, refused.stdout + refused.stderr).toEqual(expect.any(Number));
-    const chat = data.chat.number;
     await run(['login'], 'replacement-key');
-    const sent = api.seen.length;
-    api.inject();
-    verifyAnswer(await run(['ask', '--retry', '-s', String(chat), '--deal', '1', '--format', 'json']));
-    const retried = api.seen.slice(sent).filter((request) => /messages|invoke|rawPredict/.test(request.url));
-    const asks = [];
-    for (const request of retried) {
-      if ((await request.text()).includes(QUESTION)) asks.push(request);
-    }
-    expect(asks).toHaveLength(1);
-    const [request] = asks;
-    const header = provider === 'vertex' ? 'x-goog-api-key' : 'authorization';
-    expect(request.headers.get(header)).toBe(provider === 'vertex' ? 'replacement-key' : 'Bearer replacement-key');
+    const resumed = await pending;
+    expect(resumed.code).toBe(0);
+    expect(resumed.stderr.trimEnd().split('\n')).toEqual([
+      'Waiting for Intelligence sign-in. Run punchlist login in another terminal or press Ctrl-C.',
+    ]);
+    verifyAnswer(resumed.stdout);
+    expect(api.attempts).toHaveLength(2);
+    const retry = api.attempts[1];
+    expect(retry.auth).toBe(provider === 'vertex' ? 'replacement-key' : 'Bearer replacement-key');
   });
 }, 60_000);
 

@@ -37,7 +37,7 @@ function teamFolder(home: string) {
 
 const pasted: string[] = [];
 const signin: AiSignIn = {
-  status: async () => ok({ signedIn: pasted.length > 0, sso: false, apiKey: true }),
+  status: async () => ok({ signedIn: pasted.length > 0, waiting: false, sso: false, apiKey: true }),
   signIn: async () => fail(invalid('no sso')),
   paste: async (key) => { pasted.push(key); return ok(undefined); },
 };
@@ -65,7 +65,7 @@ test('with allowNoFolder the host starts with no runtime and serves sign-in and 
   expect(host.active()).toBeNull();
   const status = { method: 'catalog.dispatch', payload: { name: 'SignIn', input: { status: true } } } as const;
   expect(await setup(status)).toEqual(ok({
-    kind: 'action', data: { signedIn: false, sso: false, apiKey: true },
+    kind: 'action', data: { signedIn: false, waiting: false, sso: false, apiKey: true },
   }));
   const folder = { method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: {} } } as const;
   expect(await setup(folder)).toMatchObject({ ok: true, value: { kind: 'action', data: { path: null } } });
