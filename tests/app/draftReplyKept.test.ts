@@ -477,17 +477,23 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
   }, 30_000);
 
   it('a reply the folder refuses until its tries run out is in the failure log, with the refusal', async () => {
-    limit.replyTries = 2; limit.failureLog = true;
-    const w = await world(); const q = w.qs()[1300];
-    const opId = await w.draft(q);
-    const back = refuse(w.repo.shared, (t) => toAQuestion(t) && t.includes('"status":"found"'), gone);
-    w.answer(); await w.store.settled(opId);
-    await until(() => !w.store.liveRequests.has(opId), 10_000);
-    expect(w.now(q.id).draft?.status).toBe('failed');
-    const lines = readFailures(w.local).filter((line) => line.id === q.id);
+    limit.replyTries = 2;
+    limit.failureLog = true;
+    const fixture = await world();
+    const question = fixture.qs()[1300];
+    const opId = await fixture.draft(question);
+    const refusesFoundReply = (text: string) => toAQuestion(text) && text.includes('"status":"found"');
+    const restoreFolder = refuse(fixture.repo.shared, refusesFoundReply, gone);
+    fixture.answer();
+    await fixture.store.settled(opId);
+    await until(() => !fixture.store.liveRequests.has(opId), 10_000);
+    expect(fixture.now(question.id).draft?.status).toBe('failed');
+    const lines = readFailures(fixture.local).filter((line) => line.id === question.id);
     expect(lines).toHaveLength(1);
     expect(lines[0].cause).toMatch(/could not be saved|EIO/);
-    back(); limit.replyTries = 5; limit.failureLog = false;
+    restoreFolder();
+    limit.replyTries = 5;
+    limit.failureLog = false;
   }, 30_000);
 
   it('Draft all over drafts whose tries ran out writes their kept text and asks the model for none of them', async () => {
