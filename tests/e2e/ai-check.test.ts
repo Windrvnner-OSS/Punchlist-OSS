@@ -39,7 +39,7 @@ it('claude: the same check, where the service does not name the person', async (
   const api = fakeApi({ answer: answerCodeWord });
   const lines: string[] = [];
   const { service } = modelService({ service: 'claude', token: token(), fetch: api.fetch, env: {} });
-  expect(await aiCheck(service, (l) => lines.push(l), WORD)).toEqual({ who: '', models: 1, found: true, gone: true });
+  expect(await aiCheck(service, (l) => lines.push(l), WORD)).toEqual({ who: '', models: 3, found: true, gone: true });
   expect(lines[1]).toMatch(/^Signed in; the service does not name the person/); expect(lines).toHaveLength(6); expect(api.files.size).toBe(0);
 });
 
