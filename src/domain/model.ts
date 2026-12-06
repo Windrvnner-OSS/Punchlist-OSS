@@ -82,9 +82,12 @@ export const Folder = z.object({
 export type Folder = z.infer<typeof Folder>;
 
 export const UnreadLogRow = z.object({
-  row: z.number().int().positive(),
-  text: z.string(),
-  cells: z.array(z.object({ field: z.enum(['status', 'priority', 'response']), value: z.string() })),
+  row: z.number().int().positive().describe('The row number in the worksheet, counted from one'),
+  text: z.string().describe('The question text as written in the worksheet row'),
+  cells: z.array(z.object({
+    field: z.enum(['status', 'priority', 'response']).describe('The question field the cell belongs to'),
+    value: z.string().describe('The value read from the worksheet cell'),
+  })).describe('The cells in the row whose values the app could not take in'),
 });
 export type UnreadLogRow = z.infer<typeof UnreadLogRow>;
 
@@ -111,7 +114,7 @@ export const QaLog = z.object({
     archive: z.string().describe('The archive copy of the version of the file that the last update replaced'),
     at: z.string().describe('When the last update was written'),
     by: z.string().describe('Who wrote the last update'),
-    unread: z.array(UnreadLogRow).optional(),
+    unread: z.array(UnreadLogRow).optional().describe('Rows with values the last update could not take into the app'),
     wrote: z.object({
       added: z.number().int().nonnegative().describe('Questions added to the workbook'),
       answered: z.number().int().nonnegative().describe('Responses written to the workbook'),
