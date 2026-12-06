@@ -2,6 +2,7 @@
 import { inspect } from 'node:util';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { validateKey } from '../../src/backend/keyCheck';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { SERVICE } from '../../src/control';
 import { fail, ok, resultValue } from '../../src/domain/result';
@@ -76,11 +77,30 @@ test.each([{}, { key, status: true }, { sso: true, status: true }, { key, sso: t
   },
 );
 
-test.each(['', ' \t '])('refuses a blank key, case %#', async (blank) => {
-  await withSignIn(headlessSignIn(), async (session) => {
-    expect(await session.dispatch(request({ key: blank }))).toEqual(
-      refusal('invalid', `${SERVICE} didn’t accept that key.`),
-    );
+test.each(['', ' \t ', 'sk-clé'])('refuses a malformed key before probing, case %#', async (candidate) => {
+  const validate = vi.fn(async () => ok(undefined));
+  const signin = hostSignIn({ holder: tokenHolder({ waitMs: 0 }), validate });
+  await withSignIn(signin, async (session) => {
+    expect(await signin.paste(candidate)).toMatchObject(refusal('invalid', 'That is not an API key.'));
+    expect(await session.dispatch(request({ key: candidate }))).toEqual(refusal('invalid', 'That is not an API key.'));
+  });
+  expect(validate).not.toHaveBeenCalled();
+});
+
+test('a failed probe uses the host wording and keeps the active key', async () => {
+  const current = 'existing-test-token';
+  const holder = tokenHolder({ token: current, waitMs: 0 });
+  const validate = (candidate: string) => validateKey(candidate, () => ({
+    async checkSignIn() {
+      throw new Error(`Unexpected service response for ${candidate}`);
+    },
+  }));
+  const signin = hostSignIn({ holder, validate });
+  await withSignIn(signin, async (session) => {
+    const expected = refusal('unreachable', `${SERVICE} couldn’t check that key.`);
+    expect(await signin.paste(key)).toMatchObject(expected);
+    expect(await session.dispatch(request({ key }))).toEqual(expected);
+    expect(await holder.get()).toBe(current);
   });
 });
 

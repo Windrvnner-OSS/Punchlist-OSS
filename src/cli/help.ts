@@ -51,7 +51,8 @@ const columns = (pairs: string[][]) => {
 /** The top-level help: each command once with its alias, and the flags every command takes. */
 export function topHelp(rows: readonly TypedRow[], descriptions: readonly EntryDescription[]): string {
   const described = new Map(descriptions.map((entry) => [entry.name, entry.description]));
-  const shown = rows.filter((row) => !row.planned).map((row) => {
+  const catalogRows = rows.filter((row) => !row.planned && row.entries.length > 0);
+  const shown = catalogRows.map((row) => {
     const label = row.aliases.length ? `${row.name} (${row.aliases[0]})` : row.name;
     return [label, described.get(row.entries[0]) ?? ''];
   });

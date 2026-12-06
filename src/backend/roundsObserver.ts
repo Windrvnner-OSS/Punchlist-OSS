@@ -8,7 +8,6 @@ import type { RLine } from './rounds';
 export const roundOfWork = (line: RLine) =>
   (line.item && line.result ? line.round : undefined) ??
   line.looked?.round ??
-  line.glanced?.round ??
   line.verified?.round ??
   line.sample?.round ??
   line.skipped?.round;

@@ -15,17 +15,15 @@
 import type { RoundKind } from '../domain/checkRounds';
 import { createHash } from 'node:crypto';
 import type { Source } from '../domain/model';
-import { lookOf, inPool } from './roundsLook';
+import { inPool } from './roundsLook';
 
 export { serves, type RoundKind } from '../domain/checkRounds';
 /**
  * What an item piece needs first:
  *   check   the full check by the standard model;
- *   glance  a quick check's look by the fast model: a pass is not written as a result (it may be sampled);
- *   revisit a first pass's look by the fast model at something a change may have touched: a pass is written as a
- *           result.
+ *   glance  a look by the fast model before a full check or sampling.
  */
-export type ItemStage = 'check' | 'glance' | 'revisit';
+export type ItemStage = 'check' | 'glance';
 /**
  * What the fast model's look said of one item (#1553): `result` is its answer ('gap' when it found nothing, 'held'
  * when a folder was closed or a document unread, 'weak' when it could not tell), `docs` and `where` are what it cited
@@ -93,7 +91,6 @@ export interface RLine {
   member?: { round: string; pc: string; label?: string; who?: string; epoch: number; ok: boolean };
   left?: { round: string; pc: string };
   looked?: { round: string; items: LookedItem[] };
-  glanced?: { round: string; items: { item: string; same: boolean; was?: Outcome }[] };
   verified?: { round: string; stage: 'fast' | 'standard'; findings: VerifiedFinding[] };
   sample?: { round: string; key: string; before?: Outcome; after?: Outcome };
   skipped?: { round: string; key: string; why: string };
@@ -344,7 +341,6 @@ type Verdict = { stands: boolean | null; marked: boolean; pc?: string };
 /** Everything the round's lines say about each piece, resolved. */
 export interface PieceFacts {
   result?: RLine;
-  glance?: { same: boolean; was?: Outcome; pc?: string };
   look?: Omit<LookedItem, 'item'> & { pc?: string };
   sample?: RLine;
   skipped?: RLine;
@@ -377,8 +373,6 @@ function readFacts(line: RLine, r: RoundState, factsFor: (key: string) => PieceF
     facts.result = facts.result ? counts(facts.result, line, (y) => y.result === 'finding') : line;
   } else if (line.looked && r.ids.has(line.looked.round)) {
     readLooks(line, line.looked.items, factsFor);
-  } else if (line.glanced && r.ids.has(line.glanced.round)) {
-    readGlances(line, line.glanced.items, factsFor);
   } else if (line.verified && r.ids.has(line.verified.round)) {
     readVerified(line, line.verified, factsFor);
   } else if (line.sample && r.ids.has(line.sample.round)) {
@@ -397,16 +391,6 @@ function readLooks(line: RLine, looks: LookedItem[], factsFor: (key: string) => 
     // a PC that looks again (its pass was never written) replaces its own earlier look
     const replaces = !facts.look || facts.look.pc === line.pc || sortsFirst(line.pc, facts.look.pc);
     if (replaces) facts.look = { ...look, pc: line.pc };
-  }
-}
-
-type Glanced = NonNullable<RLine['glanced']>['items'];
-function readGlances(line: RLine, glances: Glanced, factsFor: (key: string) => PieceFacts) {
-  for (const glance of glances) {
-    const facts = factsFor(`item:${glance.item}`);
-    // of two PCs' looks, the one from the PC whose id sorts first counts, the same on every PC
-    const replaces = !facts.glance || (sortsFirst(line.pc, facts.glance.pc) && facts.glance.pc !== line.pc);
-    if (replaces) facts.glance = { same: glance.same, was: glance.was, pc: line.pc };
   }
 }
 
@@ -448,7 +432,6 @@ export function finishedAt(v: View, r: RoundState): string | undefined {
 function stepsOf(line: RLine, r: RoundState): string[] {
   if (line.item && line.result && line.round && r.ids.has(line.round)) return [`item:${line.item}`];
   if (line.looked && r.ids.has(line.looked.round)) return line.looked.items.map((g) => `look:${g.item}`);
-  if (line.glanced && r.ids.has(line.glanced.round)) return line.glanced.items.map((g) => `glance:${g.item}`);
   if (line.verified && r.ids.has(line.verified.round)) {
     const stage = line.verified.stage;
     return line.verified.findings.map((g) => `${stage}:${g.finding}`);
@@ -521,7 +504,7 @@ function allLooked(r: RoundState, facts: Map<string, PieceFacts>): boolean {
   return keptFor(lookedFor, r, facts, () => lookPieces(r, facts).every((p) => lookDone(facts.get(p.key))));
 }
 /** a piece is looked at once its look is in: the sample draws from looks only, so it is the same on every PC */
-const lookDone = (known: PieceFacts | undefined) => !!known && !!lookOf(known);
+const lookDone = (known: PieceFacts | undefined) => !!known?.look;
 function draw(r: RoundState, facts: Map<string, PieceFacts>): Set<string> | null {
   const looks = lookPieces(r, facts);
   const findings = r.pieces.filter((p) => !isItem(p) && !facts.get(p.key)?.skipped);
@@ -547,10 +530,8 @@ export function need(r: RoundState, facts: Map<string, PieceFacts>, p: Piece): N
 }
 
 function itemNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known: PieceFacts): Need {
-  const kind = r.def.kind;
-  if (kind === 'deep' || (kind === 'first' && p.stage !== 'glance')) return firstOrDeepNeed(p, known, kind);
-  if (p.stage !== 'glance') return known.result ? null : 'check';
-  const look = lookOf(known);
+  if (r.def.kind === 'deep' || p.stage !== 'glance') return known.result ? null : 'check';
+  const look = known.look;
   if (!look) return known.result ? null : 'glance';
   if (!look.same) return flaggedNeed(r, facts, known);
   if (passUnwritten(r, look, known)) return 'glance';
@@ -565,8 +546,7 @@ function itemNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known
  */
 function passUnwritten(r: RoundState, look: NonNullable<PieceFacts['look']>, known: PieceFacts): boolean {
   const passed = look.result === 'ok' || look.result === 'gap';
-  // an older build's `glanced` line wrote no result for a pass, and never needs one
-  return !!known.look && passed && !known.result && (r.def.kind === 'first' || !look.was);
+  return passed && !known.result && (r.def.kind === 'first' || !look.was);
 }
 
 /**
@@ -577,12 +557,6 @@ function flaggedNeed(r: RoundState, facts: Map<string, PieceFacts>, known: Piece
   // another PC's pass on an item the counted look flagged does not settle it: the standard model still must
   if (known.result && !known.result.pass) return null;
   return allLooked(r, facts) ? 'check' : 'wait';
-}
-
-/** a deep check checks each item in full; a first pass planned by an older build looks first only at `revisit` ones */
-function firstOrDeepNeed(p: Piece, known: PieceFacts, kind: RoundKind): Need {
-  if (known.result) return null;
-  return kind === 'first' && p.stage === 'revisit' && !lookOf(known) ? 'glance' : 'check';
 }
 
 function findingNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known: PieceFacts): Need {

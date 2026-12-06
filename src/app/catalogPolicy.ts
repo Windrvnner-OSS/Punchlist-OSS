@@ -95,7 +95,7 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'MakeDealMemo',
   ]),
   ...policyEntries({ disposition: 'public', reference: 'dealId' }, ['RetryUnresolved']),
-  ...policyEntries({ disposition: 'public', reference: 'dealId' }, ['ReadCitedPage']),
+  ...policyEntries({ disposition: 'public', reference: 'dealId' }, ['ReadCitedPage', 'Usage']),
   ...policyEntries({ disposition: 'public', reference: 'dealId', writeAction: true }, [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
   ]),
@@ -114,7 +114,7 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ]),
   ...policyEntries({ disposition: 'public' }, [
     'ExportItems', 'BringInList', 'ListDeals', 'ListAvailableDeals', 'ReadSuggestions', 'AppStatus',
-    'SearchAllDeals', 'Usage', 'ListFailures',
+    'SearchAllDeals', 'ListFailures',
   ]),
   // #1739: A pasted key and a folder switch stay off the MCP server; the default model is a harmless read and set.
   ...policyEntries({ disposition: 'public', mcp: false }, ['SignIn', 'TeamFolder', 'StopHost']),

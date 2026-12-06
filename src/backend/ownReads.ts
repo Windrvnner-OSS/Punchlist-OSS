@@ -5,7 +5,6 @@ import type { ChecklistItem } from './ai';
 import type { DocRecord } from './documents';
 import { CUT_BEFORE_IT, CUT_ON_IT, type ChangeShare } from './limits';
 import type { PieceFacts, RoundState } from './rounds';
-import { lookOf } from './roundsLook';
 
 export type Seen =
   | { kind: 'ok'; where: Source[] }
@@ -157,7 +156,7 @@ export function indexedOwnDocs(ids: Iterable<string>, byId: ReadonlyMap<string, 
   return [...ids].map((id) => byId.get(id)).filter((record): record is DocRecord => !!record);
 }
 
-function docsFromLook(look: NonNullable<ReturnType<typeof lookOf>>, round: RoundState, key: string) {
+function docsFromLook(look: NonNullable<PieceFacts['look']>, round: RoundState, key: string) {
   if (look.result === 'held') {
     const arrivals = round.pieces.find((piece) => piece.key === key)?.also;
     return arrivals?.length ? [...new Set([...look.docs, ...arrivals])] : undefined;
@@ -171,7 +170,7 @@ export function citedByLooks(on: ChecklistItem[], facts: Map<string, PieceFacts>
   const out = new Map<string, string[] | null>();
   for (const it of on) {
     const key = `item:${it.id}`;
-    const look = lookOf(facts.get(key) ?? {});
+    const look = facts.get(key)?.look;
     if (!look) continue;
     out.set(it.id, null);
     const docs = docsFromLook(look, round, key);
