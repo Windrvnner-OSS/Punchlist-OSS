@@ -280,7 +280,7 @@ const SPEC = {
     ),
   },
   search: {
-    meaningSearch: flag(true, 'Rank documents by meaning on this PC.'),
+    meaningSearch: flag(true, 'Rank documents, questions and findings by meaning on this PC.'),
     meaningModel: choice<MeaningModel>(
       'medium',
       'Small is faster and lighter. Medium is more accurate and is the default.',
@@ -352,8 +352,7 @@ const SPEC = {
     ),
     glanceReplyTokens: count(
       20,
-      'The same for the fast model\'s quick look at one item, and for the standard model\'s check of one ' +
-        'Already Asked? pair.',
+      'The same for the fast model\'s quick look at one checklist item.',
       5,
     ),
     rewordReplyTokens: count(80, 'The same for one item\'s new wording on import.', 10),
@@ -373,16 +372,6 @@ const SPEC = {
       + 'and a busy or dropped model service is asked again as often by the OpenAI-compatible, Claude and cloud '
       + 'connectors (North uses limits.busyTries and limits.dropTries). '
       + 'A service that cannot be reached is waited for instead.', 0),
-    askedCutoff: count(
-      80,
-      "Percent of an unresolved point's words (as the search index keeps them) that an open question must name " +
-        "before the model is asked whether it already asks for the point (Add All Unresolved's Already Asked?). " +
-        'Below it no call is made and ' +
-        'nothing is offered; at 0 every point that shares a word with a question is checked, ' +
-        'at 100 only a point whose words a question names all of.',
-      0,
-      100,
-    ),
     searchCalls: count(15,
       'About how many calls one search run in a chat makes before it returns what it found.',
       1),

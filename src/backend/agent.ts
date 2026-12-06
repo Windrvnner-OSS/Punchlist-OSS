@@ -55,7 +55,7 @@
  */
 import { answerProblem } from './quoteCheck';
 import { asData } from './documentData';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail, errorText, type Result } from '../domain/result';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
@@ -204,7 +204,7 @@ class Answering {
       }
       return fail({ kind: 'failed', message: UNREAD_REPLY });      // not reached: the last turn always ends above
     } catch (e) {
-      return this.answerBeforeCorrection?.finish() ?? failure(e);
+      return this.answerBeforeCorrection?.finish() ?? failure(e, this.kit.gapSearch);
     }
   }
 
@@ -345,7 +345,9 @@ class Answering {
 
   /** the tool used, and a note to the model when its call was declined for the second time */
   private async usedTool(tool: string, reply: Record<string, unknown>): Promise<string> {
-    const found = await this.useTool(tool, reply);
+    const outsidePool = this.kit.gapSearch && (tool !== 'search' || reply.what !== 'qa');
+    const found = outsidePool ? this.run.refuse('Use the Q&A search: set "what" to "qa".')
+      : await this.useTool(tool, reply);
     const declined = this.run.takeRefused();
     return declined && this.failures.refused(tool, reply) ? `${found}\n${FAILED_TWICE}` : found;
   }
@@ -459,11 +461,14 @@ function offerOf(offer: unknown, numbers: ReadonlyMap<string, number>): unknown 
 }
 
 /** what the person is told when an answer failed */
-function failure(error: unknown): Result<Answered> {
+function failure(error: unknown, gapSearch = false): Result<Answered> {
   if (error instanceof UnreadQaLog) return fail({ kind: 'failed', message: 'The Q&A log could not be read' });
   const code = codeOf(error);
   if (code === 'unreachable') return fail({ kind: 'unreachable', message: `${SERVICE} could not be reached.` });
   if (code === 'cutoff') return fail({ kind: 'failed', message: TOO_LONG_REPLY });
   if (code === 'toolong') return fail({ kind: 'failed', message: TOO_LONG_ASK });
+  if (gapSearch) {
+    return fail({ kind: 'failed', message: 'Open questions could not be searched', cause: errorText(error) });
+  }
   return fail({ kind: 'failed', message: 'The documents could not be read' });
 }

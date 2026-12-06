@@ -52,7 +52,7 @@ import {
 import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
 } from '../ports';
-import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
+import { WORKSTREAMS, CHECK_REASON, type Finding, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
@@ -62,6 +62,7 @@ import { usageRecorder } from './usageRecorder';
 import type { StoreKeeper } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
 import { familyBlock, visibleFamily } from './familyClues';
+import { meaningRecords } from './meaningRecords';
 import type { MeaningSearch } from './meaningSearch';
 import { emptyMeaningRanking, rankChatDocuments, rankMeaning, type DocumentRanking } from './meaningRanking';
 import type { DocRecord, Review } from './documents';
@@ -73,7 +74,6 @@ import { key } from '../domain/checklist';
 import { checkedRecords, readDealItems, UnreadCheckRecords } from './aiRepositoryReads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
-import { coversPrompt, readCovers, tagsFor } from './covers';
 import {
   readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
 } from './lenient';
@@ -109,7 +109,7 @@ import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import {
-  docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, promptIdsIn, sentAs, unknownIds,
+  docHandle, docsUnusable, namesOnlyShown, notGivenNote, promptIdsIn, sentAs, unknownIds,
   unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
 import { codeOf } from './agentKit';
@@ -140,6 +140,7 @@ import {
 } from './ownReads';
 import { retrier, type RetryOptions } from './retry';
 import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
+import { earlierQuestionSearch } from './earlierQuestionSearch';
 import {
   addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPrompt,
@@ -1871,7 +1872,11 @@ export function nodeAi(o: AiOptions) {
     },
     readPage: (deals, model, ask, docs) =>
       readSearchPage({ left: o.searchCalls ?? control.limits.searchCalls }, deals, model, ask, docs),
-    findings: async (d) => (await live<{ title?: string; body?: string[]; status?: string }>('finding', d))?.map((f) => ({ title: String(f.title ?? ''), body: strings(f.body), status: String(f.status ?? 'open') })) ?? null,
+    recordMeaning: o.meaning && meaningRecords(o.meaning),
+    findings: async (d) => (await live<Pick<Finding, 'id' | 'title' | 'body' | 'status'>>('finding', d))
+      ?.map((f) => ({
+        id: f.id, title: String(f.title ?? ''), body: strings(f.body), status: String(f.status ?? 'open'),
+      })) ?? null,
     questions: (d) => live('question', d),
     dealName: async (dealId) => {
       const read = await settled(() => o.repo.get('deal', dealId));
@@ -1893,6 +1898,7 @@ export function nodeAi(o: AiOptions) {
   };
   /** the chat agent */
   const agent = chatAgent(agentKit, agentOpts);
+  const earlierSearch = earlierQuestionSearch(agentKit, agentOpts, retried);
 
   /** A memo correction that does not fit goes to Thorough with the original request (#659). */
   async function askCorrection(input: Ask, keys: string[], shape: string) {
@@ -2505,35 +2511,6 @@ export function nodeAi(o: AiOptions) {
       q.id !== questionId && !!q.text?.trim() && !!q.response?.trim() && typeof q.n === 'number'
       && (q.status === 'answered' || q.status === 'closed'));
   }
-  /** what the chat agent's loop is told when it looks for earlier responses: it has the Q&A log and nothing else */
-  const EARLIER_RULES = 'You are looking through a deal\'s Q&A log for responses already given to a question like the '
-    + 'one you are asked about. Search it with "what": "qa", in your own words, as often as you need. Then answer '
-    + 'with only the ids, exactly as listed, of the questions that already ask what this question asks, one on '
-    + 'each line, so that their response answers it as it is asked. A question that only touches the same '
-    + 'subject does not count. When none does, answer "None." and nothing else.';
-  /** the kit the chat agent is given to look for earlier responses: the questions a draft may reuse, no documents */
-  const earlierKit = (pool: Reusable[]): AgentKit => ({
-    ...agentKit,
-    questions: async () => pool as QuestionRecord[],
-    records: () => [],
-    ranking: async () => ok({ rows: [], meaning: null }),
-    folder: async () => ({ folders: [], docs: [], near: [] }),
-    brief: async () => ok([]),
-    rules: EARLIER_RULES,
-  });
-  type EarlierAnswer = { text: string; named: string[]; research: { steps: { kind: string; done: boolean }[] } };
-  /**
-   * whether an earlier-responses answer is in the asked form, after a completed search: each line is "None." or the
-   * id of a question in `pool` that the model wrote (the chat shows an id as "Q12", but a number it wrote itself is
-   * not an id)
-   */
-  const usableEarlier = (a: EarlierAnswer, pool: Reusable[]) =>
-    a.research.steps.some((step) => step.kind === 'search' && step.done)
-    && a.named.every((id) => pool.some((q) => q.id === id))
-    && a.text.split('\n').filter((line) => line.trim() && line.trim() !== 'None.').length === a.named.length;
-  /** what makes an earlier-responses answer unusable: the reason when it names a question outside `pool` (#1665) */
-  const unusableEarlier = (a: EarlierAnswer, pool: Reusable[]) =>
-    idsNotGiven(a.named.filter((id) => !pool.some((q) => q.id === id))) || !usableEarlier(a, pool);
   /**
    * The responses on a deal to questions that ask what this one asks, in the order the model named them (#1571): the
    * chat agent's loop (agent.ts) searches the Q&A log with its own queries, among only the questions in `pool`. No
@@ -2542,21 +2519,12 @@ export function nodeAi(o: AiOptions) {
    */
   async function earlierOn(dealId: string, text: string, pool: Reusable[], model: string): Promise<Result<Alike[]>> {
     if (!pool.length) return ok([]);
-    const question = {
-      deals: [dealId], withDeal: false, model, about: '', history: '', must: {},
-      message: `The question: ${asData(text)}`,
-    };
-    // an answer given in another form, or before any search, is asked again like an empty reply (retry.ts)
-    const tries = reasonedTries();
-    const found = await retried(
-      () => chatAgent(earlierKit(pool), agentOpts).answer({ ...question, message: question.message + tries.reason }),
-      (r) => tries.failed(r.ok && unusableEarlier(r.value, pool)),
-    );
-    if (!found.ok || !usableEarlier(found.value, pool)) {
-      const unreachable = !found.ok && found.error.kind === 'unreachable';
-      return fail(unreachable ? found.error : { kind: 'failed', message: 'Earlier responses could not be searched' });
+    const found = await earlierSearch.responses(dealId, text, pool, model);
+    if (!found.ok) {
+      return found.error.kind === 'unreachable'
+        ? found : fail({ kind: 'failed', message: 'Earlier responses could not be searched' });
     }
-    return ok([...new Set(found.value.named)].flatMap((id) => pool.filter((q) => q.id === id)).map((q) => ({
+    return ok(found.value.flatMap((id) => pool.filter((q) => q.id === id)).map((q) => ({
       id: q.id,
       n: q.n,
       text: q.text,
@@ -2930,36 +2898,14 @@ export function nodeAi(o: AiOptions) {
       // the card shows the line as the model wrote it
       return ok({ verdict, why: prose(reply!.why)[0] ?? '' });
     },
-    /**
-     * Whether open questions already ask for what unresolved points lack (#1218), in parts sized from the model's
-     * limits (covers.ts): the standard model judges each pair from its two texts, and code reads its reply.
-     */
-    async covers(i) {
-      if (!i.checks.length) return ok([]);
-      let model: string;
-      try { model = (await models()).standard; } catch (e) { return failure(e, UNREACHED); }
-      const texts = i.checks.map((x) => `${x.point} ${x.question}`);
-      const size = partSize({
-        cap: control.limits.checklistBatch, out: control.limits.glanceReplyTokens, outLimit: outLimit(model),
-        in: tokensEach(texts), inLimit: inLimit(model),
-      });
-      const done = await inParts(i.checks, size, async (part) => {
-        const tags = tagsFor(part.length);
-        const prompt = coversPrompt(tags, part);
-        let reply: { items?: unknown } | null;
-        let cut = false;
-        try { reply = await askJson({ kind: 'covers', split: true, model, system: JSON_ONLY, prompt }, ['items']); }
-        catch (e) {
-          if (!isCutOff(e)) throw e;
-          cut = true;
-          reply = (e as { partial?: { items?: unknown } | null }).partial ?? null;
-        }
-        if (!cut && !Array.isArray(reply?.items)) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
-        const got = readCovers(reply?.items, tags, cut);
-        return { got, ...(cut ? { cut: range(0, part.length).filter((k) => !got.has(k)) } : {}) };
-      });
-      if (done.stopped !== undefined && !done.got.size) return stoppedOn(done.stopped);
-      return ok(i.checks.map((_, k) => done.got.get(k) ?? null));
+    async askedAlready({ dealId, point, questions }) {
+      if (!questions.length) return ok(null);
+      try {
+        const { standard } = await models();
+        return await earlierSearch.asked(dealId, point, questions, standard);
+      } catch (error) {
+        return failure(error, UNREACHED);
+      }
     },
     /**
      * Which open questions an answer addresses (#1120): the standard model reads the answer and the questions, each by

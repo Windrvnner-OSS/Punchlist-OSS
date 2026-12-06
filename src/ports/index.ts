@@ -155,17 +155,10 @@ export interface AiService {
   suggestQuestion?(input: {
     dealId: string; answer: string; questions: { id: string; text: string }[];
   }): Promise<Result<string[]>>;
-  /**
-   * Optional. For each pair, whether an open question already asks for what an unresolved point (a gap or an open
-   * finding) lacks, so that an answer to it would settle the point. Asked only for a pair whose keyword confidence
-   * reached `limits.askedCutoff` (#1218). The backend chooses the model and names each pair to it by a neutral tag,
-   * never by question number. Answers by place in `checks`: `null` for a pair it gave no usable answer on (no
-   * offer is made).
-   * A proposal for a person to accept: nothing is linked here.
-   */
-  covers?(
-    input: { dealId: string; checks: { point: string; question: string }[] },
-  ): Promise<Result<(boolean | null)[]>>;
+  /** Search eligible questions and propose one permanent id, or null if none clearly asks the same thing. */
+  askedAlready?(input: {
+    dealId: string; point: string; questions: readonly { id: string; text: string }[];
+  }): Promise<Result<string | null>>;
   /**
    * Optional. Given the top of each sheet of a spreadsheet, propose where the Q&A table is: which sheet, which row holds the
    * headings, and which heading is which field (by the heading's own text). It is a proposal only: the app checks it against

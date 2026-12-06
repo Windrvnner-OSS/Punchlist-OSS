@@ -25,7 +25,7 @@ const CITE_RULE = 'Cite only documents listed under "Documents opened so far", b
   + SENTENCE_CITATIONS;
 const SEARCH_HELP = 'Use search when you need evidence from the deal. Describe what you want to find. '
   + 'A helper reads a page of ranked documents and returns passages with document and page. '
-  + '"findings" and "qa" search the deal’s findings and its questions and responses by keyword. '
+  + '"findings" and "qa" search the deal’s findings and its questions and responses. '
   + 'Use read for a known document id or path. Try different wording when a search finds nothing useful. '
   + 'Results come a page at a time: give "page" for the next one.';
 const readHelp = (width: number) => `Have up to ${width} documents attached to your next turn, by id or by path, so `
