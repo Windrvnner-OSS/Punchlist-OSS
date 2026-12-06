@@ -72,7 +72,7 @@ const sizeOf = (local: UsageFolder, generation: number) => Math.max(0, local.siz
 interface Placement { target: string; afterAdding?: () => void }
 
 /**
- * Where the next run goes. Once the newest file would pass half the cap, or the two newest would pass the cap, a
+ * Where the next run goes. Once the newest file would pass half the cap, or all the files would pass the cap, a
  * newer file is created exclusively, so of several processes that decide together exactly one succeeds and the others
  * add to its file. Only after the run is in the new file are the older files deleted: every file but the previous
  * one, which goes too when the new run alone would take the two past the cap. A deletion therefore never touches a
@@ -85,8 +85,8 @@ function placementFor(local: UsageFolder, run: string): Placement {
   const cap = control.debug.usageLogBytes;
   const runSize = Buffer.byteLength(run);
   const size = sizeOf(local, current);
-  const previous = generations.length > 1 ? sizeOf(local, generations.at(-2) ?? current) : 0;
-  const wanted = (size > 0 && size + runSize > cap / 2) || size + previous + runSize > cap;
+  const older = generations.slice(0, -1).reduce((sum, generation) => sum + sizeOf(local, generation), 0);
+  const wanted = (size > 0 && size + runSize > cap / 2) || size + older + runSize > cap;
   if (!wanted || !local.createExclusive || !local.remove) return { target: nameOf(current) };
   try {
     local.createExclusive(nameOf(current + 1));

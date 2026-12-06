@@ -302,7 +302,7 @@ const SPEC = {
     usageLogBytes: count(
       20_000_000,
       'The most the usage log holds, in bytes. The log is kept in numbered files, two at most; a run that would ' +
-      'take the newest past half of this, or the two newest past this, starts a new file and deletes the oldest. ' +
+      'take the newest past half of this, or all of them past this, starts a new file and deletes the oldest. ' +
       'A run that alone is over this also deletes the previous file.',
       1_000,
     ),

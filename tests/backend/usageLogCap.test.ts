@@ -233,3 +233,24 @@ it('reads the whole log when a rotation deletes files between listing and readin
   };
   expect((await names(usageLog(reading as never))).at(-1)).toBe('run-40');
 });
+
+it('stays within the cap when a run that rotated could not be added and is added again', async () => {
+  cap.bytes = 3_000;
+  const folder = memoryFolder();
+  const log = usageLog(folder as never);
+  let n = 0;
+  while (folder.list().length < 2 || total(folder) < cap.bytes * 0.9) log.append(run(`early-${++n}`, 1));
+  let failures = 1;
+  const failing = {
+    ...folder,
+    append: (key: string, text: string) => {
+      if (failures-- > 0 && folder.size(key) === 0) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      folder.append(key, text);
+    },
+  };
+  const retrying = usageLog(failing as never);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { retrying.append(run(`again-${attempt}`, 1)); } catch { /* the caller keeps its own copy and tries later */ }
+    expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
+  }
+});

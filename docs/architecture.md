@@ -757,7 +757,7 @@ One control-file switch, `debug.usageLog` (on by default), turns the log on or o
 `punchlist usage` shows only the lines already there; the in-memory totals still count.
 Each call row of a line is written as a list of its eleven counts, without their names. The log is numbered files
 (`usage.1.jsonl`, `usage.2.jsonl`, ...) and runs are added to the highest. When a run would take that file past half of
-`debug.usageLogBytes` (20 MB by default), or the two newest files past it, the next number is created exclusively, so
+`debug.usageLogBytes` (20 MB by default), or all the files past it, the next number is created exclusively, so
 of several processes that decide together exactly one succeeds and the others add to its file. Once the run is in the
 new file, every file but the previous one is deleted (the previous one too if the new run alone would take the two
 past the cap), so a run that cannot be added deletes nothing. Nothing is rewritten, so a run another process adds
