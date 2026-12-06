@@ -301,8 +301,8 @@ const SPEC = {
     ),
     usageLogBytes: count(
       20_000_000,
-      'The most the usage log holds, in bytes. The log is kept in two files; a run that would take the newer one ' +
-      'past half of this deletes the older one, and the newer becomes the older.',
+      'The most the usage log holds, in bytes. The log is kept in two files; a run that would take the two ' +
+      'past this deletes the older one, and the newer becomes the older.',
       1_000,
     ),
     failureLog: flag(

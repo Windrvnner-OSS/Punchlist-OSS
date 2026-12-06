@@ -500,7 +500,8 @@ export function nodeDocuments(o: DocumentsOptions) {
   /** `failed`, when given, is told the code of the error that stopped the reading */
   function hashOf(abs: string, st?: { size: number; mtimeMs: number }, failed?: { code?: string }): string | null {
     try {
-      const s = st ?? fs.statSync(abs); const had = prints.get(abs);
+      const s = st ?? fs.statSync(abs);
+      const had = prints.get(abs);
       if (had && had.size === s.size && had.mtimeMs === s.mtimeMs) return had.hash;
       const h = createHash('sha256'); const fd = fs.openSync(abs, 'r'); const buf = Buffer.alloc(1 << 20);
       try { for (let n = fs.readSync(fd, buf, 0, buf.length, null); n > 0; n = fs.readSync(fd, buf, 0, buf.length, null)) h.update(buf.subarray(0, n)); } finally { fs.closeSync(fd); }

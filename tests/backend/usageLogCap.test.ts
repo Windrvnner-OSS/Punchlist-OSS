@@ -91,18 +91,15 @@ it('keeps a torn tail apart from the first run of the next file after rotating',
   usageLog(sample as never).append(run('first', 1));
   const runBytes = Buffer.byteLength(sample.files.get('usage.jsonl') ?? '');
   const torn = '{"run":"torn';
-  // half the cap is just what first + torn + second need, so the second run rotates a file that ends torn
-  cap.bytes = 2 * (2 * runBytes + torn.length);
+  // one byte short of what zero + first + torn + second need, so the second run rotates a file that ends torn
+  cap.bytes = 3 * runBytes + torn.length - 1;
   const folder = memoryFolder();
   const log = usageLog(folder as never);
-  log.append(run('first', 1));
-  folder.files.set('usage.jsonl', `${folder.files.get('usage.jsonl')}${torn}`);
+  folder.files.set('usage.old.jsonl', sample.files.get('usage.jsonl') ?? '');
+  folder.files.set('usage.jsonl', `${sample.files.get('usage.jsonl')}${torn}`);
   log.append(run('second', 1));
-  log.append(run('third', 1));
   expect([...folder.files.keys()].sort()).toEqual(['usage.jsonl', 'usage.old.jsonl']);
-  const kept = await names(log);
-  expect(kept).toEqual(['first', 'damaged', 'second', 'third']);
-  expect(kept.filter((name) => name === 'damaged').length).toBeLessThanOrEqual(1);
+  expect(await names(log)).toEqual(['first', 'damaged', 'second']);
 });
 
 it('keeps the older file when the current one is empty and a single run is over half the cap', async () => {
@@ -136,4 +133,17 @@ it('keeps the two files within the cap even when runs are larger than half of it
   log.append(run('second', 6));
   expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
   expect(await names(log)).toEqual(['second']);
+});
+
+it('keeps both files within the cap when a small run follows a larger older file', async () => {
+  cap.bytes = 1_200;
+  const folder = memoryFolder();
+  folder.files.set('usage.old.jsonl', `${'x'.repeat(899)}\n`);
+  folder.files.set('usage.jsonl', `${'y'.repeat(249)}\n`);
+  const log = usageLog(folder as never);
+  for (let n = 1; n <= 6; n++) {
+    log.append(run(`run-${n}`, 1));
+    expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
+  }
+  expect((await names(log)).at(-1)).toBe('run-6');
 });

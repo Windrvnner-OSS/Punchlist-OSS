@@ -4,7 +4,7 @@ import type { UsageEntry, UsageFilter, UsageLine, UsageRun } from '../ports/usag
 import type { Folder } from './logRepository';
 
 const file = 'usage.jsonl';
-/** The earlier half of the log; it is deleted when the current file fills (Decision: drop the oldest). */
+/** The older file of the log; it is deleted when the two files would pass the cap (Decision: drop the oldest). */
 const olderFile = 'usage.old.jsonl';
 const count = z.number().int().nonnegative();
 /** A call row is written as these values in this order, without their names: the log is about half the size. */
@@ -55,18 +55,20 @@ export function matchesUsage(entry: UsageRun, filter?: UsageFilter): boolean {
 type UsageFolder = Pick<Folder, 'append' | 'read'> & Partial<Pick<Folder, 'move' | 'remove'>>;
 
 /**
- * Before a run that would take the current file past half the cap, the current file becomes the older file and the
- * previous older file is deleted, so the two together never pass the cap. Nothing is rewritten, so a run another
- * process appends meanwhile is never lost. A current file that is empty is never moved, and a folder type that
- * cannot move or remove files (the `Folder` interface makes both optional) keeps one growing file.
- * When the current file and the new run together are over the whole cap (runs larger than half of it), the current
- * file is deleted too, so the cap holds. Returns whether the current file was moved aside or deleted.
+ * Before a run that would take the two files past the cap, the older file is deleted and the current file becomes the
+ * older one, so the two together never pass the cap. When the current file and the new run alone are over the cap
+ * (runs larger than half of it), the current file is deleted too. Nothing is rewritten, so a run another process
+ * appends meanwhile is never lost. A folder type that cannot move or remove files (the `Folder` interface makes both
+ * optional) keeps one growing file. Returns whether the current file was moved aside or deleted.
  */
-function rotateBefore(local: UsageFolder, current: string, size: number): boolean {
-  if (current === '' || size < control.debug.usageLogBytes / 2 || !local.move || !local.remove) return false;
+function rotateBefore(local: UsageFolder, current: string, run: string): boolean {
+  const older = local.read(olderFile) ?? '';
+  const size = Buffer.byteLength(older) + Buffer.byteLength(current) + Buffer.byteLength(run);
+  if (size <= control.debug.usageLogBytes || !local.move || !local.remove) return false;
   try {
     local.remove(olderFile);
-    if (size > control.debug.usageLogBytes) local.remove(file);
+    if (current === '') return false;
+    if (Buffer.byteLength(current) + Buffer.byteLength(run) > control.debug.usageLogBytes) local.remove(file);
     else local.move(file, olderFile);
     return true;
   } catch {
@@ -79,9 +81,10 @@ export function usageLog(local: UsageFolder) {
     append(entry: UsageRun) {
       // Keep a torn tail (a write another process left half done) visible without gluing the next run to it.
       const tail = local.read(file) ?? '';
-      const moved = rotateBefore(local, tail, Buffer.byteLength(tail) + Buffer.byteLength(encodedRun(entry)) + 1);
+      const text = `${encodedRun(entry)}\n`;
+      const moved = rotateBefore(local, tail, text);
       const lead = !moved && tail && !tail.endsWith('\n') ? '\n' : '';
-      local.append(file, lead + encodedRun(entry) + '\n');
+      local.append(file, lead + text);
     },
     async read(filter?: UsageFilter): Promise<UsageEntry[]> {
       // Each file is split on its own, so a torn last line of the older file never joins the first of the newer.

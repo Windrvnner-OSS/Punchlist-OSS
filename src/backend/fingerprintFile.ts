@@ -1,7 +1,8 @@
 /**
  * The file fingerprint cache as it is kept on disk (`hashes.json`, and `hashes-new.jsonl` between whole writes):
- * path → [size, modified time, hash]. A hash is written in base64url (43 characters, the same 32 bytes), so an entry is
- * about a fifth smaller than with names and hex. The whole file holds at most `limits.fingerprintBytes`; over that,
+ * path → [size, modified time, hash]. Each folder's path is written once and entries point to it, and a hash is
+ * written in base64url (43 characters, the same 32 bytes), so an entry is less than half the size of one with
+ * full paths and hex. The whole file holds at most `limits.fingerprintBytes`; over that,
  * the entries learned longest ago are dropped (Decision: drop the oldest), and the files they were for are read again.
  */
 export interface Fingerprint { size: number; mtimeMs: number; hash: string }
@@ -102,23 +103,23 @@ interface FingerprintFolder {
   write(name: string, text: string): void;
 }
 
+/** A file the folder cannot read just now is read as empty: the fingerprints are a cache, worked out again. */
+function textOf(local: FingerprintFolder, name: string): string {
+  try {
+    return local.read(name) ?? '';
+  } catch {
+    return '';
+  }
+}
+
 /**
  * The fingerprints of a PC: read once at the start (the whole file, then the lines learned since it was written),
  * added to as files are worked out, and written whole every 200 new ones, or when forced. A write that fails, or an
  * append that fails, is worked out again next time.
  */
-/** A file the folder cannot read just now is read as empty: the fingerprints are a cache, worked out again. */
-function textOf(local: FingerprintFolder, name: string, fallback: string): string {
-  try {
-    return local.read(name) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
 export function fingerprintStore(local: FingerprintFolder, capBytes: () => number) {
-  let all = unpackFingerprints(textOf(local, 'hashes.json', ''));
-  const pending = textOf(local, 'hashes-new.jsonl', '');
+  let all = unpackFingerprints(textOf(local, 'hashes.json'));
+  const pending = textOf(local, 'hashes-new.jsonl');
   for (const line of pending.split('\n')) {
     const earlier = readFingerprintLine(line);
     if (earlier) relearn(all, earlier[0], earlier[1]);
