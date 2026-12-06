@@ -61,11 +61,21 @@ punchlist remove parties 2
 
 `remove parties` asks for approval first and prints a receipt, which `--approve <receipt>` accepts; Undo restores the party.
 `edit memory` replaces a topic in full. Party commands write one `- Role: Name` bullet, with an optional ` — note`.
-Only a bullet line can be edited or removed by number. Adding or editing a party with the Counterparty or Target
-role fills the corresponding deal field only if it is the empty string. Role matching ignores case, accents,
+Only a bullet line can be edited or removed by number. A role cannot contain `: `, and a name cannot contain
+` — ` or end in ` —`, since those strings can be read as the start of the name or note. Adding or editing a party
+with the Counterparty or Target role fills the corresponding deal field only if it is the empty string.
+Role matching ignores case, accents,
 and edge spaces, but keeps inner spaces significant. Pass the revision from your last read as `--base <rev>`
 when writing. If the deal has changed, the write is refused. Read the topic again before retrying. Each write
 and its field fill can be undone together.
+
+`look up` searches the selected deal's documents for its sponsor, parties, and deal details. The lookup also starts
+automatically when a new deal's documents are indexed. The first automatic check starts after the lookup ends.
+The lookup appends new parties with verified sources to `parties`. It appends deal information and reasons for
+citation or format refusals to `details`, keeping existing text and skipping identical sections. If no documents
+were read, it says so and writes nothing.
+When the lookup changes memory, use `undo <undoOpId>` to take back both topic changes together. Run `look up` again
+to retry a failure shown in `status` for the selected deal. Run `check` separately to recheck the checklist.
 
 ## Host lifecycle
 

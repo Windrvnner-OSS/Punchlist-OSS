@@ -8,6 +8,7 @@ import {
   checkLine, checklistStandingCounts, dealLockReason, findingCounts, firmListRows, firmListTotals, indexingTotals,
   questionCounts,
 } from '../dealCounts';
+import { keyInformationError } from '../keyInformationStatus';
 import type { State } from '../state';
 import type { Store } from '../store';
 import { unresolvedProgress } from '../unresolvedProgress';
@@ -65,6 +66,7 @@ function dealStatus(store: Store, deal: Deal) {
       checklist: checklistStandingCounts(state, deal.id),
     },
     check: checkOf(state, deal),
+    keyInformationError: keyInformationError(store.services.local, deal),
     draftAll: activity.batch?.dealId === deal.id
       ? { total: activity.batch.total, done: activity.batch.done, stopping: activity.batch.stopping } : null,
     reassessing: activity.reassessing.filter((id) => state.findings[id]?.dealId === deal.id),
@@ -84,8 +86,8 @@ export const DealStatus = defineAction({
   name: 'DealStatus',
   description: "Read a deal's status as of now: it first re-reads the last check, the review progress and the "
     + 'checklist, and starts a check the person asked for that was waiting for sync. Returns counts, the last '
-    + 'check, Draft all, memo and indexing progress, work that stopped, missing folders, why it is read-only '
-    + 'and the Q&A log',
+    + 'check, a key information lookup failure, Draft all, memo and indexing progress, stopped work, missing folders, '
+    + 'why the deal is read-only and the Q&A log',
   confirms: false,
   input: z.object({ deal: dealField }),
   async run(store, input) {
@@ -93,7 +95,7 @@ export const DealStatus = defineAction({
     if (!deal.ok) return deal;
     const { id } = deal.value;
     await Promise.all([store.refreshChecked(id), store.refreshProgress(id), store.refreshChecklist(id)]);
-    return ok(dealStatus(store, deal.value));
+    return ok(dealStatus(store, store.get().deals[id] ?? deal.value));
   },
 });
 

@@ -97,6 +97,8 @@ export interface Command<I = unknown, In = I> {
   confirms: boolean;
   /** every field of the schema carries a `.describe(...)`, which `inputSchemaOf` hands on */
   input: z.ZodType<I, In>;
+  /** Replan the effect reply on a peer edit instead of applying to the original revision. */
+  replanEffect?: true;
   /** records this command will write; used to sequence operations per record */
   targets(state: State, input: I): string[];
   /** Load inputs that must be current immediately before planning, once the target queue drains. */

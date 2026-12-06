@@ -34,6 +34,8 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ),
   ...policyEntries({ disposition: 'private', wrappedBy: 'ApplyUnresolved' },
     ['AddUnresolved']),
+  ...policyEntries({ disposition: 'private', wrappedBy: 'LookUpKeyInformation' },
+    ['RequestKeyInformation', 'ApplyKeyInformation']),
 
   // #1739: The host guards these public workflows.
   ...policyEntries({ disposition: 'public' }, ['CreateDeal']),
@@ -99,6 +101,7 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'public', reference: 'dealId' }, ['ReadCitedPage', 'Usage']),
   ...policyEntries({ disposition: 'public', reference: 'dealId', writeAction: true }, [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
+    'LookUpKeyInformation',
   ]),
   ...policyEntries({ disposition: 'public', reference: 'deal' }, [
     'QaLogStatus', 'GetDeal', 'ReadMemory', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding',

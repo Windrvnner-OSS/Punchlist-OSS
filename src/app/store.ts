@@ -90,6 +90,8 @@ type Listener = (s: State) => void;
 
 export type DispatchOptions = {
   idempotencyKey?: string;
+  /** Observe an effect's follow-up receipt without reading mutable records after the command. */
+  onEffect?: (input: unknown, result: Result<CommandReceipt>) => void;
   submissionId?: string;
   quiet?: boolean;
   /** The caller reports this failure itself. Success and recovery still use the normal paths. */
@@ -630,7 +632,7 @@ export class Store {
     await this.dropDuplicateReply(command, input, opts.idempotencyKey);
     this.scheduleRefreshesAfterCommit(plan);
     this.notifyTarget(plan, opId, opts);
-    if (plan.effect) this.startEffect(plan.effect, opId);
+    if (plan.effect) this.startEffect(plan.effect, opId, opts.onEffect);
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
     this.track(this.pruneJournal());
   }
@@ -870,12 +872,12 @@ export class Store {
     return versionsOpen(message, storedConflict(hit));
   }
 
-  private startEffect(effect: NonNullable<Plan['effect']>, opId: string) {
+  private startEffect(effect: NonNullable<Plan['effect']>, opId: string, onEffect?: DispatchOptions['onEffect']) {
     this.liveRequests.add(opId);
     // run as live work, so another Store of this PC that opens the deal meanwhile sees this one is still at it
     let waits = false;
     const pending = this.live(async () => {
-      waits = await this.runEffect(effect, opId).catch(() => false);
+      waits = await this.runEffect(effect, opId, onEffect).catch(() => false);
     }).finally(() => {
       this.effects.delete(opId);
       if (!waits) {
@@ -888,13 +890,16 @@ export class Store {
   }
 
   /** Run a request's effect and write what it brings back; true when that is a kept reply still waiting to be written. */
-  private async runEffect(effect: NonNullable<Plan['effect']>, opId: string): Promise<boolean> {
+  private async runEffect(
+    effect: NonNullable<Plan['effect']>, opId: string, onEffect?: DispatchOptions['onEffect'],
+  ): Promise<boolean> {
     const follow = await this.effectResult(effect, opId);
     if (!follow) return false;
     const command = this.commands.get(follow.command);
     if (!command) return false;
     const kept = keepsWork(command.name, follow.input);
     const result = await this.writeEffect(command, follow.input, kept);
+    onEffect?.(follow.input, result);
     this.showEffectResult(follow, kept, result);
     if (!kept || result.ok) return false;
     if (NOT_YET.has(result.error.kind)) {
@@ -917,8 +922,10 @@ export class Store {
   }
 
   private async writeEffect(command: Command<any>, input: unknown, kept: boolean) {
-    if (!KEPT_REPLIES.has(command.name)) return this.dispatch(command, input, { quiet: true, system: true });
-    // A refused draft write can be planned again after reloading the question.
+    if (!KEPT_REPLIES.has(command.name) && !command.replanEffect) {
+      return this.dispatch(command, input, { quiet: true, system: true });
+    }
+    // A model reply that meets a peer edit is planned again over the current record.
     try {
       return await this.tryReply(command, input, { keep: kept });
     } catch {
@@ -1511,7 +1518,7 @@ export class Store {
     }
     if (saved.value) this.reconcileOperation(opId, saved.value);
     if (FIELD_SAVES.has(command.name)) await this.settleField(command.name, input);
-    if (plan.effect) this.startEffect(plan.effect, opId);
+    if (plan.effect) this.startEffect(plan.effect, opId, opts.onEffect);
     if (plan.message && !opts.quiet) this.toast(plan.message, 'done');
     return ok({ opId, unchanged: true });
   }

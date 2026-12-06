@@ -1,6 +1,7 @@
 import type { Deal } from './model';
 
 export const PARTIES_TOPIC = 'parties';
+export const DETAILS_TOPIC = 'details';
 
 export function memoryText(deal: Pick<Deal, 'memory'>, topic: string): string {
   return deal.memory.find((entry) => entry.topic === topic)?.text ?? '';
@@ -22,4 +23,32 @@ export function appendMemoryLine(text: string, line: string): string {
   const needsSeparator = parts.length % 2 === 1;
   if (!needsSeparator) return text + line;
   return text + (parts.at(-2) ?? '\n') + line;
+}
+
+const ROLE_SEPARATOR = ': ';
+const NOTE_SEPARATOR = ' — ';
+
+/** Refuse values that the editable bullet format cannot read back as written (#1739). */
+export function partyFormatProblem({ role, name }: { role: string; name: string }): string | undefined {
+  if (/[\r\n]/.test(role + name)) return 'The role and name must each fit on one line';
+  if (!role.trim() || !name.trim()) return 'Enter both a role and a name';
+  if (role.includes(ROLE_SEPARATOR)) return 'The role cannot contain ": "';
+  if (name.includes(NOTE_SEPARATOR)) return 'The name cannot contain " — "';
+  if (name.endsWith(NOTE_SEPARATOR.trimEnd())) return 'The name cannot end with " —" before a note';
+}
+
+export function isPartyBullet(line: string): boolean {
+  return /^[-*+] /.test(line);
+}
+
+/** Parse the editable bullet format without changing the written role or name (#1739). */
+export function parseParty(line: string): { role: string; name: string } | undefined {
+  if (!isPartyBullet(line)) return;
+  const colon = line.indexOf(ROLE_SEPARATOR, 2);
+  if (colon < 0) return;
+  const role = line.slice(2, colon);
+  const nameStart = colon + ROLE_SEPARATOR.length;
+  const note = line.indexOf(NOTE_SEPARATOR, nameStart);
+  const name = line.slice(nameStart, note < 0 ? undefined : note);
+  if (role.trim() && name.trim()) return { role, name };
 }

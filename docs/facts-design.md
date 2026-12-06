@@ -303,8 +303,8 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
   searchable. A person's added entry is not taken out by a link. A new core document starts a fact reading of that
   document alone.
 - The fact reading is the only consumer of the survey’s document set.
-- **The first run** is a piece of the first pass, after the room is indexed, and its facts reading follows it.
-- **Recovered copy.** A copy is indexed and gets a first pass, so its first reading lists the copied facts by id, as any
+- **The first run** extends the key-information lookup after the room is indexed. The facts reading follows the survey.
+- **Recovered copy.** A copy is indexed, and its first reading lists the copied facts by id, as any
   reading lists a deal's facts, and does not make them again. The copy's core record takes the copy's own derived id
   (section 9), not a remapped one.
 - A deal with no core documents found has an empty set and no facts; the person adds documents.
@@ -315,7 +315,7 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
   facts beside findings and questions (it lists those kinds today), with who deleted each and when, and **Restore**.
   A re-run shows the model only the deal's live facts. A reading that names a deleted fact's id is refused. Any
   other reading is a new fact, so a deleted fact that a document states again comes back as a new fact, whichever
-  reading reads that document (a new document, a document added to the core set, a recovered copy's first pass, or
+  reading reads that document (a new document, a document added to the core set, a recovered copy's first reading, or
   **Update from Documents**). Stopping it would mean comparing names, which is a guess (CLAUDE.md, "Do the simplest
   thing that meets the ask"). It differs from a Q&A row, which has an exact key and brings the same question back; a
   fact has none. The person can delete the new fact again.
