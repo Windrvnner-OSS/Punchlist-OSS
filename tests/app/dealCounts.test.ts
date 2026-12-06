@@ -4,7 +4,7 @@ import { findingRows } from '../../src/app/findingRows';
 import { checklistRows } from '../../src/app/checklistView';
 import { memoItems } from '../../src/app/memo';
 import {
-  checkLine, checklistListCounts, checklistStandingCounts,
+  checkLine, checklistStandingCounts, firmListRows,
   checkLeftCount, findingCounts, indexingTotals, questionCounts,
   uncheckedChecklistCount,
 } from '../../src/app/dealCounts';
@@ -227,7 +227,8 @@ it('counts the firm lists for the selected layer and the latest check’s unfini
       items: ITEMS.slice(0, count).map(({ t }) => ({ text: t })),
     });
   }
-  expect(checklistListCounts(state, 'sector')).toEqual([{ name: 'Solar', n: 110 }, { name: 'Wind', n: 24 }]);
+  expect(firmListRows(state).filter((row) => row.layer === 'sector').map(({ name, items }) => ({ name, items })))
+    .toEqual([{ name: 'Solar', items: 110 }, { name: 'Wind', items: 24 }]);
   expect(uncheckedChecklistCount(state, deal)).toBe(1);
   expect(uncheckedChecklistCount(state, { ...deal, stage: 'indexing' })).toBe(0);
   const check = { at: updatedAt, offerDeep: null, left: { at: updatedAt, items: 21, findings: 12 } };

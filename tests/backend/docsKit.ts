@@ -115,6 +115,7 @@ interface PcOptions {
   shared?: Folder;
   atOnce?: number;
   index?: boolean;
+  onIndexed?: () => void;
 }
 export function pc(root: string, name: string, svc = new StandInService(), o: PcOptions = {}) {
   const sharedPath = path.join(root, 'shared');
@@ -131,7 +132,10 @@ export function pc(root: string, name: string, svc = new StandInService(), o: Pc
     ...(o.convert === null ? {} : { convert: o.convert ?? conv.convert }),
     folders: async () => o.folders ?? [path.join(root, 'vdr')],
     ...(o.foldersNow ? { foldersNow: o.foldersNow } : {}),
-    onIndexed: (d) => done.push(d),
+    onIndexed: (dealId) => {
+      done.push(dealId);
+      o.onIndexed?.();
+    },
     ...(o.atOnce ? { atOnce: o.atOnce } : {}),
     ...(o.index ? { index: wordIndex(local) } : {}),
   });

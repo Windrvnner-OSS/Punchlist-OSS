@@ -12,7 +12,12 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Credential } from '../backend/signInToken';
 import { retrier } from '../backend/retry';
-import { authorize, nonce, SIGN_IN_WAIT_MS, type BrowserSignIn } from './oauth';
+import { control } from '../control';
+import { accessToken, accountAccessError } from './accessToken';
+import { RefreshUnavailable } from './accountHost';
+import {
+  authorize, exchange, nonce, refusalCode, SIGN_IN_WAIT_MS, takeTurn, type BrowserSignIn,
+} from './oauth';
 import { verifyIdToken } from './idToken';
 import type { ChatgptSession, SessionStore } from './chatgptSession';
 
@@ -42,15 +47,6 @@ export interface ChatgptDeps {
 type Tokens = {
   access_token?: unknown; refresh_token?: unknown; id_token?: unknown; expires_in?: unknown; scope?: unknown;
 };
-
-const turns = new WeakMap<SessionStore, Promise<unknown>>();
-
-/** One sign-in or refresh at a time per session, so a rotating refresh token is never used twice at once. */
-function takeTurn<T>(store: SessionStore, run: () => Promise<T>): Promise<T> {
-  const turn = (turns.get(store) ?? Promise.resolve()).catch(() => undefined).then(run);
-  turns.set(store, turn);
-  return turn;
-}
 
 export function chatgptSignIn(deps: ChatgptDeps, io: BrowserSignIn): Promise<Credential> {
   return takeTurn(deps.store, () => signIn(deps, io));
@@ -110,22 +106,23 @@ async function browserSignIn(deps: ChatgptDeps, io: BrowserSignIn, session: Chat
   }
   await verifyIdToken(idToken, { issuer, audience: clientId, nonce: idNonce, fetch: go, signal: io.signal });
   io.signal.throwIfAborted();
-  const credential = credentialFrom(tokens);
+  const credential = accessToken(tokens, { error: accountAccessError });
   deps.store.write({ hostId: session.hostId, clientId, refreshToken: text(tokens.refresh_token) });
   return credential;
 }
 
-/** A renewal whose request can be sent again without asking the person to sign in. */
-export class RefreshUnavailable extends Error {
-  constructor() {
-    super('The account sign-in service could not be reached.');
-  }
-}
-
 /** Returns undefined for a spent refresh token, so sign-in continues in the browser. */
 async function refresh(
-  deps: ChatgptDeps, signal: AbortSignal, session: ChatgptSession,
+  deps: ChatgptDeps, caller: AbortSignal, session: ChatgptSession,
 ): Promise<Credential | undefined> {
+  // A sent exchange is not cancelled by the caller leaving, so a rotated token is still saved.
+  const serviceWait = AbortSignal.timeout(control.timings.modelWait);
+  const signal = AbortSignal.any([caller, serviceWait]);
+  // The service wait running out is an outage to retry; only the caller leaving ends the renewal (#1739).
+  const stopped = () => {
+    caller.throwIfAborted();
+    if (signal.aborted) throw new RefreshUnavailable();
+  };
   const issuer = deps.issuer ?? ISSUER;
   const go = deps.fetch ?? fetch;
   const form = {
@@ -133,14 +130,14 @@ async function refresh(
   };
   const retried = retrier({ sleep: (ms) => sleep(ms, undefined, { signal }) });
   const { reply, body } = await retried(() => {
-    signal.throwIfAborted();
-    return refreshExchange(go, `${issuer}/api/accounts/oauth/token`, form);
+    stopped();
+    return refreshExchange(go, `${issuer}/api/accounts/oauth/token`, form, serviceWait);
   }).catch((error: unknown) => {
-    signal.throwIfAborted();
+    stopped();
     throw error;
   });
   if (!reply.ok) {
-    signal.throwIfAborted();
+    stopped();
     const code = refusalCode(readRefusal(body));
     if (reply.status >= 400 && reply.status < 500 && code && TERMINAL.has(code)) {
       deps.store.write({ hostId: session.hostId, clientId: session.clientId });
@@ -151,17 +148,20 @@ async function refresh(
   const tokens = JSON.parse(body) as Tokens;
   // The old refresh token is spent. Save its replacement even if this attempt has been cancelled.
   deps.store.write({ ...session, refreshToken: text(tokens.refresh_token) ?? session.refreshToken });
-  signal.throwIfAborted();
-  return credentialFrom(tokens);
+  stopped();
+  return accessToken(tokens, { error: accountAccessError });
 }
 
 /** An exchange already sent stays on the session's turn through its body and any rotation write. */
-async function refreshExchange(go: typeof fetch, url: string, form: Record<string, string>) {
+async function refreshExchange(
+  go: typeof fetch, url: string, form: Record<string, string>, wait: AbortSignal,
+) {
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), SIGN_IN_WAIT_MS).unref();
+  const either = AbortSignal.any([deadline.signal, wait]);
   try {
     // Do not follow redirects or mistake their status for a network rejection.
-    const reply = await exchange(go, url, deadline.signal, form, 'manual')
+    const reply = await exchange(go, url, either, form, 'manual')
       .catch(() => { throw new RefreshUnavailable(); });
     if (reply.status >= 500 && reply.status < 600) {
       void reply.body?.cancel().catch(() => undefined);
@@ -181,26 +181,6 @@ function readRefusal(body: string): unknown {
   try { return JSON.parse(body) as unknown; } catch { return undefined; }
 }
 
-/** the machine-readable code of a refused token request, as a plain `error` string or an `error.code` */
-function refusalCode(body: unknown): string | undefined {
-  const error = (body as { error?: unknown } | null)?.error;
-  const code = typeof error === 'object' && error ? (error as { code?: unknown }).code : error;
-  return typeof code === 'string' ? code : undefined;
-}
-
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
 
-function exchange(
-  go: typeof fetch, url: string, signal: AbortSignal, form: Record<string, string>, redirect: RequestRedirect = 'error',
-) {
-  return go(url, { method: 'POST', body: new URLSearchParams(form), redirect, signal });
-}
-
-function credentialFrom(tokens: Tokens): Credential {
-  const token = text(tokens.access_token);
-  const seconds = tokens.expires_in;
-  if (!token || !/^[\x21-\x7e]+$/.test(token) || typeof seconds !== 'number' || seconds < 1) {
-    throw new Error('The account sign-in did not return a usable access token.');
-  }
-  return { token, kind: 'sso', expiresAt: Date.now() + seconds * 1000 };
-}
+export { RefreshUnavailable };

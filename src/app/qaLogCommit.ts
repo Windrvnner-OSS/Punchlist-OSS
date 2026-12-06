@@ -1,4 +1,4 @@
-import type { QaLog, Question } from '../domain/model';
+import type { QaLog, Question, UnreadLogRow } from '../domain/model';
 import { qaLogPath } from '../domain/qaLogPath';
 import { ok, type Result } from '../domain/result';
 import type { LogWrite } from '../domain/logWrite';
@@ -27,6 +27,7 @@ export type ExportOutcome =
        * nor reported in `clashed`
        */
       unmerged: number;
+      unread: UnreadLogRow[];
     }
   | { status: 'later'; by?: string }
   | { status: 'canceled'; logChanged?: true };
@@ -77,17 +78,17 @@ export function savedLogWrite(written: SavedTable, held: LogWrite['sent'], prior
 
 function lastLogWrite(
   store: Store, log: QaLog, saved: SavedLogWrite, sent: LogWrite['sent'], changed: LogWrite['sent'],
-  displaced: number, preserveMarks: boolean,
+  displaced: number, preserveMarks: boolean, unread: UnreadLogRow[],
 ): NonNullable<QaLog['last']> {
   const { archive, stamp, added, answered, updated } = saved;
   const count = Object.keys(changed).length;
   // #1739: Refresh the baseline without resetting Changed marks or the time they were seen.
-  if (!archive && !count && log.last) return { ...log.last, sent, stamp };
+  if (!archive && !count && log.last) return { ...log.last, sent, stamp, unread };
   const marks = preserveMarks && !count && log.last ? { at: log.last.at, changed: log.last.changed }
     : { at: store.services.clock.now(), changed };
   return {
     ...marks, stamp, archive, by: store.get().user?.name ?? '', sent,
-    wrote: { added, answered, updated, changed: count }, displaced,
+    wrote: { added, answered, updated, changed: count }, displaced, unread,
   };
 }
 
@@ -96,8 +97,7 @@ export async function finishLogWrite(
   qs: Question[], held: LogWrite['sent'], written: SavedTable, saved: SavedLogWrite,
 ): Promise<ExportResult & { retryTake?: true }> {
   const { plan, kept } = written;
-  const sent = new Map(Object.entries(held));
-  const { asked, clash } = keptClashes(written, qs, sent);
+  const { asked, clash } = keptClashes(written, qs);
   const settle = () => settleKeptLogEdits(files, log, kept, asked);
   const settleThen = async <E extends object>(result: E): Promise<E & { unmerged?: number }> => {
     const unmerged = await settle();
@@ -110,7 +110,7 @@ export async function finishLogWrite(
   const now: Record<string, Record<string, string>> = { ...held, ...plan.sent };
   // Mark questions whose changes were taken from the log.
   const changed: LogWrite['sent'] = {};
-  const took = await takeLogEdits(store, dealId, qs, plan, dealRev, { held, now, changed });
+  const took = await takeLogEdits(store, dealId, qs, written, dealRev, { held, now, changed });
   if (!took.ok) {
     if (took.error.kind === 'conflict') return { ...took, retryTake: true };
     return settleThen(took);
@@ -119,7 +119,7 @@ export async function finishLogWrite(
   const recordRev = logCommitRev(store, dealId, log);
   if (recordRev === undefined) return settleThen(ok(changedLog));
   const { archive, stamp, added, answered, updated } = saved;
-  const last = lastLogWrite(store, log, saved, now, changed, undo?.count ?? 0, !written.archive);
+  const last = lastLogWrite(store, log, saved, now, changed, undo?.count ?? 0, !written.archive, plan.unread);
   if (!sameContent(log.last, last)) {
     const rec = await store.dispatch(RecordQaLogExport, { dealId, name: log.name, last, dealRev: recordRev },
       { quiet: true });
@@ -129,6 +129,6 @@ export async function finishLogWrite(
   const clashed = clash;
   return { ...ok({
     status: 'written' as const, path: qaLogPath(log), archive, added, answered, updated,
-    changed: Object.keys(changed).length, clashed, unmerged,
+    changed: Object.keys(changed).length, clashed, unmerged, unread: plan.unread,
   }), stamp, undo };
 }

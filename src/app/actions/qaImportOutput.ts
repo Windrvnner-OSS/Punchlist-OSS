@@ -48,5 +48,6 @@ export const qaImportApplyOutput = z.object({
   ...counts,
   opId: z.string().optional(),
   skippedRows: z.array(skippedRow),
+  unread: z.array(z.string()).optional(),
   undo: z.object({ command: z.literal('undo imports'), handle: z.string(), count: z.number() }).optional(),
 });

@@ -47,7 +47,7 @@ const sharedNames = [
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
   'SearchDeal', 'PreviewUnresolved', 'RetryUnresolved', 'ApplyUnresolved',
   'ReadDocumentFile', 'ReadSheet', 'MakeDealMemo',
-  'ExportQuestions', 'ExportFindings', 'ExportItems', 'SignIn', 'TeamFolder', 'Model',
+  'ExportQuestions', 'ExportFindings', 'ExportItems', 'SignIn', 'TeamFolder', 'Model', 'StopHost',
   'AddFolders', 'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
   'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
   'UndoChecklistImport',
@@ -56,6 +56,7 @@ const sharedNames = [
 const publicNames = [
   ...sharedNames, ...confirming.filter((name) => !sharedNames.includes(name)), 'StopDraftAll',
   'Chat', 'Chats', 'AttachChatFile', 'Undo', 'DiscardOperation', 'Retry',
+  'DismissNotice', 'RunNotice', 'KeepText', 'ReadKeptText', 'DiscardKeptText',
 ];
 const cases = [
   ...privateNames.map((name) => ({ name, admitted: false })),

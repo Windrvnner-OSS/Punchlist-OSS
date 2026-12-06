@@ -473,7 +473,12 @@ export interface FamilyLinkProblem {
   recordId?: string;
   versions?: FamilyLinkVersion[];
 }
-export interface DocPlaceRef { folder: string; name: string }
+export interface DocPlaceRef {
+  folder: string;
+  name: string;
+  /** The last recorded place of a document no longer seen in the deal. */
+  gone?: true;
+}
 export interface DraftRef {
   doc: string;
   docId: string;
@@ -549,6 +554,7 @@ export interface SharedPlace {
 
 export interface SignInStatus {
   signedIn: boolean;
+  waiting: boolean;
   sso: boolean;
   apiKey: boolean;
   problem?: string;
