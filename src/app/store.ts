@@ -86,6 +86,7 @@ import { indexCommittedFolders } from './indexing';
 import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
+import { unsavedDraftWhy } from './commands/drafts';
 
 type Listener = (s: State) => void;
 
@@ -1045,7 +1046,8 @@ export class Store {
     const w = this.waitingReplies.get(requestOpId); if (!w) return;
     const key = replyKey(w.input); const entries = [...this.unwritten].filter(([, k]) => k === key).map(([id]) => id);
     for (const id of entries) this.unwritten.delete(id);                             // left pending in the journal, for the next start
-    this.stoppedReplies.set(requestOpId, { cmd: w.cmd, input: w.input, last: w.last, why: w.why, entries });
+    const why = unsavedDraftWhy(this.services, w);
+    this.stoppedReplies.set(requestOpId, { cmd: w.cmd, input: w.input, last: w.last, why, entries });
     this.endWait(requestOpId);
   }
   private endWait(requestOpId: string) {
