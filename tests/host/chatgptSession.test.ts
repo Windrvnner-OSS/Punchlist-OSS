@@ -21,9 +21,10 @@ describe('file session', () => {
     expect(fileSession(file()).read()).toEqual(session);
   });
 
-  it.skipIf(process.platform === 'win32')('keeps the file for its owner only', () => {
+  it('keeps the file for its owner only where the system has file modes', () => {
     fileSession(file()).write(session);
-    expect(fs.statSync(file()).mode & 0o777).toBe(0o600);
+    // Windows has no such modes; its folder rules apply instead
+    if (process.platform !== 'win32') expect(fs.statSync(file()).mode & 0o777).toBe(0o600);
   });
 
   it('leaves no working files beside the saved one', () => {
