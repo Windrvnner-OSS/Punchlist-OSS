@@ -3,11 +3,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { resultValue } from '../../src/domain/result';
-import { accountSignInOn, chatgptHost, type ChatgptHost } from '../../src/host/chatgptHostSignIn';
+import { accountSignInOn, chatgptHost } from '../../src/host/chatgptHostSignIn';
+import type { AccountHost } from '../../src/host/accountHost';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
 
-const open: ChatgptHost[] = [];
+const open: AccountHost[] = [];
 afterEach(() => { for (const host of open.splice(0)) host.close(); });
 
 function setup(expiresIn = 3600, gate?: Promise<void>) {
@@ -31,7 +32,9 @@ function setup(expiresIn = 3600, gate?: Promise<void>) {
   const host = chatgptHost({ holder, store, fetch: fetcher, issuer: ISSUER, port: 0 });
   open.push(host);
   asked.renew = () => { void host.renew(); };
-  const signin = hostSignIn({ holder, validate: async () => ({ ok: true, value: undefined }), chatgpt: host });
+  const signin = hostSignIn({
+    holder, account: host, apiKey: false, validate: async () => ({ ok: true, value: undefined }),
+  });
   const status = async () => resultValue(await signin.status());
   const start = async (connection?: AbortSignal) => {
     expect(await signin.signIn(connection)).toEqual({ ok: true, value: undefined });

@@ -7,9 +7,7 @@ import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
 import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
-import { accountSignInOn, chatgptHost } from './chatgptHostSignIn';
-import { memorySession } from './chatgptSession';
-import { hostAccount } from './hostAccount';
+import { configuredAccount, hostAccount } from './hostAccount';
 import { hostKeyProbe, hostModelOptions, realBuild } from './hostModel';
 import { hostSetup } from './hostSetup';
 import { hostSignIn } from './hostSignIn';
@@ -109,11 +107,10 @@ function reportFailure(error: unknown) {
 function hostModelAccess(real: boolean) {
   const asked: { renew?: () => void } = {};
   const holder = tokenHolder({ waitMs: 0, needed: () => asked.renew?.() });
-  // #1875: The ChatGPT account session is kept in this host's memory only.
-  const account = real && accountSignInOn(control) ? chatgptHost({ holder, store: memorySession() }) : undefined;
+  const account = configuredAccount(real, control, holder);
   asked.renew = () => { void account?.renew(); };
   const validate = (key: string) => validateKey(key, (token) => hostKeyProbe(token));
-  const methods = account ? { chatgpt: account } : hostAccount(real);
+  const methods = account ? { account } : hostAccount(real);
   return { holder, signin: hostSignIn({ holder, validate, ...methods }) };
 }
 

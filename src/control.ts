@@ -268,9 +268,9 @@ const SPEC = {
     thorough: flag(true, 'Offer Thorough in the model picker. The model behind it is models.thorough.'),
   },
   signIn: {
-    sso: flag(true, "Offer single sign-on: available on the configured gateway or cloud providers."),
+    sso: flag(true, "Offer single sign-on: available on supported providers."),
     apiKey: flag(true, 'Offer signing in with a provider API key or a North developer token.'),
-    clientId: text('', 'The public OAuth client ID of the gateway, Azure (a UUID) or Vertex AI sign-in.', 0, 300),
+    clientId: text('', 'Public OAuth client ID for gateway, Azure (a UUID), Vertex AI, or North sign-in.', 0, 300),
   },
   blackline: {
     pipeline: choice<'A' | 'B'>(
@@ -698,10 +698,11 @@ const ACROSS: ((c: Control) => string | null)[] = [
   (c) => c.picker.fast || c.picker.standard || c.picker.thorough ? null : 'picker.fast, picker.standard and picker.thorough cannot all be off: the model picker needs one',
   (c) => c.signIn.sso || c.signIn.apiKey ? null : 'signIn.sso and signIn.apiKey cannot both be off, or nobody could sign in',
   cloudProblem,
-  // Direct services still require a key.
+  // Direct services without account sign-in still require a key.
   (c) => c.models.service !== 'chatgpt' || !c.signIn.apiKey ? null
     : "signIn.apiKey must be off with models.service 'chatgpt': it signs in with the account",
-  (c) => isCloudProvider(c.models.service) || c.signIn.apiKey ? null
+  (c) => isCloudProvider(c.models.service) || c.signIn.apiKey
+    || (c.models.service === 'north' && c.signIn.sso && !!c.signIn.clientId) ? null
     : `signIn.apiKey cannot be off with models.service '${c.models.service}': that service requires an API key`,
   (c) => c.models.service !== 'north' && c.models.service !== 'openai' || c.models.address ? null
     : `models.service '${c.models.service}' needs models.address set`,

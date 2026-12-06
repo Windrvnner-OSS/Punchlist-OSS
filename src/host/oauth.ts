@@ -17,13 +17,15 @@ interface OAuthOptions {
   authorize: string;
   token: string;
   clientId: string;
-  scope: string;
+  scope?: string;
   prompt?: string;
   redirectHost?: 'localhost';
   /** the callback's path; '/' unless the provider fixes another (#1739) */
   redirectPath?: string;
   /** a port to try first; another free one is used when it is taken (#1739) */
   preferredPort?: number;
+  /** A registered loopback port that must also be used when the browser callback is pasted. */
+  registeredPort?: number;
   /** more parameters on the authorization address */
   extraAuthorize?: Record<string, string>;
 }
@@ -44,9 +46,7 @@ export async function oauthSignIn(o: OAuthOptions, io: BrowserSignIn): Promise<C
   const form = new URLSearchParams({
     grant_type: 'authorization_code', client_id: o.clientId, code, code_verifier: verifier, redirect_uri: redirectUri,
   });
-  const reply = await (io.fetch ?? fetch)(o.token, {
-    method: 'POST', body: form, redirect: 'error', signal: io.signal,
-  });
+  const reply = await exchange(io.fetch ?? fetch, o.token, io.signal, form);
   if (!reply.ok) throw new Error('The identity provider refused the authorization code.');
   const result = await reply.json() as { access_token?: unknown; expires_in?: unknown; token_type?: unknown };
   const { access_token: token, token_type: tokenType, expires_in: lifetime } = result;
@@ -127,14 +127,15 @@ export async function authorize(
   // The callback or cancellation can arrive while the OS is still opening the browser.
   void result.catch(() => {});
   try {
-    await listen(server, o.preferredPort, io.signal);
-    origin = `http://${o.redirectHost ?? HOST}:${(server.address() as AddressInfo).port}`;
+    const port = await callbackPort(server, o, io);
+    origin = `http://${o.redirectHost ?? HOST}:${port}`;
     const redirectUri = path === '/' ? origin : `${origin}${path}`;
     const url = new URL(o.authorize);
     const challenge = createHash('sha256').update(verifier).digest('base64url');
     const parameters = {
-      client_id: o.clientId, redirect_uri: redirectUri, scope: o.scope, response_type: 'code',
+      client_id: o.clientId, redirect_uri: redirectUri, response_type: 'code',
       state, code_challenge: challenge, code_challenge_method: 'S256', ...(o.prompt ? { prompt: o.prompt } : {}),
+      ...(o.scope === undefined ? {} : { scope: o.scope }),
       ...o.extraAuthorize,
     };
     for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
@@ -145,6 +146,24 @@ export async function authorize(
     server.close();
     if (io.signal.aborted) server.closeAllConnections();
   }
+}
+
+/** Registered clients keep their redirect even when the caller must paste the browser's final address. */
+async function callbackPort(server: Server, options: OAuthOptions, io: BrowserSignIn): Promise<number> {
+  const { registeredPort, preferredPort } = options;
+  if (registeredPort === undefined) {
+    await listen(server, preferredPort, io.signal);
+    return (server.address() as AddressInfo).port;
+  }
+  server.listen(registeredPort, HOST);
+  try {
+    await once(server, 'listening', { signal: io.signal });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    const cannotListen = code === 'EADDRINUSE' || code === 'EPERM' || code === 'EACCES';
+    if (!io.pasted || !cannotListen) throw error;
+  }
+  return registeredPort;
 }
 
 /** an address as a URL, or undefined for text that is not one; a browser may show it without its `http://` start */
@@ -167,4 +186,26 @@ async function listen(server: Server, preferred: number | undefined, signal: Abo
   }
   server.listen(0, HOST);
   await once(server, 'listening', { signal });
+}
+
+const turns = new WeakMap<object, Promise<unknown>>();
+
+/** One sign-in or refresh at a time per session, so a rotating refresh token is never used twice at once. */
+export function takeTurn<T>(store: object, run: () => Promise<T>): Promise<T> {
+  const turn = (turns.get(store) ?? Promise.resolve()).catch(() => undefined).then(run);
+  turns.set(store, turn);
+  return turn;
+}
+
+/** the machine-readable code of a refused token request, as a plain `error` string or an `error.code` */
+export function refusalCode(body: unknown): string | undefined {
+  const error = (body as { error?: unknown } | null)?.error;
+  const code = typeof error === 'object' && error ? (error as { code?: unknown }).code : error;
+  return typeof code === 'string' ? code : undefined;
+}
+
+export function exchange(
+  go: typeof fetch, url: string, signal: AbortSignal, form: Record<string, string> | URLSearchParams,
+) {
+  return go(url, { method: 'POST', body: new URLSearchParams(form), redirect: 'error', signal });
 }

@@ -1,0 +1,233 @@
+// @vitest-environment node
+import { createHash } from 'node:crypto';
+import { Server } from 'node:net';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { tokenHolder } from '../../src/backend/signInToken';
+import { control } from '../../src/control';
+import { resultValue, ok } from '../../src/domain/result';
+import { configuredAccount } from '../../src/host/hostAccount';
+import { hostSignIn } from '../../src/host/hostSignIn';
+import { hostServices } from '../../src/host/runtime';
+import { deferred } from '../fixtures/deferred';
+import { withCatalogHost } from './dispatchCatalogFixture';
+
+const origin = 'https://north.example.test';
+const config = {
+  ...control,
+  models: { ...control.models, service: 'north' as const, address: origin },
+  signIn: { ...control.signIn, apiKey: true, sso: true, clientId: 'public-client' },
+};
+const open: (() => void)[] = [];
+afterEach(() => {
+  for (const close of open.splice(0)) close();
+  vi.restoreAllMocks();
+});
+
+interface Scenario {
+  refuseCode?: boolean;
+  refuseRefresh?: boolean;
+  expired?: boolean;
+  requireBasic?: boolean;
+  deadline?: () => AbortSignal;
+  refreshGate?: Promise<void>;
+}
+
+function setup(scenario: Scenario = {}) {
+  const { refuseCode, refuseRefresh, expired, requireBasic, deadline, refreshGate } = scenario;
+  const holder = tokenHolder({ waitMs: 0 });
+  const grants: string[] = [];
+  let link: URL;
+  const exp = Math.floor(Date.now() / 1000) + (expired ? -1 : 3600);
+  const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`;
+  const fetcher: typeof fetch = async (url, init) => {
+    const body = init?.body as URLSearchParams;
+    expect(url).toBe(`${origin}/api/oauth/token`);
+    expect(init?.method).toBe('POST');
+    expect(body.get('client_id')).toBe('public-client');
+    expect(new Headers(init?.headers).has('authorization')).toBe(false);
+    expect(body.has('client_secret')).toBe(false);
+    const grant = body.get('grant_type')!;
+    grants.push(grant);
+    if (requireBasic) {
+      return Response.json({ error: 'invalid_client' }, {
+        status: 401, headers: { 'www-authenticate': 'Basic' },
+      });
+    }
+    if (grant === 'authorization_code') {
+      expect(body.get('code')).toBe('test-code');
+      expect(body.get('redirect_uri')).toBe(link.searchParams.get('redirect_uri'));
+      const challenge = createHash('sha256').update(body.get('code_verifier')!).digest('base64url');
+      expect(challenge).toBe(link.searchParams.get('code_challenge'));
+    } else {
+      expect(body.get('refresh_token')).toBe(`refresh-${grants.length - 1}`);
+      await refreshGate;
+    }
+    if (grant === 'authorization_code' ? refuseCode : refuseRefresh) {
+      return Response.json({ error: 'invalid_grant', error_description: 'test-code' }, { status: 400 });
+    }
+    return Response.json({ access_token: jwt, refresh_token: `refresh-${grants.length}` });
+  };
+  const account = configuredAccount(true, config, holder, { fetch: fetcher, deadline });
+  const signin = hostSignIn({ holder, account, apiKey: true, validate: async () => ok(undefined) });
+  open.push(signin.close);
+  const status = async () => resultValue(await signin.status());
+  function approved(address: string) {
+    link = new URL(address);
+    expect(link.origin + link.pathname).toBe(`${origin}/api/oauth/authorize`);
+    expect(link.searchParams.get('client_id')).toBe('public-client');
+    expect(link.searchParams.get('response_type')).toBe('code');
+    expect(link.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(link.searchParams.has('scope')).toBe(false);
+    const callback = new URL(link.searchParams.get('redirect_uri')!);
+    expect(callback.href).toBe('http://127.0.0.1:8765/callback');
+    callback.searchParams.set('state', link.searchParams.get('state')!);
+    callback.searchParams.set('code', 'test-code');
+    return callback;
+  }
+  async function start() {
+    expect((await signin.signIn()).ok).toBe(true);
+    return approved((await status()).link!);
+  }
+  return { account, approved, grants, holder, jwt, signin, start, status };
+}
+
+it('exchanges a loopback code without a second login command', async () => {
+  const { holder, jwt, start, status } = setup();
+  expect((await fetch(await start())).ok).toBe(true);
+  await expect.poll(status).toMatchObject({ signedIn: true });
+  expect(await holder.get()).toBe(jwt);
+});
+
+it('rotates the refresh token on each renewal', async () => {
+  const { account, holder, grants, jwt, signin, start, status } = setup();
+  expect(await status()).toMatchObject({ sso: true, apiKey: true });
+  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  expect(await holder.get()).toBe(jwt);
+  await account!.renew();
+  await account!.renew();
+  expect(grants).toEqual(['authorization_code', 'refresh_token', 'refresh_token']);
+});
+
+it('rejects the wrong state and accepts a pasted callback once', async () => {
+  const { grants, signin, start } = setup();
+  const callback = await start();
+  const wrong = new URL(callback);
+  wrong.searchParams.set('state', 'wrong');
+  expect((await signin.complete!(wrong.href)).ok).toBe(false);
+  expect(grants).toEqual([]);
+  expect((await signin.complete!(callback.href)).ok).toBe(true);
+  expect((await signin.complete!(callback.href)).ok).toBe(false);
+});
+
+it('does not reuse a refused authorization code or return the refusal body', async () => {
+  const { grants, signin, start } = setup({ refuseCode: true });
+  const callback = await start();
+  const refused = await signin.complete!(callback.href);
+  expect(refused.ok).toBe(false);
+  expect(JSON.stringify(refused)).not.toContain('test-code');
+  expect((await signin.complete!(callback.href)).ok).toBe(false);
+  expect(grants).toEqual(['authorization_code']);
+});
+
+it('drops the pending link at the timeout', async () => {
+  const deadline = new AbortController();
+  const { grants, signin, start, status } = setup({ deadline: () => deadline.signal });
+  const callback = await start();
+  deadline.abort(new DOMException('Timed out', 'TimeoutError'));
+  await vi.waitFor(async () => expect((await status()).link).toBeUndefined());
+  expect((await signin.complete!(callback.href)).ok).toBe(false);
+  expect(grants).toEqual([]);
+});
+
+it('cancels the pending attempt when a developer token is accepted', async () => {
+  const { account, grants, signin, start, holder } = setup();
+  const callback = await start();
+  expect((await signin.paste('developer-token')).ok).toBe(true);
+  expect((await signin.complete!(callback.href)).ok).toBe(false);
+  await account!.renew();
+  expect(grants).toEqual([]);
+  expect(await holder.get()).toBe('developer-token');
+});
+
+it('does not offer North account sign-in without a client ID or when SSO is off', () => {
+  const holder = tokenHolder({ waitMs: 0 });
+  for (const settings of [{ clientId: '' }, { sso: false }]) {
+    expect(configuredAccount(true, { ...config, signIn: { ...config.signIn, ...settings } }, holder))
+      .toBeUndefined();
+  }
+});
+
+it('drops the callback when the host aborts the attempt', async () => {
+  const { grants, signin, start, status } = setup();
+  const callback = await start();
+  signin.close();
+  expect((await status()).link).toBeUndefined();
+  expect((await signin.complete!(callback.href)).ok).toBe(false);
+  expect(grants).toEqual([]);
+});
+
+it('opens a new approval after a refused refresh and never submits that token again', async () => {
+  const { account, grants, signin, start, status } = setup({ refuseRefresh: true });
+  const callback = await start();
+  expect((await signin.complete!(callback.href)).ok).toBe(true);
+  await account!.renew();
+  expect((await status()).link).toBeDefined();
+  expect((await signin.complete!(callback.href)).ok).toBe(false);
+  await start();
+  expect(grants).toEqual(['authorization_code', 'refresh_token']);
+});
+
+it('does not accept a JWT whose expiry has already passed', async () => {
+  const { holder, signin, start } = setup({ expired: true });
+  expect((await signin.complete!((await start()).href)).ok).toBe(false);
+  expect(holder.signedIn()).toBe(false);
+});
+
+it('does not retry a code exchange with Basic authentication when challenged', async () => {
+  const { grants, signin, start } = setup({ requireBasic: true });
+  expect((await signin.complete!((await start()).href)).ok).toBe(false);
+  expect(grants).toEqual(['authorization_code']);
+});
+
+it('keeps the registered redirect usable by paste when the loopback port is occupied', async () => {
+  vi.spyOn(Server.prototype, 'listen').mockImplementationOnce(function (this: Server) {
+    queueMicrotask(() => this.emit('error', Object.assign(new Error('Port in use'), { code: 'EADDRINUSE' })));
+    return this;
+  });
+  const { signin, start } = setup();
+  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+});
+
+it('joins a refresh already in flight instead of exchanging the same rotating token twice', async () => {
+  const gate = deferred<void>();
+  const { account, grants, signin, start } = setup({ refreshGate: gate.promise });
+  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  const renewal = account!.renew();
+  await expect.poll(() => grants).toEqual(['authorization_code', 'refresh_token']);
+  const login = signin.signIn();
+  gate.resolve();
+  await renewal;
+  expect((await login).ok).toBe(true);
+  expect(grants).toEqual(['authorization_code', 'refresh_token']);
+});
+
+it('starts and finishes North account sign-in through the existing catalog command', async () => {
+  const { approved, jwt, signin } = setup();
+  await withCatalogHost(async (host) => {
+    const session = createCatalogSession(host.active()!.store);
+    try {
+      const started = resultValue(await session.dispatch({ name: 'SignIn', input: { sso: true } }));
+      expect(started).toMatchObject({ kind: 'action', data: { signedIn: false, sso: true } });
+      const callback = approved((started as { data: { link: string } }).data.link).href;
+      const finished = await session.dispatch({ name: 'SignIn', input: { callback } });
+      expect(finished).toEqual({
+        ok: true, value: { kind: 'action', data: { signedIn: true, sso: true, apiKey: true } },
+      });
+      expect(JSON.stringify(finished)).not.toContain(jwt);
+      expect(JSON.stringify(finished)).not.toContain(callback);
+    } finally {
+      session.dispose();
+    }
+  }, undefined, (backend) => ({ ...hostServices(backend), signin }));
+});

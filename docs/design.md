@@ -36,9 +36,9 @@ build. If no host is running, either form reports that and leaves it stopped.
 ## Sign-in and files
 
 `login` reads a key through hidden input or stdin, never from an argument. A provider that uses account
-authorization can be selected with `login --sso`. For a ChatGPT account, open the returned link and use
-`login --callback` to enter the final browser address if loopback cannot reach the host. Keys and callback URLs never
-appear in command results.
+authorization can be selected with `login --sso`. For ChatGPT and configured North accounts, open the returned link
+and use `login --callback` to enter the final browser address if loopback cannot reach the host. Keys and callback
+URLs never appear in command results.
 
 If the model service refuses a credential during a command, use `login` in another terminal to let the command
 continue, or press Ctrl-C to stop waiting. `login --status` reports `waiting` while requests wait for new credentials.

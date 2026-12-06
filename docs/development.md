@@ -64,11 +64,12 @@ in `tests/cli/proof/standIn.ts` and runs commands in separate processes against 
 2,376-question Q&A log, document and checklist work, drafting, exports and two PCs with 120 conflicts. The proof
 guard requires a scenario or a stated reason for every public typed name. The workbook cases require LibreOffice.
 
-For ChatGPT account setup, `login --sso` starts an attempt and prints the link, `login --status` checks it, and
+For ChatGPT or North account setup, `login --sso` starts an attempt and prints the link, `login --status` checks it, and
 `login --callback` reads the completed browser address through hidden input or stdin if loopback did not reach the
 host. The account is kept for the life of the host. `login --status` exposes the host’s `waiting` flag when a
 request is paused on credential replacement. `tests/host/signInShared.test.ts` exercises replacement from a
-second connection, disconnect, and host shutdown.
+second connection, disconnect, and host shutdown. See [North setup](requirements.md#north-cohere) for client
+registration. `tests/host/northAccount.test.ts` uses a stand-in for the token endpoint.
 
 The workflow checks on GitHub cover static checks, the test shards and the full CLI suite on Linux. Windows runs
 `npx vitest run tests/host tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts` for the host proofs,

@@ -65,12 +65,15 @@ export function tokenReply(over: {
 
 export function memoryStore(initial?: ChatgptSession) {
   const writes: ChatgptSession[] = [];
+  let kept = initial;
   const store: SessionStore & { fail: boolean } = {
     fail: false,
-    read: () => writes.at(-1) ?? initial,
+    read: () => kept,
+    clear() { kept = undefined; },
     write(session) {
       if (store.fail) throw new Error('the sign-in could not be saved');
-      writes.push(structuredClone(session));
+      kept = structuredClone(session);
+      writes.push(kept);
     },
   };
   return { store, writes };
