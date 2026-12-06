@@ -1,8 +1,6 @@
 # dependencies and builds
 node_modules/
-dist/
-dist-desktop/
-dist-desktop-test/
+dist-cli/
 *.tsbuildinfo
 
 # secrets: the Claude API key lives in .env, never in git
@@ -10,17 +8,13 @@ dist-desktop-test/
 .env.*
 !.env.example
 
-# output: screenshots, videos, logs, zips and one-off mock-up scripts stay on disk only
+# Local test and build output
 out/
 *.log
 .DS_Store
 
-# LibreOffice copied in for the installer (see vendor/libreoffice/README.md)
-vendor/libreoffice/*
-!vendor/libreoffice/README.md
-
-# Offline meaning model payloads staged for the Windows installer
+# Offline model files are staged separately.
 vendor/meaning-models/*
 !vendor/meaning-models/README.md
 !vendor/meaning-models/SHA256SUMS
-dist-cli/
+.vitest/

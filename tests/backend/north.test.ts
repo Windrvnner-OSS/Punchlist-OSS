@@ -10,7 +10,7 @@ import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
 import { Mem } from './reviewKit';
 import type { Converter } from '../../src/backend/convert';
-import { modelService } from '../../src/desktop/model';
+import { modelService } from '../../src/backend/model';
 import { commentWorkbook } from './fixtures/commentWorkbook';
 
 const TIERS = { fast: 'model-fast', standard: 'model-standard', thorough: 'model-thorough' };
@@ -220,6 +220,12 @@ describe('failures', () => {
     const off = northService({ address: 'https://north.example.com', token: tokenHolder({ waitMs: 100, token: 'good-token' }), models: TIERS, fetch: refused, sleep: async () => {} });
     await expect(off.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' }); expect(n).toBe(3);   // never sent, so a chat is tried again too
   });
+  it('retries a model-list read if the response body disconnects after headers', async () => {
+    const { north, svc } = await setUp();
+    north.faults.push({ path: '/v2/models', dropBody: true });
+    expect(await svc.models()).toMatchObject({ default: TIERS.standard });
+    expect(north.seen.filter(({ path }) => path === '/v2/models')).toHaveLength(3);
+  });
   it('busy (429, 503) is waited out as North asks, then tried again', async () => {
     const north = await northStandIn(); close = north.close; const waits: number[] = [];
     const svc = northService({ address: north.address, token: tokenHolder({ waitMs: 100, token: 'good-token' }), models: TIERS, sleep: async (ms) => { waits.push(ms); } });
@@ -255,7 +261,7 @@ describe('the file store', () => {
     sheets: async () => [{ name: 'Debt & Cash', grid: [['Item', 'Value'], ['Senior', '412.5']] }],
   });
 
-  it('uploads the spreadsheet grid and comments as a text file through the desktop model', async () => {
+  it('uploads the spreadsheet grid and comments as a text file through the model service', async () => {
     const { north, holder } = await setUp();
     const { service } = modelService({ service: 'north', address: north.address, token: holder, convert });
     const id = await service.upload({ name: 'Model.xlsx', bytes: commentWorkbook(1, 2) });

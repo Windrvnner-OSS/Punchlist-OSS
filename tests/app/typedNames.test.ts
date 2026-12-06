@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest';
-import { catalogPolicy, hostedPolicy, mcpEnabled } from '../../src/app/catalogPolicy';
+import { mcpEnabled } from '../../src/app/catalogPolicy';
+import { describeCatalog } from '../../src/app/catalog';
 import { entryFor, TYPED_NAMES } from '../../src/app/typedNames';
 
-const policyNames = new Set(catalogPolicy.map(([name]) => name));
-const isPublic = (entry: string) => hostedPolicy(entry) !== undefined;
+const publicNames = describeCatalog().map(({ name }) => name);
+const policyNames = new Set(publicNames);
 const spellings = TYPED_NAMES.flatMap(({ name, aliases }) => [name, ...aliases]);
 
 test('every public catalog entry is named by exactly one typed name', () => {
@@ -11,7 +12,6 @@ test('every public catalog entry is named by exactly one typed name', () => {
   for (const { name, entries } of TYPED_NAMES) {
     for (const entry of entries) owners.set(entry, [...(owners.get(entry) ?? []), name]);
   }
-  const publicNames = catalogPolicy.map(([entry]) => entry).filter(isPublic);
   expect(publicNames.filter((entry) => !owners.has(entry))).toEqual([]);
   expect([...owners].filter(([, names]) => names.length > 1)).toEqual([]);
 });
@@ -27,14 +27,8 @@ test('a typed name or alias is at most two plain words', () => {
 
 test('a planned row has an entry that is not public yet, and every other row has none', () => {
   for (const { name, entries, planned } of TYPED_NAMES) {
-    const notYet = entries.filter((entry) => !isPublic(entry));
+    const notYet = entries.filter((entry) => !policyNames.has(entry));
     expect(notYet.length > 0, name).toBe(planned === true);
-  }
-});
-
-test('an entry the table names exists, unless its row is planned for a later step', () => {
-  for (const { name, entries, planned } of TYPED_NAMES) {
-    if (!planned) expect(entries.filter((entry) => !policyNames.has(entry)), name).toEqual([]);
   }
 });
 

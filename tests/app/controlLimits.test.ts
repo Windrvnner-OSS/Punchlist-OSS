@@ -24,7 +24,6 @@ const RETRIES: Limit[] = [
   ['timings.processWait', 5 * MINUTE, 10 * SECOND, null],
   ['timings.recordWait', 2 * SECOND, SECOND, null],
   ['limits.replanNow', 10, 1, null],
-  ['limits.ssoTries', 3, 1, null],
   ['timings.convertWait', 2 * MINUTE, 10 * SECOND, null],
 ];
 

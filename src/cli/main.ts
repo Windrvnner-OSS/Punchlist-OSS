@@ -28,7 +28,7 @@ export interface CatalogClient {
   confirm(receipt: string, answer: ConfirmationAnswer): Promise<Result<ActionOutcome>>;
 }
 
-export interface Deps {
+interface Deps {
   argv: string[];
   home: string;
   cwd?: string;
@@ -223,7 +223,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   if (stray) {
     return report.usage(row.name, `Unknown flag --${stray}. Run \`punchlist ${row.name} --help\` for its flags.`);
   }
-  // an entry with its own `base` input (the editor snapshot) takes `--base` as that input, not as a revision
+  // An entry with its own `base` input takes `--base` as that input, not as a revision.
   const ownsBase = allowedFlagNames(row.entries.map((name) => schemaOf(deps, name))).has('base');
   const global = GLOBAL_FLAGS.filter((name) => !(ownsBase && name === 'base'));
   const args: Parsed = {
@@ -256,7 +256,7 @@ async function loadDeals(client: CatalogClient, home: string): Promise<Result<Nu
 
 /** `login`: the key, or the pasted sign-in address, comes from a hidden prompt or a pipe, never an argument (#1739). */
 async function login(context: Context): Promise<number> {
-  const { deps, client, report, row, args } = context;
+  const { client, report, row, args } = context;
   const sso = args.booleans.has('sso');
   const callback = args.booleans.has('callback');
   const status = args.booleans.has('status');
@@ -267,6 +267,16 @@ async function login(context: Context): Promise<number> {
     return report.show(row.name, null, await client.dispatch({ name: row.entries[0], input: { status: true } }));
   }
   if (sso) return startAccountSignIn(context);
+  if (callback) return submitSignInSecret(context, true);
+  const result = await client.dispatch({ name: row.entries[0], input: { status: true } });
+  if (!result.ok) return report.show(row.name, null, result);
+  const methods = result.value.kind === 'action' ? result.value.data as { apiKey?: boolean; sso?: boolean } : undefined;
+  if (methods?.apiKey) return submitSignInSecret(context, false);
+  if (methods?.sso) return startAccountSignIn(context);
+  return report.show(row.name, null, fail(invalid('No sign-in method is available.')));
+}
+
+async function submitSignInSecret({ deps, client, report, row }: Context, callback: boolean): Promise<number> {
   const label = callback ? 'Sign-in address: ' : 'API key: ';
   const secret = await readSecret(deps.io.stdin, deps.io.stderr, label);
   if (!secret.ok) return report.show(row.name, null, secret);
@@ -475,7 +485,7 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   const given = [command.deal, command.base, command.file].some((value) => value !== undefined);
   const loginSwitches = [...args.booleans].filter((name) => !['sso', 'callback', 'status'].includes(name));
   if (command.row.name === 'login' && (args.words.length + args.flags.size + loginSwitches.length > 0 || given)) {
-    return report.usage('login', 'login takes no arguments: the key is asked for at a prompt');
+    return report.usage('login', 'Pass the key or sign-in address through the prompt or stdin, not as an argument.');
   }
   if (command.row.name === 'login') return login(context);
   if (command.row.name === 'open') return openDeal(context);

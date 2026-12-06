@@ -1,13 +1,13 @@
 import { realpathSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
-import { dataRoomPathPattern, fullDataRoomPathMessage, isFullDataRoomPath } from '../domain/dataRoomPath';
+import { fullDataRoomPathMessage, isFullDataRoomPath } from '../domain/dataRoomPath';
 import { fail, failedAs, invalid, ok, type Result } from '../domain/result';
 
 export type PathStyle = 'win32' | 'posix';
 type PathResolver = (value: unknown) => Result<unknown>;
 
 function resolvePosixFolderPath(value: string, cwd: string): Result<string> {
-  if (dataRoomPathPattern.test(value)) return ok(value);
+  if (isFullDataRoomPath(value, 'posix')) return ok(value);
   const parts = value.split('/');
   const parent = parts.lastIndexOf('..');
   if (parent < 0) return ok(posix.resolve(cwd, value));

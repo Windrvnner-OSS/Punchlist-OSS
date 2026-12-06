@@ -1,6 +1,6 @@
 /**
  * Ports: the seams between the application and the outside world. The demo
- * ships adapters for the browser; the production backend ships its own
+ * uses test adapters and the production Node backend
  * adapters for the same interfaces. Nothing above this file knows which is
  * in use. Every method returns a Result rather than throwing.
  */
@@ -81,7 +81,7 @@ export interface Repository {
 export type PhraseItem = { kind: 'gap' | 'finding'; id: string; what: string; need: string };
 
 export type RankedDocuments = { items: RankedDocument[]; meaningIndex: MeaningIndexStatus };
-export type RankedDocument = { docId: string; name: string; folder: string; rank: number };
+type RankedDocument = { docId: string; name: string; folder: string; rank: number };
 
 export interface AiService {
   usageLog(filter?: UsageFilter): Promise<UsageEntry[]>;
@@ -108,7 +108,7 @@ export interface AiService {
     attachments?: DocumentRef[];
     runId?: string;
     thread?: ModelThread;
-    /** the conversation, as the window names it: a folder read carries on within it */
+    /** the conversation, as the caller names it: a folder read carries on within it */
     conversation?: string;
   }): Promise<Result<{
     text: string;
@@ -148,7 +148,7 @@ export interface AiService {
   memo?(dealId: string): Promise<Result<{ summary: string[]; ratings: Record<string, import('../domain/memo').Rating>; /** the open findings grouped into risks, the key ones written up (domain/memo `RiskGroup`); absent from a service that does not group them */ risks?: import('../domain/memo').RiskGroup[] }>>;
   /**
    * Optional. Whether an answer from a conversation addresses a question on the deal, asked only when a
-   * person presses the button on a suggested open question. The backend judges from the two texts, with no documents,
+   * person requests a check on a suggested open question. The backend judges from the two texts, with no documents,
    * and chooses the model. Only a verdict for the person to read, `why` in one short sentence: it changes nothing.
    */
   addresses?(input: { dealId: string; question: string; answer: string }): Promise<Result<{ verdict: 'yes' | 'partly' | 'no'; why: string }>>;
@@ -175,7 +175,7 @@ export interface AiService {
   /**
    * Optional. Given the top of each sheet of a spreadsheet, propose where the Q&A table is: which sheet, which row holds the
    * headings, and which heading is which field (by the heading's own text). It is a proposal only: the app checks it against
-   * the file, shows it in the import dialog, and the person can change every part before importing.
+   * the file, reports it in the import preview, and the person can change every part before importing.
    *
    * The backend decides how to ask: from `sheets` (the top rows as text, which keeps exact row numbers), or by uploading
    * `bytes` the way other documents are. No model is named: this is a small job for the backend's cheapest model.
@@ -201,7 +201,8 @@ export interface AiService {
    * with no document that settles it (`need` says what would), or an open finding (`what` is its title, `need` its next
    * step). Each question asks plainly for what would settle it, in the deal team's voice. A reply cut off or
    * missing items is asked for again in smaller parts; an item that gets no question even when asked alone is null, for
-   * the dialog to name, and the run fails only when no item got one (linking design, section 13). The fast model's job.
+   * the preview to identify, and the run fails only when no item got one (linking design, section 13). The fast
+   * model's job.
    * `id` is the item's record id, which the model is shown it by: a checklist item id for a gap, a finding id for a
    * finding (#1162).
    */
@@ -283,7 +284,7 @@ export interface Research { steps: ResearchStep[]; ms: number; read?: { docs: nu
  * the item was last checked. A backend that does not give them is shown without them; nothing is made up in their place.
  */
 /** A place a satisfied item stands on, with the result of checking its quote. */
-export interface ChecklistSource {
+interface ChecklistSource {
   doc: string;
   docId: string;
   loc: string;
@@ -339,7 +340,7 @@ export interface CheckState {
   ended?: {
     summary?: CheckSummary;
     failed?: string;
-    /** a check asked for while out of sync that no round took up: the window starts it now, as asked */
+    /** a check asked for while out of sync that no round took up: the host starts it now, as asked */
     restart?: 'quick' | 'deep' | 'rest';
   };
   /** while this PC works a round: the other PCs working it, those that went quiet and since when, and until when it is trying again after a failure */
@@ -463,7 +464,7 @@ export interface DraftFamily {
   mode: 'auto' | 'linked';
   drafts: { docId: string; path: string; current: boolean; gone: boolean; clues: { kind: string; text: string }[] }[];
 }
-export interface FamilyLinkVersion {
+interface FamilyLinkVersion {
   id: string;
   by: string;
   from: string;
@@ -488,21 +489,14 @@ export interface DraftRef {
   gone?: boolean;
   clues?: { kind: string; text: string }[];
 }
-/** `pages` is the document's page count when it is known, for stepping through its pages in reading mode */
+/** `pages` is the document's page count when it is known. */
 export type PageView = { kind: 'pdf'; url: string | null; page: number; pages?: number } | { kind: 'sheet'; name: string; cols: string[]; rows: { r: number; cells: string[] }[]; cell?: string };
 
 export * from './local';
 
-/** Existing kept maps for Checklist questions. Record IDs follow a deal when it is recovered as a copy. */
-export interface ChecklistDraftMaps {
-  texts: Map<string, string>;
-  targets: Map<string, string>;
-  movedId: (id: string) => string;
-}
-
 export type { FileSystem } from './files';
 
-/** Spreadsheets in and out, and the deal memo out. In the app LibreOffice does them all (backend/spreadsheets); the browser stand-in reads and writes CSV. */
+/** LibreOffice exchanges spreadsheets and exports deal memos. The lightweight adapter reads and writes CSV. */
 export interface SpreadsheetCodec {
   /**
    * `lines[i]` is the sheet row number of `rows[i]` (the header is row 1 of a sheet that starts at the top); blank rows are
@@ -530,7 +524,7 @@ export interface SpreadsheetCodec {
 }
 
 export interface Session {
-  /** retry: start-up's Retry was pressed, so a closed single sign-on window opens again (only then) */
+  /** Load the current profile and model choices. */
   load(o?: { retry?: boolean }): Promise<Result<{
     user: { name: string; initials: string }; lastSeen: string;
     models: { id: string; name: string }[]; defaultModel: string;
@@ -553,7 +547,7 @@ export interface SharedPlace {
    */
   get(): Promise<Result<SharedFolderStatus>>;
   /**
-   * Use this folder on this PC. The desktop returns its status before reload.
+   * Use this folder on this PC.
    * Within a host catalog request, success reserves the switch until after the reply.
    */
   use(path: string): Promise<Result<SharedFolderStatus | void>>;
@@ -563,7 +557,6 @@ export interface SignInStatus {
   signedIn: boolean;
   sso: boolean;
   apiKey: boolean;
-  firstSetup?: boolean;
   problem?: string;
   /** Changes whenever a sign-in or key replaces the one in use; the app loads the session again when it does. */
   revision?: number;
@@ -572,16 +565,16 @@ export interface SignInStatus {
 }
 
 /**
- * Signing in to Intelligence on the host or in the desktop app; absent in the browser demo. Available methods come
+ * Signing in to Intelligence on the host. Available methods come
  * from the control file (signIn.sso, signIn.apiKey); `status` reports which are available.
  */
 export interface AiSignIn {
   /** Whether credentials are present, available methods and any SSO problem. */
   status(): Promise<Result<SignInStatus>>;
-  /** single sign-on: the provider's sign-in page in the app's own window, the token taken from the SSO site's cookie;
-   *  on the host with an account, the status then carries the link to approve */
-  signIn(): Promise<Result<void>>;
-  /** use an API key the person pasted, once the service has accepted it; it is kept like a token from single sign-on.
+  /** Start browser sign-in. Account attempts return a link and stay pending across client connections.
+   * Other browser sign-ins are canceled if the requesting client disconnects. */
+  signIn(connection?: AbortSignal): Promise<Result<void>>;
+  /** Use an API key the person pasted, once the service has accepted it.
    *  A refused key fails as `invalid`, no answer as `unreachable`; either way the key in use stays. */
   paste(token: string): Promise<Result<void>>;
   /** finish a waiting account sign-in with the address the browser ended on; absent where not offered */
@@ -601,11 +594,11 @@ export interface Services {
   local: LocalStore;
   /** where conversations are kept for every PC the person uses; without it they stay in `local` */
   conversations?: ConversationStore;
-  /** the shared folder on this PC; absent in the browser demo */
+  /** the shared folder on this PC */
   place?: SharedPlace;
-  /** signing in to Intelligence; absent in the browser demo */
+  /** signing in to Intelligence */
   signin?: AiSignIn;
-  /** each deal's Q&A log, the team's own file where it lives; absent where there are no files (the browser demo) */
+  /** each deal's Q&A log, the team's own file where it lives */
   qaLogs?: QaLogFiles;
   clock: Clock;
   ids: Ids;

@@ -2,7 +2,7 @@
 // with a number carries the point above it on, and a point repeats a finding or an earlier point as the stand-in
 // duplicate check pairs checklist items.
 import { describe, it, expect } from 'vitest';
-import { mockAi, mockDocuments } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments } from './mocks';
 
 const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
 async function read(text: string, findings: { id: string; title: string; text: string }[] = []) {

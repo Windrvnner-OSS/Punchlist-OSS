@@ -99,7 +99,7 @@ export const AddUnresolved = define({
       if (!k) continue; if (seen.has(k)) return fail(rejected(`${name(l)} is asked about twice in this change`)); seen.add(k);
     }
     if (new Set(input.link.map((l) => l.questionId)).size !== input.link.length) return fail(rejected('A question is linked twice in this change'));
-    // an item must still be a gap as the checklist was last read (the dialog reads it again just before this): one a document settled since is not asked about
+    // Recheck the latest checklist so a gap already settled by a document does not become a question.
     const rows = Array.isArray(state.checklists[d.id]) ? state.checklists[d.id] as ChecklistRow[] : [];
     for (const l of [...input.add, ...input.link]) {
       if (!l.linkedItem || l.linkedFinding) continue; const r = rows.find((x) => x.id === l.linkedItem);

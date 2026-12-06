@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { draftLines, limit, world } from './draftReplyFixture';
-import { windowCatalog } from '../../src/app/windowCatalog';
+import { runIntent } from './runNoticeAction';
 import { quota, refuse, toAQuestion } from '../adapters/memRepo';
 
 afterEach(() => vi.useRealTimers());
@@ -44,9 +44,7 @@ it('Retry Now writes the kept draft exactly once when storage has room again', a
   expect(store.hasKeptReply(opId)).toBe(true);
   const notice = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry Now');
   restore();
-  const result = await windowCatalog(store).dispatch({
-    name: 'RunNotice', input: { intentId: notice?.action?.intentId },
-  });
+  const result = await runIntent(store, notice?.action?.intentId);
   expect(result).toMatchObject({ ok: true });
   await vi.waitFor(() => expect(deal.now(question.id).draft?.status).toBe('found'));
   expect(draftLines(deal, question.id)).toHaveLength(1);

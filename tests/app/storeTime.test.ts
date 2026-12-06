@@ -2,14 +2,14 @@
 // The Store owns time: screens ask it for a timeout, an interval, and the clock (#1407).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../../src/app/store';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { memRepo, disk } from '../adapters/memRepo';
 
 const clock = { now: () => '2026-11-19T10:00:00.000Z' };
 const ids = { next: (kind: string) => `${kind}_01HZZZZZZZZZZZZZZZZ0000000` };
-const fsStub = { pickFolders: null, pathFor: null };
+const fsStub = {};
 
 function headlessStore(): Store {
   const options = { latency: [0, 0] as [number, number] };

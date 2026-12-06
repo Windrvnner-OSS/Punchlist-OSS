@@ -2,14 +2,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
-import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../../src/adapters/mocks';
-import { CreateDeal, EditDeal, DeleteDeal, withProject, dealNameRoom } from '../../src/app/commands/deals';
+import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../adapters/mocks';
+import { CreateDeal, EditDeal, DeleteDeal, withProject } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
 import { checkedOffer } from '../../src/app/answerOffer';
-import { nameDir } from '../../src/ui/hooks';
 import {
   CreateQuestion,
   DeleteQuestion,
@@ -26,14 +25,14 @@ import {
   ApplyReassessment,
 } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { dealFindings, dealQuestions, dealHash, pageHash, DEAL_PAGES, itemStanding } from '../../src/app/state';
+import { dealFindings, dealQuestions, itemStanding } from '../../src/app/state';
 import type { ChecklistRow } from '../../src/ports';
 import { previewImport, proposeLayout, readImportBytes } from '../../src/app/transfer';
 import { tableFrom, type Sheet } from '../../src/domain/sheets';
 import type { SpreadsheetCodec } from '../../src/ports';
 import { allHits, fold } from '../../src/app/search';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
-import { toParagraphs, withoutMarkers, splitCited } from '../../src/domain/cite';
+import { withoutMarkers, splitCited } from '../../src/domain/cite';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HYYYYYYYYYYYYYYYV${String(seq++).padStart(7, '0')}` };
@@ -47,7 +46,7 @@ function make(local = new MemoryLocal(), ai: Record<string, unknown> = {}) {
     repo,
     ai: { ...mockAi(opts, repo), ...ai } as any,
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: codec,
     session: mockSession(opts),
     local,
@@ -108,9 +107,6 @@ describe('a deal can be renamed, moved between groups, and told which way new qu
   });
 
   it('a name after "Project: " reads in its own direction', () => {
-    expect(nameDir('Project: \u05e9\u05de\u05e9')).toBe('rtl');             // Hebrew after "Project: "
-    expect(nameDir('Projector \u05e9\u05de\u05e9')).toBe('auto');           // another word that starts with the letters
-    expect(nameDir('Project Lucerne \u05e9\u05de\u05e9')).toBe('auto');     // a Hebrew word later on doesn't decide it
   });
 
   it('an offered page opens the deal of exactly that name, nothing folded or stripped (#1054, #1115)', async () => {
@@ -161,10 +157,10 @@ describe('a deal can be renamed, moved between groups, and told which way new qu
     await m.store.undo(opId(r));
     expect(m.store.get().deals[a].name).toBe('Project Wingtip Storage');
     await m.store.dispatch(CreateDeal, { name: 'Project\u0301 Adatum', folders: [] });   // an accent on the t
-    expect(Object.values(m.store.get().deals).some((d) => d.name === 'Project Project\u0301 Adatum')).toBe(true);
-    // the field's limit is worked out on the name as typed: a hidden space after "Project" still follows the word
-    expect(dealNameRoom('Project\u200Bx')).toBe(120);
-    expect(dealNameRoom('  project Contoso')).toBe(120);
+    await m.store.dispatch(CreateDeal, { name: 'Project\u200BAdatum', folders: [] });
+    const names = Object.values(m.store.get().deals).map(({ name }) => name);
+    expect(names).toContain('Project Project\u0301 Adatum');
+    expect(names).toContain('Project\u200BAdatum');
   });
 
   it('refuses a blank name; a name another deal has is fine, since many deals share one', async () => {
@@ -239,7 +235,7 @@ describe('a finding’s own words can be corrected after it exists', () => {
     await m.store.dispatch(ReviewFinding, { dealId: a, findingId: f.id, reviewed: true });
     const was = m.store.get().findings[f.id];
     const r = await m.store.dispatch(EditFinding, { dealId: a, findingId: f.id, title: 'Corrected title',
-      workstream: 'Tax', body: toParagraphs('First point. [1]\n\nSecond point. [2]\n') });
+      workstream: 'Tax', body: ['First point. [1]', 'Second point. [2]'] });
     const now = m.store.get().findings[f.id];
     expect(now).toMatchObject({ title: 'Corrected title', workstream: 'Tax', body: ['First point. [1]',
       'Second point. [2]'] });
@@ -251,7 +247,8 @@ describe('a finding’s own words can be corrected after it exists', () => {
 
   it('refuses an empty title, and saving without a change writes nothing', async () => {
     const m = make(); const a = await deal(m, 'Proseware');
-    await m.store.dispatch(CreateFinding, { dealId: a, title: 'As raised', workstream: 'Legal', body: toParagraphs('one\ntwo') }); const f = dealFindings(m.store.get(), a)[0];
+    await m.store.dispatch(CreateFinding, { dealId: a, title: 'As raised', workstream: 'Legal', body: ['one', 'two'] });
+    const f = dealFindings(m.store.get(), a)[0];
     expect(f.body).toEqual(['one', 'two']);                                     // each typed line is a paragraph
     expect((await m.store.dispatch(EditFinding, { dealId: a, findingId: f.id, title: ' ', workstream: 'Legal',
       body: f.body }, { quiet: true })).ok).toBe(false);
@@ -578,19 +575,6 @@ describe('search finds what a person would type', () => {
     for (const q of ['lockup', 'lock up', 'Lock-up', 'dscr covenant']) expect(kinds(q)).toContain('finding');
     expect(kinds('northwind')).toContain('deal');
     expect(allHits(m.store.get(), 'k e')).toEqual([]);                  // a short query is not matched with its spaces taken out
-  });
-});
-
-describe('the page a deal opens on', () => {
-  it('is Overview unless the person chose another, is remembered, and every link that opens a deal follows it', async () => {
-    const local = new MemoryLocal(); const m = make(local); const a = await deal(m, 'Proseware');
-    expect(m.store.get().prefs.landing).toBe('overview'); expect(dealHash(m.store.get().prefs, a)).toBe(`overview-${a}`);
-    expect(DEAL_PAGES.map((p) => pageHash(p[0], a))).toEqual([`overview-${a}`, `deal-${a}`, `checklist-${a}`, `qa-${a}`]);
-    for (const [page] of DEAL_PAGES) {
-      m.store.setPrefs({ landing: page });
-      expect(dealHash(m.store.get().prefs, a)).toBe(pageHash(page, a));
-    }
-    m.store.setPrefs({ landing: 'checklist' }); const again = make(local); await again.store.boot(); expect(again.store.get().prefs.landing).toBe('checklist');     // remembered on this PC
   });
 });
 

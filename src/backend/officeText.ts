@@ -3,7 +3,7 @@
  * Such a file is a zip of XML parts: Word's text is in word/document.xml and its header, footer, footnote and endnote
  * parts, PowerPoint's in one part per slide. Indexing uses this text, and Word quote checks can use it too.
  * Quotes from .doc and .rtf use the converter's text when Word quotes are checked against the document.
- * The converter still makes the pages sent to the model service and shown in the viewer.
+ * The converter still makes the pages sent to the model service and returned by source reads.
  *
  * Word's tracked changes are read as accepted: inserted text counts, deleted text does not. Its pages show them as
  * markup, deleted words included, so a word found only in deleted text is shown on a page but is not in this index.

@@ -7,7 +7,7 @@ import { fail, notFound, ok, rejected, settled, type Result } from '../domain/re
 import {
   prepareGuardedCommand, type ConfirmationRegistry, type GuardedOptions, type Observation,
 } from './actionConfirmation';
-import { eligibleForDraft, runDraftAll, typingIn } from './actions/draftAll';
+import { eligibleForDraft, runDraftAll } from './actions/draftAll';
 import { editChecklistImpact } from './checklistImport';
 import { changedElsewhere } from './changedElsewhere';
 import type { Command } from './command';
@@ -16,7 +16,7 @@ import { AddFolders, CreateDeal, DeleteDeal, EditDeal, RemoveFolder } from './co
 import { AcceptDraft } from './commands/drafts';
 import { entriesOf } from './commands/keptVersions';
 import { DeleteFinding } from './commands/findings';
-import { ISSUES_LIST_CHANGED, removable, removalImpact, RemoveIssuesList } from './commands/issuesList';
+import { removable, removalImpact, RemoveIssuesList } from './commands/issuesList';
 import { SetDealMember } from './commands/members';
 import { DeleteQuestion, responseText, SetResponse, UseAsResponse } from './commands/questions';
 import type { Store } from './store';
@@ -24,11 +24,8 @@ import type { RoomMatch } from '../ports';
 import { prepareTypedFolders } from './actions/scanDealFolder';
 import { likelyTwin } from './dupes';
 import { typedDeleteNameMatches } from './dealDeleteName';
-import { requireDeleteObservation } from './dealSetup';
-import { draftReplacesResponse } from './drafting';
 import { acknowledgedDraftBase, checkDraftBase, shownDraftBase } from './draftAcceptanceBase';
 import { saveThenAcceptDraft } from './draftWriteSequence';
-import { hasDraftEdit } from './draftEditPresence';
 import { bucketOf } from './recordBuckets';
 import { noteWithCopies } from './storeRecords';
 import { dealLabel, dealQuestions, storedConflict, type State } from './state';
@@ -240,13 +237,12 @@ export function prepareChatResponse(
 }
 
 export function prepareListRemoval(
-  store: Store, input: z.output<typeof RemoveIssuesList.input>, submissionId?: string, fromWindow = false,
+  store: Store, input: z.output<typeof RemoveIssuesList.input>, submissionId?: string,
 ) {
   const parts = removable(store.get(), input.dealId, input.doc);
   const approvedImpact = removalImpact(input.dealId, input.doc, parts);
   return prepareGuardedCommand(store, {
     command: RemoveIssuesList, input: { ...input, approvedImpact }, submissionId, hostedRequest: input,
-    ...(fromWindow ? { staleMessage: ISSUES_LIST_CHANGED, options: { retryApproved: true } } : {}),
     observe: (state) => withDeal(state, input.dealId, (deal) => {
       const parts = removable(state, deal.id, input.doc);
       const observed = dealObservation(state, deal);
@@ -260,7 +256,6 @@ export function prepareListRemoval(
         impact: {
           fingerprint: removalImpact(deal.id, input.doc, parts),
           kept: parts.kept, removed: parts.made.length, marks: parts.raised,
-          ...(fromWindow ? { joined: parts.joined.length } : {}),
         },
       });
     }),
@@ -336,8 +331,7 @@ export async function prepareConflict(
 
 export function previewDraftBatch(store: Store, dealId: string, confirmations: ConfirmationRegistry) {
   const actor = store.get().user?.name;
-  const worklist = dealQuestions(store.get(), dealId).filter((question) =>
-    eligibleForDraft(question) && !typingIn.has(question.id) && !hasDraftEdit(store, question));
+  const worklist = dealQuestions(store.get(), dealId).filter(eligibleForDraft);
   const approved = new Map(worklist.map(({ id, rev }) => [id, rev]));
   const affected = worklist.map((row) => affectedTarget('question', row, row.text));
   return confirmations.publish('approve', affected, async () => {
@@ -348,6 +342,13 @@ export function previewDraftBatch(store: Store, dealId: string, confirmations: C
     const result = await runDraftAll(store, dealId, held, false, worklist);
     return result.ok ? ok({ kind: 'action', data: result.value }) : result;
   });
+}
+
+// #1739: Observe the repository once, when the first confirmation starts.
+async function requireDeleteObservation(store: Store, dealId: string) {
+  const repo = store.services.repo;
+  return repo.seen ? settled(() => repo.seen!(dealId))
+    : fail(rejected('This folder cannot observe the deal before deleting it'));
 }
 
 export async function previewDealDeletion(
@@ -419,7 +420,7 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
         const current = state.questions[questionId];
         return current ? ok(responseObservation(state, current)) : fail(notFound('Question not found', questionId));
       },
-      shouldConfirm: () => draftReplacesResponse(question, typed),
+      shouldConfirm: () => !!typed.trim() || !!question.response.trim(),
     });
   }
   const savedText = responseText(typed);

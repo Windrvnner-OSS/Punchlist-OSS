@@ -2,32 +2,40 @@
  * Finding a deal's folders on a PC where they are not at the path the deal records. Pure path work, no files:
  * the backend checks what these suggest against the documents it has recorded.
  *
- * Paths come from Windows PCs (`X:\Deals\2026\...`, `\\server\deals\...`) and, in tests, from POSIX ones. A path is a root
- * (a drive, a network share, or `/`) and the folder names under it. Windows roots and names are compared without regard
- * to case, as Windows does.
+ * Paths have a root and folder names under it. Portable recorded paths can name a Windows share in either slash style.
+ * A known native POSIX destination keeps literal backslashes and its leading slashes, even when they resemble UNC.
  */
 
 export interface DealFolder { dealId: string; folder: string }
 /** one place a person can point at: every missing folder under `top` is found from it */
-export interface Top { top: string; folders: DealFolder[] }
+interface Top { top: string; folders: DealFolder[] }
 /** the start of a path on the PC that recorded it, and what it is on this PC */
 export interface Rule { from: string; to: string }
 
 interface Parsed { root: string; parts: string[]; sep: '\\' | '/'; win: boolean }
+type LocalPathStyle = 'win32' | 'posix';
 
-export function parse(p: string): Parsed {
+function posixPath(p: string, root: string): Parsed {
+  return { root, parts: p.split('/').filter(Boolean), sep: '/', win: false };
+}
+
+export function parse(p: string, localStyle?: LocalPathStyle): Parsed {
+  const posixRoot = /^\/+/.exec(p)?.[0];
+  if (localStyle === 'posix' && posixRoot) return posixPath(p, posixRoot);
   const sep = p.includes('\\') ? '\\' : '/';
   const unc = /^[\\/]{2}([^\\/]+)[\\/]([^\\/]+)(.*)$/.exec(p);
   if (unc) return { root: `${sep}${sep}${unc[1]}${sep}${unc[2]}`, parts: names(unc[3]), sep, win: true };
   const drive = /^([A-Za-z]:)(.*)$/.exec(p);
   if (drive) return { root: drive[1].toUpperCase(), parts: names(drive[2]), sep: '\\', win: true };
-  if (p.startsWith('/')) return { root: '/', parts: names(p), sep: '/', win: false };
+  // On a POSIX root a backslash is part of the name, not a separator (#1885).
+  if (posixRoot) return posixPath(p, '/');
   return { root: '', parts: names(p), sep, win: false };
 }
 const names = (rest: string) => rest.split(/[\\/]+/).filter(Boolean);
+const isPosixRoot = (root: string) => /^\/+$/u.test(root);
 
-export function join(root: string, parts: string[], sep: '\\' | '/'): string {
-  if (root === '/') return '/' + parts.join('/');
+function join(root: string, parts: string[], sep: '\\' | '/'): string {
+  if (isPosixRoot(root)) return root + parts.join('/');
   if (/^[A-Za-z]:$/.test(root)) return root + '\\' + parts.join('\\');
   if (!root) return parts.join(sep);
   return parts.length ? root + sep + parts.join(sep) : root;
@@ -36,7 +44,12 @@ export function join(root: string, parts: string[], sep: '\\' | '/'): string {
 const same = (a: Parsed, x: string, y: string) => (a.win ? x.toLowerCase() === y.toLowerCase() : x === y);
 const sameRoot = (a: Parsed, b: Parsed) => a.win === b.win && same(a, a.root.replace(/\//g, '\\'), b.root.replace(/\//g, '\\'));
 /** a path in one spelling, so two spellings of one place compare equal */
-export const key = (p: string) => { const a = parse(p); const k = join(a.root.replace(/\//g, '\\'), a.parts, '\\'); return a.win ? k.toLowerCase() : k; };
+export function key(p: string, localStyle?: LocalPathStyle): string {
+  const parsed = parse(p, localStyle);
+  if (isPosixRoot(parsed.root)) return join(parsed.root, parsed.parts, '/');
+  const normalized = join(parsed.root.replace(/\//g, '\\'), parsed.parts, '\\');
+  return parsed.win ? normalized.toLowerCase() : normalized;
+}
 
 /** whether `p` is `top` or inside it */
 export function under(p: string, top: string): boolean {
@@ -45,9 +58,11 @@ export function under(p: string, top: string): boolean {
 }
 
 /** `p` with its start `top` replaced by `to`; null when `p` is not under `top` */
-export function rewrite(p: string, top: string, to: string): string | null {
+export function rewrite(p: string, top: string, to: string, localStyle?: LocalPathStyle): string | null {
   if (!under(p, top)) return null;
-  const a = parse(p), t = parse(top), d = parse(to);
+  const a = parse(p);
+  const t = parse(top);
+  const d = parse(to, localStyle);
   return join(d.root, [...d.parts, ...a.parts.slice(t.parts.length)], d.sep);
 }
 
@@ -63,19 +78,28 @@ export function ancestors(p: string): string[] {
  * before them is the same place on the two PCs. `X:\Deals\2026\Proseware\Legal` found at `\\server\deals\2026\Proseware\Legal`
  * gives `X:\` → `\\server\deals`. Null when they end differently, or when nothing at all differs.
  */
-export function ruleFrom(from: string, to: string): Rule | null {
-  const a = parse(from), b = parse(to);
+export function ruleFrom(from: string, to: string, localStyle?: LocalPathStyle): Rule | null {
+  const a = parse(from);
+  const b = parse(to, localStyle);
   let n = 0; while (n < a.parts.length && n < b.parts.length && same(a, a.parts[a.parts.length - 1 - n], b.parts[b.parts.length - 1 - n])) n++;
   if (n === 0) return null;
   const r = { from: join(a.root, a.parts.slice(0, a.parts.length - n), a.sep), to: join(b.root, b.parts.slice(0, b.parts.length - n), b.sep) };
-  return key(r.from) === key(r.to) ? null : r;
+  return key(r.from) === key(r.to, localStyle) ? null : r;
 }
 
 /** where a folder may be on this PC by the rules known here, the most particular rule first; the folder's own path is not among them */
-export function candidates(folder: string, rules: Rule[]): string[] {
+export function candidates(folder: string, rules: Rule[], localStyle?: LocalPathStyle): string[] {
   const fit = rules.filter((r) => under(folder, r.from)).sort((x, y) => parse(y.from).parts.length - parse(x.from).parts.length);
-  const out: string[] = []; const seen = new Set([key(folder)]);
-  for (const r of fit) { const c = rewrite(folder, r.from, r.to); if (c && !seen.has(key(c))) { seen.add(key(c)); out.push(c); } }
+  const out: string[] = [];
+  const seen = new Set([key(folder, localStyle)]);
+  for (const rule of fit) {
+    const candidate = rewrite(folder, rule.from, rule.to, localStyle);
+    if (!candidate) continue;
+    const candidateKey = key(candidate, localStyle);
+    if (seen.has(candidateKey)) continue;
+    seen.add(candidateKey);
+    out.push(candidate);
+  }
   return out;
 }
 
@@ -118,7 +142,8 @@ export function topsOf(missing: DealFolder[]): Top[] {
 /** the longest start the paths share, as a path; null when they share no root */
 function common(paths: string[]): string | null {
   if (!paths.length) return null;
-  const p = paths.map(parse); const first = p[0];
+  const p = paths.map((path) => parse(path));
+  const first = p[0];
   if (!p.every((x) => sameRoot(x, first))) return null;
   let n = 0; while (p.every((x) => n < x.parts.length && same(first, x.parts[n], first.parts[n]))) n++;
   return join(first.root, first.parts.slice(0, n), first.sep);
@@ -129,7 +154,8 @@ function common(paths: string[]): string | null {
  * picked folder with the top folder's last name, then its last two names (X:\Deals\2026 picked as \\server\deals gives
  * \\server\deals\2026, then \\server\deals\Deals\2026).
  */
-export function deeper(top: string, picked: string): string[] {
-  const t = parse(top).parts; const p = parse(picked);
+export function deeper(top: string, picked: string, localStyle?: LocalPathStyle): string[] {
+  const t = parse(top).parts;
+  const p = parse(picked, localStyle);
   return [1, 2].filter((n) => t.length >= n).map((n) => join(p.root, [...p.parts, ...t.slice(-n)], p.sep));
 }

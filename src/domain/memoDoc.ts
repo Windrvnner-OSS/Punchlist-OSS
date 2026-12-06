@@ -5,17 +5,18 @@
  * the text color), no text in capitals, on US Letter. Fonts are ones every PC has, since a Word file does not carry its
  * fonts.
  */
-import { themeColors } from '../palette';
+import { memoColors } from './memoColors';
 import type { Memo, MemoPart, Rating } from './memo';
 import { RATINGS } from './memo';
 
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const hue = themeColors('light');
-// the memo prints in the light theme's ink, worked out from the control file's base colors; the faint label gray and
-// the rules are print-only shades
+const hue = memoColors();
+// The faint labels and rules are tinted from the memo paper and ink.
 /** `ink` laid over `paper` at strength `a` (0 to 1), as a hex color: the memo's rules and faint figures, from the tokens */
 const mix = (ink: string, paper: string, a: number) => '#' + [1, 3, 5].map((i) => { const x = parseInt(ink.slice(i, i + 2), 16), y = parseInt(paper.slice(i, i + 2), 16); return Math.round(y + (x - y) * a).toString(16).padStart(2, '0'); }).join('');
-const INK = hue.ink, INK2 = hue['ink-2'], INK3 = hue['ink-3'], LINE = mix(hue['paper-ink'], hue.paper, 0.18), FAINT = mix(hue['paper-ink'], hue.paper, 0.33);
+const { ink: INK, secondary: INK2, muted: INK3 } = hue;
+const LINE = mix(hue.paperInk, hue.paper, 0.18);
+const FAINT = mix(hue.paperInk, hue.paper, 0.33);
 const RATING_STYLE: Record<Rating, string> = { High: 'RHigh', Medium: 'RMed', Low: 'RLow' };
 /** page: US Letter, 0.85in side margins, so the text is 6.8in wide */
 const WIDTH = 6.8;

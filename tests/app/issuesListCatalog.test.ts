@@ -8,7 +8,7 @@ import { control } from '../../src/control';
 import { fail, notFound, ok } from '../../src/domain/result';
 import { ELSEWHERE } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
-import { deferred } from '../desktop/hostLifecycleHarness';
+import { deferred } from '../host/hostLifecycleHarness';
 import { emptyDeal, make, operations } from './dealKit';
 
 const path = '/sibling/Issues.pdf';
@@ -40,7 +40,7 @@ async function listDeal() {
     points: [{ ...points[0], same: { finding: finding.id } }, ...points.slice(1)],
   }));
   store.services.ai.issuesList = read;
-  const peer = createCatalogSession(store, { kind: 'outside' });
+  const peer = createCatalogSession(store);
   const dispatch = (name: string, input: object = {}) => peer.dispatch({ name, input: { dealId, ...input } });
   return { ...app, dealId, finding, peer, dispatch, read, readPath, attach };
 }

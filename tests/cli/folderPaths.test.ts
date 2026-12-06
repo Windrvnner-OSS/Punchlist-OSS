@@ -7,7 +7,7 @@ import { POSITIONALS } from '../../src/cli/positionals';
 import { put, tmp } from '../backend/docsKit';
 import { setup } from './runnerHarness';
 
-const descriptions = describeCatalog('outside');
+const descriptions = describeCatalog();
 const folderCli = (cwd = '/Terminal/Project', pathStyle: 'win32' | 'posix' = 'posix') => setup({
   cwd, pathStyle, rows: TYPED_NAMES, descriptions, positionals: POSITIONALS,
 });
@@ -26,6 +26,12 @@ it.each([
   const cli = folderCli();
   expect(await cli.go(...args)).toBe(0);
   expect(cli.wrote(entry)[0]?.input).toEqual(input);
+});
+
+it('resolves a drive-looking relative name from the POSIX terminal cwd', async () => {
+  const cli = folderCli();
+  expect(await cli.go('add', 'folders', '--preview', '--paths', 'C:/Contracts')).toBe(0);
+  expect(cli.wrote('ScanDealFolder')[0]?.input).toEqual({ paths: ['/Terminal/Project/C:/Contracts'] });
 });
 
 const folder = 'Recorded/Legal/';

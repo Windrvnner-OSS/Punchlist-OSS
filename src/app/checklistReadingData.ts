@@ -51,6 +51,7 @@ export const ChecklistReviewReading = z.union([
   z.strictObject({
     source: worksheetSource.extend({
       rowNumbers: z.array(positive).optional().describe('The original worksheet row numbers'),
+      template: z.literal(true).optional().describe('Read the exact checklist template without carrying headings down'),
       mapping: z.object({
         item: columnIndex.describe('The item column'),
         section: columnIndex.describe('The section column'),

@@ -4,8 +4,8 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { LogRepository, COPIED, type Folder } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { Store } from '../../src/app/store';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
-import { MemoryLocal } from '../../src/adapters/local';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal, DeleteDeal, EditDeal } from '../../src/app/commands/deals';
 import {
@@ -715,7 +715,7 @@ describe('change files on one PC', () => {
       repo,
       ai: mockAi(opts),
       docs: mockDocuments(opts),
-      fs: { pickFolders: null, pathFor: null },
+      fs: {},
       sheets: csvCodec,
       session: mockSession(opts),
       local: new MemoryLocal(),
@@ -759,7 +759,7 @@ describe('change files on one PC', () => {
       repo,
       ai: mockAi(opts),
       docs: mockDocuments(opts),
-      fs: { pickFolders: null, pathFor: null },
+      fs: {},
       sheets: csvCodec,
       session: mockSession(opts),
       local: new MemoryLocal(),
@@ -1191,13 +1191,14 @@ describe('one file that will not open holds up only what depends on it', () => {
       val(await A.repo.transaction({ writes: [{ ...q(`q-${d}`, 'asked', d), expectedRev: null }], index: { dealId: d, add: [{ kind: 'question', id: `q-${d}` }] } }));
     }
     const there = new Mem(); carry(shared, there); const { repo, on } = lockedPc(there, /-d2-\d{4}\.jsonl$/);
-    const { Store } = await import('../../src/app/store'); const { mockAi, mockDocuments, mockSession } = await import('../../src/adapters/mocks');
+    const { Store } = await import('../../src/app/store');
+    const { mockAi, mockDocuments, mockSession } = await import('../adapters/mocks');
     const opts = { latency: [0, 0] as [number, number] };
     const b = new Store({
       repo,
       ai: mockAi(opts),
       docs: mockDocuments(opts),
-      fs: { pickFolders: null, pathFor: null },
+      fs: {},
       sheets: csvCodec,
       session: mockSession(opts),
       local: new MemoryLocal(),
@@ -1215,7 +1216,7 @@ describe('one file that will not open holds up only what depends on it', () => {
       repo,
       ai: mockAi(opts),
       docs: mockDocuments(opts),
-      fs: { pickFolders: null, pathFor: null },
+      fs: {},
       sheets: csvCodec,
       session: mockSession(opts),
       local: new MemoryLocal(),
@@ -1293,10 +1294,8 @@ describe('start-up at deal scale', () => {
 describe('the app on change files', () => {
   function app(repo: Repository) {
     let t = 0, n = 0; const opts = { latency: [0, 0] as [number, number] };
-    const save = async () => ({ ok: true as const, value: 'saved' as const });
-    const fsPort = { pickFolders: null, pathFor: null, save };
     return new Store({
-      repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: fsPort, sheets: csvCodec, session: mockSession(opts),
+      repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: {}, sheets: csvCodec, session: mockSession(opts),
       local: new MemoryLocal(),
       clock: { now: () => new Date(Date.UTC(2026, 10, 10, 12, 0, 0, t++)).toISOString() },
       ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}` },
@@ -1392,7 +1391,7 @@ describe('the app on change files', () => {
     const open = () => {
       const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.toLowerCase() });
       return { repo, store: new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), sheets: csvCodec,
-        fs: { pickFolders: null, pathFor: null }, session: mockSession(opts), local: new MemoryLocal(), clock: { now },
+        fs: {}, session: mockSession(opts), local: new MemoryLocal(), clock: { now },
         ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZ${me}${String(n++).padStart(7, '0')}` } }) };
     };
     return { shared, open, tick: (ms: number) => { t += ms; } };

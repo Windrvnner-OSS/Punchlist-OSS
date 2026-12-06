@@ -2,7 +2,7 @@ import type { RecordConflict, State } from './state';
 
 type BucketField = 'deals' | 'questions' | 'findings' | 'tombstones' | 'items' | 'firmList' | 'members' | 'familyLinks';
 
-/** The state field for each record kind the window keeps. */
+/** The state field for each record kind the Store keeps. */
 export function bucketKey(kind: string): BucketField | null {
   switch (kind) {
     case 'deal': return 'deals';
@@ -17,7 +17,7 @@ export function bucketKey(kind: string): BucketField | null {
   }
 }
 
-/** The window's records of one kind, by id, or null for a kind it does not keep (the journal, history). */
+/** The Store's records of one kind, by id, or null for a kind it does not keep (the journal, history). */
 export function bucketOf(
   s: Pick<State, BucketField>, kind: string,
 ): Record<string, any> | null {

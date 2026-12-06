@@ -8,7 +8,7 @@ import type { MeaningIndexStatus } from './meaningSearch';
  * `unavailable` (host access, compatibility, or startup prerequisites), `busy` (ownership is occupied),
  * `ambiguous` (more than one match).
  */
-export type Reason =
+type Reason =
   | 'diskFull' | 'changedElsewhere' | 'linkChanged' | 'checklistUnread' | 'signedOut'
   | 'unavailable' | 'busy' | 'ambiguous';
 
@@ -20,7 +20,7 @@ export interface StaleValues {
 }
 
 /** The stored alternative as seen by a refusal guard (#1739). */
-export interface ConflictAlternative {
+interface ConflictAlternative {
   id: string;
   by: string;
   from: string;

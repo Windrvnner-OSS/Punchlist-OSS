@@ -8,9 +8,8 @@ built, this file is replaced by a section of [architecture.md](architecture.md) 
 What a fact is for: the check agent, the chat agent's `brief` tool, drafts and the memo read a deal's facts first,
 instead of finding them again each time, and a document that states a fact differently is noticed at once.
 
-Not covered: the on-screen badge and the facts page (mocked first, in dark and light at 1280x736 and 1024x640, and
-checked by script and by eye), and the CLI and MCP programs, which receive every action here through the one action list
-(`ACTIONS`, `CATALOG`; architecture.md, "The Store and commands").
+Not covered: the specific typed names for fact commands. Every requested action reaches the same catalog
+(`ACTIONS`, `CATALOG`; see [Architecture](architecture.md#the-store-and-commands)).
 
 ## 1. Decisions this design needs
 
@@ -119,10 +118,10 @@ Value  text      the value, as the document states it, or as the person typed it
 
 - `fact` joins `RecordKind`, `schemaFor`, `KINDS` in `logRepository.ts` and `CLASH_KINDS` (`src/domain/model.ts`), so
   a fact changed on two PCs,
-  or deleted on one and changed on another, shows design B: the person picks a version, then confirms, and until then
+  or deleted on one and changed on another, requires a person to choose and confirm a version, and until then
   the record takes no edits (decisions.md, the line on a record changed on two PCs). The version not kept is listed
   under Deleted as "Superseded by", as for a question or a finding (`keepAside` and `RestoreVersion` gain `'fact'`).
-  The conflict screen lists a fact's fields (`src/ui/conflict.tsx`).
+  The conflict result lists the competing values and their sources.
 - **Bookkeeping.** New work: `src/domain/versions.ts` leaves out a response's top-level `provenance.at`, among other
   bookkeeping fields, and no value's `at` or `why`, so it gains the values' `at` (the current value's and each entry
   of `earlier`) and `why`. Two people who type the same
@@ -183,8 +182,8 @@ Value  text      the value, as the document states it, or as the person typed it
   which keeps every value in `earlier`.
 - A correction that one person types on two PCs from the same value is one version (the bookkeeping above); one typed
   from different values, or by two people, is two versions and a person chooses.
-- Each command is in `COMMANDS` or `ACTIONS` with a description, an input schema and `confirms`, so the window, the CLI
-  and MCP receive it together. Reads (`ListFacts`, `GetFact` by id or name, paged as other lists are, with each fact's
+- Each command is in `COMMANDS` or `ACTIONS` with a description, an input schema and `confirms`, so CLI callers use
+  the same list.
   `earlier` and `stale`) are actions. A name matching more than one fact is refused with the matches listed, never
   guessed.
 
@@ -350,10 +349,10 @@ is opened. Nothing is written into the chat.
   Keeping it with the person across PCs would need a synced record of its own, with its own two-version rule, for a view
   convenience; it can be added later without changing anything above.
 - **Where the code lives.** The selector that finds the unseen worse changes, the counts for each place, and the
-  function that clears one are in `src/app` (`state.ts` and a workflow function), so `src/ui` shows state and calls
-  them. The new `NeedsAttention` action returns the same list to a CLI or MCP client, and the new `AcknowledgeChange`
+  function that clears one are in `src/app` (`state.ts` and a workflow function). The command reports or clears the
+  mark.
   clears one
-  there, with the function the window calls on opening.
+  there, with a typed command.
 
 ## 11. What each build step must prove
 

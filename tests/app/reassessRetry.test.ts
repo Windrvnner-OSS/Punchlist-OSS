@@ -5,16 +5,16 @@
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { windowCatalog } from '../../src/app/windowCatalog';
+import { runIntent } from './runNoticeAction';
 import { reassess } from '../../src/app/findings';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { ok, fail } from '../../src/domain/result';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
@@ -29,7 +29,7 @@ describe('Update from documents fails after its retries', () => {
       repo,
       ai,
       docs: mockDocuments(opts),
-      fs: { pickFolders: null, pathFor: null },
+      fs: {},
       sheets: csvCodec,
       session: mockSession(opts),
       local: new MemoryLocal(),
@@ -52,9 +52,7 @@ describe('Update from documents fails after its retries', () => {
     expect(notice.action).not.toHaveProperty('run');
     expect(f().body).toEqual(['The cap is not stated.']);                         // nothing was changed by the failure
 
-    const result = await windowCatalog(store).dispatch({
-      name: 'RunNotice', input: { intentId: notice.action?.intentId },
-    });
+    const result = await runIntent(store, notice.action?.intentId);
     expect(result).toMatchObject({ ok: true });
     expect(calls).toBe(2);
     expect(f().body).toEqual(NEW.body);

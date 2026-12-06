@@ -32,7 +32,7 @@ export function unusable(folder: string): string | null {
   }
 }
 
-/** What system error codes mean in the words the screen uses (design.md). */
+/** What system error codes mean in command output. */
 const REASONS: Record<string, string> = {
   EACCES: 'you don’t have permission to it',
   EPERM: 'you don’t have permission to it',

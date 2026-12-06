@@ -11,7 +11,7 @@ import type { Source } from './model';
  * ordinary text and is left exactly as written: "[2019] App 12", "clause [4]", "[100] m",
  * and every bracket in text that has no sources at all.
  */
-export interface CitedPart { text: string; refs: number[]; absent?: true }
+interface CitedPart { text: string; refs: number[]; absent?: true }
 
 // "approx. 1.25x", "cl. 27.3", "p. 6": a period after one of these does not end a sentence
 const NUMBERED_CLAUSE = /(?:^|[\s(])cl\.\s+\d+\.$/i;
@@ -101,7 +101,7 @@ export function findingTextWithoutNumericMarkers(paragraphs: readonly string[]):
 }
 
 /** A marker, with the source it names, or the text between markers. */
-export interface MarkerPiece { text: string; ref?: number }
+interface MarkerPiece { text: string; ref?: number }
 
 /**
  * The text cut at each marker, the same rule as `splitCited`: only a number naming one of the sources is a marker.
@@ -116,9 +116,6 @@ export function markerPieces(text: string, sourceCount: number, keepAbsence = fa
     return ref >= 1 && ref <= sourceCount ? { text: piece, ref } : { text: piece };
   });
 }
-
-/** Typed text to stored paragraphs: one per line, blank lines dropped. */
-export const toParagraphs = (text: string): string[] => text.split(/\r?\n+/).map((x) => x.trim()).filter(Boolean);
 
 /** `sourceCount` is how many sources the text can refer to. */
 export function splitCited(text: string, sourceCount: number): CitedPart[] {
@@ -206,14 +203,6 @@ function sentenceProblem(sentence: string, sources: Source[]): string | undefine
 export function pageOf(loc: string): number | null {
   const match = /p\.\s*(\d+)/.exec(loc);
   return match ? +match[1] : null;
-}
-
-/** A whole answer or finding can cite its sources when its sentences have no individual annotations. */
-export function restsOnAllSources(texts: string[], sourceCount: number, ownWords = false) {
-  return sourceCount > 0 && !ownWords
-    && !texts.some((text) =>
-      text.includes('[absent]') || splitCited(text, sourceCount).some((part) => part.refs.length),
-    );
 }
 
 /**

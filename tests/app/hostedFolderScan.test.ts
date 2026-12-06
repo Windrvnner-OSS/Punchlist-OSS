@@ -1,10 +1,12 @@
 // @vitest-environment node
+import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { AddFolders, CreateDeal, RemoveFolder } from '../../src/app/commands/deals';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { fail, notFound, ok } from '../../src/domain/result';
-import { pc as nodePc, tmp } from '../backend/docsKit';
+import { fail, notFound, ok, resultValue } from '../../src/domain/result';
+import type { FolderPlace } from '../../src/ports';
+import { idOf, pc as nodePc, pdf, put, tmp } from '../backend/docsKit';
 import { pc } from './pcs';
 
 async function fixture() {
@@ -13,7 +15,7 @@ async function fixture() {
   const existing = await store.dispatch(CreateDeal, { name: 'Atlas', folders: [] });
   if (!existing.ok) throw new Error(existing.error.message);
   const dealId = Object.keys(store.get().deals)[0];
-  return { store, dealId, session: createCatalogSession(store, { kind: 'outside' }) };
+  return { store, dealId, session: createCatalogSession(store) };
 }
 
 const roomPathMessage = 'Give the full path of the data room folder';
@@ -245,6 +247,53 @@ it('uses a selected local copy without changing the recorded folder path', async
   expect(await session.dispatch({ name: 'UseLocatedFolders', input: { dealId, placements } }))
     .toMatchObject({ ok: true, value: { data: [{ dealId, folder, local, placed: true }] } });
   expect(placed).toEqual([{ dealId, folder, local }]);
+  expect(store.get().deals[dealId].folders[0].path).toBe(folder);
+});
+
+function selectedCopy(root: string, lease: Uint8Array, annex: Uint8Array): string {
+  const physical = path.join(root, 'physical');
+  const child = path.join(physical, 'child');
+  put(physical, 'Lease.pdf', lease);
+  put(child, 'Annex.pdf', annex);
+  if (process.platform === 'win32') return physical;
+  const caller = path.join(root, 'caller');
+  put(caller, 'link/Lease.pdf', pdf('Unselected lease'));
+  mkdirSync(`${caller}/link/name`);
+  symlinkSync(child, `${caller}/link\\name`, 'dir');
+  return `${caller}/link\\name/..`;
+}
+
+it.each([
+  ['usual root', ''],
+  ['double-leading-slash root', '/'],
+])('scans, locates and indexes the same selected local copy (%s)', async (_rootKind, prefix) => {
+  const { store, dealId, session } = await fixture();
+  const root = tmp();
+  const folder = path.join(root, 'missing');
+  const recorded = { path: folder, label: 'Missing room', files: 0, size: '' };
+  resultValue(await store.dispatch(AddFolders, { dealId, folders: [recorded] }));
+  const { docs } = nodePc(root, 'office', undefined, { folders: [folder] });
+  store.services.docs = docs;
+  const lease = pdf('Selected lease');
+  const annex = pdf('Selected annex');
+  const selected = selectedCopy(root, lease, annex);
+  const local = process.platform === 'win32' ? selected : `${prefix}${selected}`;
+  const preview = await session.dispatch({ name: 'ScanDealFolder', input: { paths: [local] } });
+  expect(preview).toMatchObject({ ok: true, value: { data: [{ path: local, files: 2 }] } });
+  const located = resultValue(await session.dispatch({
+    name: 'LocateDealFolder', input: { dealId, folder, path: local },
+  }));
+  if (located.kind !== 'action') throw new Error('Expected located folders');
+  const { candidates } = located.data as { candidates: FolderPlace[] };
+  const placements = candidates.map(({ folder, local }) => ({ folder, local }));
+  const placed = await session.dispatch({ name: 'UseLocatedFolders', input: { dealId, placements } });
+  expect(placed).toMatchObject({ ok: true, value: { data: [{ dealId, folder, local, placed: true }] } });
+  expect(await docs.folders(dealId)).toEqual([{ folder, local, found: true }]);
+  await docs.settled(dealId);
+  expect(docs.records(dealId).map(({ docId, folder, rel }) => ({ docId, folder, rel }))).toEqual([
+    { docId: idOf(lease), folder, rel: 'Lease.pdf' },
+    { docId: idOf(annex), folder, rel: 'child/Annex.pdf' },
+  ]);
   expect(store.get().deals[dealId].folders[0].path).toBe(folder);
 });
 

@@ -7,9 +7,9 @@ import { Store } from '../../src/app/store';
 import { COMMANDS } from '../../src/app/commands/all';
 import { Undo } from '../../src/app/commands/undo';
 import { memRepo } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 
 const root = path.resolve(__dirname, '../..');
 const commandsDir = path.join(root, 'src/app/commands');
@@ -69,7 +69,7 @@ function newStore() {
   const clock = { now: () => new Date().toISOString() };
   const ids = { next: (prefix: string) => `${prefix}_01HZZZZZZZZZZZZZZZZ0000001` };
   const save = async () => ({ ok: true as const, value: 'saved' as const });
-  const fsPort = { pickFolders: null, pathFor: null, save };
+  const fsPort = { save };
   const services = {
     repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: fsPort, sheets: csvCodec,
     session: mockSession(opts), local: new MemoryLocal(), clock, ids,

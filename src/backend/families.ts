@@ -456,7 +456,7 @@ export function families(docs: readonly Draft[], links: readonly LinkRead[] = []
   return applyFamilyLinks(automaticFamilies(docs), docs, links).families;
 }
 /** An explicit version mark in a file name, such as v3, v.3, v3.1, version 3, draft 3, rev 3 or Rev A. */
-export const MARK = /(?:^|[\s_(\[-])(?:(v|ver|version|draft|rev|revision)\.?[\s_-]?(\d+(?:\.\d+)*)|(rev|revision)\.?[\s_-]?([A-Z]))(?=$|[\s_)\].-])/;
+const MARK = /(?:^|[\s_(\[-])(?:(v|ver|version|draft|rev|revision)\.?[\s_-]?(\d+(?:\.\d+)*)|(rev|revision)\.?[\s_-]?([A-Z]))(?=$|[\s_)\].-])/;
 /**
  * The base name with its last explicit version mark removed, or null when it has none.
  */
