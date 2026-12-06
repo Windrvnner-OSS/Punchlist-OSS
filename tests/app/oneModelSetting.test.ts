@@ -84,7 +84,9 @@ describe('one model setting for every provider', () => {
   });
 
   it('sends each Claude tier to its own shared model', async () => {
-    expect(await firstRequest(configured('claude'), 'thorough')).toContain('shared-thorough');
+    for (const tier of ['fast', 'standard', 'thorough'] as const) {
+      expect(await firstRequest(configured('claude'), tier)).toContain(`shared-${tier}`);
+    }
   });
 
   it('asks a gateway the way models.api says, and an OpenAI-compatible server too', async () => {

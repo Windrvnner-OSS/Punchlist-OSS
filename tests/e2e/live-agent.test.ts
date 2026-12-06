@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The chat agent on a real model: one question, with no checklist, so nothing else is asked. It runs only through
-// npm run e2e:live, every call on Haiku, capped at 20 calls.
+// npm run e2e:live, every call on Haiku (unless PUNCHLIST_LIVE_ROUTING=1), capped at 20 calls.
 //   npm run e2e:live -- tests/e2e/live-agent.test.ts
 // It asserts what must hold whatever the model says: the turns and the search helper's replies were read, the answer
 // has the plain fact, every citation opens a page of a real document, and the steps came back with it.

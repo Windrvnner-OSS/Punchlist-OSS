@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Two PCs sharing one deal's first pass on a real model (docs/architecture.md, Checks, and how PCs share them). It runs only through
-// npm run e2e:live, and is skipped otherwise. Light: every call goes to Haiku, with a cap on calls per PC.
+// npm run e2e:live, and is skipped otherwise.
+// Light: every call goes to Haiku (unless PUNCHLIST_LIVE_ROUTING=1), with a cap on calls per PC.
 //   npm run e2e:live -- tests/e2e/live-split.test.ts
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';

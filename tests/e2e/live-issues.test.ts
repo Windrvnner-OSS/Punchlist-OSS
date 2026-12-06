@@ -1,8 +1,9 @@
 // @vitest-environment node
-// Reading an issues list on a real model. It runs only when PUNCHLIST_AI_KEY is set, and is skipped otherwise.
-// Light: every call goes to Haiku, at most 10 calls. A two-page PDF list of seven points: one repeats a finding already
+// Reading an issues list on a real model. It runs only through npm run e2e:live, and is skipped otherwise.
+// Light: every call goes to Haiku (unless PUNCHLIST_LIVE_ROUTING=1), at most 10 calls.
+// A two-page PDF list of seven points: one repeats a finding already
 // raised, one repeats an earlier point, the rest are new, and a heading and a closing note raise nothing.
-//   PUNCHLIST_AI_KEY=… NODE_USE_ENV_PROXY=1 npx vitest run tests/e2e/live-issues.test.ts
+//   npm run e2e:live -- tests/e2e/live-issues.test.ts
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import { tmp, pdf, pcApp } from './kit';

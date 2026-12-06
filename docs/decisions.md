@@ -574,8 +574,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Other 403s fail only the call (#1886, #1900).
 - Real runs on Claude send each tier to its own model (`models.fast`, `models.standard`, `models.thorough`), like
   every other service. Only the live tests default to Haiku 5.5 for every tier, with `PUNCHLIST_LIVE_ROUTING=1` for
-  the full document pipeline, and they run only when asked for (`npm run e2e:live`, or `npm run ai:check` for one
-  service).
+  the full document pipeline. Live runs happen only when asked for (`npm run e2e:live`), and `npm run ai:check`
+  checks one service with one question on its fast model.
 
 ## Testing and packaging
 
