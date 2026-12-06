@@ -761,7 +761,11 @@ Each call row of a line is written as a list of its eleven counts, without their
 `usage.jsonl` and `usage.old.jsonl`. When a run would take `usage.jsonl` past half of `debug.usageLogBytes` (20 MB
 by default) or the two files past it, `usage.old.jsonl` is deleted and `usage.jsonl` becomes the older file,
 so the two stay within the cap (if the current file and the new run together pass the cap, the current file is deleted too).
-Nothing is rewritten, so a run another process adds meanwhile is kept. The oldest runs leave the totals once deleted.
+Nothing is rewritten, so a run another process adds meanwhile is kept. Only one process rotates at a time: it
+creates a short-lived `usage.rotating` claim file holding its own token (one older than 30 seconds is a crashed
+process's and is removed, and a process whose token was replaced stops without touching the log),
+reads both files again once it holds the claim, and rotates only if they still call for it. A run that cannot get
+the claim just appends, and a later run rotates. The oldest runs leave the totals once deleted.
 
 The file fingerprint cache (`hashes.json`: a table of folders, and one entry per file pointing at its folder with
 the file name, size, date and a base64url hash) is capped by
