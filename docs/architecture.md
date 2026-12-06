@@ -71,7 +71,8 @@ are read and applied in batches, with one state publication per batch.
 - A save that couldn't be written stays pending in the journal and is offered again, including after a restart. The
   app never re-runs a person's submitted operation by itself.
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
-  `CheckEverything`, `MakeDealMemo` (written path and format), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
+  `CheckEverything`, `MakeDealMemo` (the Word and PDF paths written),
+  `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `CheckSuggestion`, `DismissSuggestion`, `ReadSuggestions`,
   `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended),
   `StopDraftAll` (ends the deal's running batch; refused when none runs),

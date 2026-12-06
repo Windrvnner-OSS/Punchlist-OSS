@@ -44,7 +44,7 @@ for supported platforms, model providers, and offline meaning search setup.
 - `ask` searches and reads the data room. `chats` lists saved conversations, and `chats <number>` shows one with its
   replies, sources, and research steps. Continue the latest chat with `-c` or pick one with `-s <number>`.
 - `read files`, `read pages`, and `read sheets` return local source information. `families` lists draft documents
-  together. `memo` writes a Word or PDF deal memo, and `export findings` writes a spreadsheet.
+  together. `memo` writes the deal memo as a Word file and a PDF, and `export findings` writes a spreadsheet.
 - `history`, `conflicts`, and `deleted` show what changed, competing versions, and what can be restored.
 - A failed draft keeps why it failed, shown by the draft commands. With `debug.failureLog` on in the control file,
   `failures` lists each failed draft with what the service said; `debug.failureLogBytes` caps the log.
