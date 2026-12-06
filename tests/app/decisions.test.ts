@@ -30,7 +30,8 @@ import type { ChecklistRow } from '../../src/ports';
 import { previewImport, proposeLayout, readImportBytes } from '../../src/app/transfer';
 import { tableFrom, type Sheet } from '../../src/domain/sheets';
 import type { SpreadsheetCodec } from '../../src/ports';
-import { allHits, fold } from '../../src/app/search';
+import { wordStartMatcher } from '../../src/domain/words';
+import { allHits } from '../../src/app/search';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { withoutMarkers, splitCited } from '../../src/domain/cite';
 
@@ -376,14 +377,17 @@ describe('search results name where each hit is', () => {
     expect(allHits(m.store.get(), 'covenant').filter((h) => h.kind === 'document').map((h) => h.place)).toEqual([{ deal: 'Project Proseware', twin: 'Northwind LP', at: 'p. 4' }, { deal: 'Project Proseware', twin: 'Tailwind', at: 'p. 4' }, { deal: 'Project Wingtip', twin: '', at: 'p. 4' }]);
   });
 
-  it('ignores case, accents and stray spaces, and puts titles that start with the words first', async () => {
+  it('ignores case, accents and edge spaces, and puts titles that start with the words first', async () => {
     const m = make(); const a = await deal(m, 'Proseware');
     await m.store.dispatch(CreateFinding, { dealId: a, title: 'Sponsor résumé omits the lock up history', workstream: 'Legal' }, { quiet: true });
     await m.store.dispatch(CreateFinding, { dealId: a, title: 'Lock up ratio differs', workstream: 'Legal' }, { quiet: true });
-    expect(fold('  Résumé   OMITS ')).toBe('resume omits');
+    const match = wordStartMatcher('  Résumé   OMITS ');
+    expect(match('Sponsor Resume   Omits the details')).toBe(true);
+    expect(match('Sponsor Resume Omits the details')).toBe(false);
     expect(allHits(m.store.get(), 'RESUME').map((h) => h.title))
       .toEqual(['Sponsor résumé omits the lock up history']);
-    expect(allHits(m.store.get(), 'lock   up').map((h) => h.title))
+    expect(allHits(m.store.get(), 'lock   up')).toEqual([]);
+    expect(allHits(m.store.get(), 'lock up').map((h) => h.title))
       .toEqual(['Lock up ratio differs', 'Sponsor résumé omits the lock up history']);
   });
 });
@@ -567,12 +571,13 @@ describe('decisions, second batch', () => {
 });
 
 describe('search finds what a person would type', () => {
-  it('across hyphens and spaces, by counterparty, and in a finding\'s detail', async () => {
+  it('keeps hyphens and spaces distinct and searches counterparties and finding detail', async () => {
     const m = make(); const a = await deal(m, 'Proseware');
     await m.store.dispatch(EditDeal, { dealId: a, counterparty: 'Northwind Sponsor LP' });
     await m.store.dispatch(CreateFinding, { dealId: a, title: 'Lock-up ratio differs', workstream: 'Legal', body: ['The model uses a DSCR covenant of 1.25x.'] });
     const kinds = (q: string) => allHits(m.store.get(), q).map((h) => h.kind);
-    for (const q of ['lockup', 'lock up', 'Lock-up', 'dscr covenant']) expect(kinds(q)).toContain('finding');
+    for (const q of ['Lock-up', 'dscr covenant']) expect(kinds(q)).toContain('finding');
+    for (const q of ['lockup', 'lock up']) expect(kinds(q)).not.toContain('finding');
     expect(kinds('northwind')).toContain('deal');
     expect(allHits(m.store.get(), 'k e')).toEqual([]);                  // a short query is not matched with its spaces taken out
   });

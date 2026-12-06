@@ -34,7 +34,7 @@ export const ListAvailableDeals = defineAction({
   confirms: false,
   input: z.object({
     page: pageField,
-    text: z.string().optional().describe('Only deals with a word starting with this in the name or counterparty'),
+    text: z.string().optional().describe('A phrase from a word start in the deal name or counterparty'),
   }),
   async run(store, input) {
     const state = store.get();

@@ -9,7 +9,7 @@ import { pdfLines } from './pdfText';
 import type { SpreadsheetCodec } from '../ports';
 import { failedAs, failedWith, ok, fail } from '../domain/result';
 import {
-  cellsAsShown, encodeLike, exportDocument, isWorkbook, readCsv, tableFrom,
+  cellsAsShown, encodeLike, exportDocument, isWorkbook, readCsv, readSheetTable,
 } from '../domain/sheets';
 import type { Sheet, SheetEdit } from '../domain/sheets';
 import { editCsv } from '../domain/csvEdit';
@@ -43,8 +43,7 @@ export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
       if (/\.csv$/i.test(name)) return readCsv(bytes, opts);
       if (!isWorkbook(bytes) || !convert.sheets) return fail({ kind: 'invalid', message: 'That file could not be read as a spreadsheet' });
       try {
-        const t = tableFrom(await workbookSheets(bytes, name), opts);
-        return t ? ok(t) : fail({ kind: 'invalid', message: 'The file has no rows' });
+        return readSheetTable(await workbookSheets(bytes, name), opts);
       } catch (error) {
         return failedAs('invalid', 'That file could not be read as a spreadsheet', error);
       }

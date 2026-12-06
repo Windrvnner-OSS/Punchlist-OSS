@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { cellsAsShown } from '../../src/domain/sheets';
+import { cellsAsShown, citedCellPlace, readCsv, sheetPart, tableFrom } from '../../src/domain/sheets';
 
 describe('cellsAsShown', () => {
   const plain = [{ name: 'Log', grid: [['1234.5', '2026-11-02', '2026-11-02 09:30:00', '0.15', '']] }];
@@ -13,5 +13,63 @@ describe('cellsAsShown', () => {
   it('keeps the plain cell where the shown reading has no cell to match it', () => {
     expect(cellsAsShown(plain, [{ name: 'Other', grid: [] }])).toEqual(plain);
     expect(cellsAsShown(plain, [{ name: 'Log', grid: [['9']] }])[0].grid[0].slice(0, 2)).toEqual(['9', '2026-11-02']);
+  });
+});
+
+describe('sheetPart', () => {
+  const sheets = [
+    { name: 'Summary', grid: [['Overview']] },
+    { name: 'Capex', grid: [['Concrete']] },
+    { name: 'Q1', grid: [['Budget', 'Concrete']] },
+    { name: ' Capex ', grid: [['Padded', 'Distinct']] },
+  ];
+
+  it('opens the named tab before a note and still refuses an unknown tab', () => {
+    expect(sheetPart(sheets, 'Capex · rows 3-9')?.rows[0].cells).toEqual(['Concrete']);
+    expect(sheetPart(sheets, 'Unknown · rows 3-9')).toBeNull();
+  });
+  it('opens an existing tab named like an unqualified cell, but still reads other cell addresses', () => {
+    const named = sheetPart(sheets, 'q1 · rows 3-9');
+    expect(named?.rows[0].cells).toEqual(['Budget', 'Concrete']);
+    expect(named?.cell).toBeUndefined();
+    expect(sheetPart(sheets, 'B1')?.cell).toBe('B1');
+    expect(sheetPart(sheets, 'Summary!Q1')?.cell).toBe('Q1');
+    expect(sheetPart(sheets, 'Q1!B1')?.rows[0].cells).toEqual(['Budget', 'Concrete']);
+  });
+
+  it('ignores outside citation padding without trimming a quoted tab name', () => {
+    expect(citedCellPlace(' Capex!B2 ')).toMatchObject({ sheet: 'Capex', cell: 'B2' });
+    expect(citedCellPlace(" ' Capex '!B2 · rows 3-9 ")).toMatchObject({ sheet: ' Capex ', cell: 'B2' });
+    expect(sheetPart(sheets, " ' Capex ' · rows 3-9 ")?.rows[0].cells).toEqual(['Padded', 'Distinct']);
+  });
+
+});
+
+describe('worksheet selection for import', () => {
+  const sheets = [
+    { name: 'Cover', grid: [['Overview']] },
+    { name: 'Q&A log', grid: [['Question'], ['What is the budget?']] },
+    { name: 'Capex', grid: [['Work'], ['Concrete']] },
+    { name: 'Empty', grid: [] },
+  ];
+
+  it('uses an explicit tab case-insensitively rather than discovering another tab', () => {
+    expect(tableFrom(sheets, { sheet: 'CAPEX' })).toMatchObject({ sheet: 'Capex', rows: [['Concrete']] });
+  });
+
+  it.each(['Missing', 'Cápex', 'Capex ', 'Empty', ''])('does not fall back from an explicit tab %j', (sheet) => {
+    expect(tableFrom(sheets, { sheet })).toBeNull();
+  });
+
+  it('discovers the question heading when the sheet is omitted', () => {
+    expect(tableFrom(sheets)).toMatchObject({ sheet: 'Q&A log', rows: [['What is the budget?']] });
+  });
+
+  it('distinguishes a missing CSV tab from a CSV without rows', () => {
+    const emptyCsv = new Uint8Array();
+    expect(readCsv(emptyCsv, { sheet: 'Unknown' })).toMatchObject({
+      ok: false, error: { kind: 'notFound', message: 'The requested sheet does not exist.' },
+    });
+    expect(readCsv(emptyCsv)).toMatchObject({ ok: false, error: { kind: 'invalid', message: 'The file has no rows' } });
   });
 });

@@ -1,6 +1,7 @@
 import type { Deal } from '../domain/model';
+import { namesMatch } from '../domain/names';
 import { fail, notFound, ok, type Result } from '../domain/result';
-import { cleanName, matchesDealName, withProject } from './commands/deals';
+import { cleanName, withProject } from './commands/deals';
 import { myDeals } from './dealUi';
 import type { State } from './state';
 
@@ -16,7 +17,7 @@ export function resolveDealReference(state: State, reference: string): Result<st
   }
   if (Object.hasOwn(state.deals, reference)) return ok(reference);
   const name = withProject(cleanName(reference));
-  const matches = myDeals(state).filter((deal) => matchesDealName(name, deal.name));
+  const matches = myDeals(state).filter((deal) => namesMatch(name, deal.name));
   if (matches.length === 0) return fail(notFound('Deal not found', reference));
   if (matches.length === 1) return ok(matches[0].id);
   return fail({
