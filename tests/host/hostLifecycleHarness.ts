@@ -124,7 +124,7 @@ function instrumentRequests(source: string) {
       fixture.control.send('composed', sharedPath);
       return {
   `);
-  source = replace(source, '      }),\n      storeServices: hostServices,', `
+  source = replace(source, '    }),\n    storeServices: hostServices,', `
       };
     },
     time: fixture.time,

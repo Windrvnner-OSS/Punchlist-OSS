@@ -147,6 +147,39 @@ function hostModelAccess(real: boolean) {
   return { holder, signin: hostSignIn({ holder, validate, ...methods }) };
 }
 
+interface BackendStart {
+  install: ReturnType<typeof resolveInstall>;
+  soffice: string | undefined;
+  setupMode: boolean;
+  real: boolean;
+  machine: string;
+  holder: ReturnType<typeof hostModelAccess>['holder'];
+  signin: ReturnType<typeof hostModelAccess>['signin'];
+}
+
+async function startBackend(o: BackendStart) {
+  const { install, real, machine, holder } = o;
+  const { localPath, workPath, libreOfficeProfile } = install.places();
+  const convert = libreOfficeConverter({ soffice: o.soffice, profile: libreOfficeProfile });
+  return resultValue(await startHost({
+    install,
+    backendOptions: (sharedPath, person) => ({
+      sharedPath, localPath, workPath, person,
+      label: real ? os.hostname() : 'Test host',
+      user: () => real ? os.userInfo().username : 'Test user',
+      ...(machine ? { machine: () => machine } : {}),
+      ...(real ? { inTouch: inTouchWith(sharedPath) } : {}),
+      ...hostModelOptions(holder, convert),
+      meaning: hostMeaning(localPath),
+      convert,
+    }),
+    storeServices: hostServices,
+    signin: o.signin,
+    holder,
+    ...(o.setupMode ? { allowNoFolder: true as const } : {}),
+  }));
+}
+
 async function main() {
   assertControl();
   if (!process.send) throw new Error('The Punchlist host requires inherited bootstrap IPC.');
@@ -168,25 +201,7 @@ async function main() {
   const rejectPeer = (peer: Duplex) => { peer.destroy(); };
   let accept = rejectPeer;
   const { value: host, owner } = await startOwned(install, async () => {
-    const { localPath, workPath, libreOfficeProfile } = install.places();
-    const convert = libreOfficeConverter({ soffice, profile: libreOfficeProfile });
-    return resultValue(await startHost({
-      install,
-      backendOptions: (sharedPath, person) => ({
-        sharedPath, localPath, workPath, person,
-        label: real ? os.hostname() : 'Test host',
-        user: () => real ? os.userInfo().username : 'Test user',
-        ...(machine ? { machine: () => machine } : {}),
-        ...(real ? { inTouch: inTouchWith(sharedPath) } : {}),
-        ...hostModelOptions(holder, convert),
-        meaning: hostMeaning(localPath),
-        convert,
-      }),
-      storeServices: hostServices,
-      signin,
-      holder,
-      ...(setupMode ? { allowNoFolder: true as const } : {}),
-    }));
+    return startBackend({ install, soffice, setupMode, real, machine, holder, signin });
   }, (peer) => accept(peer));
 
   let closing: Promise<void> | undefined;
