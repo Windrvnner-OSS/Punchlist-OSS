@@ -41,6 +41,7 @@ interface Scenario {
   lifetime?: null;
   serverErrors?: number;
   brokenBodies?: number;
+  emptyReplies?: number;
   omitRotation?: boolean;
   hangRefresh?: boolean;
 }
@@ -66,6 +67,7 @@ function setup(scenario: Scenario = {}) {
   let latestRefresh = '';
   let serverErrorsLeft = scenario.serverErrors ?? 0;
   let brokenBodiesLeft = scenario.brokenBodies ?? 0;
+  let emptyRepliesLeft = scenario.emptyReplies ?? 0;
   const exp = Math.floor(Date.now() / 1000) + (expired ? -1 : 3600);
   const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`;
   const fetcher: typeof fetch = async (url, init) => {
@@ -94,6 +96,10 @@ function setup(scenario: Scenario = {}) {
       if (serverErrorsLeft > 0 && grants.length === 2) {
         serverErrorsLeft--;
         return new Response('unavailable', { status: 503 });
+      }
+      if (emptyRepliesLeft > 0 && grants.length === 2) {
+        emptyRepliesLeft--;
+        return new Response('');
       }
       if (brokenBodiesLeft > 0 && grants.length === 2) {
         brokenBodiesLeft--;
@@ -287,6 +293,19 @@ it('keeps a paused request waiting through an unreachable renewal and resumes it
   // The refresh token is kept, so the renewal runs again after the retry wait without a new approval (#1892).
   await expect(request).resolves.toEqual(expect.any(String));
   expect(holder.waiting()).toBe(false);
+});
+
+it('retries a renewal answered with an empty reply', async () => {
+  const { account, grants, holder, signin, start } = setup({ emptyReplies: 1 });
+  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  const request = holder.withRequest(new AbortController().signal, async () => {
+    holder.refused(await holder.get());
+    return holder.get();
+  });
+  await expect.poll(() => holder.waiting()).toBe(true);
+  await account!.renew();
+  await expect(request).resolves.toEqual(expect.any(String));
+  expect(grants).toEqual(['authorization_code', 'refresh_token', 'refresh_token']);
 });
 
 it('retries a renewal whose response body cannot be read', async () => {

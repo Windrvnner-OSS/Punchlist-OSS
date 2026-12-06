@@ -52,6 +52,8 @@ export function northSignIn(options: NorthOptions): AccountFlow {
       }
       throw new Error('The account sign-in refused the token request.');
     }
+    // A renewal that succeeds without a token is an unusable reply, retried like an outage.
+    if (renewing && !body?.access_token) throw new RefreshUnavailable();
     // The latest refresh token is kept; a reply that returns none leaves the one just used in place.
     const tokens: Tokens = body ?? {};
     const rotated = typeof tokens.refresh_token === 'string' && tokens.refresh_token ? tokens.refresh_token : undefined;
