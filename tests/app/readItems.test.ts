@@ -102,7 +102,9 @@ describe('GetChecklistItem with a check on record', () => {
     await made.store.dispatch(AddDealItems, { dealId, items: wanted(1, 'Own') });
     const item = Object.values(made.store.get().items).find((candidate) => candidate.dealId === dealId)!;
     const result = await get(made, dealId, item.id);
-    expect(result.ok && result.value).toMatchObject({ id: item.id, result: 'satisfied', why: 'The policy covers it', sources });
+    expect(result.ok && result.value).toMatchObject({
+      id: item.id, result: 'satisfied', why: 'The policy covers it', sources,
+    });
   });
 
   it('still returns the item when no check is available', async () => {
