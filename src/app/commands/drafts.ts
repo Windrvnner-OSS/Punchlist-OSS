@@ -59,11 +59,14 @@ export const RequestDraft = define({
       audit: [],
       effect: async (services) => {
         const r = await settled(() => services.ai.draft({ dealId, questionId, questionText: text }));
+        let logUnwritten = '';
         if (!r.ok) {
-          const cause = failureText(r.error);
-          recordFailure(services.local, { at: services.clock.now(), what: 'draft', id: questionId, cause });
+          const kept = recordFailure(services.local, {
+            at: services.clock.now(), what: 'draft', id: questionId, cause: failureText(r.error),
+          });
+          if (!kept.ok) logUnwritten = ` (the failure log could not be written: ${kept.error.message})`;
         }
-        const result = r.ok ? r.value : { status: 'failed' as const, error: failureText(r.error) };
+        const result = r.ok ? r.value : { status: 'failed' as const, error: failureText(r.error) + logUnwritten };
         return { command: 'ApplyDraft', input: { dealId, questionId, requestOpId, result } };
       },
     });

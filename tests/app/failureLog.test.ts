@@ -41,6 +41,22 @@ describe('the failure log', () => {
     expect(kept.length).toBeGreaterThan(3);
   });
 
+  it('cuts one failure that is longer than the whole cap, so the log never passes it', () => {
+    const local = new MemoryLocal();
+    recordFailure(local, { ...entry(1), cause: 'x'.repeat(20_000) });
+    const kept = readFailures(local);
+    expect(JSON.stringify(kept).length).toBeLessThanOrEqual(900);
+    expect(kept).toHaveLength(1);
+    expect(kept[0].cause.startsWith('xxx')).toBe(true);
+  });
+
+  it('reports a log that could not be written', () => {
+    const local = new MemoryLocal();
+    const refused = { kind: 'storageFull' as const, message: 'The disk is full' };
+    local.write = () => ({ ok: false, error: refused });
+    expect(recordFailure(local, entry(1))).toEqual({ ok: false, error: refused });
+  });
+
   it('is read by a public action, newest last', async () => {
     const local = new MemoryLocal();
     recordFailure(local, entry(1));
@@ -48,7 +64,7 @@ describe('the failure log', () => {
     expect(await ListFailures.run(store, {})).toEqual({ ok: true, value: [entry(1)] });
   });
 
-  it('keeps what the service said when a draft fails, and a person reads it through the action', async () => {
+  const draftFailing = async (local: MemoryLocal) => {
     const opts = { latency: [0, 0] as [number, number] };
     const failure = { kind: 'failed' as const, message: 'The service did not answer', cause: 'HTTP 429: rate limit' };
     let tick = 0;
@@ -58,7 +74,7 @@ describe('the failure log', () => {
     const store = new Store({
       repo: memRepo(clock.now, disk()), ai: { ...mockAi(opts), draft: async () => ({ ok: false, error: failure }) },
       docs: mockDocuments(opts), fs: {}, sheets: csvCodec, session: mockSession(opts),
-      local: new MemoryLocal(), clock, ids,
+      local, clock, ids,
     });
     await store.boot();
     await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
@@ -66,9 +82,23 @@ describe('the failure log', () => {
     await store.dispatch(CreateQuestion, { dealId, text: 'Please confirm the lock-up test.' });
     const questionId = Object.keys(store.get().questions)[0];
     await store.settled(resultValue(await store.dispatch(RequestDraft, { dealId, questionId })).opId);
+    return { store, questionId };
+  };
+
+  it('keeps what the service said when a draft fails, and a person reads it through the action', async () => {
+    const { store, questionId } = await draftFailing(new MemoryLocal());
     const listed = await ListFailures.run(store, {});
     expect(listed).toMatchObject({
       ok: true, value: [{ what: 'draft', id: questionId, cause: expect.stringContaining('HTTP 429') }],
+    });
+  });
+
+  it('still records the draft failure, and says so, when the log cannot be written', async () => {
+    const local = new MemoryLocal();
+    local.write = () => ({ ok: false, error: { kind: 'storageFull', message: 'The disk is full' } });
+    const { store, questionId } = await draftFailing(local);
+    expect(store.get().questions[questionId].draft).toMatchObject({
+      status: 'failed', error: expect.stringContaining('failure log could not be written: The disk is full'),
     });
   });
 });

@@ -4,6 +4,7 @@
  * `debug.failureLogBytes`.
  */
 import { control } from '../control';
+import { ok, type Result } from '../domain/result';
 import type { LocalStore } from '../ports';
 
 export interface FailureLine {
@@ -23,10 +24,22 @@ export function readFailures(local: LocalStore): FailureLine[] {
   return Array.isArray(kept) ? kept as FailureLine[] : [];
 }
 
-/** Append one failure; nothing is written when the log is switched off. */
-export function recordFailure(local: LocalStore, line: FailureLine): void {
-  if (!control.debug.failureLog) return;
-  const lines = [...readFailures(local), line];
-  while (lines.length > 1 && JSON.stringify(lines).length > control.debug.failureLogBytes) lines.shift();
-  local.write(KEY, lines);
+const size = (lines: FailureLine[]) => JSON.stringify(lines).length;
+
+/** One failure longer than the whole cap keeps the start of its cause, so the log never passes the cap. */
+function fitted(line: FailureLine): FailureLine {
+  let cause = line.cause;
+  while (cause && size([{ ...line, cause }]) > control.debug.failureLogBytes) {
+    const over = size([{ ...line, cause }]) - control.debug.failureLogBytes;
+    cause = cause.slice(0, Math.max(0, cause.length - over));
+  }
+  return { ...line, cause };
+}
+
+/** Append one failure; nothing is written when the log is switched off. Returns whether the PC kept it. */
+export function recordFailure(local: LocalStore, line: FailureLine): Result<void> {
+  if (!control.debug.failureLog) return ok(undefined);
+  const lines = [...readFailures(local), fitted(line)];
+  while (lines.length > 1 && size(lines) > control.debug.failureLogBytes) lines.shift();
+  return local.write(KEY, lines);
 }
