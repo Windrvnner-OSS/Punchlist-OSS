@@ -51,7 +51,7 @@ export function northSignIn(options: NorthOptions): AccountFlow {
     const verifier = nonce();
     const { code, redirectUri } = await authorize({
       authorize: new URL('/api/oauth/authorize', origin).href, token: tokenUrl, clientId,
-      registeredPort: 8765, redirectPath: '/callback',
+      registeredPort: 8765, redirectPath: '/callback', scope: 'offline_access',
     }, io, verifier, nonce());
     return (await request(io.signal, {
       grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri,

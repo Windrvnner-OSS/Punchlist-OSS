@@ -41,7 +41,7 @@ function approvalCallback(link: URL) {
   expect(link.searchParams.get('client_id')).toBe('public-client');
   expect(link.searchParams.get('response_type')).toBe('code');
   expect(link.searchParams.get('code_challenge_method')).toBe('S256');
-  expect(link.searchParams.has('scope')).toBe(false);
+  expect(link.searchParams.get('scope')).toBe('offline_access');
   const callback = new URL(link.searchParams.get('redirect_uri')!);
   expect(callback.href).toBe('http://127.0.0.1:8765/callback');
   callback.searchParams.set('state', link.searchParams.get('state')!);
