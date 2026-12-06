@@ -25,6 +25,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { control } from '../control';
+import {
+  fingerprintLine, packFingerprints, readFingerprintLine, relearn, unpackFingerprints, type Fingerprints,
+} from './fingerprintFile';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
@@ -467,14 +470,33 @@ export function nodeDocuments(o: DocumentsOptions) {
   };
 
   // ---- fingerprints: a file is read once, and again only if its size or date changes
-  let hashes: Record<string, { size: number; mtimeMs: number; hash: string }> = {};
-  try { hashes = JSON.parse(o.local.read('hashes.json') ?? '{}'); } catch { /* worked out again */ }
+  let hashes: Fingerprints = unpackFingerprints(o.local.read('hashes.json') ?? '{}');
   // The whole list is written now and then (it can be long). In between, each fingerprint is added as one line to a short
   // file beside it as soon as it is worked out, so that closing the app part-way loses none: the lines are read back at the
   // next start, and the file is emptied whenever the whole list is written.
-  try { for (const line of (o.local.read('hashes-new.jsonl') ?? '').split('\n')) { if (!line) continue; const [abs, size, mtimeMs, hash] = JSON.parse(line) as [string, number, number, string]; if (typeof abs === 'string' && typeof hash === 'string') hashes[abs] = { size, mtimeMs, hash }; } } catch { /* a line cut short by a close: the rest stand */ }
-  const learned = (abs: string, size: number, mtimeMs: number, hash: string) => { hashes[abs] = { size, mtimeMs, hash }; unsaved++; try { o.local.append('hashes-new.jsonl', JSON.stringify([abs, size, mtimeMs, hash]) + '\n'); } catch { /* worked out again next time */ } };
-  let unsaved = 0; const saveHashes = (force = false) => { if (!unsaved || (!force && unsaved < 200)) return; unsaved = 0; try { o.local.write('hashes.json', JSON.stringify(hashes)); o.local.write('hashes-new.jsonl', ''); } catch { /* worked out again next time */ } };
+  for (const line of (o.local.read('hashes-new.jsonl') ?? '').split('\n')) {
+    const earlier = readFingerprintLine(line);   // a line cut short by a close is skipped: the rest stand
+    if (earlier) relearn(hashes, earlier[0], earlier[1]);
+  }
+  const learned = (abs: string, size: number, mtimeMs: number, hash: string) => {
+    relearn(hashes, abs, { size, mtimeMs, hash });
+    unsaved++;
+    try {
+      o.local.append('hashes-new.jsonl', fingerprintLine(abs, { size, mtimeMs, hash }));
+    } catch { /* worked out again next time */ }
+  };
+  let unsaved = 0;
+  // Over `limits.fingerprintBytes` the oldest-learned fingerprints are left out, and are worked out again when needed.
+  const saveHashes = (force = false) => {
+    if (!unsaved || (!force && unsaved < 200)) return;
+    unsaved = 0;
+    try {
+      const { text, kept } = packFingerprints(hashes, control.limits.fingerprintBytes);
+      o.local.write('hashes.json', text);
+      o.local.write('hashes-new.jsonl', '');
+      hashes = kept;
+    } catch { /* worked out again next time */ }
+  };
   // ---- where indexing stopped: how far each folder of a deal had got, kept on this PC while a run is unfinished, so that a
   // session that ended part-way (or a run that failed) can still say where it left off. An entry goes when its folder finishes.
   let stoppedAt: Record<string, Record<string, DealFolder & { finished?: boolean }>> = {};   // `finished`: the run that covered this folder got to its end
