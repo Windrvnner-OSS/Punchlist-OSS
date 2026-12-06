@@ -10,7 +10,7 @@ import { resolveInstall } from '../../src/host/install';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import type { AiSignIn } from '../../src/ports';
-import { deferred } from '../desktop/hostLifecycleHarness';
+import { deferred } from './hostLifecycleHarness';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const clean of cleanups.splice(0)) clean(); });

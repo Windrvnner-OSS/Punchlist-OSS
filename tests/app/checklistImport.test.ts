@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
-import { checklistShelf } from '../../src/app/checklistImport';
 import { listId, norm } from '../../src/domain/checklist';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import type { LineRead } from '../../src/domain/listRead';
@@ -46,7 +45,8 @@ it('ties out and installs a pasted portfolio checklist even when some comparison
     resultValue(await ApplyChecklistImport.run(store, { ...reviewed, remove: [2_376], useReword: [1, 2] }));
     const saved = store.get().firmList[listId('broad', '')];
     expect(saved.items.slice(1, 3).map(({ was }) => was)).toEqual(questions.slice(1, 3).map(norm));
-    expect(checklistShelf(store.get()).totals).toEqual({ lists: 1, items: 2_376, general: true, others: 0 });
+    expect(saved.items).toHaveLength(2_376);
+    expect(Object.keys(store.get().firmList)).toEqual([saved.id]);
   } finally {
     store.closing();
     await repo.close();
@@ -77,7 +77,7 @@ it('uses the exact columns of a portfolio workbook after a model read fails', as
     const saved = store.get().firmList[listId('technology', 'Renewables')];
     expect(saved).toMatchObject({ file: file.name });
     expect(saved.items).toHaveLength(2_376);
-    expect(checklistShelf(store.get()).totals).toEqual({ lists: 1, items: 2_376, general: false, others: 1 });
+    expect(Object.keys(store.get().firmList)).toEqual([saved.id]);
   } finally {
     store.closing();
     await repo.close();

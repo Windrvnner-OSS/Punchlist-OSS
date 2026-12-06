@@ -29,7 +29,7 @@ function exchange(id: string, index = 0): Message[] {
 const verdict = { verdict: 'partly', why: 'It names the signed version.' } as const;
 
 function peerFor(store: Store) {
-  const peer = createCatalogSession(store, { kind: 'outside' });
+  const peer = createCatalogSession(store);
   onTestFinished(() => peer.dispose());
   return peer;
 }

@@ -83,6 +83,12 @@ test('signed out points to login', () => {
   expect(json(fail(signedOut('Signed out'))).error.fix).toContain('punchlist login');
 });
 
+test('a document-ranking failure preserves its index coverage in JSON', () => {
+  const meaningIndex = { serving: null, indexed: 0, total: 1, unembedded: 1 };
+  const error = fail({ kind: 'failed', message: 'The meaning search model files are missing.', meaningIndex });
+  expect(JSON.parse(render('docs', deal, error, 'json').text).error.meaningIndex).toEqual(meaningIndex);
+});
+
 test('text output starts with the deal number and name and a page says where it is', () => {
   const data = { items: [{ number: 7, text: 'Lease' }], page: 2, pages: 3, total: 60 };
   const outcome = ok({ kind: 'action' as const, data });

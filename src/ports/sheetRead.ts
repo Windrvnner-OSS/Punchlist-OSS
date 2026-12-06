@@ -10,10 +10,10 @@ export interface SheetCell extends DisplayCell {
   hidden?: true;
 }
 
-export type SheetTrackSize = SheetRange & { size: number };
+type SheetTrackSize = SheetRange & { size: number };
 /** Inclusive row or column track with a default index into SheetLayout.styles. */
-export type SheetTrackStyle = SheetRange & { style: number };
-export type SheetBorder = { style: string; color?: string };
+type SheetTrackStyle = SheetRange & { style: number };
+type SheetBorder = { style: string; color?: string };
 
 export interface SheetStyle {
   horizontal?: string;

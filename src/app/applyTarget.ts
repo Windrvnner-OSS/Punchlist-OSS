@@ -80,7 +80,6 @@ function applyRemove(state: State, { id, kind }: NonNullable<Plan['removes']>[nu
       break;
     case 'question':
       delete state.questions[id];
-      if (state.ui.selectedQuestion === id) state.ui = { ...state.ui, selectedQuestion: null };
       break;
     case 'finding':
       delete state.findings[id];

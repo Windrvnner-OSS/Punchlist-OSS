@@ -102,7 +102,7 @@ export interface Conversed { text: string; conversation: string; tokens?: number
 export const UNREADABLE_CALL = 'unreadable-arguments';
 
 /** a call of the third-party reports sweep (reports.ts): sorting paths, a look at first pages, or reading a report */
-export const isReportAsk = (prompt: string) =>
+const isReportAsk = (prompt: string) =>
   prompt.includes('reports by a third-party advisor') || prompt.includes('is a report by an outside advisor');
 /** what the stand-in says to the reports sweep when nothing answers it: no document is a report */
 const NO_REPORTS = '{"reports": [], "unsure": []}';
@@ -206,7 +206,7 @@ export function replyOfCall(call: ToolCall): Record<string, unknown> {
 }
 
 /** a scripted reply read as a tool call, for the stand-ins: {"tool": "search", …} calls search, {"text": …} calls answer */
-export function callOf(text: string, tools: string[]): { name: string; args: Record<string, unknown> } | null {
+function callOf(text: string, tools: string[]): { name: string; args: Record<string, unknown> } | null {
   let r: unknown; try { r = JSON.parse(text); } catch { return null; }
   if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
   const { tool, ...args } = r as Record<string, unknown>;

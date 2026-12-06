@@ -3,8 +3,8 @@ import { Store } from '../../src/app/store';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { MemoryLocal } from '../../src/adapters/local';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import type { Question } from '../../src/domain/model';
@@ -59,7 +59,7 @@ export function open(d: Disk, local = new MemoryLocal(), clk = clock) {
       });
     },
   };
-  const fs = { pickFolders: null, pathFor: null };
+  const fs = {};
   const docs = mockDocuments(opts);
   const session = mockSession(opts);
   const store = new Store({ repo, ai, docs, fs, sheets: csvCodec, session, local, clock: clk, ids });

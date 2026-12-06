@@ -5,7 +5,7 @@
  * or delete it is the person's to decide; nothing here asks.
  *
  * The backend finds such deals (SyncState.unseen) and makes the copy (Repository.recover). This file names the copy, says
- * so, moves a page left open on the deleted deal to the copy, carries the deal's conversations over, and starts indexing
+ * so, carries the deal's conversations over, and starts indexing
  * the copy's folders, as a new deal with folders does.
  */
 import { samePerson } from '../domain/names';
@@ -13,14 +13,10 @@ import type { Store } from './store';
 import type { SyncState } from '../ports';
 import { cleanName, DEAL_NAME_MAX } from './commands/deals';
 import { startIndexing } from './indexing';
-import { hashOfRoute } from './routeHash';
-import type { State } from './state';
 
 const SUFFIX = ' (recovered)';
 /** the copy's name: the deal's own, cut so that the suffix fits in a deal's longest name */
 export const recoveredName = (name: string) => `${cleanName(name || 'Deal').slice(0, DEAL_NAME_MAX - SUFFIX.length).trim()}${SUFFIX}`;
-/** a copy's name as [the deal's own, " (recovered)"], so a heading short of room shortens the first and always shows the second; else [name, ''] */
-export const recoveredParts = (name: string): [string, string] => (name.endsWith(SUFFIX) && name.length > SUFFIX.length ? [name.slice(0, -SUFFIX.length), SUFFIX] : [name, '']);
 
 /** deals being kept now, so two looks at the shared folder close together make one copy */
 const busy = new WeakMap<Store, Set<string>>();
@@ -31,8 +27,7 @@ const tried = new WeakMap<Store, Map<string, number>>();
 const failedNotices = new WeakMap<Store, Map<string, number>>();
 
 /**
- * What the notice says: who deleted the deal, and that a copy is kept here (the copy, "<name> (recovered)", is in the list
- * beside it). Short, since a notice is one line of 400px; a longer one is shortened, whole on hover.
+ * State who deleted the deal and that a copy is kept here. The deal list shows it as "<name> (recovered)".
  */
 export function recoveredNotice(u: { name: string; by: string; from: string }, me: string | undefined): string {
   const deleted = u.by && !samePerson(u.by, me)
@@ -78,7 +73,7 @@ async function keepUnseenDeal(store: Store, deal: UnseenDeal, recover: Recover, 
   }
   await store.tookCopy(deal.dealId, result.value.dealId, result.value.ids);
   const copy = store.get().deals[result.value.dealId];
-  // #1739: Register the kept notice separately from its window presentation.
+  // #1739: Register the kept notice separately from the transient notice.
   store.keepNotice({ text: recoveredNotice(deal, store.get().user?.name), glyph: 'warn' });
   if (copy?.folders.length) store.track(startIndexing(store, copy.id, copy.folders));
 }
@@ -100,10 +95,3 @@ function updateRecoveryNotice(store: Store, deal: UnseenDeal, recovered: boolean
     notices.set(deal.dealId, store.toast(text, 'warn', undefined, 'stays'));
   }
 }
-
-/** A page's address on the deleted deal, moved to the same page of its copy: every id in it that the copy renamed. */
-export const movedHash = (hash: string, ids: Record<string, string>) => hash.split('-').map((part) => ids[part] ?? part).join('-');
-
-/** The address of the open page, moved to the same page of the copy. */
-export const movedRouteHash = (route: State['ui']['route'], ids: Record<string, string>) =>
-  movedHash(hashOfRoute(route), ids);

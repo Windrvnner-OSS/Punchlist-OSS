@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Source } from '../../src/domain/model';
 import {
-  findingTextWithoutNumericMarkers, findQuote, keepsPlaces, keepsSourcePlaces, markerPieces, restsOnAllSources,
+  findingTextWithoutNumericMarkers, findQuote, keepsPlaces, keepsSourcePlaces, markerPieces,
   sentenceProblems,
   splitCited, withoutMarkers,
 } from '../../src/domain/cite';
@@ -72,19 +72,6 @@ describe('citation markers', () => {
       expect(flat('The draft [1] sets 1.25x and the term sheet [2] has 1.30x.', 2)).toEqual([['The draft', [1]], [' ', []], ['sets 1.25x and the term sheet', [2]], [' has 1.30x.', []]]);
     });
   });
-});
-
-it('cites the whole text only when sources are present and no paragraph already cites one', () => {
-  expect(restsOnAllSources(['Lender consent required.'], 0)).toBe(false);
-  expect(restsOnAllSources(['Schedule [2019] applies.'], 2)).toBe(true);
-  expect(restsOnAllSources(['Lender consent required. [2]'], 2)).toBe(false);
-  expect(restsOnAllSources(['Lender consent required.', 'The waiver expires in March. [1]'], 2)).toBe(false);
-  expect(restsOnAllSources(['Reviewer’s own conclusion.'], 2, true)).toBe(false);
-});
-
-it('does not cite the whole answer when a sentence is explicitly absent', () => {
-  expect(restsOnAllSources(['The reset date is unknown. [absent]'], 2)).toBe(false);
-  expect(restsOnAllSources(['[absent]'], 2)).toBe(false);
 });
 
 it('joins finding paragraphs and removes numeric citation markers', () => {

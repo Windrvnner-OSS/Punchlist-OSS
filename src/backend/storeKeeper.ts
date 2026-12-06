@@ -14,7 +14,7 @@ import type { ModelService } from './service';
 import type { Folder } from './logRepository';
 import { control } from '../control';
 
-export const DEFAULT_LIMIT = control.limits.storedFiles;
+const DEFAULT_LIMIT = control.limits.storedFiles;
 const OURS = /^(doc_[0-9a-f]{24})__/;
 export const storeName = (docId: string, name: string) => `${docId}__${name}`;
 /** the document a file in the store belongs to, and the name the file had in the folder; null for a file this app did not upload */

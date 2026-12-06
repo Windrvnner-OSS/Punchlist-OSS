@@ -8,7 +8,7 @@ import {
 import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
 import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { bringIn } from '../../src/app/checklistImport';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { LIST_CHANGED_SINCE_REVIEW, LIST_HAS_NO_ITEMS, SetItemsOff } from '../../src/app/commands/checklist';

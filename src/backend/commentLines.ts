@@ -11,7 +11,7 @@ function listSize(total: number, share: ChangeShare): number {
   return listed;
 }
 
-export function countComments(passages: ChangeList['passages']): number {
+function countComments(passages: ChangeList['passages']): number {
   let count = 0;
   for (const passage of passages) {
     for (const change of passage.changes) if (change.kind === 'comment') count++;

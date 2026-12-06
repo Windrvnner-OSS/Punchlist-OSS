@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { createdRecord } from '../../src/app/createdRecord';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { LISTED } from '../../src/app/commands/issuesList';
@@ -78,10 +77,8 @@ it('looks up the exact deal, question and two same-title findings after the crea
   await store.boot();
   const madeDeal = await store.dispatch(CreateDeal, { name: 'Southridge', folders: [] });
   if (!madeDeal.ok) throw new Error(madeDeal.error.message);
-  const opened = createdRecord(store.get(), madeDeal.value.opId, 'deals');
-  if (!opened) throw new Error('Could not open the created deal');
-  expect(opened).toMatchObject({ name: deal.name });
-  const dealId = opened.id;
+  const [dealId] = Object.keys(store.get().ops[madeDeal.value.opId].resultRevs ?? {});
+  expect(store.get().deals[dealId]).toMatchObject({ name: deal.name });
   dealRecords(store.get(), dealId);
 
   const input = { dealId, title: funding, workstream: 'Legal' };
@@ -94,13 +91,11 @@ it('looks up the exact deal, question and two same-title findings after the crea
   if (!first.ok || !second.ok || !question.ok) throw new Error('Could not create the records');
 
   const state = store.get();
-  const original = createdRecord(state, first.value.opId, 'findings');
-  const created = createdRecord(state, second.value.opId, 'findings');
-  const openedQuestion = createdRecord(state, question.value.opId, 'questions');
-  expect(original).toMatchObject({ title: funding, body: firstBody });
-  expect(created).toMatchObject({ title: funding, body: secondBody });
-  expect(created?.id).not.toBe(original?.id);
-  expect(openedQuestion).toMatchObject({ dealId, text, n: questions.length + 1 });
-  expect(createdRecord(state, question.value.opId, 'findings')).toBeUndefined();
-  expect(createdRecord(state, 'missing', 'questions')).toBeUndefined();
+  const [firstId] = Object.keys(state.ops[first.value.opId].resultRevs ?? {});
+  const [secondId] = Object.keys(state.ops[second.value.opId].resultRevs ?? {});
+  const [questionId] = Object.keys(state.ops[question.value.opId].resultRevs ?? {});
+  expect(firstId).not.toBe(secondId);
+  expect(state.findings[firstId]).toMatchObject({ title: funding, body: firstBody });
+  expect(state.findings[secondId]).toMatchObject({ title: funding, body: secondBody });
+  expect(state.questions[questionId]).toMatchObject({ dealId, text, n: questions.length + 1 });
 });

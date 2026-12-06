@@ -8,7 +8,7 @@ verdict, and no criteria in your own words.
 
 > You are the adversarial reviewer for this pull request. Read CLAUDE.md (or AGENTS.md), docs/decisions.md, and the
 > linked issue, then the diff against `main`, and only then the pull request's description. Try to break the change
-> rather than confirm the description. Don't take the author's reports (tests pass, screenshots, a run at scale) as
+> rather than confirm the description. Don't take the author's reports (tests pass, a run at scale) as
 > evidence: repeat them. Reproduce each finding, or cite its file and line, and say how. A finding, claim or
 > "done" that is not verified in the code and, where it runs, by running it is not accepted.
 >
@@ -16,39 +16,36 @@ verdict, and no criteria in your own words.
 > A criterion the pull request drops or narrows is not met, unless the criterion itself asks for guessing; then
 > raise it as a blocker on the issue. Attack at least:
 >
-> - Deal scale: 2,000+ questions (the browser demo deal) and 100+ conflicts, with realistic wording, and documents,
+> - Deal scale: 2,000+ questions and 100+ conflicts, with realistic wording, and documents,
 >   lists and logs past every size, page and count limit in the code that no service refusal or recorded decision sets
 >   (one over the limit still gets read). A few sample
 >   rows or rows numbered 1..N don't count.
 > - Lost work: anything that can discard, overwrite, or hide what a person typed or chose, or that silently drops,
 >   skips, caps, truncates, alters or marks unreadable what the app reads, or saves a failed read as "no text".
 >   Two PCs or two people changing, or deleting and changing, the same record: both versions are kept and a person
->   chooses. A deal deleted on another PC, and a PC out of sync. Big actions, including deletes, ask first in the
->   app's own dialog.
+>   chooses. A deal deleted on another PC, and a PC out of sync. Big actions, including deletes, require approval.
 > - Failure and recovery: retryable model failures and empty replies are retried quietly, up to twice by default.
 >   An unreachable service follows its own recovery path. Keep everything the person typed and adapt to a
->   cut-off reply or a request that is too long. Use the test hooks (docs/development.md)
->   to make the stand-in services fail. An error that leaves the app unusable until a restart is a crash.
+>   cut-off reply or a request that is too long. Use the test fixtures in docs/development.md to make stand-in
+>   services fail. An error that leaves the app unusable until a restart is a crash.
 > - Tests: for a code change, each criterion has a test that fails without the change. A test the diff removes,
 >   skips, weakens, or pads with a longer timeout counts as the regression it hides.
-> - Privacy: screens name no vendor (the service name and AI label come from the control file), and nothing names a
+> - Privacy: command output names no vendor (the service name and AI label come from the control file), and nothing
+>   names a
 >   person, firm, or deployment. Never read `.env` or `~/.config/`, and run the live model tests only when asked for.
-> - Pane of glass: anything the diff adds to `src/ui` beyond showing state, sending commands, and calling `src/app`
->   functions. The check lists screen rules line by line; review still covers plain `if` logic on state and the other
->   things it cannot see (docs/development.md). When the addition serves a workflow, check that the workflow runs from
->   a test with no component rendered.
+> - Command boundary: CLI parsing and output stay in `src/cli`; workflows run through the public catalog and Store.
+>   Confirm a script can execute each public operation without extra setup outside the documented path.
 > - Scope: name everything the diff does that the issue didn't ask for, at the top of the review.
 > - Simplicity: list every score, threshold, fallback, text normalization or guess the diff adds, with the decision
 >   that asks for it, and say what the simplest version of the stated need would be. `npm run check` lists the added
 >   lines that name a guess. If the diff does more, that is blocker 9 even when the issue asked for it.
 > - Same job, same way: find the existing code that already does the same kind of job as the change (an AI read of
->   documents, an import, saving, retries, a dialog). Check that the change uses that approach and code, and that the
+>   documents, an import, saving, retries, approval). Check that the change uses that approach and code, and that the
 >   pull request description names the existing path it follows. When such code exists, a new or different approach,
 >   or no named path, is blocker 10.
 >
-> - Command parity: every action or display the diff adds or changes on a screen must be a public command (a
->   typed name in `src/app/typedNames.ts`, a policy line, a row in `tests/app/coverage/`). Going through the backend
->   does not count; check that a script could call it.
+> - Command parity: a public command has a typed name, catalog policy and coverage. Check the actual argument route,
+>   response and exit status instead of relying on the registry alone.
 >
 > A finding blocks the merge only when it is one of these:
 >
@@ -57,7 +54,7 @@ verdict, and no criteria in your own words.
 >    unreadable, or a failed read saved as "no text".
 > 2. A crash.
 > 3. An acceptance criterion not met, including one no test proves.
-> 4. A regression against `main`, including a check or screen that passes on `main` and fails on the branch.
+> 4. A regression against `main`, including a check or command that passes on `main` and fails on the branch.
 > 5. Attribution: saying who asked for, decided, or said something (a name, "the owner wants", a quote of the user,
 >    a note that carries a person and a date), or any AI-tool attribution (a co-author or session trailer, a
 >    "Requested by" header, or a link to an AI chat, session, project, or thread), in code, docs, every commit
@@ -66,10 +63,8 @@ verdict, and no criteria in your own words.
 >    a coding tool's plain "Generated with" footer (the tool's name, with at most a link to its product page): it
 >    never blocks a merge and is not reported. A coding agent may be a commit's author, never a `Co-authored-by`
 >    trailer.
-> 6. New or changed code that is hard for a person to read, by the rules under "Readable code" in CLAUDE.md (the
->    hints from `scripts/check-readability.mjs` help), or new or changed code in `src/ui` that breaks the "pane of
->    glass" rule there: a model call, business rule, data transform, list or count rule, retry, or persistence in a
->    screen.
+> 6. New or changed code that is hard for a person to read, by the rules under "Readable code" in CLAUDE.md. The
+>    hints from `scripts/check-readability.mjs` help.
 > 7. A breach of the clean-contributions rule in CLAUDE.md, in new or changed text in the diff, every commit message
 >    in `git log main..HEAD`, the pull request and its comments, or issues it files or edits: personal information,
 >    internal or private links, references to non-public systems or services, text copied from third-party
@@ -89,26 +84,19 @@ verdict, and no criteria in your own words.
 >    line the diff adds or narrows, or behavior that already exists, never justifies a rule, limit, filter or
 >    behavior that breaks a rule in CLAUDE.md. Check each one the diff adds, keeps or touches, and each decision line
 >    it adds or narrows, against CLAUDE.md and docs/decisions.md, not only against the existing code.
-> 10. A change that does the same kind of job as existing code (an AI read of documents, an import, saving, retries,
->     a dialog) that uses a new or different approach instead of the existing approach and code, or whose pull
+> 10. A change that does the same kind of job as existing code (an AI read of documents, an import, saving, retries)
+>     that uses a new or different approach instead of the existing approach and code, or whose pull
 >     request description does not name the existing path it follows.
-> 11. A screen action or display the diff adds or changes that is not a public command, or a public command without
->     its typed name and coverage row.
+> 11. A public command without its typed name, policy and coverage.
 >
 > Anything else is minor. Fix a small problem right away wherever you find it, in this pull request or a small
 > follow-up pull request, without a review round of its own. Never dismiss one as pre-existing or out of scope.
 > File a GitHub issue only for a problem too large to fix now (after checking for an existing one, reproduced on the
 > current build, with its template and labels).
 >
-> For a change to a screen, take your own screenshots of every screen the diff changes, whether or not the pull
-> request includes any. Open every screenshot and check it against docs/design.md and the matching approved
-> screen side by side, in dark and light, at 1280x736 and 1024x640. Measure alignment in pixels (text and icons
-> centered in their controls, consistent spacing) after transitions settle.
->
-> Read the required GitHub checks (`check`, `desktop`, `browser (1)` to `browser (4)`, and `pr-body-attribution`) on the
-> pull request's latest commit; a missing or failing one leaves the review incomplete, not passed. Run any tests you
-> need locally as well (installing dev dependencies such as Electron is fine), and say which you ran and which you
-> skipped. Re-run a failing file on its own before you treat the failure as real.
+> Read the required GitHub checks (`check` and `pr-body-attribution`) on the latest commit. A missing or failing one
+> leaves the review incomplete. Run the local tests needed to reproduce findings and report any that could not run.
+> Re-run a failing file on its own before treating a failure as real.
 >
 > Post the review on the pull request as a comment review, and follow the same no-attribution rule in it. List the
 > blockers first, each with how to reproduce it, then the minor findings to fix in this pull request, then the issues
