@@ -30,7 +30,6 @@ import { failedAs, failedWith, ok, fail, type Result } from '../domain/result';
 import type {
   DocumentService, DocumentRef, PageView, IndexTiming, DocListing, DraftFamily,
 } from '../ports';
-import { candidates, profileCandidate, ruleFrom, topsOf, key, type Rule, type DealFolder as MissingFolder } from '../domain/relink';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
 import { BUSY_WAITS } from './nodeFolder';
@@ -57,7 +56,7 @@ import { familyDraftRefs, familyListing } from './familyClues';
 import { copyPlace, takeDescription, takeTimes, timesOf } from './placeTimes';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot, needsNativeParentTraversal, physicalFolderRoot } from './insideRoot';
-import { checkFolderPaths, isDir, localFolderStyle, locateTop } from './folderPlacement';
+import { checkFolderPaths, folderPlacement, isDir } from './folderPlacement';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
@@ -380,29 +379,10 @@ async function pdfFor(name: string, differs: boolean, make: () => Promise<string
   }
 }
 
-/** Include the rules taught by saved local placements. The destination uses this PC's path grammar. */
-function rulesHere(rules: Rule[], places: Record<string, Record<string, string>>): Rule[] {
-  const all = [...rules];
-  for (const byFolder of Object.values(places)) {
-    for (const [folder, local] of Object.entries(byFolder)) {
-      const learned = ruleFrom(folder, local, localFolderStyle);
-      if (!learned) continue;
-      const known = all.some((rule) => key(rule.from) === key(learned.from)
-        && key(rule.to, localFolderStyle) === key(learned.to, localFolderStyle));
-      if (!known) all.push(learned);
-    }
-  }
-  return all;
-}
-
 export function nodeDocuments(o: DocumentsOptions) {
   const clock = o.clock ?? (() => new Date().toISOString());
   const attachments = path.join(o.sharedPath, 'attachments');
 
-  // ---- where a deal's folders are on this PC
-  let places: Record<string, Record<string, string>> = {};
-  try { places = JSON.parse(o.local.read('folders.json') ?? '{}'); } catch { /* none set */ }
-  const localOf = (dealId: string, folder: string) => places[dealId]?.[folder] ?? folder;
   /**
    * A folder that opens and holds nothing but files the system keeps for itself: emptied, or a network drive not connected,
    * which cannot be told apart. As `spot` takes a deal folder, only its own names count. Read only up to the first
@@ -418,10 +398,10 @@ export function nodeDocuments(o: DocumentsOptions) {
   const holds = (dealId: string, folder: string) => { for (const d of records(dealId).values()) if (d.folder === folder) return true; return false; };
   /** a deal folder that is here to read: it opens, and holds something or had nothing recorded in it to hold */
   const here = (dealId: string, folder: string, p: string) => isDir(p) && (!holds(dealId, folder) || !readsEmpty(p));
-  // what folders located on this PC taught, kept so a deal added later is found without asking
-  let rules: Rule[] = [];
-  try { const r = JSON.parse(o.local.read('folder-rules.json') ?? '[]'); if (Array.isArray(r)) rules = r.filter((x) => typeof x?.from === 'string' && typeof x?.to === 'string'); } catch { /* none kept */ }
-  const savePlaces = () => o.local.write('folders.json', JSON.stringify(places));
+  const placements = folderPlacement({
+    local: o.local, folders: (dealId) => o.folders(dealId), home: o.home, here, same,
+  });
+  const { localOf } = placements;
 
   const changeLists = new Map<string, ChangeList>();             // a document's id is its contents, so its changes never change
 
@@ -1857,38 +1837,9 @@ export function nodeDocuments(o: DocumentsOptions) {
       const room = roomOf(dealId);
       return ok([r, ...(r.copies ?? [])].map((p) => ({ folder: shownFolder(p, room), name: p.name })));
     }),
-    findFolders: safe(async (dealIds) => {
-      const known = rulesHere(rules, places);
-      const home = o.home ?? os.homedir();
-      const missing: MissingFolder[] = [];
-      const empty: MissingFolder[] = [];
-      let placed = 0;
-      for (const dealId of dealIds) for (const folder of await o.folders(dealId)) {
-        // a folder that reads as empty is looked for elsewhere as a missing one is, and else said apart: it is there, with nothing in it
-        const local = localOf(dealId, folder); if (here(dealId, folder, local)) continue;
-        const tries = [...candidates(folder, known, localFolderStyle), profileCandidate(folder, home)]
-          .filter((candidate): candidate is string => !!candidate);
-        const at = tries.find((c) => same(dealId, folder, c, false));
-        if (at) { places = { ...places, [dealId]: { ...places[dealId], [folder]: at } }; placed++; } else (isDir(local) ? empty : missing).push({ dealId, folder });
-      }
-      if (placed) savePlaces();
-      return ok({ placed, missing: missing.length, tops: topsOf([...missing, ...empty]), ...(empty.length ? { empty } : {}) });
-    }),
-    locateTop: safe((dealIds, top, picked) =>
-      locateTop({ folders: (dealId) => o.folders(dealId), localOf, here, same }, dealIds, top, picked)),
-    placeFolders: safe(async (list) => {
-      const checked = checkFolderPaths(list.map(({ local }) => local));
-      if (!checked.ok) return checked;
-      let saved = 0;
-      for (const p of list) {
-        if (!(await o.folders(p.dealId)).includes(p.folder) || !same(p.dealId, p.folder, p.local, true)) continue;   // gone from the deal, or no longer there, since it was found
-        places = { ...places, [p.dealId]: { ...places[p.dealId], [p.folder]: p.local } }; saved++;
-        const learned = ruleFrom(p.folder, p.local, localFolderStyle);
-        if (learned) rules = [...rules.filter((rule) => key(rule.from) !== key(learned.from)), learned];
-      }
-      if (saved) { savePlaces(); o.local.write('folder-rules.json', JSON.stringify(rules)); }
-      return ok(saved);
-    }),
+    findFolders: safe(placements.findFolders),
+    locateTop: safe(placements.locateTop),
+    placeFolders: safe(placements.placeFolders),
   };
   /**
    * Whether `candidate` on this PC is the deal's `folder`: it opens, and the documents checked by content are the same. Taken
@@ -2005,8 +1956,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (m.checked > 0 && m.matched === 0) return fail({ kind: 'rejected', message: `None of the ${m.checked} documents checked are in ${local}. It is not the same folder.` });
       const sure = m.checked > 0 && m.matched === m.checked;
       if (!sure && !accept) return ok({ ...m, saved: false });
-      places = { ...places, [dealId]: { ...places[dealId], [folder]: local } }; if (local === folder) delete places[dealId][folder];
-      o.local.write('folders.json', JSON.stringify(places)); return ok({ ...m, saved: true });
+      placements.saveMapping(dealId, folder, local);
+      return ok({ ...m, saved: true });
     },
   });
 }
