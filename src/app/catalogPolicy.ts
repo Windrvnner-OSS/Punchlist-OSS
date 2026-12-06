@@ -53,6 +53,7 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
 
   ...policyEntries({ disposition: 'public', writeAction: true }, ['Retry']),
   ...policyEntries({ disposition: 'public' }, ['DismissNotice', 'RunNotice']),
+  ...policyEntries({ disposition: 'public', mcp: false }, ['KeepText', 'ReadKeptText', 'DiscardKeptText']),
 
   ...policyEntries({ disposition: 'public' }, [
     'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',

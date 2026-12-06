@@ -30,4 +30,7 @@ export const POSITIONALS: Readonly<Record<string, readonly string[]>> = {
   DiscardOperation: ['opId'],
   DismissNotice: ['noticeId'],
   RunNotice: ['intentId'],
+  KeepText: ['target', 'text'],
+  ReadKeptText: ['target'],
+  DiscardKeptText: ['target'],
 };

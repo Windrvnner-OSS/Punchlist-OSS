@@ -23,6 +23,7 @@ import { ExportItems } from './exportItems';
 import { ExportQuestions } from './exportQuestions';
 import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from './familyLinks';
 import { KeepImportedLog } from './keepImportedLog';
+import { DiscardKeptText, KeepText, ReadKeptText } from './keptText';
 import { Model } from './model';
 import { OpenGaps } from './openGaps';
 import { History } from './readAudit';
@@ -66,7 +67,7 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
   ReadDocumentFile, ReadSheet, AttachSelectedFile, AttachChatFile,
   ReadCitedPage, ReadSuggestions, Chats, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal,
-  Usage,
+  Usage, KeepText, ReadKeptText, DiscardKeptText,
   LookForNewDocuments, SearchDeal, SearchAllDeals, ScanDealFolder, MissingFolders, LocateDealFolder,
   UseLocatedFolders,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
