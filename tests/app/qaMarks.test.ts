@@ -17,7 +17,8 @@ describe('Q&A marks', () => {
   it('Changed lists the fields taken in from the log until the question is opened after that update', () => {
     expect(qaChanged(state(), q('chg', 'open'))).toEqual(['response']);
     expect(qaChanged(state({ chg: at }), q('chg', 'open'))).toEqual([]);
-    expect(qaChanged(state({ chg: 'op_earlier_update' }), q('chg', 'open'))).toEqual(['response']);   // seen after an earlier update only
+    // seen after an earlier update only
+    expect(qaChanged(state({ chg: 'op_earlier_update' }), q('chg', 'open'))).toEqual(['response']);
   });
   it('a question in two versions is listed under either version’s status, and Changed lists unseen log edits', () => {
     const s = state(); const pc = q('pc', 'answered'), chg = q('chg', 'open'), plain = q('plain', 'closed');

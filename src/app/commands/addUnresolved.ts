@@ -7,7 +7,6 @@
  */
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan } from '../command';
-import { repeatedId } from '../repeatedIds';
 import { Question, DealId, QuestionId, FindingId } from '../../domain/model';
 import { numbering } from './questions';
 import { ok, fail, notFound, rejected, type Failure } from '../../domain/result';
@@ -128,9 +127,7 @@ export const AddUnresolved = define({
     for (const l of [...input.add, ...input.link]) for (const k of [l.linkedItem && 'i:' + l.linkedItem, l.linkedFinding && 'f:' + l.linkedFinding]) {
       if (!k) continue; if (seen.has(k)) return fail(rejected(`${name(l)} is asked about twice in this change`)); seen.add(k);
     }
-    if (repeatedId(input.link.map((l) => l.questionId)) !== undefined) {
-      return fail(rejected('A question is linked twice in this change'));
-    }
+    if (new Set(input.link.map((l) => l.questionId)).size !== input.link.length) return fail(rejected('A question is linked twice in this change'));
     // Recheck the latest checklist so a gap already settled by a document does not become a question.
     const rows = Array.isArray(state.checklists[d.id]) ? state.checklists[d.id] as ChecklistRow[] : [];
     for (const l of [...input.add, ...input.link]) {

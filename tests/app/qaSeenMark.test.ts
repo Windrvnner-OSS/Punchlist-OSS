@@ -110,7 +110,7 @@ it('an update that carries the version of the last one keeps the questions alrea
   }
 });
 
-it('a retried take with nothing new to show keeps the last update\'s marks and its version, a new one does not', async () => {
+it('a retried take with nothing new keeps the last update\'s marks and version; a new update does not', async () => {
   const { app, store, dealId, questions, record } = await updatedLog();
   try {
     await record();
