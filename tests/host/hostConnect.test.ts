@@ -4,8 +4,9 @@ import { EventEmitter, on, once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type { Duplex } from 'node:stream';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
-import { build, type Plugin } from 'vite';
+import { build } from 'vite';
 import { composeBackend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
 import { checkControl, control, type Control } from '../../src/control';
@@ -13,10 +14,11 @@ import { saveSharedFolder } from '../../src/host/folderKeeper';
 import { resolveInstall } from '../../src/host/install';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
 import { ownershipEndpoint } from '../../src/host/ownership';
-import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+import { MAX_FRAME_BYTES, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
 import { resultValue } from '../../src/domain/result';
 import type { connectOrStart } from '../../src/host/connect';
-import { normalizeFixtureSource } from './fixtureSource';
+import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
+import { rawPublicHello, waitForQuietPublicPeerToClose } from './publicHelloFixture';
 
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildHost } from '../../scripts/host-build.mjs';
@@ -48,59 +50,9 @@ let beforeOwnership: ((child: ChildProcess) => void) | undefined;
 let requestHeld: (() => void) | undefined;
 let badBootstrap = false;
 
-function instrument(outside: boolean): Plugin {
-  return {
-    name: 'test-host',
-    enforce: 'pre',
-    transform(source, id) {
-      if (outside && id.endsWith('/src/control.ts')) {
-        expect(source.match(/outsideAccess = flag\(false/g)).toHaveLength(1);
-        return source.replace('outsideAccess = flag(false', 'outsideAccess = flag(true');
-      }
-      if (id.endsWith('/src/host/main.ts')) {
-        source = normalizeFixtureSource(source);
-        const anchors = [
-          'const { value: host, owner }', 'await startOwned(install, async () => {',
-          'if (control.host.outsideAccess) accept =', 'const { id, method, payload, bytes } = frame;', 'process.send(local,',
-        ];
-        for (const anchor of anchors) expect(source.split(anchor)).toHaveLength(2);
-        return source.replace(anchors[0], `
-          let failSetup = false;
-          if (process.env.PUNCHLIST_TEST_RACE) {
-            const release = new Promise((resolve) => process.once('message', resolve));
-            process.send('before ownership');
-            await release;
-          }
-          const { value: host, owner }
-        `).replace('await startOwned(install, async () => {', `
-          await startOwned(install, async () => {
-          if (process.env.PUNCHLIST_TEST_BARRIER) {
-            const release = new Promise((resolve) => process.once('message', resolve));
-            process.send('held');
-            failSetup = await release === 'fail setup';
-          }
-        `).replace('if (control.host.outsideAccess) accept =', `
-          process.send('opened');
-          if (failSetup) throw new Error('Post-ownership setup failed');
-          if (control.host.outsideAccess) accept =
-        `)
-          .replace('const { id, method, payload, bytes } = frame;', `
-            const { id, method, payload, bytes } = frame;
-            if (process.env.PUNCHLIST_TEST_DROP && method === 'catalog.dispatch') {
-              process.send('request held');
-              return ok(undefined);
-            }
-          `).replace('process.send(local,', `process.send(
-            process.env.PUNCHLIST_TEST_BAD_BOOTSTRAP ? { ...local, version: local.version + 1 } : local,
-          `);
-      }
-    },
-  };
-}
-
 async function buildPair(name: string, outside: boolean) {
   const outDir = path.join(output, name);
-  const plugins = [instrument(outside)];
+  const plugins = [hostConnectFixturePlugin(outside)];
   await buildHost(outDir, plugins);
   await build({
     configFile: false,
@@ -194,11 +146,14 @@ async function fixture() {
   return { install, endpoint, shared, localPath };
 }
 
-test('attaches before reading prerequisites and keeps one epoch', async () => {
+test('closes a quiet hello then attaches without reading prerequisites or changing epoch', async () => {
   const spawn = observeLaunch();
-  const { install, shared, localPath } = await fixture();
+  const { install, endpoint, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
   const first = resultValue(await enabled(install));
+  const keyFile = path.join(install.home, 'public-host-key');
+  const firstRecord = await fs.readFile(keyFile);
+  await waitForQuietPublicPeerToClose(endpoint);
   const probe = vi.fn(() => { throw new Error('preflight ran'); });
   const attach = () => enabled({ ...install, places: probe, soffice: probe });
   const second = resultValue(await attach());
@@ -216,6 +171,7 @@ test('attaches before reading prerequisites and keeps one epoch', async () => {
   const replacement = resultValue(await enabled(install));
   expect(replacement.installId).toBe(first.installId);
   expect(replacement.epoch).not.toBe(first.epoch);
+  expect(firstRecord.equals(await fs.readFile(keyFile))).toBe(false);
   await replacement.close();
 }, processTimeout);
 
@@ -259,10 +215,11 @@ test.each(['version', 'install ID'])('incompatible live peer blocks another star
   const listener = await listenLocal(endpoint, (peer) => {
     peer.resume();
     const hello = {
-      kind: 'hello',
+      kind: 'publicHostHello',
       version: field === 'version' ? WIRE_VERSION + 1 : WIRE_VERSION,
       installId: field === 'install ID' ? 'wrong' : endpoint.match(/[a-f0-9]{64}/)![0],
       epoch: 'epoch',
+      proof: 'ab'.repeat(32),
     } as const;
     void writeFrame(peer, hello).catch(() => peer.destroy());
   });
@@ -297,18 +254,21 @@ test('racing starters compose one backend', async () => {
   await second.close();
 }, processTimeout);
 
-test('clean EOF before hello reports busy without starting a host', async () => {
+test.each(['EOF', 'silence'])('%s before hello reports busy without starting a host', async (ending) => {
   const spawn = observeLaunch();
   const { install, endpoint, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
+  let accepted: Duplex | undefined;
   const listener = await listenLocal(endpoint, (peer) => {
+    accepted = peer;
     peer.resume();
-    peer.end();
+    if (ending === 'EOF') peer.end();
   });
   try {
     expect(await enabled(install)).toMatchObject(busy);
     expect(spawn).not.toHaveBeenCalled();
   } finally {
+    accepted?.destroy();
     await listener.close();
   }
 }, processTimeout);
@@ -387,6 +347,18 @@ test('bootstrap receives hello even when IPC delivers it together with progress'
   await expect(greeting).resolves.toBe(hello);
 });
 
+test('local record publication failure releases ownership before reporting failed startup', async () => {
+  const spawn = observeLaunch();
+  const { install, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  const record = path.join(install.home, 'public-host-key');
+  await fs.mkdir(record);
+  expect(await enabled(install)).toMatchObject({ ok: false, error: { kind: 'failed' } });
+  await fs.rmdir(record);
+  await resultValue(await enabled(install)).close();
+  expect(spawn).toHaveBeenCalledTimes(2);
+}, processTimeout);
+
 test('outside access off refuses launch and denies live socket peers without releasing ownership', async () => {
   const spawn = observeLaunch();
   const { install, endpoint, shared, localPath } = await fixture();
@@ -395,6 +367,7 @@ test('outside access off refuses launch and denies live socket peers without rel
   expect(spawn).not.toHaveBeenCalled();
   const child = bootstrap('disabled', install.home, install.soffice()!);
   await helloFrom(child);
+  await expect(fs.stat(path.join(install.home, 'public-host-key'))).rejects.toMatchObject({ code: 'ENOENT' });
   const peer = await connectLocal(endpoint);
   expect((await readFrames(peer).next()).done).toBe(true);
   expect(await enabled(install)).toMatchObject(busy);
@@ -422,7 +395,9 @@ test('raw service calls and forged peer roles retire only the sending socket', a
   const { install, endpoint, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
   const outside = resultValue(await enabled(install));
-  const hello = { kind: 'hello', version: WIRE_VERSION, installId: outside.installId, epoch: null } as const;
+  const hello = {
+    kind: 'publicClientHello', version: WIRE_VERSION, installId: outside.installId, challenge: 'ab'.repeat(32),
+  };
   const frames = [
     { id: 'list', method: 'describe', payload: null },
     { id: 'watch', method: 'on', payload: { role: 'desktop' } },
@@ -435,8 +410,7 @@ test('raw service calls and forged peer roles retire only the sending socket', a
     for (const request of frames) {
       const peer = await connectLocal(endpoint);
       const incoming = readFrames(peer);
-      await writeFrame(peer, hello);
-      expect((await incoming.next()).value).toMatchObject({ ...hello, epoch: outside.epoch });
+      await expect(rawPublicHello(peer, incoming, install)).resolves.toMatchObject({ epoch: outside.epoch });
       peer.write(`${JSON.stringify({ ...request, kind: 'request' })}\n`);
       expect((await incoming.next()).done).toBe(true);
     }
@@ -444,7 +418,6 @@ test('raw service calls and forged peer roles retire only the sending socket', a
       const peer = await connectLocal(endpoint);
       const incoming = readFrames(peer);
       peer.write(`${JSON.stringify(invalid)}\n`);
-      expect((await incoming.next()).value).toMatchObject({ kind: 'hello' });
       expect((await incoming.next()).done).toBe(true);
     }
     const backend = composeBackend({
@@ -458,6 +431,25 @@ test('raw service calls and forged peer roles retire only the sending socket', a
       await backend.close();
     }
   } finally {
+    await outside.close();
+  }
+}, processTimeout);
+
+test('an oversized request closes only its public peer', async () => {
+  observeLaunch();
+  const { install, endpoint, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  const outside = resultValue(await enabled(install));
+  const peer = await connectLocal(endpoint);
+  try {
+    const frames = readFrames(peer);
+    await expect(rawPublicHello(peer, frames, install)).resolves.toMatchObject({ epoch: outside.epoch });
+    const closed = frames.next();
+    peer.write(Buffer.alloc(MAX_FRAME_BYTES + 1, 0x20));
+    expect((await closed).done).toBe(true);
+    await expect(outside.catalog.describe()).resolves.toMatchObject({ ok: true });
+  } finally {
+    peer.destroy();
     await outside.close();
   }
 }, processTimeout);

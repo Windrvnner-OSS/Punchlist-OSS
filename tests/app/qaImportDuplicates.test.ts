@@ -5,11 +5,12 @@ import { ImportQuestions, lastImport } from '../../src/app/commands/importQuesti
 import { dealQuestions } from '../../src/app/state';
 import { previewImport } from '../../src/app/transfer';
 import { QUESTIONS, largeDeal, make } from './dealKit';
+import { scaleQuestionText } from '../fixtures/qaScale';
 
 /** The row for question `n` as `largeDeal` imported it, or any other asker and number. */
 const rowFor = (n: number, askedBy = 'Counsel', as = n) => ({
   n,
-  text: `Question ${as}: does clause ${as} of the facility agreement bind the borrower?`,
+  text: scaleQuestionText(as - 1),
   askedBy,
   received: '2026-11-01',
   workstream: 'Financing',

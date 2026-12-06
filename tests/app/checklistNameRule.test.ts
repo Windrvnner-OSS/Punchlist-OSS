@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { listTarget } from '../../src/app/checklistReview';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { BringInList } from '../../src/app/commands/checklist';
@@ -30,7 +31,7 @@ it('reviews and replaces the same list when the input spelling has a finer ID pa
   }
 });
 
-it('writes a capitalization-only re-import to the same list', async () => {
+it('writes a capitalization-only re-import to the same list', async ({ onTestFinished }) => {
   const app = recoveryApp();
   try {
     const { store } = app;
@@ -42,10 +43,12 @@ it('writes a capitalization-only re-import to the same list', async () => {
     resultValue(await store.dispatch(BringInList, { list }));
     const id = listId(layer, list.name);
     const revision = store.get().firmList[id].rev;
-    resultValue(await store.dispatch(BringInList, {
-      list: { ...list, name: 'CAFE' },
-      reviewed: { destination: revision },
-    }));
+    const session = createCatalogSession(store);
+    onTestFinished(() => session.dispose());
+    expect(await session.dispatch({
+      name: 'BringInList',
+      input: { list: { ...list, name: 'CAFE' }, reviewed: { destination: revision } },
+    })).toMatchObject({ ok: true, value: { kind: 'command', opId: expect.any(String) } });
     const { firmList } = store.get();
     expect(Object.keys(firmList)).toEqual([id]);
     expect(firmList[id].name).toBe('CAFE');

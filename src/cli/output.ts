@@ -1,5 +1,6 @@
 import type { ActionOutcome } from '../app/dispatchCatalog';
 import type { Failure, Result } from '../domain/result';
+import { singleLineDisplayText } from '../domain/displayText';
 
 export interface DealLabel { number?: number; name: string; id: string }
 export type Format = 'text' | 'json';
@@ -54,20 +55,30 @@ const isPage = (data: unknown): data is { items: object[]; page: number; pages: 
 
 const scalar = (value: unknown) => ['string', 'number', 'boolean'].includes(typeof value);
 
+/** Escape the remaining separators JSON leaves raw, keeping the value and program-owned indentation. */
+export function textJson(value: unknown, indent = 0): string {
+  return JSON.stringify(value, null, indent).replace(/[\u007F-\u009F\u2028\u2029]/g, (char) =>
+    `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
 /** One record as `name=value` pairs; a nested value is kept as JSON, so nothing the host returned is dropped. */
 const recordLine = (record: object) => Object.entries(record)
   .filter(([, value]) => value !== undefined && value !== null)
-  .map(([name, value]) => `${name}=${scalar(value) ? value : JSON.stringify(value)}`)
+  .map(([name, value]) => {
+    const shown = scalar(value) ? singleLineDisplayText(String(value)) : textJson(value);
+    return `${singleLineDisplayText(name)}=${shown}`;
+  })
   .join(' ');
 
 function textOf(data: unknown): string[] {
   if (isPage(data)) {
     const { items, page, pages, total, ...extra } = data;
-    const rest = Object.keys(extra).length > 0 ? [`Also: ${JSON.stringify(extra)}`] : [];
-    return [...items.map(recordLine), `Page ${page} of ${pages} (${total} in all)`, ...rest];
+    const rest = Object.keys(extra).length > 0 ? [`Also: ${textJson(extra)}`] : [];
+    const count = singleLineDisplayText(`Page ${page} of ${pages} (${total} in all)`);
+    return [...items.map(recordLine), count, ...rest];
   }
-  if (data !== null && typeof data === 'object') return [JSON.stringify(data, null, 2)];
-  return [String(data)];
+  if (data !== null && typeof data === 'object') return [textJson(data, 2)];
+  return [singleLineDisplayText(String(data))];
 }
 
 export interface RenderOptions {
@@ -92,10 +103,11 @@ export function render(
       : { ok: false, command, deal, error: failureBody(outcome.error, fix) };
     return { text: JSON.stringify(body), code };
   }
-  const head = deal ? [`Deal ${deal.number ?? '-'}: ${deal.name}`] : [];
+  const head = deal ? [singleLineDisplayText(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];
   if (!outcome.ok) {
     const body = failureBody(outcome.error, fix) as { message: string; fix: string };
-    return { text: [...head, body.message, body.fix].join('\n'), code };
+    const lines = [body.message, body.fix].map(singleLineDisplayText);
+    return { text: [...head, ...lines].join('\n'), code };
   }
   return { text: [...head, ...textOf(dataOf(outcome.value, undoable))].join('\n'), code };
 }

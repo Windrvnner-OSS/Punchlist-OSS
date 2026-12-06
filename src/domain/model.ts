@@ -144,7 +144,6 @@ export const Deal = Record.extend({
   sector: z.string().default(''),
   /** what is built or operated (the technology); with the structure (`product`) and the sector it says which checklists apply */
   technology: z.string().default(''),
-  side: z.string().default(''),
   milestone: z.string().default(''), // e.g. "FC Dec 12"
   group: DealGroup.default('live'),
   stage: DealStage.default('indexing'),
@@ -209,6 +208,8 @@ export const Draft = z.object({
   /** hash of the question text the draft was produced for; a mismatch makes it stale */
   forWording: z.string().describe('A hash of the question\'s text when the draft was made, to tell a stale draft'),
   opId: OpId.optional().describe('The operation that asked for the draft'),
+  /** why a failed draft failed: kept so a failure is never blind */
+  error: z.string().optional().describe('Why the draft failed'),
   /** when the draft was asked for: a pending draft from another PC is given up only once it is long past */
   at: ISO.optional().describe('When the draft was asked for'),
 }).loose();
