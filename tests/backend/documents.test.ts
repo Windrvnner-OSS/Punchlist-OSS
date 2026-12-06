@@ -2473,7 +2473,7 @@ describe('a document the service rejects, or whose file cannot be opened, is mar
       wanted.sent?.(outcome);
     };
     const listed = async (on: typeof office) => val(await on.docs.list!('d1')).find((d) => d.docId === docId)!;
-    return { office, home, send, listed };
+    return { root, office, home, send, listed };
   }
 
   it('is marked after limits.describeTries refusals in a row, on every PC, with the exact text', async () => {
@@ -2495,7 +2495,18 @@ describe('a document the service rejects, or whose file cannot be opened, is mar
     expect((await listed(office)).unreadable).toBeUndefined();
   });
 
-  it('a document with no local text is not marked, and a sent one writes nothing', async () => {
+  it('a send is journaled even where no failure is known, so failures that sync in later are ended by it', async () => {
+    const { root, office, home, send, listed } = await scanRoom();
+    const docId = office.docs.records('d1')[0].docId;
+    const journal = (pcName: string) => path.join(root, 'shared', `docs-${pcName}-d1.jsonl`);
+    const [wanted] = await home.docs.wanted('d1', [docId]);
+    wanted.sent?.({ ok: true });
+    expect(fs.readFileSync(journal('home'), 'utf8')).toContain('"sentOk":true');
+    for (let n = 0; n < control.limits.describeTries; n++) await send(refused);
+    expect((await listed(office)).unreadable).toBeDefined();
+  });
+
+  it('a document with no local text is not marked', async () => {
     const { office, send, listed } = await scanRoom();
     office.docs.records('d1')[0].words = [];
     await send({ ok: true });

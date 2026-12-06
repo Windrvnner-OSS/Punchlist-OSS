@@ -784,14 +784,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     };
   }
 
-  /** A rejected send counts on every PC; a send that went through ends the count (#1661). */
+  /** A rejected send counts on every PC; a send that went through is journaled and ends the count (#1661). */
   function noteSend(dealId: string, docId: string, outcome: SendOutcome) {
     const record = known(dealId, docId);
     if (!record) return;
-    if (outcome.ok) {
-      if (record.failedSends) say(dealId, { docId, sentOk: true });
-      return;
-    }
+    // a success is journaled even where this PC knows of no failure: another PC's failures may reach it by sync later
+    if (outcome.ok) return say(dealId, { docId, sentOk: true });
     say(dealId, { docId, failedSend: { error: outcome.error, service: control.models.service } });
   }
 

@@ -146,6 +146,7 @@ describe('what the service did with each document sent is reported for that docu
     ['a rate limit', { status: 429 }],
     ['a sign-in refusal', { status: 401 }],
     ['a server error', { status: 503 }],
+    ['a busy service that answered 400 and was retried until out of reach', { status: 400, code: 'unreachable' }],
     ['an error with no status', {}],
   ])('%s is not a rejection of the document', async (_name, extra) => {
     const { keeper } = setup(3, refusing('Provider said no', extra));
