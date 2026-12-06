@@ -220,6 +220,12 @@ describe('failures', () => {
     const off = northService({ address: 'https://north.example.com', token: tokenHolder({ waitMs: 100, token: 'good-token' }), models: TIERS, fetch: refused, sleep: async () => {} });
     await expect(off.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' }); expect(n).toBe(3);   // never sent, so a chat is tried again too
   });
+  it('retries a model-list read if the response body disconnects after headers', async () => {
+    const { north, svc } = await setUp();
+    north.faults.push({ path: '/v2/models', dropBody: true });
+    expect(await svc.models()).toMatchObject({ default: TIERS.standard });
+    expect(north.seen.filter(({ path }) => path === '/v2/models')).toHaveLength(3);
+  });
   it('busy (429, 503) is waited out as North asks, then tried again', async () => {
     const north = await northStandIn(); close = north.close; const waits: number[] = [];
     const svc = northService({ address: north.address, token: tokenHolder({ waitMs: 100, token: 'good-token' }), models: TIERS, sleep: async (ms) => { waits.push(ms); } });

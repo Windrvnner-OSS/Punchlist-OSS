@@ -17,7 +17,8 @@ import { fail, ok, rejected } from '../../domain/result';
 import { isPosition, NOT_IN_PREVIEW } from './importParts';
 import { ChecklistFileInput, ChecklistPasteInput, ReadChecklistImport } from './checklistRead';
 import { BringInLines, ChecklistDestinationInput, ReviewChecklistImport } from './checklistReview';
-import { checklistMappedReading, ChecklistColumns } from './checklistImportColumns';
+import { checklistMappedReading, ChecklistColumns, checklistTemplateOrModelReading } from './checklistImportColumns';
+import { isImportTableFile } from '../transfer';
 import { withIntake } from '../intakeFile';
 import { pageField } from './reads';
 
@@ -66,8 +67,12 @@ async function previewReading(store: Store, input: z.infer<typeof PreviewInput>)
   if ('text' in input) return ReadChecklistImport.run(store, { text: input.text });
   const { path, sheet, headerRow, columns } = input;
   // the staged file an outside caller sent rides on the input object, so the nested read gets it too
-  return columns ? checklistMappedReading(store, withIntake(input, { path, sheet, headerRow, columns }))
-    : ReadChecklistImport.runParsed(store, withIntake(input, { path, sheet, headerRow }));
+  if (columns) return checklistMappedReading(store, withIntake(input, { path, sheet, headerRow, columns }));
+  const file = withIntake(input, { path, sheet, headerRow });
+  if (sheet === undefined && headerRow === undefined && isImportTableFile(path)) {
+    return checklistTemplateOrModelReading(store, file);
+  }
+  return ReadChecklistImport.runParsed(store, file);
 }
 
 async function previewReview(store: Store, input: z.infer<typeof PreviewInput>) {

@@ -190,6 +190,9 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   [Models API](https://learn.microsoft.com/en-us/rest/api/aifoundry/azureopenai/models)
 - **Models and limits.** Set the deployment name for each tier. For document work, use vision-capable deployments that
   support both Responses and PDF inputs. Set the input and output limits for those deployments.
+- **Retries.** A 401 refuses the credential. A 403 denies access without clearing the sign-in. For a busy response,
+  a valid `retry-after-ms` takes precedence over `Retry-After`.
+  [Azure OpenAI errors](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/troubleshoot-errors)
 
 | Setting | Value |
 | --- | --- |
@@ -213,9 +216,10 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   [SigV4 and inference endpoints](https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html)
   [API keys](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html)
 
-  A Bedrock 403 signs you out only if its error type is `ExpiredToken`, `UnrecognizedClient`, `InvalidClientTokenId`,
-  or `MissingAuthenticationToken`, with or without the `Exception` suffix. `AccessDeniedException` and other 403s
-  fail only the call.
+  A Bedrock 403 signs you out only for `ExpiredToken`, `UnrecognizedClient`, `InvalidClientTokenId`,
+  `MissingAuthenticationToken`, or `IncompleteSignature` (with or without `Exception`), or
+  `InvalidSignatureException`. The error type comes from the header or structured body. `AccessDeniedException`
+  and other 403s fail only the call.
 - **Endpoints and files.** On Bedrock Runtime, `POST /model/{modelId}/invoke` sends Claude Messages with
   `anthropic_version: bedrock-2023-05-31`. PDFs are complete base64 documents. Text and converted spreadsheets go inline.
   Pasted keys are checked without inference at `POST /model/{modelId}/count-tokens`. Give the key permission for
@@ -309,7 +313,8 @@ The reference titles below are from Cohere's North documentation.
 - **Endpoints:** The API root is `<models.address>/api`. The app uses these endpoints.
   - `POST /v1/chat` with `stream: false`, the model name, and document IDs in `file_ids`. See **Chat**.
   - `POST /v1/files` and `GET /v1/files/{id}` to upload a file and wait for processing, `GET /v1/files` to list the
-    app's files, and `DELETE /v1/files/{id}` to remove one
+    app's files, and `DELETE /v1/files/{id}` to remove one. If polling the newly uploaded file fails, the app
+    attempts to delete that upload before reporting the failure.
   - `GET /v1/users/me` for the person's name, and to check a pasted token before accepting it
   - `GET /v2/models` to list models, or `GET /v1/models` on instances without that route. See **List models**.
 

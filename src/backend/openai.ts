@@ -66,7 +66,7 @@ type Reply = Pick<Response, 'ok' | 'status'> & { text: string };
 type Attempt =
   | { kind: 'reply'; reply: Reply }
   | { kind: 'signedOut' }
-  | { kind: 'retry'; problem: string; retryAfter?: string | null };
+  | { kind: 'retry'; problem: string; retryAfterMs?: number };
 type SkipBody = (status: number) => boolean;
 
 type RequestOptions = { skipBody?: SkipBody; inference?: boolean; report?: ReportUse };
@@ -78,6 +78,15 @@ function canRetryConnection(
   // Headers confirm that a file creation or remote conversation turn reached the server.
   if (reply && !inference && method !== 'GET' && method !== 'DELETE') return false;
   return retryDroppedRequest(error, method, inference);
+}
+
+/** Azure can send a millisecond delay instead of Retry-After.
+ * https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/quota
+ */
+function retryDelay(headers: Headers, azure: boolean): number | undefined {
+  const milliseconds = headers.get('retry-after-ms');
+  if (azure && milliseconds && Number.isFinite(+milliseconds) && +milliseconds >= 0) return +milliseconds;
+  return retryAfterMs(headers.get('retry-after'));
 }
 
 export function openAiService(o: OpenAiOptions): ModelService {
@@ -103,7 +112,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
           break;
         case 'retry':
           if (tries >= maxRetries) throw away(attempt.problem);
-          await wait(tries, attempt.retryAfter);
+          await wait(tries, attempt.retryAfterMs);
           break;
       }
     }
@@ -137,8 +146,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed, signal, report) : undefined;
     if (planned) return planned;
     if (busy(status)) {
-      const retryAfter = response.headers.get('retry-after');
-      return { kind: 'retry', problem: `${SERVICE} is busy (${status})`, retryAfter };
+      const retryAfterMs = retryDelay(response.headers, o.route === 'azure');
+      return { kind: 'retry', problem: `${SERVICE} is busy (${status})`, retryAfterMs };
     }
 
     const skip = skipBody?.(status);
@@ -146,8 +155,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const text = skip ? '' : await readTextKeepingDenial(response);
     return { kind: 'reply', reply: { ok, status, text } };
   }
-  const wait = (tries: number, after?: string | null) => {
-    const delay = busyWait(tries, o.retryMs ?? REQUEST_RETRY_FIRST_MS, retryAfterMs(after));
+  const wait = (tries: number, after?: number) => {
+    const delay = busyWait(tries, o.retryMs ?? REQUEST_RETRY_FIRST_MS, after);
     return new Promise((res) => setTimeout(res, delay));
   };
   /** the body of a response that should have succeeded; an error that says what the server said otherwise */

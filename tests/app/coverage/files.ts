@@ -226,4 +226,8 @@ export const files: CoverageRow[] = [
     what: 'The dialog shell, drop-zone hover, busy marks and the pending-save display.',
     reason: 'Hover, busy marks and dialog chrome are window-only state.',
   },
+  {
+    id: 'files#50', command: 'export items', step: 'public',
+    what: 'Export a master checklist list to an importable Excel template with room for new items.',
+  },
 ];

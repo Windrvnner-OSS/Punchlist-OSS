@@ -93,6 +93,28 @@ const processWait = (o: NorthOptions) => o.processMs ?? control.timings.processW
 const stillProcessing = (name: string, ms: number) =>
   new Error(`${SERVICE} was still processing ${name} after ${Math.round(ms / 1000)} seconds`);
 
+interface UploadedFile {
+  id: string;
+  status: string;
+  status_details?: string | null;
+}
+
+/** Poll metadata separately from upload and keep the original ID for failure cleanup (#1739). */
+async function waitForProcessing(
+  file: UploadedFile, name: string, wait: number, poll: () => Promise<UploadedFile>,
+) {
+  const until = Date.now() + wait;
+  let status = file;
+  while (status.status !== 'processed') {
+    if (status.status === 'error') {
+      const detail = status.status_details ? `: ${status.status_details}` : '';
+      throw new Error(`${SERVICE} could not read ${name}${detail}`);
+    }
+    if (Date.now() >= until) throw stillProcessing(name, wait);
+    status = await poll();
+  }
+}
+
 type NorthService = ModelService & {
   chat(input: Parameters<ModelService['complete']>[0] & Partial<ConverseInput>, report?: ReportUse): Promise<Conversed>;
   agentTools(): Promise<string[]>;
@@ -220,17 +242,17 @@ export function northService(o: NorthOptions): NorthService {
         ? await workbookUpload(file, o.convert)
         : { name: file.name, blob: new Blob([file.bytes as Uint8Array<ArrayBuffer>]) };
       form.append('file', blob, latinName(name));
-      let f = await call<{ id: string; status: string; status_details?: string | null }>(
-        'POST', '/v1/files', form, { json: false },
-      );
-      const until = Date.now() + processWait(o);
-      while (f.status !== 'processed') {
-        if (f.status === 'error') { await this.remove(f.id).catch(() => undefined); throw new Error(`${SERVICE} could not read ${file.name}${f.status_details ? `: ${f.status_details}` : ''}`); }
-        if (Date.now() > until) throw stillProcessing(file.name, processWait(o));
-        await sleep(o.pollMs ?? 1000);
-        f = await call('GET', `/v1/files/${encodeURIComponent(f.id)}`);
+      const uploaded = await call<UploadedFile>('POST', '/v1/files', form, { json: false });
+      try {
+        await waitForProcessing(uploaded, file.name, processWait(o), async () => {
+          await sleep(o.pollMs ?? 1000);
+          return call('GET', `/v1/files/${encodeURIComponent(uploaded.id)}`);
+        });
+      } catch (error) {
+        await this.remove(uploaded.id).catch(() => undefined);
+        throw error;
       }
-      return f.id;
+      return uploaded.id;
     },
     async remove(fileId) {
       try { await call('DELETE', `/v1/files/${encodeURIComponent(fileId)}`); } catch (e) { if (!(e instanceof NorthError && e.status === 404)) throw e; }

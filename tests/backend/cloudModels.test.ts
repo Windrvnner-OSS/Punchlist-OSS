@@ -181,7 +181,6 @@ it.each([
   { code: 'MissingAuthenticationTokenException', signsOut: true },
   { code: 'MissingAuthenticationToken', signsOut: true },
   { code: 'AccessDeniedException', signsOut: false },
-  { code: 'IncompleteSignature', signsOut: false },
 ] as const)('Bedrock 403 $code requires sign-in again: $signsOut', async ({ code, signsOut }) => {
   const fake = standIn('bedrock');
   const needed = vi.fn(() => {
