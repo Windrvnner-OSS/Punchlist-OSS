@@ -50,6 +50,15 @@ describe('the failure log', () => {
     expect(kept[0].cause.startsWith('xxx')).toBe(true);
   });
 
+  it('keeps the start of a long cause full of quotes and newlines, whose escapes make it longer on disk', () => {
+    const local = new MemoryLocal();
+    recordFailure(local, { ...entry(1), cause: `HTTP 500: ${'"bad"\n'.repeat(4000)}` });
+    const [kept] = readFailures(local);
+    expect(JSON.stringify([kept]).length).toBeLessThanOrEqual(900);
+    expect(JSON.stringify([kept]).length).toBeGreaterThan(800);
+    expect(kept.cause.startsWith('HTTP 500: "bad"')).toBe(true);
+  });
+
   it('reports a log that could not be written', () => {
     const local = new MemoryLocal();
     const refused = { kind: 'storageFull' as const, message: 'The disk is full' };

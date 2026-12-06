@@ -26,14 +26,18 @@ export function readFailures(local: LocalStore): FailureLine[] {
 
 const size = (lines: FailureLine[]) => JSON.stringify(lines).length;
 
-/** One failure longer than the whole cap keeps the start of its cause, so the log never passes the cap. */
+/** One failure longer than the whole cap keeps the longest start of its cause that fits, so the log never passes it. */
 function fitted(line: FailureLine): FailureLine {
-  let cause = line.cause;
-  while (cause && size([{ ...line, cause }]) > control.debug.failureLogBytes) {
-    const over = size([{ ...line, cause }]) - control.debug.failureLogBytes;
-    cause = cause.slice(0, Math.max(0, cause.length - over));
+  const cap = control.debug.failureLogBytes;
+  const fits = (length: number) => size([{ ...line, cause: line.cause.slice(0, length) }]) <= cap;
+  let low = 0;
+  let high = line.cause.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(middle)) low = middle;
+    else high = middle - 1;
   }
-  return { ...line, cause };
+  return { ...line, cause: line.cause.slice(0, low) };
 }
 
 /** Append one failure; nothing is written when the log is switched off. Returns whether the PC kept it. */
