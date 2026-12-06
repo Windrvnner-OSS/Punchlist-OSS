@@ -260,6 +260,9 @@ updates without an attached CLI. Shutdown stops intake, drains pending writes an
 `SignIn` accepts exactly one of `status`, `key`, `sso`, or `callback`. The CLI reads keys and pasted callback URLs
 from hidden input or stdin. The host shares one token holder with the model connector across folder changes. A refused
 key check keeps the active credential, and catalog results and the journal never retain either secret.
+The host and catalog use the same wording for API-key validation failures, including malformed keys refused before
+a check.
+
 The host wraps an admitted caller in `holder.withRequest` so a call admitted while signed in can wait after its
 credential is refused or expires locally. `withoutSignInRequest` keeps background work out of that scope.
 When a request begins waiting, the host sends a `waitingForSignIn` frame with its request ID. The CLI prints

@@ -1,4 +1,4 @@
-import { SERVICE } from '../control';
+import { keyFailureMessage } from '../domain/keyFailure';
 import { fail, ok, type Result } from '../domain/result';
 import type { SignInToken } from './signInToken';
 
@@ -35,9 +35,12 @@ export async function checkKey(key: string, probe?: KeyProbe, waitMs = 20_000) {
 
 export async function validateKey(key: string, probe?: KeyProbe): Promise<Result<void>> {
   const result = await checkKey(key, probe);
-  if (result === 'refused') return fail({ kind: 'invalid', message: `${SERVICE} didn’t accept that key.` });
-  if (result === 'unreachable') return fail({ kind: 'unreachable', message: `${SERVICE} can’t be reached.` });
-  if (result === 'unchecked') return fail({ kind: 'unreachable', message: `${SERVICE} couldn’t check that key.` });
+  if (result === 'refused') return fail({ kind: 'invalid', message: keyFailureMessage('invalid') });
+  if (result === 'unreachable') return fail({ kind: 'unreachable', message: keyFailureMessage('unreachable') });
+  if (result === 'unchecked') {
+    const reason = 'keyUnchecked';
+    return fail({ kind: 'unreachable', reason, message: keyFailureMessage('unreachable', reason) });
+  }
   return ok(undefined);
 }
 
@@ -47,9 +50,13 @@ interface PasteOptions {
 }
 
 export async function pastedKey(token: string, options: PasteOptions): Promise<Result<string>> {
-  if (!options.apiKey) return fail({ kind: 'failed', message: 'Signing in with an API key is turned off.' });
+  if (!options.apiKey) {
+    return fail({ kind: 'failed', reason: 'keyDisabled', message: keyFailureMessage('failed', 'keyDisabled') });
+  }
   const key = typeof token === 'string' ? token.trim() : '';
-  if (!key || /[^\x21-\x7e]/.test(key)) return fail({ kind: 'invalid', message: 'That is not an API key.' });
+  if (!key || /[^\x21-\x7e]/.test(key)) {
+    return fail({ kind: 'invalid', reason: 'malformedKey', message: keyFailureMessage('invalid', 'malformedKey') });
+  }
   const checked = await options.validate(key);
   return checked.ok ? ok(key) : checked;
 }
