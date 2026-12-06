@@ -6,7 +6,7 @@ const CREDIT_VERBS = 'wants?|wanted|asks?|asked|says?|said|decides?|decided|pref
 const OWNER_ROLE = '(?:(?:app|project|current|product)\\s+)?(?:owner|maintainer)';
 // The bare refusal in the workflow fixtures describes an app event, not a decision credit (#1890).
 // Keep only that clause, not direct speech or a refusal of a particular proposal.
-const BARE_REFUSAL = '(?<=\\bwhen\\s+)the\\s+user\\s+said\\s+no(?=[.!?,:;\'")]|[ \\t]*$)';
+const BARE_REFUSAL = '(?<=\\bwhen\\s+)the\\s+user\\s+said\\s+no(?=,|\\x27,|[ \\t]*$)';
 const ROLE_VERB = new RegExp(
   `(?<!")\\b(?!${BARE_REFUSAL})the\\s+(?:${OWNER_ROLE}|user)(?:'s)?\\s+(?:${CREDIT_VERBS})\\b`,
   'gi',

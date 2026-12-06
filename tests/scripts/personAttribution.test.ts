@@ -72,6 +72,8 @@ describe('credits to a person', () => {
     `The ${'user'} says the stripe must be red.`,
     `The ${'user'} said no.`,
     `When the ${'user'} said no to using glass, the draft changed.`,
+    `When the ${'user'} said no: remove the clause.`,
+    `When the ${'user'} said no; remove the clause.`,
   ])('flags direct speech credits: %s', (text) => {
     expect(personAttributionIn(text)).toEqual(['a decision credited to a person']);
   });
