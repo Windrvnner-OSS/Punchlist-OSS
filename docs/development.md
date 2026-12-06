@@ -70,9 +70,10 @@ If only single sign-on is enabled, `login` starts it. `login --sso` starts singl
 browser address through hidden input or stdin if loopback did not reach the host. The account is kept for the life
 of the host.
 
-The workflow checks on GitHub cover static checks, the test shards and the full CLI suite on Linux. Windows runs
-`npx vitest run tests/host tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts` for the host proofs,
-named pipes, and native path handling. Its skip check uses `--scope platform` to look for stale Windows allowances
+The workflow checks on GitHub cover static checks, ten test shards weighted by `tests/unit-times.json`, and the full
+CLI suite on Linux. Windows runs two jobs for the named pipes and native path handling: the end-to-end proofs
+(`tests/host/cliProof*` and `tests/host/cliStandIn*`), and `tests/host` without them plus
+`tests/app/actionConfirmation.test.ts` and `tests/cli/dealLedger.test.ts`. Its skip check uses `--scope platform` to look for stale Windows allowances
 only in the files that run covered. `check` and `pr-body-attribution` gate merges. A local `check:all` is optional.
 Re-run a failing Vitest file on its own before treating a timing failure under load as real.
 
