@@ -36,7 +36,7 @@ async function stopPortfolioBatch(store: Store, dealId: string) {
 
 async function applyOnePortfolioChoice(store: Store, dealId: string) {
   store.services.ai.checklist = async () => ok([]);
-  store.services.ai.covers = async ({ checks }) => ok(checks.map(() => false));
+  store.services.ai.askedAlready = async () => ok(null);
   const phrases = vi.fn<NonNullable<Store['services']['ai']['phrase']>>()
     .mockImplementationOnce(async ({ items }) => ok(items.map((_, index) => index === 0 ? null : 'Provide evidence.')))
     .mockImplementationOnce(async ({ items }) => ok(items.map(() => 'Provide the missing evidence.')));
@@ -57,9 +57,11 @@ async function applyOnePortfolioChoice(store: Store, dealId: string) {
   expect(phrases.mock.calls[1][0].items.map(({ id }) => id)).toEqual([out[0].findingId]);
   const kept = ready.points.find((point) => point.key === out[0].key)!;
   const before = structuredClone(store.get().questions);
-  const applied = resultValue(await catalog.dispatch({
+  const approval = await preview(catalog, {
     name: 'ApplyUnresolved', input: { dealId, points: [{ key: kept.key, text: kept.text }], links: [] },
-  }));
+  });
+  expect(store.get().questions).toEqual(before);
+  const applied = resultValue(await catalog.confirm(approval.receipt, { kind: 'approve' }));
   expect(applied).toMatchObject({ kind: 'action', data: { added: 1, linked: 0 } });
   if (applied.kind !== 'action') throw new Error('Expected an added question');
   const journal = resultValue(await store.services.repo.get('op', (applied.data as { opId: string }).opId));
