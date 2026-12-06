@@ -104,7 +104,7 @@ export const RecordQaLogExport = define({
     dealId: DealId,
     name: z.string().min(1).describe('The name of the log'),
     last: QaLog.shape.last.unwrap().partial({ version: true })
-      .describe('What the update wrote to the log\'s file; its version only when it keeps the marks of the last update'),
+      .describe('What the update wrote to the log\'s file, with its version only if it keeps the last update\'s marks'),
     dealRev: z.number().int().optional()
       .describe('The deal revision when the linked Q&A log was checked for this write'),
     source: z.object({

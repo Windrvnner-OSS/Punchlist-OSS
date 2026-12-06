@@ -79,7 +79,7 @@ export function savedLogWrite(written: SavedTable, held: LogWrite['sent'], prior
 /** What an update wrote; `version` is carried only by one that keeps the last update's marks (RecordQaLogExport). */
 type LogWritten = Omit<NonNullable<QaLog['last']>, 'version'> & { version?: string };
 
-function lastLogWrite(
+export function lastLogWrite(
   store: Store, log: QaLog, saved: SavedLogWrite, sent: LogWrite['sent'], changed: LogWrite['sent'],
   displaced: number, preserveMarks: boolean, unread: UnreadLogRow[],
 ): LogWritten {
@@ -87,7 +87,8 @@ function lastLogWrite(
   const count = Object.keys(changed).length;
   // #1739: Refresh the baseline without resetting Changed marks or the time they were seen.
   if (!archive && !count && log.last) return { ...log.last, sent, stamp, unread };
-  const marks = preserveMarks && !count && log.last ? { at: log.last.at, changed: log.last.changed, version: log.last.version }
+  const marks = preserveMarks && !count && log.last
+    ? { at: log.last.at, changed: log.last.changed, version: log.last.version }
     : { at: store.services.clock.now(), changed };
   return {
     ...marks, stamp, archive, by: store.get().user?.name ?? '', sent,

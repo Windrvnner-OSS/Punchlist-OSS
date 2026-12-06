@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { RecordQaLogExport } from '../../src/app/commands/qaLogs';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { keepImportedLog, logOf } from '../../src/app/qaLog';
+import { lastLogWrite } from '../../src/app/qaLogCommit';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { prepareImport } from '../../src/domain/importExport';
 import { fail } from '../../src/domain/result';
@@ -103,6 +104,24 @@ it('an update that carries the version of the last one keeps the questions alrea
     await record({ version });
     expect(logOf(store, dealId)!.last!.version).toBe(version);
     expect(marked()).toHaveLength(questions.length - 1);
+  } finally {
+    store.closing();
+    await app.repo.close();
+  }
+});
+
+it('a retried take with nothing new to show keeps the last update\'s marks and its version, a new one does not', async () => {
+  const { app, store, dealId, questions, record } = await updatedLog();
+  try {
+    await record();
+    const log = logOf(store, dealId)!;
+    const saved = { archive: 'Log 2026-11-15.csv', stamp: 'saved', added: 0, answered: 0, updated: 0, sent: {} };
+    const retried = lastLogWrite(store, log, saved, {}, {}, 0, true, []);
+    expect(retried).toMatchObject({ version: log.last!.version, at: log.last!.at, changed: log.last!.changed });
+    const changed = { [questions[0].id]: { response: 'Previous response' } };
+    const fresh = lastLogWrite(store, log, saved, {}, changed, 0, true, []);
+    expect(fresh).not.toHaveProperty('version');
+    expect(fresh.changed).toEqual(changed);
   } finally {
     store.closing();
     await app.repo.close();

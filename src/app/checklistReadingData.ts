@@ -12,13 +12,15 @@ const worksheetSource = z.object({
   file: z.string().describe('The file name'),
   columns: z.array(z.string()).describe('The worksheet column headers'),
   rows: z.array(z.array(z.string())).describe('The worksheet rows as written'),
-  rowNumbers: z.array(positive).optional().describe('The original worksheet row numbers'),
-  headerRow: positive.optional().describe('The original worksheet row that holds the column headers'),
+});
+const modelWorksheetSource = worksheetSource.extend({
+  rowNumbers: z.array(positive).describe('The original worksheet row numbers, one for each row'),
+  headerRow: positive.describe('The original worksheet row that holds the column headers'),
 });
 const source = z.union([
   z.object({ kind: z.literal('paste').describe('Pasted source'), text }),
   z.object({ kind: z.literal('file').describe('File source'), file: z.string().describe('The file name'), text }),
-  worksheetSource,
+  modelWorksheetSource,
 ]).describe('The accepted checklist source');
 const cells = z.object({
   item: positive.describe('The item column'),
@@ -44,7 +46,18 @@ const ChecklistReadingData = z.object({
     }
     seen.add(n);
   }
+  if (!worksheetRowsAgree(source)) {
+    context.addIssue({ code: 'custom', message: 'The worksheet row numbers do not match its rows' });
+  }
 }).describe('The reading returned by ReadChecklistImport');
+
+/** One row number for each row, each after the one before it and the first after the heading row (#1739). */
+function worksheetRowsAgree(source: Source) {
+  if (!('rows' in source)) return true;
+  const { rowNumbers, rows, headerRow } = source;
+  const ascending = rowNumbers.every((row, at) => row > (at ? rowNumbers[at - 1] : headerRow));
+  return rowNumbers.length === rows.length && ascending;
+}
 
 const columnIndex = z.number().int().nonnegative().nullable();
 
@@ -52,6 +65,7 @@ export const ChecklistReviewReading = z.union([
   ChecklistReadingData,
   z.strictObject({
     source: worksheetSource.extend({
+      rowNumbers: z.array(positive).optional().describe('The original worksheet row numbers'),
       template: z.literal(true).optional().describe('Read the exact checklist template without carrying headings down'),
       mapping: z.object({
         item: columnIndex.describe('The item column'),
@@ -105,7 +119,7 @@ export function tieChecklistReading(data: ChecklistReadingData, bringIn?: Set<nu
  */
 export function shownChecklistLine(source: Source, position: number) {
   if (!('rows' in source)) return position;
-  return (position === 1 ? source.headerRow : source.rowNumbers?.[position - 2]) ?? position;
+  return position === 1 ? source.headerRow : source.rowNumbers[position - 2];
 }
 
 export const omittedChecklistLines = (tied: ReturnType<typeof tieChecklistReading>, source: Source) =>
