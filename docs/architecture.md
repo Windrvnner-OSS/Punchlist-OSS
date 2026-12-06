@@ -263,7 +263,9 @@ Direct read actions and the chat's deal pointer (#1054) match stored names exact
 Reference lookup uses deal headers. A command that needs deal records loads them after validation and rechecks sign-in
 before planning. Deal edits that can change checklist items use that preparation. A rename compares the new name with
 the exact name in the header. Read actions load through their existing workflows. Commands return their Store
-operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
+operation ID and any unchanged marker. A deal, question or finding creation also returns the identity from its
+committed write plan, including the assigned number for a question. Actions return their own data, including any
+receipts they produce.
 Hosted callers preview typed data-room paths with `ScanDealFolder`, then use `AddFolders` or `CreateDeal`.
 Both writes scan any supplied paths before saving and ask for approval if the paths hold another deal's room.
 `CreateDeal` also accepts a header without folders. `RemoveFolder` requires approval and supports Undo.
