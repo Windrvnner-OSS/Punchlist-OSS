@@ -5,7 +5,7 @@ import type { PieceFacts, LookedItem } from './rounds';
 
 /**
  * Whether a look leaves an item as an open gap: the look says gap, or the item was a recorded gap and the look could
- * not say. Every check rechecks an open gap with the standard model; it is never left to the sample.
+ * not say. Every check searches for an open gap again; it is never left to the sample.
  */
 export function isOpenGap(look: NonNullable<PieceFacts['look']>): boolean {
   return look.same && (look.result === 'gap' || (look.result === 'weak' && look.was === 'gap'));

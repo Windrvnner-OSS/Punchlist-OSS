@@ -398,7 +398,7 @@ const SPEC = {
     samplePercent: count(0,
       'Percent of the ok items the fast model passes in a check that the standard model checks again as a sample, '
       + 'never fewer than limits.sampleLeast (shipped at 0 percent, so the sample is limits.sampleLeast items). '
-      + 'Every flagged item is checked in full, and so is every open gap.',
+      + 'Every flagged item is checked in full, and every open gap is searched for again.',
       0, 100),
     sampleLeast: count(5,
       'The fewest ok passes the standard model checks again as a sample (all of them when fewer passed).',

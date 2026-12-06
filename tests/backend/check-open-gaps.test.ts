@@ -1,10 +1,12 @@
 // @vitest-environment node
-// Every check rechecks every open gap with the standard model, however few passes the sample draws, and even when the
+// Every check searches for every open gap again, however few passes the spot check draws, and even when the
 // documents have not changed since the gap was searched for. The spot check of a flat 5 is drawn from the other
 // passes, and gaps are not counted in it.
 import { it, expect } from 'vitest';
+import type { AiDocs } from '../../src/backend/ai';
 import { setup, doc, val, deal, Mem, itemsIn, OK, agentReads, type Call } from './reviewKit';
 
+const rowsOf = async (s: ReturnType<typeof setup>) => val(await s.ai.checklist('d1'));
 const FA = doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement'] });
 const N = 2000;
 const items = Array.from({ length: N }, (_, i) =>
@@ -45,3 +47,35 @@ it('Check again rechecks all 100 open gaps of 2,000 items on unchanged documents
   val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
   expect(gapsIn(s.agentCalls.slice(deepFrom))).toBe(100);
 }, 120_000);
+
+it('a gap keeps its search trail when the search for it again cannot be read', async () => {
+  let ids: string[] = [];
+  const agent = (c: Call) => {
+    if (/This is turn 1 of/.test(c.prompt)) {
+      ids = [...c.prompt.matchAll(/^(c\d+): /gm)].map((m) => m[1]);
+      return { tool: 'find', query: 'zeta insurance' };
+    }
+    return { items: ids.map((id) => ({ id, result: 'gap', need: 'the zeta insurance policy' })) };
+  };
+  const item = { broad: [{ id: 'c1', text: 'Zeta insurance is bound' }], product: [], sector: [] };
+  const docs = [doc(1, 'Datum.pdf', { words: ['datum'] })];
+  const service: AiDocs = {
+    attachedRoom: () => 'Attachments', records: () => docs,
+    wanted: async (_d, want) => docs.filter((r) => want.includes(r.docId))
+      .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
+  };
+  const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: docs }, {
+    shared: new Mem(), installId: 'pc', docs: service, agent, checklist: () => item,
+  } as never);
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  const trail = (await rowsOf(s))[0].searched;
+  expect(trail).toEqual([{ q: 'zeta insurance', n: 0 }]);
+  // the agent's replies cannot be read on the next check
+  const original = s.svc.complete.bind(s.svc);
+  s.svc.complete = async (input) => (input.system?.includes('You are checking a batch') ? 'Sorry?' : original(input));
+  val(await s.ai.checkAll({ dealId: 'd1' }));
+  const after = (await rowsOf(s))[0];
+  expect(after).toMatchObject({ result: 'gap' });
+  expect(after.searched).toEqual(trail);
+});

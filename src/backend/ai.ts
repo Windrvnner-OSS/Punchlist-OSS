@@ -3958,6 +3958,8 @@ export function nodeAi(o: AiOptions) {
       readFor.set(it.id, new Set(l.docs ?? []));
       if (l.need) needOf.set(it.id, l.need);
       const where = l.result === 'ok' ? { where: l.where } : {};
+      // a gap whose search could not be repeated keeps the searches that found nothing
+      if (l.result === 'gap' && l.trail?.length) trailOf.set(it.id, l.trail);
       await note(it, l.result as Outcome, l.finding, where);
     };
     /** items the standard model said other documents would settle: a failed look at them keeps nothing recorded */
@@ -4439,7 +4441,7 @@ export function nodeAi(o: AiOptions) {
      * standard model agrees it no longer stands. Then a sample of what the fast model passed, the share set by
      * `control.limits.samplePercent` (at least `sampleLeast`), is checked by the standard model too. Where they
      * disagree the standard model's answer stands; and if it overturns more than one in five of the sample,
-     * `offerDeep` says so. Every open gap is rechecked by the standard model on every check, outside the sample.
+     * `offerDeep` says so. Every open gap is searched for again on every check, outside the sample.
      *
      * The deep check (`deep`): the standard model on everything, no sample.
      *
