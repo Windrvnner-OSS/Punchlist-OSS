@@ -451,7 +451,7 @@ export class Store {
     command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
     resume?: (input: I) => string | undefined,
   ): Promise<Result<CommandReceipt>> {
-    await this.waitForSessionLoad();
+    if (!opts.system) await this.waitForSessionLoad();
     const refused = this.commandAdmission(command.name, opts);
     if (refused) return refused;
     const parsed = command.input.safeParse(rawInput);
@@ -2238,8 +2238,10 @@ export class Store {
    * has seen the sign-in out, a new sign-in stays read-only until its session has loaded, and signed out is refused
    * at once.
    */
-  private async waitForSessionLoad() {
-    while (this.reloading && !this.sawSignedOut && !this.state.signin?.out) await this.reloading;
+  async waitForSessionLoad() {
+    while (this.reloading && this.loadedRevision === undefined && !this.sawSignedOut && !this.state.signin?.out) {
+      await this.reloading;
+    }
   }
   /** the sign-in has been seen out since the app opened, so a later sign-in is a new one, not a saved one resuming */
   private sawSignedOut = false;

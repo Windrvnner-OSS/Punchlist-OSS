@@ -61,7 +61,7 @@ export interface AccountFlow {
 
 function openAttempt(
   mine: Attempt, flow: AccountFlow, deadline: AbortSignal,
-  finish: (credential?: Credential, error?: unknown) => boolean,
+  finish: (credential?: Credential, error?: unknown) => boolean, onLink: () => void,
 ) {
   let ready!: (linked: true) => void;
   const linked = new Promise<true>((resolve) => {
@@ -72,6 +72,7 @@ function openAttempt(
     signal,
     openBrowser: async (url) => {
       mine.link = url;
+      onLink();
       ready(true);
     },
     pasted: (submit) => {
@@ -152,7 +153,9 @@ class Account implements AccountHost {
     this.attempt = mine;
     this.failure = undefined;
     const finish = (credential?: Credential, error?: unknown) => this.finishAttempt(mine, credential, error);
-    return openAttempt(mine, this.flow, this.deadline(), finish);
+    // A browser approval means no saved token could renew the sign-in: it is not renewing while the link is shown.
+    const onLink = () => this.holder.expectRenewal(this.flow.hasRefresh());
+    return openAttempt(mine, this.flow, this.deadline(), finish, onLink);
   };
 
   complete = async (address: string) => {
@@ -199,6 +202,8 @@ class Account implements AccountHost {
     if (this.closed) return;
     this.holder.expectRenewal(this.flow.hasRefresh());
     if (this.credential) this.renewal = renewAt(this.credential, () => void this.renew());
+    // the first renewal was stopped before it landed: start it again
+    else void this.renew();
   }
 
   signOut = async () => {

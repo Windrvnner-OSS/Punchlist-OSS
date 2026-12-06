@@ -8,6 +8,7 @@ import { tokenHolder } from '../../src/backend/signInToken';
 import { resultValue } from '../../src/domain/result';
 import type { AccountHost } from '../../src/host/accountHost';
 import { chatgptHost } from '../../src/host/chatgptHostSignIn';
+import { replaceFile } from '../../src/backend/temporaryFile.mjs';
 import { fileSession } from '../../src/host/chatgptSession';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn } from './chatgptStandIn';
@@ -31,7 +32,7 @@ afterEach(() => {
 });
 
 /** a host as one run of the program makes it, on the session file of this PC */
-function startHost(gate?: Promise<void>) {
+function startHost(gate?: Promise<void>, store = fileSession(file())) {
   const identity = standIn();
   identity.tokenReplies.push(() => ({
     body: { access_token: 'access-2', refresh_token: 'refresh-2', token_type: 'Bearer', expires_in: 3600 },
@@ -41,7 +42,7 @@ function startHost(gate?: Promise<void>) {
     return identity.fetch(url, init);
   };
   const holder = tokenHolder({ waitMs: 0 });
-  const host = chatgptHost({ holder, store: fileSession(file()), fetch: fetcher, issuer: ISSUER, port: 0 });
+  const host = chatgptHost({ holder, store, fetch: fetcher, issuer: ISSUER, port: 0 });
   open.push(host);
   const signin = hostSignIn({ holder, account: host, apiKey: true, validate });
   const status = async () => resultValue(await signin.status());
@@ -90,7 +91,27 @@ describe('a saved account sign-in', () => {
     identity.tokenReplies.unshift(() => ({ status: 400, body: { error: 'invalid_grant' } }));
     await host.renew();
     expect((await status()).link).toBeDefined();
+    // no usable or saved token remains, so the person is not shown as signed in while the approval is pending
+    expect((await status()).signedIn).toBe(false);
     expect(onDisk()).toEqual({ hostId: saved.hostId, clientId: ISSUED });
+  });
+
+  it('goes on renewing when removing it fails while the first renewal is still running', async () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    let release!: () => void;
+    const failing = fileSession(file(), (target, text, options) => {
+      // only the removal fails; the rotated refresh token still saves
+      if (!String(text).includes('refreshToken')) throw new Error('disk is read-only');
+      return replaceFile(target, text, options);
+    });
+    const { holder, host, signin } = startHost(new Promise<void>((resolve) => { release = resolve; }), failing);
+    void host.renew();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const signedOut = signin.signOut!();
+    release();
+    expect((await signedOut).ok).toBe(false);
+    const arrived = holder.withRequest(new AbortController().signal, () => holder.get());
+    await expect(arrived).resolves.toBe('access-2');
   });
 
   it('is removed by signing out, keeping this PC\'s registration, and signing out again is fine', async () => {

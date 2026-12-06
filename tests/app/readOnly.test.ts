@@ -12,6 +12,7 @@ import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { runDraftAll } from '../../src/app/actions/draftAll';
 import { SignIn } from '../../src/app/actions/signIn';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { fail, ok } from '../../src/domain/result';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../adapters/local';
@@ -112,6 +113,26 @@ describe('read-only while nobody is signed in', () => {
     await tick(20); held.release();
     expect((await creating).ok).toBe(true);
     expect(store.readOnly()).toBeNull();
+    stop();
+  });
+  it('the public catalog also waits for a saved session\'s load, and local record keeping does not', async () => {
+    const si = signIn(true);
+    const held = heldSession();
+    const store = makeStore(si.s, held.session); await store.boot();
+    const stop = store.watchSignIn(60_000); await tick(20);
+    const catalog = createCatalogSession(store);
+    const creating = catalog.dispatch({ name: 'CreateDeal', input: { name: 'Proseware', folders: [] } });
+    const keeping = store.dispatch(
+      RecordIndexingProgress, { dealId: 'missing', folders: [], log: [], done: true }, { quiet: true, system: true },
+    );
+    await tick(20);
+    await keeping;
+    let settled = false; void creating.then(() => { settled = true; });
+    await tick(20);
+    expect(settled).toBe(false);
+    held.release();
+    expect((await creating).ok).toBe(true);
+    catalog.dispose();
     stop();
   });
   it('without a sign-in service nothing is ever read-only', async () => {
