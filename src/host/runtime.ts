@@ -1,10 +1,11 @@
 import { Store } from '../app/store';
 import { startUnattended } from '../app/unattended';
 import { StoreLifetime } from '../app/storeLifetime';
-import { realTime, type Time } from '../app/storeTime';
+import { realTime, type After, type Time } from '../app/storeTime';
 import { systemClock, ulidIds } from '../adapters/runtime';
 import { csvCodec } from '../adapters/spreadsheet';
 import type { Backend } from '../backend/compose';
+import { withoutSignInRequest } from '../backend/signInToken';
 import { checkExportPath, writeFileAtPath } from '../backend/exportFile';
 import { fail, ok, type Result } from '../domain/result';
 import { startTrim } from './platform';
@@ -40,10 +41,17 @@ export interface FolderRuntime {
   close(): Promise<void>;
 }
 
+// Store watcher timers are host work even if a public request schedules them.
+function watcherTime(time: Time): Time {
+  const background = (schedule: After): After =>
+    (ms, callback, unref) => schedule(ms, () => withoutSignInRequest(callback), unref);
+  return { ...time, after: background(time.after), repeat: background(time.repeat) };
+}
+
 export function createFolderRuntime(
   folder: string, backend: Backend, services: Services, time: Time = realTime,
 ): FolderRuntime {
-  const store = new Store({ ...services }, undefined, { time });
+  const store = new Store({ ...services }, undefined, { time: watcherTime(time) });
   const work = new StoreLifetime(time);
   const retirement = new AbortController();
   let readiness: Promise<Result<void>> | undefined;

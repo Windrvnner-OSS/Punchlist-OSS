@@ -1,4 +1,4 @@
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import type { providerHarness } from './providerHarness';
 
 type Cli = Awaited<ReturnType<typeof providerHarness>>;
@@ -22,26 +22,50 @@ async function refused(cli: Cli, script: FaultScript, status: number, provider: 
   const question = `Question for status ${status}`;
   const currentKey = status === 401 ? 'good-token' : 'replacement-token';
   const auth = (key: string) => provider === 'azure' ? key : `Bearer ${key}`;
-  script.chat({ status });
-  const failed = await cli.ok(['ask', '--message', question]);
-  expect(failed.state).toBe('failed');
-  expect(await cli.saved(failed.messageId)).toMatchObject({ state: 'failed' });
-  expect(script.chatAttempts()).toHaveLength(before + 1);
-  expect(script.chatAttempts()[before].key).toBe(auth(currentKey));
   const signInAgain = status === 401 || provider === 'openai' || provider === 'gateway';
+  script.chat({ status });
+  const pending = cli.ok(['ask', '--message', question]);
+  void pending.catch(() => undefined);
   if (signInAgain) {
-    expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: false });
+    await vi.waitFor(async () => {
+      expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: false, waiting: true });
+    });
+    expect(script.chatAttempts()).toHaveLength(before + 1);
     await cli.ok(['login'], 'replacement-token\n');
-    const result = await cli.ok(['ask', '--retry']);
-    expect(result).toMatchObject({ state: 'done', text: recovered, messageId: failed.messageId });
+    const result = await pending;
+    expect(result).toMatchObject({ state: 'done', text: recovered });
+    expect(await cli.saved(result.messageId)).toMatchObject({ state: 'done' });
     const attempts = script.chatAttempts().slice(before);
     expect(attempts).toHaveLength(2);
     expect(attempts[1].key).toBe(auth('replacement-token'));
     expect(attempts[0].body).toContain(question);
     expect(attempts[1].body).toBe(attempts[0].body);
   } else {
-    expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: true });
+    const failed = await pending;
+    expect(failed.state).toBe('failed');
+    expect(await cli.saved(failed.messageId)).toMatchObject({ state: 'failed' });
+    expect(script.chatAttempts()).toHaveLength(before + 1);
+    expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: true, waiting: false });
   }
+  expect(script.chatAttempts()[before].key).toBe(auth(currentKey));
+}
+
+async function interruptedSignInWait(cli: Cli, script: FaultScript) {
+  const controller = new AbortController();
+  script.chat({ status: 401 });
+  const pending = cli.invoke(['ask', '--message', 'Interrupt this credential wait'], undefined, controller.signal);
+  const cancelled = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  try {
+    await vi.waitFor(async () => {
+      expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: false, waiting: true });
+    });
+  } finally {
+    controller.abort();
+    await cancelled;
+  }
+  await vi.waitFor(async () => {
+    expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: false, waiting: false });
+  });
 }
 
 async function busyRetries(cli: Cli, script: FaultScript, provider: Provider, tries: number) {
@@ -130,4 +154,5 @@ export async function runProviderFailures(cli: Cli, script: FaultScript, provide
   await exhaustedDrops(cli, script, dropTries + 1);
   await refused(cli, script, 401, provider);
   await refused(cli, script, 403, provider);
+  if (provider === 'openai') await interruptedSignInWait(cli, script);
 }

@@ -154,6 +154,7 @@ async function main() {
       }),
       storeServices: hostServices,
       signin,
+      holder,
       ...(setupMode ? { allowNoFolder: true as const } : {}),
     }));
   }, (peer) => accept(peer));
@@ -164,6 +165,7 @@ async function main() {
 
   async function teardown() {
     signin.close();
+    holder.giveUp();
     accept = rejectPeer;
     // A socket stop must finish replies too: a TeamFolder reply can commit its folder after sending success.
     if (stop.socket()) await Promise.all(replies);

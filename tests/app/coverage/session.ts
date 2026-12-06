@@ -84,7 +84,7 @@ const sessionReadsAndActions: CoverageRow[] = [
   },
   {
     id: 'shell#A18',
-    what: 'See the sign-in state and sign in with an API key or single sign-on, or change it.',
+    what: 'See sign-in state and waiting requests, or sign in with an API key or single sign-on.',
     command: 'login',
   },
   {

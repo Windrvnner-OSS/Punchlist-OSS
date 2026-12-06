@@ -529,8 +529,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
   address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
   (#1739).
-- Decision: API keys stay in the host’s memory. When signed out, model calls fail without waiting and the Store
-  keeps submitted work (#1739).
+- Decision: API keys stay in the host’s memory and the Store keeps submitted work. A signed-in CLI request resumes
+  after credential refusal and replacement unless disconnected or the host shuts down. Other calls do not wait (#1739).
 - Live tests run through the Claude connector on Haiku 5.5 by default (with model routing only to test the full document pipeline), and only when asked for (`npm run e2e:live`, or `npm run ai:check` for one service).
 
 ## Testing and packaging

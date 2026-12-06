@@ -93,7 +93,7 @@ it('signs in by command, asks the model, renews at expiry, and starts signed out
   const restarted = host();
   try {
     expect(resultValue(await restarted.signin.status())).toEqual({
-      signedIn: false, sso: true, apiKey: false, revision: 0,
+      signedIn: false, waiting: false, sso: true, apiKey: false, revision: 0,
     });
     await expect(restarted.ask()).rejects.toMatchObject({ signedOut: true });
     expect(identity.tokenBodies).toHaveLength(2);

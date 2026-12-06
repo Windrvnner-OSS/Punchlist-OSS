@@ -1,4 +1,5 @@
 import type { Time } from '../app/storeTime';
+import type { TokenHolder } from '../backend/signInToken';
 import { composeBackend, type Backend, type BackendOptions } from '../backend/compose';
 import { nodeFolder } from '../backend/nodeFolder';
 import { hostPreferences } from '../backend/hostPreferences';
@@ -14,6 +15,7 @@ interface HostOptions {
   backendOptions(folder: string, person: string | null): BackendOptions;
   storeServices(backend: Backend): StoreServices;
   signin?: AiSignIn;
+  holder?: TokenHolder;
   time?: Time;
   /** Start with no runtime when no folder is saved, so setup runs first (#1739); a broken saved folder still fails. */
   allowNoFolder?: true;
@@ -88,15 +90,22 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   });
   const started = await openOrSetup({ keeper, install, allowNoFolder, startupError: () => startupError });
   if (!started.ok) return started;
+  const closing = new AbortController();
+  const accept: RunningHost['accept'] = (run, signal) => requests.accept((runtime) => {
+    if (!signal || !options.holder) return run(runtime);
+    const connection = AbortSignal.any([signal, closing.signal]);
+    return options.holder.withRequest(connection, () => run(runtime));
+  }, signal);
   return ok<RunningHost>({
     active,
     place,
     inSetup: () => allowNoFolder === true && !active() && keeper.state().path === null,
-    accept: requests.accept,
+    accept,
     withReply: requests.withReply,
     changeFolder,
     close() {
       stopping = true;
+      closing.abort();
       return keeper.drain();
     },
   });

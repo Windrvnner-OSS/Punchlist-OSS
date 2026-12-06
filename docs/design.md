@@ -40,6 +40,10 @@ authorization can be selected with `login --sso`. For a ChatGPT account, open th
 `login --callback` to enter the final browser address if loopback cannot reach the host. Keys and callback URLs never
 appear in command results.
 
+If the model service refuses a credential during a command, use `login` in another terminal to let the command
+continue, or press Ctrl-C to stop waiting. `login --status` reports `waiting` while requests wait for new credentials.
+Commands started while signed out do not wait.
+
 A path passed to the CLI for file intake is read by the caller. The host consumes a one-use file grant before
 applying the operation. File-producing commands accept paths explicitly, and source reads can return paths, file
 URLs, page

@@ -66,7 +66,10 @@ export function hostSignIn(o: HostSignInOptions): HostSignIn {
     close: account.close,
     signIn: account.signIn,
     async status() {
-      return ok({ signedIn: holder.signedIn(), sso: !!o.browserSignIn, apiKey, revision: holder.revision() });
+      return ok({
+        signedIn: holder.signedIn(), waiting: holder.waiting(), sso: !!o.browserSignIn, apiKey,
+        revision: holder.revision(),
+      });
     },
     async paste(token) {
       const key = await pastedKey(token, { apiKey, validate });
@@ -86,7 +89,8 @@ function accountSignIn(holder: TokenHolder, chatgpt: ChatgptHost): HostSignIn {
       const link = chatgpt.link();
       const problem = chatgpt.problem();
       return ok({
-        signedIn: holder.signedIn(), sso: true, apiKey: false, revision: holder.revision(),
+        signedIn: holder.signedIn(), waiting: holder.waiting(), sso: true, apiKey: false,
+        revision: holder.revision(),
         ...(link ? { link } : {}), ...(problem ? { problem } : {}),
       });
     },

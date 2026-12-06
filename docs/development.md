@@ -66,7 +66,9 @@ guard requires a scenario or a stated reason for every public typed name. The wo
 
 For ChatGPT account setup, `login --sso` starts an attempt and prints the link, `login --status` checks it, and
 `login --callback` reads the completed browser address through hidden input or stdin if loopback did not reach the
-host. The account is kept for the life of the host.
+host. The account is kept for the life of the host. `login --status` exposes the host’s `waiting` flag when a
+request is paused on credential replacement. `tests/host/signInShared.test.ts` exercises replacement from a
+second connection, disconnect, and host shutdown.
 
 The workflow checks on GitHub cover static checks, the test shards and the full CLI suite on Linux. Windows runs
 `npx vitest run tests/host tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts` for the host proofs,
