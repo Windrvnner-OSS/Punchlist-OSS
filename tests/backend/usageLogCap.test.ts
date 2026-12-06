@@ -127,3 +127,13 @@ it('numbers a damaged line within its own file and names the older file', async 
     { line: 1, raw: '{"bad', error: 'Damaged usage log line' },
   ]);
 });
+
+it('keeps the two files within the cap even when runs are larger than half of it', async () => {
+  cap.bytes = 1_000;
+  const folder = memoryFolder();
+  const log = usageLog(folder as never);
+  log.append(run('first', 6));
+  log.append(run('second', 6));
+  expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
+  expect(await names(log)).toEqual(['second']);
+});
