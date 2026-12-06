@@ -102,7 +102,10 @@ class Account implements AccountHost {
     private readonly holder: TokenHolder,
     private readonly flow: AccountFlow,
     private readonly deadline: () => AbortSignal,
-  ) {}
+  ) {
+    // A sign-in saved on this PC is renewed at start: until then the person is signed in, not signed out.
+    holder.expectRenewal(flow.hasRefresh());
+  }
 
   /** A temporary outage starts another renewal cycle without a new browser approval (#1892). */
   private retryRenewal() {
@@ -130,7 +133,8 @@ class Account implements AccountHost {
       return false;
     }
     this.credential = credential;
-    this.holder.set(credential.token, credential);
+    // An attempt that showed no link renewed the sign-in held; only a browser approval is a new sign-in.
+    this.holder.set(credential.token, { ...credential, renewed: mine.link === undefined });
     this.holder.expectRenewal(!this.closed && this.flow.hasRefresh());
     clearTimeout(this.renewal);
     this.renewal = this.closed ? undefined : renewAt(credential, () => void this.renew());

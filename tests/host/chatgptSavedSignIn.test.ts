@@ -59,6 +59,21 @@ describe('a saved account sign-in', () => {
     expect(onDisk()).toEqual({ ...saved, refreshToken: 'refresh-2' });
   });
 
+  it('counts as signed in at once, and lets a request wait for the first renewal', async () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    let release!: () => void;
+    const { holder, host, status } = startHost(new Promise<void>((resolve) => { release = resolve; }));
+    expect(await status()).toMatchObject({ signedIn: true });
+    const arrived = holder.withRequest(new AbortController().signal, () => holder.get());
+    const renewing = host.renew();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(holder.waiting()).toBe(true);
+    release();
+    await renewing;
+    await expect(arrived).resolves.toBe('access-2');
+    expect(await status()).toMatchObject({ signedIn: true });
+  });
+
   it('is kept when the host stops, so the next run still has it', async () => {
     fs.writeFileSync(file(), JSON.stringify(saved));
     const { host } = startHost();

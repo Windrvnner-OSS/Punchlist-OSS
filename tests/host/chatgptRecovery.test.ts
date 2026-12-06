@@ -64,7 +64,8 @@ it('recovers an account renewal that started offline without a model call or a b
   await testHost.renew();
   await vi.advanceTimersByTimeAsync(0);
   expect(testHost.forms).toHaveLength(1);
-  expect(await testHost.status()).toMatchObject({ signedIn: false });
+  // the saved sign-in is still being renewed, so the person is signed in and the app is not read-only
+  expect(await testHost.status()).toMatchObject({ signedIn: true });
   expect((await testHost.status()).problem).toBeUndefined();
   expect(testHost.deps.store.read()?.refreshToken).toBe('refresh-0');
   testHost.mode('ready');
