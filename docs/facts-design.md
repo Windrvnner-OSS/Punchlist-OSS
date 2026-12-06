@@ -116,10 +116,9 @@ Value  text      the value, as the document states it, or as the person typed it
 
 ## 4. Sync and two versions of a record
 
-- `fact` joins `RecordKind`, `schemaFor`, `KINDS` in `logRepository.ts` and `CLASH_KINDS` (`src/domain/model.ts`), so
-  a fact changed on two PCs,
-  or deleted on one and changed on another, requires a person to choose and confirm a version, and until then
-  the record takes no edits (decisions.md, the line on a record changed on two PCs). The version not kept is listed
+- `fact` joins `RecordKind`, `KINDS` in `logRepository.ts` and `CLASH_KINDS` (`src/domain/model.ts`). A fact changed
+  on two PCs, or deleted on one and changed on another, takes no edits until a person chooses and confirms a version
+  (decisions.md, the line on a record changed on two PCs). The version not kept is listed
   under Deleted as "Superseded by", as for a question or a finding (`keepAside` and `RestoreVersion` gain `'fact'`).
   The conflict result lists the competing values and their sources.
 - **Bookkeeping.** New work: `src/domain/versions.ts` leaves out a response's top-level `provenance.at`, among other
@@ -269,7 +268,7 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
 
 - **One record per deal, derived id.** It is made once, by the PC that runs the survey, as a piece of a round (as
   above). Two PCs that each make it before seeing the other's make one record with two versions, and a person
-  chooses (design B). It joins `RecordKind`, `schemaFor`, `KINDS`, `CLASH_KINDS` and `keepAside` (which handles only
+  chooses (design B). It joins `RecordKind`, `KINDS`, `CLASH_KINDS` and `keepAside` (which handles only
   questions and findings today), so the version not kept is listed under Deleted. A survey racing a person's
   `SetCoreDocuments` makes the same two versions. It is never deleted, like a
   deal's items: a person adds and removes

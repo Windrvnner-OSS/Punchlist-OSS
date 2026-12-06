@@ -366,8 +366,9 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 
 The Store keeps clashing records in `state.conflicts`, returns the alternatives through `Conflicts`, and refuses any
 write except the person's choice (`ResolveConflict`). Restoring a set-aside entry beside a choice does not supersede
-the versions the choice joined, so they can stand again if the choice is undone. `sameContent` and `distinctVersions` in
-`src/domain/versions.ts` define what counts as "the same" and the order that every PC agrees on.
+the versions the choice joined, so they can stand again if the choice is undone. `sameContent` in
+`src/domain/versions.ts` defines what counts as "the same". The change log orders versions the same way on every PC,
+with readable versions before deletions.
 
 Some things are left out on purpose: a coordinator, edit leases, host handover, and compaction. The design relies on OneDrive behavior that can't be tested here: programs can write in the synced folder, changes arrive within a minute, and a file changed in two places is kept as two files.
 
