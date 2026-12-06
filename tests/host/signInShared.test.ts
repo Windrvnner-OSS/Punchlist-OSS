@@ -2,15 +2,14 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { build, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
 import { resultValue } from '../../src/domain/result';
 import type { HostConnection } from '../../src/host/connect';
+import { buildHostFixture } from './buildHostFixture';
 import { replaceFixtureSource } from './fixtureSource';
 import {
   base, cleanFixture, fixture, fixtureConnector, instrumentHostLifecycle, processHost, processTimeout, seed,
 } from './hostLifecycleHarness';
-// @ts-expect-error The builder is a standalone JavaScript script.
-import { buildHost } from '../../scripts/host-build.mjs';
 
 const canary = 'sk-test-CANARY';
 const verdict = { verdict: 'yes', why: 'The answer gives the notice period.' };
@@ -60,15 +59,7 @@ const modelFixture: Plugin = {
 beforeAll(async () => {
   mkdirSync('out', { recursive: true });
   output = mkdtempSync(path.resolve('out/host-sign-in-'));
-  const plugins = [instrumentHostLifecycle(true, false), modelFixture];
-  await buildHost(output, plugins);
-  await build({
-    configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins,
-    build: {
-      outDir: output, emptyOutDir: false, target: 'node22', ssr: 'src/host/connect.ts',
-      rollupOptions: { output: { entryFileNames: 'connect.mjs' } },
-    },
-  });
+  await buildHostFixture(output, [instrumentHostLifecycle(true, false), modelFixture]);
 }, processTimeout);
 afterAll(() => cleanFixture(output));
 

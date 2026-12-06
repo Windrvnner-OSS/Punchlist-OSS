@@ -3,22 +3,27 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
 import manifest from '../package.json' with { type: 'json' };
 
-/** @param {string} outDir @param {import('vite').Plugin[]} plugins */
-export async function buildHost(outDir, plugins = []) {
+/**
+ * @param {string} outDir
+ * @param {{ define?: Record<string, string>, plugins?: import('vite').PluginOption,
+ *   sourcemap?: boolean, external?: (string | RegExp)[] }} options
+ */
+export async function buildHost(outDir, { define = {}, plugins = [], sourcemap = false, external } = {}) {
   await build({
     configFile: false,
     envDir: false,
     logLevel: 'warn',
     publicDir: false,
-    define: { __APP_VERSION__: JSON.stringify(manifest.version) },
+    define: { ...define, __APP_VERSION__: JSON.stringify(manifest.version) },
     plugins,
     build: {
       outDir,
       emptyOutDir: false,
       target: 'node22',
       minify: false,
+      sourcemap,
       ssr: 'src/host/main.ts',
-      rollupOptions: { output: { entryFileNames: 'host.mjs' } },
+      rollupOptions: { external, output: { format: 'es', entryFileNames: 'host.mjs' } },
     },
   });
 }
