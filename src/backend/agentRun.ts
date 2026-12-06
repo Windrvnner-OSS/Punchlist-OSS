@@ -5,9 +5,9 @@
  */
 import type { ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
+import { oneLine } from '../domain/whitespace';
 import type { DocRecord } from './documents';
 import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
-import { oneLine } from './agentPrompts';
 import { questionIdsIn } from './qaRow';
 import { docHandle, documentHandlesIn, listedDocumentPath } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';

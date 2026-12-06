@@ -6,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
-import { build } from 'vite';
 import { composeBackend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
 import { checkControl, control, type Control } from '../../src/control';
@@ -17,11 +16,10 @@ import { ownershipEndpoint } from '../../src/host/ownership';
 import { MAX_FRAME_BYTES, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
 import { resultValue } from '../../src/domain/result';
 import type { connectOrStart } from '../../src/host/connect';
+import { buildHostFixture } from './buildHostFixture';
 import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
 import { rawPublicHello, waitForQuietPublicPeerToClose } from './publicHelloFixture';
 
-// @ts-expect-error The builder is a standalone JavaScript script.
-import { buildHost } from '../../scripts/host-build.mjs';
 import { processTimeout } from './hostLifecycleHarness';
 
 test('checks outside access as a rebuild-time Boolean', () => {
@@ -52,22 +50,7 @@ let badBootstrap = false;
 
 async function buildPair(name: string, outside: boolean) {
   const outDir = path.join(output, name);
-  const plugins = [hostConnectFixturePlugin(outside)];
-  await buildHost(outDir, plugins);
-  await build({
-    configFile: false,
-    envDir: false,
-    logLevel: 'warn',
-    publicDir: false,
-    plugins,
-    build: {
-      outDir,
-      emptyOutDir: false,
-      target: 'node22',
-      ssr: 'src/host/connect.ts',
-      rollupOptions: { output: { entryFileNames: 'connect.mjs' } },
-    },
-  });
+  await buildHostFixture(outDir, [hostConnectFixturePlugin(outside)]);
   const { pathToFileURL } = await import('node:url');
   return (await import(/* @vite-ignore */ pathToFileURL(path.join(outDir, 'connect.mjs')).href)).connectOrStart;
 }

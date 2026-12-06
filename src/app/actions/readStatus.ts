@@ -1,16 +1,16 @@
 /** Read a deal’s progress and work in flight, or the current app status. */
 import { APP_VERSION } from '../appVersion';
 import { z } from 'zod';
-import { LAYERS } from '../../domain/checklist';
 import type { Deal } from '../../domain/model';
 import { ok } from '../../domain/result';
 import { defineAction } from '../action';
 import {
-  checkLine, checklistListCounts, checklistStandingCounts, dealLockReason, findingCounts, indexingTotals,
+  checkLine, checklistStandingCounts, dealLockReason, findingCounts, firmListRows, firmListTotals, indexingTotals,
   questionCounts,
 } from '../dealCounts';
 import type { State } from '../state';
 import type { Store } from '../store';
+import { unresolvedProgress } from '../unresolvedProgress';
 import { dealField, readDeal } from './reads';
 
 /** The last check of the deal and which check is due (`line`: running, failed, left out, spot check, unchecked). */
@@ -71,6 +71,7 @@ function dealStatus(store: Store, deal: Deal) {
     memo: activity.memoBusy.includes(deal.id),
     indexing: indexingOf(state, deal),
     reviewProgress: state.progress[deal.id] ?? null,
+    unresolvedSearch: unresolvedProgress(store, deal.id),
     missingFolders: missingFoldersOf(state, deal.id),
     interrupted: interruptedOf(state, deal.id),
     readOnly: dealLockReason(state, deal, store.readOnly()),
@@ -98,7 +99,8 @@ export const DealStatus = defineAction({
 
 export const AppStatus = defineAction({
   name: 'AppStatus',
-  description: 'Read the app status: version, account, connection, sign-in, models, notices and the firm lists',
+  description: 'Read the app status: version, account, connection, sign-in, models, notices and the firm lists '
+    + 'with who brought each in, when, and its versions',
   confirms: false,
   input: z.object({}),
   async run(store) {
@@ -116,9 +118,8 @@ export const AppStatus = defineAction({
       notices: state.ui.toasts.map(({ id, text, sticky, action }) => (
         { id, text, sticky: !!sticky, action: action ?? null }
       )),
-      firmLists: LAYERS.flatMap((layer) => (
-        checklistListCounts(state, layer).map(({ name, n }) => ({ layer, name, items: n }))
-      )),
+      firmLists: firmListRows(state),
+      firmTotals: firmListTotals(state),
     });
   },
 });

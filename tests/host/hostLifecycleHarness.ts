@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, vi } from 'vitest';
-import { build, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
 import { Store } from '../../src/app/store';
 import { composeBackend } from '../../src/backend/compose';
 import { nodeFolder } from '../../src/backend/nodeFolder';
@@ -19,8 +19,7 @@ import { resultValue } from '../../src/domain/result';
 import type { connectOrStart } from '../../src/host/connect';
 import { resolveInstall } from '../../src/host/install';
 import { hostServices } from '../../src/host/runtime';
-// @ts-expect-error The builder is a standalone JavaScript script.
-import { buildHost } from '../../scripts/host-build.mjs';
+import { buildHostFixture } from './buildHostFixture';
 // @ts-expect-error The caller and control fixture run as standalone JavaScript.
 import { messages, socketMessages } from './hostFixturePeers.mjs';
 import { normalizeFixtureSource, replaceFixtureSource as replace } from './fixtureSource';
@@ -124,7 +123,7 @@ function instrumentRequests(source: string) {
       fixture.control.send('composed', sharedPath);
       return {
   `);
-  source = replace(source, '      }),\n      storeServices: hostServices,', `
+  source = replace(source, '    }),\n    storeServices: hostServices,', `
       };
     },
     time: fixture.time,
@@ -133,8 +132,7 @@ function instrumentRequests(source: string) {
       return { ...hostServices(backend), clock };
     },
   `);
-  const accept =
-    'await host.accept(async (runtime) => ok(await catalog(runtime, { method, payload, bytes })), peer.signal)';
+  const accept = 'await host.accept(dispatch, peer.signal, pause)';
   source = replace(source, accept, `await catalogGate(method, payload, () => ${accept.slice(6)}, peer.signal)`);
   source = replace(source, 'const detach = () => peer.abort();', `const detach = () => {
     if (peer.signal.aborted) return;
@@ -149,7 +147,7 @@ function instrumentShutdown(source: string) {
     process.once('disconnect', detach);
     return receive;
   `);
-  source = replace(source, 'await owner.close();', 'await owner.close(); fixture.control.stream.end();');
+  source = replace(source, 'resultValue(drained);', 'fixture.control.stream.end(); resultValue(drained);');
   source = replace(source, '    bindBootstrap(shutdown);', `
     const receive = bindBootstrap(shutdown);
     fixture.control.send('ready', local.epoch);
@@ -232,15 +230,7 @@ export function instrumentHostLifecycle(outside = true, signedIn = true) {
 export async function buildFixture(outside = true, signedIn = true) {
   mkdirSync('out', { recursive: true });
   output = mkdtempSync(path.resolve('out/host-lifecycle-'));
-  const plugins = [instrumentHostLifecycle(outside, signedIn)];
-  await buildHost(output, plugins);
-  await build({
-    configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins,
-    build: {
-      outDir: output, emptyOutDir: false, target: 'node22', ssr: 'src/host/connect.ts',
-      rollupOptions: { output: { entryFileNames: 'connect.mjs' } },
-    },
-  });
+  await buildHostFixture(output, [instrumentHostLifecycle(outside, signedIn)]);
   return output;
 }
 

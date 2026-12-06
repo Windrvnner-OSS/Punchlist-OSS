@@ -4,15 +4,32 @@
  * history, and Undo puts the choice back as it was, with both versions standing.
  */
 import { z } from 'zod';
-import { define } from '../command';
+import { define, type PlanCtx } from '../command';
 import { DealId, Tombstone, CLASH_KINDS, type Question } from '../../domain/model';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { bucketOf, conflictFor } from '../recordBuckets';
-import type { State } from '../state';
+import type { RecordConflict, State } from '../state';
+import { snapshotTitle } from '../../domain/tombstoneTitle';
 import { sameContent } from '../../domain/versions';
 import { keepAside, otherCopies, sameAsKept, stored, type Aside, type ShownNote } from './keptVersions';
 
-const titleOf = (snap: unknown) => { const x = (snap ?? {}) as { text?: unknown; title?: unknown }; return typeof snap === 'string' ? snap : String(x.text ?? x.title ?? '').slice(0, 120); };
+/** Keep an existing string title as stored when there is no record to title. */
+function resolvedDeletionTitle(snapshot: unknown): string {
+  return typeof snapshot === 'string' ? snapshot : snapshotTitle(snapshot);
+}
+
+function resolvedDeletionNote(
+  conflict: RecordConflict, kept: Version, snapshot: unknown, tombstone: ShownNote | undefined, ctx: PlanCtx,
+): Tombstone {
+  return Tombstone.parse({
+    ...(tombstone ? stored(tombstone) : {}),
+    // A person chose this deletion. It is no import's Undo now.
+    undoesImport: undefined,
+    kind: conflict.kind, dealId: conflict.dealId, id: conflict.id,
+    title: resolvedDeletionTitle(snapshot ?? tombstone?.title),
+    at: tombstone?.at ?? ctx.at, actor: tombstone?.actor ?? ctx.actor, from: kept.from, snapshot,
+  });
+}
 
 const current = (s: State, kind: string, id: string) => bucketOf(s, kind)?.[id];
 /** the deal a choice is filed under: '' for the firm's list, which belongs to no deal and so keeps no history entry of its own */
@@ -62,6 +79,41 @@ function asReopened(v: Version) {
   return { id: v.id, by: v.by, from: v.from, at: v.at, data: v.raw, ...here, ...deleted, ...drafts };
 }
 
+/** #1928: Undo restores the previous note and any entries the choice overwrote, not just the record's heads. */
+function notesBeforeChoice(
+  kind: 'question' | 'finding',
+  tomb: ShownNote | undefined,
+  made: string[],
+  cleared: ShownNote[],
+  tombstones: State['tombstones'],
+) {
+  const back = new Map(cleared.map((note) => [note.id, note]));
+  if (tomb) {
+    back.set(tomb.id, tomb.sourcePc ? { ...tomb, from: tomb.sourcePc } : tomb);
+    // The primary note can hold only one snapshot. Preserve the other originals as their own restorable entries.
+    const copies = otherCopies(tomb, tomb.snapshot);
+    const entries = keepAside(kind, tomb.dealId, tomb.id, copies, [], tombstones);
+    for (const { record } of entries.upserts) {
+      back.set(record.id, tombstones[record.id] ?? Tombstone.parse(record));
+    }
+  }
+  for (const id of made) {
+    const previous = tombstones[id];
+    if (previous) back.set(id, previous);
+  }
+  return { made: made.filter((id) => !back.has(id)), cleared: [...back.values()] };
+}
+
+function reopenChoice(conflict: RecordConflict, made: string[], cleared: ShownNote[]) {
+  return {
+    command: 'ReopenConflict',
+    input: {
+      dealId: conflict.dealId, recordId: conflict.id, kind: conflict.kind, versions: conflict.versions.map(asReopened),
+      ...(made.length ? { made } : {}), ...(cleared.length ? { cleared: cleared.map(stored) } : {}),
+    },
+  };
+}
+
 export const ResolveConflict = define({
   name: 'ResolveConflict',
   description: 'Choose which of a record\'s versions, written on different PCs, to keep',
@@ -84,13 +136,6 @@ export const ResolveConflict = define({
     const resolves = c.versions.map((v) => v.id);
     const audit = !c.dealId ? [] : [{ kind: 'resolved' as const, recordId: c.id, dealId: c.dealId, text: kept.deleted ? `Kept it deleted, as ${kept.by} did on ${kept.from}` : `Kept the version by ${kept.by} from ${kept.from}`, from: aside.map((v) => ({ by: v.by, from: v.from, at: v.at, data: v.raw })) }];
     const tomb = state.tombstones[c.id] as ShownNote | undefined;
-    const reopen = (made: string[], cleared: ShownNote[]) => ({
-      command: 'ReopenConflict',
-      input: {
-        dealId: c.dealId, recordId: c.id, kind: c.kind, versions: c.versions.map(asReopened),
-        ...(made.length ? { made } : {}), ...(cleared.length ? { cleared: cleared.map(stored) } : {}),
-      },
-    });
     if (c.kind === 'question' || c.kind === 'finding') {
       // Nothing is thrown away: every version not kept is listed under Deleted as an entry of its own, with
       // the PC it came from, unless it says what the kept one says. An entry already there that says what is kept goes.
@@ -101,21 +146,23 @@ export const ResolveConflict = define({
       if (kept.deleted) {
         // Kept deleted: the record goes, and its deletion note holds the words the deleting PC had, as it said
         const snap = kept.data ?? tomb?.snapshot ?? cur;
-        const note = Tombstone.parse({ ...(tomb ? stored(tomb) : {}), undoesImport: undefined, /* a person chose this deletion: it is no import's Undo now */ kind: c.kind, dealId: c.dealId, id: c.id, title: titleOf(snap ?? tomb?.title), at: tomb?.at ?? ctx.at, actor: tomb?.actor ?? ctx.actor, from: kept.from, snapshot: snap });
+        const note = resolvedDeletionNote(c, kept, snap, tomb, ctx);
         const made = keepAside(c.kind, c.dealId, c.id, [...aside.map(asideOf), ...notes], [snap], state.tombstones);
         const cleared = sameAsKept(state, c.id, snap).filter((e) => !made.ids.includes(e.id));
+        const before = notesBeforeChoice(c.kind, tomb, made.ids, cleared, state.tombstones);
         return ok({
           dealId: c.dealId,
           upserts: [{ kind: 'tombstone', record: note, expectedRev: tomb ? 'any' : null }, ...made.upserts],
           removes: [{ kind: c.kind, id: c.id, rev: cur.rev, resolves }, ...cleared.map((e) => ({ kind: 'tombstone' as const, id: e.id, rev: null }))],
           index: { dealId: c.dealId, remove: [{ kind: c.kind, id: c.id }, ...cleared.map((e) => ({ kind: 'tombstone' as const, id: e.id }))], add: [{ kind: 'tombstone', id: c.id }, ...made.ids.map((id) => ({ kind: 'tombstone' as const, id }))] },
-          audit, inverse: reopen(made.ids, cleared), message: 'Kept it deleted',
+          audit, inverse: reopenChoice(c, before.made, before.cleared), message: 'Kept it deleted',
         });
       }
       // Kept a version that is not deleted: it stands, and the note that it was deleted goes, its words kept as an entry
       const keeps = withCarriedDraft(c.kind, kept, aside);
       const made = keepAside(c.kind, c.dealId, c.id, [...aside.map(asideOf), ...notes], [keeps], state.tombstones);
       const cleared = sameAsKept(state, c.id, keeps).filter((e) => !made.ids.includes(e.id));
+      const before = notesBeforeChoice(c.kind, tomb, made.ids, cleared, state.tombstones);
       return ok({
         dealId: c.dealId,
         upserts: [
@@ -124,7 +171,7 @@ export const ResolveConflict = define({
         ],
         removes: [...(tomb ? [{ kind: 'tombstone' as const, id: c.id, rev: null }] : []), ...cleared.map((e) => ({ kind: 'tombstone' as const, id: e.id, rev: null }))],
         index: { dealId: c.dealId, add: [...(tomb ? [{ kind: c.kind, id: c.id }] : []), ...made.ids.map((id) => ({ kind: 'tombstone' as const, id }))], remove: [...(tomb ? [{ kind: 'tombstone' as const, id: c.id }] : []), ...cleared.map((e) => ({ kind: 'tombstone' as const, id: e.id }))] },
-        audit, inverse: reopen(made.ids, cleared),
+        audit, inverse: reopenChoice(c, before.made, before.cleared),
         message: `Kept the version from ${kept.from}`,
       });
     }
@@ -132,7 +179,7 @@ export const ResolveConflict = define({
     return ok({
       ...(c.dealId ? { dealId: c.dealId } : {}),
       upserts: [{ kind: c.kind, record: { ...kept.data!, rev: cur.rev, updatedAt: ctx.at }, expectedRev: cur.rev, resolves }],
-      audit, inverse: reopen([], []),
+      audit, inverse: reopenChoice(c, [], []),
       message: `Kept the version from ${kept.from}`,
     });
   },
@@ -172,10 +219,16 @@ export const ReopenConflict = define({
     if (!cur && !wasDeleted) return fail(notFound('That record is no longer here', input.recordId));
     const shown = input.versions.find((v) => v.data && typeof v.data === 'object');
     if (!shown) return fail(rejected('Those versions can’t be read'));
-    const made = (input.made ?? []).filter((id) => state.tombstones[id]); const back = input.cleared ?? [];
+    const made = (input.made ?? []).filter((id) => state.tombstones[id]);
+    const back = input.cleared ?? [];
+    const record = { ...(shown.data as { id: string }), rev: cur?.rev ?? 0, updatedAt: ctx.at };
     return ok({
       ...(input.dealId ? { dealId: input.dealId } : {}),
-      upserts: [{ kind: input.kind, record: { ...(shown.data as { id: string }), rev: cur?.rev ?? 0, updatedAt: ctx.at }, expectedRev: cur ? cur.rev : 'any' }, ...back.map((t) => ({ kind: 'tombstone' as const, record: t, expectedRev: 'any' as const }))],
+      upserts: [
+        ...back.map((note) => ({ kind: 'tombstone' as const, record: note, expectedRev: 'any' as const })),
+        // The receipt is keyed by ID, which the primary note shares. Keep the reopened record's revision.
+        { kind: input.kind, record, expectedRev: cur?.rev ?? 'any' },
+      ],
       ...(made.length ? { removes: made.map((id) => ({ kind: 'tombstone' as const, id, rev: null })) } : {}),
       ...(input.dealId && (made.length || back.length) ? { index: { dealId: input.dealId, ...(made.length ? { remove: made.map((id) => ({ kind: 'tombstone' as const, id })) } : {}), ...(back.length ? { add: back.map((t) => ({ kind: 'tombstone' as const, id: t.id })) } : {}) } } : {}),
       reopen: [{ kind: input.kind, id: input.recordId, versions: input.versions }],

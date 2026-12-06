@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
 import manifest from '../package.json' with { type: 'json' };
+import { buildHost } from './host-build.mjs';
 
 const external = [
   /^node:/, ...builtinModules, 'jsonrepair', 'ulid', 'zod', /^pdfjs-dist/, /^@anthropic-ai\/sdk/,
@@ -56,17 +57,18 @@ const scriptedStandIn = (script) => ({
 export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn } = {}) {
   if (standIn && realModel) throw new Error('a stand-in script is only for the test build (realModel: false)');
   const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn)] : [])];
+  const define = { __REAL_MODEL__: String(realModel) };
   const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins };
   const entry = (ssr, file, emptyOutDir) => build({
     ...common,
-    define: { __REAL_MODEL__: String(realModel), __APP_VERSION__: JSON.stringify(manifest.version) },
+    define: { ...define, __APP_VERSION__: JSON.stringify(manifest.version) },
     build: {
       outDir, emptyOutDir, target: 'node22', minify: false, sourcemap: true, ssr,
       rollupOptions: { external, output: { format: 'es', entryFileNames: file } },
     },
   });
   await entry('src/cli/bin.ts', 'punchlist.mjs', true);
-  await entry('src/host/main.ts', 'host.mjs', false);
+  await buildHost(outDir, { define, plugins, sourcemap: true, external });
   await entry('src/host/meaningWorkerEntry.ts', 'meaning-worker.mjs', false);
 }
 

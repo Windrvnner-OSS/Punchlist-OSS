@@ -11,7 +11,7 @@ import type { Store } from './store';
 const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const count = (n: number) => WORDS[n] ?? String(n);
 /** a PC as the person is told of it: the person, with the device id when it is needed to tell two apart; the device id alone when no person is known */
-export const nameOf = (x: Someone) => (!x.who ? x.pc : x.same ? `${x.who} (${x.pc})` : x.who);
+const nameOf = (x: Someone) => (!x.who ? x.pc : x.same ? `${x.who} (${x.pc})` : x.who);
 /** names in a sentence: "A", "A and B", "A, B and C" */
 export const listOf = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 /** "2:05 PM", with a no-break space so a wrapped line never leaves "PM" on its own */

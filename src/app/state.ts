@@ -1,3 +1,5 @@
+import { modelLeftWorkstreamBlank } from '../domain/workstreams';
+import { workstreamFor } from './checklistWorkstream';
 import { namesMatch } from '../domain/names';
 import { WORKSTREAMS } from '../domain/model';
 import { initialHostActivity, type HostActivity } from './hostActivity';
@@ -8,11 +10,11 @@ import { distinguishingWords, type TwinFocus } from './dealLabel';
 import { dealTwinGroups, dealTwins } from './dealNameKeys';
 import type { FamilyLink } from '../domain/familyLink';
 import type {
-  Deal, Question, Finding, Tombstone, Member, Operation, AuditEntry, Source, Folder, ClashKind,
+  Deal, Question, Finding, Tombstone, Member, Operation, AuditEntry, Folder, ClashKind,
 } from '../domain/model';
 import type { Item, ListRecord } from '../domain/checklist';
-import type { AnswerOffer, CheckState, ModelThread, Research } from '../ports';
-import type { PageView, SyncState } from '../ports';
+import type { CheckState, PageView, SyncState } from '../ports';
+import type { KeptMessage } from '../ports/conversations';
 import { control } from '../control';
 // the one A to Z order every list a person picks from uses
 import {
@@ -21,29 +23,12 @@ import {
 import { wordStartMatcher } from '../domain/words';
 import { capabilities, type Capabilities } from './capabilities';
 import { askBlock } from './asking';
-import { askedCandidates, canLinkUnresolved, type ApprovedLinks } from './unresolvedLinks';
+import { canLinkUnresolved } from './unresolvedLinks';
 
 type BootStage = 'session' | 'deals' | 'journal' | 'ready';
 
-export interface Message {
-  id: string;
-  role: 'me' | 'ai';
-  text: string;
-  sources?: Source[];
-  state: 'done' | 'pending' | 'failed';
-  at: string;
-  /** files sent with this message */
-  attached?: { doc: string; docId: string }[];
-  /** what the chat agent did to find this answer */
-  research?: Research;
-  /** the model service's conversation as this answer left it */
-  thread?: ModelThread;
-  model?: string;
-  /** The question message this reply answers, even when timestamps tie. */
-  replyTo?: string;
-  /** the action offered under it, checked (#1054) */
-  offer?: AnswerOffer;
-}
+export type Message = KeptMessage;
+
 /** The firm's name, which questions we ask and responses we give are stamped with: set in the control file (firm.name),
  * not in Settings. */
 export const FIRM = control.firm.name;
@@ -275,7 +260,8 @@ export function qaListed(
 ): boolean {
   const st = F.status === 'all' || (F.status === 'changed' ? qaChanged(s, r).length > 0
     : F.status === 'versions' ? !!qaVersions(s, r) : statusesOf(s, r).includes(F.status));
-  const words = wordStartMatcher(F.text)(`${r.text} ${r.response} ${r.askedBy} ${r.n}`);
+  const matches = wordStartMatcher(F.text);
+  const words = [r.text, r.response, r.askedBy, String(r.n)].some(matches);
   return st && (!F.workstream || namesMatch(qaWorkstream(r), F.workstream)) && words;
 }
 /** a question's statuses: its own, and while it is in two versions, each version's too, so it is listed under either version's status */
@@ -324,7 +310,14 @@ export const listedFindings = (s: State, dealId: string): Finding[] => groupedFi
  * are loaded, or when the finding cannot be found at all, the item stays as the check left it.
  */
 export type ItemKind = 'finding' | 'gone' | 'gap' | 'open' | 'person' | 'satisfied';
-export interface ItemStanding { kind: ItemKind; finding?: Finding; /** the finding's versions, when it has more than one */ versions?: Conflict; /** the deleted finding, which can be restored */ gone?: Tombstone }
+interface ItemStanding {
+  kind: ItemKind;
+  finding?: Finding;
+  /** The finding's versions, when it has more than one. */
+  versions?: Conflict;
+  /** The deleted finding, which can be restored. */
+  gone?: Tombstone;
+}
 export function itemStanding(s: Pick<State, 'findings' | 'tombstones' | 'conflicts' | 'dealLoad'>, dealId: string, r: import('../ports').ChecklistRow): ItemStanding {
   if (r.result !== 'finding') return { kind: r.result === 'unsettled' || r.result === 'unchecked' ? 'open' : r.result };
   const id = r.findingId; const finding = id ? s.findings[id] : undefined;
@@ -383,10 +376,17 @@ function unresolvedGaps(state: UnresolvedState, dealId: string, askedItems: Read
     if (askedItems.has(row.id) || askBlock(undefined, !!state.items[row.id]?.off)) continue;
     if (itemStanding(state, dealId, row).kind !== 'gap') continue;
     gaps.push({
-      key: 'i:' + row.id, kind: 'gap', what: row.text, need: row.need ?? '', itemId: row.id, workstream: '',
+      key: 'i:' + row.id, kind: 'gap', what: row.text, need: row.need ?? '', itemId: row.id,
+      workstream: workstreamFor(state, dealId, row.id),
     });
   }
   return gaps;
+}
+
+/** #1960: Only a model-owned blank needs the item that a check row associates with a finding. */
+export function findingWorkstreamItemId(state: Pick<State, 'items' | 'checklists'>, finding: Finding) {
+  if (!modelLeftWorkstreamBlank(finding)) return undefined;
+  return findingItem(state, finding)?.id;
 }
 
 export function unresolvedTargets(s: UnresolvedState, dealId: string, qs = dealQuestions(s as State, dealId)) {
@@ -399,22 +399,19 @@ export function unresolvedTargets(s: UnresolvedState, dealId: string, qs = dealQ
     if (askBlock(f.status, !!item?.off) || s.conflicts[f.id] || asked) continue;
     // A finding's title is the only input used to suggest a link to it.
     points.push({
-      key: 'f:' + f.id, kind: 'finding', what: f.title, need: '', findingId: f.id, workstream: f.workstream,
+      key: 'f:' + f.id, kind: 'finding', what: f.title, need: '', findingId: f.id,
+      workstream: workstreamFor(s, dealId, findingWorkstreamItemId(s, f), f),
     });
   }
   return [...points, ...unresolvedGaps(s, dealId, askedItems)];
 }
 
-/**
- * An unresolved point gets at most one offer, and each eligible question is offered once: `links` are the ones a person
- * approved, and `candidates` are the questions that clear the cutoff, still to be checked by the model (#1218).
- */
-export function unresolvedPoints(s: UnresolvedState, dealId: string, approved?: ApprovedLinks) {
+/** The unresolved points and the open questions eligible to link to them (#1961). */
+export function unresolvedPoints(s: UnresolvedState, dealId: string) {
   const questions = dealQuestions(s as State, dealId);
   const points = unresolvedTargets(s, dealId, questions);
   const pool = questions.filter((q) => canLinkUnresolved(q, !!s.conflicts[q.id]));
-  const { kept, candidates } = askedCandidates(points, pool, approved);
-  return { points, links: kept, candidates };
+  return { points, pool };
 }
 
 /** A checklist item as a finding or a question names it: its id, its wording, and whether it is turned off. */

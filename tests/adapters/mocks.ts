@@ -3,13 +3,16 @@ import { workstreamLabel } from '../../src/domain/order';
 import { pageOf } from '../../src/domain/cite';
 import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule, deeper } from '../../src/domain/relink';
 import { ulid } from 'ulid';
-import type { AiService, DocumentService, Session, Repository, ChecklistRow, Research, ResearchStep, CheckState, IssuePoint } from '../../src/ports';
+import type {
+  AiService, DocumentService, Session, Repository, ChecklistRow, ResearchStep, CheckState, IssuePoint,
+} from '../../src/ports';
 import { CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind } from '../../src/domain/model';
 import { ok, fail, resultValue, settled, signedOut, unavailable, type Result } from '../../src/domain/result';
-import { fold, indexWords } from '../../src/backend/words';
+import { distinctWordOverlap, fold, indexWords, searchTerms } from '../../src/domain/words';
 import { ATTACHED_ROOM } from '../../src/backend/roomPath';
 import { key } from '../../src/domain/checklist';
 import { mockProgress } from './mockProgress';
+import { mockSheetPage } from './mockSheetPage';
 import { mockFindingSeeds } from './mockFindingSeeds';
 import { mockTableReading, mockTextReads } from './mockListRead';
 
@@ -155,19 +158,14 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
     }),
     readDocumentFile: async () => unavailable('Document file reads are unavailable in the mock service.'),
     readSheet: async () => unavailable('Spreadsheet source reads are unavailable in the mock service.'),
-    page: async (dealId, ref, loc) => {
+    page: async (_dealId, ref, loc) => {
       const doc = ref.doc; const id = ref.docId;
       // a document that has rotated out of the store is fetched from the data room again: slower, never refused
       if (!cachedIds(opts).includes(id) && (opts.latency?.[1] ?? 400) > 0) await wait(900);
       if (opts.failures?.has('pageMissing')) { await mockLatency(opts)(); return fail({ kind: 'notFound', message: `${doc} could not be found in the deal’s folders` }); }
       return gate(opts, 'page', () => {
         loadIntoStore(opts, [id]);
-        if (/\.xlsx?$/i.test(doc)) {
-          const m = /!?([A-Z]+)(\d+)\s*$/.exec(loc); const cell = m ? m[1] + m[2] : undefined; const cr = m ? +m[2] : 12;
-          const cols = ['A', 'B', 'C', 'D', 'E', 'F']; const rows = [];
-          for (let r = Math.max(1, cr - 8); r <= cr + 8; r++) rows.push({ r, cells: cols.map((c, i) => (i === 0 ? (r === cr ? 'Referenced line' : `Line ${r}`) : c + r === cell ? '140.0' : '')) });
-          return { kind: 'sheet' as const, name: doc, cols, rows, cell };
-        }
+        if (/\.xlsx?$/i.test(doc)) return mockSheetPage(doc, loc);
         const real = opts.pdf?.(doc) ?? null;
         const n = pageOf(loc) ?? 1;
         // the demo's documents run to a few hundred pages (deal documents do), and always as far as the page cited
@@ -285,16 +283,15 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   async rankDocuments(dealId, query) {
     const listed = await mockDocuments(opts).list!(dealId);
     if (!listed.ok) return listed;
-    const word = query.trim().toLowerCase();
-    if (!word) return ok({ items: [], meaningIndex: null });
-    const matches: typeof listed.value = [];
-    const rest: typeof listed.value = [];
-    for (const row of listed.value) {
-      const { folder, name } = row;
-      const group = `${folder}/${name}`.toLowerCase().includes(word) ? matches : rest;
-      group.push(row);
-    }
-    const items = [...matches, ...rest].map((row, index) => ({ ...row, rank: index + 1 }));
+    // The stand-in has no index, so it uses the real lexical score on the paths it knows (#1889).
+    const terms = new Set(searchTerms(query));
+    const scored = listed.value.map((row) => {
+      const path = `${row.folder}/${row.name}`;
+      return { row, path, score: distinctWordOverlap(terms, new Set(searchTerms(path))) };
+    });
+    const items = scored.filter(({ score }) => score > 0)
+      .sort((left, right) => right.score - left.score || (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
+      .map(({ row }, index) => ({ ...row, rank: index + 1 }));
     return ok({ items, meaningIndex: null });
   },
   dealBrief: (dealId) => gate(opts, 'dealBrief', async () => {
@@ -434,14 +431,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
       : share >= 1 / 3 ? { verdict: 'partly' as const, why: 'It gives some of what the question asks for, not all of it.' }
       : { verdict: 'no' as const, why: 'It does not give what the question asks for.' };
   }),
-  // Stand-in for the model's check of an Already Asked? pair: a question covers a point when it names every one of the
-  // point's words, so a pair that only just clears the cutoff (80 to 99 percent) is refused, as a model may
-  // refuse it. The real one judges whether answering the question settles the point.
-  covers: (i) => gate(opts, 'covers', () => i.checks.map(({ point, question }) => {
-    const own = new Set(indexWords(point));
-    const named = new Set(indexWords(question));
-    return own.size > 0 && [...own].every((w) => named.has(w));
-  })),
+  askedAlready: (i) => gate(opts, 'askedAlready', () => i.questions.find((q) => q.text === i.point)?.id ?? null),
   // Stand-in for the model proposing the open questions an answer addresses (#1120): those whose text is listed in
   // `__addressed` on the window (screens and tests), else none. The real one is a model's judgment.
   suggestQuestion: (i) => gate(opts, 'suggestQuestion', () => {
@@ -605,7 +595,7 @@ const mockChecked = new Map<string, CheckState>();
  * the repository; the app only hears about them through the change feed. Here it writes three
  * AI findings once indexing finishes, skipping any whose title a person has deleted (tombstones).
  */
-export async function mockFirstPass(repo: Announcing, dealId: string, dealName: string, opts?: MockOptions) {
+export async function mockFirstPass(repo: Announcing, dealId: string, opts?: MockOptions) {
   const have = await settled(() => repo.list('finding', dealId));
   if (!have.ok) return have;
   const tombs = await settled(() => repo.list('tombstone', dealId));

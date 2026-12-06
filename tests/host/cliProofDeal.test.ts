@@ -6,7 +6,6 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
-import { qaWorkbook } from '../cli/proof/workbook';
 import { processTimeout } from './hostLifecycleHarness';
 
 const office = test.skipIf(!hasHostOffice);
@@ -48,8 +47,8 @@ office('unresolved points become questions, settled questions close, and the wor
   const retried = done(await pc.json('retry', 'unresolved', '--points', JSON.stringify([unresolved.points[0]]),
     '--keys', JSON.stringify([unresolved.points[1].key]), '--deal', '1'));
   expect(retried.points).toHaveLength(2);
-  const added = done(await pc.json('add', 'unresolved', '--points', JSON.stringify(unresolved.points), '--links',
-    '[]', '--deal', '1'));
+  const added = (await approved(pc, 'add', 'unresolved', '--points', JSON.stringify(unresolved.points), '--links',
+    '[]', '--deal', '1')).data;
   expect(added).toMatchObject({ added: 2, linked: 0 });
   const questions = done(await pc.json('questions', '--deal', '1'));
   expect(questions.counts.all).toBe(2);
@@ -67,8 +66,10 @@ office('unresolved points become questions, settled questions close, and the wor
   mkdirSync(out);
   done(await pc.json('export', 'questions', '--to', path.join(out, 'questions.xlsx'), '--deal', '1'));
   done(await pc.json('export', 'findings', '--to', path.join(out, 'findings.xlsx'), '--deal', '1'));
+  // one run saves the memo as both Word and PDF
+  const saved = done(await pc.json('memo', '--to', path.join(out, 'memo.docx'), '--deal', '1'));
+  expect(saved.files.map((file: { format: string }) => file.format)).toEqual(['docx', 'pdf']);
   for (const name of ['memo.docx', 'memo.pdf']) {
-    done(await pc.json('memo', '--to', path.join(out, name), '--deal', '1'));
     expect(existsSync(path.join(out, name)) && statSync(path.join(out, name)).size).toBeGreaterThan(1000);
   }
 }, processTimeout * 3);
@@ -100,24 +101,24 @@ office('checklist items are listed, added, grouped, turned off and on, and a fir
 }, processTimeout * 3);
 
 office('an issues list is previewed, brought in and removed, and an import is undone', async () => {
+  // Keep this proof separate from the earlier deal's background document checks.
+  const { id: dealId } = done(await pc.json('add', 'deals', '--name', 'Issues List Proof', '--folders', '[]'));
   const text = ['Lock-up ratio differs between documents', 'Permit appeal is pending'].join('\n');
-  const preview = done(await pc.json('import', 'issues', '--preview', '--text', text, '--deal', '1'));
+  const preview = done(await pc.json('import', 'issues', '--preview', '--text', text, '--deal', dealId));
   expect(preview.items).toHaveLength(2);
-  const brought = done(await pc.json('import', 'issues', '--doc', JSON.stringify(preview.doc),
-    '--points', JSON.stringify(preview.items), '--deal', '1'));
+  const importIssues = async () => done(await pc.json('import', 'issues', '--doc', JSON.stringify(preview.doc),
+    '--points', JSON.stringify(preview.items), '--deal', dealId));
+  const findings = async () => done(await pc.json('findings', '--deal', dealId)).items as { title: string }[];
+  const brought = await importIssues();
   expect(brought).toMatchObject({ created: 2 });
-  const issues = (await pc.json('findings', '--deal', '1')).body.data.items.filter((f: { title: string }) =>
-    /Lock-up ratio differs between documents|Permit appeal/.test(f.title));
-  expect(issues).toHaveLength(2);
-  // taking the import back removes its findings, and bringing it in again lets the list be removed as a whole
-  // the import's own follow-up work may still be writing; the undo is refused until nothing changed since
+  expect((await findings()).map((finding) => finding.title).sort()).toEqual(text.split('\n').sort());
+  // The import's follow-up writes can delay undo on a loaded runner.
   const undone = await until('the import to be taken back', () => pc.json('undo', brought.undo.handle),
-    (result) => result.code === 0);
+    (result) => result.code === 0, 150);
   done(undone);
-  expect((await pc.json('findings', '--deal', '1')).body.data.items.some((f: { title: string }) =>
-    f.title === 'Permit appeal is pending')).toBe(false);
-  done(await pc.json('import', 'issues', '--doc', JSON.stringify(preview.doc), '--points',
-    JSON.stringify(preview.items),
-    '--deal', '1'));
-  await approved(pc, 'remove', 'issues', '--list', '1', '--deal', '1');
+  expect(await findings()).toHaveLength(0);
+
+  expect(await importIssues()).toMatchObject({ created: 2 });
+  await approved(pc, 'remove', 'issues', '--list', '1', '--deal', dealId);
+  expect(await findings()).toHaveLength(0);
 }, processTimeout * 3);

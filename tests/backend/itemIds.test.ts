@@ -30,9 +30,6 @@ async function firstPass(script: (c: Call, n: number) => unknown, more: Paramete
   const trails = new Map(checkLines(shared).filter((l) => l.item).map((l) => [l.item, l.trail]));
   return { s, pass, results, trails };
 }
-/** a search reply giving each item one search, its second word, under the given ids */
-const searches = (ids: string[]) =>
-  ({ queries: Object.fromEntries(ids.map((id, k) => [id, [items[k].text.split(' ')[1]]])) });
 
 describe('a check names checklist items by their ids (#1162)', () => {
   it('lists each item by its id, with its own words as written', async () => {

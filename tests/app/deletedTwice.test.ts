@@ -5,13 +5,13 @@ import { describe, it, expect } from 'vitest';
 import { carry, pc, syncAll, twoPcs, row, okd, settle, type PC } from './pcs';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
-import { CreateQuestion, EditQuestionField, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
-import { CreateFinding, EditFinding, DeleteFinding, RestoreFinding } from '../../src/app/commands/findings';
-import { ImportQuestions, RevertImport } from '../../src/app/commands/importQuestions';
-import { ResolveConflict, ReopenConflict } from '../../src/app/commands/conflicts';
+import { EditQuestionField, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
+import { EditFinding, DeleteFinding, RestoreFinding } from '../../src/app/commands/findings';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { RestoreVersion } from '../../src/app/commands/keptVersions';
 import { Undo } from '../../src/app/commands/undo';
-import { dealQuestions, dealFindings } from '../../src/app/state';
+import { dealQuestions } from '../../src/app/state';
 
 describe('a record deleted on two PCs', () => {
   for (const skewB of [5000, -5000]) for (const who of ['A', 'B'] as const) {

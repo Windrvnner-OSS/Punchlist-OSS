@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { carriedThread } from '../../src/app/threads';
+import { carriedThread, localConversations } from '../../src/app/threads';
+import { MemoryLocal } from '../adapters/local';
 
 describe('shared conversation log thread handles', () => {
   const sharedThread = {
@@ -32,12 +33,12 @@ describe('shared conversation log thread handles', () => {
     expect(carried).toStrictEqual({ ...sharedThread, ...expected });
   });
 
-  it('starts fresh when the latest saved thread has no opened field', () => {
-    const { opened: _, ...oldThread } = sharedThread;
-    const logged = JSON.parse(JSON.stringify({ ...oldThread, listedHandles: ['doc_schedule', 7] }));
-    expect(carriedThread([
-      { role: 'ai', state: 'done', thread: sharedThread },
-      { role: 'ai', state: 'done', thread: logged },
-    ])).toBeUndefined();
+  it('loads only conversations with a complete saved model thread', async () => {
+    const local = new MemoryLocal();
+    const { opened: _, ...incomplete } = sharedThread;
+    const reply = { id: 'answer', role: 'ai', state: 'done', text: 'Done', at: '2026-12-06' };
+    const current = [{ ...reply, thread: { ...sharedThread, opened: [] } }];
+    local.write('threads', { current, incomplete: [{ ...reply, thread: incomplete }] });
+    expect(await localConversations(local).load()).toEqual({ ok: true, value: { current } });
   });
 });

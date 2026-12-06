@@ -1,17 +1,20 @@
 /**
  * Search across the person's own deals: deals, findings, checklist items, the documents findings cite, and
- * questions. Pure over state; the palette loads unvisited deals' records first.
+ * questions. The search actions load unvisited deals' records first.
  */
 import type { Store } from './store';
 import type { TwinFocus } from './dealLabel';
 import { type State, dealQuestions, dealFindings, dealTwinLabels, myDeals } from './state';
 import { findingTextWithoutNumericMarkers } from '../domain/cite';
-import { docKey, type Deal, type Question } from '../domain/model';
+import { docKey, type Deal, type Finding, type Question } from '../domain/model';
+import { wordStartSearch } from '../domain/words';
+import { comparisonKey } from '../domain/names';
 import type { Item } from '../domain/checklist';
+import { oneLine } from '../domain/whitespace';
 
 export type HitKind = 'deal' | 'finding' | 'item' | 'question' | 'document';
 // The deal, its disambiguator and the place within the deal (for example, Q7 or p. 4).
-export interface Place {
+interface Place {
   deal: string;
   twin: string;
   focus?: TwinFocus;
@@ -37,59 +40,26 @@ export interface Hit {
  */
 export const GROUP_PAGE = 50;
 
-const foldLetters = (text: string) => text.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
-/** Compare without case, accents or stray spacing: "resume" finds "Résumé", "lock  up" finds "lock up". */
-export const fold = (x: string) => foldLetters(x).replace(/\s+/g, ' ').trim();
+type SearchItem = { id: string; text: string };
 
-/** letters and digits only, for matching across hyphens and spaces */
-const squash = (x: string) => x.replace(/[^\p{L}\p{N}]+/gu, '');
-/**
- * A deal's checklist items as one text to search: every wording folded, one to a line, and again with only its letters and
- * digits, each with where its items start. Made once for as long as the items stand as they are (an item changed, added or
- * turned off is a new object, and a new set of them), so a keystroke runs one native search over each deal's text instead
- * of testing 2,000 wordings one by one: across a person's deals of 2,000 items each, that was most of a keystroke's time.
- */
-interface ItemIndex { items: { id: string; text: string }[]; text: string; starts: number[]; sq: string; sqStarts: number[]; words: (string[] | undefined)[] }
-const indexes = new WeakMap<object, ItemIndex>();
-/** the latest index of each deal's list, kept by the deal: a change to one item elsewhere (a sync, a deal loading) leaves the others' lists the same items */
-const latest = new Map<string, ItemIndex>();
-function indexOf(items: { id: string; text: string }[], key: string): ItemIndex {
-  let x = indexes.get(items); if (x) return x;
-  const was = latest.get(key);
-  if (was && was.items.length === items.length && was.items.every((it, i) => it === items[i])) { indexes.set(items, was); return was; }
-  const folded = items.map((it) => fold(it.text)), squashed = folded.map(squash);
-  const starts: number[] = [], sqStarts: number[] = []; let a = 0, b = 0;
-  for (let i = 0; i < items.length; i++) { starts.push(a); a += folded[i].length + 1; sqStarts.push(b); b += squashed[i].length + 1; }
-  indexes.set(items, (x = { items, text: folded.join('\n'), starts, sq: squashed.join('\n'), sqStarts, words: [] })); latest.set(key, x); return x;
-}
-/** which item a place in the joined text falls in */
-const itemAt = (starts: number[], at: number) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (starts[m] <= at) lo = m; else hi = m - 1; } return lo; };
-/** the items whose wording holds `q`, in their order, once each */
-function matching(x: ItemIndex, l: string, lq: string): number[] {
-  const hit = new Set<number>(); if (!l) return [];   // an empty query would find a place at every character
-  for (let at = x.text.indexOf(l); at >= 0; at = x.text.indexOf(l, at + 1)) { const i = itemAt(x.starts, at); hit.add(i); at = (x.starts[i + 1] ?? x.text.length) - 1; }
-  // with or without the hyphen or space: "lockup" and "lock up" both find "Lock-up"
-  if (lq.length >= 3) for (let at = x.sq.indexOf(lq); at >= 0; at = x.sq.indexOf(lq, at + 1)) { const i = itemAt(x.sqStarts, at); hit.add(i); at = (x.sqStarts[i + 1] ?? x.sq.length) - 1; }
-  return hit.size === x.items.length ? x.items.map((_, i) => i) : [...hit].sort((p, q) => p - q);
-}
-/** how well an item's wording answers the query, from its folded text in the index */
-function itemRank(x: ItemIndex, i: number, l: string) {
-  const at = x.starts[i]; if (x.text.startsWith(l, at)) return 0;
-  const w = (x.words[i] ??= wordsOf(x.text.slice(at, (x.starts[i + 1] ?? x.text.length + 1) - 1)));
-  return w.some((v) => v.startsWith(l)) ? 1 : 2;
-}
-/** each deal's items, gathered once for as long as the items stand as they are, in the deal's own order */
-const byDeal = new WeakMap<object, Map<string, Item[]>>();
+const groupsByItems = new WeakMap<Record<string, Item>, Map<string, Item[]>>();
+const itemKeys = new WeakMap<SearchItem, string>();
+
+/** Group immutable checklist records in their original order (#2, #1889). */
 function itemsByDeal(items: Record<string, Item>) {
-  let m = byDeal.get(items); if (m) return m;
-  m = new Map(); for (const it of Object.values(items)) { const of = m.get(it.dealId); if (of) of.push(it); else m.set(it.dealId, [it]); }
-  byDeal.set(items, m); return m;
+  const cached = groupsByItems.get(items);
+  if (cached) return cached;
+  const groups = new Map<string, Item[]>();
+  for (const item of Object.values(items)) {
+    const group = groups.get(item.dealId);
+    if (group) group.push(item);
+    else groups.set(item.dealId, [item]);
+  }
+  groupsByItems.set(items, groups);
+  return groups;
 }
-const wordsOf = (folded: string) => folded.split(/[^\p{L}\p{N}]+/u);
-/** how well a folded title answers the query: it starts with it (0), a word does (1), or it holds it elsewhere (2) */
-const rankOf = (t: string, l: string) => t.startsWith(l) ? 0 : wordsOf(t).some((w) => w.startsWith(l)) ? 1 : 2;
 
-/** Every match, best first within its type (titles that start with the query, then a word that does, then the rest), checklist items after the other types. */
+/** Every match, best first within its type, with checklist items after the other types. */
 export const allHits = (s: State, query: string, dealId?: string): Hit[] => gather(s, query, dealId);
 
 /** The deals a search walks: the person's own, or only the one named (none when it is not the person's own). */
@@ -115,14 +85,32 @@ function documentHit(
 }
 
 type DealPlace = Pick<Hit, 'dealId' | 'where' | 'place'>;
+type InDeal = (place?: string) => DealPlace;
+type TextMatches = (text: string) => boolean;
 
-/** The deal's questions whose number, words or response hold the query, as hits. */
-function questionHits(
-  questions: Question[], has: (...parts: (string | number)[]) => boolean, inDeal: (place: string) => DealPlace,
-) {
-  return questions.filter((q) => has(q.text, 'q' + q.n, q.response)).map((q): Hit => (
-    { key: q.id, kind: 'question', title: q.text || `Q${q.n}`, ...inDeal(`Q${q.n}`) }
-  ));
+/** Match within each field, including the displayed question number (#1889). */
+function questionHits(questions: Question[], matches: TextMatches, inDeal: InDeal): Hit[] {
+  return questions.filter((q) => [q.text, `q${q.n}`, q.response].some(matches)).map((q) => ({
+    key: q.id, kind: 'question', title: q.text || `Q${q.n}`, ...inDeal(`Q${q.n}`),
+  }));
+}
+
+function findingHits(findings: Finding[], matches: TextMatches, inDeal: InDeal): Hit[] {
+  const hits: Hit[] = [];
+  for (const finding of findings) {
+    if ([finding.title, finding.workstream].some(matches)
+      || finding.body.some((paragraph) => matches(findingTextWithoutNumericMarkers([paragraph])))) {
+      hits.push({ key: finding.id, kind: 'finding', title: finding.title, ...inDeal() });
+    }
+    const seen = new Set<string>();
+    for (const source of finding.sources) {
+      const key = `${docKey(source)}|${source.loc ?? ''}`;
+      if (seen.has(key) || !matches(source.doc)) continue;
+      seen.add(key);
+      hits.push(documentHit(`${finding.id}|${key}`, source, inDeal(source.loc ?? '')));
+    }
+  }
+  return hits;
 }
 
 /** A deal hit with a short label and the full disambiguation label. */
@@ -133,66 +121,69 @@ function dealHit(d: Deal, twinOf: ReturnType<typeof dealTwinLabels>): Hit {
   };
 }
 
-/**
- * The matches, best first within each type, checklist items last. A broad word can match most of 20,000 items across a
- * person's deals: sorting a result for each of them was most of each keystroke's time (#2), so the items' matches are
- * kept by rank as they are found.
- */
-function gather(s: State, query: string, dealId?: string): Hit[] {
-  const l = fold(query); const out: Hit[] = []; const lq = squash(l);
-  // each item that matches, with the deal's way of making it a result, kept by rank in the order found (no sort needed)
-  type Found = { it: { id: string; text: string }; make: (it: { id: string; text: string }) => Hit };
-  const found: [Found[], Found[], Found[]] = [[], [], []];
-  // with or without the hyphen or space: "lockup" and "lock up" both find "Lock-up"
-  const has = (...parts: (string | number)[]) => { const t = fold(parts.join(' ')); return t.includes(l) || (lq.length >= 3 && squash(t).includes(lq)); };
-  const twinOf = dealTwinLabels(Object.values(s.deals));
-  const itemsOf = itemsByDeal(s.items);
-  for (const d of dealsToWalk(s, dealId)) {   // the person's own deals: others are joined through Add deal
-    // For deals of the same name, the short label says only what differs. The full label includes both.
-    if (!l || has(d.name, d.target, d.counterparty, d.product, d.sector, d.technology)) {
-      out.push(dealHit(d, twinOf));
-    }
-    if (!l) continue;
-    // Compute labels only for matching deals. When names clash, include the counterparty and creation date.
-    let twins: [string, string, TwinFocus?] | undefined;
-    const inDeal = (place = ''): Pick<Hit, 'dealId' | 'where' | 'place'> => {
-      const [twin, short, focus] = twins ??= [twinOf(d), twinOf(d, true), twinOf(d, 'focus')];
-      const at = place.replace(/\s+/g, ' ').trim();
-      return {
-        dealId: d.id,
-        where: [d.name, twin, at].filter(Boolean).join(' · '),
-        place: { deal: d.name, twin: short, ...(focus && { focus }), at },
-      };
+/** Work out twin labels only when a hit in a deal needs to show them. */
+function hitLocation(deal: Deal, twinOf: ReturnType<typeof dealTwinLabels>): InDeal {
+  let twins: [string, string, TwinFocus?] | undefined;
+  return (place = '') => {
+    const [twin, short, focus] = twins ??= [twinOf(deal), twinOf(deal, true), twinOf(deal, 'focus')];
+    const at = oneLine(place);
+    return {
+      dealId: deal.id,
+      where: [deal.name, twin, at].filter(Boolean).join(' · '),
+      place: { deal: deal.name, twin: short, ...(focus && { focus }), at },
     };
-    for (const f of dealFindings(s, d.id)) {
-      if (has(f.title, f.workstream, findingTextWithoutNumericMarkers(f.body))) {
-        out.push({ key: f.id, kind: 'finding', title: f.title, ...inDeal() });
-      }
-      const seen = new Set<string>();
-      for (const src of f.sources) {
-        const k = `${docKey(src)}|${src.loc ?? ''}`; if (seen.has(k) || !fold(src.doc).includes(l)) continue; seen.add(k);
-        out.push(documentHit(`${f.id}|${k}`, src, inDeal(src.loc ?? '')));
-      }
-    }
-    // a deal's checklist items (decisions: "Checklist items appear in search"), turned off ones too, as its Checklist lists
-    // them; a deal with no items of its own lists what its check holds, once its Checklist has been read
-    const own: { id: string; text: string }[] = itemsOf.get(d.id) ?? []; const rows = s.checklists[d.id];
-    let here: ReturnType<typeof inDeal> | undefined;   // an item has no place in the deal, so every item hit in it says the same
-    const make = (it: { id: string; text: string }): Hit => ({ key: `item|${d.id}|${it.id}`, kind: 'item',
-      title: it.text, ...(here ??= inDeal()) });
-    const list = own.length || !Array.isArray(rows) ? own : rows;
-    if (list.length) {
-      const x = indexOf(list, `${list === own ? 'items' : 'rows'}|${d.id}`);
-      for (const i of matching(x, l, lq)) found[itemRank(x, i, l)].push({ it: x.items[i], make });
-    }
-    for (const hit of questionHits(dealQuestions(s, d.id), has, inDeal)) out.push(hit);
+  };
+}
+
+function checklistItems(state: State, dealId: string, own: SearchItem[] | undefined): SearchItem[] {
+  if (own?.length) return own;
+  const rows = state.checklists[dealId];
+  return Array.isArray(rows) ? rows : [];
+}
+
+type TitleRanks = [Hit[], Hit[], Hit[]];
+
+/** Fold a wording once for the lifetime of its record (#1889). */
+function itemKey(item: SearchItem): string {
+  const cached = itemKeys.get(item);
+  if (cached !== undefined) return cached;
+  const key = comparisonKey(item.text);
+  itemKeys.set(item, key);
+  return key;
+}
+
+function addItemHits(
+  items: SearchItem[], dealId: string, rankOf: ReturnType<typeof wordStartSearch>['rankKey'],
+  inDeal: InDeal, hits: TitleRanks,
+) {
+  let here: DealPlace | undefined;
+  for (const item of items) {
+    const rank = rankOf(itemKey(item));
+    if (rank === 2) continue;
+    const { where, place } = here ??= inDeal();
+    hits[rank].push({ key: `item|${dealId}|${item.id}`, dealId, kind: 'item', title: item.text, where, place });
   }
-  if (!l) return out;
-  const rank = (h: Hit) => rankOf(fold(h.title), l);
-  const hits = out.map((h, i) => ({ h, r: rank(h), i })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.h);
-  // the items, best rank first and in the order found within a rank, made into results only now
-  for (const rank of found) for (const found of rank) hits.push(found.make(found.it));
-  return hits;
+}
+
+/** Rank title starts first, then later word starts, then other fields. Keep record order within each rank. */
+function gather(state: State, query: string, dealId?: string): Hit[] {
+  const twinOf = dealTwinLabels(Object.values(state.deals));
+  const deals = dealsToWalk(state, dealId);
+  if (!query.trim()) return deals.map((deal) => dealHit(deal, twinOf));
+  const { matches, rank, rankKey } = wordStartSearch(query);
+  const hits: TitleRanks = [[], [], []];
+  const items: TitleRanks = [[], [], []];
+  const checklistByDeal = itemsByDeal(state.items);
+  const add = (hit: Hit) => hits[rank(hit.title)].push(hit);
+  for (const deal of deals) {
+    const { id, name, target, counterparty, product, sector, technology } = deal;
+    if ([name, target, counterparty, product, sector, technology].some(matches)) add(dealHit(deal, twinOf));
+    const inDeal = hitLocation(deal, twinOf);
+    for (const hit of findingHits(dealFindings(state, id), matches, inDeal)) add(hit);
+    for (const hit of questionHits(dealQuestions(state, id), matches, inDeal)) add(hit);
+    addItemHits(checklistItems(state, id, checklistByDeal.get(id)), id, rankKey, inDeal, items);
+  }
+  return hits[0].concat(hits[1], hits[2], items[0], items[1], items[2]);
 }
 
 /** Load one deal's records for search, and its check's items too when it has none of its own (no AI calls). */
@@ -209,11 +200,8 @@ export async function loadDealForSearch(store: Store, dealId: string) {
  */
 export async function loadAllForSearch(store: Store) {
   await Promise.all(myDeals(store.get()).map((deal) => loadDealForSearch(store, deal.id)));
-  // every deal's items indexed now, while the person is still typing their first letter, not on that letter
   const now = store.get();
   if (myDeals(now).some(({ id }) => now.dealLoad[id] === 'failed' || now.checklists[id] === 'failed')) {
     store.toast('Search is incomplete because some records could not be read.', 'warn');
   }
-  for (const [id, list] of itemsByDeal(now.items)) indexOf(list, `items|${id}`);
-  for (const [id, rows] of Object.entries(now.checklists)) if (Array.isArray(rows) && rows.length) indexOf(rows, `rows|${id}`);
 }

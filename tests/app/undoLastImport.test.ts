@@ -16,7 +16,6 @@ import {
 } from '../../src/app/commands/questions';
 import { CreateFinding, EditFinding, AttachDocumentToFinding } from '../../src/app/commands/findings';
 import { ImportQuestions, UndoLastImport, lastImport } from '../../src/app/commands/importQuestions';
-import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import { visibleDeletedNotes as deletedOf } from '../../src/app/deletedView';
 

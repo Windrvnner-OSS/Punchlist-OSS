@@ -32,8 +32,6 @@ const FolderInput = z.object({
 
 /** A deal's name as it is kept: the spaces at both ends trimmed, and everything else as typed (#1121). */
 export const cleanName = (n: string) => n.trim();
-// Deal lookup trims edge whitespace and treats each whitespace run, including non-breaking spaces, as one space.
-export const sameName = (n: string) => n.trim().replace(/\s+/g, ' ');
 /** the longest name a deal can have, "Project " included, whether it was made or renamed */
 export const DEAL_NAME_MAX = control.limits.dealNameMax;
 /**
@@ -52,7 +50,7 @@ export const withProject = (n: string) => {
   if (!startsWithProject(n)) return `Project ${n}`;
   return `Project${n.slice('project'.length)}`;
 };
-export const createDealInput = z.object({
+const createDealInput = z.object({
   name: z.string().trim().min(1, 'Give the deal a name')
     .describe('The deal\'s name; "Project " is put in front when missing'),
   folders: z.array(FolderInput).min(0).describe('The data room folders to add to the deal'),
@@ -96,6 +94,7 @@ export const CreateDeal = define({
       log: input.folders.length ? [`Indexing ${input.folders.length} folder${input.folders.length > 1 ? 's' : ''}`] : [],
     });
     return ok({
+      created: { id },
       dealId: id,
       // the deal goes into the list of the person who created it
       upserts: [{ kind: 'deal', record: deal, expectedRev: null }, { kind: 'member', record: firstMember(id, ctx.actor, ctx.at), expectedRev: null }],
@@ -112,7 +111,7 @@ export const CreateDeal = define({
   },
 });
 
-export const folderInside = (path: string, parent: string) => windowsPath(path).startsWith(windowsPath(parent) + '\\');
+const folderInside = (path: string, parent: string) => windowsPath(path).startsWith(windowsPath(parent) + '\\');
 
 /** Why `f` cannot go on beside `folders`: it is inside one of them, or holds one. Null when it overlaps none. */
 export function overlap(folders: Folder[], f: { path: string; label?: string }): string | null {
@@ -288,7 +287,7 @@ const GROUP_HEADING: Record<Deal['group'], string> = {
   live: 'Live', monitor: 'Monitoring', pitch: 'Pitches', closed: 'Closed',
 };
 
-export const DealEditInput = z.object({
+const DealEditInput = z.object({
   dealId: DealId,
   name: z
     .string()
@@ -457,8 +456,6 @@ function swapItems(state: State, deal: Deal, next: Deal, before: DealHeader) {
   }
   return { off, on };
 }
-
-export const matchesDealName = (typed: string, name: string) => sameName(typed) === sameName(name);
 
 export const DeleteDeal = define({
   name: 'DeleteDeal',

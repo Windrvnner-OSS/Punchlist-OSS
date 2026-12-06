@@ -9,7 +9,7 @@ import { emptyDeal, make } from './dealKit';
 async function setup() {
   const docx = new Uint8Array([1]);
   const pdf = new Uint8Array([2]);
-  const checkPath = vi.fn(async () => ok(undefined));
+  const checkPath = vi.fn(async (_path: string) => ok(undefined));
   const writePath = vi.fn(async (path: string, _bytes: Uint8Array) => ok({ path }));
   const document = vi.fn(async () => ok({ docx, pdf }));
   const made = make({ fs: { checkPath, writePath }, document });
@@ -21,34 +21,79 @@ async function setup() {
   return { store, dealId, docx, pdf, checkPath, writePath, document, memo, summary };
 }
 
-it.each(['docx', 'pdf'] as const)('checks and writes converted %s bytes', async (format) => {
+const files = (to: string) => [{ path: `${to}.docx`, format: 'docx' }, { path: `${to}.pdf`, format: 'pdf' }];
+
+it.each(['docx', 'pdf'] as const)('checks both destinations, then writes both formats from %s', async (format) => {
   const made = await setup();
   const to = `/memo.${format}`;
-  expect(await MakeDealMemo.run(made.store, { dealId: made.dealId, to })).toEqual(ok({ path: to, format }));
-  expect(made.checkPath).toHaveBeenCalledWith(to);
-  expect(made.checkPath.mock.invocationCallOrder[0]).toBeLessThan(made.memo.mock.invocationCallOrder[0]);
-  expect(made.writePath).toHaveBeenCalledWith(to, made[format]);
+  expect(await MakeDealMemo.run(made.store, { dealId: made.dealId, to })).toEqual(ok({ files: files('/memo') }));
+  expect(made.checkPath.mock.calls.map(([path]) => path)).toEqual(['/memo.docx', '/memo.pdf']);
+  expect(made.checkPath.mock.invocationCallOrder[1]).toBeLessThan(made.memo.mock.invocationCallOrder[0]);
+  expect(made.writePath).toHaveBeenNthCalledWith(1, '/memo.docx', made.docx);
+  expect(made.writePath).toHaveBeenNthCalledWith(2, '/memo.pdf', made.pdf);
+  expect(made.document).toHaveBeenCalledTimes(1);
 });
 
-it('does no generation when the extension or destination is refused', async () => {
+it.each(['/memo.txt', '/memo'])('does no generation for the destination %s', async (to) => {
   const { store, dealId, memo, checkPath, writePath } = await setup();
-  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.txt' })).toMatchObject({ ok: false });
-  checkPath.mockImplementationOnce(async () => fail({ kind: 'conflict', message: 'Already exists' }));
+  expect(await MakeDealMemo.run(store, { dealId, to })).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+  expect(checkPath).not.toHaveBeenCalled();
+  expect(memo).not.toHaveBeenCalled();
+  expect(writePath).not.toHaveBeenCalled();
+});
+
+it.each(['/memo.docx', '/memo.pdf'])('does no generation when the destination %s is refused', async (refused) => {
+  const { store, dealId, memo, checkPath, writePath } = await setup();
+  checkPath.mockImplementation(async (path: string) =>
+    path === refused ? fail({ kind: 'conflict', message: 'Already exists' }) : ok(undefined));
   expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }))
     .toMatchObject({ ok: false, error: { kind: 'conflict' } });
   expect(memo).not.toHaveBeenCalled();
   expect(writePath).not.toHaveBeenCalled();
 });
 
-it('retains converted bytes for a retry at the same path', async () => {
-  const { store, dealId, memo, document, writePath } = await setup();
+it('names the saved Word file when the PDF write fails and retries only the PDF without new model work', async () => {
+  const { store, dealId, memo, document, checkPath, writePath, pdf } = await setup();
   const input = { dealId, to: '/memo.pdf' };
+  writePath.mockImplementationOnce(async (path: string) => ok({ path }));
   writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
-  expect(await MakeDealMemo.run(store, input)).toMatchObject({ ok: false, error: { message: 'Write failed' } });
-  expect(await MakeDealMemo.run(store, input)).toEqual(ok({ path: input.to, format: 'pdf' }));
+  const first = await MakeDealMemo.run(store, input);
+  expect(first).toMatchObject({ ok: false, error: { kind: 'failed' } });
+  expect(!first.ok && first.error.message).toContain('Write failed');
+  expect(!first.ok && first.error.message).toContain('/memo.docx');
+  checkPath.mockClear();
+  writePath.mockClear();
+  expect(await MakeDealMemo.run(store, input)).toEqual(ok({ files: files('/memo') }));
+  expect(checkPath.mock.calls.map(([path]) => path)).toEqual(['/memo.pdf']);
+  expect(writePath.mock.calls).toEqual([['/memo.pdf', pdf]]);
   expect(memo).toHaveBeenCalledTimes(1);
   expect(document).toHaveBeenCalledTimes(1);
-  expect(writePath.mock.calls[0][1]).toBe(writePath.mock.calls[1][1]);
+});
+
+it('keeps the saved file and the bytes when the unsaved destination is refused on retry', async () => {
+  const { store, dealId, memo, checkPath, writePath, pdf } = await setup();
+  writePath.mockImplementationOnce(async (path: string) => ok({ path }));
+  writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
+  await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' });
+  checkPath.mockImplementationOnce(async () => fail({ kind: 'conflict', message: 'Already exists' }));
+  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' })).toMatchObject({ ok: false });
+  writePath.mockClear();
+  // the opposite extension names the same destination, so the retained bytes are reused
+  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.DOCX' })).toEqual(ok({ files: files('/memo') }));
+  expect(writePath.mock.calls).toEqual([['/memo.pdf', pdf]]);
+  expect(memo).toHaveBeenCalledTimes(1);
+});
+
+it('retries both files when the Word write failed and nothing was saved', async () => {
+  const { store, dealId, memo, writePath, docx, pdf } = await setup();
+  const input = { dealId, to: '/memo.docx' };
+  writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
+  expect(await MakeDealMemo.run(store, input)).toMatchObject({ ok: false, error: { message: 'Write failed' } });
+  expect(writePath).toHaveBeenCalledTimes(1);
+  writePath.mockClear();
+  expect(await MakeDealMemo.run(store, input)).toEqual(ok({ files: files('/memo') }));
+  expect(writePath.mock.calls).toEqual([['/memo.docx', docx], ['/memo.pdf', pdf]]);
+  expect(memo).toHaveBeenCalledTimes(1);
 });
 
 it('keeps the retained bytes when another destination is refused in between', async () => {
@@ -58,9 +103,16 @@ it('keeps the retained bytes when another destination is refused in between', as
   await MakeDealMemo.run(store, input);
   checkPath.mockImplementationOnce(async () => fail({ kind: 'notFound', message: 'No such folder' }));
   expect(await MakeDealMemo.run(store, { dealId, to: '/missing/memo.pdf' })).toMatchObject({ ok: false });
-  expect(await MakeDealMemo.run(store, input)).toEqual(ok({ path: input.to, format: 'pdf' }));
+  expect(await MakeDealMemo.run(store, input)).toEqual(ok({ files: files('/memo') }));
   expect(memo).toHaveBeenCalledTimes(1);
-  expect(writePath).toHaveBeenCalledTimes(2);
+});
+
+it('generates again for a different destination after a failed write', async () => {
+  const { store, dealId, memo, writePath } = await setup();
+  writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
+  await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' });
+  expect(await MakeDealMemo.run(store, { dealId, to: '/other.pdf' })).toEqual(ok({ files: files('/other') }));
+  expect(memo).toHaveBeenCalledTimes(2);
 });
 
 it('keeps busy state during generation and refuses a second memo for the deal', async () => {

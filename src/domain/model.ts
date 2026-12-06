@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import { control } from '../control';
 import { partyIdPart } from './names';
+import { foldWhitespace } from './whitespace';
 
 const ISO = z.string().min(20); // full ISO 8601 timestamp
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a calendar date');
@@ -81,6 +82,16 @@ export const Folder = z.object({
 });
 export type Folder = z.infer<typeof Folder>;
 
+export const UnreadLogRow = z.object({
+  row: z.number().int().positive().describe('The row number in the worksheet, counted from one'),
+  text: z.string().describe('The question text as written in the worksheet row'),
+  cells: z.array(z.object({
+    field: z.enum(['status', 'priority', 'response']).describe('The question field the cell belongs to'),
+    value: z.string().describe('The value read from the worksheet cell'),
+  })).describe('The cells in the row whose values the app could not take in'),
+});
+export type UnreadLogRow = z.infer<typeof UnreadLogRow>;
+
 /**
  * The deal's Q&A log: one per deal, the consolidated log of every party's questions, and the team's own
  * file, `file` in `folder` on their NAS or drive; the app keeps no copy. `sheet`, `headerRow` and `mapping` say where its
@@ -104,6 +115,7 @@ export const QaLog = z.object({
     archive: z.string().describe('The archive copy of the version of the file that the last update replaced'),
     at: z.string().describe('When the last update was written'),
     by: z.string().describe('Who wrote the last update'),
+    unread: z.array(UnreadLogRow).optional().describe('Rows with values the last update could not take into the app'),
     wrote: z.object({
       added: z.number().int().nonnegative().describe('Questions added to the workbook'),
       answered: z.number().int().nonnegative().describe('Responses written to the workbook'),
@@ -398,7 +410,8 @@ export type Operation = z.infer<typeof Operation>;
 /** Stored envelope: what the repository reads and writes. */
 export const Envelope = z.object({ schema: z.number().int(), kind: z.string(), rev: z.number().int().nonnegative(), updatedAt: z.string(), data: z.unknown() });
 export type Envelope = z.infer<typeof Envelope>;
-export const CURRENT_SCHEMA = 2;
+export const QUESTION_RESTORE_SCHEMA = 3;
+export const CURRENT_SCHEMA = QUESTION_RESTORE_SCHEMA;
 
 /** Drafts, accepted responses, and journal or deletion snapshots can carry the boundary for their citations (#287). */
 function containsDraftCitationBoundary(data: unknown): boolean {
@@ -428,7 +441,10 @@ export type ClashKind = typeof CLASH_KINDS[number];
 /** Stable hash of a question's wording so a draft knows what it answered. */
 export function wordingHash(text: string): string {
   let h = 2166136261;
-  for (const ch of text.trim().replace(/\s+/g, ' ')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  for (const ch of foldWhitespace(text.trim())) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
   return h.toString(16);
 }
 

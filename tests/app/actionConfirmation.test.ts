@@ -33,8 +33,9 @@ const shared = [
   'ReadSuggestions',
   'RankDocuments', 'ListFailures', 'ListFamilies', 'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved',
-  'RetryUnresolved', 'ApplyUnresolved', 'Undo',
-  'Retry', 'ReadDocumentFile', 'ReadSheet', 'SignIn', 'TeamFolder', 'Model',
+  'RetryUnresolved', 'Undo',
+  'Retry', 'ReadDocumentFile', 'ReadSheet', 'SignIn', 'TeamFolder', 'Model', 'StopHost',
+  'KeepText', 'ReadKeptText', 'DiscardKeptText', 'DismissNotice', 'RunNotice',
   'PreviewIssuesList', 'ApplyIssuesList',
   'KeepImportedLog', 'MarkQuestionsSeen', 'PlaceKeptEdit', 'QaLogStatus', 'RetryQaLog', 'SetQaLogFolder',
   'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
@@ -43,6 +44,7 @@ const shared = [
 ];
 
 const confirmed = [
+  'ApplyUnresolved',
   'CreateDeal', 'AddFolders', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion',
   'DeleteFinding', 'RemoveIssuesList',
   'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll', 'ResolveConflict', 'DiscardOperation', 'ApplyQaImport',

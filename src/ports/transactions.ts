@@ -76,7 +76,7 @@ export interface Version {
   drafts?: string[];
 }
 
-export type ExpectedMembers = { dealId: string; kind: RecordKind; ids: string[] };
+type ExpectedMembers = { dealId: string; kind: RecordKind; ids: string[] };
 
 export interface Transaction {
   writes: Write[];

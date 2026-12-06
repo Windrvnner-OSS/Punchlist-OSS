@@ -11,7 +11,8 @@ import type { DealDoc } from './agentKit';
 import type { TreeKit } from './agentTreeKit';
 import { familyNoteFor, openFolder, type DocLine, type FolderView } from './agentTree';
 import { findPage } from './agentBatches';
-import { noun, oneLine, quoted } from './agentPrompts';
+import { noun, quoted } from './agentPrompts';
+import { oneLine } from '../domain/whitespace';
 
 const ROLE = 'You are checking a batch of due-diligence checklist items against a deal\'s data room. '
   + 'You work in turns. Use the latest version of a document unless asked for an older one.';

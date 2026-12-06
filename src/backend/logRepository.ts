@@ -26,6 +26,7 @@ import { wholeLines } from './ownFile';
 import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
 import { CHANGED, full, NEWER } from './repositoryFailures';
+import { loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
 import { recoveredWriteClashes } from './recoveredWrite';
 import {
   changedOnto, recoveredDeal, recoveredId, recoveredIds, remap, removedFields, type Had,
@@ -40,7 +41,7 @@ const STUCK_AFTER = 24 * 60 * 60_000;
 /** and it must have been held in this run of the app this long, for what is still syncing to arrive */
 const SETTLE_FIRST = 15 * 60_000;
 /** why a deal cannot be deleted while changes to it are still to arrive */
-export const WAITING_DELETE = 'Changes to this deal from another PC are still arriving. Delete it once they have.';
+const WAITING_DELETE = 'Changes to this deal from another PC are still arriving. Delete it once they have.';
 /** why a change to a deal that has been deleted is not written: it would go with the deal, unseen */
 export const DEAL_DELETED = 'This deal has been deleted. Make the change in its recovered copy.';
 export const DEAL_GONE = 'This deal has been deleted.';
@@ -914,10 +915,7 @@ export class LogRepository implements Repository {
   private loaded(kind: RecordKind, id: string, asHad = false): Loaded | null {
     const st = this.view.state(kind, id, asHad); if (!st.heads.length || (st.heads.length === 1 && st.heads[0].del)) return null;
     const h = st.heads[0]; const envelope = { schema: Math.max(...st.heads.map((v) => v.schema)), kind, rev: st.rev, updatedAt: h.at, data: h.data };
-    if (st.heads.length === 1) {
-      const alike = st.tips.length > 1 ? st.tips.flatMap((t) => { const v = this.view.version(t); return v && !v.del ? [{ by: v.by, from: v.from, ...(v.pc === this.id ? { here: true as const } : {}) }] : []; }) : [];
-      return { kind, id, rev: st.rev, envelope, ...(alike.length > 1 ? { alike } : {}) };
-    }
+    if (st.heads.length === 1) return loadedSingleHead(st, envelope, this.view, this.id);
     // a deleted version carries the copy its deletion note kept, so a person choosing sees the words that were deleted
     const held = (v: (typeof st.heads)[number]) => (this.view.lineMate(v, 'tombstone', id)?.data as { snapshot?: unknown } | undefined)?.snapshot;
     const conflict: Version[] = st.heads.map((v) => ({ id: v.ver, by: v.by, from: v.from, at: v.at, data: v.del ? undefined : v.data, ...(v.del ? { deleted: true, ...(held(v) ? { held: held(v) } : {}) } : {}), ...(v.pc === this.id ? { here: true } : {}) }));
@@ -1199,10 +1197,10 @@ export class LogRepository implements Repository {
   }
 
   private addWrite(recs: RecChange[], write: Write, had: boolean, nextVersion: () => string) {
-    const { kind, id, data } = write;
+    const { kind, id } = write;
     const was = write.keepsSchema ? this.loaded(kind, id, had)?.envelope.schema : undefined;
     const base = write.beside ? this.view.basesBeside(kind, id, had) : this.view.bases(kind, id, had);
-    recs.push({ kind, id, ver: nextVersion(), base, data, schema: Math.max(was ?? 0, schemaOf(kind, data)) });
+    recs.push(recordChangeForWrite(write, nextVersion(), base, was));
     if (write.expectedRev !== null) return;
     // When a clash is copied, its versions stand beside the new record.
     for (const other of write.alongside ?? []) {

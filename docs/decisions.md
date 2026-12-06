@@ -13,17 +13,20 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Deals and search
 
-- Search is the `SearchAllDeals` and `SearchDeal` commands. Hits come grouped as Deals, Findings, Checklist Items,
-  Questions, and Documents, a page of 50 at a time, and a document hit says whether the document is loaded (#2).
+- Search is the `SearchAllDeals` and `SearchDeal` commands. They use the typed phrase rule below (#1889).
+  Hits come grouped as Deals, Findings, Checklist Items, Questions, and Documents, a page of 50 at a time.
+  A document hit says whether the document is loaded (#2).
 - Findings are grouped by workstream (A to Z, no workstream last), with open findings marked
   "May be out of date" first in each group. `deleted` lists deleted records.
 - "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization,
   followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as
   typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go.
-- Looking up a deal by a typed name, including a typed chat reference, ignores how many spaces lie between words.
+- Typed deal references use the app's name rule, including inner spaces, after applying the "Project " prefix (#1889).
 - The chat's deal pointer (#1054) and renames compare the exact deal name.
 - Deleting a deal asks for its name typed exactly, including every character, capital, accent and space.
-- The app's name rule (#262) trims edge spaces, ignores capitals and accents, and counts inner spaces.
+- The app's name rule (#262) trims edge spaces, ignores capitals and accents, and keeps inner spaces and punctuation
+  as written. It compares Greek sigma consistently across letter forms and removes Latin and Greek accents and
+  Cyrillic stress without compatibility folding (#1889).
 - Two deals are twins when their names match under that rule. A new deal is a duplicate by name and counterparty
   when both its name and its non-blank counterparty match the corresponding fields of an existing deal under that rule.
 - Labels distinguish same-name deals by counterparty, then by creation date, when listing matches (#27).
@@ -48,7 +51,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 ## Q&A
 
 - Every question follows one path: answer it from what the firm already has, then send what can't be resolved to the counterparty. A question created in the app is submitted by the firm.
-- Changes taken from the Q&A log keep the old value and appear under Changed. `mark questions <numbers> seen`
+- Changes taken from the Q&A log keep the old value and appear under Changed. `mark questions <numbers> --seen`
   clears the mark on this PC until a later update (#1739).
 - `check answers` reports whether an answer addresses the question, with a reason.
 - `use drafts` marks a question Answered, or leaves it Closed. Closing the question never discards its draft.
@@ -63,16 +66,18 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   caps it and the oldest lines are trimmed once it is over. `punchlist failures` lists them.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
 - Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
-  documents say. Whether a question was already asked is decided only when a response is drafted: a model searches
-  the Q&A log with its own query, among questions marked Answered or Closed that have a response, and no check runs
-  in the background (#1571). The model sees earlier responses and questions only by their permanent ids, never their
-  numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming an earlier response's id is
-  dropped with the source only it cited (#286, #1105).
+  documents say. When a response is drafted, a model searches the Q&A log among questions marked Answered or
+  Closed that have a response (#1571). Before writing a new gap question, the model instead searches open questions
+  (#1961). The model sees questions by
+  permanent ids, never their numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming
+  an earlier response's id is dropped with the source only it cited (#286, #1105).
 - A typed response, or one taken from a conversation, doesn't change the status; a person marks the question Answered.
 - Clearing a response supports Undo.
 - A response on a question linked to a finding marks that finding; a response on an unlinked question is checked once against the open findings.
 - `import questions -f <path>` finds the table and columns in code and asks the model only when it cannot find a
   question column. `--preview` pages the outcomes without writing. Conflicted rows wait while the rest import (#1739).
+- Worksheets are selected by their written tab name, ignoring case only. An explicit missing tab is refused,
+  and import discovers a table only when no tab is selected (#1889).
 - Q&A and checklist imports keep an unused heading row as typed and mark it “Not used” (#380).
 - `undo imports` takes back this PC’s last Q&A import after confirmation. It refuses a handle that no longer names
   the last import and lists questions it leaves alone because they changed since (#1739).
@@ -108,9 +113,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `import questions -f <path>` updates matches and adds new questions in one approved import with one Undo. The
   paged `--preview` reports outcomes, changes, suggestions and skipped rows without writing. A row that would
   edit a conflicted question or linked finding waits for resolution without blocking other rows (#1739).
-- The same list imported on two PCs makes one set of questions, with IDs derived from the deal, number, the party in
-  lowercase with Latin and Greek accents removed, and wording, so capitals and accents never make a duplicate and two
-  parties that do not match never share an ID (#262).
+- The same list imported on two PCs makes one set of questions, with IDs derived from the deal, number, the party
+  name comparison key and wording (#262, #1889).
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
 - Export has no finding or link columns and always carries every column of the log.
@@ -163,13 +167,17 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Title, workstream, and detail stay editable; a finding has no next step. The fast model fills in the
   workstream from the firm's list only, or leaves it blank.
 - The workstreams are Technical, Legal, Commercial, Financial, Structure, Insurance, Tax, Regulatory & permits, Real estate, HR & benefits, IT & cyber, Antitrust & FDI, Compliance, and Environmental & social. A firm can set its own in `firm.workstreams`, and a record keeps a workstream that was taken off the list.
+- Decision: workstreams come from the checklist at least partially: a gap's or blank finding's workstream is the
+  firm-list workstream whose name matches its item's subsection, else section, else blank, and never overrides
+  a person's value.
 - `import issues` imports a file (PDF, Word, or email) or supplied text into Findings. `--preview` pages every point
   and its destination without attaching the source. A point joins a finding it repeats or becomes its own finding.
   Points on findings in two versions wait while the rest import (#1229, #1739).
 - `remove issues <list>` uses the list number shown in Findings or the import preview and asks before removing the
   list (#410, #1739).
 - A finding read returns the checklist item that raised it and questions about the finding or item. `add questions`
-  links to both and uses the finding's workstream while the finding is open and its item is on (#2).
+  links to both while the finding is open and its item is on (#2). It uses the finding's workstream, or the
+  checklist heading match when the model left the workstream blank (#1960).
 - A file attached on a finding goes with the next message only.
 - Decision: A sent file offers **Add to Sources** only in a live finding's chat while it is not among its sources
   (#1739).
@@ -183,7 +191,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The master checklist has four layers: general, structure, sector, and technology. There is always a general list.
 - The app includes default checklists (#1754).
 - Decision: `import items --preview` returns a paged review. Apply with `--preview-handle` and no second confirmation.
-  Only a successful apply consumes the handle. The command does not keep unfinished drafts or unsent text (#1739).
+  Only a successful apply consumes the handle. The apply does not keep an unfinished review (#1739).
 - Decision: `undo imports --checklist` uses the one handle the checklist apply returns for the list and every
   deal. It refuses if the list changed and names any deal operations left alone (#1739).
 - A deal has no "Add an item": the checklist stays based on the master checklist.
@@ -215,6 +223,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   .doc and .rtf text. These formats are confirm-only. A match confirms the quote and a miss leaves it untouched.
   The control-file switch `quotes.wordText` can use the shown page instead. Spreadsheet quotes match against the
   cell (#1743).
+- Only the place before a citation note supplies its sheet, cell, or page. A middle dot inside an Excel-quoted
+  tab name is part of that name, not a note separator. Outside citation padding is ignored. Without a qualified cell,
+  a known tab name takes precedence over an unqualified address such as Q1 (#1889).
 - PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both
   use PDF text extraction.
 - A blackline reading requires a quote. A missing quote is marked unconfirmed, and a present quote is exempt
@@ -235,19 +246,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   suggestions can be disabled with `--ask-same false` and `--ask-reword false` (#1739).
 - `add unresolved` keeps a chosen link with its exact question and point, and writes it only if both are unchanged
   at commit (#88).
-- `add unresolved` offers an open question under **Already Asked?** for a gap or open finding only when
-  it passes two steps (#1218). First, a cheap screen by keyword matching with the search index's own words (numbers
-  and short words such as DSCR, EPC, and O&M count; its filler words are left out and plurals are folded): a point's confidence is the
-  share of its words (its wording and what it needs) that the open question naming most of them names, reached when
-  shared x 100 is at least `limits.askedCutoff` x the point's words (default 80; whole percent from 0, which checks
-  every point that shares a word with a question, to 100, only a point whose words a question names all of); ties go
-  to the lower question number. A question is a candidate for one point only, the one with the larger share. A point
-  of one or two words fully named is checked like any other: there is no minimum word count. Second, only then,
-  the model is asked for all such pairs, in calls sized to its limits, whether the question already asks for what the
-  point lacks. A pair it does not confirm, or a service that cannot check, makes no offer and the point is asked as a
-  new question. A person ticks each offer; nothing is linked automatically. A link a person approved is kept (#88).
-  The duplicate check proper is made when an answer is drafted: a model searches the Q&A log for earlier questions that
-  already ask the same (#1571).
+- Decision: before a gap question is created, the model searches the Q&A questions and checks whether one already asks it.
+- Decision: the model errs on the side of caution in that check: it links only a question that clearly asks the same thing, and when in doubt writes the new question.
 - `add unresolved` sizes its calls to the model's limits and retries quietly; whatever still fails is offered for Retry.
 
 ## Conversations
@@ -257,9 +257,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The key is permanent (#1739).
 - Decision: `ask --stop` keeps the partial answer and `ask --retry` reuses the failed reply's question.
   `ask` waits for the reply unless told not to (#1739).
-- Typed searches over a list (chats, Find a deal, the list pickers, the Q&A filter, the queue strip's search, and
-  the question finder) match the start of words. Each typed word must start a word of the text, in any order.
-  For example, "contrac" finds "contract" and "cat" does not find "location".
+- Typed searches and list filters match a contiguous phrase from a word start within one field. They ignore capitals
+  and accents and count spaces and punctuation within the phrase. “Contrac” finds “contract”, “cat” does not
+  find “location”, and “lock up” does not find “lock-up” (#1889).
+- The test document rank uses the no-index keyword score on its known paths, with the search filler list removed
+  and each matching word counted once (#1218, #1889).
 - `chats` lists saved conversations newest activity first (#1739).
 - One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns`
   (default 25) turns, and one search run in a chat up to `limits.searchCalls` (default 15) calls. Both are settings in the control
@@ -293,8 +295,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
-- Chat returns whole findings and Q&A records in BM25 pages up to `limits.searchPage` and half the kept conversation
-  before compaction. The model can ask for any page (#1102, #1091).
+- Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).
+  Pages hold up to `limits.searchPage` records and half the kept conversation before compaction.
+  The model can ask for any page (#1102, #1091).
 - A question asked across deals reaches only the person's own deals.
 - A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
@@ -318,8 +321,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   50). A longer one is sent back to be shortened through the usual retry and escalation, and is kept as the model wrote it if it stays long (#659, #806).
 - The memo reports facts only: no recommendation, mitigants, next steps, or judging words.
 - A memo whose one-page summary cannot be written fails without saving a file (#1065).
-- Decision: `memo --to` checks its Word or PDF destination before generation. A failed write keeps the generated
-  bytes for the same deal and destination until a successful write or a different destination (#1739).
+- Decision: The memo is saved as both Word and PDF (#1464).
+- Decision: `memo --to` checks both the Word and the PDF destination before generation. A failed write keeps the
+  generated bytes for the same deal and destination until both files are saved or a different destination is used; a
+  retry writes only the file not yet saved (#1739, #1464).
 - Decision: `export questions --to` and `export findings --to` use the list order and filters, including
   Changed, Versions, and Reassess. Conflicts follow the list rules and question text matches word starts (#1739).
 - Decision: Hosted and MCP callers can use any absolute path on the host for the four export commands. An existing file
@@ -531,17 +536,26 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The model service sits behind one connector interface, chosen by `models.service`.
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
-- Decision: ChatGPT account sign-in returns an approval link. A loopback callback or a URL read through hidden input
-  completes it. The host keeps registration and refresh state only in memory and tries refresh before sign-in (#1739).
+- Decision: ChatGPT and configured North account sign-in return an approval link and accept a loopback or pasted
+  callback. The host keeps session state in memory and tries refresh before browser sign-in. A refresh exchange
+  uses the existing foreground service wait (`timings.modelWait`), independently of the browser deadline (#1739).
 - Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
   persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
+  A request waiting on that renewal stays paused until the renewal succeeds, the caller disconnects, the host stops
+  or sign-in is given up. North account renewals follow the same rule (#1739).
+- Decision: North account sign-in uses the registered redirect `http://127.0.0.1:8765/callback` and requests the
+  `offline_access` scope (#1739).
+- Decision: A North token reply with a missing or null lifetime uses the JWT expiry (#1739).
+- Decision: If the North loopback port is occupied, sign-in keeps that redirect and accepts the final browser
+  address through `login --callback` (#1739).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
   address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
   (#1739).
-- Decision: API keys stay in the host’s memory. When signed out, model calls fail without waiting and the Store
-  keeps submitted work (#1739).
+- Decision: API keys stay in the host’s memory and the Store keeps submitted work. A CLI request admitted while
+  signed in waits after credential refusal or local expiry and resumes on replacement. Failed renewal, sign-out,
+  disconnect, and host shutdown release the wait. Background work and calls admitted signed out do not wait (#1739).
 - Decision: A Bedrock 403 signs out only for a recognized credential error type in the header or structured body.
   Other 403s fail only the call (#1886, #1900).
 - Live tests run through the Claude connector on Haiku 5.5 by default (with model routing only to test the full document pipeline), and only when asked for (`npm run e2e:live`, or `npm run ai:check` for one service).
@@ -564,12 +578,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 decisions. Beyond it, these rules apply:
 
 - The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what
-  it shows matches what the file's native app shows. The "Project " prefix and the spacing rule for deal lookup by
-  typed name apply to deal names only.
+  it shows matches what the file's native app shows. The "Project " prefix applies only to deal names.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
-- Party names (Submitted by, Responded by) and workstreams match using the app's name rule (#262): the en-US base
-  collator compares NFKC text after trimming edge spaces. Capitals and accents are ignored, and inner spaces count.
+- Party names (Submitted by, Responded by) and workstreams match on the app's name comparison key (#262, #1889).
   Stored and displayed values keep their spelling, and a real edit from a file is written exactly as the file gives it.
   A group of workstreams is listed once, under the firm's configured spelling when it has one, else the first in
   collator order, and a group of party names uses its first spelling in collator order, ties by code unit. The
@@ -610,6 +622,19 @@ decisions. Beyond it, these rules apply:
 - The shipped command-line host uses the configured model service with the shared sign-in. Other builds use the
   stand-in (#1884).
 - Command-line deal deletion requires interactive confirmation (#1739).
+- Decision: `stop host` drains and releases the local host across catalog wire versions that support `host.stop`.
+  With `--restart` it starts the current build or uses a compatible replacement already running. Both forms are
+  no-ops when no host is running or a stop is already in progress (#1739).
+- Decision: `keep text <target> <text>` saves unsent text on this PC, `texts [target]` reads it in full with whether its
+  record changed since, and `discard texts <target>` returns what it discards. Keeping a target again returns the
+  earlier text (#1739).
+- Decision: `status` lists each notice with its number and action. `dismiss notices <number>` also clears a kept copy
+  saved on this PC, and `run notices <intent id>` runs the action once. The host keeps every notice until it is
+  dismissed or run (#1739).
+- Decision: `edit deals --base <rev>` refuses the edit when the deal changed since it was read, before a receipt is
+  issued (#1739).
+- Decision: `status` lists each firm checklist list with its layer, name, item count, who brought it in, when, and its
+  number of versions, with the totals (#1739).
 - Outside access is off by default (#1739).
 - Public socket hellos allow 4 KiB before the line feed and have five seconds by default (minimum one) to finish.
   Later incoming public frames allow 48 MiB before the line feed, enough for a 32 MiB staged chunk in base64

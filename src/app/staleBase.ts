@@ -9,7 +9,7 @@ import { changedElsewhere } from './changedElsewhere';
 import type { State } from './state';
 import type { Store } from './store';
 
-type Edited = { records: 'questions' | 'findings'; field: 'questionId' | 'findingId' };
+type Edited = { records: 'questions' | 'findings' | 'deals'; field: 'questionId' | 'findingId' | 'dealId' };
 
 // EditFinding is left out: its input already carries the finding as the edit began and writes only changed fields.
 const EDITED: Readonly<Record<string, Edited>> = {
@@ -19,12 +19,14 @@ const EDITED: Readonly<Record<string, Edited>> = {
   RenumberQuestion: { records: 'questions', field: 'questionId' },
   SetFindingStatus: { records: 'findings', field: 'findingId' },
   ReviewFinding: { records: 'findings', field: 'findingId' },
+  // A deal edit asks for approval first, so its base is compared when the preview observes the deal (#1739).
+  EditDeal: { records: 'deals', field: 'dealId' },
 };
 
-export const BASE_FIX = `base is the rev a read returned for the record being edited: leave it out, or use it on ${
+const BASE_FIX = `base is the rev a read returned for the record being edited: leave it out, or use it on ${
   Object.keys(EDITED).join(', ')}`;
 
-export const acceptsBase = (name: string): boolean => Object.hasOwn(EDITED, name);
+const acceptsBase = (name: string): boolean => Object.hasOwn(EDITED, name);
 
 const refuseBase = () => fail(invalid(BASE_FIX, { base: BASE_FIX }));
 
@@ -49,8 +51,11 @@ function editedRev(state: State, name: string, input: unknown): number | undefin
 export function staleBaseAdmission(
   store: Store, name: string, input: unknown, base: number,
 ): () => Result<never> | undefined {
-  return () => {
-    const rev = editedRev(store.get(), name, input);
-    if (rev !== undefined && rev !== base) return fail(changedElsewhere('conflict'));
-  };
+  return () => staleBaseRefusal(store.get(), name, input, base);
+}
+
+/** The refusal for an edit whose record has been written since the caller read it, else nothing. */
+export function staleBaseRefusal(state: State, name: string, input: unknown, base: number): Result<never> | undefined {
+  const rev = editedRev(state, name, input);
+  if (rev !== undefined && rev !== base) return fail(changedElsewhere('conflict'));
 }

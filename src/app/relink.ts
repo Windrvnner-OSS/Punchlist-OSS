@@ -12,7 +12,7 @@ import { control } from '../control';
 import { settled } from './settled';
 
 /** how long to keep looking as the app opens, and how often; a copy tests may shorten */
-export const FOLDER_TIMING = { wait: control.timings.folderWait, every: control.timings.folderRetryEvery };
+const FOLDER_TIMING = { wait: control.timings.folderWait, every: control.timings.folderRetryEvery };
 
 const dealIds = (store: Store) => Object.keys(store.get().deals);
 /** whether any folder is to be located: one missing, or one that reads as empty, which the Overview shows but no notice says */

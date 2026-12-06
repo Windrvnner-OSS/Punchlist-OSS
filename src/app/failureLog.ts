@@ -7,7 +7,7 @@ import { control } from '../control';
 import { ok, type Result } from '../domain/result';
 import type { LocalStore } from '../ports';
 
-export interface FailureLine {
+interface FailureLine {
   at: string;
   /** what was being done, such as "draft" */
   what: string;

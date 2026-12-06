@@ -19,7 +19,6 @@ import { activityKeys, type HostActivity } from './hostActivity';
 import { preferredModel } from './preferredModel';
 import { control, SERVICE } from '../control';
 import { ActionKeys, commandBusy } from './actionKeys';
-import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { watchModel } from './modelAvailability';
 import { capabilities } from './capabilities';
@@ -35,7 +34,7 @@ import {
 } from './operationControls';
 import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
-import { commandParseFailure, type Command, type Plan, type PlanCtx } from './command';
+import { commandParseFailure, receiptOf, type Command, type CommandReceipt, type Plan, type PlanCtx } from './command';
 import { OperationRetry } from './operationRetry';
 import { operationFailureNotices } from './operationNotice';
 import {
@@ -44,12 +43,12 @@ import {
 import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
 import type { SuggestedEntry } from '../domain/suggested';
-import { noteWithCopies, schemaOfKind } from './storeRecords';
+import { conflictOf, schemaOfKind, shownLoadedRecord } from './storeRecords';
 import { bucketOf, conflictFor, putConflict, type ConflictBuckets } from './recordBuckets';
 import { PeerReloads } from './peerReloads';
 import {
-  type State, type Message, type PageState, type RecordConflict,
-  initialState, FIRM, versionsWord, deleteWaits, storedConflict,
+  type State, type Message, type PageState,
+  initialState, versionsWord, deleteWaits, storedConflict,
 } from './state';
 import {
   aliveFrom, editLocal, prefsFrom, savePreferenceChange,
@@ -63,14 +62,13 @@ import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
 import type { Services } from '../ports';
-import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
+import type { Loaded, CheckSummary } from '../ports';
 import { ok, fail, errorText, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
 import {
-  Operation, type AuditEntry, Deal, Question, Finding, Tombstone, CURRENT_SCHEMA, CLASH_KINDS,
+  Operation, type AuditEntry, Question, CURRENT_SCHEMA, CLASH_KINDS,
   memberId, type RecordKind, type Folder,
 } from '../domain/model';
 import { keepUnseen } from './recovered';
-import { Item, ListRecord } from '../domain/checklist';
 import { Undo, changedSince } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
@@ -130,7 +128,7 @@ export type ExecuteOptions = DispatchOptions & {
  * for anything else. A deal's edit names every field it sets. A finding's edit is not here: it writes only what changed
  * from the form's start, so a later edit need not carry an earlier one's change.
  */
-export function fieldKey(command: string, input: unknown): string | null {
+function fieldKey(command: string, input: unknown): string | null {
   const i = (input ?? {}) as Record<string, unknown>;
   if (command === 'EditQuestionField') return `${command}:${i.questionId}:${i.field}`;
   if (command === 'SetResponse') return `${command}:${i.questionId}`;
@@ -141,7 +139,7 @@ export function fieldKey(command: string, input: unknown): string | null {
  * A field save's field as the record holds it now, so the Store can tell whether it has changed since the person's text
  * was typed over it; undefined when the record is not here or the save is not of one text field.
  */
-export function fieldValue(state: State, command: string, input: unknown): string | undefined {
+function fieldValue(state: State, command: string, input: unknown): string | undefined {
   const i = (input ?? {}) as Record<string, unknown>;
   if (command === 'EditQuestionField' || command === 'SetResponse') {
     const q = state.questions[i.questionId as string] as unknown as Record<string, unknown> | undefined;
@@ -183,7 +181,6 @@ export const ALIVE_MS = 5_000, STALE_MS = 20_000;
  * (`seenSince`, #24): the same 15 minutes after which a quiet PC's round is taken over
  */
 export const DRAFT_GIVE_UP_MS = 15 * 60_000;
-export { BOOT_RETRY_MS } from './storeBoot';
 
 /** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
 const JOURNAL_SLACK = 50;
@@ -380,8 +377,9 @@ export class Store {
       ...(sticky === 'stays' || sticky === 'kept' ? { stays: true } : {}),
       ...(sticky === 'kept' ? { kept: true } : {}),
     }];
-    // Keep at most three transient notices. Undo is also available from the journal.
-    while (list.length > 3) {
+    // Keep at most three transient notices. Undo is also available from the journal. The host holds its notices, so
+    // none is pushed out before a later command reads or runs it (#1739).
+    while (!this.toastsHeld && list.length > 3) {
       const index = list.findIndex((toast) => !toast.sticky);
       if (index < 0 || index === list.length - 1) break;
       const [old] = list.splice(index, 1);
@@ -450,7 +448,7 @@ export class Store {
   private async dispatchAction<I, In>(
     command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
     resume?: (input: I) => string | undefined,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     const refused = this.commandAdmission(command.name, opts);
     if (refused) return refused;
     const parsed = command.input.safeParse(rawInput);
@@ -462,7 +460,7 @@ export class Store {
   dispatchParsed<I, In>(
     command: Command<I, In>, input: I, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
     resume?: (input: I) => string | undefined,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     return this.actionKeys.run(command.name, input, opts, async (queued) => {
       const prepared = beforePlanning && await prepareHostedCommand(input, beforePlanning,
         () => this.commandAdmission(command.name, opts));
@@ -568,7 +566,7 @@ export class Store {
   private async execute<I, In>(
     command: Command<I, In>, input: I, opId: string, targets: string[], opts: ExecuteOptions,
     previousRev: number | null = null,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     const refused = opts.admit?.();
     if (refused) return refused;
     const key = opts.over !== undefined ? fieldKey(command.name, input) : null;
@@ -607,7 +605,7 @@ export class Store {
       finishAudit?.();
     }
     await this.finishTarget(plan, settled, command.name, input, opts);
-    return ok({ opId });
+    return ok(receiptOf(opId, plan.created));
   }
 
   /** Compare what a field was typed over when its save reaches the head of the queue. */
@@ -649,7 +647,8 @@ export class Store {
   }
 
   private notifyTarget(plan: Plan, opId: string, opts: ExecuteOptions) {
-    if (this.state.ui.toasts.some((toast) => toast.sticky && !toast.stays)) {
+    // The host holds its notices until a command dismisses or runs them, so a later write never clears one (#1739).
+    if (!this.toastsHeld && this.state.ui.toasts.some((toast) => toast.sticky && !toast.stays)) {
       this.ui((ui) => ({ toasts: ui.toasts.filter((toast) => !toast.sticky || toast.stays) }));
     }
     if (plan.message) this.rememberMessage(opId, plan.message);
@@ -1260,7 +1259,7 @@ export class Store {
     const settled = settledTarget(plan, revs, op, this.services.clock.now());
     this.releaseDiscardedDraft(settled);
     const next = applyTarget(this.state, plan, revs, settled, audit, {
-      conflictOf: (kind, id, rev, versions) => this.conflictOf(kind, id, rev, versions),
+      conflictOf,
       shownQuestion: (question) => this.shownQuestion(question),
     });
     const itemDeals = itemDealsTouched(this.state, plan);
@@ -1311,7 +1310,7 @@ export class Store {
   private async recordCrashedWrite(operation: Operation, error: unknown, kept?: boolean) {
     const failed: Operation = {
       ...operation, state: 'failed', settledAt: this.services.clock.now(),
-      error: error instanceof Error ? error.message : String(error),
+      error: errorText(error),
     };
     let current = failed;
     if (kept) await this.replaceUnwrittenReply(failed);
@@ -1534,7 +1533,7 @@ export class Store {
   /** Reuse the saved journal entry, checking its original bases after the target queue drains. */
   private async executeRetained<I, In>(
     command: Command<I, In>, input: I, opId: string, targets: string[], opts: ExecuteOptions,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     const retained = opts.opId ? await this.operationRetry.revision(command, input, opId, opts) : ok(null);
     if (!retained.ok) return retained;
     const revision = retained.value;
@@ -1621,23 +1620,6 @@ export class Store {
     return r.data;
   }
 
-  /** The unchosen versions of a record, each read through the record's own schema. A version that cannot be read is kept, marked. */
-  private conflictOf(
-    kind: RecordKind, id: string, rev: number, versions: Version[] | undefined,
-  ): RecordConflict | null {
-    if (!versions || versions.length < 2 || !(CLASH_KINDS as readonly string[]).includes(kind)) return null;
-    const schema = schemaOfKind(kind)!;
-    const read = versions.map(({ data: raw, ...metadata }) => {
-      const d = raw ?? (metadata.deleted ? metadata.held : undefined);
-      const r = d && typeof d === 'object' ? schema.safeParse({ ...(d as object), rev }) : null;
-      const data = r?.success ? (r.data as RecordConflict['versions'][number]['data']) : null;
-      return { ...metadata, data, raw };
-    });
-    const first = firstReadableVersionData(read) as { dealId?: string } | null;
-    return {
-      kind: kind as RecordConflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read,
-    };
-  }
   /**
    * Put one loaded record into the buckets, with its unchosen versions if it has any. While a record is in a clash it
    * shows as its first readable version and cannot be edited. Only that record's entry is touched.
@@ -1647,17 +1629,30 @@ export class Store {
   ): void {
     const bucket = bucketOf(s, kind);
     if (!bucket) return;
-    const c = this.conflictOf(kind, l.id, l.rev, l.conflict);
+    const c = conflictOf(kind, l.id, l.rev, l.conflict);
     const shown = c ? firstReadableVersionData(c.versions) : null;
     if (c && !shown) this.unreadable++;
     const rec = c ? shown : this.parse(kind, l);
-    if (rec) bucket[(rec as { id: string }).id] = kind === 'question' ? this.shownQuestion(rec as Question) : kind === 'tombstone' ? noteWithCopies(rec as Tombstone, l.conflict) : rec;
-    if (!(CLASH_KINDS as readonly string[]).includes(kind)) { if (l.conflict) this.versionsRead.set(`${kind}/${l.id}`, l.conflict.map((v) => v.id)); else this.versionsRead.delete(`${kind}/${l.id}`); }
-    if (kind === 'tombstone') return;                                          // a tombstone has its record's id: it says nothing about that record's versions
-    if ((l.envelope?.schema ?? 1) > CURRENT_SCHEMA) this.newer.add(l.id); else this.newer.delete(l.id);
+    if (rec) {
+      bucket[(rec as { id: string }).id] = shownLoadedRecord(kind, rec, l, (question) => this.shownQuestion(question));
+    }
+    this.rememberLoadedVersions(kind, l);
+    if (kind === 'tombstone') return;
     if (c && rec) putConflict(s, c);
     else if (kind === 'familyLink') delete s.familyLinkConflicts[l.id];
     else delete s.conflicts[l.id];
+  }
+
+  private rememberLoadedVersions(kind: RecordKind, loaded: Loaded): void {
+    if (!(CLASH_KINDS as readonly string[]).includes(kind)) {
+      const key = `${kind}/${loaded.id}`;
+      if (loaded.conflict) this.versionsRead.set(key, loaded.conflict.map((version) => version.id));
+      else this.versionsRead.delete(key);
+    }
+    // A tombstone shares its record's ID but says nothing about the version of that record.
+    if (kind === 'tombstone') return;
+    if ((loaded.envelope?.schema ?? 1) > CURRENT_SCHEMA) this.newer.add(loaded.id);
+    else this.newer.delete(loaded.id);
   }
 
   boot(options: { retry?: boolean } = {}): Promise<void> {
@@ -1682,11 +1677,6 @@ export class Store {
   }
 
   private inFlight = 0;
-
-  /** The active heartbeat cancellation handle, or null once saves have settled. */
-  private get beat(): (() => void) | null {
-    return this.lifetime.activeHeartbeat;
-  }
 
   /**
    * Run one operation, stamping `alive` for as long as any is in flight here, so a Store that starts meanwhile

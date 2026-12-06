@@ -7,7 +7,6 @@
  */
 import { memoColors } from './memoColors';
 import type { Memo, MemoPart, Rating } from './memo';
-import { RATINGS } from './memo';
 
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const hue = memoColors();
@@ -30,7 +29,7 @@ const detail = (parts: MemoPart[]) => parts.map((x) => esc(x.text) + refs(x.refs
 /** A table: column widths as shares of the text width, a header row, and rows of cells already written as paragraphs' contents. `num` marks columns aligned right. */
 function table(name: string, widths: number[], head: string[], rows: string[][], num: boolean[] = [], bold?: number) {
   const sum = widths.reduce((a, b) => a + b, 0);
-  const cols = widths.map((w, i) => `<table:table-column table:style-name="${name}.${i}"/>`).join('');
+  const cols = widths.map((_width, i) => `<table:table-column table:style-name="${name}.${i}"/>`).join('');
   const cell = (inner: string, i: number, style: string) => `<table:table-cell table:style-name="${style}" office:value-type="string">${p(num[i] ? `${style === 'CH' ? 'HeadR' : 'CellR'}` : style === 'CH' ? 'Head' : 'Cell', inner)}</table:table-cell>`;
   const auto = `<style:style style:name="${name}" style:family="table"><style:table-properties style:width="${WIDTH}in" table:align="left" fo:margin-top="2pt" fo:margin-bottom="4pt"/></style:style>`
     + widths.map((w, i) => `<style:style style:name="${name}.${i}" style:family="table-column"><style:table-column-properties style:column-width="${((WIDTH * w) / sum).toFixed(3)}in"/></style:style>`).join('');

@@ -14,7 +14,7 @@ import path from 'node:path';
 import { LogRepository } from './logRepository';
 import { nodeDocuments } from './documents';
 import { wordIndex } from './wordIndex';
-import { nodeAi, type AiOptions, type Checklist } from './ai';
+import { nodeAi, type AiOptions } from './ai';
 import { nodeSession } from './session';
 import { usageLog } from './usageLog';
 import { nodeFolder } from './nodeFolder';
@@ -212,5 +212,3 @@ export function composeBackend(o: BackendOptions): Backend {
     },
   };
 }
-
-export type { Checklist };

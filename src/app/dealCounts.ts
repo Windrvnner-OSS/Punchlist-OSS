@@ -1,4 +1,4 @@
-import { firmOf, type Layer } from '../domain/checklist';
+import { firmOf } from '../domain/checklist';
 import type { Deal } from '../domain/model';
 import { checkingSays } from './checking';
 import { checklistRows } from './checklistView';
@@ -71,10 +71,17 @@ export function indexingTotals(state: Pick<State, 'indexing'>, deal: Pick<Deal, 
   return { folders: folders.length, ...folderIndexCounts(folders) };
 }
 
-export function checklistListCounts(state: Pick<State, 'firmList'>, layer: Layer) {
-  return firmOf(state.firmList).lists
-    .filter((list) => list.layer === layer)
-    .map((list) => ({ name: list.name, n: list.items.length }));
+export function firmListRows(state: Pick<State, 'firmList' | 'conflicts'>) {
+  return firmOf(state.firmList).lists.map(({ layer, name, id, items, by, at }) => (
+    { layer, name, id, items: items.length, by, at, versions: state.conflicts[id]?.versions.length ?? 1 }
+  ));
+}
+
+/** What the firm's checklist shelf footer showed: how many lists and items, and whether a general list exists. */
+export function firmListTotals(state: Pick<State, 'firmList'>) {
+  const { lists } = firmOf(state.firmList);
+  const items = lists.reduce((sum, list) => sum + list.items.length, 0);
+  return { lists: lists.length, items, general: lists.some((list) => list.layer === 'broad') };
 }
 
 /** The check line counts unchecked rows in the last check, once the first pass is no longer indexing. */

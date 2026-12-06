@@ -4,11 +4,10 @@ import { fail, type Failure } from '../../domain/result';
 import { define } from '../command';
 import { settledChecklistAvailable, settledQuestionIds, unreadChecklist } from '../settledView';
 import type { State } from '../state';
-import type { ExecuteOptions, Store } from '../store';
+import type { Store } from '../store';
 import { SetQuestionsStatus } from './questions';
 
 type CloseBlocked = { kind: 'checklist-unavailable'; message: string } | { kind: 'changed'; count: number };
-export type CloseOutcome = CloseBlocked | { kind: 'closed' } | { kind: 'failed'; message: string };
 type CloseRefusal = Extract<Failure, { kind: 'rejected' }> & { closeBlocked: CloseBlocked };
 
 function closeBlocked(state: State, dealId: string, questionIds: readonly string[]): CloseBlocked | null {
@@ -30,13 +29,10 @@ function refusal(closeBlocked: CloseBlocked) {
   return fail(error);
 }
 
-const isCloseRefusal = (error: Failure): error is CloseRefusal =>
-  error.kind === 'rejected' && 'closeBlocked' in error;
-
 const refresh = (store: Pick<Store, 'refreshChecklist'>, { dealId }: { dealId: string }) =>
   store.refreshChecklist(dealId);
 
-export const closeSettledInput = z.object({
+const closeSettledInput = z.object({
   dealId: DealId,
   questionIds: z.array(QuestionId).min(1).describe('The questions to close'),
 });
@@ -57,21 +53,3 @@ export const CloseSettledQuestions = define({
     return SetQuestionsStatus.plan(state, { dealId, set }, ctx);
   },
 });
-
-export function writeSettledQuestions(
-  store: Store, input: z.output<typeof closeSettledInput>, idempotencyKey: string, admit?: ExecuteOptions['admit'],
-) {
-  return store.dispatch(CloseSettledQuestions, input, { idempotencyKey, quietRefusal: isCloseRefusal, admit });
-}
-
-export function closeDisposition(error: Failure): Exclude<CloseOutcome, { kind: 'closed' }> {
-  return isCloseRefusal(error) ? error.closeBlocked : { kind: 'failed', message: error.message };
-}
-
-/** Let each control show its own wording for a checklist refusal. */
-export async function closeSettledQuestions(
-  store: Store, dealId: string, questionIds: string[], idempotencyKey: string,
-): Promise<CloseOutcome> {
-  const result = await writeSettledQuestions(store, { dealId, questionIds }, idempotencyKey);
-  return result.ok ? { kind: 'closed' } : closeDisposition(result.error);
-}

@@ -13,7 +13,7 @@ import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockSession } from '../adapters/mocks';
 import { CreateDeal, AddFolders, RemoveFolder } from '../../src/app/commands/deals';
-import { watchIndexing, startIndexing, liveFolders, RETRY, followDeals } from '../../src/app/indexing';
+import { startIndexing, liveFolders, RETRY, followDeals } from '../../src/app/indexing';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'r2-')); made.push(d); return d; };
@@ -183,18 +183,43 @@ describe('what a run reads and says of itself', () => {
   const opened = (vdr: string) => { const opens: string[] = []; const real = fs.createReadStream; (fs as any).createReadStream = (f: any, ...rest: any[]) => { if (typeof f === 'string' && f.startsWith(vdr)) opens.push(path.basename(f)); return (real as any)(f, ...rest); }; return { opens, undo: () => { (fs as any).createReadStream = real; } }; };
   const once = async (x: ReturnType<typeof pc>, vdr: string) => { val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1'); return val(await x.docs.poll('d1')); };
 
-  it('a file that would not turn into pages is not read from the data room again in the same session, and is still named; it is tried again when it changes, and once after a restart', async () => {
-    const root = tmp(); const vdr = path.join(root, 'vdr'); put(vdr, 'ok.pdf', pdf('fine')); const locked = put(vdr, 'Locked.docx', 'x'.repeat(50000));
-    const x = pc(root, 'A'); const w = opened(vdr); const line = '1 file could not be turned into pages and was not indexed: Locked.docx';
+  it('retries a failed conversion on every run and keeps naming the file', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    put(vdr, 'ok.pdf', pdf('fine'));
+    const locked = put(vdr, 'Locked.docx', 'x'.repeat(50000));
+    const x = pc(root, 'A');
+    const w = opened(vdr);
+    const line = '1 file could not be turned into pages and was not indexed: Locked.docx';
     try {
-      const p1 = await once(x, vdr); expect([...w.opens].sort()).toEqual(['Locked.docx', 'ok.pdf']); expect(p1.log).toContain(line); expect(p1.timing.brought).toBe(2);
-      for (let i = 0; i < 2; i++) { w.opens.length = 0; const p = await once(x, vdr); expect(w.opens).toEqual([]); expect(p.log).toEqual(['Indexed 1 file', line]); expect(p.timing).toMatchObject({ files: 2, brought: 0, known: 2, bytes: 0 }); }
-      // it changes: read again
-      fs.writeFileSync(locked, 'y'.repeat(60000)); w.opens.length = 0; const p4 = await once(x, vdr); expect(w.opens).toEqual(['Locked.docx']); expect(p4.log).toContain(line);
-      // the app is started again: tried once more, in case what stopped it has passed, and then left alone again
-      const y = pc(root, 'A'); w.opens.length = 0; await once(y, vdr); expect(w.opens).toEqual(['Locked.docx']);
-      w.opens.length = 0; const p6 = await once(y, vdr); expect(w.opens).toEqual([]); expect(p6.log).toContain(line);
-    } finally { w.undo(); }
+      const first = await once(x, vdr);
+      expect([...w.opens].sort()).toEqual(['Locked.docx', 'ok.pdf']);
+      expect(first.log).toContain(line);
+      expect(first.timing.brought).toBe(2);
+      for (let run = 0; run < 2; run++) {
+        w.opens.length = 0;
+        const progress = await once(x, vdr);
+        expect(w.opens).toEqual(['Locked.docx']);
+        expect(progress.log).toEqual(['Indexed 1 file', line]);
+        expect(progress.timing).toMatchObject({ files: 2, brought: 1, known: 1, bytes: 50000 });
+      }
+      expect(x.conv.calls).toHaveLength(3);
+      fs.writeFileSync(locked, 'y'.repeat(60000));
+      w.opens.length = 0;
+      const changed = await once(x, vdr);
+      expect(w.opens).toEqual(['Locked.docx']);
+      expect(changed.log).toContain(line);
+
+      const restarted = pc(root, 'A');
+      for (let run = 0; run < 2; run++) {
+        w.opens.length = 0;
+        const progress = await once(restarted, vdr);
+        expect(w.opens).toEqual(['Locked.docx']);
+        expect(progress.log).toContain(line);
+      }
+    } finally {
+      w.undo();
+    }
   });
 
   it('a file replaced between the listing and the copy is recorded with the size of what was read, is not remembered under the old size and date, and can still be opened after it is moved', async () => {
@@ -222,7 +247,8 @@ describe('what a run reads and says of itself', () => {
 
   it('starts that arrive together make one run, announced once; a start for a folder the run does not cover waits, and the starts that wait make one more run between them', async () => {
     const root = tmp(); const A = path.join(root, 'vdr'); const B = path.join(root, 'more'); for (let i = 0; i < 6; i++) put(A, `f${i}.docx`, 'word file ' + i); for (let i = 0; i < 3; i++) put(B, `g${i}.docx`, 'another word file ' + i);
-    const x = pc(root, 'A', { folders: [A, B] }); const real = fs.createReadStream; let inFlight = 0, most = 0; const dirs = new Set<string>();
+    const x = pc(root, 'A', { folders: [A, B] });
+    const real = fs.createReadStream;
     (fs as any).createReadStream = (f: any, ...rest: any[]) => { if (typeof f !== 'string' || !(f.startsWith(A) || f.startsWith(B))) return (real as any)(f, ...rest); const pass = new PassThrough(); setTimeout(() => { const st = (real as any)(f, ...rest); st.on('error', (e: Error) => pass.destroy(e)); st.pipe(pass); }, 30); return pass; };
     try {
       const rs = await Promise.all([x.docs.index('d1', [folder(A)]), x.docs.index('d1', [folder(A)]), x.docs.index('d1', [folder(A)])]); expect(rs.map((r) => r.ok)).toEqual([true, true, true]);

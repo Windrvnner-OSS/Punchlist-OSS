@@ -1,6 +1,7 @@
 import { scopeOfKey, type Scope } from './conversationScope';
 import type { Message, State } from './state';
 import { answerText } from './threads';
+import { oneLine } from '../domain/whitespace';
 
 /** A saved conversation summary for chats. */
 export interface PastConversation {
@@ -12,10 +13,9 @@ export interface PastConversation {
   preview: string;
   at: string;
   firstAt: string;
-  words: string;
+  messages: string[];
   state: Message['state'];
 }
-const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
 /**
  * Every conversation with something asked in it, newest first. Those of a deal that has been deleted are left out.
  * The title is the first question; the preview is the start of the latest answer.
@@ -33,7 +33,7 @@ export function pastConversations(s: State): PastConversation[] {
     const reply = [...list].reverse().find((message) => message.role === 'ai');
     out.push({
       key, scope, dealId, about: conversationAbout(s, scope), title: oneLine(first.text), preview: replyPreview(reply),
-      at: last.at, firstAt: first.at, words: list.map((m) => m.text).join(' ').toLowerCase(),
+      at: last.at, firstAt: first.at, messages: list.map(({ text }) => text),
       state: reply?.state ?? 'done',
     });
   }

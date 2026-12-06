@@ -7,7 +7,7 @@ import { autoLink, WriteFamilyLinks, type FamilyLinkFields } from '../commands/f
 import { storedConflict } from '../state';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
-import { dealField, resolveDeal } from './reads';
+import { dealField } from './reads';
 
 const docField = z.string().min(1).describe('A document id or exact path in the deal');
 const docsInput = z.object({ deal: dealField, docs: z.array(docField).describe('The documents to change') });
@@ -47,10 +47,7 @@ function documentIds(references: string[], listed: DocListing[]): Result<string[
 
 type PlanLinks = (selection: FamilySelection) => Result<FamilyLinkFields[]>;
 
-async function changeFamilies(store: Store, dealName: string, references: string[], plan: PlanLinks) {
-  const deal = resolveDeal(store, dealName);
-  if (!deal.ok) return deal;
-  const dealId = deal.value.id;
+async function changeFamilies(store: Store, dealId: string, references: string[], plan: PlanLinks) {
   const ready = await loadedDeal(store, dealId);
   if (!ready.ok) return ready;
   const service = store.services.docs;

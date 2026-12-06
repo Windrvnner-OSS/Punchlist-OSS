@@ -1,6 +1,6 @@
 // @vitest-environment node
 // A notice that names a deal carries the deal's id, so a long name is shortened by id wherever a notice names one.
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
 import { make } from './importKit';

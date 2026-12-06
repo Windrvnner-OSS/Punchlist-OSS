@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
+import { POSITIONALS } from '../../src/cli/positionals';
 import { parseArgv } from '../../src/cli/argv';
 import {
   allowedFlagNames, booleanFlagNames, buildInput, chooseRequest, type InputSpec,
@@ -210,4 +211,42 @@ test('mark questions --seen takes the question ids as words', () => {
   const entries = [{ name: 'MarkQuestionsSeen', inputSchema: schemaOf('MarkQuestionsSeen') }];
   const result = chooseRequest(entries, parsed.value, { MarkQuestionsSeen: ['questions'] }, {}, 'd_1');
   expect(result).toMatchObject({ ok: true, value: { input: { dealId: 'd_1', questions: ['q_1', 'q_2'] } } });
+});
+
+test('a workstream flag is accepted for question creation', () => {
+  expect(build(schemaOf('CreateQuestion'), ['--text', 'Which permit applies?', '--workstream', 'Tax'], {}, 'd_1'))
+    .toEqual({ ok: true, value: { dealId: 'd_1', text: 'Which permit applies?', workstream: 'Tax' } });
+});
+
+test('a checklist ask origin is read as a JSON object', () => {
+  const origin = { kind: 'checklist', itemId: 'direct' };
+  const argv = ['--text', 'Which permit applies?', '--ask-origin', JSON.stringify(origin)];
+  expect(build(schemaOf('CreateQuestion'), argv, {}, 'd_1')).toEqual({
+    ok: true, value: { dealId: 'd_1', text: 'Which permit applies?', askOrigin: origin },
+  });
+});
+
+test('a typed word for a number property is a number, and one that is not a number is refused', () => {
+  const spec = { positionals: ['noticeId'] };
+  expect(build(schemaOf('DismissNotice'), ['12'], spec)).toEqual({ ok: true, value: { noticeId: 12 } });
+  expect(build(schemaOf('DismissNotice'), ['twelve'], spec)).toMatchObject({ ok: false });
+  // a number too long to be exact is refused, never rounded onto a different record
+  expect(build(schemaOf('DismissNotice'), ['3.00000000000000001'], spec)).toMatchObject({ ok: false });
+  expect(build(filtered, ['--page', '2.0000000000000000001'], {}, 'd_1')).toMatchObject({ ok: false });
+});
+
+test('an object flag never takes only the first object from a supplied array', () => {
+  const schema = { properties: { range: { type: 'object' } } };
+  expect(build(schema, ['--range', '[{"start":1},{"start":2}]'])).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('--range') },
+  });
+});
+
+test('remove issues takes the displayed list number as a numeric positional', () => {
+  const parsed = parseArgv(['7'], { booleans: names, short: {} });
+  if (!parsed.ok) throw new Error('parse');
+  const entries = [{ name: 'RemoveIssuesList', inputSchema: schemaOf('RemoveIssuesList') }];
+  expect(chooseRequest(entries, parsed.value, POSITIONALS, {}, 'd_1')).toMatchObject({
+    ok: true, value: { input: { list: 7 } },
+  });
 });

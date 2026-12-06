@@ -5,8 +5,11 @@ import { control, type CloudProvider } from '../../src/control';
 import { modelService } from '../../src/backend/model';
 import { providerSignIn } from '../../src/host/providerSignIn';
 import { hostSignIn } from '../../src/host/hostSignIn';
-import { ok } from '../../src/domain/result';
-import { processTimeout } from './hostLifecycleHarness';
+import { ok, resultValue } from '../../src/domain/result';
+import { createCatalogPeer } from '../../src/host/catalogPeer';
+import { startHost } from '../../src/host/lifecycle';
+import { hostServices } from '../../src/host/runtime';
+import { fixture, processTimeout } from './hostLifecycleHarness';
 
 const PDF = Buffer.from('%PDF-1.7\nsource for this answer');
 const MODEL = 'https://model.example.test';
@@ -151,3 +154,47 @@ it.each(['gateway', 'azure', 'bedrock', 'vertex'] as const)(
   },
   processTimeout,
 );
+
+const waitEnds = ['login', 'disconnect', 'shutdown'] as const;
+it.each(waitEnds)('a refused provider call admitted by the host ends on %s', async (end) => {
+  const config = deployment('gateway');
+  const { model, inferences } = modelStandIn('gateway');
+  const holder = tokenHolder({ waitMs: 0, token: 'initial-key' });
+  const signin = hostSignIn({ holder, apiKey: true, validate: async () => ok(undefined) });
+  const service = modelService({ config, fetch: model, token: holder }).service;
+  const options = fixture();
+  const host = resultValue(await startHost({ ...options, storeServices: hostServices, holder, signin }));
+  const first = new AbortController();
+  const second = new AbortController();
+  const catalog = createCatalogPeer(second.signal);
+  const signIn = (input: { status: true } | { key: string }) => host.accept(
+    async (runtime) => ok(await catalog(runtime, { method: 'catalog.dispatch', payload: { name: 'SignIn', input } })),
+    second.signal,
+  );
+  try {
+    const prompt = 'Do not drop this request';
+    const pending = host.accept(async () => ok(await service.complete({ model: 'fast', prompt })), first.signal);
+    void pending.catch(() => undefined);
+    await vi.waitFor(async () => {
+      expect(await signIn({ status: true })).toMatchObject({
+        value: { ok: true, value: { data: { signedIn: false, waiting: true } } },
+      });
+    });
+    if (end === 'login') {
+      expect(await signIn({ key: 'replacement-key' })).toMatchObject({ value: { ok: true } });
+      expect(await pending).toEqual(ok('Answer'));
+      expect(inferences.map((call) => call.credential)).toEqual(['initial-key', 'replacement-key']);
+      expect(inferences[1].body).toEqual(inferences[0].body);
+    } else {
+      if (end === 'disconnect') first.abort();
+      else await host.close();
+      await expect(pending).rejects.toMatchObject({ signedOut: true });
+      expect(holder.waiting()).toBe(false);
+      expect(inferences).toHaveLength(1);
+    }
+  } finally {
+    first.abort();
+    signin.close();
+    await host.close();
+  }
+});

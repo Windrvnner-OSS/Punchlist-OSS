@@ -8,25 +8,19 @@ import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';
 import type { ConversationStore } from './conversations';
-import type { RecordKind, Envelope, Source, Folder, AuditEntry } from '../domain/model';
+import type { RecordKind, Source, Folder, AuditEntry } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
 import type { LocalStore } from './local';
 import type { FileSystem } from './files';
 import type { UsageEntry, UsageFilter } from './usage';
 import type { ModelThread } from './modelThread';
-import type { Seen, Transaction, Version } from './transactions';
-export type { AnswerOffer, ConversationStore, KeptMessage } from './conversations';
+import type { Seen, Transaction } from './transactions';
+import type { Loaded } from './loaded';
+export type { ConversationStore, KeptMessage } from './conversations';
 export type { QaLogFiles } from './qaLogs';
-export type { Delete, ExpectedMembers, Seen, Transaction, Version, Write } from './transactions';
-
-/**
- * `conflict` is present only while the record has versions nobody has chosen between. It lists them in an order every PC
- * agrees on (oldest first), and `envelope.data` is then the first of them. A record in this state takes no write except
- * one that `resolves` every listed version. One record's versions never affect another record.
- */
-/** `alike`: where versions written on several PCs, each without knowing of the others, say the same and so are one, who wrote each */
-export interface Loaded { kind: RecordKind; id: string; rev: number; envelope: Envelope; conflict?: Version[]; alike?: { by: string; from: string; here?: true }[] }
+export type { Delete, Seen, Transaction, Version, Write } from './transactions';
+export type { Loaded } from './loaded';
 
 /** What a backend that shares records between PCs can say about the others. */
 export interface SyncState {
@@ -161,17 +155,10 @@ export interface AiService {
   suggestQuestion?(input: {
     dealId: string; answer: string; questions: { id: string; text: string }[];
   }): Promise<Result<string[]>>;
-  /**
-   * Optional. For each pair, whether an open question already asks for what an unresolved point (a gap or an open
-   * finding) lacks, so that an answer to it would settle the point. Asked only for a pair whose keyword confidence
-   * reached `limits.askedCutoff` (#1218). The backend chooses the model and names each pair to it by a neutral tag,
-   * never by question number. Answers by place in `checks`: `null` for a pair it gave no usable answer on (no
-   * offer is made).
-   * A proposal for a person to accept: nothing is linked here.
-   */
-  covers?(
-    input: { dealId: string; checks: { point: string; question: string }[] },
-  ): Promise<Result<(boolean | null)[]>>;
+  /** Search eligible questions and propose one permanent id, or null if none clearly asks the same thing. */
+  askedAlready?(input: {
+    dealId: string; point: string; questions: readonly { id: string; text: string }[];
+  }): Promise<Result<string | null>>;
   /**
    * Optional. Given the top of each sheet of a spreadsheet, propose where the Q&A table is: which sheet, which row holds the
    * headings, and which heading is which field (by the heading's own text). It is a proposal only: the app checks it against
@@ -479,7 +466,12 @@ export interface FamilyLinkProblem {
   recordId?: string;
   versions?: FamilyLinkVersion[];
 }
-export interface DocPlaceRef { folder: string; name: string }
+export interface DocPlaceRef {
+  folder: string;
+  name: string;
+  /** The last recorded place of a document no longer seen in the deal. */
+  gone?: true;
+}
 export interface DraftRef {
   doc: string;
   docId: string;
@@ -555,6 +547,7 @@ export interface SharedPlace {
 
 export interface SignInStatus {
   signedIn: boolean;
+  waiting: boolean;
   sso: boolean;
   apiKey: boolean;
   problem?: string;

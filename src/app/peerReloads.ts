@@ -3,7 +3,7 @@ import type { Loaded, Repository } from '../ports';
 import { bucketKey, conflictFor, type ConflictBuckets } from './recordBuckets';
 import type { State } from './state';
 
-export function targetKind(id: string): RecordKind {
+function targetKind(id: string): RecordKind {
   if (id.startsWith('q_')) return 'question';
   if (id.startsWith('f_')) return 'finding';
   if (id.startsWith('i_')) return 'item';

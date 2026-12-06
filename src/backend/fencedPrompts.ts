@@ -1,4 +1,5 @@
 import { WORKSTREAMS } from '../domain/model';
+import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sharedLists } from './affectsText';
 import { checkLine } from './agentCheck';
 import { SENTENCE_CITATIONS } from './agentPrompts';
@@ -8,7 +9,7 @@ import { AI_DRAFTED } from './qaRow';
 
 export const withoutMarks = (text: string, space = '') => text.replace(/\s*\[(?:\d+|absent)\]/g, space);
 
-export type Redo = Map<string, { why: string; said?: unknown }>;
+type Redo = Map<string, { why: string; said?: unknown }>;
 /** a second look names each item whose first reply could not be used, with why and what was sent */
 function secondLook(items: CheckPromptItem[], redo?: Redo) {
   if (!redo) return '';
@@ -68,7 +69,7 @@ export function riskGroupsPrompt(rows: string[], titleWords: number) {
 }
 
 /** the memo's write-up of one risk: what is asked of the model, in the words of the control file's limits */
-export type RiskDefinitions = { high: string | null; medium: string | null; low: string | null };
+type RiskDefinitions = { high: string | null; medium: string | null; low: string | null };
 type RiskFinding = { title: string; workstream?: string; body: string[] };
 export function riskWriteUpPrompt(
   rating: string | null, definitions: RiskDefinitions, findings: RiskFinding[], riskWords: number,
@@ -127,14 +128,14 @@ export function trackedChangesPrompt(
   const lines: string[] = [];
   for (const passage of shown) {
     const who = passage.changes.map((change) => {
-      const wording = change.kind === 'comment' ? change.text : change.text.replace(/\s+/g, ' ').trim();
+      const wording = change.kind === 'comment' ? change.text : oneLine(change.text);
       const text = wording ? ` "${wording}"` : '';
       const by = change.by ? ` by ${change.by}` : '';
       const date = change.at ? ` on ${change.at.slice(0, 10)}` : '';
       return `${change.kind}${text}${by}${date}`;
     }).join('; ');
-    const was = passage.before.replace(/\s+/g, ' ').trim();
-    const now = passage.after.replace(/\s+/g, ' ').trim();
+    const was = oneLine(passage.before);
+    const now = oneLine(passage.after);
     lines.push(`  - was: "${was}" / now: "${now}" (${who})`);
   }
   if (lines.length) out.push(asData(lines.join('\n')));
@@ -149,7 +150,6 @@ export function remainingEvidencePrompt(lookFor: string, need: string[]): string
 }
 
 type PriorResponse = { id: string; text: string; response: string; by: string; ai: boolean };
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** what a draft is told of earlier responses: each named only by its question's id, never its number (#286, #1105) */
 export function priorResponses(earlier: PriorResponse[]): string {
   if (!earlier.length) return '';
@@ -219,7 +219,7 @@ export function addressesPrompt(question: string, answer: string, whyWords: numb
 const GIVES_WHAT_ASKED = 'does it give what the question asks for?';
 /** the prompt showing open questions by their permanent ids, never their numbers, to match an answer to one (#1120) */
 export function suggestPrompt(answer: string, questions: { id: string; text: string }[]) {
-  const listed = questions.map((q) => `${q.id}: ${q.text.replace(/\s+/g, ' ')}`).join('\n');
+  const listed = questions.map((q) => `${q.id}: ${foldWhitespace(q.text)}`).join('\n');
   // the stable fence keeps this list's prefix identical from call to call, as it was before it was fenced (#1721)
   return [
     `These open questions were asked on a project-finance deal, each with its id:\n${asStableData(listed)}\n`,
@@ -258,7 +258,7 @@ export function spreadsheetLayoutPrompt(
 ): string {
   const shown = sheets.map((sheet) => {
     const rows = sheet.rows.map((row, index) =>
-      `${sheet.first + index}: ${row.map((cell) => cell.replace(/\s+/g, ' ')).join(' | ')}`);
+      `${sheet.first + index}: ${row.map(foldWhitespace).join(' | ')}`);
     return `Sheet "${sheet.name}":\n${rows.join('\n')}`;
   });
   return `A spreadsheet called ${fileName} holds a table of questions and answers somewhere. `

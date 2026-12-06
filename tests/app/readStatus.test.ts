@@ -4,6 +4,7 @@ import { APP_VERSION } from '../../src/app/appVersion';
 import { AppStatus, DealStatus } from '../../src/app/actions/readStatus';
 import { questionCounts, findingCounts } from '../../src/app/dealCounts';
 import { dealFindings, dealQuestions } from '../../src/app/state';
+import { listId, ListRecord } from '../../src/domain/checklist';
 import { ok } from '../../src/domain/result';
 import { failDealLoads, largeDeal, make, refusal } from './dealKit';
 
@@ -129,5 +130,31 @@ describe('AppStatus', () => {
     expect(result.value.user).toEqual(state.user);
     expect(result.value.notices.map((notice) => notice.text)).toContain('Check finished');
     expect(Array.isArray(result.value.firmLists)).toBe(true);
+  });
+
+  it('shows each firm list with who brought it in, when, its items and its competing versions', async () => {
+    const made = make();
+    await made.store.boot();
+    const state = made.store.get();
+    const stamp = '2026-03-02T09:00:00.000Z';
+    const lists = [['broad', ''], ['sector', 'Wind'], ['sector', 'Solar']] as const;
+    for (const [layer, name] of lists) {
+      const id = listId(layer, name);
+      state.firmList[id] = ListRecord.parse({
+        id, rev: 1, createdAt: stamp, updatedAt: stamp, layer, name, by: 'Dana', at: stamp,
+        items: Array.from({ length: layer === 'broad' ? 120 : 30 }, (_, n) => ({ text: `Item ${n}` })),
+      });
+    }
+    const windId = listId('sector', 'Wind');
+    state.conflicts[windId] = { id: windId, kind: 'firmList', versions: [{}, {}] } as never;
+    const result = await AppStatus.run(made.store, AppStatus.input.parse({}));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.firmLists).toEqual([
+      { layer: 'broad', name: '', id: listId('broad', ''), items: 120, by: 'Dana', at: stamp, versions: 1 },
+      { layer: 'sector', name: 'Solar', id: listId('sector', 'Solar'), items: 30, by: 'Dana', at: stamp, versions: 1 },
+      { layer: 'sector', name: 'Wind', id: windId, items: 30, by: 'Dana', at: stamp, versions: 2 },
+    ]);
+    expect(result.value.firmTotals).toEqual({ lists: 3, items: 180, general: true });
   });
 });

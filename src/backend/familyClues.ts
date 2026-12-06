@@ -3,7 +3,7 @@ import type { DraftFamily, DraftRef } from '../ports';
 import type { Family, FamilyDraft } from './families';
 import { shownFolder, shownPath } from './roomPath';
 
-export interface DraftClue { kind: string; text: string }
+interface DraftClue { kind: string; text: string }
 
 function appendTimes(clues: DraftClue[], record: DocRecord): void {
   for (const place of [record, ...(record.copies ?? [])]) {
@@ -28,7 +28,7 @@ export function visibleFamily(family: Family, hidden: { has(docId: string): bool
 }
 
 /** The clues are as recorded. Grouping and display assign them no order of importance (#1802). */
-export function draftClues(draft: FamilyDraft, record?: DocRecord, room = 'Attachments'): DraftClue[] {
+function draftClues(draft: FamilyDraft, record?: DocRecord, room = 'Attachments'): DraftClue[] {
   const clues: DraftClue[] = [
     { kind: 'File name', text: record?.name ?? draft.name },
     { kind: 'Folder', text: record ? shownFolder(record, room) : draft.folder },

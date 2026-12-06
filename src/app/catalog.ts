@@ -12,13 +12,17 @@ import type { Command } from './command';
 import { TypedFolderInput } from './commands/deals';
 import { COMMANDS } from './commands/all';
 import { Undo } from './commands/undo';
+import { DismissNotice, RunNotice } from './noticeControls';
 import { DiscardOperation, Retry } from './operationControls';
 
 export type CatalogEntry = Command<any, any> | Action<any, any, any>;
 
-type HostedEntry = CatalogEntry | typeof DiscardOperation | typeof Retry;
+type HostedEntry = CatalogEntry | typeof DiscardOperation | typeof Retry | typeof DismissNotice
+  | typeof RunNotice;
 
-const hostedEntries: HostedEntry[] = [...COMMANDS, ...ACTIONS, Undo, DiscardOperation, Retry];
+const hostedEntries: HostedEntry[] = [
+  ...COMMANDS, ...ACTIONS, Undo, DiscardOperation, Retry, DismissNotice, RunNotice,
+];
 
 export function hostedEntry(name: string): HostedEntry | undefined {
   if (hostedPolicy(name)) return hostedEntries.find((entry) => entry.name === name);

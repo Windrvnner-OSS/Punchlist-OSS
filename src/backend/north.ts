@@ -5,17 +5,17 @@
  * - Every call goes to `<address>/api/...` with the person's token as `Authorization: Bearer` (the reference's
  *   overview). The token comes from a SignInToken (src/backend/signInToken.ts): a call waits while nobody is signed in,
  *   and a 401 drops the token, asks for a sign-in and tries the call again with the next token.
- * - whoami: GET /v1/users/me, first and last name. models: GET /v2/models (paged), or /v1/models on a North without v2;
+ * - whoami: GET /v1/users/me, first and last name. models: GET /v2/models (paged);
  *   the three tiers are North's names for them from the control file (models.fast and so on).
  * - complete: POST /v1/chat with `stream: false`, the model's name, the system and user messages, and the documents as
- *   `file_ids`. No agent and no tools are named, so North's default tools read the files (decisions: "AI and models").
+ *   `file_ids`. No agent and no tools are named, so North's agent tools read the files (the reference's Chat page, `tools`; decisions: "AI and models").
  *   One-off calls never name a conversation; `chat` below carries one on, for the conversations that keep theirs.
  *   The chat agent's turns may name function tools (`tools`, `tool_choice: REQUIRED`): the calls come back as the
  *   assistant message's `tool_calls`, and their results go back on the next turn as `tool` messages, by `tool_call_id`
  *   (native), or in the user message (hybrid, for a service that rejects a client tool's `tool` message).
  * - upload: POST /v1/files (multipart), then GET /v1/files/{id} until its status is "processed", since a file that is
- *   still being processed cannot be read. North takes file names in the Latin alphabet only (North's "Using My Files"
- *   guide), so other letters are spelled without accents or replaced; the document id at the front stays.
+ *   still being processed cannot be read. North takes file names in the Latin alphabet only (the "My files" page),
+ *   so only letters of other alphabets are replaced; the document id at the front stays and the app keeps the original.
  * - remove: DELETE /v1/files/{id}; one already gone is not an error. list: GET /v1/files, every page.
  *
  * Connection drops on reads, deletes and new inference requests are retried. File creation and turns continuing
@@ -35,6 +35,7 @@ import {
   retryAfterMs, retryDroppedRequest,
 } from './requestRetry';
 import { doubled } from './retry';
+import { sleep } from './sleep';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 
@@ -69,8 +70,8 @@ class NorthError extends Error {
 
 const unreachable = (why: string) => Object.assign(new Error(`${SERVICE} could not be reached: ${why}`), { code: 'unreachable' });
 
-/** a file name North accepts: Latin letters, digits and plain punctuation; accents dropped, anything else an underscore */
-export const latinName = (name: string) => name.replace(/[\\/]/g, '_').normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9 ._()&,+'-]/g, '_');
+/** the name sent to North: letters outside the Latin alphabet become an underscore, as "My files" requires; nothing else */
+export const latinName = (name: string) => name.replace(/(?!\p{Script=Latin})\p{L}/gu, '_');
 
 /** Send the workbook grid and its cell comments together as text (#1797). */
 async function workbookUpload(file: { name: string; bytes: Uint8Array }, convert?: Converter) {
@@ -153,7 +154,7 @@ type NorthService = ModelService & {
 export function northService(o: NorthOptions): NorthService {
   const base = `${o.address.replace(/\/+$/, '')}/api`;
   const fetch = o.fetch ?? globalThis.fetch;
-  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const waitFor = o.sleep ?? sleep;
   const tiers = o.models;
   const pick = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? tiers[m] : m);
   /**
@@ -183,7 +184,7 @@ export function northService(o: NorthOptions): NorthService {
         if (reply && error instanceof SyntaxError) throw error;
         if (retriesDrop(error, init, inference, reply !== undefined)
           && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
-          await sleep(doubled(REQUEST_RETRY_FIRST_MS, dropped - 1));
+          await waitFor(doubled(REQUEST_RETRY_FIRST_MS, dropped - 1));
           continue;
         }
         throw unreachable((error as Error).message);
@@ -195,7 +196,7 @@ export function northService(o: NorthOptions): NorthService {
       }
       const e = await failure(reply, init.signal);
       if (e.retryable && ++busyRetries < (o.busyTries ?? control.limits.busyTries)) {
-        await sleep(Math.min(busyWait(busyRetries - 1, REQUEST_RETRY_FIRST_MS, e.retryAfterMs), RETRY_AFTER_MAX_MS));
+        await waitFor(Math.min(busyWait(busyRetries - 1, REQUEST_RETRY_FIRST_MS, e.retryAfterMs), RETRY_AFTER_MAX_MS));
         continue;
       }
       if (e.retryable) throw Object.assign(e, { code: 'unreachable' });
@@ -212,19 +213,17 @@ export function northService(o: NorthOptions): NorthService {
       return { name: [me.first_name, me.last_name].filter(Boolean).join(' ').trim() || me.email || '' };
     },
     async models() {
-      let models: { id: string; name: string }[];
-      try {
-        models = []; let next: string | null | undefined;
-        do {
-          const q = new URLSearchParams({ limit: '100', ...(next ? { next_token: next } : {}) });
-          const page = await call<{ data: { name: string; display_name?: string; max_tokens?: number | null; context_length?: number | null }[]; next_token?: string | null }>('GET', `/v2/models?${q}`);
-          for (const m of page.data) { models.push({ id: m.name, name: m.display_name || m.name }); sized.set(m.name, limitsOf({ maxTokens: m.max_tokens, contextLength: m.context_length })); }
-          next = page.next_token;
-        } while (next);
-      } catch (e) {
-        if (!(e instanceof NorthError && e.status === 404)) throw e;   // an older North: ids only
-        models = (await call<{ id: string }[]>('GET', '/v1/models')).map((m) => ({ id: m.id, name: m.id }));
-      }
+      const models: { id: string; name: string }[] = [];
+      let next: string | null | undefined;
+      do {
+        const q = new URLSearchParams({ limit: '100', ...(next ? { next_token: next } : {}) });
+        const page = await call<ModelsPage>('GET', `/v2/models?${q}`);
+        for (const m of page.data) {
+          models.push({ id: m.name, name: m.display_name || m.name });
+          sized.set(m.name, limitsOf({ maxTokens: m.max_tokens, contextLength: m.context_length }));
+        }
+        next = page.next_token;
+      } while (next);
       const missing = (['fast', 'standard', 'thorough'] as const).filter((t) => !models.some((m) => m.id === tiers[t]));
       if (missing.length) throw new Error(`${SERVICE} does not offer ${missing.map((t) => `${tiers[t]} (the ${t} model in the control file)`).join(', ')}.`);
       return { models, default: tiers.standard, ...tiers };
@@ -240,7 +239,7 @@ export function northService(o: NorthOptions): NorthService {
     },
     async chat(input, report) {
       const messages = [...(input.system ? [{ role: 'system', content: input.system }] : []), ...(input.results ?? []).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: input.prompt }];
-      // a call that lists tools does not use North's default tools (`tools` on the reference's Chat page): its own are
+      // a call that lists tools does not use North's agent tools (`tools` on the reference's Chat page): its own are
       // named alongside, so the files are still read
       const tools = input.tools && [...input.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })), ...(o.hostedTools ?? []).map((name) => ({ type: 'north_tool', north_tool: { name } }))];
       const r = await call<{ conversation_id: string; finish_reason?: string; messages?: { role?: string; content?: unknown; tool_calls?: { tool_call_id?: string | null; id?: string | null; function?: { name?: string | null; arguments?: string | null } }[] | null }[]; error?: { message?: string; error_code?: string } | null; usage?: { tokens?: { input_tokens?: number | null; output_tokens?: number | null } | null } | null }>('POST', '/v1/chat', JSON.stringify({
@@ -268,7 +267,7 @@ export function northService(o: NorthOptions): NorthService {
       const form = await uploadForm(file, o.convert);
       const uploaded = await call<UploadedFile>('POST', '/v1/files', form, { json: false });
       const poll = async () => {
-        await sleep(o.pollMs ?? 1000);
+        await waitFor(o.pollMs ?? 1000);
         return call<UploadedFile>('GET', `/v1/files/${encodeURIComponent(uploaded.id)}`);
       };
       await processedOrRemoved(uploaded, file.name, processWait(o), poll, () => this.remove(uploaded.id));
@@ -281,10 +280,7 @@ export function northService(o: NorthOptions): NorthService {
      * the names of North's own tools that the person's agents use (GET /v1/agents, the reference's List Agents page),
      * for north.hostedTools
      */
-    async agentTools() {
-      const agents = await call<{ tools?: { type?: string; north_tool?: { name?: string } }[] | null }[]>('GET', '/v1/agents?limit=100');
-      return [...new Set(agents.flatMap((a) => (a.tools ?? []).flatMap((t) => (t.type === 'north_tool' && t.north_tool?.name ? [t.north_tool.name] : []))))].sort();
-    },
+    agentTools: () => northAgentTools((path) => call<AgentTools[]>('GET', path)),
     async list() {
       const out: { id: string; name: string }[] = []; let next: string | null | undefined;
       do {
@@ -296,6 +292,32 @@ export function northService(o: NorthOptions): NorthService {
       return out;
     },
   };
+}
+
+/** one page of List models */
+interface ModelsPage {
+  data: { name: string; display_name?: string; max_tokens?: number | null; context_length?: number | null }[];
+  next_token?: string | null;
+}
+
+/** the part of an agent in List Agents that names its tools */
+interface AgentTools {
+  tools?: { type?: string; north_tool?: { name?: string } }[] | null;
+}
+
+/** The names of the North tools agents use. List Agents pages with `offset` and `limit`; a short page is the last. */
+async function northAgentTools(get: (path: string) => Promise<AgentTools[]>): Promise<string[]> {
+  const names = new Set<string>();
+  const limit = 100;
+  for (let offset = 0; ; offset += limit) {
+    const agents = await get(`/v1/agents?offset=${offset}&limit=${limit}`);
+    for (const agent of agents) {
+      for (const tool of agent.tools ?? []) {
+        if (tool.type === 'north_tool' && tool.north_tool?.name) names.add(tool.north_tool.name);
+      }
+    }
+    if (agents.length < limit) return [...names].sort();
+  }
 }
 
 /** the text of an assistant message: a plain string, or the `text` parts of a list (thinking and other parts left out) */

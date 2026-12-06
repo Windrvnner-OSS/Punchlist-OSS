@@ -9,9 +9,11 @@ import { bm25, countWords } from './wordIndex';
  * The records that share a word with `q`, best first; equal scores keep the order given. A record's whole text is its
  * body: records have no name or title of their own to weigh. Rarity is counted over the records given.
  */
-export function rankRecords<T>(records: T[], q: Set<string>, text: (x: T) => string): T[] {
+export function rankRecords<T>(
+  records: T[], q: Set<string>, text: (x: T) => string, count = countWords,
+): T[] {
   if (!q.size || !records.length) return [];
-  const counted = records.map((x) => countWords(text(x)));
+  const counted = records.map((x) => count(text(x)));
   const docsWith = new Map<string, number>();
   for (const w of q) docsWith.set(w, counted.filter((c) => c.counts.has(w)).length);
   const avgLength = counted.reduce((sum, c) => sum + c.length, 0) / records.length || 1;
@@ -23,4 +25,14 @@ export function rankRecords<T>(records: T[], q: Set<string>, text: (x: T) => str
   const scores = bm25(q, entries, corpus);
   const scored = records.map((x, i) => ({ x, score: scores.get(String(i)) ?? 0 })).filter((r) => r.score > 0);
   return scored.sort((a, b) => b.score - a.score).map((r) => r.x);
+}
+
+/** Reuse word counts across queries of the same fixed Q&A snapshot (#1961). */
+export function recordWordCounts() {
+  const known = new Map<string, ReturnType<typeof countWords>>();
+  return (text: string) => {
+    const counts = known.get(text) ?? countWords(text);
+    known.set(text, counts);
+    return counts;
+  };
 }

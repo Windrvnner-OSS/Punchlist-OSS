@@ -1,6 +1,7 @@
 # Command-line design
 
-`punchlist` is the public interface. `punchlist --help` lists the commands, and `punchlist <command> --help` explains
+`punchlist` is the public interface. `punchlist --version` prints the installed CLI version.
+`punchlist --help` lists the commands, and `punchlist <command> --help` explains
 its arguments and flags. The same command names, inputs, and defaults work from a terminal or a script.
 
 ## Names and results
@@ -15,24 +16,59 @@ its arguments and flags. The same command names, inputs, and defaults work from 
   including permanent identifiers and revisions where the command returns them. Scripts use those rather than
   matching text output.
 - Exit status `0` means success, `1` a refusal or failure, `2` invalid usage, and `3` approval is required.
+- Without a selected deal, `conflicts` lists firm checklist conflicts. With a deal, it includes that
+  deal's conflicts as well.
+- Finding reads and `items --standing` show linked questions in `asked`, with their IDs, numbers and statuses.
+  Checklist standing also includes each item's section and subsection when the item has those headings.
 
 ## Writes and approval
 
-A command sends submitted arguments or file contents to the host. A write can pass `--base <rev>` to notice if a
-record changed after it was read. Actions that need approval first describe what would change and return a receipt.
+Question references in writes accept the number shown by `questions` or the permanent ID. If a number matches
+more than one question, use the permanent ID. A command sends submitted arguments or file contents to the host.
+A write can pass `--base <rev>` to notice if a record, including a deal, changed after it was read.
+For `edit findings`, give only the fields to change. The CLI reads the finding and fills in the other fields.
+Its `--base <JSON>` takes a snapshot with `title`, `workstream`, and `body` instead of a revision.
+The host keeps changes to untouched fields and refuses conflicting changes to the same field.
+Actions that need approval first describe what would change and return a receipt.
 A separate `--approve <receipt>` call sends approval. Deal deletion also requires typing the deal name exactly.
 An approval is not permission to write over changes made after the preview.
 
 Successful writes that can be reversed return an operation identifier for `undo`. Use `status` to inspect pending
 work and `retry` or `discard` with its operation identifier. Records and operations are saved before success is
-returned.
+returned. `add deals`, `add questions`, and `add findings` also return the new record's permanent `id`.
+`add questions` returns its assigned `number`.
+
+Unsent text is kept on this PC: `keep text <target> <text>` saves it, `texts` reads every kept text in full with
+whether its record changed since, and `discard texts <target>` returns what it removes. `status` lists notices with
+their numbers and actions. `dismiss notices <number>` clears a notice, including a kept one, and `run notices
+<intent id>` runs the action it offers, once. `status` also lists each firm checklist list with who brought it in,
+when, and how many versions it has.
+
+## Host lifecycle
+
+`stop host` stops accepting work, waits for pending writes to be saved, and stops the local host.
+The next command that needs a host starts one. Add `--restart` to start the current build immediately or use
+the compatible replacement if another caller already started one. Both forms report a no-op if no host is running
+or if a stop is already in progress. A host with a different catalog wire version can still be stopped if it
+supports the lifecycle request.
+
+`add unresolved` shows new questions, proposed links with their fingerprints, and any points still needing Retry.
+One confirmation applies the whole batch. Use `--preview` to see the same lists without starting an apply.
+`retry unresolved` takes the keys in `out` and searches again. When retrying before applying, send the preview’s
+`points` and `links` so the retry preserves them. When retrying after applying, pass an empty points list and only
+the failed keys.
 
 ## Sign-in and files
 
 `login` reads a key through hidden input or stdin, never from an argument. A provider that uses account
-authorization can be selected with `login --sso`. For a ChatGPT account, open the returned link and use
-`login --callback` to enter the final browser address if loopback cannot reach the host. Keys and callback URLs never
-appear in command results.
+authorization can be selected with `login --sso`. For ChatGPT and configured North accounts, open the returned link
+and use `login --callback` to enter the final browser address if loopback cannot reach the host. Keys and callback
+URLs never appear in command results.
+
+If a command pauses because its credential was refused or expired, it prints one line on stderr. Run `punchlist login`
+in another terminal to let the command continue, or press Ctrl-C to stop waiting. `login --status` reports `waiting`
+while requests wait for new credentials. A failed renewal releases the pending command with a signed-out failure.
+Commands started while signed out do not wait.
 
 A path passed to the CLI for file intake is read by the caller. The host consumes a one-use file grant before
 applying the operation. File-producing commands accept paths explicitly, and source reads can return paths, file

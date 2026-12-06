@@ -6,7 +6,7 @@ import {
   dealQuestions, qaChanged, qaListed, qaVersions, qaWorkstreamChoices, sharedNumbers, type QaListStatus, type State,
 } from './state';
 
-export interface QuestionFilter {
+interface QuestionFilter {
   status?: QaListStatus;
   workstream?: string;
   text?: string;
@@ -17,16 +17,16 @@ export interface QuestionFilter {
  * What the Q&A list marks on a row: fields changed by the log, what each held before the log's value replaced it
  * (the app's value, kept aside), two versions, a number held twice.
  */
-export interface QuestionMarks {
+interface QuestionMarks {
   changed: string[];
   was: Record<string, string>;
   versions: string;
   sameNumber: boolean;
 }
 
-export type QuestionRow = Question & { marks: QuestionMarks };
+type QuestionRow = Question & { marks: QuestionMarks };
 
-export interface QaStatusCounts {
+interface QaStatusCounts {
   all: number;
   open: number;
   answered: number;
@@ -36,7 +36,7 @@ export interface QaStatusCounts {
 }
 
 /** How many of `rows` each Q&A status tab lists: saved statuses, and those changed by the log or in two versions. */
-export function qaStatusCounts(state: State, rows: Question[]): QaStatusCounts {
+function qaStatusCounts(state: State, rows: Question[]): QaStatusCounts {
   const counts = { all: rows.length, open: 0, answered: 0, closed: 0, changed: 0, versions: 0 };
   for (const question of rows) {
     counts[question.status]++;

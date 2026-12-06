@@ -12,7 +12,7 @@ import { Store } from '../../src/app/store';
 import { FIRM } from '../../src/app/state';
 import { disk, refuse, toAQuestion, quota } from '../adapters/memRepo';
 import { SetQuestionStatus, SetResponse } from '../../src/app/commands/questions';
-import { RequestDraft, ApplyDraft, DiscardDraft } from '../../src/app/commands/drafts';
+import { DiscardDraft } from '../../src/app/commands/drafts';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { MemoryLocal } from '../adapters/local';

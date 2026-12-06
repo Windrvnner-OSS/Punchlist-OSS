@@ -2,7 +2,7 @@
 // Previewing and applying "add all unresolved to Q&A" are actions: the preview phrases the points and writes no
 // operation; the apply takes the preview's data back, asks the model nothing, and reports what it wrote (#1627).
 import { describe, expect, it, vi } from 'vitest';
-import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
+import { ApplyUnresolved, PreviewUnresolved, prepareHostedUnresolved } from '../../src/app/actions/unresolved';
 import { changedSinceShown } from '../../src/app/addUnresolved';
 import { NOTHING_TO_ADD } from '../../src/app/commands/addUnresolved';
 import { CATALOG } from '../fixtures/catalogEntries';
@@ -22,19 +22,19 @@ const ALPHA = `${COVERING} Alpha`;
 const UNPHRASED = 'Finding 7';
 const phrased = (what: string) => `Please provide the evidence for this point: ${what}`;
 
-/** A large deal (2,000 questions, 150 findings, the mock checklist's gaps) with a stand-in phrase and covers. */
+/** A large deal with 2,000 questions, 150 findings, the mock checklist’s gaps and a stand-in model. */
 async function unresolvedDeal() {
   const made = make();
   const dealId = await largeDeal(made);
   const phrase = vi.fn<NonNullable<AiService['phrase']>>(async ({ items }) => ok(items.map(({ what }) =>
     (what === UNPHRASED ? null : phrased(what)))));
-  const covers = vi.fn<NonNullable<AiService['covers']>>(async ({ checks }) => ok(checks.map(({ question }) =>
-    question === COVERING)));
+  const asked = vi.fn<NonNullable<AiService['askedAlready']>>(async ({ point, questions }) =>
+    ok(point === ALPHA ? questions.find(({ text }) => text === COVERING)?.id ?? null : null));
   made.store.services.ai.phrase = phrase;
-  made.store.services.ai.covers = covers;
+  made.store.services.ai.askedAlready = asked;
   await made.store.dispatch(CreateFinding, { dealId, title: ALPHA, workstream: 'Legal' });
   await made.store.dispatch(CreateQuestion, { dealId, text: COVERING });
-  return { ...made, dealId, phrase, covers };
+  return { ...made, dealId, phrase, asked };
 }
 
 /** The preview's data, as a caller holds it between the two actions. */
@@ -47,11 +47,11 @@ async function previewOf(store: Store, dealId: string) {
 const questions = (store: Store, dealId: string) => dealQuestions(store.get(), dealId);
 
 describe('the unresolved actions in the catalog', () => {
-  it('are both in the catalog and neither asks first', () => {
+  it('are both in the catalog and only apply requires confirmation', () => {
     expect(CATALOG.find((entry) => entry.name === 'PreviewUnresolved')).toBe(PreviewUnresolved);
     expect(CATALOG.find((entry) => entry.name === 'ApplyUnresolved')).toBe(ApplyUnresolved);
     expect(PreviewUnresolved).toMatchObject({ kind: 'action', confirms: false });
-    expect(ApplyUnresolved).toMatchObject({ kind: 'action', confirms: false });
+    expect(ApplyUnresolved).toMatchObject({ kind: 'action', confirms: true });
   });
 });
 
@@ -65,30 +65,41 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     expect(targets.length).toBeGreaterThan(120);
     const unphrased = targets.find((point) => point.what === UNPHRASED)!;
     expect(preview.out).toEqual([unphrased]);
-    expect(preview.points).toEqual(targets.filter((point) => point !== unphrased).map((point) => ({
+    const draftable = targets.filter((point) => point !== unphrased && point.what !== ALPHA);
+    expect(preview.points).toEqual(draftable.map((point) => ({
       key: point.key, text: phrased(point.what), workstream: point.workstream, kind: point.kind,
     })));
     const alpha = targets.find((point) => point.what === ALPHA)!;
     const covering = questions(store, dealId).find((q) => q.text === COVERING)!;
     expect(preview.links).toEqual([{ point: alpha.key, questionId: covering.id, fingerprint: expect.any(String) }]);
-    expect(phrase.mock.calls.flatMap(([input]) => input.items)).toHaveLength(targets.length);
+    expect(phrase.mock.calls.flatMap(([input]) => input.items)).toHaveLength(targets.length - 1);
     expect(operations(store)).toBe(before);
     expect(questions(store, dealId)).toHaveLength(QUESTIONS + 1);
   });
 
-  it('applies the preview on another store, asking the model nothing; Undo takes it back', async () => {
-    const { store, dealId, phrase, covers } = await unresolvedDeal();
+  it('refuses a confirmation approved after the signed-in person changed', async () => {
+    const { store, dealId } = await unresolvedDeal();
     const preview = await previewOf(store, dealId);
-    const asked = [phrase.mock.calls.length, covers.mock.calls.length];
+    const prepared = await prepareHostedUnresolved(store, { dealId, ...preview });
+    if (!prepared.ok) throw new Error(prepared.error.message);
+    const state = store.get();
+    vi.spyOn(store, 'get').mockReturnValue({ ...state, user: { ...state.user!, name: 'Second analyst' } });
+    expect(await prepared.value.run()).toMatchObject({ ok: false, error: { message: 'Sign-in changed' } });
+  });
+
+  it('applies the preview on another store, asking the model nothing; Undo takes it back', async () => {
+    const { store, dealId, phrase, asked } = await unresolvedDeal();
+    const preview = await previewOf(store, dealId);
+    const beforeCalls = [phrase.mock.calls.length, asked.mock.calls.length];
     const fresh = await freshStore(store, dealId);
     expect(ApplyUnresolved.input.safeParse({ dealId, ...preview }).success).toBe(true);
     const applied = await ApplyUnresolved.run(fresh, { dealId, ...preview });
     if (!applied.ok) throw new Error(applied.error.message);
     // the linked point is linked, not asked again: every other phrased point is a new question
-    expect(applied.value).toMatchObject({ added: preview.points.length - 1, linked: 1 });
-    expect([phrase.mock.calls.length, covers.mock.calls.length]).toEqual(asked);
+    expect(applied.value).toMatchObject({ added: preview.points.length, linked: 1 });
+    expect([phrase.mock.calls.length, asked.mock.calls.length]).toEqual(beforeCalls);
     const after = questions(fresh, dealId);
-    expect(after).toHaveLength(QUESTIONS + 1 + preview.points.length - 1);
+    expect(after).toHaveLength(QUESTIONS + 1 + preview.points.length);
     const covering = after.find((q) => q.text === COVERING)!;
     expect(covering.linkedFinding).toBe(preview.links[0].point.slice('f:'.length));
     expect(after.some((q) => q.text === phrased(UNPHRASED))).toBe(false);
@@ -97,14 +108,14 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     expect(fresh.get().questions[covering.id].linkedFinding).toBeUndefined();
   });
 
-  it('leaves out a dropped point, and adds the linked point as a question when its link is dropped', async () => {
+  it('leaves out a dropped point, and leaves the linked point unresolved when its link is dropped', async () => {
     const { store, dealId } = await unresolvedDeal();
     const preview = await previewOf(store, dealId);
     const [dropped, ...points] = preview.points;
     const applied = await ApplyUnresolved.run(store, { dealId, points, links: [] });
     expect(applied.ok && applied.value).toMatchObject({ added: points.length, linked: 0 });
     const keys = new Set(unresolvedTargets(store.get(), dealId).map((point) => point.key));
-    expect([...keys].sort()).toEqual([dropped.key, preview.out[0].key].sort());
+    expect([...keys].sort()).toEqual([dropped.key, preview.out[0].key, preview.links[0].point].sort());
   });
 
   it('refuses, writing nothing, what changed since the preview, and a repeat of an apply', async () => {

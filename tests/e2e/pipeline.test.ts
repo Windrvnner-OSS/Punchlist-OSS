@@ -13,7 +13,6 @@ import {
   isVerifyAsk,
   isHearAsk,
   itemsIn,
-  listed,
   nth,
   escapeRegExp,
 } from '../backend/reviewKit';

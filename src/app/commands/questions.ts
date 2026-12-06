@@ -6,6 +6,7 @@ import {
 import { editQuestionField, setQuestionStatus, setResponse, checkQuestion, type QuestionField } from '../../domain/transitions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { nextQuestionNumber, sharedNumbers, type State } from '../state';
+import { snapshotTitle } from '../../domain/tombstoneTitle';
 import { sameWords } from '../../domain/importExport';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { AskOrigin, linksForAsk } from '../askSubmission';
@@ -27,7 +28,7 @@ const onChecklist = (state: State, dealId: string, id: string): boolean => {
   const rows = state.checklists[dealId]; return Array.isArray(rows) && rows.some((r) => r.id === id);
 };
 
-export const createQuestionInput = z.object({
+const createQuestionInput = z.object({
   dealId: DealId,
   text: z.string().default('').describe('The question as asked'),
   workstream: z.string().default('').describe('The workstream the question belongs to'),
@@ -73,6 +74,7 @@ export const CreateQuestion = define({
       priority: 'High',   // a question with no priority is High; a person can lower it
     });
     return ok({
+      created: { id, number: q.n },
       dealId: d.id,
       upserts: [{ kind: 'question', record: q, expectedRev: null }],
       index: { dealId: d.id, add: [{ kind: 'question', id }] },
@@ -268,7 +270,10 @@ export const DeleteQuestion = define({
   plan(state, input, ctx) {
     const q = state.questions[input.questionId];
     if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
-    const tomb = Tombstone.parse({ kind: 'question', dealId: q.dealId, id: q.id, title: q.text.slice(0, 120), at: ctx.at, actor: ctx.actor, snapshot: q });
+    const tomb = Tombstone.parse({
+      kind: 'question', dealId: q.dealId, id: q.id, title: snapshotTitle(q),
+      at: ctx.at, actor: ctx.actor, snapshot: q,
+    });
     return ok({
       dealId: q.dealId,
       upserts: [{ kind: 'tombstone', record: tomb, expectedRev: null }],
@@ -312,7 +317,7 @@ export const RestoreQuestion = define({
   },
 });
 
-export const useAsResponseInput = z.object({
+const useAsResponseInput = z.object({
   dealId: DealId,
   questionId: QuestionId,
   sources: z.array(Source).default([]).describe('The documents the answer cites'),

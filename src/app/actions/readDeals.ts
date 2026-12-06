@@ -1,4 +1,4 @@
-/** The deals a person has, and one deal by id or name, handed back as data (#1616). */
+/** The deals a person has, and one deal by ID, handed back as data (#1616). */
 import { z } from 'zod';
 import { byName } from '../../domain/order';
 import { defineAction } from '../action';
@@ -20,7 +20,7 @@ export const ListDeals = defineAction({
 
 export const GetDeal = defineAction({
   name: 'GetDeal',
-  description: 'Read one deal by its id or its name',
+  description: 'Read one deal by ID (the catalog resolves names)',
   confirms: false,
   input: z.object({ deal: dealField }),
   async run(store, input) {
@@ -34,7 +34,7 @@ export const ListAvailableDeals = defineAction({
   confirms: false,
   input: z.object({
     page: pageField,
-    text: z.string().optional().describe('Only deals with a word starting with this in the name or counterparty'),
+    text: z.string().optional().describe('A phrase from a word start in the deal name or counterparty'),
   }),
   async run(store, input) {
     const state = store.get();

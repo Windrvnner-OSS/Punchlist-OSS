@@ -37,7 +37,9 @@
  *
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
-import { namesMatch } from '../domain/names';
+import { checklistWorkstream, workstreamOf } from '../domain/workstreams';
+import { foldWhitespace, oneLine } from '../domain/whitespace';
+import { sleep as wait } from './sleep';
 import { personWrote } from '../domain/pastedQuestions';
 import { withoutDraftCredits } from './draftReply';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
@@ -52,16 +54,17 @@ import {
 import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
 } from '../ports';
-import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
+import { WORKSTREAMS, CHECK_REASON, type Finding, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import type { ToolMode } from './agent';
-import { withSignInCap } from './signInToken';
+import { trackBackground, withoutSignInRequest, withSignInCap } from './signInToken';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder } from './usageRecorder';
 import type { StoreKeeper } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
 import { familyBlock, visibleFamily } from './familyClues';
+import { meaningRecords } from './meaningRecords';
 import type { MeaningSearch } from './meaningSearch';
 import { emptyMeaningRanking, rankChatDocuments, rankMeaning, type DocumentRanking } from './meaningRanking';
 import type { DocRecord, Review } from './documents';
@@ -73,19 +76,18 @@ import { key } from '../domain/checklist';
 import { checkedRecords, readDealItems, UnreadCheckRecords } from './aiRepositoryReads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
-import { coversPrompt, readCovers, tagsFor } from './covers';
 import {
   readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
-import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LONG_ASK,
+import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK,
   withFewerChanges, type ChangeShare } from './limits';
 import { UNREAD_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
 import type { Compare } from './sameSplit';
-import { tokens, fold, indexWords } from './words';
+import { distinctWordOverlap, fold, searchTerms, tokens } from '../domain/words';
 import type { WordIndex } from './wordIndex';
 import { SENTENCE_CITATIONS } from './agentPrompts';
 import {
@@ -104,11 +106,12 @@ import type { ChangeList } from './convert';
 import type { DeckComment } from './deckComments';
 import { DIRECT_DECK } from './officeText';
 import { isSheetName } from '../domain/sheets';
+import { validatedLayout, type LayoutReply } from './layoutReply';
 import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import {
-  docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, promptIdsIn, sentAs, unknownIds,
+  docHandle, docsUnusable, namesOnlyShown, notGivenNote, promptIdsIn, sentAs, unknownIds,
   unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
 import { codeOf } from './agentKit';
@@ -116,7 +119,7 @@ import type { SendBack } from './reportTypes';
 import { fittedRead, readReassessment, readReassessmentRound, type ReadAgain } from './reassessReads';
 import { createListedSend } from './listedSend';
 import type {
-  DealDoc, FittedAnswer, FolderFound, Looked, QuestionRecord, Unusable,
+  DealDoc, FittedAnswer, FolderFound, Looked, Unusable,
 } from './agentKit';
 import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
@@ -139,12 +142,13 @@ import {
 } from './ownReads';
 import { retrier, type RetryOptions } from './retry';
 import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
+import { earlierQuestionSearch } from './earlierQuestionSearch';
 import {
   addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPrompt,
   jsonRepairPrompt, memoRatingsPrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
-  spreadsheetLayoutPrompt, suggestPrompt, withoutMarks, type Redo, type RiskDefinitions,
+  spreadsheetLayoutPrompt, suggestPrompt, withoutMarks,
 } from './fencedPrompts';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
@@ -153,6 +157,8 @@ export interface ChecklistItem {
   text: string;
   /** The item's section and subsection headings, when present. */
   heads?: string;
+  section?: string;
+  subsection?: string;
 }
 /**
  * What a deal is checked against. It is written by the firm and supplied from outside this code, in four layers: one
@@ -267,14 +273,12 @@ export interface Timing {
   retryEvery: number;
 }
 /** the design's times, from the control file; tests give short ones through `timing` */
-export const TIMING: Timing = {
+const TIMING: Timing = {
   lapse: control.timings.roundLapse, renew: control.timings.roundRenew, watch: control.timings.roundWatch,
   retryFirst: control.timings.roundRetryFirst, retryMax: control.timings.roundRetryMax, giveUp: control.timings.modelWait, retryEvery: control.timings.modelRetryEvery,
 };
 
 
-/** filler words left out when a question is matched to documents (the control file's list) */
-const STOP = new Set(control.lists.searchFiller.map((w) => w.toLowerCase()));   // matched against words in lower case
 
 /** the library's abbreviations, each with the first long name in its group: searched as their long forms too, as a deal's own short names are */
 const libraryShort: Record<string, string> = Object.fromEntries((control.lists.synonyms as string[][]).flatMap((g) => { const long = g.find((m) => /\s/.test(m) || !/^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)); return long ? g.filter((m) => m !== long && /^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)).map((m) => [m, long]) : []; }));
@@ -418,12 +422,6 @@ const UNSAVED = 'The finding it raised could not be saved.';
 const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample && f.sample.size > 0 && f.sample.overturned / f.sample.size > OVERTURNED ? f.sample : null);
 /** `weak` is a reply on an item that cannot be used: `why` says what is wrong with it, in words fit to send back, and `said` is what was sent */
 /** `where` are the places an "ok" rests on (none when the fast model was only asked whether an item still stands). On a weak reply, `why` is what the model is told and `reason` what a person is told if the item ends up not settled. */
-/** A workstream the model proposes is taken only from the firm's list, in its spelling; anything else is left blank for
- * a person to fill. */
-export function workstreamOf(value: unknown): string {
-  if (typeof value !== 'string') return '';
-  return WORKSTREAMS.find((workstream) => namesMatch(workstream, value)) ?? '';
-}
 const JSON_ONLY = 'Reply with one JSON object and nothing else.';
 /** the id a reply names among the ids shown, or null for "none" (the reply was checked by `namesOneShown`) */
 const namedId = (text: string, shown: readonly string[]) =>
@@ -559,21 +557,6 @@ function memoRiskReadOptions(escalate: string, ids: Set<string>, fit: Parameters
   };
 }
 
-/**
- * LaTeX-style notation in a text, which the model is told not to write (plain symbols such as
- * + − × ÷ * / = % are fine): the pieces found, none when there are none. A $ before a figure is money, not notation:
- * only $ around a formula counts.
- */
-export function notation(text: string): string[] {
-  const found = [
-    /\$\$[\s\S]+?\$\$/g,                                    // $$ … $$
-    /\$[^$\n]*[\\^_{}][^$\n]*\$/g,                          // $ … $ around something with markup in it
-    /\\[a-zA-Z]+(?:\{[^}]*\})*/g,                           // \frac{a}{b}, \times, \text{…}
-    /\\[()[\]]/g,                                           // \( \) \[ \]
-    /[A-Za-z0-9)\]}]+\s*[\^_]\s*\{[^}]*\}/g,                // x^{2}, DSCR_{min}
-  ].flatMap((re) => text.match(re) ?? []);
-  return [...new Set(found)];
-}
 const unreachable = (e: unknown) => (e as { code?: string })?.code === 'unreachable';
 
 /** North can refuse a native tool result with a 500 even after the connector's busy retries (#1886). */
@@ -745,7 +728,6 @@ export function nodeAi(o: AiOptions) {
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
   // ── the words a search compares ─────────────────────────────────────────────────────────────────────────────────────
-  const kept = (t: string) => tokens(t).filter((w) => !STOP.has(w)).map(fold);
   /** a short name as a search compares it: "O&M" and "PPAs" as "om" and "ppa" */
   const shortKey = (k: string) => fold(tokens(k).join(''));
   /** Short names are learned from paths, so edits to indexed words and descriptions leave the cache valid. */
@@ -761,7 +743,7 @@ export function nodeAi(o: AiOptions) {
     if (cached?.from === from) return;
     const learned = shortNamesIn(paths);
     const entries = Object.entries({ ...learned, ...libraryShort });
-    const map = new Map(entries.map(([key, value]) => [shortKey(key), kept(value)]));
+    const map = new Map(entries.map(([key, value]) => [shortKey(key), searchTerms(value)]));
     shorts.set(dealId, { from, map });
   }
   /**
@@ -771,7 +753,7 @@ export function nodeAi(o: AiOptions) {
   const words = (t: string, dealId?: string): Set<string> => {
     const long = dealId ? shorts.get(dealId)?.map : undefined;
     const out = new Set<string>();
-    for (const w of indexWords(t, STOP)) {
+    for (const w of searchTerms(t)) {
       out.add(w);
       for (const x of long?.get(w) ?? []) out.add(x);
     }
@@ -879,7 +861,7 @@ export function nodeAi(o: AiOptions) {
   const phraseKey = (x: PhrasePoint) => JSON.stringify([x.kind, x.what, x.need]);
   /** a point as one line of a `phrase` call: its kind, what is unresolved, and what would settle it */
   const phraseLine = (x: PhrasePoint) =>
-    `[${x.kind}] ${x.what.replace(/\s+/g, ' ')}${x.need ? ` — needed: ${x.need.replace(/\s+/g, ' ')}` : ''}`;
+    `[${x.kind}] ${foldWhitespace(x.what)}${x.need ? ` — needed: ${foldWhitespace(x.need)}` : ''}`;
   /** a point as a `phrase` call lists it: by its record id, never a per-prompt label, so parts count the id (#1162) */
   const phrasePromptLine = (x: PhrasePoint) => `${x.id}: ${phraseLine(x)}`;
   /** what `reword` asks for a part of a checklist (#1162) */
@@ -1036,7 +1018,7 @@ export function nodeAi(o: AiOptions) {
     run.leftOut = [];
   };
   /** a reply's text with its white space collapsed */
-  const clean = (t: unknown) => String(t ?? '').replace(/\s+/g, ' ').trim();
+  const clean = (t: unknown) => oneLine(String(t ?? ''));
   // #1739: Preview supplies the source bytes without adding an attachment to the deal.
   async function issuesListFile(input: Parameters<NonNullable<AiService['issuesList']>>[0]) {
     const { dealId, doc, bytes } = input;
@@ -1301,7 +1283,7 @@ export function nodeAi(o: AiOptions) {
     for (const id of add) asked.add(key(id));
     const miss = (id: string, was?: DocRecord) => missedDescription(dealId, id, was);
     const q = waiting.get(dealId) ?? { ids: [], run: null }; waiting.set(dealId, q); q.ids.push(...add);
-    q.run ??= costs.outsideRun(() => logged('describe', dealId, async () => {
+    q.run ??= withoutSignInRequest(() => costs.outsideRun(() => logged('describe', dealId, async () => {
       await null;                                                                // so that `q.run` is set before anything below can clear it
       try { while (q.ids.length) {
         const group = q.ids.splice(0, control.limits.describeAtOnce);
@@ -1324,7 +1306,7 @@ export function nodeAi(o: AiOptions) {
           for (const id of [...group, ...q.ids.splice(0)]) asked.delete(key(id)); break;
         }
       } } finally { q.run = null; }                                              // cleared in the same step as the queue is seen empty: a document queued after that starts a new round
-    }).catch(() => undefined));
+    }).catch(() => undefined)));
   }
   // ── third-party reports: every issue an outside advisor raises is a finding (reports.ts) ──
   const writes = { repo: o.repo, clock, announce: o.announce };
@@ -1395,9 +1377,7 @@ export function nodeAi(o: AiOptions) {
   function score(d: DocRecord, path: string, q: Set<string>, dealId: string): number {
     const terms = [path, d.name, ...(d.words ?? []), d.summary ?? '', ...(d.keywords ?? [])];
     const have = words(terms.join(' '), dealId);
-    let count = 0;
-    for (const word of q) if (have.has(word)) count++;
-    return count;
+    return distinctWordOverlap(q, have);
   }
   /**
    * How well each of a deal's documents answers to these words, by document id. With this PC's word index: name and folder
@@ -1875,7 +1855,11 @@ export function nodeAi(o: AiOptions) {
     },
     readPage: (deals, model, ask, docs) =>
       readSearchPage({ left: o.searchCalls ?? control.limits.searchCalls }, deals, model, ask, docs),
-    findings: async (d) => (await live<{ title?: string; body?: string[]; status?: string }>('finding', d))?.map((f) => ({ title: String(f.title ?? ''), body: strings(f.body), status: String(f.status ?? 'open') })) ?? null,
+    recordMeaning: o.meaning && meaningRecords(o.meaning),
+    findings: async (d) => (await live<Pick<Finding, 'id' | 'title' | 'body' | 'status'>>('finding', d))
+      ?.map((f) => ({
+        id: f.id, title: String(f.title ?? ''), body: strings(f.body), status: String(f.status ?? 'open'),
+      })) ?? null,
     questions: (d) => live('question', d),
     dealName: async (dealId) => {
       const read = await settled(() => o.repo.get('deal', dealId));
@@ -1897,6 +1881,7 @@ export function nodeAi(o: AiOptions) {
   };
   /** the chat agent */
   const agent = chatAgent(agentKit, agentOpts);
+  const earlierSearch = earlierQuestionSearch(agentKit, agentOpts, retried);
 
   /** A memo correction that does not fit goes to Thorough with the original request (#659). */
   async function askCorrection(input: Ask, keys: string[], shape: string) {
@@ -2259,7 +2244,7 @@ export function nodeAi(o: AiOptions) {
   const guards = new Map<string, () => Promise<void>>();
   async function say(dealId: string, line: Omit<CheckLine, 'v' | 'at' | 'n'>, unguarded = false) {
     // only what a batch settles is held back when the PC has slept or rejoined: lines that say who is in a round, and what it is, are always written
-    const settles = line.item || line.looked || line.glanced || line.verified || line.sample || line.skipped;
+    const settles = line.item || line.looked || line.verified || line.sample || line.skipped;
     if (!unguarded && settles) await guards.get(dealId)?.();
     if (!seen.has(dealId)) await lines(dealId);
     const n = (seen.get(dealId) ?? 0) + 1; seen.set(dealId, n);
@@ -2509,35 +2494,6 @@ export function nodeAi(o: AiOptions) {
       q.id !== questionId && !!q.text?.trim() && !!q.response?.trim() && typeof q.n === 'number'
       && (q.status === 'answered' || q.status === 'closed'));
   }
-  /** what the chat agent's loop is told when it looks for earlier responses: it has the Q&A log and nothing else */
-  const EARLIER_RULES = 'You are looking through a deal\'s Q&A log for responses already given to a question like the '
-    + 'one you are asked about. Search it with "what": "qa", in your own words, as often as you need. Then answer '
-    + 'with only the ids, exactly as listed, of the questions that already ask what this question asks, one on '
-    + 'each line, so that their response answers it as it is asked. A question that only touches the same '
-    + 'subject does not count. When none does, answer "None." and nothing else.';
-  /** the kit the chat agent is given to look for earlier responses: the questions a draft may reuse, no documents */
-  const earlierKit = (pool: Reusable[]): AgentKit => ({
-    ...agentKit,
-    questions: async () => pool as QuestionRecord[],
-    records: () => [],
-    ranking: async () => ok({ rows: [], meaning: null }),
-    folder: async () => ({ folders: [], docs: [], near: [] }),
-    brief: async () => ok([]),
-    rules: EARLIER_RULES,
-  });
-  type EarlierAnswer = { text: string; named: string[]; research: { steps: { kind: string; done: boolean }[] } };
-  /**
-   * whether an earlier-responses answer is in the asked form, after a completed search: each line is "None." or the
-   * id of a question in `pool` that the model wrote (the chat shows an id as "Q12", but a number it wrote itself is
-   * not an id)
-   */
-  const usableEarlier = (a: EarlierAnswer, pool: Reusable[]) =>
-    a.research.steps.some((step) => step.kind === 'search' && step.done)
-    && a.named.every((id) => pool.some((q) => q.id === id))
-    && a.text.split('\n').filter((line) => line.trim() && line.trim() !== 'None.').length === a.named.length;
-  /** what makes an earlier-responses answer unusable: the reason when it names a question outside `pool` (#1665) */
-  const unusableEarlier = (a: EarlierAnswer, pool: Reusable[]) =>
-    idsNotGiven(a.named.filter((id) => !pool.some((q) => q.id === id))) || !usableEarlier(a, pool);
   /**
    * The responses on a deal to questions that ask what this one asks, in the order the model named them (#1571): the
    * chat agent's loop (agent.ts) searches the Q&A log with its own queries, among only the questions in `pool`. No
@@ -2546,21 +2502,12 @@ export function nodeAi(o: AiOptions) {
    */
   async function earlierOn(dealId: string, text: string, pool: Reusable[], model: string): Promise<Result<Alike[]>> {
     if (!pool.length) return ok([]);
-    const question = {
-      deals: [dealId], withDeal: false, model, about: '', history: '', must: {},
-      message: `The question: ${asData(text)}`,
-    };
-    // an answer given in another form, or before any search, is asked again like an empty reply (retry.ts)
-    const tries = reasonedTries();
-    const found = await retried(
-      () => chatAgent(earlierKit(pool), agentOpts).answer({ ...question, message: question.message + tries.reason }),
-      (r) => tries.failed(r.ok && unusableEarlier(r.value, pool)),
-    );
-    if (!found.ok || !usableEarlier(found.value, pool)) {
-      const unreachable = !found.ok && found.error.kind === 'unreachable';
-      return fail(unreachable ? found.error : { kind: 'failed', message: 'Earlier responses could not be searched' });
+    const found = await earlierSearch.responses(dealId, text, pool, model);
+    if (!found.ok) {
+      return found.error.kind === 'unreachable'
+        ? found : fail({ kind: 'failed', message: 'Earlier responses could not be searched' });
     }
-    return ok([...new Set(found.value.named)].flatMap((id) => pool.filter((q) => q.id === id)).map((q) => ({
+    return ok(found.value.flatMap((id) => pool.filter((q) => q.id === id)).map((q) => ({
       id: q.id,
       n: q.n,
       text: q.text,
@@ -2612,7 +2559,7 @@ export function nodeAi(o: AiOptions) {
   }
   async function readLayout(prompt: string) {
     try {
-      const reply = await askJson<{ sheet?: unknown; headerRow?: unknown; fields?: unknown }>({
+      const reply = await askJson<LayoutReply>({
         kind: 'layout', model: (await models()).fast, system: JSON_ONLY, prompt,
       }, ['sheet', 'headerRow', 'fields']);
       return ok(reply);
@@ -2934,36 +2881,14 @@ export function nodeAi(o: AiOptions) {
       // the card shows the line as the model wrote it
       return ok({ verdict, why: prose(reply!.why)[0] ?? '' });
     },
-    /**
-     * Whether open questions already ask for what unresolved points lack (#1218), in parts sized from the model's
-     * limits (covers.ts): the standard model judges each pair from its two texts, and code reads its reply.
-     */
-    async covers(i) {
-      if (!i.checks.length) return ok([]);
-      let model: string;
-      try { model = (await models()).standard; } catch (e) { return failure(e, UNREACHED); }
-      const texts = i.checks.map((x) => `${x.point} ${x.question}`);
-      const size = partSize({
-        cap: control.limits.checklistBatch, out: control.limits.glanceReplyTokens, outLimit: outLimit(model),
-        in: tokensEach(texts), inLimit: inLimit(model),
-      });
-      const done = await inParts(i.checks, size, async (part) => {
-        const tags = tagsFor(part.length);
-        const prompt = coversPrompt(tags, part);
-        let reply: { items?: unknown } | null;
-        let cut = false;
-        try { reply = await askJson({ kind: 'covers', split: true, model, system: JSON_ONLY, prompt }, ['items']); }
-        catch (e) {
-          if (!isCutOff(e)) throw e;
-          cut = true;
-          reply = (e as { partial?: { items?: unknown } | null }).partial ?? null;
-        }
-        if (!cut && !Array.isArray(reply?.items)) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
-        const got = readCovers(reply?.items, tags, cut);
-        return { got, ...(cut ? { cut: range(0, part.length).filter((k) => !got.has(k)) } : {}) };
-      });
-      if (done.stopped !== undefined && !done.got.size) return stoppedOn(done.stopped);
-      return ok(i.checks.map((_, k) => done.got.get(k) ?? null));
+    async askedAlready({ dealId, point, questions }) {
+      if (!questions.length) return ok(null);
+      try {
+        const { standard } = await models();
+        return await earlierSearch.asked(dealId, point, questions, standard);
+      } catch (error) {
+        return failure(error, UNREACHED);
+      }
     },
     /**
      * Which open questions an answer addresses (#1120): the standard model reads the answer and the questions, each by
@@ -3094,7 +3019,7 @@ export function nodeAi(o: AiOptions) {
       const n = i.items.length; const total = n + i.against.length;
       const asked = i.only ? [...new Set(i.only)].filter((a) => Number.isInteger(a) && a >= 0 && a < n).sort((a, b) => a - b) : range(0, n);
       const parts = inBatches(asked, control.limits.sameBatch).map((mine) => ({ mine, rest: unasked(mine, total) }));
-      const text = (g: number) => (g < n ? i.items[g] : i.against[g - n]).replace(/\s+/g, ' ');
+      const text = (g: number) => foldWhitespace(g < n ? i.items[g] : i.against[g - n]);
       const out: { a: number; b: number; inAgainst: boolean; why: string }[] = []; const seen = new Set<string>();
       let answered = false, stop: 'unreachable' | 'failed' | null = null;
       const lost = new LostItems();
@@ -3179,7 +3104,9 @@ export function nodeAi(o: AiOptions) {
       if (!read.length) return fail({ kind: 'failed', message: 'No points were found in it' });
       // a point the list numbers nothing is known by its place
       const points = read.map((p, k) => ({ ...p, n: p.n.trim() ? p.n : String(k + 1) }));
-      const fs = i.findings.map((f) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`);
+      const full = (f: { title: string; text?: string }) =>
+        `${foldWhitespace(f.title)}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`;
+      const fs = i.findings.map(full);
       const sorted = new Map<number, { title: string; workstream: string; same?: { finding: string } | { point: number } }>();
       // A part's call holds its own points, every point before them (an earlier point it may repeat) and the findings, so
       // it grows with the list and the deal. It is sized to the input limit, in steps taken only when the fuller
@@ -3188,7 +3115,7 @@ export function nodeAi(o: AiOptions) {
       // leaves too little room. The part's own points are always given whole, so a part fits whatever the list's length
       // and the deal's, and the calls grow only with the words sent.
       const budget = Math.floor((inLimit(fast) * control.limits.partShare) / 100);
-      const titles = i.findings.map((f) => f.title.replace(/\s+/g, ' '));
+      const titles = i.findings.map((f) => foldWhitespace(f.title));
       const opening = (t: string) => { const w = t.split(' '); return w.length > 12 ? `${w.slice(0, 12).join(' ')}…` : t; };
       type Share = [number, number];                                                       // findings from, to (level 3)
       const promptOf = (mine: number[], level: number, share?: Share) => {
@@ -3247,8 +3174,7 @@ export function nodeAi(o: AiOptions) {
         for (const row of rows) {
           const k = (int(row?.p) ?? 0) - 1;
           // none of the firm's: left blank for a person, as a new finding's is (decisions)
-          const proposedWorkstream = clean(row?.workstream);
-          const workstream = i.workstreams.find((name) => namesMatch(name, proposedWorkstream)) ?? '';
+          const workstream = workstreamOf(row?.workstream, i.workstreams);
           if (!own.has(k)) continue;
           // the finding's title is the point's own text, never a model's wording (#1026)
           const title = points[k].text;
@@ -3275,7 +3201,6 @@ export function nodeAi(o: AiOptions) {
       // A "same" named from opening words or titles may be the wrong one: two points can open
       // alike and ask opposite things, as can a revised point and the finding its first version made. Each is confirmed in a call that shows both in full, a part at a time (parts.ts); one not confirmed, or
       // cut off even alone, is not joined, and its point becomes a finding of its own. A call that fails fails the import.
-      const full = (f: { title: string; text?: string }) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`;
       const byId = new Map(i.findings.map((f) => [f.id, f]));
       const pairs = [...loose].sort((a, b) => a - b).map((k) => { const same = sorted.get(k)!.same!; return { k, a: points[k].text, b: 'finding' in same ? `the finding ${full(byId.get(same.finding)!)}` : `the earlier point ${points[same.point].text}` }; });
       if (pairs.length) {
@@ -3289,21 +3214,17 @@ export function nodeAi(o: AiOptions) {
     async layout(i) {
       const read = await readLayout(spreadsheetLayoutPrompt(i.fileName, i.sheets, i.fields));
       if (!read.ok) return read;
-      const reply = read.value;
-      const headerRow = int(reply?.headerRow); const sheet = i.sheets.find((s) => s.name === reply?.sheet) ?? i.sheets.find((s) => typeof reply?.sheet === 'string' && s.name.trim().toLowerCase() === reply.sheet.trim().toLowerCase()); const row = sheet && headerRow !== null ? sheet.rows[headerRow - sheet.first] : undefined;
-      if (!sheet || !row) return fail({ kind: 'failed', message: 'No table found' });
-      const fields: Record<string, string> = {}; const on = new Set(row.map((c) => c.trim()));
-      for (const [k, v] of Object.entries((reply!.fields && typeof reply!.fields === 'object' ? reply!.fields : {}) as Record<string, unknown>)) if (i.fields.includes(k) && typeof v === 'string' && on.has(v.trim())) fields[k] = v.trim();       // only headings that are really in that row
-      return Object.keys(fields).length ? ok({ sheet: sheet.name, headerRow: headerRow!, fields }) : fail({ kind: 'failed', message: 'No table found' });
+      return validatedLayout(read.value, i.sheets, i.fields);
     },
   };
 
   type Asked = { id: string; n?: number; text?: string; response?: string; respondedBy?: string; responded?: string; linkedFinding?: string; provenance?: { origin?: string } };
-  const saidOf = (q: Asked) => createHash('sha256').update(String(q.response ?? '').replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16);
+  const saidOf = (q: Asked) =>
+    createHash('sha256').update(oneLine(String(q.response ?? ''))).digest('hex').slice(0, 16);
   /** the questions with their responses, each labeled by its id, never its number (#1105) */
   const responseLines = (qs: Asked[]) => qs.map((q) => {
-    const asked = `${q.id}: ${String(q.text ?? '').replace(/\s+/g, ' ').trim()}`;
-    return `${asked}\n${responseHeader(q)}: ${q.response!.replace(/\s+/g, ' ').trim()}`;
+    const asked = `${q.id}: ${oneLine(String(q.text ?? ''))}`;
+    return `${asked}\n${responseHeader(q)}: ${oneLine(q.response!)}`;
   }).join('\n');
   /** A deal's answered questions, by number, for a deal whose findings were already read. */
   async function answered(dealId: string): Promise<Asked[]> {
@@ -3595,7 +3516,9 @@ export function nodeAi(o: AiOptions) {
     // An item whose id has changed but whose wording has not (the checklist was brought in again) is the same item. What was
     // recorded under the old id is carried to the new one, without asking anything, so that it is not checked again and
     // cannot raise its finding a second time. Only an old id that is no longer on the list is carried from.
-    { const ids = new Set(list.map((it) => it.id)); const same = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ');
+    {
+      const ids = new Set(list.map((it) => it.id));
+      const same = (t: string) => foldWhitespace(t.trim().toLowerCase());
       const left = new Map<string, CheckLine>(); for (const [id, l] of latest) if (!ids.has(id) && l.text && l.result) left.set(same(l.text), l);
       for (const it of list) { if (latest.has(it.id)) continue; const l = left.get(same(it.text)); if (!l) continue; left.delete(same(it.text));
         const { v: _v, at: _at, n: _n, ...rest } = l; const line = { ...rest, item: it.id, text: it.text };
@@ -3704,7 +3627,8 @@ export function nodeAi(o: AiOptions) {
       const id = fixed ?? `f_${(o.newId ?? ulid)()}`; const now = clock();
       // a closed finding never takes a new problem; the new one names it
       const data = {
-        id, dealId, rev: 0, createdAt: now, updatedAt: now, title: f.title, workstream: f.workstream, status: 'open',
+        id, dealId, rev: 0, createdAt: now, updatedAt: now, title: f.title, status: 'open',
+        workstream: f.workstream || checklistWorkstream(it), aiWorkstream: true,
         raisedAt: now, body: f.body, sources: f.sources, origin: 'ai', note: '', reviewed: null, updated: false,
         itemId: it.id, ...(same?.state === 'closed' ? { earlier: same.id } : {}),
       };
@@ -4221,7 +4145,7 @@ export function nodeAi(o: AiOptions) {
   function arrivalLines(dealId: string, part: DocRecord[]): string[] {
     const path = whereIn(dealId);
     return part.map((rec) => {
-      const detail = rec.summary ? ` — ${rec.summary.replace(/\s+/g, ' ')}`
+      const detail = rec.summary ? ` — ${foldWhitespace(rec.summary)}`
         : rec.words?.length ? ` — words: ${rec.words.join(', ')}` : '';
       return `${rec.docId}: ${path(rec)}${detail}`;
     });
@@ -4662,7 +4586,8 @@ export function nodeAi(o: AiOptions) {
   const nowMs = o.now ?? (() => Date.parse(clock()));
   /** how often a PC waiting on the log looks again */
   const poll = Math.min(T.watch, 500);
-  const sleep = (ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); (t as { unref?: () => void }).unref?.(); });
+  // A round waiting on other PCs must not hold this process open.
+  const sleep = (ms: number) => wait(ms, false);
   const STALE = Object.assign(new Error('This PC slept or rejoined since it took this work'), { kind: 'stale' });
   const NOT_SYNCING = 'This PC is not syncing with the Punchlist folder, so it has stopped its part of the check. You will be told how the check ended once syncing resumes.';
   const NOT_STARTED = 'This PC is not syncing with the Punchlist folder, so the check has not started yet. It starts once syncing resumes.';
@@ -4704,7 +4629,7 @@ export function nodeAi(o: AiOptions) {
   (heart as { unref?: () => void }).unref?.();
   const preparing = new Set<string>();                                           // openings this PC is preparing now
   const background = new Set<Promise<unknown>>();
-  const later = (go: () => Promise<unknown>) => { const p = go().catch(() => undefined); background.add(p); void p.finally(() => background.delete(p)); };
+  const later = (go: () => Promise<unknown>) => trackBackground(background, go);
   const observers = new Map<string, Observer>();
   const observerOf = (dealId: string) => {
     let ob = observers.get(dealId);
@@ -4892,7 +4817,7 @@ export function nodeAi(o: AiOptions) {
     mine.set(dealId, next);
     await renew(dealId, R);
     if (mine.get(dealId) !== next) return;
-    const timer = setInterval(() => void tick(dealId), T.watch);
+    const timer = withoutSignInRequest(() => setInterval(() => void tick(dealId), T.watch));
     (timer as { unref?: () => void }).unref?.();
     next.timer = timer;
   }

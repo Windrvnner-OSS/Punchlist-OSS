@@ -136,16 +136,15 @@ describe('the firm’s checklist and each deal’s items', () => {
     const got = unresolvedPoints(st(), a);
     // the model gap has a question already; the finding and two gaps do not
     expect(got.points.map((p) => [p.kind, p.what])).toEqual([['finding', f.title], ['gap', texts[0]], ['gap', texts[1]]]);
-    // no link is approved yet; the insurance gap's question names all its words: a candidate for the model's check
-    expect(got.links).toEqual([]);
-    expect(got.candidates.map((c) => [c.point.key, c.q.n, c.confidence])).toEqual([['i:' + insurance, 1, 100]]);
+    expect(got.pool.map(({ n }) => n)).toEqual([1]);
     // a turned-off item keeps its last result in the rows, but is not offered (as the Checklist page drops it), nor is a finding raised on it
     const off = (x: ReturnType<typeof st>, id: string) => ({ ...x, items: { ...x.items, [id]: { ...x.items[id], off: true } } });
     expect(unresolvedPoints(off(st(), direct), a).points.map((p) => p.what)).toEqual([f.title, texts[1]]);
     expect(unresolvedPoints({ ...off(st(), direct), findings: { ...st().findings, [f.id]: { ...f, itemId: direct } } }, a).points.map((p) => p.what)).toEqual([texts[1]]);
     // the person keeps two new questions and the link; the store must see the checklist to check the items
     (A.store as any).set(st());
-    const { q, point } = got.candidates[0];
+    const [q] = got.pool;
+    const point = got.points.find(({ itemId }) => itemId === insurance)!;
     const approval = linkApproval({ q, point });
     const r = await A.store.dispatch(AddUnresolved, {
       dealId: a,
@@ -589,8 +588,8 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     expect(new Set(allHits(A.store.get(), 'lease term').map((h) => h.key)).size).toBe(4);    // the same wording in two deals is two hits, each its own key
     // the words in their order, as elsewhere in search
     expect(allHits(A.store.get(), 'collateral lender')).toEqual([]);
-    // across a hyphen, as elsewhere in search
-    expect(allHits(A.store.get(), 'inter-connection').map((h) => h.where))
+    expect(allHits(A.store.get(), 'inter-connection')).toEqual([]);
+    expect(allHits(A.store.get(), 'interconnection').map((h) => h.where))
       .toEqual(['Project Proseware', 'Project Wingtip']);
   });
 
@@ -618,11 +617,13 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     const s = { ...s0, items };
     expect(Object.keys(items).length).toBe(20000);
     const time = (q: string) => { const t0 = performance.now(); const n = allHits(s, q).length; return [performance.now() - t0, n] as const; };
-    const [first] = time('l'); expect(first).toBeLessThan(1500);                               // the first keystroke folds every wording once
+    // This includes grouping the checklist items.
+    const [first] = time('l');
+    expect(first).toBeLessThan(1500);
     const [ms, n] = time('lease term');
     expect(n).toBe(10 * parts.length * ITEMS.filter((x) => /lease term/i.test(x.t)).length);
     expect(ms).toBeLessThan(150);
-    // the broad first letters, which match most of the 20,000 wordings, once they are folded: each keystroke stays quick
+    // the broad first letters, which match most of the 20,000 wordings: each keystroke stays quick
     // (the best of three, so a busy machine's pauses are not counted as search's)
     const once = (q: string) => {
       const t0 = performance.now();

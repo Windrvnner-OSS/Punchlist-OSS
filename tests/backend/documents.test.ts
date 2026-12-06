@@ -7,7 +7,7 @@ import fs from 'node:fs'; import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PassThrough } from 'node:stream';
 import { spawnSync } from 'node:child_process';
-import { sheetPart } from '../../src/domain/sheets';
+import { cellText, sheetPart } from '../../src/domain/sheets';
 import { nodeDocuments, docIdFor, hashBytes, walk } from '../../src/backend/documents';
 import { roomPath, ATTACHED } from '../../src/backend/roomPath';
 import {
@@ -271,12 +271,15 @@ describe('documents on real folders', () => {
       const root = tmp(); const vdr = path.join(root, 'vdr');
       for (let i = 0; i < 100; i++) put(vdr, `doc ${i}.pdf`, pdf(`document ${i}`));
       const types = ['pdf', 'docx', 'xlsx', 'csv', 'txt', 'msg'];
-      for (let i = 0; i < 60; i++) put(vdr, `empty ${i}.${types[i % types.length]}`, '');
+      const names = Array.from({ length: 60 }, (_, index) => `empty ${index}.${types[index % types.length]}`);
+      for (const name of names) put(vdr, name, '');
       put(vdr, 'empty without extension', '');
       const a = pc(root, 'office');
       for (let run = 0; run < 2; run++) {
         const log = (await indexAll(a, vdr)).log;
-        expect(log).toContainEqual(expect.stringMatching(/^61 files are empty: empty 0\.pdf, empty 1\.docx, .* and 56 more$/));
+        const empty = log.find((line) => line.startsWith('61 files are empty: '));
+        expect(empty?.slice('61 files are empty: '.length).split(', ').sort())
+          .toEqual([...names, 'empty without extension'].sort());
         // an empty file is named once: not again as unread, not paged, or without text
         expect(log.filter((line) => !/^Indexed |^61 files are empty/.test(line))).toEqual([]);
       }
@@ -740,8 +743,6 @@ describe('documents on real folders', () => {
   // A Word file with every kind of tracked change: a word replaced, a paragraph break deleted, text moved, a table row deleted and
   // one inserted, a whole paragraph deleted, formatting changed, a change in the footer, and a comment.
   const TRACKED = new Uint8Array(fs.readFileSync(path.join(__dirname, 'fixtures', 'Tracked.docx')));
-  const KEPT = ['The lock-up ratio is 1.15x from financial close.', 'First half of a sentence joined to its second half.', 'MOVEDSENTENCE new place.', 'INSERTEDROW', 'Tranche C', 'Commented sentence.', 'Last line, unchanged.', 'FOOTERNEW'];
-  const GONE = ['1.10x', 'MOVEDSENTENCE old place', 'DELETEDROW', '999', 'WHOLEPARAGRAPHGONE', 'FOOTEROLD', 'COMMENTTEXT'];
   it.skipIf(!hasOffice)(
     'LibreOffice shows a file\'s tracked changes as markup, deleted words and all, and prints no comments',
     async () => {
@@ -1266,15 +1267,81 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
   });
 
   it('a spreadsheet is shown as the cells around the one cited', async () => {
-    const v = { kind: 'sheet', name: 'Model v12.xlsx', ...sheetPart(MODEL_SHEETS, 'Debt!B20') };
+    const v = { kind: 'sheet', name: 'Model v12.xlsx', ...sheetPart(MODEL_SHEETS, 'Debt!B20')! };
     expect(v.cell).toBe('B20'); expect(v.cols).toEqual(['A', 'B', 'C']); expect(v.rows.map((r) => r.r)).toEqual(Array.from({ length: 17 }, (_, i) => 12 + i));
     expect(v.rows.find((r) => r.r === 20)!.cells).toEqual(['Line 20', '20', '30']);
-    expect(sheetPart(MODEL_SHEETS, "'debt'!C2").rows[0]).toEqual({ r: 1, cells: ['Line 1', '1', '1.5'] });
-    const top = sheetPart(MODEL_SHEETS, 'Debt'); expect(top.cell).toBeUndefined(); expect(top.rows.length).toBe(40);
-    // nothing recognizable: the first sheet, from the top
-    expect(sheetPart(MODEL_SHEETS, 'p. 3').rows[0].cells).toEqual(['Cover']);
+    expect(sheetPart(MODEL_SHEETS, "'debt'!C2")?.rows[0]).toEqual({ r: 1, cells: ['Line 1', '1', '1.5'] });
+    const top = sheetPart(MODEL_SHEETS, 'Debt');
+    expect(top?.cell).toBeUndefined();
+    expect(top?.rows).toHaveLength(40);
     const { root, vdr } = room(); const a = pc(root, 'office'); await indexAll(a, vdr);
     expect(val(await a.docs.page('d1', { doc: 'Model v12.xlsx', docId: idOf(MODEL) }, 'Debt!B20'))).toEqual(v);
+  });
+
+  it('reads only the worksheet named in a citation', () => {
+    const sheets = [
+      { name: 'Summary', grid: [['Total debt', '900']] },
+      { name: 'Capex', grid: [['Capital costs', '150']] },
+      { name: "Owner's  Costs · Net", grid: [['Capital costs', '125']] },
+      { name: 'Q1 · Budget', grid: [['Capital costs', '135']] },
+    ];
+    const summary = { r: 1, cells: ['Total debt', '900'] };
+    const capex = { r: 1, cells: ['Capital costs', '150'] };
+    expect(cellText(sheets, 'Model!B1')).toBeNull();
+    expect(sheetPart(sheets, 'Model!B1')).toBeNull();
+    expect(sheetPart(sheets, 'Model')).toBeNull();
+    expect(sheetPart(sheets, 'p. 3')).toBeNull();
+    expect(sheetPart(sheets, '')?.rows[0].cells).toEqual(['Total debt', '900']);
+    const first = sheetPart(sheets, 'B1');
+    expect(first?.cell).toBe('B1');
+    expect(first?.rows[0]).toEqual(summary);
+    expect(cellText(sheets, 'CAPEX!$B$1')).toBe('150');
+    const selected = sheetPart(sheets, 'CAPEX!$B$1');
+    expect(selected?.cell).toBe('B1');
+    expect(selected?.rows[0]).toEqual(capex);
+    const cited = "'Owner''s  Costs · Net'!B1";
+    expect(cellText(sheets, cited)).toBe('125');
+    expect(sheetPart(sheets, cited)?.rows[0].cells).toEqual(['Capital costs', '125']);
+    expect(sheetPart(sheets, cited.replace('  ', ' '))).toBeNull();
+    expect(sheetPart(sheets, "'Q1 · Budget'!B1")?.rows[0].cells).toEqual(['Capital costs', '135']);
+  });
+
+  it('uses the qualified cell before a note unless the middle dot is quoted', () => {
+    const sheets = [
+      { name: 'A', grid: [['First worksheet', '900']] },
+      { name: 'A!B1 · C', grid: [['150', 'Second worksheet']] },
+    ];
+    expect(cellText(sheets, 'A!B1 · C!A1')).toBe('900');
+    expect(sheetPart(sheets, 'A!B1 · C!A1')?.rows[0].cells).toEqual(['First worksheet', '900']);
+    expect(cellText(sheets, "'A!B1 · C'!A1")).toBe('150');
+    expect(sheetPart(sheets, "'A!B1 · C'!A1")?.rows[0].cells).toEqual(['150', 'Second worksheet']);
+    expect(cellText(sheets, "'A'!B1 · C!A1")).toBe('900');
+  });
+
+  it('can open a valid citation past 140,000 worksheet rows', () => {
+    const grid = Array.from({ length: 140_001 }, (_, index) =>
+      index === 140_000 ? ['Committed capex', '150'] : ['Monthly forecast']);
+    const shown = sheetPart([{ name: 'Capex', grid }], 'Capex!B140001');
+    expect(shown?.cell).toBe('B140001');
+    expect(shown?.rows.find(({ r }) => r === 140_001)?.cells).toEqual(['Committed capex', '150']);
+  });
+
+  it('refuses an explicit worksheet that the document does not contain, including in CSV', async () => {
+    const { root, vdr } = room();
+    const csv = Buffer.from('Total debt,900');
+    put(vdr, 'Debt.csv', csv);
+    const a = pc(root, 'office');
+    const read = (doc: string, bytes: Uint8Array, loc: string) => a.docs.page('d1', { doc, docId: idOf(bytes) }, loc);
+    await indexAll(a, vdr);
+    for (const loc of ['Model!B1', 'Model']) {
+      expect(await read('Model v12.xlsx', MODEL, loc)).toEqual({
+        ok: false, error: { kind: 'invalid', message: 'The requested sheet does not exist.' },
+      });
+    }
+    expect(await read('Debt.csv', csv, 'Debt!B1')).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+    const listed = val(await read('Debt.csv', csv, 'SHEET1!B1'));
+    expect(listed).toMatchObject({ kind: 'sheet', cell: 'B1' });
+    expect(listed.kind === 'sheet' && listed.rows[0].cells).toEqual(['Total debt', '900']);
   });
 
   it('an attached spreadsheet not read is named, and read by the next run and the next freshen (#427)', async () => {

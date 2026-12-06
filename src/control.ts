@@ -145,7 +145,7 @@ const awsRegionProblem = (value: string) => !value || /^[a-z]{2}(?:-[a-z0-9]+)+-
 
 // ---- the values -----------------------------------------------------------------------------------------------------
 
-const outsideAccess = flag(false, 'Allow outside clients to connect to the test host after rebuilding (#1739).');
+const outsideAccess = flag(false, 'Allow outside clients to connect to the host after rebuilding (#1739).');
 
 const SPEC = {
   firm: {
@@ -268,9 +268,9 @@ const SPEC = {
     thorough: flag(true, 'Offer Thorough in the model picker. The model behind it is models.thorough.'),
   },
   signIn: {
-    sso: flag(true, "Offer single sign-on: available on the configured gateway or cloud providers."),
+    sso: flag(true, "Offer single sign-on: available on supported providers."),
     apiKey: flag(true, 'Offer signing in with a provider API key or a North developer token.'),
-    clientId: text('', 'The public OAuth client ID of the gateway, Azure (a UUID) or Vertex AI sign-in.', 0, 300),
+    clientId: text('', 'Public OAuth client ID for gateway, Azure (a UUID), Vertex AI, or North sign-in.', 0, 300),
   },
   blackline: {
     pipeline: choice<'A' | 'B'>(
@@ -280,7 +280,7 @@ const SPEC = {
     ),
   },
   search: {
-    meaningSearch: flag(true, 'Rank documents by meaning on this PC.'),
+    meaningSearch: flag(true, 'Rank documents, questions and findings by meaning on this PC.'),
     meaningModel: choice<MeaningModel>(
       'medium',
       'Small is faster and lighter. Medium is more accurate and is the default.',
@@ -352,8 +352,7 @@ const SPEC = {
     ),
     glanceReplyTokens: count(
       20,
-      'The same for the fast model\'s quick look at one item, and for the standard model\'s check of one ' +
-        'Already Asked? pair.',
+      'The same for the fast model\'s quick look at one checklist item.',
       5,
     ),
     rewordReplyTokens: count(80, 'The same for one item\'s new wording on import.', 10),
@@ -373,16 +372,6 @@ const SPEC = {
       + 'and a busy or dropped model service is asked again as often by the OpenAI-compatible, Claude and cloud '
       + 'connectors (North uses limits.busyTries and limits.dropTries). '
       + 'A service that cannot be reached is waited for instead.', 0),
-    askedCutoff: count(
-      80,
-      "Percent of an unresolved point's words (as the search index keeps them) that an open question must name " +
-        "before the model is asked whether it already asks for the point (Add All Unresolved's Already Asked?). " +
-        'Below it no call is made and ' +
-        'nothing is offered; at 0 every point that shares a word with a question is checked, ' +
-        'at 100 only a point whose words a question names all of.',
-      0,
-      100,
-    ),
     searchCalls: count(15,
       'About how many calls one search run in a chat makes before it returns what it found.',
       1),
@@ -478,9 +467,8 @@ const SPEC = {
     roundRetryMax: time(1 * MINUTE, 'Longest wait between tries of a failed piece of a shared check.', 1 * SECOND),
     modelWait: time(
       2 * MINUTE,
-      'How long a check, or start-up, keeps the person waiting while the model service does not ' +
-      'answer, and how long a shared check waits on a sign-in before handing its part to the other ' +
-      'PCs. Start-up and calls a person makes wait for a sign-in until it is done.',
+      'How long a check, start-up, or account token renewal waits for the model service to answer. ' +
+      'A shared check also caps its sign-in wait at this time before handing its part to the other PCs.',
       10 * SECOND,
     ),
     modelCall: time(
@@ -683,9 +671,12 @@ const valueAt = (c: Control, path: string): unknown => {
 /** The ChatGPT account service's address is fixed in code (src/backend/chatgptRoute.ts); the rest use it. */
 const needsAddress = (provider: CloudProvider) => provider !== 'chatgpt';
 
-/** Offer account sign-in only when its service is selected and single sign-on is enabled. */
+/** Offer account sign-in only when its service is selected and single sign-on is enabled (North also needs a client). */
 export const accountSignInOn = (c: Pick<Control, 'models' | 'signIn'>) =>
-  c.models.service === 'chatgpt' && c.signIn.sso;
+  c.signIn.sso && (c.models.service === 'chatgpt' || (c.models.service === 'north' && !!c.signIn.clientId));
+
+/** Whether the account sign-in is the North one rather than the ChatGPT one. */
+export const northAccountSignIn = (c: Pick<Control, 'models'>) => c.models.service === 'north';
 
 function cloudProblem(c: Control): string | null {
   const provider = c.models.service;
@@ -716,10 +707,11 @@ const ACROSS: ((c: Control) => string | null)[] = [
   (c) => c.picker.fast || c.picker.standard || c.picker.thorough ? null : 'picker.fast, picker.standard and picker.thorough cannot all be off: the model picker needs one',
   (c) => c.signIn.sso || c.signIn.apiKey ? null : 'signIn.sso and signIn.apiKey cannot both be off, or nobody could sign in',
   cloudProblem,
-  // Direct services still require a key.
+  // Direct services without account sign-in still require a key.
   (c) => c.models.service !== 'chatgpt' || !c.signIn.apiKey ? null
     : "signIn.apiKey must be off with models.service 'chatgpt': it signs in with the account",
-  (c) => isCloudProvider(c.models.service) || c.signIn.apiKey ? null
+  (c) => isCloudProvider(c.models.service) || c.signIn.apiKey
+    || (c.models.service === 'north' && c.signIn.sso && !!c.signIn.clientId) ? null
     : `signIn.apiKey cannot be off with models.service '${c.models.service}': that service requires an API key`,
   (c) => c.models.service !== 'north' && c.models.service !== 'openai' || c.models.address ? null
     : `models.service '${c.models.service}' needs models.address set`,

@@ -132,7 +132,7 @@ const REPLIES: Reply[] = [
   [systemHas('You are researching a question about a project-finance deal'), chatTurn],
   [systemHas('You are checking a batch of due-diligence'), agent],
   [(c) => itemsOfCheck(c).length > 0, checkItems],
-  [has('Which of them could the new documents change?'), () => ({ items: [], findings: [] })],
+  [has('Which of them could the new documents change?'), () => ({ affected: [] })],
   [has('Which findings could a response change?'), (c) => ({
     affected: [...c.prompt.matchAll(/^(f_\w+):/gm)].map((m) => m[1]) })],
   [(c) => c.prompt.includes('does it still stand as written?') || c.prompt.includes('does it stay closed?'),

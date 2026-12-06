@@ -79,7 +79,7 @@ describe('the control file', () => {
   it('invents no most: only a percentage or a file name length refuses a very large whole number', () => {
     const kept = [
       'limits.compactShare', 'limits.partShare', 'limits.textShare', 'limits.sameFolder', 'limits.samplePercent',
-      'limits.askedCutoff', 'limits.dealNameMax', 'limits.folderLabelMax',
+      'limits.dealNameMax', 'limits.folderLabelMax',
     ];
     const refused: string[] = [];
     for (const [group, values] of Object.entries(control)) {
@@ -112,17 +112,6 @@ describe('the control file', () => {
     for (const value of [0, 1.5]) {
       expect(checkControl(edited((c) => { c.limits.unzippedMB = value; })))
         .toEqual(['limits.unzippedMB must be a whole number from 1.']);
-    }
-  });
-
-  it('ships the Already Asked? cutoff at 80 percent, any whole percent from 0 to 100 (#1218)', () => {
-    expect(control.limits.askedCutoff).toBe(80);
-    for (const value of [0, 50, 100]) {
-      expect(checkControl(edited((c) => { c.limits.askedCutoff = value; }))).toEqual([]);
-    }
-    for (const value of [-1, 101, 80.5]) {
-      expect(checkControl(edited((c) => { c.limits.askedCutoff = value; })))
-        .toEqual(['limits.askedCutoff must be a whole number from 0 to 100.']);
     }
   });
 
@@ -267,7 +256,7 @@ describe('the control file', () => {
     expect(checkControl(edited((c) => { c.firm.workstreams = ['x'.repeat(41)]; }))[0]).toMatch(/longer than 40 characters/);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Legal\nTax']; }))[0]).toMatch(/line break/);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Légal', 'Legal']; }))).toEqual(["firm.workstreams lists 'Légal' and 'Legal', which read as one."]);
-    expect(checkControl(edited((c) => { c.firm.workstreams = ['ﬁnance', 'Finance']; }))[0]).toMatch(/read as one/);
+    expect(checkControl(edited((c) => { c.firm.workstreams = ['ﬁnance', 'Finance']; }))).toEqual([]);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Legal\u200b']; }))[0]).toMatch(/unseen/);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Legal\u2028Tax']; }))[0]).toMatch(/line break/);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Legal', 5 as never]; }))[0]).toMatch(/not text/);
@@ -361,4 +350,14 @@ it('does not accept an account-only setup for a provider that needs a developer 
     config.signIn.apiKey = false;
   });
   expect(checkControl(value).join('\n')).toContain('requires an API key');
+});
+
+it('accepts North account-only sign-in when the public client ID is configured', () => {
+  const value = edited((config) => {
+    config.models.service = 'north';
+    config.models.address = 'https://north.example.com';
+    config.signIn.apiKey = false;
+    config.signIn.clientId = 'public-client';
+  });
+  expect(checkControl(value)).toEqual([]);
 });

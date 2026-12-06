@@ -10,7 +10,9 @@ import { define, type Upsert, type AuditDraft, type Plan } from '../command';
 import { Question, DealId, QuestionId, FindingId } from '../../domain/model';
 import { numbering } from './questions';
 import { ok, fail, notFound, rejected, type Failure } from '../../domain/result';
-import { dealQuestions, nextQuestionNumber, itemStanding, unresolvedTargets, type State } from '../state';
+import {
+  dealQuestions, findingWorkstreamItemId, nextQuestionNumber, itemStanding, unresolvedTargets, type State,
+} from '../state';
 import { canLinkUnresolved, isApprovedLink } from '../unresolvedLinks';
 import type { ChecklistRow } from '../../ports';
 
@@ -24,7 +26,21 @@ type ChosenLink = { questionId: string; linkedItem?: string; linkedFinding?: str
 /** whether a refusal is the one for a chosen link that changed since: by its reason, not its words */
 export const isLinkChanged = (error: Failure): boolean => error.kind === 'rejected' && error.reason === 'linkChanged';
 
-export const UNRESOLVED_LINK_CHANGED = 'A chosen link changed since, so nothing was added. Review the link again.';
+/**
+ * #1960: whether each new question still carries the workstream its point has now. The command runs after the write
+ * queue drains, so a heading or finding changed since the preview must stop the whole change.
+ */
+function addedWorkstreamsStillMatch(
+  state: State, dealId: string, adds: { workstream: string; linkedItem?: string; linkedFinding?: string }[],
+): boolean {
+  const current = new Map(unresolvedTargets(state, dealId).map((point) => [point.key, point.workstream]));
+  return adds.every((add) => {
+    const key = add.linkedFinding ? `f:${add.linkedFinding}` : `i:${add.linkedItem}`;
+    return !current.has(key) || current.get(key) === add.workstream;
+  });
+}
+
+const UNRESOLVED_LINK_CHANGED = 'A chosen link changed since, so nothing was added. Review the link again.';
 
 function approvedLinksStillMatch(state: State, dealId: string, questions: Question[], links: ChosenLink[]) {
   if (!links.length) return true;
@@ -44,9 +60,20 @@ function approvedLinksStillMatch(state: State, dealId: string, questions: Questi
  * row has no record yet (rev 0), so a peer's first edit of it is caught too.
  */
 function pointRevisions(state: State, links: ChosenLink[]): NonNullable<Plan['expects']> {
-  return links.map((link) => (link.linkedFinding
-    ? { kind: 'finding' as const, id: link.linkedFinding, rev: state.findings[link.linkedFinding]?.rev ?? 0 }
-    : { kind: 'item' as const, id: link.linkedItem!, rev: state.items[link.linkedItem!]?.rev ?? 0 }));
+  const revisions: NonNullable<Plan['expects']> = [];
+  const expectItem = (id: string) => revisions.push({ kind: 'item', id, rev: state.items[id]?.rev ?? 0 });
+  for (const { linkedFinding, linkedItem } of links) {
+    if (!linkedFinding) {
+      expectItem(linkedItem!);
+      continue;
+    }
+    const finding = state.findings[linkedFinding];
+    revisions.push({ kind: 'finding', id: linkedFinding, rev: finding?.rev ?? 0 });
+    // #1960: A model-owned blank makes the approved finding link depend on its item's heading too.
+    const headingItem = finding && findingWorkstreamItemId(state, finding);
+    if (headingItem) expectItem(headingItem);
+  }
+  return revisions;
 }
 
 /** A new question, before the item or finding it is for. */
@@ -82,7 +109,9 @@ export const AddUnresolved = define({
   plan(state, input, ctx) {
     const d = state.deals[input.dealId]; if (!d) return fail(notFound('Deal not found', input.dealId));
     const qs = dealQuestions(state, d.id);
-    if (!approvedLinksStillMatch(state, d.id, qs, input.link)) {
+    const unchanged = approvedLinksStillMatch(state, d.id, qs, input.link)
+      && addedWorkstreamsStillMatch(state, d.id, input.add);
+    if (!unchanged) {
       return fail({ kind: 'rejected', message: UNRESOLVED_LINK_CHANGED, reason: 'linkChanged' });
     }
     const linking = new Set(input.link.map((l) => l.questionId));
@@ -128,7 +157,10 @@ export const AddUnresolved = define({
     return ok({
       dealId: d.id, upserts, audit, expects: pointRevisions(state, input.link),
       index: created.length ? { dealId: d.id, add: created.map((id) => ({ kind: 'question' as const, id })) } : undefined,
-      inverse: { command: 'RevertImport', input: { dealId: d.id, created, restore: before, findings: [], said: 'Questions taken back' } },
+      inverse: {
+        command: 'RevertImport',
+        input: { dealId: d.id, created, restore: before, findings: [], entries: [], said: 'Questions taken back' },
+      },
       message: said,
     });
   },

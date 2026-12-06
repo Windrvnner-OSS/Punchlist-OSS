@@ -23,7 +23,7 @@ const key = 'sk-test-CANARY';
 async function expectPublicSignIn(description: unknown, dispatch: Dispatch) {
   expect(description).toContainEqual(expect.objectContaining({ name: 'SignIn' }));
   expect(await dispatch({ name: 'SignIn', input: { status: true } })).toEqual({
-    ok: true, value: { kind: 'action', data: { signedIn: false, sso: false, apiKey: true } },
+    ok: true, value: { kind: 'action', data: { signedIn: false, waiting: false, sso: false, apiKey: true } },
   });
   expect(await dispatch({ name: 'SignIn', input: { key: { value: key } } })).toEqual({
     ok: false, error: { kind: 'invalid', message: 'The key must be a string.' },

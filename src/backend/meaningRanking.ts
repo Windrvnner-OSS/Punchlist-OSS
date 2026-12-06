@@ -30,23 +30,31 @@ export async function rankMeaning(
     return result.error.kind === 'failed' ? fail({ ...result.error, meaningIndex: status }) : result;
   }
 
-  const scored: { record: DocRecord; score: number }[] = [];
-  const tail: DocRecord[] = [];
-  for (const record of eligible) {
-    const score = result.value.get(record.docId);
-    if (score === undefined) tail.push(record);
-    else scored.push({ record, score });
-  }
   const byPath = (left: DocRecord, right: DocRecord) =>
     compare(order.pathOf(left), order.pathOf(right)) || compare(left.docId, right.docId);
-  scored.sort((left, right) => right.score - left.score || byPath(left.record, right.record));
-  tail.sort(byPath);
-  const records = [...order.present(scored.map(({ record }) => record)), ...tail];
+  const { scored, tail } = orderMeaning(eligible, result.value, ({ docId }) => docId, byPath);
+  const records = [...order.present(scored), ...tail];
   return ok({ records, meaningIndex: status });
 }
 
-function interleave(lists: DealDoc[][]): DealDoc[] {
-  const rows: DealDoc[] = [];
+/** Order cosine matches before the unembedded tail, with the caller's stable tie order. */
+export function orderMeaning<T>(
+  eligible: T[], scores: ReadonlyMap<string, number>, idOf: (record: T) => string, tie: (left: T, right: T) => number,
+) {
+  const scored: { record: T; score: number }[] = [];
+  const tail: T[] = [];
+  for (const record of eligible) {
+    const score = scores.get(idOf(record));
+    if (score === undefined) tail.push(record);
+    else scored.push({ record, score });
+  }
+  scored.sort((left, right) => right.score - left.score || tie(left.record, right.record));
+  tail.sort(tie);
+  return { scored: scored.map(({ record }) => record), tail };
+}
+
+export function interleave<T>(lists: T[][]): T[] {
+  const rows: T[] = [];
   const length = lists.reduce((longest, list) => Math.max(longest, list.length), 0);
   for (let index = 0; index < length; index++) {
     for (const list of lists) {

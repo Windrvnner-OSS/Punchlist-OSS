@@ -2,7 +2,7 @@
 // A checklist that could not be read keeps the failed read's own text, wherever the screens say so (#1645).
 import { describe, expect, it } from 'vitest';
 import { prepareUnresolved, submitUnresolved } from '../../src/app/addUnresolved';
-import { closeSettledQuestions } from '../../src/app/commands/closeSettled';
+import { CloseSettledQuestions } from '../../src/app/commands/closeSettled';
 import { unreadChecklist } from '../../src/app/settledView';
 import { fail, ok } from '../../src/domain/result';
 import { largeDeal, make } from './dealKit';
@@ -41,8 +41,10 @@ describe('a checklist that could not be read', () => {
     const made = make({ ai: { checklist: unreadable } });
     const dealId = await largeDeal(made);
     const [questionId] = Object.keys(made.store.get().questions);
-    expect(await closeSettledQuestions(made.store, dealId, [questionId], 'close-gone'))
-      .toEqual({ kind: 'checklist-unavailable', message: GONE });
+    expect(await made.store.dispatch(CloseSettledQuestions, { dealId, questionIds: [questionId] })).toMatchObject({
+      ok: false,
+      error: { kind: 'rejected', message: GONE, closeBlocked: { kind: 'checklist-unavailable', message: GONE } },
+    });
   });
 
   it('is a failed preparation that says by its reason that the checklist is the cause', async () => {

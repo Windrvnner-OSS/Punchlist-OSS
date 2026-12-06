@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
-import { MemoryLocal } from '../adapters/local';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { convKey } from '../../src/app/conversations';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -10,7 +9,7 @@ import { Store } from '../../src/app/store';
 import { suggestedCards } from '../../src/app/suggestedQuestion';
 import { localConversations } from '../../src/app/threads';
 import { conversationLog } from '../../src/backend/conversationLog';
-import { fail, signedOut } from '../../src/domain/result';
+import { fail } from '../../src/domain/result';
 import type { SuggestedEntry } from '../../src/domain/suggested';
 import { Mem } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';

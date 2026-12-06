@@ -3,7 +3,7 @@ import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
 import {
-  confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry, type ReceiptLifetime,
+  confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry, type GuardedOptions, type ReceiptLifetime,
 } from './actionConfirmation';
 import {
   prepareHostedFolderAddition, prepareHostedCreation, prepareMembership, prepareEdit,
@@ -13,6 +13,7 @@ import {
 } from './confirmationPolicy';
 import { actionParseFailure } from './action';
 import { loadedDeal } from './actions/loadedDeal';
+import { prepareHostedUnresolved } from './actions/unresolved';
 import { prepareHostedQaImport } from './actions/qaImport';
 import { checklistImportFix, checklistPreviewRegistry } from './actions/checklistImportHeld';
 import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './actions/qaMaintenance';
@@ -21,8 +22,9 @@ import { hostedPolicy, publicRetry, type ReferenceSlot } from './catalogPolicy';
 import { parseBase, staleBaseAdmission } from './staleBase';
 import { numberedIssuesLists } from './issuesList';
 import { dealFindings } from './state';
+import { CreateQuestion, DeleteQuestion } from './commands/questions';
 import { EditDeal, RestoreFolder } from './commands/deals';
-import { commandParseFailure } from './command';
+import { commandParseFailure, type CommandReceipt } from './command';
 import { resolveDealReference } from './dealReference';
 import { previewDiscard, undoOperation } from './operationControls';
 import { attachIntake, hostedIntakeRequired, stageFirst, type TakeIntake } from './intakeFile';
@@ -34,9 +36,11 @@ export type CatalogRequest = {
   submissionId?: string;
   base?: unknown;
   fileGrant?: string;
+  /** The CLI uses action schema paths to name flags. Other callers receive the action's message only. */
+  includeActionPaths?: true;
 };
 export type ActionOutcome =
-  | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string }
+  | ({ kind: 'command'; navigate?: string; workstream?: string } & CommandReceipt)
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
   | ConfirmationPreview;
@@ -44,12 +48,16 @@ export type ActionOutcome =
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
 const validationDealId = 'd_00000000000000000000000000';
 
-type InputEntry = { kind: CatalogEntry['kind']; name: string; input: z.ZodType };
+type InputEntry = { kind: CatalogEntry['kind']; name: string; input: z.ZodType; includeActionPaths?: true };
+
+function catalogParseFailure(entry: InputEntry, error: z.ZodError) {
+  return entry.kind === 'command' ? commandParseFailure(error) : actionParseFailure(error, entry.includeActionPaths);
+}
 
 function lookupRefusal(entry: InputEntry, input: unknown, slot: ReferenceSlot, refusal: Failure) {
   const parsed = entry.input.safeParse(input);
   if (!parsed.success) {
-    return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error);
+    return catalogParseFailure(entry, parsed.error);
   }
   if (refusal.kind === 'invalid' && entry.kind === 'command') {
     return fail(invalid(refusal.message, { [slot]: refusal.message }));
@@ -80,21 +88,22 @@ function parseHostedRequest(store: Store, request: CatalogRequest) {
   if (!base.ok) return base;
   const refused = catalogAdmission(store, entry, policy);
   if (refused) return refused;
-  const parsed = parseCatalogInput(store, entry, request.input, policy.reference);
+  const parsed = parseCatalogInput(store, entry, request, policy.reference);
   return parsed.ok
     ? ok({ entry, policy, input: parsed.value, submissionId: request.submissionId, base: base.value })
     : parsed;
 }
 
 function parseCatalogInput(
-  store: Store, entry: Parameters<typeof hostedInput>[0], input: unknown, slot: ReferenceSlot | undefined,
+  store: Store, entry: Parameters<typeof hostedInput>[0], request: CatalogRequest, slot: ReferenceSlot | undefined,
 ) {
   const schema = hostedInput(entry);
-  const adapted = adaptInput(store, { ...entry, input: schema }, input, slot);
+  const validation = { ...entry, input: schema, includeActionPaths: request.includeActionPaths };
+  const adapted = adaptInput(store, validation, request.input, slot);
   if (!adapted.ok) return adapted;
   const parsed = schema.safeParse(adapted.value);
   if (!parsed.success) {
-    return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error);
+    return catalogParseFailure(validation, parsed.error);
   }
   return ok(structuredClone(parsed.data));
 }
@@ -212,6 +221,10 @@ function runHostedRequest(
 ): Promise<Result<ActionOutcome>> {
   const { entry, input, submissionId } = request;
   if (entry.name === 'Retry') return retryOperation(store, input as { opId: string }, confirmations);
+  if (entry.name === 'DismissNotice') return Promise.resolve(dismissNotice(store, input as { noticeId: number }));
+  if (entry.name === 'RunNotice') {
+    return runNotice(store, input as { intentId: string }, confirmations, connection);
+  }
   if (entry.name === 'Undo') {
     return undoOperation(store, input as { opId: string }, confirmations.live, submissionId);
   }
@@ -230,6 +243,19 @@ function restoreHostedFolder(store: Store, request: ParsedRequest) {
   return executeHostedRequest(store, { ...request, input: { ...input, indexHere: true } });
 }
 
+function dismissNotice(store: Store, { noticeId }: { noticeId: number }): Result<ActionOutcome> {
+  const dismissed = store.dismissToast(noticeId);
+  return dismissed.ok ? ok({ kind: 'action', data: null }) : dismissed;
+}
+
+/** #1739: A notice's own retry of a saved operation goes through `Retry`, so it keeps its guards. */
+function runNotice(
+  store: Store, { intentId }: { intentId: string }, confirmations: ConfirmationRegistry, connection?: AbortSignal,
+) {
+  const live = () => confirmations.live() && !connection?.aborted;
+  return store.runNotice(intentId, (opId) => retryOperation(store, { opId }, confirmations), live);
+}
+
 async function retryOperation(
   store: Store, { opId }: { opId: string }, confirmations: ConfirmationRegistry,
 ): Promise<Result<ActionOutcome>> {
@@ -246,7 +272,7 @@ async function retryOperation(
 async function guardHostedRequest(
   store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry,
 ): Promise<Result<ActionOutcome>> {
-  const { entry, policy, input, submissionId } = request;
+  const { entry, policy, input, submissionId, base } = request;
   const actor = store.get().user?.name;
   if (policy.loadRecords || entry.name === 'DraftAll') {
     const load = recordsLoader(policy.loadRecords);
@@ -260,7 +286,7 @@ async function guardHostedRequest(
   if (entry.name === 'DraftAll') return previewDraftBatch(store, (input as { dealId: string }).dealId, confirmations);
   const handler = guardedWorkflows.get(entry.name);
   if (!handler) return fail(notFound('Catalog entry not found', entry.name));
-  const prepared = await handler(store, input, submissionId);
+  const prepared = await handler(store, input, submissionId, base === undefined ? undefined : { base });
   if (!prepared.ok) return prepared;
   if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
   if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
@@ -269,6 +295,15 @@ async function guardHostedRequest(
   // #1773: Changing accepted matches prepares a fresh receipt for this deal.
   const replace = entry.name === 'ApplyQaImport' ? `ApplyQaImport:${(input as { dealId: string }).dealId}` : undefined;
   return confirmations.publish('approve', affected, run, impact, undefined, replace);
+}
+
+/** #1960: Read the question named by the completed add's Undo, not by its place in the Q&A list. */
+function addedQuestionWorkstream(store: Store, opId: string): { workstream?: string } {
+  const inverse = store.get().ops[opId]?.inverse;
+  if (inverse?.command !== DeleteQuestion.name) return {};
+  const parsed = DeleteQuestion.input.safeParse(inverse.input);
+  const question = parsed.success ? store.get().questions[parsed.data.questionId] : undefined;
+  return question ? { workstream: question.workstream } : {};
 }
 
 async function executeHostedRequest(
@@ -285,7 +320,9 @@ async function executeHostedRequest(
   const result = await store.dispatchParsed(entry, input, { submissionId, admit }, policy.loadRecords
     ? (input) => prepare(store, input)
     : undefined);
-  return result.ok ? ok({ kind: 'command' as const, ...result.value }) : result;
+  if (!result.ok) return result;
+  const details = entry.name === CreateQuestion.name ? addedQuestionWorkstream(store, result.value.opId) : {};
+  return ok({ kind: 'command' as const, ...result.value, ...details });
 }
 
 function prepareNumberedListRemoval(
@@ -298,9 +335,13 @@ function prepareNumberedListRemoval(
     : fail(notFound('Issues list not found', String(list)));
 }
 
+type PreparedWorkflow = Result<{
+  confirms: boolean; affected: ConfirmationPreview['affected']; impact: unknown;
+  run(): Promise<Result<ActionOutcome>>;
+}>;
 const guardedWorkflows = new Map<string, (
-  store: Store, input: any, submissionId?: string,
-) => ReturnType<typeof prepareMembership> | Promise<ReturnType<typeof prepareMembership>>>([
+  store: Store, input: any, submissionId?: string, options?: GuardedOptions,
+) => PreparedWorkflow | Promise<PreparedWorkflow>>([
   ['CreateDeal', prepareHostedCreation],
   ['AddFolders', prepareHostedFolderAddition],
   ['SetDealMember', prepareMembership],
@@ -313,6 +354,7 @@ const guardedWorkflows = new Map<string, (
   ['ResolveConflict', prepareConflict],
   ['AcceptDraft', prepareDraftAcceptance],
   ['ApplyQaImport', prepareHostedQaImport],
+  ['ApplyUnresolved', prepareHostedUnresolved],
   ['CloseSettledQuestions', prepareHostedCloseSettled],
   ['UndoLastImport', prepareHostedUndoLastImport],
 ]);
