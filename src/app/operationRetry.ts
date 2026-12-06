@@ -146,7 +146,7 @@ function matchesApproval(operation: Operation, approved: RetryOptions['approved'
 export async function retryCommand(
   store: Store, name: string, input: unknown, opId: string, actor: string | undefined,
 ): Promise<Result<Command<any, any>>> {
-  // #1739: Legacy Undo entries have no original journal CAS, and keep their original record checks.
+  // #1739: Hosted Undo retains the journal revision. Direct Store Undo checks the original action's records.
   if (name === Undo.name && input && typeof input === 'object' && 'originalRevision' in input) {
     return retainedUndo(store, input, actor);
   }
