@@ -2,12 +2,16 @@
 // One lookup finds each row's question for the import, its preview and Update Q&A Log (#1080): sender plus the text
 // as the file holds it, the row's number first; a row that matches nothing is unmatched.
 import { describe, it, expect } from 'vitest';
-import { matchQuestions } from '../../src/domain/qaMatch';
-import { sameText } from '../../src/domain/importExport';
+import { matchQuestions, suggestMatches, withAccepted } from '../../src/domain/qaMatch';
+import { sameText, type ImportRow } from '../../src/domain/importExport';
 import type { Question } from '../../src/domain/model';
+import { scaleQuestionSender, scaleQuestionText } from '../fixtures/qaScale';
 
 const q = (id: string, n: number, text: string, askedBy = '') => ({ id, n, text, askedBy }) as Question;
-const row = (n: number | null, text: string, askedBy = '') => ({ n, text, askedBy });
+const row = (n: number | null, text: string, askedBy = ''): ImportRow => ({
+  n, text, askedBy, received: '', workstream: '', priority: '',
+  response: '', respondedBy: '', responded: '', status: '',
+});
 
 describe('the text as the file holds it', () => {
   it('matches a line break stored as "\\n" either way round', () => {
@@ -67,6 +71,43 @@ describe('number and sender', () => {
   });
 });
 
+describe('one file row per live question', () => {
+  const live = [q('a', 1, 'Provide the model.', 'Lender A')];
+  const exact = row(1, 'Provide the model.', 'Lender A');
+  const reworded = { ...row(2, 'Provide the MODEL?', 'Lender A'), line: 5 };
+  const rows = [exact, reworded];
+  const unmatched = [reworded, { ...reworded, line: 6, text: 'PROVIDE the model!' }];
+  const known = new Set(['a']);
+
+  it('ignores an accepted choice for an already-matched question', () => {
+    const matched = matchQuestions(rows, [live]);
+    const choice = { line: reworded.line, text: reworded.text, questionId: 'a' };
+    expect(withAccepted(matched, rows, [choice], known)).toEqual(new Map([[0, 'a']]));
+  });
+
+  it('ignores an accepted choice for a question outside the deal', () => {
+    const matched = matchQuestions(rows, [live]);
+    const choice = { line: reworded.line, text: reworded.text, questionId: 'another-deal' };
+    expect(withAccepted(matched, rows, [choice], known)).toEqual(new Map([[0, 'a']]));
+  });
+
+  it('never suggests a question already matched to another row', () => {
+    expect(suggestMatches(rows, live, matchQuestions(rows, [live]))).toEqual([]);
+  });
+
+  it('suggests only the first unmatched row for the same live question', () => {
+    const matched = matchQuestions(unmatched, [live]);
+    expect(matched.size).toBe(0);
+    expect(suggestMatches(unmatched, live, matched).map(({ line, questionId }) => [line, questionId]))
+      .toEqual([[reworded.line, live[0].id]]);
+  });
+
+  it('honors only the first accepted row for an otherwise unmatched question', () => {
+    const accepted = unmatched.map(({ line, text }) => ({ line, text, questionId: 'a' }));
+    expect(withAccepted(matchQuestions(unmatched, [live]), unmatched, accepted, known)).toEqual(new Map([[0, 'a']]));
+  });
+});
+
 describe('at deal scale', () => {
   it('matches 3,000 rows to 3,000 questions in the same words in a moment', () => {
     const rows = Array.from({ length: 3000 },
@@ -75,5 +116,42 @@ describe('at deal scale', () => {
     const at = Date.now(); const m = matchQuestions(rows, asked); const ms = Date.now() - at;
     expect(ms).toBeLessThan(2_000);
     expect(m.size).toBe(1500);   // the 1,500 rows naming no one; "Lender A, LLC" is another name
+  });
+});
+
+describe('the import lookup on 2,400 varied questions', () => {
+  const live = Array.from({ length: 2_400 }, (_, index) =>
+    q(`q${index}`, index + 1, scaleQuestionText(index), scaleQuestionSender(index)));
+  const reversed = live.slice().reverse();
+  const rows = reversed.map((question, index) => {
+    const wording = index % 20 === 0 ? question.text.toUpperCase().replace('?', '!') : question.text;
+    return { ...row(question.n + 7, wording, question.askedBy), line: index + 2 };
+  });
+
+  it('matches each unchanged row to its question even after the log is reordered and renumbered', () => {
+    expect(new Set(live.map(({ text }) => text)).size).toBe(2_400);
+    const matched = matchQuestions(rows, [live]);
+    expect(matched.size).toBe(2_280);
+    for (const [index, { id }] of reversed.entries()) {
+      expect(matched.get(index), `row ${rows[index].line}`).toBe(index % 20 === 0 ? undefined : id);
+    }
+  });
+
+  it('suggests only the 120 reworded rows and applies only the 60 accepted suggestions', () => {
+    const exact = matchQuestions(rows, [live]);
+    const suggestions = suggestMatches(rows, live, exact);
+    expect(suggestions.map(({ line, questionId }) => [line, questionId])).toEqual(
+      reversed.flatMap(({ id }, index) => index % 20 === 0 ? [[index + 2, id]] : []),
+    );
+    const accepted = reversed.flatMap(({ id }, index) => {
+      const { line, text } = rows[index];
+      return index % 40 === 0 ? [{ line, text, questionId: id }] : [];
+    });
+    const matched = withAccepted(exact, rows, accepted, new Set(live.map(({ id }) => id)));
+    expect(matched.size).toBe(2_340);
+    for (const [index, { id }] of reversed.entries()) {
+      const unaccepted = index % 40 === 20;
+      expect(matched.get(index), `row ${rows[index].line}`).toBe(unaccepted ? undefined : id);
+    }
   });
 });

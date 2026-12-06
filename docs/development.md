@@ -95,7 +95,10 @@ shard prints the last snapshot from its own gate folder before the process and m
 
 The search relevance suite ranks 2,000 labelled questions against 1,000 documents and 12,000 pages. It reports
 where the correct document ranks for each question class. Run it in isolation if other tests are putting it under
-load. The opt-in native meaning benchmark uses both staged bundles and 2,100 questions.
+load. The manual Windows `meaning-models` job verifies the staged bundles, runs the CLI smoke test, and benchmarks
+offline meaning search on all 2,100 seed-1 questions. Both bundles must reach 99% exact hit@8. Partial and
+paraphrase hit@8 must be within two percentage points of 89.4% and 70.9% for medium and 82.3% and 60.9% for small,
+respectively. Verify and stage both bundles to run the benchmark locally.
 
 ```sh
 npm run models:verify

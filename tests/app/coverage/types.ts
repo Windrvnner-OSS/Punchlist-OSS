@@ -5,4 +5,6 @@ export type CoverageRow = {
   what: string;
   /** A typed name from src/app/typedNames.ts. */
   command: string;
+  /** A behavior test linked as `file > name`. */
+  test?: string;
 };
