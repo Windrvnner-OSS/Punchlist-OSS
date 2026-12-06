@@ -14,9 +14,15 @@ import { contentMark, sameContent } from '../../domain/versions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import type { State } from '../state';
 
-/** A second deletion note of a record, as this window read it (`Store.take`): which version it is, where it came from, and its copy. */
+/**
+ * A second deletion note of a record, as this Store read it (`Store.take`): which version it is, where it came
+ * from, and its copy.
+ */
 export interface DeletedCopy { ver: string; from: string; actor: string; at: string; snapshot: unknown }
-/** What a window adds to a deletion note it shows: where it came from, and the other notes of the same record, when two PCs deleted different words. */
+/**
+ * What a Store adds to a deletion note it shows: where it came from, and the other notes of the same record, when
+ * two PCs deleted different words.
+ */
 export type ShownNote = Tombstone & { of?: string; from?: string; edited?: boolean; copies?: DeletedCopy[] };
 
 /** A version to keep aside: its words, who wrote it on which PC and when, and whether it is an edit that was not kept (rather than a delete). */
@@ -24,7 +30,7 @@ export interface Aside { snapshot: unknown; by: string; from: string; at: string
 
 export const entryId = (recordId: string, snapshot: unknown) => `${recordId}~${contentMark(snapshot)}`;
 export const entriesOf = (s: Pick<State, 'tombstones'>, recordId: string) => Object.values(s.tombstones).filter((t) => (t as ShownNote).of === recordId) as ShownNote[];
-/** A note as it is stored: without what a window added to it for showing. */
+/** A note as it is stored: without what a Store added to it for showing. */
 export const stored = (t: ShownNote): Tombstone => { const { copies: _c, ...rest } = t; return rest as Tombstone; };
 const titleOf = (snap: unknown) => { const x = (snap ?? {}) as { text?: unknown; title?: unknown }; return String(x.text ?? x.title ?? '').slice(0, 120); };
 

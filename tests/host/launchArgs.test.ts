@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { saveSharedFolder } from '../../src/desktop/host';
+import { saveSharedFolder } from '../../src/host/folderKeeper';
 import { launchArgs } from '../../src/host/connect';
 import { resolveInstall } from '../../src/host/install';
 
@@ -21,11 +21,7 @@ function profile() {
 // #1739: Setup (sign-in and the folder) must work before any folder exists, for the outside client only.
 test('an outside client may start a host with no saved folder, in setup mode', async () => {
   const { home, office, install } = profile();
-  expect(await launchArgs(install, 'outside')).toEqual([path.resolve(home), path.resolve(office), 'setup']);
-});
-
-test('the desktop client still needs a saved folder', async () => {
-  expect(await launchArgs(profile().install, 'desktop')).toBeNull();
+  expect(await launchArgs(install)).toEqual([path.resolve(home), path.resolve(office), 'setup']);
 });
 
 test('a saved folder starts a normal host, and one that cannot be opened starts nothing', async () => {
@@ -33,12 +29,12 @@ test('a saved folder starts a normal host, and one that cannot be opened starts 
   const folder = path.join(home, 'shared');
   mkdirSync(folder);
   saveSharedFolder(install.places().localPath, folder);
-  expect(await launchArgs(install, 'outside')).toHaveLength(2);
+  expect(await launchArgs(install)).toHaveLength(2);
   rmSync(folder, { recursive: true });
-  expect(await launchArgs(install, 'outside')).toBeNull();
+  expect(await launchArgs(install)).toBeNull();
 });
 
 test('no LibreOffice starts nothing', async () => {
   const { install } = profile();
-  expect(await launchArgs({ ...install, soffice: () => null }, 'outside')).toBeNull();
+  expect(await launchArgs({ ...install, soffice: () => null })).toBeNull();
 });

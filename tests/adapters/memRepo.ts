@@ -1,7 +1,7 @@
 // The app's record store for tests: the backend's LogRepository on folders kept in memory, with another PC beside it that
-// writes to the same shared folder (adapters/otherPC.ts). The same store the desktop app and the browser demo use.
+// writes to the same shared folder.
 import { LogRepository, type Folder, type LogRepositoryOptions } from '../../src/backend/logRepository';
-import { OtherPC } from '../../src/adapters/otherPC';
+import { OtherPC } from './otherPC';
 
 export class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
 
@@ -22,7 +22,7 @@ export function refuse(folder: Folder, when: (text: string) => boolean, error: (
   const append = folder.append.bind(folder); folder.append = (n, t) => { if (times > 0 && when(t)) { times--; throw error(); } append(n, t); };
   return () => { folder.append = append; };
 }
-/** storage that is full, as a browser says so */
+/** Simulate a storage quota refusal. */
 export const quota = () => Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
 /** a change that writes a question */
 export const toAQuestion = (text: string) => text.includes('"kind":"question"');

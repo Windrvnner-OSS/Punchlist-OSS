@@ -6,12 +6,11 @@ import { keepImportedLog, logOf } from '../../src/app/qaLog';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { prepareImport } from '../../src/domain/importExport';
 import { fail } from '../../src/domain/result';
-import { windowCatalog } from '../../src/app/windowCatalog';
 import { dealQuestions, qaChanged } from '../../src/app/state';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
 import { importedLog, PATH } from './qaLogFixture';
 
-it.each(['public catalog', 'window'] as const)('%s marks only the named questions seen', async (route) => {
+it('the hosted catalog marks only the named questions seen', async () => {
   const app = recoveryApp();
   const { store } = app;
   try {
@@ -33,8 +32,7 @@ it.each(['public catalog', 'window'] as const)('%s marks only the named question
     const marks = () => questions.map(({ id }) => qaChanged(store.get(), store.get().questions[id]));
     await markUpdate('2026-11-15T10:00:00.000Z');
     expect(marks()).toEqual([['response'], ['response'], ['response']]);
-    const catalog = route === 'window'
-      ? windowCatalog(store) : createCatalogSession(store, { kind: 'desktop' });
+    const catalog = createCatalogSession(store);
     const markSeen = () => catalog.dispatch({
       name: 'MarkQuestionsSeen', input: { dealId, questions: [questions[0].id, questions[2].id] },
     });

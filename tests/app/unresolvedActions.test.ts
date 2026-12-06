@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
 import { changedSinceShown } from '../../src/app/addUnresolved';
 import { NOTHING_TO_ADD } from '../../src/app/commands/addUnresolved';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
 import { CreateQuestion, DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import { Undo } from '../../src/app/commands/undo';

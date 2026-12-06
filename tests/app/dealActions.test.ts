@@ -2,7 +2,7 @@
 // The deal memo, deal brief, open gaps, checklist standing, ask and answer check are actions: each runs through the one
 // catalog and returns its result as data, and the window reacts to that data (#1625).
 import { describe, expect, it, vi } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { Ask } from '../../src/app/actions/ask';
 import { CheckEverything } from '../../src/app/actions/checkEverything';
 import { CheckAnswer } from '../../src/app/actions/checkAnswer';

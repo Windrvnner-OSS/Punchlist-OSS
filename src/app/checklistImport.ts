@@ -11,7 +11,7 @@ import {
   type ListReviewRevisions,
 } from './commands/checklist';
 import {
-  firmOf, key, LAYERS, listId, type FirmLayerList, type ListItem,
+  key, listId, type FirmLayerList, type ListItem,
 } from '../domain/checklist';
 import { sameWording, earlierRewordings } from '../domain/checklistImport';
 import type { AiService } from '../ports';
@@ -20,11 +20,8 @@ import type { ChecklistChoices } from './checklistChoices';
 import { ok, fail, notFound, rejected, type Failure } from '../domain/result';
 import type { Plan } from './command';
 import type { ListTarget } from './checklistReview';
-import type { State } from './state';
 
-export { undoBringIn } from './checklistImportUndo';
-
-export interface BringInResult {
+interface BringInResult {
   opIds: string[];
   items: number;
   deals: number;
@@ -110,17 +107,17 @@ export function editChecklistImpact(plan: Plan): { off: number; on: number } {
  * what became of asking the model: not asked, done, or failed because it could not be reached or its reply could not
  * be used
  */
-export type Asked = 'off' | 'done' | 'unreachable' | 'failed';
-export const failedAs = (reply: { ok: boolean; error?: { kind: string } } | null): 'unreachable' | 'failed' =>
+type Asked = 'off' | 'done' | 'unreachable' | 'failed';
+const failedAs = (reply: { ok: boolean; error?: { kind: string } } | null): 'unreachable' | 'failed' =>
   reply && !reply.ok && reply.error?.kind === 'unreachable' ? 'unreachable' : 'failed';
 type RewordReply = Awaited<ReturnType<NonNullable<AiService['reword']>>>;
 type SameMeaningReply = Awaited<ReturnType<NonNullable<AiService['sameMeaning']>>>;
 type SameMeaning = Extract<SameMeaningReply, { ok: true }>['value'];
 
 /** two items that ask for the same thing; `inAgainst` means `b` is an item of the general list, not of this one */
-export interface Pair { a: number; b: number; inAgainst: boolean; why: string }
+interface Pair { a: number; b: number; inAgainst: boolean; why: string }
 /** `earlier` marks a rewording a person took when this list was last brought in: it starts checked */
-export interface Rewording {
+interface Rewording {
   at: number;
   text: string;
   earlier?: boolean;
@@ -139,7 +136,7 @@ export interface Review {
   noReword?: number[];
 }
 
-export const pairKey = (pair: { a: number; b: number; inAgainst: boolean }) => `${pair.a}:${pair.b}:${pair.inAgainst}`;
+const pairKey = (pair: { a: number; b: number; inAgainst: boolean }) => `${pair.a}:${pair.b}:${pair.inAgainst}`;
 const byRow = (one: { at: number }, other: { at: number }) => one.at - other.at;
 
 /** What a new review is made from: the items, the person's choices, and the model's replies (null when not asked). */
@@ -287,24 +284,6 @@ export function checklistSelection(
   const items = review ? itemsToBringIn(review, remove, useReword, rewordAt) : [];
   const taken = [...useReword].filter((at) => !remove.has(at));
   return { items, counts: { items: items.length, reworded: taken.length, removed: remove.size } };
-}
-
-export function checklistTotals(lists: FirmLayerList[]) {
-  const general = lists.some((list) => list.layer === 'broad');
-  const items = lists.reduce((sum, list) => sum + list.items.length, 0);
-  return { lists: lists.length, items, general, others: lists.length - (general ? 1 : 0) };
-}
-
-export function checklistShelf(state: State) {
-  const { lists } = firmOf(state.firmList);
-  const sections = LAYERS.map((layer) => {
-    const rows = lists.filter((list) => list.layer === layer).map((list) => {
-      const clash = state.conflicts[list.id];
-      return { list, items: list.items.length, clash, versions: clash?.versions.length ?? 0 };
-    });
-    return { layer, rows, count: rows.length };
-  });
-  return { sections, totals: checklistTotals(lists) };
 }
 
 /** A reviewed list brought in as its target names it: the general list has no name. */

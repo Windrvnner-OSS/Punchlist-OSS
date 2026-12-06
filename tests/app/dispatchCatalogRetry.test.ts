@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { Operation } from '../../src/domain/model';
 import { fail, ok, resultValue } from '../../src/domain/result';
-import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { processTimeout, seed } from '../desktop/hostLifecycleHarness';
+import { withCatalogHost } from '../host/dispatchCatalogFixture';
+import { processTimeout, seed } from '../host/hostLifecycleHarness';
 import { call, transactions } from './dispatchCatalogWrites';
 
 test('failed draft write releases intake and Retry keeps the original operation', async () => {
@@ -19,13 +20,13 @@ test('failed draft write releases intake and Retry keeps the original operation'
     const { store, backend } = host.active()!;
     const draft = vi.fn(async () => ok({ status: 'none' as const, text: '', sources: [] }));
     store.services.ai.draft = draft;
-    expect(await call(store, 'RequestQuestionDraft', input)).toEqual({
+    expect(await call(store, 'RequestQuestionDraft', { dealId: input.dealId, questionId: input.questionId })).toEqual({
       ok: false, error: { kind: 'failed', message: 'Draft write refused' },
     });
     const operation = Object.values(store.get().ops).find((op) => op.command === 'RequestDraft')!;
     expect(operation).toMatchObject({ state: 'failed', baseRevs: { [input.questionId]: expect.any(Number) } });
     expect(draft).not.toHaveBeenCalled();
-    const window = createCatalogSession(store, { kind: 'desktop', window: true });
+    const window = createCatalogSession(store);
     const retried = await window.dispatch({ name: 'Retry', input: { opId: operation.id } });
     expect(retried).toEqual(ok({ kind: 'command', opId: operation.id }));
     await store.settled(operation.id);
@@ -35,6 +36,23 @@ test('failed draft write releases intake and Retry keeps the original operation'
       id: operation.id, state: 'succeeded', baseRevs: operation.baseRevs,
     });
   }, async (options) => { input = await seed(options); }, repo.services);
+}, processTimeout);
+
+test('a hosted catalog session cannot retry a private follow-up write', async () => {
+  await withCatalogHost(async (host) => {
+    const { store, backend: { repo } } = host.active()!;
+    const operation = Operation.parse({
+      id: store.services.ids.next('op'), state: 'interrupted', command: 'ApplyDraft', input: {},
+      targets: [], startedAt: store.services.clock.now(),
+    });
+    resultValue(await repo.transaction({
+      writes: [{ kind: 'op', id: operation.id, data: operation, expectedRev: null }],
+    }));
+    const peer = createCatalogSession(store);
+    expect(await peer.dispatch({ name: 'Retry', input: { opId: operation.id } }))
+      .toMatchObject({ ok: false, error: { kind: 'notFound', recordId: 'ApplyDraft' } });
+    expect(resultValue(await repo.get('op', operation.id))?.envelope.data).toEqual(operation);
+  });
 }, processTimeout);
 
 test('an outside caller retries the write behind a public wrapper', async () => {
@@ -49,9 +67,9 @@ test('an outside caller retries the write behind a public wrapper', async () => 
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
     store.services.ai.draft = vi.fn(async () => ok({ status: 'none' as const, text: '', sources: [] }));
-    await call(store, 'RequestQuestionDraft', input);
+    await call(store, 'RequestQuestionDraft', { dealId: input.dealId, questionId: input.questionId });
     const operation = Object.values(store.get().ops).find((op) => op.command === 'RequestDraft')!;
-    const outside = createCatalogSession(store, { kind: 'outside' });
+    const outside = createCatalogSession(store);
     expect(await outside.dispatch({ name: 'RequestDraft', input })).toMatchObject({ ok: false });
     expect(outside.describe().map(({ name }) => name)).not.toContain('RequestDraft');
     expect(await outside.dispatch({ name: 'Retry', input: { opId: operation.id } }))

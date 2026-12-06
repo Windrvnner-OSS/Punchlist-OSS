@@ -8,9 +8,12 @@ import { wordingHash } from './model';
 import { sameWords } from './importExport';
 import { ok, fail, rejected, type Result } from './result';
 
-export interface Ctx { at: string; actor: string }
+interface Ctx { at: string; actor: string }
 
-export interface Changed<T> { record: T; audit: { kind: string; field?: string; from?: unknown; to?: unknown; text?: string }[] }
+interface Changed<T> {
+  record: T;
+  audit: { kind: string; field?: string; from?: unknown; to?: unknown; text?: string }[];
+}
 
 const QUESTION_MOVES: Record<QuestionStatus, QuestionStatus[]> = {
   open: ['answered', 'closed'],
@@ -24,8 +27,6 @@ function statusRefusal(q: Question, to: QuestionStatus) {
   }
   if (to === 'answered' && !q.response.trim()) return 'A question is answered only when it has a response';
 }
-
-export const canSetQuestionStatus = (q: Question, to: QuestionStatus) => !statusRefusal(q, to);
 
 export function setQuestionStatus(q: Question, to: QuestionStatus, ctx: Ctx): Result<Changed<Question>> {
   if (q.status === to) return ok({ record: q, audit: [] });

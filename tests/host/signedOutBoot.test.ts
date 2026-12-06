@@ -8,7 +8,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
-import { fixture, seed } from '../desktop/hostLifecycleHarness';
+import { fixture, seed } from './hostLifecycleHarness';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {

@@ -1,15 +1,14 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
+import { SetResponse } from '../../src/app/commands/questions';
 import { runDraftAll } from '../../src/app/actions/draftAll';
-import { holdDraftEdit } from '../../src/app/draftEditPresence';
 import { composeBackend } from '../../src/backend/compose';
 import { Question } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
-import { KEPT_TEXT_KEY } from '../../src/ports';
-import { base, fixture, seed } from '../desktop/hostLifecycleHarness';
-import { seedPortfolio } from '../desktop/hostLifecyclePortfolio';
+import { base, fixture, seed } from '../host/hostLifecycleHarness';
+import { seedPortfolio } from '../host/hostLifecyclePortfolio';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 async function portfolio(options: ReturnType<typeof fixture>) {
@@ -29,7 +28,7 @@ async function portfolio(options: ReturnType<typeof fixture>) {
   }
 }
 
-test('draft all protects held edits and reaches the last eligible portfolio question', async () => {
+test('draft all protects saved responses and reaches the last eligible portfolio question', async () => {
   const options = fixture();
   const before = await portfolio(options);
   const answer = 'The required conditions are stated in the credit agreement.';
@@ -49,29 +48,25 @@ test('draft all protects held edits and reaches the last eligible portfolio ques
     await store.loadDeal(dealId, { gaps: false });
     const [first, second] = Object.values(store.get().questions)
       .filter((q) => !store.get().conflicts[q.id] && q.id !== before.last.id);
-    const peer = new AbortController();
-    holdDraftEdit(store, { dealId, questionId: first.id, field: 'response' }, peer.signal);
-    holdDraftEdit(store, { dealId, questionId: second.id, field: 'response' }, peer.signal);
-    const kept = { text: 'The answer is still being written.', base: '', rev: second.rev };
-    const drafts = { 'edit-field': [[`${second.id}:response`, kept]] };
-    resultValue(store.services.local.write(KEPT_TEXT_KEY, drafts));
-    peer.abort();
-    const held = holdDraftEdit(store, { dealId, questionId: first.id, field: 'response' });
+    const firstResponse = 'The signed contract was provided.';
+    const secondResponse = 'The schedule follows separately.';
+    for (const [questionId, response] of [[first.id, firstResponse], [second.id, secondResponse]]) {
+      resultValue(await store.dispatch(SetResponse, { dealId, questionId, response }));
+    }
+    const heldRecords = resultValue(await backend.repo.list('question', dealId));
     const result = resultValue(await host.accept(() => runDraftAll(store, dealId)));
-    held();
     const outcomes = new Map(result.map(({ questionId, outcome }) => [questionId, outcome]));
-    expect(outcomes.size).toBe(portfolioQuestions().length);
-    expect(outcomes.get(first.id)).toBe('skipped');
-    expect(outcomes.get(second.id)).toBe('skipped');
+    expect(outcomes.size).toBe(portfolioQuestions().length - 2);
+    expect(outcomes.has(first.id)).toBe(false);
+    expect(outcomes.has(second.id)).toBe(false);
     expect(outcomes.get(before.last.id)).toBe('drafted');
-    expect(store.services.local.read(KEPT_TEXT_KEY)).toEqual(drafts);
     const called = draft.mock.calls.map(([request]) => request.questionId);
     const eligible = before.questions.filter(({ id, conflict }) => !conflict && id !== first.id && id !== second.id);
     expect(called.sort()).toEqual(eligible.map(({ id }) => id).sort());
     const records = resultValue(await backend.repo.list('question', dealId));
     const protectedIds = new Set([first.id, second.id]);
     expect(records.filter(({ id, conflict }) => conflict || protectedIds.has(id)))
-      .toEqual(before.questions.filter(({ id, conflict }) => conflict || protectedIds.has(id)));
+      .toEqual(heldRecords.filter(({ id, conflict }) => conflict || protectedIds.has(id)));
     const final = records.find(({ id }) => id === before.last.id)!;
     expect(Question.parse(final.envelope.data).draft).toMatchObject({ text: answer, sources });
     expect(resultValue(await backend.repo.list('finding', dealId))).toEqual(before.findings);

@@ -2,18 +2,13 @@ import { type Duplex } from 'node:stream';
 import { TextDecoder } from 'node:util';
 import { z } from 'zod';
 
-export const WIRE_VERSION = 4;
+// Version 5 uses proof-bearing public hellos and removes GUI-only requests and events (#1882, #1884).
+export const WIRE_VERSION = 5;
 export const MAX_HELLO_BYTES = 4 * 1024;
 export const FILE_CHUNK_BYTES = 32 * 1024 * 1024;
 // #1884: Fits one staged chunk in base64 plus the request envelope.
 export const MAX_FRAME_BYTES = 48 * 1024 * 1024;
 export const catalogMethods = ['catalog.describe', 'catalog.dispatch', 'catalog.confirm', 'catalog.stageFile'] as const;
-export const requestMethods = ['describe', 'call', 'on', ...catalogMethods] as const;
-
-export function isCatalogMethod(method: string): method is typeof catalogMethods[number] {
-  return catalogMethods.some((name) => name === method);
-}
-
 export const wirePayload = z.json();
 
 const payloadFields = {
@@ -52,11 +47,10 @@ const envelope = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('request'),
     id: z.string().min(1),
-    method: z.enum(requestMethods),
+    method: z.enum(catalogMethods),
     ...payloadFields,
   }),
   z.strictObject({ kind: z.literal('response'), id: z.string().min(1), ...payloadFields }),
-  z.strictObject({ kind: z.literal('event'), topic: z.string().min(1), ...payloadFields }),
 ]);
 
 type Envelope = z.infer<typeof envelope>;

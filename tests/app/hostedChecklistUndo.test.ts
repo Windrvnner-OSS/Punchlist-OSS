@@ -4,7 +4,7 @@ import { BringInList, SetItemsOff } from '../../src/app/commands/checklist';
 import { EditDeal } from '../../src/app/commands/deals';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { resultValue } from '../../src/domain/result';
-import { actionData, checklistHost, generalId, outside } from './hostedChecklistFixture';
+import { actionData, checklistHost, generalId } from './hostedChecklistFixture';
 import { recoveryApp } from './recoveryKit';
 
 type App = Awaited<ReturnType<typeof checklistHost>>;
@@ -26,7 +26,7 @@ it('reports every reverted record when undo uses the handles after restart', asy
   await app.repo.close();
   const restarted = recoveryApp(app.saved);
   await restarted.store.boot();
-  const peer = createCatalogSession(restarted.store, outside);
+  const peer = createCatalogSession(restarted.store);
   expect(actionData(await undo(peer, handles))).toEqual({
     reverted: { label: 'Checklist import', records: expect.arrayContaining([generalId, ...items]), count: 7 },
     left: [],

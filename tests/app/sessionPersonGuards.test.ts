@@ -90,7 +90,7 @@ it('saves an in-flight suggestion check when Ann signs in as ann', async () => {
     return ok(verdict);
   });
 
-  const peer = createCatalogSession(store, { kind: 'outside' });
+  const peer = createCatalogSession(store);
   try {
     const check = peer.dispatch({
       name: 'CheckSuggestion', input: { conversation, answerId: 'answer', questionId },
@@ -113,7 +113,7 @@ it('runs a draft batch approved after Ann signs in as ann', async () => {
   resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Was the agreement signed?' }));
   const [questionId] = Object.keys(store.get().questions);
   vi.spyOn(store.services.ai, 'draft').mockResolvedValueOnce(ok({ status: 'found', text: 'Signed.', sources: [] }));
-  const peer = createCatalogSession(store, { kind: 'outside' });
+  const peer = createCatalogSession(store);
   try {
     const preview = resultValue(await peer.dispatch({ name: 'DraftAll', input: { dealId } }));
     if (preview.kind !== 'confirmation') throw new Error('Expected draft batch confirmation');

@@ -1,9 +1,8 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { briefParts, scopeHash, withoutFindingLinks, type Scope } from '../../src/app/conversations';
+import { withoutFindingLinks } from '../../src/app/threads';
 import { allHits } from '../../src/app/search';
-import { initialDealFromHash } from '../../src/app/dealUi';
-import { DEAL_PAGES, dealHash, initialState, pageHash, routeFromHash } from '../../src/app/state';
+import { initialState } from '../../src/app/state';
 import { Finding, Question, firstMember } from '../../src/domain/model';
 import { derivedId } from '../../src/domain/derivedId';
 import { scaleMemoInput } from '../fixtures/memoScale';
@@ -13,43 +12,8 @@ const dealId = deal.id;
 const findingId = derivedId('f', ['permits']);
 const questionId = derivedId('q', ['permits']);
 
-it('opens every deal landing, conversation and record route', () => {
-  for (const [page, , name] of DEAL_PAGES) {
-    for (const hash of [pageHash(page, dealId), dealHash({ landing: page }, dealId)]) {
-      expect(routeFromHash('#' + hash)).toEqual({ name, dealId });
-    }
-  }
-  const conv = 'cabcd';
-  const routes: [Scope, object][] = [
-    [{ kind: 'all' }, { name: 'chat' }], [{ kind: 'all', conv }, { name: 'chat', conv }],
-    [{ kind: 'deal', dealId }, { name: 'chat', dealId }],
-    [{ kind: 'deal', dealId, conv }, { name: 'chat', dealId, conv }],
-    [{ kind: 'finding', dealId, findingId }, { name: 'finding', dealId, findingId }],
-    [{ kind: 'question', dealId, questionId }, { name: 'question', dealId, questionId }],
-  ];
-  for (const [scope, route] of routes) expect(routeFromHash('#' + scopeHash(scope))).toEqual(route);
-  for (const hash of ['', '#deals', '#unknown', '#finding-invalid']) {
-    expect(routeFromHash(hash)).toEqual({ name: 'home' });
-  }
-});
-
-it('recognizes the first deal id on opening the rail, even in a hash with no route', () => {
-  const scoped: Scope[] = [
-    { kind: 'deal', dealId, conv: 'cabcd' },
-    { kind: 'finding', dealId, findingId },
-    { kind: 'question', dealId, questionId },
-  ];
-  for (const [page] of DEAL_PAGES) expect(initialDealFromHash('#' + pageHash(page, dealId))).toBe(dealId);
-  for (const scope of scoped) expect(initialDealFromHash('#' + scopeHash(scope))).toBe(dealId);
-  for (const hash of ['', '#deals', '#chat-cabcd', '#unknown', '#finding-d_']) {
-    expect(initialDealFromHash(hash)).toBeNull();
-  }
-});
-
 it('retains loose text and complete literal braces around several finding links', () => {
   const paragraph = ` Keep {literal} {Permit A|${findingId}} and {cl. 4|other} {B|${findingId}}.  `;
-  const parts = briefParts(paragraph).map((part) => typeof part === 'string' ? part : [part[1], part[2]]);
-  expect(parts).toEqual([' Keep {literal} ', ['Permit A', findingId], ' and {cl. 4|other} ', ['B', findingId], '.  ']);
   expect(withoutFindingLinks(paragraph)).toBe(' Keep {literal} Permit A and {cl. 4|other} B.  ');
 });
 

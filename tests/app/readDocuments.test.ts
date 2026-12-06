@@ -1,7 +1,7 @@
 // ListDocuments and GetDocument: every document of a deal's data room, paged and read by id (#1616).
 import { describe, expect, it } from 'vitest';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { dealFindings } from '../../src/app/state';

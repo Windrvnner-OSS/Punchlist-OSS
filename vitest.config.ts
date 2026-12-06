@@ -1,5 +1,4 @@
 import { defineConfig, configDefaults } from 'vitest/config';
-import preact from '@preact/preset-vite';
 import path from 'node:path';
 import { insideGate } from './scripts/gate-dir.mjs';
 import { isAiCheck, isLive, liveExclude, releaseTests, testInclude } from './scripts/vitest-files.mjs';
@@ -16,9 +15,9 @@ const serialFiles = [
   'tests/backend/checklistImportAi.test.ts',
   'tests/backend/cut-off.test.ts',
   'tests/backend/searchRelevance.test.ts', // ranks 2,000 questions, about 90 seconds on its own
-  'tests/desktop/localSocket.test.ts',
+  'tests/host/localSocket.test.ts',
 ];
-export default defineConfig({ plugins: [preact()], test: { environment: 'jsdom',
+export default defineConfig({ envDir: false, test: { environment: 'node',
   ...(gateDir ? { cache: false, projects: [
     {
       extends: true,

@@ -9,10 +9,10 @@ import { UNREAD_REPLY } from './limits';
 import { inParts } from './parts';
 import type { LineRead, ListCells, ListReply } from '../domain/listRead';
 
-export const LIST_KINDS: LineRead['k'][] = ['section', 'subsection', 'item', 'more', 'columns', 'left'];
+const LIST_KINDS: LineRead['k'][] = ['section', 'subsection', 'item', 'more', 'columns', 'left'];
 
 /** the lines `from` to `to` (0-based, `to` not included) of a list: the whole list unless it is asked in parts */
-export interface ListSpan { from: number; to: number }
+interface ListSpan { from: number; to: number }
 
 /** a line's handle in the prompt: its number in the whole list, from 1, with an L and in square brackets (#1227) */
 const handleOf = (n: number): string => `L${n}`;

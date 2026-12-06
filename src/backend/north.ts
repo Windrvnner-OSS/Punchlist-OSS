@@ -33,7 +33,7 @@ import { doubled } from './retry';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './claude';
 
-export interface NorthOptions {
+interface NorthOptions {
   /** the North instance, like https://north.example.com (control: models.address) */
   address: string;
   token: SignInToken;
@@ -58,7 +58,7 @@ export interface NorthOptions {
 }
 
 /** an error from North: its HTTP status, North's error code and whether North said to retry */
-export class NorthError extends Error {
+class NorthError extends Error {
   constructor(message: string, public status: number, public northCode: string, public retryable: boolean, public retryAfterMs?: number) { super(message); }
 }
 
@@ -86,6 +86,56 @@ const processWait = (o: NorthOptions) => o.processMs ?? control.timings.processW
 const stillProcessing = (name: string, ms: number) =>
   new Error(`${SERVICE} was still processing ${name} after ${Math.round(ms / 1000)} seconds`);
 
+interface UploadedFile {
+  id: string;
+  status: string;
+  status_details?: string | null;
+}
+
+/** Poll metadata separately from upload and keep the original ID for failure cleanup (#1739). */
+async function waitForProcessing(
+  file: UploadedFile, name: string, wait: number, poll: () => Promise<UploadedFile>,
+) {
+  const until = Date.now() + wait;
+  let status = file;
+  while (status.status !== 'processed') {
+    if (status.status === 'error') {
+      const detail = status.status_details ? `: ${status.status_details}` : '';
+      throw new Error(`${SERVICE} could not read ${name}${detail}`);
+    }
+    if (Date.now() >= until) throw stillProcessing(name, wait);
+    status = await poll();
+  }
+}
+
+/** the multipart body of an upload: the file under a name North accepts, a spreadsheet as text */
+async function uploadForm(file: { name: string; bytes: Uint8Array }, convert?: Converter) {
+  const form = new FormData();
+  const { name, blob } = isStorableWorkbook(file.name)
+    ? await workbookUpload(file, convert)
+    : { name: file.name, blob: new Blob([file.bytes as Uint8Array<ArrayBuffer>]) };
+  form.append('file', blob, latinName(name));
+  return form;
+}
+
+/** a dropped connection is tried again until `dropTries`, unless the request was cut off by its own deadline (#1739) */
+function retriesDrop(o: NorthOptions, error: unknown, init: RequestInit, method: string, dropped: number) {
+  const tries = o.dropTries ?? control.limits.dropTries;
+  return !init.signal?.aborted && retryDroppedRequest(error, method) && dropped <= tries;
+}
+
+/** wait for a new upload to be processed, and take it back off North when it never is (#1739) */
+async function processedOrRemoved(
+  uploaded: UploadedFile, name: string, wait: number, poll: () => Promise<UploadedFile>, remove: () => Promise<void>,
+) {
+  try {
+    await waitForProcessing(uploaded, name, wait, poll);
+  } catch (error) {
+    await remove().catch(() => undefined);
+    throw error;
+  }
+}
+
 type NorthService = ModelService & {
   chat(input: Parameters<ModelService['complete']>[0] & Partial<ConverseInput>, report?: ReportUse): Promise<Conversed>;
   agentTools(): Promise<string[]>;
@@ -111,16 +161,19 @@ export function northService(o: NorthOptions): NorthService {
     let busy = 0, dropped = 0;
     for (;;) {
       const token = await o.token.get();
+      const init = requestInit(o, token, method, json, body);
       let r: Response;
-      try { r = await fetch(base + path, requestInit(o, token, method, json, body)); }
-      catch (e) {
-        if (retryDroppedRequest(e, method) && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
+      try {
+        r = await fetch(base + path, init);
+        if (r.ok) return (await r.json()) as T;
+      } catch (e) {
+        if (e instanceof SyntaxError) throw e;
+        if (retriesDrop(o, e, init, method, ++dropped)) {
           await sleep(doubled(1000, dropped - 1));
           continue;
         }
         throw unreachable((e as Error).message);
       }
-      if (r.ok) { try { return (await r.json()) as T; } catch (e) { if (e instanceof SyntaxError) throw e; throw unreachable((e as Error).message); } }   // a reply that stalls past the timeout, or drops
       const e = await failure(r);
       if (e.status === 401) { o.token.refused(token); continue; }        // signed out or expired: wait for a sign-in, then again
       if (e.retryable && ++busy < (o.busyTries ?? control.limits.busyTries)) {
@@ -192,20 +245,13 @@ export function northService(o: NorthOptions): NorthService {
       return { text, conversation: r.conversation_id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}) };
     },
     async upload(file) {
-      const form = new FormData();
-      const { name, blob } = isStorableWorkbook(file.name)
-        ? await workbookUpload(file, o.convert)
-        : { name: file.name, blob: new Blob([file.bytes as Uint8Array<ArrayBuffer>]) };
-      form.append('file', blob, latinName(name));
-      let f = await call<{ id: string; status: string; status_details?: string | null }>('POST', '/v1/files', form, false);
-      const until = Date.now() + processWait(o);
-      while (f.status !== 'processed') {
-        if (f.status === 'error') { await this.remove(f.id).catch(() => undefined); throw new Error(`${SERVICE} could not read ${file.name}${f.status_details ? `: ${f.status_details}` : ''}`); }
-        if (Date.now() > until) throw stillProcessing(file.name, processWait(o));
+      const uploaded = await call<UploadedFile>('POST', '/v1/files', await uploadForm(file, o.convert), false);
+      const poll = async () => {
         await sleep(o.pollMs ?? 1000);
-        f = await call('GET', `/v1/files/${encodeURIComponent(f.id)}`);
-      }
-      return f.id;
+        return call<UploadedFile>('GET', `/v1/files/${encodeURIComponent(uploaded.id)}`);
+      };
+      await processedOrRemoved(uploaded, file.name, processWait(o), poll, () => this.remove(uploaded.id));
+      return uploaded.id;
     },
     async remove(fileId) {
       try { await call('DELETE', `/v1/files/${encodeURIComponent(fileId)}`); } catch (e) { if (!(e instanceof NorthError && e.status === 404)) throw e; }
