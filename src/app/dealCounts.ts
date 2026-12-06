@@ -1,4 +1,4 @@
-import { firmOf, type Layer } from '../domain/checklist';
+import { firmOf } from '../domain/checklist';
 import type { Deal } from '../domain/model';
 import { checkingSays } from './checking';
 import { checklistRows } from './checklistView';

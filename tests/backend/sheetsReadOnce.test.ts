@@ -11,7 +11,7 @@ const sheet = { name: 'Q&A', grid: [['No.', 'Question'], ['1', 'Who owns the pla
 
 function countingConverter() {
   const calls: number[] = [];
-  const convert = { sheets: async (file: string, asShown?: boolean) => {
+  const convert = { sheets: async (_file: string, asShown?: boolean) => {
     calls.push(asShown ? 1 : 0);
     return [sheet];
   } } as unknown as Converter;

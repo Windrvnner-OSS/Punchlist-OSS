@@ -3,7 +3,6 @@ import { control, checkControl, notes, type Control } from '../../src/control';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
 
 /** a limit in the control file: its path, shipped value, its least, and its most (null: any larger value is fine) */
 type Limit = [path: string, shipped: number, min: number, max: number | null];

@@ -3,7 +3,6 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { libreOfficeConverter } from '../../src/backend/convert';
-import { editXlsx } from '../../src/backend/xlsxEdit';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { readZip, partText } from '../../src/backend/zipParts';
 import { sha256 } from '../../src/backend/qaLogFolder';

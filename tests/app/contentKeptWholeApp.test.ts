@@ -5,8 +5,6 @@ import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/comman
 import { CreateFinding, EditFinding, typedParagraphs } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { previewImport } from '../../src/app/transfer';
-import type { Message } from '../../src/app/state';
-import type { Question } from '../../src/domain/model';
 
 describe('commands keep content as given', () => {
   it('a finding edited by its title keeps the edge spaces of a paragraph the model wrote', async () => {

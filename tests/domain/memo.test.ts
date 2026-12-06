@@ -123,7 +123,7 @@ describe('the deal memo’s content', () => {
 
   it('keeps the glance table to what fits on the first page, the least severe rows added up in one row', () => {
     const names = Array.from({ length: 20 }, (_, i) => `Workstream ${String(i + 1).padStart(2, '0')}`);
-    const fs = names.map((w, i) => finding(w, { workstream: w }));
+    const fs = names.map((w) => finding(w, { workstream: w }));
     const ratings = Object.fromEntries(fs.map((f, i) => [f.id, (i < 3 ? 'High' : i < 8 ? 'Medium' : 'Low') as 'High' | 'Medium' | 'Low']));
     const g = memoContent(input({ findings: fs, ratings })).glance;
     expect(g).toHaveLength(GLANCE_ROWS);

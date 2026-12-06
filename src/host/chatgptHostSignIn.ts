@@ -1,5 +1,4 @@
 import type { TokenHolder } from '../backend/signInToken';
-import type { Control } from '../control';
 import { accountHost, type AccountHost } from './accountHost';
 import { chatgptSignIn, type ChatgptDeps } from './chatgptSignIn';
 

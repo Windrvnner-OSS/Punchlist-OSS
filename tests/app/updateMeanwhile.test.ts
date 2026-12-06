@@ -12,7 +12,6 @@ import {
   CreateFinding,
   EditFinding,
   SetFindingStatus,
-  ApplyReassessment,
   AttachDocumentToFinding,
 } from '../../src/app/commands/findings';
 import { reassess } from '../../src/app/findings';

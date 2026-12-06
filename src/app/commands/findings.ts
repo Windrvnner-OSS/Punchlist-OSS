@@ -1,10 +1,10 @@
 import { settled } from '../settled';
 import { z } from 'zod';
 import { control } from '../../control';
-import { define } from '../command';
-import { Finding, FindingId, DealId, Source, Tombstone, docKey, wordingHash } from '../../domain/model';
+import { define, type Plan } from '../command';
+import { Finding, FindingId, DealId, Source, Tombstone, docKey, wordingHash, type AuditKind } from '../../domain/model';
 import { setFindingStatus, reviewFinding, checkFinding } from '../../domain/transitions';
-import { ok, fail, notFound, rejected, invalid } from '../../domain/result';
+import { ok, fail, notFound, rejected, invalid, type Result } from '../../domain/result';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { inSources } from '../citations';
 
@@ -151,10 +151,21 @@ export const EditFinding = define({
   },
 });
 
-/**
- * Two findings hold the same code (each was raised on a different PC before either saw the other). A person picks one
- * of them and it takes the next free code. Only a finding whose code is held twice can be given a new one.
- */
+function findingTransitionPlan(
+  finding: Finding, transition: ReturnType<typeof setFindingStatus>, message: string,
+): Result<Plan> {
+  if (!transition.ok) return transition;
+  const { record, audit } = transition.value;
+  if (!audit.length) return ok({ upserts: [], audit: [] });
+  const { id, dealId, rev } = finding;
+  return ok({
+    dealId,
+    upserts: [{ kind: 'finding', record, expectedRev: rev }],
+    audit: audit.map((entry) => ({ ...entry, kind: entry.kind as AuditKind, recordId: id, dealId })),
+    inverse: { command: 'RestoreFindingSnapshot', input: { dealId, findingId: id, snapshot: finding } },
+    message,
+  });
+}
 
 export const SetFindingStatus = define({
   name: 'SetFindingStatus',
@@ -166,18 +177,12 @@ export const SetFindingStatus = define({
   }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
-    const f = live(state, input);
-    if (!f) return fail(notFound('Finding not found', input.findingId));
-    const r = setFindingStatus(f, input.status, input.note, { at: ctx.at, actor: ctx.actor });
-    if (!r.ok) return r;
-    if (!r.value.audit.length) return ok({ upserts: [], audit: [] });
-    return ok({
-      dealId: f.dealId,
-      upserts: [{ kind: 'finding', record: r.value.record, expectedRev: f.rev }],
-      audit: r.value.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: f.id, dealId: f.dealId })),
-      inverse: { command: 'RestoreFindingSnapshot', input: { dealId: f.dealId, findingId: f.id, snapshot: f } },
-      message: f.status !== input.status ? `Finding ${input.status === 'closed' ? 'closed' : 'reopened'}` : 'Note added',
-    });
+    const finding = live(state, input);
+    if (!finding) return fail(notFound('Finding not found', input.findingId));
+    const transition = setFindingStatus(finding, input.status, input.note, { at: ctx.at, actor: ctx.actor });
+    const message = finding.status !== input.status
+      ? `Finding ${input.status === 'closed' ? 'closed' : 'reopened'}` : 'Note added';
+    return findingTransitionPlan(finding, transition, message);
   },
 });
 
@@ -188,18 +193,11 @@ export const ReviewFinding = define({
   input: Target.extend({ reviewed: z.boolean().describe('True to mark it reviewed, false to take the mark back') }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
-    const f = live(state, input);
-    if (!f) return fail(notFound('Finding not found', input.findingId));
-    const r = reviewFinding(f, input.reviewed, { at: ctx.at, actor: ctx.actor });
-    if (!r.ok) return r;
-    if (!r.value.audit.length) return ok({ upserts: [], audit: [] });
-    return ok({
-      dealId: f.dealId,
-      upserts: [{ kind: 'finding', record: r.value.record, expectedRev: f.rev }],
-      audit: r.value.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: f.id, dealId: f.dealId })),
-      inverse: { command: 'RestoreFindingSnapshot', input: { dealId: f.dealId, findingId: f.id, snapshot: f } },
-      message: input.reviewed ? 'Finding marked reviewed' : 'Review cleared',
-    });
+    const finding = live(state, input);
+    if (!finding) return fail(notFound('Finding not found', input.findingId));
+    const transition = reviewFinding(finding, input.reviewed, { at: ctx.at, actor: ctx.actor });
+    const message = input.reviewed ? 'Finding marked reviewed' : 'Review cleared';
+    return findingTransitionPlan(finding, transition, message);
   },
 });
 

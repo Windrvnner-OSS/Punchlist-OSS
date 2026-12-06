@@ -3,7 +3,7 @@ import type { Finding, Question } from '../domain/model';
 import { fmtDateTime, formatDateTime } from '../domain/dateTime';
 import { sameContent } from '../domain/versions';
 import { issuesListTitle } from './issuesList';
-import { removable, removalImpact } from './commands/issuesList';
+import { removable } from './commands/issuesList';
 import type { DeletedCopy, ShownNote } from './commands/keptVersions';
 import type { State } from './state';
 

@@ -1,6 +1,6 @@
 import { followCopies } from './attachments';
 import { watchChecks } from './checkWatch';
-import { freshen, watchFolders } from './folderWatch';
+import { watchFolders } from './folderWatch';
 import { pickUpIndexing } from './indexing';
 import { watchQaLogs } from './qaLogWatch';
 import { lookForFolders } from './relink';
@@ -46,9 +46,4 @@ export function startUnattended(store: Store): () => void {
     stopped = true;
     for (const stop of stops) stop();
   };
-}
-
-export async function openDeal(store: Store, dealId: string): Promise<void> {
-  if (store.quiescing || !store.get().deals[dealId]) return;
-  await Promise.all([store.loadDeal(dealId), freshen(store, dealId)]);
 }

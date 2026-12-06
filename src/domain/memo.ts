@@ -218,7 +218,6 @@ function riskGlance(
 
 export function memoContent(i: MemoInput): Memo {
   const open = i.findings.filter((f) => f.status === 'open');
-  const rated = (r: Rating) => open.filter((f) => i.ratings[f.id] === r);
   const { refs, refOf } = footnoteNumbering();
   const cited = (text: string, sources: Source[]) => splitCited(text, sources.length).map((p) => ({ text: p.text, refs: p.refs.map((r) => refOf(sources[r - 1])) }));
   const byId = new Map(open.map((f) => [f.id, f]));

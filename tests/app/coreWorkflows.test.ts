@@ -1,10 +1,8 @@
 // @vitest-environment node
-import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { MemoryLocal } from '../adapters/local';
+import { afterEach, expect, it, vi } from 'vitest';
 import { prepareUnresolved, retryUnresolved, submitUnresolved } from '../../src/app/addUnresolved';
 import { PreviewChecklistImport } from '../../src/app/actions/checklistImport';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
 import { readIssuesList, reviewIssuesList } from '../../src/app/issuesList';
 import { dealFindings, dealQuestions } from '../../src/app/state';

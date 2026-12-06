@@ -1,8 +1,10 @@
 export interface TwinFocus { start: number; end: number }
 
+import { foldWhitespace } from '../domain/whitespace';
+
 /** The label text that the focus offsets refer to. */
 export function normalizeTwinLabel(label: string) {
-  return label.replace(/\s+/g, ' ');
+  return foldWhitespace(label);
 }
 
 // #492: reserve the difference from the closest label that shares a long beginning.

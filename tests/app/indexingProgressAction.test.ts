@@ -55,7 +55,7 @@ describe('the indexing progress action', () => {
 
   it('gives the review progress as the model service has it', async () => {
     const { store, repo, opts, dealId } = await dealWithFolders();
-    await mockFirstPass(repo, dealId, 'Project Proseware', opts);
+    await mockFirstPass(repo, dealId, opts);
     const result = await IndexingProgress.run(store, { dealId });
     const progress = store.services.ai.progress;
     if (!progress) throw new Error('the mock model service has no progress');

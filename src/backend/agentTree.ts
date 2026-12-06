@@ -7,7 +7,7 @@
 import type { Family } from './families';
 import type { LinkProblem } from './familyLinks';
 import { pageOfList, type Page } from '../domain/page';
-import { oneLine } from './agentPrompts';
+import { oneLine } from '../domain/whitespace';
 
 /** a document as the tree shows it: its path from the data room's own folder (name last), and what is known of it */
 export interface TreeDoc {
