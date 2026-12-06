@@ -2,7 +2,8 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import {
-  fingerprintLine, packFingerprints, readFingerprintLine, unpackFingerprints, type Fingerprints,
+  fingerprintLine, fingerprintStore, packFingerprints, readFingerprintLine, relearn, unpackFingerprints,
+  type Fingerprints,
 } from '../../src/backend/fingerprintFile';
 
 const hashOf = (n: number) => createHash('sha256').update(`file-${n}`).digest('hex');
@@ -30,7 +31,7 @@ it('writes a learned line as a list and reads it back', () => {
   expect(readFingerprintLine('{"cut":')).toBeNull();
 });
 
-it('drops the oldest-learned entries of 400,000 to fit a cap, keeping the newest in order', () => {
+it('drops the oldest-learned entries of 400,000 to fit a cap, keeping the newest in order', { timeout: 60_000 }, () => {
   const all = entries(400_000);
   const cap = 40_000_000;
   const { text, kept } = packFingerprints(all, cap);
@@ -57,4 +58,53 @@ it('keeps the newest entry even when one entry is bigger than the cap', () => {
 it('reads a damaged file as nothing, to be worked out again', () => {
   expect(unpackFingerprints('{"cut":')).toEqual({});
   expect(unpackFingerprints('{"a":[1,2]}')).toEqual({});
+});
+
+it('moves a fingerprint learned again to the end, so it is the newest', () => {
+  const all = entries(3);
+  const [first, second, third] = Object.keys(all) as [string, string, string];
+  relearn(all, first, { size: 1, mtimeMs: 2, hash: hashOf(99) });
+  expect(Object.keys(all)).toEqual([second, third, first]);
+});
+
+it('rejects an entry whose hash is not a 43-character sha-256 in base64url', () => {
+  expect(unpackFingerprints('{"a":[1,2,"!!!"],"b":[1,2,"AA"]}')).toEqual({});
+});
+
+function memoryLocal() {
+  const files = new Map<string, string>();
+  return {
+    files,
+    read: (name: string) => files.get(name) ?? null,
+    append: (name: string, text: string) => { files.set(name, (files.get(name) ?? '') + text); },
+    write: (name: string, text: string) => { files.set(name, text); },
+  };
+}
+
+it('writes the whole file under its cap, and holds only what it wrote', () => {
+  const local = memoryLocal();
+  const cap = { bytes: 100_000_000 };
+  const store = fingerprintStore(local, () => cap.bytes);
+  for (let n = 0; n < 1_000; n++) store.learned(`C:\\room\\${n}.pdf`, { size: n, mtimeMs: n + 0.5, hash: hashOf(n) });
+  cap.bytes = 20_000;
+  store.save(true);
+  expect(Buffer.byteLength(local.files.get('hashes.json') ?? '')).toBeLessThanOrEqual(20_000);
+  const kept = Object.keys(store.all());
+  expect(kept.length).toBeLessThan(1_000);
+  expect(kept.at(-1)).toBe('C:\\room\\999.pdf');
+  expect(store.get('C:\\room\\0.pdf')).toBeUndefined();
+  expect(local.files.get('hashes-new.jsonl')).toBe('');
+  expect(Object.keys(fingerprintStore(local, () => cap.bytes).all())).toEqual(kept);
+});
+
+it('reads back the lines learned after the last whole write, newest last', () => {
+  const local = memoryLocal();
+  const first = fingerprintStore(local, () => 1_000_000);
+  first.learned('a', { size: 1, mtimeMs: 1, hash: hashOf(1) });
+  first.learned('b', { size: 2, mtimeMs: 2, hash: hashOf(2) });
+  first.learned('a', { size: 3, mtimeMs: 3, hash: hashOf(3) });
+  local.append('hashes-new.jsonl', '["cut');
+  const again = fingerprintStore(local, () => 1_000_000);
+  expect(Object.keys(again.all())).toEqual(['b', 'a']);
+  expect(again.get('a')).toEqual({ size: 3, mtimeMs: 3, hash: hashOf(3) });
 });

@@ -14,13 +14,9 @@ const rowFields = [
 ] as const;
 const rowSchema = z.tuple([
   z.string(), z.string(), count, count, count, count, count, count, count, count, count,
-]).transform((values): UsageLine => {
-  const [kind, model, calls, docs, sent, received] = values;
-  const [inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, unreported] =
-    [values[6], values[7], values[8], values[9], values[10]];
-  return {
-    kind, model, calls, docs, sent, received, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, unreported,
-  };
+]).transform((values) => {
+  const named = rowFields.map((field, index) => [field, values[index]]);
+  return Object.fromEntries(named) as unknown as UsageLine;
 });
 const runSchema = z.object({
   run: z.string(), dealId: z.string().optional(), at: z.string().datetime({ offset: true }),
@@ -38,12 +34,17 @@ function wholeFileLines(text: string): string[] {
   return lines;
 }
 
-function readEntry(raw: string, index: number): UsageEntry {
+/** Each line of one file, with its number in that file; a damaged one names the older file, since two are read. */
+function entriesOf(text: string, older: boolean): UsageEntry[] {
+  return wholeFileLines(text).map((raw, index) => readEntry(raw, index, older ? ` (${olderFile})` : ''));
+}
+
+function readEntry(raw: string, index: number, where: string): UsageEntry {
   try {
     const result = runSchema.safeParse(JSON.parse(raw));
     if (result.success) return result.data;
   } catch { /* a damaged line does not cost the other lines in the file */ }
-  return { line: index + 1, raw, error: 'Damaged usage log line' };
+  return { line: index + 1, raw, error: `Damaged usage log line${where}` };
 }
 
 export function matchesUsage(entry: UsageRun, filter?: UsageFilter): boolean {
@@ -56,11 +57,12 @@ type UsageFolder = Pick<Folder, 'append' | 'read'> & Partial<Pick<Folder, 'move'
 /**
  * Before a run that would take the current file past half the cap, the current file becomes the older file and the
  * previous older file is deleted, so the two together never pass the cap. Nothing is rewritten, so a run another
- * process appends meanwhile is never lost. A folder that cannot move or remove files keeps one growing file.
+ * process appends meanwhile is never lost. A current file that is empty is never moved, and a folder type that
+ * cannot move or remove files (the `Folder` interface makes both optional) keeps one growing file.
  * Returns whether the current file was moved aside.
  */
-function rotateBefore(local: UsageFolder, size: number): boolean {
-  if (size === 0 || size < control.debug.usageLogBytes / 2 || !local.move || !local.remove) return false;
+function rotateBefore(local: UsageFolder, current: string, size: number): boolean {
+  if (current === '' || size < control.debug.usageLogBytes / 2 || !local.move || !local.remove) return false;
   try {
     local.remove(olderFile);
     local.move(file, olderFile);
@@ -75,14 +77,14 @@ export function usageLog(local: UsageFolder) {
     append(entry: UsageRun) {
       // Keep a torn tail (a write another process left half done) visible without gluing the next run to it.
       const tail = local.read(file) ?? '';
-      const moved = rotateBefore(local, Buffer.byteLength(tail) + Buffer.byteLength(encodedRun(entry)) + 1);
+      const moved = rotateBefore(local, tail, Buffer.byteLength(tail) + Buffer.byteLength(encodedRun(entry)) + 1);
       const lead = !moved && tail && !tail.endsWith('\n') ? '\n' : '';
       local.append(file, lead + encodedRun(entry) + '\n');
     },
     async read(filter?: UsageFilter): Promise<UsageEntry[]> {
       // Each file is split on its own, so a torn last line of the older file never joins the first of the newer.
-      const lines = [olderFile, file].flatMap((name) => wholeFileLines(local.read(name) ?? ''));
-      return lines.map(readEntry).filter((entry) => 'error' in entry || matchesUsage(entry, filter));
+      const entries = [...entriesOf(local.read(olderFile) ?? '', true), ...entriesOf(local.read(file) ?? '', false)];
+      return entries.filter((entry) => 'error' in entry || matchesUsage(entry, filter));
     },
   };
 }

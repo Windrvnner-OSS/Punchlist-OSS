@@ -104,3 +104,25 @@ it('keeps a torn tail apart from the first run of the next file after rotating',
   expect(kept).toEqual(['first', 'damaged', 'second', 'third']);
   expect(kept.filter((name) => name === 'damaged').length).toBeLessThanOrEqual(1);
 });
+
+it('keeps the older file when the current one is empty and a single run is over half the cap', async () => {
+  cap.bytes = 1_000;
+  const folder = memoryFolder();
+  const log = usageLog(folder as never);
+  log.append(run('old-run', 1));
+  folder.move('usage.jsonl', 'usage.old.jsonl');
+  log.append(run('big', 6));
+  expect(await names(log)).toEqual(['old-run', 'big']);
+});
+
+it('numbers a damaged line within its own file and names the older file', async () => {
+  const folder = memoryFolder();
+  const log = usageLog(folder as never);
+  folder.files.set('usage.old.jsonl', `${JSON.stringify({ run: 'a', at: '2026-12-06T16:00:00.000+00:00', calls: [] })}\n{"bad\n`);
+  folder.files.set('usage.jsonl', '{"bad\n');
+  expect(await log.read()).toEqual([
+    { run: 'a', at: '2026-12-06T16:00:00.000+00:00', calls: [] },
+    { line: 2, raw: '{"bad', error: 'Damaged usage log line (usage.old.jsonl)' },
+    { line: 1, raw: '{"bad', error: 'Damaged usage log line' },
+  ]);
+});

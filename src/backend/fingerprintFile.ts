@@ -11,10 +11,14 @@ const packedHash = (hex: string) => Buffer.from(hex, 'hex').toString('base64url'
 const unpackedHash = (packed: string) => Buffer.from(packed, 'base64url').toString('hex');
 const listOf = ({ size, mtimeMs, hash }: Fingerprint) => [size, mtimeMs, packedHash(hash)];
 
+/** A sha-256 hash in base64url: 32 bytes are 43 characters, so anything else is no hash. */
+const packedHashShape = /^[A-Za-z0-9_-]{43}$/;
+
 function entryOf(value: unknown): Fingerprint | null {
   if (!Array.isArray(value) || value.length !== 3) return null;
   const [size, mtimeMs, hash] = value;
-  if (typeof size !== 'number' || typeof mtimeMs !== 'number' || typeof hash !== 'string') return null;
+  if (typeof size !== 'number' || typeof mtimeMs !== 'number') return null;
+  if (typeof hash !== 'string' || !packedHashShape.test(hash)) return null;
   return { size, mtimeMs, hash: unpackedHash(hash) };
 }
 
@@ -69,4 +73,46 @@ export function packFingerprints(all: Fingerprints, capBytes: number): { text: s
 export function relearn(all: Fingerprints, abs: string, entry: Fingerprint): void {
   delete all[abs];
   all[abs] = entry;
+}
+
+/** What the fingerprint store reads and writes: the PC's local folder. */
+interface FingerprintFolder {
+  read(name: string): string | null;
+  append(name: string, text: string): void;
+  write(name: string, text: string): void;
+}
+
+/**
+ * The fingerprints of a PC: read once at the start (the whole file, then the lines learned since it was written),
+ * added to as files are worked out, and written whole every 200 new ones, or when forced. A write that fails, or an
+ * append that fails, is worked out again next time.
+ */
+export function fingerprintStore(local: FingerprintFolder, capBytes: () => number) {
+  let all = unpackFingerprints(local.read('hashes.json') ?? '{}');
+  for (const line of (local.read('hashes-new.jsonl') ?? '').split('\n')) {
+    const earlier = readFingerprintLine(line);
+    if (earlier) relearn(all, earlier[0], earlier[1]);
+  }
+  let unsaved = 0;
+  return {
+    get: (abs: string): Fingerprint | undefined => all[abs],
+    all: (): Fingerprints => all,
+    learned(abs: string, entry: Fingerprint): void {
+      relearn(all, abs, entry);
+      unsaved++;
+      try {
+        local.append('hashes-new.jsonl', fingerprintLine(abs, entry));
+      } catch { /* worked out again next time */ }
+    },
+    save(force = false): void {
+      if (!unsaved || (!force && unsaved < 200)) return;
+      unsaved = 0;
+      try {
+        const { text, kept } = packFingerprints(all, capBytes());
+        local.write('hashes.json', text);
+        local.write('hashes-new.jsonl', '');
+        all = kept;
+      } catch { /* worked out again next time */ }
+    },
+  };
 }
