@@ -77,7 +77,7 @@ export interface ImportTable {
   proposedByAi?: boolean;
 }
 
-export type ImportLocation = { sheet?: string; headerRow?: number };
+type ImportLocation = { sheet?: string; headerRow?: number };
 
 /** Read (or re-read) a file's bytes with the person's choice of sheet and heading row. */
 export async function readImportBytes(
@@ -115,7 +115,7 @@ export async function readImportFile(
 
 // ---- import: what an import would change, worked out before anything is written ----
 
-export interface ImportChange {
+interface ImportChange {
   n: number;
   field: string;
   from: string;
@@ -123,7 +123,7 @@ export interface ImportChange {
   /** A change between values that match after whitespace is collapsed and trimmed. */
   spacing?: true;
 }
-export interface ImportPreviewRow {
+interface ImportPreviewRow {
   line: number;
   outcome: 'updated' | 'unchanged' | 'restored' | 'new' | 'unmatched-with-suggestion' | 'waiting';
   n: number;

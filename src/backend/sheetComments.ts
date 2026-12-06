@@ -2,7 +2,7 @@ import path from 'node:path';
 import { unzip } from './officeText';
 import { attribute, completeElements, elements, openingTags, relatedPart, RELATIONSHIP, xmlText } from './officeXml';
 
-export interface CellComment { sheet: string; cell: string; by: string; at: string; text: string }
+interface CellComment { sheet: string; cell: string; by: string; at: string; text: string }
 
 export const COMMENT_WORKBOOK = /\.xls[xm]$/i;
 

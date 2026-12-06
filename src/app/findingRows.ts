@@ -5,21 +5,21 @@ import { findingItem, findingListed, groupedFindings, type State } from './state
 
 type FindingFilterState = State['ui']['findingFilter'];
 
-export interface FindingFilter {
+interface FindingFilter {
   status?: FindingFilterState['status'];
   workstream?: string;
   reviewed?: 'yes' | 'no';
 }
 
 /** What the Findings list marks on a row: how many versions it has (0 unless two PCs each changed it). */
-export type FindingRow = Finding & { asked: AskedQuestion[]; marks: { versions: number } };
+type FindingRow = Finding & { asked: AskedQuestion[]; marks: { versions: number } };
 
 export function findingWithAsked(state: State, finding: Finding, asked = askedLinks(state, finding.dealId)) {
   const itemId = finding.itemId ?? findingItem(state, finding)?.id;
   return { ...finding, asked: asked(itemId, finding.id) };
 }
 
-export interface FindingStatusCounts {
+interface FindingStatusCounts {
   all: number;
   open: number;
   reassess: number;

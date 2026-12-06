@@ -22,7 +22,7 @@ export interface PlanCtx {
 }
 
 /** Work that needs a service after the plan committed (an AI call, say). It returns the follow-up command to dispatch, or null. Never touches state itself. */
-export type Effect = (services: Services, ctx: { opId: string }) => Promise<{ command: string; input: unknown } | null>;
+type Effect = (services: Services, ctx: { opId: string }) => Promise<{ command: string; input: unknown } | null>;
 
 /** expectedRev: the rev the plan read (optimistic check); null means the record must not exist yet */
 export interface Upsert { kind: RecordKind; record: { id: string } & Record<string, unknown>; expectedRev: number | null | 'any'; /** version ids this write replaces: a person chose between them */ resolves?: string[]; /** see Write.beside */ beside?: boolean }
@@ -33,7 +33,7 @@ export interface Remove { kind: RecordKind; id: string; rev: number | null; reso
 
 export interface AuditDraft { kind: AuditKind; recordId: string; dealId: string; field?: string; from?: unknown; to?: unknown; text?: string; ref?: { questionId?: string; findingId?: string; doc?: string }; undoes?: string }
 
-export type CreatedRecord = { id: string; number?: number };
+type CreatedRecord = { id: string; number?: number };
 export type CommandReceipt = { opId: string; unchanged?: boolean; created?: CreatedRecord };
 
 /** Describe the successful command without another read of mutable records. */

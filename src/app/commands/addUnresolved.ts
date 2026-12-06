@@ -24,7 +24,7 @@ type ChosenLink = { questionId: string; linkedItem?: string; linkedFinding?: str
 /** whether a refusal is the one for a chosen link that changed since: by its reason, not its words */
 export const isLinkChanged = (error: Failure): boolean => error.kind === 'rejected' && error.reason === 'linkChanged';
 
-export const UNRESOLVED_LINK_CHANGED = 'A chosen link changed since, so nothing was added. Review the link again.';
+const UNRESOLVED_LINK_CHANGED = 'A chosen link changed since, so nothing was added. Review the link again.';
 
 function approvedLinksStillMatch(state: State, dealId: string, questions: Question[], links: ChosenLink[]) {
   if (!links.length) return true;

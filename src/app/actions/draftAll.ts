@@ -14,7 +14,7 @@ import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
 import { draftRequestKey, endedEntry, retryKeptDraft, type DraftEnding } from './requestQuestionDraft';
 
-export type DraftAllEntry = DraftEnding;
+type DraftAllEntry = DraftEnding;
 
 const WORKERS = 4;
 const SIGN_IN_POLL_MS = 500;

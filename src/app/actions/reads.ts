@@ -30,6 +30,6 @@ export async function readDeal(store: Store, dealId: string): Promise<Result<Dea
   return resolved;
 }
 
-/** a page of `rows` (from 1), no limit on characters, as many as the app gives a search at a time */
-export const paged = <T>(rows: T[], page: number | undefined): Page<T> =>
-  pageOfList(rows, page ?? 1, control.limits.searchPage, Infinity, () => '');
+/** A page of rows (from 1), with no character limit and the configured search size by default. */
+export const paged = <T>(rows: T[], page: number | undefined, size = control.limits.searchPage): Page<T> =>
+  pageOfList(rows, page ?? 1, size, Infinity, () => '');

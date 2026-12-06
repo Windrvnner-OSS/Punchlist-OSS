@@ -15,12 +15,12 @@ export const checkLine = (it: { id: string; text: string }) => `${it.id}: ${it.t
 type CheckedItemText = { id: string; text: string };
 
 /** what one batch is run through: the agent, the model it works on, and the deal */
-export interface CheckRun {
+interface CheckRun {
   agent: { check(question: CheckQuestion): Promise<Checked> };
   model: string;
   dealId: string;
 }
-export type Trail = { q: string; n: number }[];
+type Trail = { q: string; n: number }[];
 export type BatchResult =
   | { kind: 'ok' | 'finding'; where: Source[]; trail: Trail }
   | { kind: 'gap'; need?: string; trail: Trail; read: string[]; closed?: string[]; unread?: string[] }

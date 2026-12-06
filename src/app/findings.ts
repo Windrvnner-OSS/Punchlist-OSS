@@ -7,7 +7,7 @@ import { Reassess } from './commands/findings';
 import { LISTED } from './commands/issuesList';
 
 const HISTORY_KINDS = ['edited', 'status', 'response', 'responseWithdrawn', 'document', 'reassessed', 'note'] as const;
-export type FindingHistoryEvent = AuditEntry & { kind: (typeof HISTORY_KINDS)[number] };
+type FindingHistoryEvent = AuditEntry & { kind: (typeof HISTORY_KINDS)[number] };
 
 function visibleInHistory(entry: AuditEntry): entry is FindingHistoryEvent {
   return HISTORY_KINDS.some((kind) => kind === entry.kind) && entry.text !== LISTED;

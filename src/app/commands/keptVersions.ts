@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import { define, type Upsert, type Remove } from '../command';
 import { DealId, Question, Finding, Tombstone } from '../../domain/model';
+import { snapshotTitle } from '../../domain/tombstoneTitle';
 import { sameWords } from '../../domain/importExport';
 import { contentMark, sameContent } from '../../domain/versions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
@@ -43,7 +44,6 @@ export function stored(t: ShownNote): Tombstone {
   const { copies: _copies, sourcePc: _sourcePc, ...rest } = t;
   return rest;
 }
-const titleOf = (snap: unknown) => { const x = (snap ?? {}) as { text?: unknown; title?: unknown }; return String(x.text ?? x.title ?? '').slice(0, 120); };
 
 /**
  * The entries for versions set aside: one for each that says something none of the kept ones (or an earlier one here)
@@ -57,7 +57,10 @@ export function keepAside(kind: 'question' | 'finding', dealId: string, recordId
     // two different versions whose marks happen to match must not share an entry: the later one takes a numbered id
     let id = entryId(recordId, a.snapshot);
     for (let n = 2; (have[id] && !sameContent(have[id].snapshot, a.snapshot)) || ids.includes(id); n++) id = `${entryId(recordId, a.snapshot)}.${n}`;
-    const t = Tombstone.parse({ kind, dealId, id, title: titleOf(a.snapshot), at: a.at, actor: a.by, snapshot: a.snapshot, of: recordId, from: a.from, ...(a.edited ? { edited: true } : {}) });
+    const t = Tombstone.parse({
+      kind, dealId, id, title: snapshotTitle(a.snapshot), at: a.at, actor: a.by, snapshot: a.snapshot,
+      of: recordId, from: a.from, ...(a.edited ? { edited: true } : {}),
+    });
     upserts.push({ kind: 'tombstone', record: t, expectedRev: 'any' }); ids.push(id);
   }
   return { upserts, ids };

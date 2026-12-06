@@ -9,7 +9,7 @@ import { dealsNamed } from './dealUi';
 import { ANSWER_OFFER_PAGES, type AnswerOffer, type AnswerOfferPage } from '../ports/conversations';
 
 /** The answer tool's `offer`, as the model gave it: nothing in it is trusted until `checkedOffer`. */
-export interface RawOffer { action?: unknown; deal?: unknown; page?: unknown; question?: unknown }
+interface RawOffer { action?: unknown; deal?: unknown; page?: unknown; question?: unknown }
 
 /**
  * The deal a name names: the one whose name is exactly that, as the model gave it. Nothing is folded or stripped, so

@@ -23,10 +23,10 @@ const EDITED: Readonly<Record<string, Edited>> = {
   EditDeal: { records: 'deals', field: 'dealId' },
 };
 
-export const BASE_FIX = `base is the rev a read returned for the record being edited: leave it out, or use it on ${
+const BASE_FIX = `base is the rev a read returned for the record being edited: leave it out, or use it on ${
   Object.keys(EDITED).join(', ')}`;
 
-export const acceptsBase = (name: string): boolean => Object.hasOwn(EDITED, name);
+const acceptsBase = (name: string): boolean => Object.hasOwn(EDITED, name);
 
 const refuseBase = () => fail(invalid(BASE_FIX, { base: BASE_FIX }));
 

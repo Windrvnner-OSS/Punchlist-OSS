@@ -83,7 +83,7 @@ function textOf(xml: string, textTag: string, paraTag: string, preserve = false)
   return preserve ? text : text.replace(/[ \t]+\n/g, '\n');
 }
 
-export interface OfficeText {
+interface OfficeText {
   text: string;
   units: readonly string[];
   first: string;

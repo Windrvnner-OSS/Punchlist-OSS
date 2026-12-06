@@ -270,7 +270,7 @@ export interface Timing {
   retryEvery: number;
 }
 /** the design's times, from the control file; tests give short ones through `timing` */
-export const TIMING: Timing = {
+const TIMING: Timing = {
   lapse: control.timings.roundLapse, renew: control.timings.roundRenew, watch: control.timings.roundWatch,
   retryFirst: control.timings.roundRetryFirst, retryMax: control.timings.roundRetryMax, giveUp: control.timings.modelWait, retryEvery: control.timings.modelRetryEvery,
 };

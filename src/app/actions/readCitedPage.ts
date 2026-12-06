@@ -48,7 +48,7 @@ export function readPage(store: Store, dealId: string, ref: PageRef): Promise<Re
   return read;
 }
 
-export const citedPageInput = z.object({
+const citedPageInput = z.object({
   dealId: z.string().min(1).describe('The deal whose document is read'),
   doc: z.string().min(1).describe('The name of the document'),
   docId: z.string().min(1).describe('The permanent id of the document'),

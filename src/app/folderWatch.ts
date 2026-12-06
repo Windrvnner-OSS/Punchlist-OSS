@@ -29,7 +29,7 @@ export const FOLDER_CHECK = {
  * `notLooked`: the deal is not ready, the service cannot look, or its folders are unknown on this PC.
  * `failed`: the service failed or threw, with its own text.
  */
-export type Outcome = 'same' | 'finished' | 'stopped' | 'gaveUp' | 'notLooked' | { failed: Failure };
+type Outcome = 'same' | 'finished' | 'stopped' | 'gaveUp' | 'notLooked' | { failed: Failure };
 
 interface Look { listed: Promise<void>; done: Promise<Outcome> }
 const looks = new WeakMap<Store, Map<string, Look>>();

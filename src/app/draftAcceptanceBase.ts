@@ -5,7 +5,7 @@ import { changedElsewhere } from './changedElsewhere';
 import { sameConfirmationValue } from './confirmationValues';
 import type { State } from './state';
 
-export const draftAcceptanceBase = z.strictObject({
+const draftAcceptanceBase = z.strictObject({
   rev: z.number().int(),
   response: z.string(),
   draft: Draft.strict().extend({ sources: z.array(Source.strict()) }),
@@ -13,7 +13,7 @@ export const draftAcceptanceBase = z.strictObject({
   findingRev: z.number().int().optional(),
 });
 
-export type DraftAcceptanceBase = z.output<typeof draftAcceptanceBase>;
+type DraftAcceptanceBase = z.output<typeof draftAcceptanceBase>;
 
 export function shownDraftBase(state: State, question: Question): DraftAcceptanceBase | undefined {
   if (!question.draft) return;

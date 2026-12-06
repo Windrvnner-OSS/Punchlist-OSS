@@ -11,7 +11,7 @@ import { itemStanding, type ItemKind } from '../state';
 import type { Store } from '../store';
 import { pageField, paged, readDeal } from './reads';
 
-export const checklistDealInput = z.strictObject({
+const checklistDealInput = z.strictObject({
   dealId: z.string().min(1).describe('The deal whose checklist to read'),
 });
 
@@ -28,7 +28,7 @@ export async function readChecklistRows(store: Store, dealId: string): Promise<R
 const FILTERS = ['all', 'finding', 'gone', 'gap', 'open', 'person', 'satisfied', 'off'] as const;
 
 /** A checklist row with how it stands now: the finding it raised, in how many versions, or deleted and restorable. */
-export type StandingRow = ChecklistRow & {
+type StandingRow = ChecklistRow & {
   standing: ItemKind | 'off';
   asked: AskedQuestion[];
   section?: string;

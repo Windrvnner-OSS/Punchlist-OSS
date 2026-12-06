@@ -8,12 +8,12 @@ import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
 
 /** How a question's draft ended: written, written with no answer found, not made, not finished, or gone. */
-export type DraftOutcome = 'drafted' | 'noAnswer' | 'failed' | 'stillDrafting' | 'skipped' | 'gone';
+type DraftOutcome = 'drafted' | 'noAnswer' | 'failed' | 'stillDrafting' | 'skipped' | 'gone';
 
 const OUTCOMES = { found: 'drafted', none: 'noAnswer', failed: 'failed', pending: 'stillDrafting' } as const;
 
 /** The outcome of the draft a question carries now; a question or draft that is gone has none to report. */
-export const draftOutcome = (question: Pick<Question, 'draft'> | undefined): DraftOutcome =>
+const draftOutcome = (question: Pick<Question, 'draft'> | undefined): DraftOutcome =>
   (question?.draft ? OUTCOMES[question.draft.status] : 'gone');
 
 /** A question's draft ending, with why when it failed. */
@@ -48,7 +48,7 @@ export const draftRequestKey = (questionId: string) => 'draft-' + questionId;
 const ownQuestion = (store: Store, id: string) =>
   (Object.hasOwn(store.get().questions, id) ? store.get().questions[id] : undefined);
 
-export const requestDraftInput = z.object({
+const requestDraftInput = z.object({
   dealId: z.string().min(1).describe('The deal the question is on'),
   questionId: z.string().min(1).describe('The question to draft a response for'),
 });

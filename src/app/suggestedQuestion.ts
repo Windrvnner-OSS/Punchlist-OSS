@@ -116,7 +116,7 @@ type KeptSuggestion = Omit<SuggestedEntry, 'answer' | 'putAway'> & {
   visible: boolean;
 };
 
-export interface SuggestionCard {
+interface SuggestionCard {
   question: Question;
   verdict?: SuggestedEntry['verdict'];
 }

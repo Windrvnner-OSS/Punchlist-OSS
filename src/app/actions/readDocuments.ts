@@ -11,7 +11,7 @@ import type { Store } from '../store';
 import { dealField, pageField, paged, readDeal } from './reads';
 
 /** a document of the data room, with the folder and page count the backend lists and the findings that cite it */
-export type DocumentRow = { docId: string; doc: string; folder?: string; pages?: number; findings: string[] };
+type DocumentRow = { docId: string; doc: string; folder?: string; pages?: number; findings: string[] };
 
 /** The ids of the deal's findings that cite each document, once each, in the findings' order. */
 function citations(store: Store, dealId: string): Map<string, { doc: string; findings: Set<string> }> {
@@ -53,7 +53,7 @@ async function dealDocuments(store: Store, dealId: string): Promise<Result<Docum
 }
 
 /** a document row with every place it sits in and whether this PC's store holds its file */
-export type PlacedDocument = DocumentRow & { places: DocPlaceRef[]; cached: boolean };
+type PlacedDocument = DocumentRow & { places: DocPlaceRef[]; cached: boolean };
 
 /** The rows with their places and cached state; a read that fails is a failed read, not a document with no places. */
 async function placed(store: Store, dealId: string, rows: DocumentRow[]): Promise<Result<PlacedDocument[]>> {
