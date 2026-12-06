@@ -12,6 +12,8 @@ const worksheetSource = z.object({
   file: z.string().describe('The file name'),
   columns: z.array(z.string()).describe('The worksheet column headers'),
   rows: z.array(z.array(z.string())).describe('The worksheet rows as written'),
+  rowNumbers: z.array(positive).optional().describe('The original worksheet row numbers'),
+  headerRow: positive.optional().describe('The original worksheet row that holds the column headers'),
 });
 const source = z.union([
   z.object({ kind: z.literal('paste').describe('Pasted source'), text }),
@@ -50,7 +52,6 @@ export const ChecklistReviewReading = z.union([
   ChecklistReadingData,
   z.strictObject({
     source: worksheetSource.extend({
-      rowNumbers: z.array(positive).optional().describe('The original worksheet row numbers'),
       template: z.literal(true).optional().describe('Read the exact checklist template without carrying headings down'),
       mapping: z.object({
         item: columnIndex.describe('The item column'),
@@ -98,5 +99,14 @@ export function tieChecklistReading(data: ChecklistReadingData, bringIn?: Set<nu
   return tieChecklistLines(lines, readingOf({ lines: reads, cells }, cellRows), bringIn, written)!;
 }
 
-export const omittedChecklistLines = (tied: ReturnType<typeof tieChecklistReading>) =>
-  tied.left.map((line, index) => ({ line, text: tied.leftText[index] }));
+/**
+ * The line a person is shown for a position in a model read (#1739): a worksheet's own row number, where position 1 is
+ * its heading row and the rest follow `rowNumbers`; a pasted or extracted text shows the position itself.
+ */
+export function shownChecklistLine(source: Source, position: number) {
+  if (!('rows' in source)) return position;
+  return (position === 1 ? source.headerRow : source.rowNumbers?.[position - 2]) ?? position;
+}
+
+export const omittedChecklistLines = (tied: ReturnType<typeof tieChecklistReading>, source: Source) =>
+  tied.left.map((position, index) => ({ line: shownChecklistLine(source, position), text: tied.leftText[index] }));

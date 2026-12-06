@@ -198,7 +198,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `import items` takes pasted text, a Word, RTF, OpenDocument text (`.odt`), or plain text file,
   or the exported Excel template (#1393, #118, #1739, #1896).
   The model reads every line unless the preview recognizes the template without worksheet options or the caller
-  maps the columns. Omitted lines from a model read are listed for `--bring-in`.
+  maps the columns. Omitted lines from a model read are listed for `--bring-in`,
+  numbered as the worksheet's own rows for a worksheet (#1739).
   A line brought in comes in exactly as written, its bullet or number included. The app keeps every item's wording
   as written and stores every line the model reads with its edge spaces and tabs. Here accuracy comes
   before cost: the standard model reads the whole list in one call and names each line's kind by a handle that no line's
