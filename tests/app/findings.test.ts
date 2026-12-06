@@ -167,6 +167,19 @@ describe('findings', () => {
     expect(store.get().findings[f.id].reviewed).toBeNull();
   });
 
+  it.each(['status', 'review'] as const)('does not write a finding when its %s stays the same', async (field) => {
+    const { store, repo } = make();
+    const finding = await findingToReview(store);
+    const target = { dealId: finding.dealId, findingId: finding.id };
+    const result = field === 'status'
+      ? await store.dispatch(SetFindingStatus, { ...target, status: 'open' })
+      : await store.dispatch(ReviewFinding, { ...target, reviewed: false });
+
+    const saved = await repo.get('finding', finding.id);
+    expect(saved.ok && saved.value?.envelope.rev).toBe(finding.rev);
+    expect(result).toMatchObject({ ok: true, value: { unchanged: true } });
+  });
+
   it('Undo restores the reviewer and time from the review cleared on this PC (#337)', async () => {
     const { store, repo } = make();
     const finding = await findingToReview(store);
@@ -179,6 +192,10 @@ describe('findings', () => {
     const cleared = await store.dispatch(ReviewFinding, { ...target, reviewed: false });
     if (!cleared.ok) throw new Error(cleared.error.message);
     expect(store.get().findings[finding.id].reviewed).toBeNull();
+    const audit = await repo.audit(finding.id);
+    expect(audit.ok && audit.value.at(-1)).toMatchObject({
+      kind: 'unreviewed', recordId: finding.id, dealId: finding.dealId,
+    });
     const undone = await store.undo(cleared.value.opId);
     expect(undone.ok).toBe(true);
     expect(store.get().findings[finding.id].reviewed).toEqual(reviewed);
