@@ -2,6 +2,8 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
+import { describeCatalog } from '../../src/app/catalog';
+import { TYPED_NAMES } from '../../src/app/typedNames';
 import { action, setup } from './runnerHarness';
 
 test('--approve with --deal or --base is refused, never half applied', async () => {
@@ -180,4 +182,14 @@ test('a flag the table picks an entry by is not counted as an identifier', async
   const get = setup({});
   expect(await get.go('notes', '--deal', '1', '--note', 'n_1')).toBe(0);
   expect(get.calls.at(-1)?.name).toBe('GetNote');
+});
+
+test('conflicts accepts no deal and still accepts an explicit deal number', async () => {
+  const { go, wrote } = setup({ rows: TYPED_NAMES, descriptions: describeCatalog() });
+  expect(await go('conflicts', '--kind', 'firmList', '--format', 'json')).toBe(0);
+  expect(await go('conflicts', '--deal', '1')).toBe(0);
+  expect(wrote('Conflicts')).toEqual([
+    { name: 'Conflicts', input: { kind: 'firmList' } },
+    { name: 'Conflicts', input: { deal: 'd_a' } },
+  ]);
 });
