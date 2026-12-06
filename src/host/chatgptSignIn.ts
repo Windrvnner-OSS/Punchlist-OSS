@@ -12,10 +12,11 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Credential } from '../backend/signInToken';
 import { retrier } from '../backend/retry';
+import { control } from '../control';
 import { accessToken, accountAccessError } from './accessToken';
 import { RefreshUnavailable } from './accountHost';
 import {
-  authorize, exchange, nonce, refusalCode, refreshSignal, SIGN_IN_WAIT_MS, takeTurn, type BrowserSignIn,
+  authorize, exchange, nonce, refusalCode, SIGN_IN_WAIT_MS, takeTurn, type BrowserSignIn,
 } from './oauth';
 import { verifyIdToken } from './idToken';
 import type { ChatgptSession, SessionStore } from './chatgptSession';
@@ -55,7 +56,7 @@ async function signIn(deps: ChatgptDeps, io: BrowserSignIn): Promise<Credential>
   io.signal.throwIfAborted();
   const session = deps.store.read() ?? chooseHostId(deps.store);
   if (session.refreshToken && session.clientId) {
-    const renewed = await refresh(deps, refreshSignal(io.signal), session);
+    const renewed = await refresh(deps, io.signal, session);
     if (renewed) return renewed;
   }
   io.signal.throwIfAborted();
@@ -112,8 +113,16 @@ async function browserSignIn(deps: ChatgptDeps, io: BrowserSignIn, session: Chat
 
 /** Returns undefined for a spent refresh token, so sign-in continues in the browser. */
 async function refresh(
-  deps: ChatgptDeps, signal: AbortSignal, session: ChatgptSession,
+  deps: ChatgptDeps, caller: AbortSignal, session: ChatgptSession,
 ): Promise<Credential | undefined> {
+  // A sent exchange is not cancelled by the caller leaving, so a rotated token is still saved.
+  const serviceWait = AbortSignal.timeout(control.timings.modelWait);
+  const signal = AbortSignal.any([caller, serviceWait]);
+  // The service wait running out is an outage to retry; only the caller leaving ends the renewal (#1739).
+  const stopped = () => {
+    caller.throwIfAborted();
+    if (signal.aborted) throw new RefreshUnavailable();
+  };
   const issuer = deps.issuer ?? ISSUER;
   const go = deps.fetch ?? fetch;
   const form = {
@@ -121,14 +130,14 @@ async function refresh(
   };
   const retried = retrier({ sleep: (ms) => sleep(ms, undefined, { signal }) });
   const { reply, body } = await retried(() => {
-    signal.throwIfAborted();
-    return refreshExchange(go, `${issuer}/api/accounts/oauth/token`, form);
+    stopped();
+    return refreshExchange(go, `${issuer}/api/accounts/oauth/token`, form, serviceWait);
   }).catch((error: unknown) => {
-    signal.throwIfAborted();
+    stopped();
     throw error;
   });
   if (!reply.ok) {
-    signal.throwIfAborted();
+    stopped();
     const code = refusalCode(readRefusal(body));
     if (reply.status >= 400 && reply.status < 500 && code && TERMINAL.has(code)) {
       deps.store.write({ hostId: session.hostId, clientId: session.clientId });
@@ -139,17 +148,20 @@ async function refresh(
   const tokens = JSON.parse(body) as Tokens;
   // The old refresh token is spent. Save its replacement even if this attempt has been cancelled.
   deps.store.write({ ...session, refreshToken: text(tokens.refresh_token) ?? session.refreshToken });
-  signal.throwIfAborted();
+  stopped();
   return accessToken(tokens, { error: accountAccessError });
 }
 
 /** An exchange already sent stays on the session's turn through its body and any rotation write. */
-async function refreshExchange(go: typeof fetch, url: string, form: Record<string, string>) {
+async function refreshExchange(
+  go: typeof fetch, url: string, form: Record<string, string>, wait: AbortSignal,
+) {
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), SIGN_IN_WAIT_MS).unref();
+  const either = AbortSignal.any([deadline.signal, wait]);
   try {
     // Do not follow redirects or mistake their status for a network rejection.
-    const reply = await exchange(go, url, deadline.signal, form, 'manual')
+    const reply = await exchange(go, url, either, form, 'manual')
       .catch(() => { throw new RefreshUnavailable(); });
     if (reply.status >= 500 && reply.status < 600) {
       void reply.body?.cancel().catch(() => undefined);

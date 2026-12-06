@@ -12,7 +12,7 @@ vi.mock(import('../../src/control'), async (actual) => {
   const { limits, timings } = real.control;
   return {
     ...real,
-    control: { ...real.control, limits: { ...limits, aiRetries: 0 }, timings: { ...timings, aiRetryWait: 100 } },
+    control: { ...real.control, limits: { ...limits, aiRetries: 0 }, timings: { ...timings, aiRetryWait: 100, modelWait: 50 } },
   };
 });
 
@@ -88,6 +88,19 @@ it('recovers a host renewal when its response body hangs until the exchange dead
   await vi.advanceTimersByTimeAsync(100);
   expect(testHost.forms).toHaveLength(2);
   expect(testHost.holder.signedIn()).toBe(true);
+});
+
+it('recovers a host renewal that outlasts the foreground service wait', async () => {
+  // AbortSignal.timeout is a native timer, so this one runs on real time with a shortened wait.
+  vi.useRealTimers();
+  const testHost = setup();
+  testHost.mode('hung');
+  await testHost.renew();
+  expect(testHost.forms).toHaveLength(1);
+  expect((await testHost.status()).problem).toBeUndefined();
+  testHost.mode('ready');
+  await vi.waitFor(() => expect(testHost.holder.signedIn()).toBe(true), { timeout: 2000 });
+  expect(testHost.forms).toHaveLength(2);
 });
 
 it('recovers the host at expiry and does not let model calls bypass the scheduled wait', async () => {

@@ -16,6 +16,10 @@ interface Tokens {
   token_type?: unknown;
 }
 
+function parsed(raw: string): Tokens | undefined {
+  try { return JSON.parse(raw) as Tokens; } catch { return undefined; }
+}
+
 /** North uses a registered public client. Refresh tokens rotate and live only in this host. */
 export function northSignIn(options: NorthOptions): AccountFlow {
   const { origin, clientId, fetch: go = fetch } = options;
@@ -37,8 +41,10 @@ export function northSignIn(options: NorthOptions): AccountFlow {
     };
     const reply = await exchange(go, tokenUrl, signal, { ...fields, client_id: clientId }).catch(interrupted);
     if (renewing && reply.status >= 500) throw new RefreshUnavailable();
-    const body = await reply.json().catch(() => (signal.aborted ? interrupted() : undefined));
+    // A body that cannot be read is an outage on a renewal, not an unreadable reply to ignore.
+    const raw = await reply.text().catch((error: unknown) => (renewing || signal.aborted ? interrupted(error) : ''));
     if (signal.aborted) interrupted();
+    const body = parsed(raw);
     if (!reply.ok) {
       if (renewing && refusalCode(body) === 'invalid_grant') {
         refreshToken = undefined;
