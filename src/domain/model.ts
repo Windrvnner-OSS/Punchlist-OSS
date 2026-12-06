@@ -420,7 +420,9 @@ export type Operation = z.infer<typeof Operation>;
 export const Envelope = z.object({ schema: z.number().int(), kind: z.string(), rev: z.number().int().nonnegative(), updatedAt: z.string(), data: z.unknown() });
 export type Envelope = z.infer<typeof Envelope>;
 export const QUESTION_RESTORE_SCHEMA = 3;
-export const CURRENT_SCHEMA = QUESTION_RESTORE_SCHEMA;
+/** A deal whose Q&A log updates carry an operation ID (#1739): a build without it would write them without one. */
+export const QA_LOG_VERSION_SCHEMA = 4;
+export const CURRENT_SCHEMA = QA_LOG_VERSION_SCHEMA;
 
 /** Drafts, accepted responses, and journal or deletion snapshots can carry the boundary for their citations (#287). */
 function containsDraftCitationBoundary(data: unknown): boolean {
@@ -431,11 +433,26 @@ function containsDraftCitationBoundary(data: unknown): boolean {
   return Object.values(data).some(containsDraftCitationBoundary);
 }
 
+/** A deal, or a journal or deletion snapshot of one, with a Q&A log update that carries its operation ID (#1739). */
+function containsQaLogVersion(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  if ('qaLogs' in data && Array.isArray(data.qaLogs) && data.qaLogs.some(hasUpdateVersion)) return true;
+  return Object.values(data).some(containsQaLogVersion);
+}
+
+function hasUpdateVersion(log: unknown): boolean {
+  const last = log && typeof log === 'object' && 'last' in log ? log.last : null;
+  return !!last && typeof last === 'object' && 'version' in last && typeof last.version === 'string';
+}
+
 /**
  * The schema a record's content needs: the lowest that can carry it. A record is marked with this, not with the schema of
  * the build that wrote it, so that an older build is kept off only the records it would get wrong.
  */
 export function schemaOf(kind: string, data: unknown): number {
+  if (kind === 'deal' || kind === 'tombstone' || kind === 'op') {
+    if (containsQaLogVersion(data)) return QA_LOG_VERSION_SCHEMA;
+  }
   if (kind !== 'question' && kind !== 'tombstone' && kind !== 'op') return 1;
   return containsDraftCitationBoundary(data) ? 2 : 1;
 }
