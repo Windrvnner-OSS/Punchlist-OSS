@@ -202,7 +202,8 @@ export const ReopenConflict = define({
     if (!cur && !wasDeleted) return fail(notFound('That record is no longer here', input.recordId));
     const shown = input.versions.find((v) => v.data && typeof v.data === 'object');
     if (!shown) return fail(rejected('Those versions can’t be read'));
-    const made = (input.made ?? []).filter((id) => state.tombstones[id]); const back = input.cleared ?? [];
+    const made = (input.made ?? []).filter((id) => state.tombstones[id]);
+    const back = input.cleared ?? [];
     const record = { ...(shown.data as { id: string }), rev: cur?.rev ?? 0, updatedAt: ctx.at };
     return ok({
       ...(input.dealId ? { dealId: input.dealId } : {}),
