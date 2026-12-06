@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findSoffice, isFile } from '../../src/backend/soffice';
+import { findSoffice, isExecutableFile } from '../../src/backend/soffice';
 
 const bundledRoot = '/app/runtime/libreoffice';
 const bundled = '/app/runtime/libreoffice/program/soffice';
@@ -68,19 +68,35 @@ describe('findSoffice', () => {
     expect(found(files, { bundledRoot })).toBe('/usr/bin/soffice');
   });
 
+  it('keeps a PATH entry as written, so a folder reached through a link and `..` still resolves', () => {
+    const entry = '/opt/link/..';
+    expect(found(['/opt/link/../soffice'], { env: { PATH: entry } })).toBe('/opt/link/../soffice');
+  });
+
+  it('skips a Windows entry that depends on the current drive', () => {
+    expect(found(['\\Tools\\soffice.exe'], { platform: 'win32', env: { PATH: '\\Tools' } })).toBeNull();
+  });
+
   it('reports none when nothing is installed', () => {
     expect(found([], { env: { PATH: '/opt/tools' } })).toBeNull();
     expect(found([], { platform: 'win32' })).toBeNull();
   });
 });
 
-describe('isFile', () => {
-  it('accepts a file and refuses a directory or a missing path', () => {
+describe('isExecutableFile', () => {
+  it('accepts an executable file and refuses a folder, a missing path or a file that cannot run', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'soffice-isfile-'));
-    const file = path.join(dir, 'soffice');
-    fs.writeFileSync(file, '');
-    expect(isFile(file)).toBe(true);
-    expect(isFile(dir)).toBe(false);
-    expect(isFile(path.join(dir, 'missing'))).toBe(false);
+    const program = path.join(dir, 'soffice');
+    fs.writeFileSync(program, '', { mode: 0o755 });
+    expect(isExecutableFile(program)).toBe(true);
+    expect(isExecutableFile(dir)).toBe(false);
+    expect(isExecutableFile(path.join(dir, 'missing'))).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('refuses a file without execute permission', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'soffice-noexec-'));
+    const stub = path.join(dir, 'soffice');
+    fs.writeFileSync(stub, '', { mode: 0o644 });
+    expect(isExecutableFile(stub)).toBe(false);
   });
 });

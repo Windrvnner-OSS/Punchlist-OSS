@@ -10,10 +10,12 @@ export interface SofficeSearch {
   bundledRoot?: string;
 }
 
-/** True for a regular file; a folder named `soffice` on PATH is not LibreOffice. */
-export function isFile(candidate: string): boolean {
+/** True for a file that can be run: a folder named `soffice`, or a file without execute permission, is not it. */
+export function isExecutableFile(candidate: string): boolean {
   try {
-    return fs.statSync(candidate).isFile();
+    if (!fs.statSync(candidate).isFile()) return false;
+    fs.accessSync(candidate, fs.constants.X_OK);
+    return true;
   } catch {
     return false;
   }
@@ -36,14 +38,17 @@ function pathFolders(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[
 /**
  * Locate LibreOffice, or return null when none is found. One rule for the whole app (docs/decisions.md): the copy
  * bundled with the app first, then the installed locations, then `soffice` on PATH. A PATH entry that is not an
- * absolute folder is skipped.
+ * absolute folder is skipped: absolute means a drive or network path on Windows and a leading `/` elsewhere.
  */
 export function findSoffice(search: SofficeSearch = {}): string | null {
-  const { platform = process.platform, env = process.env, exists = isFile, bundledRoot } = search;
-  const paths = platform === 'win32' ? path.win32 : path.posix;
-  const program = platform === 'win32' ? 'soffice.exe' : 'soffice';
+  const { platform = process.platform, env = process.env, exists = isExecutableFile, bundledRoot } = search;
+  const windows = platform === 'win32';
+  const paths = windows ? path.win32 : path.posix;
+  const program = windows ? 'soffice.exe' : 'soffice';
   const bundled = bundledRoot ? [paths.join(bundledRoot, 'program', program)] : [];
-  const onPath = pathFolders(platform, env).filter((folder) => paths.isAbsolute(folder));
-  const candidates = [...bundled, ...installedPaths(platform), ...onPath.map((folder) => paths.join(folder, program))];
+  const absolute = windows ? /^([A-Za-z]:[\\/]|\\\\)/ : /^\//;
+  const onPath = pathFolders(platform, env).filter((folder) => absolute.test(folder));
+  const inFolder = (folder: string) => `${folder.replace(/[\\/]+$/, '')}${windows ? '\\' : '/'}${program}`;
+  const candidates = [...bundled, ...installedPaths(platform), ...onPath.map(inFolder)];
   return candidates.find((candidate) => exists(candidate)) ?? null;
 }

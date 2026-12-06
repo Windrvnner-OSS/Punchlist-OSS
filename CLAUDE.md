@@ -72,8 +72,9 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
   model call in code (selecting, matching, formatting, validating), so the model service does as little as possible.
 - **Reuse before building.** Reuse an existing command, workflow, or service before adding another one, and name
   what you reused.
-- **Keep it simple.** Use the plain approach and the tools already in the app. Use LibreOffice, found by the one search in
-  `src/backend/soffice.ts`, for spreadsheet and document conversions. Take dependencies only from npm or GitHub.
+- **Keep it simple.** Use the plain approach and the tools already in the app. Use LibreOffice, found by the one
+  search in `src/backend/soffice.ts`, for spreadsheet and document conversions. Take dependencies only from npm or
+  GitHub.
 - **Do the simplest thing that meets the ask.** Treat the file as the source of truth, as its own
   application shows it: never change, repair, normalize, or reinterpret content handed to the app, and never guess.
   Use plain code before a model call. Build nothing beyond the person's stated requirements or a recorded decision

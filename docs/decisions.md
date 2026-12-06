@@ -378,9 +378,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   restart; it is never recorded with no words or with only some pages' words (#1056).
 - Indexing reads every file in a deal folder, dot-named and empty files included. Only housekeeping files of the operating system and Office (`~$` lock files, `.DS_Store`, `Thumbs.db`, `desktop.ini`, `$RECYCLE.BIN`, `System Volume Information`) are left out. The indexing log names a file that cannot be read or whose details cannot be read, an attached file that is missing, and every empty file, once. A link to a file is read as that file; a link to a folder or to nothing is named.
 - A deal's folders are checked for changes every 5 minutes.
-- LibreOffice is the only document converter. One search finds it everywhere: the copy bundled in the install home
-  (`runtime/libreoffice/program/soffice`), then the installed locations, then `soffice` on PATH. A converted document
-  shows tracked changes as markup (#1739).
+- LibreOffice is the only document converter. The program finds it by one search: the copy bundled in the install home
+  (`runtime/libreoffice/program/soffice`, `.exe` on Windows), then the installed locations, then `soffice` on
+  PATH. A converted document shows tracked changes as markup (#1739).
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
 - North uploads spreadsheets as text, with Excel cell comments after the grid, like the other model connectors (#1797).

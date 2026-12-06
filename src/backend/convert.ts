@@ -489,8 +489,7 @@ async function exportWorkbook(
  * Comments are not printed.
  */
 export function libreOfficeConverter(o: { soffice: string; timeoutMs?: number; profile?: string }): Converter {
-  const { soffice } = o;
-  const timeoutMs = o.timeoutMs ?? control.timings.convertWait;
+  const { soffice, timeoutMs = control.timings.convertWait } = o;
   const profile = o.profile ?? path.join(os.tmpdir(), 'punchlist-libreoffice');
   let folder = profile;                                                                               // the settings folder this run holds, set by `one`
   const start = (...args: string[]) => run(soffice, [`-env:UserInstallation=${pathToFileURL(folder).href}`, '--headless', '--norestore', '--nologo', ...args], timeoutMs);
