@@ -283,9 +283,10 @@ one stderr notice while the request is pending. The shared-check wait cap still 
 abort signal ends the wait.
 
 For a ChatGPT or configured North account, `login --sso` starts a pending authorization and returns its link. A newer
-browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host keeps the session
-in memory only and renews it from the refresh token. When sign-in succeeds, the caller waits for the Store to load
-the session before another command can use it. `Model` reports the available tiers and saves a preferred tier locally.
+browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host saves the ChatGPT
+session (`local/chatgpt-session.json` in this PC's app folder, outside the shared folder) and renews it from the
+refresh token at start and when the access token runs out. North account state stays in memory only. When sign-in
+succeeds, the caller waits for the Store to load the session before another command can use it. `Model` reports the available tiers and saves a preferred tier locally.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
