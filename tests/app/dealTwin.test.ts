@@ -126,4 +126,5 @@ it('groups 2,048 deals by namesMatch regardless of input order', () => {
     expect([labels(item), labels(item, true), shuffledLabels(item), shuffledLabels(item, true)], item.id)
       .toEqual([full, short, full, short]);
   }
-});
+  // The loop compares every deal with every other (about four million comparisons), slow on a shared CI runner.
+}, 60_000);
