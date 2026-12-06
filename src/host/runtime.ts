@@ -10,6 +10,11 @@ import { checkExportPath, writeFileAtPath } from '../backend/exportFile';
 import { fail, ok, type Result } from '../domain/result';
 import { startTrim } from './platform';
 import type { Services } from '../ports';
+import {
+  automaticKeyInformationDue, pendingKeyInformation, startAutomaticKeyInformation,
+} from '../app/actions/lookUpKeyInformation';
+import { indexingRecorded } from '../app/indexing';
+import { folderLookRecorded } from '../app/folderWatch';
 
 export type StoreServices = Omit<Services, 'local'>;
 
@@ -48,10 +53,23 @@ function watcherTime(time: Time): Time {
   return { ...time, after: background(time.after), repeat: background(time.repeat) };
 }
 
+function indexedKeyInformation(store: Store, dealId: string) {
+  const pending = pendingKeyInformation(store, dealId);
+  if (pending) return pending;
+  if (!automaticKeyInformationDue(store, dealId)) return;
+  // Local indexing makes the deal ready. A folder look instead records the new folder counts.
+  const recorded = store.get().deals[dealId]?.stage === 'indexing'
+    ? indexingRecorded(store, dealId)
+    : folderLookRecorded(store, dealId);
+  if (recorded) return recorded.then(() => pendingKeyInformation(store, dealId));
+  return startAutomaticKeyInformation(store, dealId);
+}
+
 export function createFolderRuntime(
   folder: string, backend: Backend, services: Services, time: Time = realTime,
 ): FolderRuntime {
   const store = new Store({ ...services }, undefined, { time: watcherTime(time) });
+  backend.beforeIndexedFirstPass = (dealId) => indexedKeyInformation(store, dealId);
   // No pointer rests on a notice here, so a notice stays until it is dismissed or run (#1739).
   store.holdToasts();
   const work = new StoreLifetime(time);

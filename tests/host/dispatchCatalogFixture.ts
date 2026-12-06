@@ -92,6 +92,14 @@ export async function seedWithDocument(options: ReturnType<typeof fixture>) {
   const backend = composeBackend(options.backendOptions(options.folder));
   try {
     const ref = resultValue(await backend.docs.attach(input.dealId, { name: 'Credit.pdf', bytes: FA }));
+    // These tests isolate cold catalog calls on a deal whose initial lookup already finished.
+    const deal = resultValue(await backend.repo.get('deal', input.dealId))!;
+    resultValue(await backend.repo.transaction({
+      writes: [{
+        kind: 'deal', id: deal.id, expectedRev: deal.rev,
+        data: { ...Deal.parse(deal.envelope.data), keyInfoAt: deal.envelope.updatedAt },
+      }],
+    }));
     return { ...input, ref };
   } finally {
     await backend.close();

@@ -5,11 +5,14 @@ import { describeCatalog } from '../../src/app/catalog';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
 import { POSITIONALS } from '../../src/cli/positionals';
+import { ok } from '../../src/domain/result';
 import { emptyDeal, make } from '../app/dealKit';
 import { setup } from './runnerHarness';
 
-async function memoryCli(onTestFinished: (cleanup: () => void) => void) {
-  const made = make();
+async function memoryCli(
+  onTestFinished: (cleanup: () => void) => void, overrides?: Parameters<typeof make>[0],
+) {
+  const made = make(overrides);
   const dealId = await emptyDeal(made);
   const session = createCatalogSession(made.store);
   onTestFinished(() => session.dispose());
@@ -18,12 +21,15 @@ async function memoryCli(onTestFinished: (cleanup: () => void) => void) {
     confirm: session.confirm,
   });
   onTestFinished(() => rmSync(cli.home, { recursive: true, force: true }));
-  return { ...cli, store: made.store, dealId };
+  return { ...cli, store: made.store, dealId, dispatch: session.dispatch };
 }
 
 /** Removing a party asks first: run it, then approve the receipt it printed (exit 3, then 0). */
 async function removeParty(
-  { go, out }: Pick<Awaited<ReturnType<typeof memoryCli>>, 'go' | 'out'>, dealId: string, line: string, ...more: string[]
+  { go, out }: Pick<Awaited<ReturnType<typeof memoryCli>>, 'go' | 'out'>,
+  dealId: string,
+  line: string,
+  ...more: string[]
 ) {
   expect(await go('remove', 'parties', line, '--deal', dealId, ...more)).toBe(3);
   const receipt = /"receipt": "([^"]+)"/.exec(out.join(''))?.[1] ?? '';
@@ -37,14 +43,20 @@ it('reads full topics by line and includes raw memory in the deal read', async (
   expect(await go('memory', '--deal', dealId, '--format', 'json')).toBe(0);
   expect(JSON.parse(out.at(-1)!)).toMatchObject({ data: { rev: expect.any(Number), memory: [] } });
   expect(await go('edit', 'memory', 'parties', '--text', 'Heading\n', '--deal', dealId)).toBe(0);
-  expect(await go('add', 'parties', '--role', 'Target', '--name', 'A-B: C — D', '--deal', dealId)).toBe(0);
+  expect(await go('add', 'parties', '--role', 'Target', '--name', 'A-B: C—D', '--deal', dealId)).toBe(0);
   expect(await go('memory', 'parties', '--deal', dealId)).toBe(0);
   expect(out.at(-1)).toMatch(/\nrev=\d+\n/);
-  expect(out.at(-1)).toContain('1  Heading\n2  - Target: A-B: C — D');
+  expect(out.at(-1)).toContain('1  Heading\n2  - Target: A-B: C—D');
   expect(await go('edit', 'parties', '2', '--role', 'Target', '--name', 'E', '--deal', dealId)).toBe(0);
   expect(await go('deals', dealId)).toBe(0);
   expect(out.at(-1)).toContain('"text": "Heading\\n- Target: E"');
   expect(await removeParty(cli, dealId, '2')).toBe(0);
+});
+
+it('refuses a role that would read back as part of the party name', async ({ onTestFinished }) => {
+  const { go, err, dealId } = await memoryCli(onTestFinished);
+  expect(await go('add', 'parties', '--role', 'Lender: Agent', '--name', 'Bank', '--deal', dealId)).toBe(1);
+  expect(err.at(-1)).toContain('The role cannot contain');
 });
 
 it('runs the documented deal memory examples against the public CLI', async ({ onTestFinished }) => {
@@ -67,6 +79,48 @@ it('keeps existing counterparty input handling for edit deals', async ({ onTestF
   const { go, store, dealId } = await memoryCli(onTestFinished);
   expect(await go('edit', 'deals', '--counterparty', '  North-West Holdings  ', '--deal', dealId)).toBe(0);
   expect(store.get().deals[dealId].counterparty).toBe('North-West Holdings');
+});
+
+it('looks up key information on the named deal even when its data room is empty', async ({ onTestFinished }) => {
+  const keyInformation = async () => ok({ sent: 0, parties: [], details: '' });
+  const { go, out } = await memoryCli(onTestFinished, { ai: { keyInformation } });
+  expect(await go('look', 'up', '--deal', 'Proseware', '--format', 'json')).toBe(0);
+  expect(JSON.parse(out.at(-1)!)).toMatchObject({
+    ok: true, command: 'look up', data: { sent: 0, message: 'No documents to look up' },
+  });
+});
+
+it('shows the lookup evidence and can undo both topics from one handle', async ({ onTestFinished }) => {
+  const keyInformation = async () => ok({
+    sent: 1, details: 'The transaction is an acquisition.',
+    parties: [
+      { role: 'Target', name: 'Proseware', sources: [{ doc: 'Sale agreement.pdf', loc: 'p. 1', docId: 'sale' }] },
+      { role: 'Sponsor', name: 'North-West', sources: [], reason: 'No verified source' },
+    ],
+  });
+  const docs = { list: async () => ok([{ docId: 'sale', name: 'Sale agreement.pdf', folder: '' }]) };
+  const { go, out, dealId } = await memoryCli(onTestFinished, { ai: { keyInformation }, docs });
+  expect(await go('look', 'up', '--deal', dealId)).toBe(0);
+  expect(out.at(-1)).toContain('Sale agreement.pdf');
+  expect(out.at(-1)).toContain('No verified source');
+  const undoHandle = JSON.parse(out.at(-1)!.split('\n').slice(1).join('\n')).undoOpId;
+  expect(undoHandle).toEqual(expect.any(String));
+  expect(await go('memory', '--deal', dealId)).toBe(0);
+  expect(out.at(-1)).toContain('- Target: Proseware — Sale agreement.pdf, p. 1');
+  expect(out.at(-1)).toContain('The transaction is an acquisition.');
+  expect(out.at(-1)).toContain('Not added: Sponsor: North-West: No verified source');
+  expect(await go('undo', undoHandle)).toBe(0);
+  expect(await go('memory', '--deal', dealId)).toBe(0);
+  expect(out.at(-1)).toContain('No memory topics.');
+});
+
+it('refuses raw key-information writes at the catalog boundary', async ({ onTestFinished }) => {
+  const { dispatch, dealId } = await memoryCli(onTestFinished);
+  for (const name of ['RequestKeyInformation', 'ApplyKeyInformation']) {
+    expect(await dispatch({ name, input: { dealId } }), name).toMatchObject({
+      ok: false, error: { kind: 'notFound' },
+    });
+  }
 });
 
 it('points a missing memory topic at the list of topics', async ({ onTestFinished }) => {

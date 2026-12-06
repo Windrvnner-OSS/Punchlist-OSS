@@ -1,0 +1,83 @@
+import type { KeyInformationResult } from '../ports';
+import { fail, ok, type Result } from '../domain/result';
+import type { Cited, Sent, Unusable } from './agentKit';
+import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE } from './agentPrompts';
+import { failure } from './aiFailure';
+import { readJson } from './lenient';
+import { UNREAD_REPLY } from './limits';
+import type { confirming } from './quoteCheck';
+
+export const KEY_INFORMATION = 'keyinfo';
+const KEY_INFORMATION_RULES = `${DOCUMENT_JSON_RULE} ${DOCUMENT_CITATION_RULE}`;
+
+// #1739: Key information cites each party separately and keeps the details as Markdown.
+export function readSystem(kind: string, standard: string, advisorRule: string): string {
+  return kind === KEY_INFORMATION ? `${KEY_INFORMATION_RULES}\n${advisorRule}` : standard;
+}
+
+// #1739: Validate the reply shape here. Check each party's citations separately when fitting its sources.
+export function readReplyCheck(kind: string, standard: Unusable): Unusable {
+  return kind === KEY_INFORMATION ? keyInformationUnusable : standard;
+}
+
+const REQUEST = 'Find the sponsor, the buyer, the seller, the target, the lenders and advisers, and the deal details.';
+const PROMPT = `Identify the deal's key information from these documents. ${REQUEST}
+Name each party and its role as shown. Use Counterparty for the party on the other side of the deal and Target for
+the entity or asset being acquired. For each party, cite the document by its listed handle and give a supporting
+quote and page (or the sheet and cell for a spreadsheet). Do not invent parties or terms. Write the deal details
+found in the documents as Markdown. Use an empty list or empty text if not found.`;
+const SHAPE = '{"parties": [{"role": "…", "name": "…", "sources": '
+  + '[{"doc": "…", "page": 1, "quote": "…"}]}], "details": "…"}';
+
+type Proposal = { role: string; name: string; sources?: Cited[] };
+type Reply = { parties: Proposal[]; details: string };
+type Read = (
+  kind: string, dealIds: string[], model: string, prompt: string, request: string,
+  must: Record<string, string[]>, shape: string,
+) => Promise<Result<{ reply: Record<string, unknown>; sent: Sent[] }>>;
+type FitConfirmed = ReturnType<typeof confirming>;
+
+function isParty(value: unknown): value is Proposal {
+  if (!value || typeof value !== 'object') return false;
+  const { role, name } = value as Partial<Proposal>;
+  return typeof role === 'string' && !!role.trim() && typeof name === 'string' && !!name.trim();
+}
+
+function readable(reply: Record<string, unknown> | null): reply is Reply {
+  return !!reply && Array.isArray(reply.parties) && reply.parties.every(isParty) && typeof reply.details === 'string';
+}
+
+/** An invalid citation only disqualifies its party. A missing or unreadable proposal needs a fresh reply. */
+function keyInformationUnusable(text: string): string | false {
+  return readable(readJson(text, ['parties', 'details'])) ? false : 'Give both the parties list and the details text.';
+}
+
+async function proposedParty(party: Proposal, sent: Sent[], fit: FitConfirmed) {
+  const cited = Array.isArray(party.sources) ? party.sources : [];
+  const fitted = await fit('', cited, sent, false);
+  const sources = fitted.sources.filter((source) => !source.quoteUnconfirmed);
+  const { role, name } = party;
+  return sources.length ? { role, name, sources } : { role, name, sources, reason: 'No verified source was found.' };
+}
+
+export async function readKeyInformation(dealId: string, service: {
+  hasDocuments: (dealId: string) => boolean;
+  models: () => Promise<{ standard: string }>;
+  read: Read;
+  fit: FitConfirmed;
+}): Promise<Result<KeyInformationResult>> {
+  const empty = { sent: 0, parties: [], details: '' };
+  if (!service.hasDocuments(dealId)) return ok(empty);
+  try {
+    const { standard } = await service.models();
+    const result = await service.read(KEY_INFORMATION, [dealId], standard, PROMPT, REQUEST, {}, SHAPE);
+    if (!result.ok) return result;
+    const { reply, sent } = result.value;
+    if (!sent.length) return ok(empty);
+    if (!readable(reply)) return fail({ kind: 'failed', message: UNREAD_REPLY });
+    const parties = await Promise.all(reply.parties.map((party) => proposedParty(party, sent, service.fit)));
+    return ok({ sent: sent.length, parties, details: reply.details });
+  } catch (error) {
+    return failure(error, 'Deal key information could not be read');
+  }
+}

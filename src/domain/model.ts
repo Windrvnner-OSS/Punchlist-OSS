@@ -157,6 +157,8 @@ export const Deal = Record.extend({
   counterparty: z.string().default(''),
   target: z.string().default(''),
   memory: DealMemory.default([]),
+  keyInfoAt: z.union([ISO, z.literal('')]).default(''),
+  keyInfoError: z.string().default(''),
   /** the kind of financing, in the firm's own words; with the sector it says which checklists apply */
   product: z.string().default(''),
   sector: z.string().default(''),

@@ -25,6 +25,7 @@ import { AddDealItems, SetItemsOff, RegroupDealItems, BringInList, RestoreList }
 import { SetDealMember } from './members';
 import { WriteFamilyLinks } from './familyLinks';
 
+import { ApplyKeyInformation, RequestKeyInformation } from './keyInformation';
 import { AddParties, EditMemory, EditParties, RemoveParties } from './dealMemory';
 
 export const COMMANDS = [
@@ -38,5 +39,5 @@ export const COMMANDS = [
   BringInList, RestoreList, SetDealMember, KeepQaLog, MoveQaLogFolder, RecordQaLogExport, RestoreQaLogs,
   TakeFromQaLog, RestoreQuestionSnapshots,
   WriteFamilyLinks,
-  AddParties, EditMemory, EditParties, RemoveParties,
+  AddParties, EditMemory, EditParties, RemoveParties, ApplyKeyInformation, RequestKeyInformation,
 ];

@@ -91,7 +91,7 @@ import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitC
 import type { Compare } from './sameSplit';
 import { distinctWordOverlap, fold, searchTerms, tokens } from '../domain/words';
 import type { WordIndex } from './wordIndex';
-import { SENTENCE_CITATIONS } from './agentPrompts';
+import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE, SENTENCE_CITATIONS } from './agentPrompts';
 import {
   answerProblem, checkPassageCitations, completePassages, confirming, placesNamed, quoteFields, type CitationCheck,
 } from './quoteCheck';
@@ -131,6 +131,7 @@ import {
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
 import { failure } from './aiFailure';
+import { KEY_INFORMATION, readKeyInformation, readReplyCheck, readSystem } from './keyInformation';
 import {
   view, openRounds, serves, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor, docsHash, isItem,
   itemOf, findingOf, counts, keptRound, resultGroups, isLatestCheck, Observer,
@@ -326,12 +327,12 @@ const stoppedOn = (stopped: unknown) => (stopped as { code?: string }).code === 
 /** sent after a prompt whose reply was cut off at the length limit, to ask for the whole reply again in less room */
 const SHORTER = 'Your reply to this was cut off at the length limit. Send the whole reply again in the same form, about half as long: keep what matters most and say less about the rest.';
 
-const BASE_RULES = `Answer only from the documents you are given. Reply with one JSON object and nothing else.
+const BASE_RULES = `${DOCUMENT_JSON_RULE}
 ${SENTENCE_CITATIONS}
 List the sources in marker order:
 "sources": [{"doc": "its id", "page": 12, "quote": "a few words from that page"}]. \
 For a spreadsheet give "cell": "Sheet name!B12" in place of "page".
-Cite pages only: no clause, section or paragraph numbers. Never cite a document you were not given.
+Cite pages only: no clause, section or paragraph numbers. ${DOCUMENT_CITATION_RULE}
 Never refer to a finding by an id or a code: say what it is about in words.
 A calculation may use plain symbols (+ − × ÷ * / = %) without writing them out in words, like this: "CFADS / debt service = 41.2m / 31.2m = 1.32x". No LaTeX or other math markup: no \\frac, \\times, ^{…} or _{…}, and no $ around a formula.
 Keep any one piece of text you write (a response, a finding's detail) under \
@@ -1964,6 +1965,7 @@ export function nodeAi(o: AiOptions) {
       ? readReassessmentRound(sent, readOnce, cleanDraftsOf, failure)
       : readOnce();
   }
+
   /**
    * One round of an answer's read: `sent` is sent and the question asked. A request refused as too long lists fewer
    * tracked changes, while it lists any, before `read` leaves a document out (#1381). What cannot be opened on this PC
@@ -1981,9 +1983,8 @@ export function nodeAi(o: AiOptions) {
       if (asking.kind === 'reassess' && lostSome(sent, got)) return fail(unopened);
       if (got.length < sent.length) sent.splice(0, sent.length, ...got);
       if (!sent.length) return fail(unopened);
-      const unusable = docsUnusable(
-        sent, spansDeals, asking.keys, where, asking.shown, gone, listedHandles,
-      );
+      const unusable = readReplyCheck(asking.kind,
+        docsUnusable(sent, spansDeals, asking.keys, where, asking.shown, gone, listedHandles));
       const prompt = readPrompt(listing, sent.length, round, asking);
       return ok(await askRead(asking, files, prompt, unusable, [...earlier, ...sent]));
     });
@@ -2007,7 +2008,8 @@ export function nodeAi(o: AiOptions) {
     asking: ReadAsking, files: string[], prompt: string, unusable: Unusable, sent: Sent[],
   ): Promise<Record<string, unknown> | null> {
     const { kind, again, keys, shape, shared } = asking;
-    const input = { kind, model: asking.using, system: RULES, files, prompt, unusable, ...(shared ? { shared } : {}) };
+    const input = { kind, model: asking.using, system: readSystem(kind, RULES, ADVISOR_RULE), files, prompt, unusable,
+      ...(shared ? { shared } : {}) };
     if (kind === 'search') {
       const fitted = (reply: Record<string, unknown>) =>
         fitConfirmed(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, asking.deals.length > 1);
@@ -5431,6 +5433,12 @@ export function nodeAi(o: AiOptions) {
   };
   return {
     ...service, ...extras,
+    keyInformation: asRun(KEY_INFORMATION, (dealId: string) => readKeyInformation(dealId, {
+      hasDocuments: (id) => o.docs.records(id).length > 0,
+      models,
+      read,
+      fit: fitConfirmed,
+    })),
     answer: asRun('answer', service.answer), draft: asRun('draft', service.draft), reassess: asRun('reassess', service.reassess), dealBrief: asRun('dealBrief', service.dealBrief), memo: asRun('memo', service.memo!), layout: asRun('layout', service.layout!), issuesList: asRun('issuesList', service.issuesList!),
     // the first pass and the check are rounds, shared by the PCs on the deal (see `pass` and `request`); hearing responses is claimed, so no two PCs hear the same responses
     firstPass: entries.firstPass,

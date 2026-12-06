@@ -31,6 +31,9 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
 - Deal memory is stored on the deal as an array of topics, each with a name and Markdown text. A deal with no
   memory has no topics. Edits to the memory and deal header share the deal's version history, conflict resolution,
   and Undo. The backend reads the parties topic from that record for check and draft prompts.
+  `LookUpKeyInformation` uses the check agent to select documents for a standard-model read. It appends parties
+  only when their citations are verified and appends deal details without replacing existing text. The private
+  apply command checks the deal's current memory and puts both topics and any header fills in one Undo.
 - Every record has a revision number, `rev`, that only increases. A write must name the `rev` it read, or it is refused as a conflict.
 - Text keeps its line breaks; a spreadsheet cell's line break is stored as one "\n". Dates are `YYYY-MM-DD` or empty, and timestamps are full ISO 8601.
 - Records keep any fields that the current build does not recognize. A record from a newer schema than `CURRENT_SCHEMA` is read-only. A record and the journal line that carries it are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`), so only records with a newer field, such as a draft's citation boundary, are read-only to an older build.
@@ -558,6 +561,14 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   Retries only continue work already started.
 
 ## Checks, and how PCs share them
+
+At the end of local indexing, the app runs the automatic key-information lookup when it is due. It does not
+need a checklist. The first pass started by indexing waits for that lookup to end, whether it succeeds, fails,
+or finds nothing to read. If no lookup is due, the first pass starts without waiting.
+Once a lookup reads documents successfully, the deal's `keyInfoAt` marker prevents another automatic run.
+Startup picks up ready deals with documents and no marker. A failure does not change the marker, and
+`status` for the deal reports the reason. Two PCs that start before either applies can both pay to read the
+documents. Only one completed lookup is applied, so the two reads do not add duplicate lines.
 
 The first pass checks a deal's documents against the checklist once the deal's folders finish indexing. A person can ask for another check, either quick or deep. Each item comes out as satisfied, a finding (with a source that opens), a gap, or not settled, and a run never stops to ask anything (`firstPass` and `checkAll` in `src/backend/ai.ts`).
 

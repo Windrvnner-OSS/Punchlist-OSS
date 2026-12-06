@@ -56,8 +56,10 @@ export async function pcApp(root: string, name: string, o: {
     tuning: { width: 4, batch: o.batch ?? 10 }, timing: o.timing, inTouch: o.inTouch, now: o.now, clock: o.clock,
     settleMs: o.settleMs,
   });
+  // These scripted services do not answer key-information reads. Hosted lookup tests use that service explicitly.
+  const ai = { ...backend.ai, keyInformation: undefined };
   const store = new Store({
-    repo: backend.repo, ai: backend.ai, docs: backend.docs, session: backend.session,
+    repo: backend.repo, ai, docs: backend.docs, session: backend.session,
     fs: {}, sheets: csvCodec, local: new MemoryLocal(),
     clock: { now: () => new Date().toISOString() }, ids: ulidIds,
   });

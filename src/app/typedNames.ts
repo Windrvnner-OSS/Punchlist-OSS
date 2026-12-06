@@ -82,6 +82,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('add deals', ['CreateDeal']),
   row('edit deals', ['EditDeal']),
   row('memory', ['ReadMemory']),
+  row('look up', ['LookUpKeyInformation']),
   row('edit memory', ['EditMemory']),
   row('add parties', ['AddParties']),
   row('edit parties', ['EditParties']),

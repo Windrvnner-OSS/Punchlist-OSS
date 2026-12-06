@@ -654,6 +654,10 @@ decisions. Beyond it, these rules apply:
 - Decision: Deal memory uses the same structure on every deal, with one Markdown topic file per named entry (#1739).
 - Decision: The parties topic records every party and its role as structured Markdown. It is the first part of the
   always-loaded deal context and is included in full in check and draft prompts (#1739).
+- Decision: When a deal is first ingested, the app looks up its key information like a checklist item (it searches
+  for the sponsor, the parties and the deal details) and fills the deal parties file from what it finds (#1739).
+- Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the
+  check, so the person sees one flow. The CLI keeps them as separate commands (#1739).
 
 ## Deal facts
 

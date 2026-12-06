@@ -21,6 +21,23 @@ const read = async (made: ReturnType<typeof make>, deal: string) => {
 };
 
 describe('DealStatus', () => {
+  it('reports a failed key information lookup so it can be retried', async () => {
+    const { made, dealId } = await busyDeal();
+    Object.assign(made.store.get().deals[dealId], { keyInfoError: 'The service is unavailable' });
+    const status = await read(made, dealId);
+    expect(status).toMatchObject({ keyInformationError: 'Key information not looked up: The service is unavailable' });
+  });
+
+  it('distinguishes a failed rerun from a deal that has never been looked up', async () => {
+    const { made, dealId } = await busyDeal();
+    Object.assign(made.store.get().deals[dealId], {
+      keyInfoAt: '2026-11-02T10:00:00.000Z', keyInfoError: 'The service is unavailable',
+    });
+    expect(await read(made, dealId)).toMatchObject({
+      keyInformationError: 'Key information lookup failed: The service is unavailable',
+    });
+  });
+
   it('counts the deal\'s questions, findings and checklist as the Overview does', async () => {
     const { made, dealId } = await busyDeal();
     const status = await read(made, dealId);
