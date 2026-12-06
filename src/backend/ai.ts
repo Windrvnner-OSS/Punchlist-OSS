@@ -4848,7 +4848,10 @@ export function nodeAi(o: AiOptions) {
   async function lastRound(dealId: string, roundId: string) {
     const roundView = view(await lines(dealId));
     const kept = keptRound(roundView, roundId);
-    return !!kept && !liveOpening(roundView) && isLatestCheck(roundView, kept.def.id);
+    // an opening of a recheck of chosen items does not stand in the way of another check's batch (#1739)
+    const waiting = ([id, op]: [string, { ended: boolean; kind: RoundKind }]) => !op.ended && !roundView.rounds.has(id);
+    const opening = [...roundView.openings].some((entry) => waiting(entry) && entry[1].kind !== 'items');
+    return !!kept && !opening && isLatestCheck(roundView, kept.def.id);
   }
   /** say this PC is still in the round; after a gap longer than a lapse (it slept) that is a new epoch */
   async function renew(dealId: string, R: RoundState) {
@@ -5380,7 +5383,13 @@ export function nodeAi(o: AiOptions) {
   const waitingOn = new Map<string, Someone>();                                  // deals where this PC's check waits behind another PC's round: who is running it
   const notes = new Map<string, string>();                                       // where the notes are kept when this PC has no local folder (tests)
   // a recheck of chosen items is not told afterwards: its rows are read with `items` (#1739)
-  const keepNote = (dealId: string, n: { round?: string; wanted?: string; kind: RoundKind }) => { if (n.kind === 'items') return; try { if (o.local) o.local.write(noteName(dealId), JSON.stringify(n)); else notes.set(dealId, JSON.stringify(n)); } catch { /* best effort */ } };
+  const keepNote = (dealId: string, n: { round?: string; wanted?: string; kind: RoundKind }) => {
+    if (n.kind === 'items') return;
+    try {
+      if (o.local) o.local.write(noteName(dealId), JSON.stringify(n));
+      else notes.set(dealId, JSON.stringify(n));
+    } catch { /* best effort */ }
+  };
   /**
    * A person's check of everything. It joins an open round that serves it; behind a round of another kind it writes
    * `wanted` and waits; otherwise it starts one. Then this PC works its share, and the request waits, outside the lane,
@@ -5403,7 +5412,11 @@ export function nodeAi(o: AiOptions) {
     return logged('checkAll', dealId, async () => {
       const c = await open(dealId); if (!c.ok) return c; const x = c.value; const n0 = seen.get(dealId) ?? 0;
       if (!x.recs.length) return fail({ kind: 'rejected', message: 'No documents have been indexed for this deal yet' });
-      if (kind !== 'items' && !x.list.filter((it) => !x.owned(it)).length && !x.findings.length) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
+      const nothing = !x.list.filter((it) => !x.owned(it)).length && !x.findings.length;
+      if (kind !== 'items' && nothing) {
+        const message = 'There is nothing to check yet: this deal has no checklist items and no open findings';
+        return fail({ kind: 'rejected', message });
+      }
       const unknown = kind === 'items' ? unchosen(x, chosen ?? []) : undefined;
       if (unknown) return fail({ kind: 'rejected', message: unknown });
       if (kind === 'rest') {
@@ -5420,9 +5433,10 @@ export function nodeAi(o: AiOptions) {
         const R = openRounds(v).find((r) => !r.end);
         if (R && serves(R.def.kind, kind)) { waitingOn.delete(dealId); roundId = R.def.id; await join(dealId, R); break; }
         if (R || liveOpening(v)) {
-          const by = R ? { who: R.def.who, label: R.def.label } : { who: liveOpening(v)?.[1].who, label: liveOpening(v)?.[1].label };
+          const opening = liveOpening(v)?.[1];
+          const by = R ? { who: R.def.who, label: R.def.label } : { who: opening?.who, label: opening?.label };
           waitingOn.set(dealId, someone(by, [whoAmI().who, by.who]));
-          // a recheck of chosen items leaves no `wanted` line: no PC could carry it out, and none may start a whole check for it
+          // a recheck of chosen items leaves no `wanted` line: no PC could carry it out
           if (!want && kind !== 'items') {
             want = `w_${ulid()}_${me}`;
             await say(dealId, { wanted: { id: want, kind, by: me, ...whoAmI() } });

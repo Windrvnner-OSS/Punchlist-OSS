@@ -195,7 +195,8 @@ export function isLatestCheck(view: View, roundId: string): boolean {
   const group = resultGroups(view.lines);
   const starts = new Map<string, number>();
   // a recheck of chosen items replaces no check's results, unless it is the round asked about (#1739)
-  const rechecks = new Set([...view.rounds].filter(([id, r]) => r.def.kind === 'items' && id !== roundId).map(([id]) => id));
+  const isRecheck = (id: string, r: RoundState) => r.def.kind === 'items' && id !== roundId;
+  const rechecks = new Set([...view.rounds].filter(([id, r]) => isRecheck(id, r)).map(([id]) => id));
   for (const [id, { n }] of view.rounds) {
     if (rechecks.has(id)) continue;
     const check = group(id)!;

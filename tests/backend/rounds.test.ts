@@ -99,9 +99,10 @@ describe('the state of a round, from its lines', () => {
     expect(isLatestCheck(rounds, 'B')).toBe(true);
   });
 
-  it('a chosen finding is settled by the standard model, as in a deep check, whatever the fast one said (#1739)', () => {
+  it('a chosen finding is settled by the standard model, as in a deep check (#1739)', () => {
     const finding: Piece = { key: 'finding:f1' };
-    const log = view([L({ plan: plan('R', 'items', [finding]) }), L({ verified: { round: 'R', stage: 'fast', findings: [{ finding: 'f1', stands: true, marked: false }] } })]);
+    const fast = { round: 'R', stage: 'fast' as const, findings: [{ finding: 'f1', stands: true, marked: false }] };
+    const log = view([L({ plan: plan('R', 'items', [finding]) }), L({ verified: fast })]);
     expect(need(log.rounds.get('R')!, factsOf(log, log.rounds.get('R')!), finding)).toBe('standard');
   });
 
