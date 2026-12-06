@@ -11,10 +11,15 @@ export interface SessionStore {
   read(): ChatgptSession | undefined;
   /** throws when the session could not be kept */
   write(session: ChatgptSession): void;
+  clear(): void;
 }
 
 /** A session kept in memory only, as the standalone host keeps a pasted key (#1739). */
 export function memorySession(): SessionStore {
   let kept: ChatgptSession | undefined;
-  return { read: () => kept, write(session) { kept = structuredClone(session); } };
+  return {
+    read: () => kept,
+    write(session) { kept = structuredClone(session); },
+    clear() { kept = undefined; },
+  };
 }

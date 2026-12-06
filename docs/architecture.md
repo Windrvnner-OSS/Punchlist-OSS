@@ -238,10 +238,10 @@ updates without an attached CLI. Shutdown stops intake, drains pending writes an
 from hidden input or stdin. The host shares one token holder with the model connector across folder changes. A refused
 key check keeps the active credential, and catalog results and the journal never retain either secret.
 
-For a ChatGPT account, `login --sso` starts one pending authorization and returns its link. A newer attempt replaces
-it. The loopback callback or `login --callback` can complete the attempt. The host keeps the account session in memory
-only and renews it from the refresh token. When a sign-in succeeds, the caller waits for the Store to load the session
-before another command can use it. `Model` reports the available tiers and saves a preferred tier locally.
+For a ChatGPT or configured North account, `login --sso` starts a pending authorization and returns its link. A newer
+browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host keeps the session
+in memory only and renews it from the refresh token. When sign-in succeeds, the caller waits for the Store to load
+the session before another command can use it. `Model` reports the available tiers and saves a preferred tier locally.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.

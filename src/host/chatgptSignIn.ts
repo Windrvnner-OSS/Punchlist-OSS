@@ -10,7 +10,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { Credential } from '../backend/signInToken';
-import { authorize, nonce, type BrowserSignIn } from './oauth';
+import { authorize, exchange, nonce, refusalCode, takeTurn, type BrowserSignIn } from './oauth';
 import { verifyIdToken } from './idToken';
 import type { ChatgptSession, SessionStore } from './chatgptSession';
 
@@ -40,15 +40,6 @@ export interface ChatgptDeps {
 type Tokens = {
   access_token?: unknown; refresh_token?: unknown; id_token?: unknown; expires_in?: unknown; scope?: unknown;
 };
-
-const turns = new WeakMap<SessionStore, Promise<unknown>>();
-
-/** One sign-in or refresh at a time per session, so a rotating refresh token is never used twice at once. */
-function takeTurn<T>(store: SessionStore, run: () => Promise<T>): Promise<T> {
-  const turn = (turns.get(store) ?? Promise.resolve()).catch(() => undefined).then(run);
-  turns.set(store, turn);
-  return turn;
-}
 
 export function chatgptSignIn(deps: ChatgptDeps, io: BrowserSignIn): Promise<Credential> {
   return takeTurn(deps.store, () => signIn(deps, io));
@@ -135,18 +126,7 @@ async function refresh(
   return credentialFrom(tokens);
 }
 
-/** the machine-readable code of a refused token request, as a plain `error` string or an `error.code` */
-function refusalCode(body: unknown): string | undefined {
-  const error = (body as { error?: unknown } | null)?.error;
-  const code = typeof error === 'object' && error ? (error as { code?: unknown }).code : error;
-  return typeof code === 'string' ? code : undefined;
-}
-
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
-
-function exchange(go: typeof fetch, url: string, signal: AbortSignal, form: Record<string, string>) {
-  return go(url, { method: 'POST', body: new URLSearchParams(form), redirect: 'error', signal });
-}
 
 function credentialFrom(tokens: Tokens): Credential {
   const token = text(tokens.access_token);

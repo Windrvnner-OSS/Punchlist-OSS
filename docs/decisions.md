@@ -522,8 +522,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The model service sits behind one connector interface, chosen by `models.service`.
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
-- Decision: ChatGPT account sign-in returns an approval link. A loopback callback or a URL read through hidden input
-  completes it. The host keeps registration and refresh state only in memory and tries refresh before sign-in (#1739).
+- Decision: ChatGPT and configured North account sign-in return an approval link and accept a loopback or pasted
+  callback. The host keeps session state in memory and tries refresh before browser sign-in (#1739).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
