@@ -78,6 +78,13 @@ describe('the checklist as it stands', () => {
     expect(c3.result).toBe('gap'); expect(sent).toContain(SC.name);
     expect(c3).not.toHaveProperty('unread'); expect(c3.docs).toContainEqual({ docId: SC.docId, name: SC.name });
   });
+  it('a word search lists a document with no local text, which no words can rule out', async () => {
+    const scan = doc(5, 'Scan 0001.pdf', { words: [] });
+    const s = setup(script, { d1: [FA, TS, IM, scan] }, { shared: new Mem(), installId: 'pc', checklist: LIST });
+    await deal(s.repo);
+    const ranked = val(await s.ai.rankDocuments!('d1', 'decommissioning bond'));
+    expect(ranked.items.map((item) => item.name)).toContain(scan.name);
+  });
   it('a satisfied item says where it was settled: the document, the page and the passage; an "ok" with no place a person can open is sent back, and if it still has none the item is left not settled, with the reason', async () => {
     const one = () => ({ broad: [{ id: 'c1', text: 'The credit agreement is in the data room' }, { id: 'c2', text: 'The sponsor is named in the credit agreement' }, { id: 'c3', text: 'The lock-up ratio is stated' }], product: [], sector: [] });
     // c1: says where at once. c2: says "ok" with no place, then gives one when sent back. c3: never gives a place that can be opened (a page the document does not have, then a document it was not given, then nothing)

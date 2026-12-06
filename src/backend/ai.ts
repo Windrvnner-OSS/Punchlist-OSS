@@ -1466,6 +1466,11 @@ export function nodeAi(o: AiOptions) {
     return right.n - left.n || (left.at < right.at ? -1 : left.at > right.at ? 1 : 0);
   }
 
+  /**
+   * A document whose local text read came back empty (a scan, most often) cannot be ruled out by any words, so a word
+   * search keeps it. The model reads the original file (#1661).
+   */
+  const hasNoLocalText = (r: DocRecord) => r.words !== undefined && !r.words.length;
   /** With `hits`, rank only documents that answer to the words. */
   function ranked(
     dealId: string,
@@ -1480,7 +1485,8 @@ export function nodeAi(o: AiOptions) {
     const recs = eligibleForSearch(all, bl).filter((r) => !not.has(r.docId));
     const s = scores(dealId, recs, q);
     const path = whereIn(dealId);
-    const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) })).filter((x) => !hits || x.n > 0)
+    const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) }))
+      .filter((x) => !hits || x.n > 0 || hasNoLocalText(x.r))
       .sort(byScoreAndPath).map((x) => x.r);
     return presentSearch(dealId, all, order);
   }
@@ -1577,7 +1583,7 @@ export function nodeAi(o: AiOptions) {
     const q = words(what, dealId);
     const list = ranked(dealId, what, not);
     const s = scores(dealId, list, q);
-    return list.filter((r) => (s.get(r.docId) ?? 0) > 0).slice(0, Math.max(0, room));
+    return list.filter((r) => (s.get(r.docId) ?? 0) > 0 || hasNoLocalText(r)).slice(0, Math.max(0, room));
   }
   /** several lists as one, taking each list's first, then each one's second, and so on: no list crowds out the others */
 
@@ -4465,7 +4471,8 @@ export function nodeAi(o: AiOptions) {
         const recs = o.docs.records(dealId); const name = new Map(recs.map((r) => [r.docId, r.name]));
         return ok((await shownItems(dealId, latest, done)).map(({ id, text }) => {
           const l0 = latest.get(id); const l = l0 && unmoored(l0, (d) => name.has(d)) ? { ...l0, result: 'unsettled' as const, why: UNMOORED } : l0; const settled = !!l?.result && l.result !== 'unsettled';
-          const given = settled ? (l!.docs ?? []).filter((d) => name.has(d)) : []; const gap = l?.result === 'gap';
+          const given = settled ? (l!.docs ?? []).filter((d) => name.has(d)) : [];
+          const gap = l?.result === 'gap';
           return { id, text: l?.text ?? text ?? '', result: !l?.result ? 'unchecked' as const : l.result === 'ok' ? 'satisfied' as const : l.result,
             ...(l?.result === 'finding' && l.finding ? { findingId: l.finding } : {}), ...(l?.result === 'gap' && l.need ? { need: l.need } : {}),
             docs: given.map((d) => ({ docId: d, name: name.get(d)! })),
