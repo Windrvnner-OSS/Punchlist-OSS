@@ -52,7 +52,7 @@ npx vitest run tests/cli tests/host tests/e2e
 `tests/cli/builtProgram.test.ts` builds the program with a stand-in and runs it as separate processes. It covers
 fresh-profile setup, reads, typed deal selection, and an approval receipt issued by one process and answered by
 another. The host suites verify install ownership, reconnects, operation recovery, signed-out behavior, staged file
-bytes, and what happens when a connection closes before or after a write is admitted. The Windows job also tests
+bytes, and what happens when a connection closes before or after a write is admitted. The Windows jobs also test
 actual named-pipe authorization and a second Windows user. No test requires a production account.
 
 Run `npx vitest run tests/cli/northProvider.test.ts tests/cli/openaiProvider.test.ts` for the built program's
@@ -70,7 +70,7 @@ host. The account is kept for the life of the host.
 
 The workflow checks on GitHub cover static checks, ten test shards weighted by `tests/unit-times.json`, and a Linux
 job that runs the host confirmation tests together so `scripts/check-host-confirmation-tests.mjs` reads them from one
-report (the shards run every other test file). Windows runs four jobs for the named pipes and native path handling:
+report (the shards also run those files, and every other test file). Windows runs four jobs for the named pipes and native path handling:
 the end-to-end proofs in two timed shards (`tests/host/cliProof*` and `tests/host/cliStandIn*`), the rest of
 `tests/host` with `tests/app/actionConfirmation.test.ts` and `tests/cli/dealLedger.test.ts`, and the confirmation
 files. A job that runs part of a folder leaves files out with `PUNCHLIST_EXCLUDE_TESTS` (globs separated by commas or

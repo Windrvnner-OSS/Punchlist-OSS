@@ -41,7 +41,9 @@ it('leaves out the files PUNCHLIST_EXCLUDE_TESTS names, in a gate run with proje
     }
     expect(ranFiles(root, '')).toEqual([...files].sort());
     expect(ranFiles(root, 'tests/host/cliProof*,tests/host/hostFiles.test.ts')).toEqual(['tests/app/kept.test.ts']);
+    // the Windows workflow gives one glob per line
+    expect(ranFiles(root, 'tests/host/cliProof*\ntests/host/hostFiles.test.ts')).toEqual(['tests/app/kept.test.ts']);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-});
+}, 30_000); // three child Vitest runs, each with its own start-up

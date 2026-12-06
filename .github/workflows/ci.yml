@@ -40,7 +40,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-  # the unit, backend and end-to-end tests, in three groups at once
+  # the unit, backend and end-to-end tests, in ten shards at once
   unit:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -92,7 +92,7 @@ jobs:
           ps -eo pid,etime,pcpu,pmem,stat,args --sort=-pcpu | head -20
           free -m
 
-  # The standalone host, its transport, and the program that starts it.
+  # The host confirmation tests, read together from one report.
   cli:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -118,7 +118,7 @@ jobs:
           tests/host/hostLifecycle.test.ts tests/host/hostFiles.test.ts
       - run: node scripts/check-host-confirmation-tests.mjs
 
-  # The required check covers static checks, unit shards and the built program.
+  # The required check covers static checks, the unit shards and the confirmation tests.
   check:
     if: always()
     needs: [static, unit, cli]
@@ -166,7 +166,8 @@ jobs:
           $after = (Get-ItemProperty $key).LongPathsEnabled
           "after: $after"
           if ($after -ne 0) { exit 1 }
-      - run: node --test tests/host/ciInstallOffice.spec.mjs
+      - if: matrix.kind == 'guard'
+        run: node --test tests/host/ciInstallOffice.spec.mjs
       - run: ./scripts/ci-install-office-windows.ps1
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs
