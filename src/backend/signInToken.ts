@@ -163,6 +163,8 @@ function credentialSlot({ now = Date.now, token, details }: TokenHolderOptions) 
     },
     refuse(token: string) {
       if (token !== held.token) return false;
+      // Requests admitted signed in that have not yet read the credential recover from this loss too (#1739).
+      expired = true;
       drop();
       return true;
     },

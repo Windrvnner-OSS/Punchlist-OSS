@@ -152,3 +152,19 @@ it('recovers multiple admitted requests even if a background call dropped the ex
     { status: 'fulfilled', value: 'replacement-token' },
   ]);
 });
+
+it('lets a request admitted signed in wait when another call refuses the shared token first', async () => {
+  const { holder, signin } = session();
+  const gate = deferred<void>();
+  const admitted = holder.withRequest(new AbortController().signal, async () => {
+    await gate.promise;
+    return holder.get();
+  });
+  holder.refused('initial-key');
+  gate.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(holder.waiting()).toBe(true);
+  await signin.paste('replacement-key');
+  expect(await admitted).toBe('replacement-key');
+});

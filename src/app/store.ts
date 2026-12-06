@@ -378,10 +378,10 @@ export class Store {
       ...(sticky === 'stays' || sticky === 'kept' ? { stays: true } : {}),
       ...(sticky === 'kept' ? { kept: true } : {}),
     }];
-    // Keep at most three transient notices. Undo is also available from the journal. A notice whose action has not
-    // been run (its intent) is not pushed out: nothing else offers that action again (#1739).
-    while (list.length > 3) {
-      const index = list.findIndex((toast) => !toast.sticky && !toast.action?.intentId);
+    // Keep at most three transient notices. Undo is also available from the journal. The host holds its notices, so
+    // none is pushed out before a later command reads or runs it (#1739).
+    while (!this.toastsHeld && list.length > 3) {
+      const index = list.findIndex((toast) => !toast.sticky);
       if (index < 0 || index === list.length - 1) break;
       const [old] = list.splice(index, 1);
       this.stopToastTimer(old.id);
