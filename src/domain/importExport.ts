@@ -8,6 +8,7 @@ import { splitCited, withoutAbsentMarkers } from './cite';
 import { numberParts } from './questionNumber';
 import { isRealDate } from './model';
 import { AI_LABEL, control } from '../control';
+import { oneLine } from './whitespace';
 
 export const IMPORT_FIELDS = [['n', 'Number'], ['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'], ['priority', 'Priority'], ['response', 'Response'], ['respondedBy', 'Responded by'], ['responded', 'Date'], ['status', 'Status']] as const;
 export type ImportField = typeof IMPORT_FIELDS[number][0];
@@ -285,7 +286,7 @@ export const sameText = (a: string, b: string) => {
   return x[0] === y[0] || x[1] === y[1];
 };
 /** Two texts with the same words, differing at most in their spaces and line breaks. */
-export const sameWords = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+export const sameWords = (a: string, b: string) => oneLine(a) === oneLine(b);
 
 const longDate = (iso: string) => iso.slice(0, 10); // UTC calendar date, written YYYY-MM-DD
 export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };

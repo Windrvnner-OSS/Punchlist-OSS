@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import { control } from '../control';
 import { partyIdPart } from './names';
+import { foldWhitespace } from './whitespace';
 
 const ISO = z.string().min(20); // full ISO 8601 timestamp
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a calendar date');
@@ -428,7 +429,10 @@ export type ClashKind = typeof CLASH_KINDS[number];
 /** Stable hash of a question's wording so a draft knows what it answered. */
 export function wordingHash(text: string): string {
   let h = 2166136261;
-  for (const ch of text.trim().replace(/\s+/g, ' ')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  for (const ch of foldWhitespace(text.trim())) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
   return h.toString(16);
 }
 
