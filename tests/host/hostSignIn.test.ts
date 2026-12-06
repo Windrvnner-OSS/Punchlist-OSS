@@ -7,7 +7,7 @@ import { hostModel } from '../../src/host/hostModel';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
-import { fixture } from './hostLifecycleHarness';
+import { fixture, processTimeout } from './hostLifecycleHarness';
 
 const canary = 'sk-test-CANARY';
 
@@ -92,4 +92,4 @@ it('exposes the same sign-in service from the active host runtime', async () => 
   } finally {
     await host.close();
   }
-});
+}, processTimeout);

@@ -18,7 +18,9 @@ describe('mock document service', () => {
   it('indexes to completion and announces once', async () => {
     let announced = 0;
     const docs = mockDocuments({ latency: [0, 0], onIndexed: () => { announced++; } });
-    const started = await docs.index('d1', [{ path: 'a', label: 'A', files: 40, size: '0.1 GB', indexed: 0, reviewed: 0 }]);
+    const started = await docs.index('d1', [{
+      path: 'C:/Deals/Proseware/A', label: 'A', files: 40, size: '0.1 GB', indexed: 0, reviewed: 0,
+    }]);
     expect(started.ok).toBe(true);
     let done = false; let polls = 0;
     while (!done && polls++ < 60) { const p = await docs.poll('d1'); expect(p.ok).toBe(true); if (p.ok) done = p.value.done; }

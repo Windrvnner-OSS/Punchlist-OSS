@@ -52,12 +52,12 @@ const olderLine = (vdr: string, bytes: Uint8Array, rel: string, words: string[],
 });
 const indexAll = async (x: ReturnType<typeof pc>, vdr: string, deal = 'd1') => { val(await x.docs.index(deal, [folder(vdr)])); await x.docs.settled(deal); return val(await x.docs.poll(deal)); };
 
-// Indexing the 30 files below flushes about 160 writes to disk: 0.15 to 0.35 s on a quiet machine, and up to 5.2 s on
-// a loaded CI runner against vitest's 5 s default (#131). Only this test gets the longer deadline, as the real-folder
-// test does.
-const OPEN_DOCUMENTS_DEADLINE_MS = 20_000;
+// Indexing flushes many writes to disk: the 30 files below take about 160 of them, 0.15 to 0.35 s on a quiet machine
+// and up to 5.2 s on a loaded CI runner against vitest's 5 s default (#131). The two groups below, which index real
+// folders, wait longer; tests with their own deadline keep it.
+const INDEXING_DEADLINE_MS = 20_000;
 
-describe('converted copies kept for the documents a person has open', () => {
+describe('converted copies kept for the documents a person has open', { timeout: INDEXING_DEADLINE_MS }, () => {
   it.each([3, 20])(
     'keeps the last %i' +
     ', as limits.openPdfsKept says, among 30 Word files opened one after another',
@@ -74,10 +74,10 @@ describe('converted copies kept for the documents a person has open', () => {
     for (const f of files) val(await a.docs.page('d1', { doc: f.name, docId: idOf(f.bytes) }, 'p. 1'));
     expect(a.work().filter((n) => n.endsWith('.pdf'))).toHaveLength(most);
     opened.openPdfsKept = 20;
-  }, OPEN_DOCUMENTS_DEADLINE_MS);
+  });
 });
 
-describe('documents on real folders', () => {
+describe('documents on real folders', { timeout: INDEXING_DEADLINE_MS }, () => {
   it("keeps every word on each PC's own index, also for documents another PC indexed first, and nothing of it in the shared folder", async () => {
     const { root, vdr } = room(); const a = pc(root, 'office', undefined, { index: true }); await indexAll(a, vdr);
     const b = pc(root, 'home', undefined, { index: true }); await indexAll(b, vdr);

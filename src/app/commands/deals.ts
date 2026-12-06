@@ -10,6 +10,7 @@ import { namesMatch } from '../../domain/names';
 import { windowsPath } from '../../domain/sheets';
 import { addItems, missingItems, setOff, usableFirm } from './checklist';
 import type { State } from '../state';
+import { DataRoomFolderPath } from '../folderInput';
 
 /** the longest a folder's label can be, on a new deal, on folders added later and when it is changed */
 export const FOLDER_LABEL_MAX = control.limits.folderLabelMax;
@@ -18,7 +19,7 @@ const LabelText = z.string().trim().max(FOLDER_LABEL_MAX, `Keep the label under 
 // Older operations and callers can write deal records without asking this PC to index a folder.
 const IndexHere = z.literal(true).optional().describe('True when this PC indexes the folders now');
 export const TypedFolderInput = z.strictObject({
-  path: z.string().min(1).describe('The folder\'s path on the PC'),
+  path: DataRoomFolderPath,
   label: LabelText.optional(),
 });
 // Internal callers may provide a stored folder. Indexing progress is not command input.

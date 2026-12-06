@@ -15,6 +15,7 @@ import { allHits, GROUP_PAGE } from '../../src/app/search';
 import { mockDocId } from '../adapters/mocks';
 import { emptyDeal, FINDINGS, largeDeal, make, refusal } from './dealKit';
 import { PORTFOLIO_ASSETS, portfolioQuestions } from '../fixtures/portfolioQuestions';
+import { scaleQuestionText } from '../fixtures/qaScale';
 
 /** Two large deals that repeat each other's words: the second must never answer a search of the first. */
 async function twoDeals() {
@@ -28,14 +29,18 @@ type Made = Awaited<ReturnType<typeof twoDeals>>;
 const search = (made: Made, input: { query: string; page?: number }, dealId = made.first) =>
   SearchDeal.run(made.store, { dealId, ...input });
 
-describe('the search deal action', () => {
-  it('is in the catalog as an action that the window does not ask about', () => {
+// Every test builds two deals of 150 findings and 2,000 questions: 1.7 to 2.5 s of CPU on a quiet machine, and 5.2 s on
+// a loaded CI runner against vitest's 5 s default (#131). Only this file waits longer.
+const BUILD_TWO_DEALS_DEADLINE_MS = 20_000;
+
+describe('the search deal action', { timeout: BUILD_TWO_DEALS_DEADLINE_MS }, () => {
+  it('is a catalog action that requires no confirmation', () => {
     const found = CATALOG.find((entry) => entry.name === 'SearchDeal');
     expect(found).toBe(SearchDeal);
     expect(found).toMatchObject({ kind: 'action', confirms: false });
   });
 
-  it('pages a word in 150 findings: 3 pages of 50, disjoint and in the window order', async () => {
+  it('returns 150 matching findings in three disjoint pages of 50 in the Store hit order', async () => {
     const made = await twoDeals();
     const everything = allHits(made.store.get(), 'finding', made.first).map((hit) => hit.key);
     expect(everything.length).toBe(FINDINGS);
@@ -67,9 +72,9 @@ describe('the search deal action', () => {
     expect(result.ok && result.value.hits.map((hit) => hit.title)).toContain('Finding 7');
   });
 
-  it('finds a question by its number text and does not mark a hit with a place it lacks', async () => {
+  it('finds a question by its wording and does not mark a hit with a place it lacks', async () => {
     const made = await twoDeals();
-    const result = await search(made, { query: 'clause 1999 of' });
+    const result = await search(made, { query: scaleQuestionText(1998) });
     const hit = result.ok ? result.value.hits[0] : undefined;
     expect(hit).toMatchObject({ kind: 'question', at: 'Q1999' });
     expect(hit).not.toHaveProperty('doc');
