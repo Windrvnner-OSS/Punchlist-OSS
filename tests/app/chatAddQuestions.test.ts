@@ -3,8 +3,8 @@
 // once, after a good answer. A failed answer, a conversation that is gone, or any other kind of conversation adds none.
 import { ask } from './conversationFixtures';
 import { expect, it, vi } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { convKey, type Scope } from '../../src/app/conversations';
@@ -26,7 +26,7 @@ async function start(answer: (input: Answer) => Promise<ReturnType<typeof ok> | 
   const asked = vi.fn(answer);
   const store = new Store({
     repo, ai: { ...mockAi(opts, repo), answer: asked as never }, docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids,
   });
   await store.boot();
@@ -70,7 +70,7 @@ it('adds nothing when the conversation is gone by the time the answer comes', as
   expect(dealQuestions(store.get(), dealId)).toHaveLength(0);
 });
 
-it('sends a request the desktop window can pass across its process boundary', async () => {
+it('sends a request the host can receive across its process boundary', async () => {
   const { store, dealId, asked } = await start(async () => said('Ok.'));
   await ask(store, { kind: 'deal', dealId }, 'What is open?');
   expect(() => structuredClone(asked.mock.calls[0][0])).not.toThrow();

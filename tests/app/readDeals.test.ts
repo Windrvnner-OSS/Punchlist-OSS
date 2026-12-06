@@ -1,7 +1,7 @@
 // ListDeals and GetDeal: the deals a person has, read by id or name (#1616).
 import { describe, expect, it } from 'vitest';
 import { GetDeal, ListDeals } from '../../src/app/actions/readDeals';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
 import { firstMember } from '../../src/domain/model';

@@ -3,15 +3,11 @@
   "type": "module",
   "version": "0.9.20",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -p . && vite build",
     "typecheck": "tsc -p . --noEmit",
     "lint": "biome lint .",
     "test": "vitest run",
     "check": "npm run check:static && npm test",
-    "check:static": "npm run check:source && npm run check:ui && npm run check:allowances",
-    "check:ui": "node scripts/check-readability.mjs && node scripts/check-pane-of-glass.mjs && npm run check:ops",
-    "check:ops": "node scripts/check-ui-operations.mjs",
+    "check:static": "npm run check:source && node scripts/check-readability.mjs && npm run check:allowances",
     "check:allowances": "node scripts/check-allowance-history.mjs && node scripts/check-skipped-tests.mjs --files",
     "check:source": "npm run typecheck && biome lint --diagnostic-level=error . && npm run check:tracked",
     "check:tracked": "node scripts/check-secrets.mjs --all && node scripts/check-attribution.mjs",
@@ -19,33 +15,17 @@
     "e2e": "vitest run tests/e2e",
     "e2e:live": "node scripts/live.mjs",
     "ai:check": "node scripts/ai-check.mjs",
-    "browser": "node scripts/browser-all.mjs",
-    "browser:times": "node scripts/browser-times.mjs",
-    "serve": "node tests/browser/serve.mjs dist 4178",
-    "screens": "node scripts/screens.mjs",
-    "package": "npm run build && node scripts/package.mjs",
     "prepare": "simple-git-hooks",
     "cli:build": "node scripts/cli-build.mjs",
-    "desktop:build": "npm run build && node scripts/desktop-build.mjs",
-    "desktop": "npm run desktop:build && electron .",
-    "desktop:live": "node scripts/live.mjs --desktop",
-    "desktop:test": "npm run desktop:build && node tests/desktop/smoke.spec.mjs",
-    "desktop:signin": "node tests/desktop/signin.spec.mjs",
-    "installer:verify-models": "node scripts/check-meaning-models.mjs vendor/meaning-models",
-    "installer": "npm run installer:verify-models && npm run desktop:build && electron-builder --win nsis --x64"
+    "models:verify": "node scripts/check-meaning-models.mjs vendor/meaning-models"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.7",
-    "@preact/preset-vite": "^2.10.6",
-    "@ts-morph/common": "^0.29.1",
     "@types/aws4": "1.11.6",
     "@types/node": "^26.6.6",
-    "electron": "44.11.3",
-    "electron-builder": "26.18.0",
-    "jsdom": "^31.0.0",
     "lint-staged": "17.6.0",
-    "playwright": "^1.65.0",
     "rolldown": "1.2.18",
+    "saxes": "6.0.0",
     "simple-git-hooks": "2.14.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.7",
@@ -58,7 +38,6 @@
     "jsonrepair": "^3.15.0",
     "onnxruntime-node": "1.30.0",
     "pdfjs-dist": "^4.10.38",
-    "preact": "^11.2.0",
     "ulid": "^3.0.2",
     "zod": "^4.6.7"
   },
@@ -70,65 +49,8 @@
     "pre-commit": "npx lint-staged && node scripts/check-secrets.mjs"
   },
   "lint-staged": {
-    "*.{ts,tsx,mjs,js,json,css}": "biome lint --diagnostic-level=error --no-errors-on-unmatched"
+    "*.{ts,mjs,js,json}": "biome lint --diagnostic-level=error --no-errors-on-unmatched"
   },
-  "main": "dist-desktop/main.mjs",
   "description": "Deal due diligence: findings, checklist, Q&A and AI conversations about a data room",
-  "author": "Punchlist",
-  "build": {
-    "appId": "com.punchlist.desktop",
-    "productName": "Punchlist",
-    "directories": {
-      "output": "out/installer"
-    },
-    "files": [
-      "dist/**",
-      "dist-desktop/**",
-      "package.json",
-      "!**/node_modules/onnxruntime-node/bin/!(napi-v6)/**",
-      "!**/node_modules/onnxruntime-node/bin/napi-v6/!(win32)/**",
-      "!**/node_modules/onnxruntime-node/bin/napi-v6/win32/!(x64)/**",
-      "!**/node_modules/onnxruntime-node/bin/napi-v6/win32/x64/!(onnxruntime.dll|onnxruntime_binding.node)",
-      "!**/node_modules/sharp/**",
-      "!**/node_modules/onnxruntime-web/**",
-      "!**/node_modules/@huggingface/transformers/**",
-      "!**/node_modules/@img/**"
-    ],
-    "extraResources": [
-      {
-        "from": "vendor/libreoffice",
-        "to": "libreoffice",
-        "filter": [
-          "**/*",
-          "!README.md"
-        ]
-      },
-      {
-        "from": "vendor/meaning-models",
-        "to": "meaning-models",
-        "filter": [
-          "**/*",
-          "!README.md",
-          "!SHA256SUMS"
-        ]
-      }
-    ],
-    "win": {
-      "target": "nsis",
-      "signAndEditExecutable": false
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": false,
-      "license": "build/license.txt"
-    },
-    "publish": null,
-    "asarUnpack": [
-      "dist-desktop/meaning-worker.mjs",
-      "dist-desktop/meaning-runtime-*.mjs",
-      "**/node_modules/onnxruntime-node/**",
-      "**/node_modules/onnxruntime-common/**"
-    ]
-  }
+  "author": "Punchlist"
 }

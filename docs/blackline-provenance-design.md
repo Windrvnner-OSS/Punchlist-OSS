@@ -25,8 +25,7 @@ Much of this was already built for every blackline (see "Tracked changes and bla
 
 - `blacklines.ts`: `isBlackline`, `cleanDrafts` (clean, unclear or standalone), and the name forms "A Redline to B" and "A vs B" (`wants`, `VS`). A blackline whose name finds no clean draft stands alone; a file that only shares a word of its name no longer makes it unclear.
 - `families.ts`: drafts in sibling dated folders and versions in one folder with an explicit mark; `roomPath`.
-- The "reading" tag, its chip and tooltip ([`SourceChips`](../src/ui/research.tsx)), and the rule in
-  [`check`](../src/backend/ai.ts).
+- The "reading" citation tag and its validation in [`check`](../src/backend/ai.ts).
 - [`blacklineLine`](../src/backend/ai.ts) and the listing lines in [`send`](../src/backend/ai.ts).
 - The parent design's cap of two places in any pick for a source that is never a main one.
 

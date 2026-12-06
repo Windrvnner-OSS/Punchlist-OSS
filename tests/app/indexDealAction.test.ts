@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Starting a deal's indexing is an action: it returns whether the start was taken, as data.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { RETRY } from '../../src/app/indexing';

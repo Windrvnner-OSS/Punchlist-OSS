@@ -20,11 +20,6 @@ type SelectedUnresolved = { points: DraftedPoint[]; links: (UnresolvedLink | Sen
 export type UnresolvedPreview = { points: DraftedPoint[]; links: UnresolvedLink[]; out: Unresolved[] };
 type Changed = { kind: 'changed'; count: number; keys: ReadonlySet<string>; invalidLinks: ReadonlySet<string> };
 
-/** The preview, for a deal: from the Checklist menu, the slash command, or the model's offer (#2, #1054). */
-export function openAddUnresolved(store: Store, dealId: string) {
-  store.ui({ dialog: { kind: 'addUnresolved', dealId } });
-}
-
 type Phrase = NonNullable<AiService['phrase']>;
 type PointInput = Parameters<Phrase>[0]['items'][number];
 type Phrasing = { text: Map<string, string>; run?: ReturnType<Phrase> };
@@ -83,9 +78,6 @@ function drafts(points: Unresolved[], text: (string | null)[]) {
   return { points: drafted, out };
 }
 
-/** Whether a failed preparation is down to the checklist read, which only a retry of the read can mend (#1645). */
-export const isUnreadChecklist = (error: Failure) => error.kind === 'failed' && error.reason === 'checklistUnread';
-
 export async function prepareUnresolved(
   store: Store,
   dealId: string,
@@ -129,28 +121,6 @@ export async function retryUnresolved(store: Store, dealId: string, out: Unresol
   });
 }
 
-/** What the window sends to `RetryUnresolved`: the phrased points, for their order, and the keys left unphrased. */
-export const retryRequest = (dealId: string, preview: UnresolvedPreview) => ({
-  dealId,
-  points: preview.points.map(({ key, text }) => ({ key, text })),
-  keys: preview.out.map(({ key }) => key),
-});
-
-/**
- * The retry's answer applied to the preview as it stands when the answer returns: a point the screen dropped in the
- * meantime stays dropped, and only the points still unphrased stay in `out` (#1643).
- */
-export function retriedPreview(preview: UnresolvedPreview, answer: unknown): UnresolvedPreview {
-  const retried = answer as Pick<UnresolvedPreview, 'points' | 'out'>;
-  const shown = new Set([...preview.points, ...preview.out].map(({ key }) => key));
-  const unphrased = new Set(retried.out.map(({ key }) => key));
-  return {
-    ...preview,
-    points: retried.points.filter(({ key }) => shown.has(key)),
-    out: preview.out.filter(({ key }) => unphrased.has(key)),
-  };
-}
-
 export function selectUnresolved(
   preview: UnresolvedPreview | null,
   off: ReadonlySet<string>,
@@ -162,17 +132,6 @@ export function selectUnresolved(
   return { points, links, linkedPoints, draftPoints: new Set(points.map((point) => point.key)) };
 }
 
-export function narrowUnresolved(
-  preview: UnresolvedPreview | null,
-  { keys, invalidLinks }: Changed,
-): UnresolvedPreview | null {
-  return preview && {
-    points: preview.points.filter((point) => keys.has(point.key)),
-    links: preview.links.filter((link) => keys.has(link.point.key) && !invalidLinks.has(link.point.key)),
-    out: preview.out.filter((point) => keys.has(point.key)),
-  };
-}
-
 const target = (p: Unresolved) => (p.kind === 'finding' ? { linkedFinding: p.findingId } : { linkedItem: p.itemId });
 
 type Submitted = { kind: 'added'; opId: string } | { kind: 'failed'; error: Failure } | Changed;
@@ -181,7 +140,7 @@ type Submitted = { kind: 'added'; opId: string } | { kind: 'failed'; error: Fail
 export const changedSinceShown = (count: number) =>
   rejected(`${plural(count, 'question')} changed since, so nothing was added`);
 
-/** The approval a link is checked by: the one it was sent with, or for the window's own link, its own. */
+/** The approval a link is checked by: the one it was sent with, or for the Store's own link, its own. */
 const approvalOf = (link: UnresolvedLink | SentLink) => ('approval' in link ? link.approval : linkApproval(link));
 
 function changedUnresolved(state: State, dealId: string, selected: SelectedUnresolved): Changed {

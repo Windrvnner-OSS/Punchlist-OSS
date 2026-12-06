@@ -1,11 +1,11 @@
 import { StandInService, type ModelService } from '../backend/service';
 import type { SignInToken, TokenHolder } from '../backend/signInToken';
 import type { Converter } from '../backend/convert';
-import { modelService } from '../desktop/model';
+import { modelService } from '../backend/model';
 
 /** Set to true by the `punchlist` program's build only (scripts/cli-build.mjs); tests and other builds leave it out. */
 declare const __REAL_MODEL__: boolean | undefined;
-const realBuild = () => typeof __REAL_MODEL__ !== 'undefined' && __REAL_MODEL__;
+export const realBuild = () => typeof __REAL_MODEL__ !== 'undefined' && __REAL_MODEL__;
 
 /** The test stand-in responses, but model calls still need the shared sign-in (#1739). */
 export function hostModel(holder: SignInToken) {
@@ -24,7 +24,7 @@ export function hostModel(holder: SignInToken) {
 }
 
 /** The key check beside the stand-in: it takes any key the person types, as the stand-in answers any request. */
-export function standInProbe(token: SignInToken) {
+function standInProbe(token: SignInToken) {
   return { async checkSignIn() { await token.get(); } };
 }
 
@@ -42,7 +42,7 @@ export function hostService(holder: SignInToken, convert?: Converter, real = rea
 }
 
 /**
- * What the host's backend takes from the model side, as the desktop passes it: the service and who is signed in. With
+ * What the host's backend takes from the model side, the service and who is signed in. With
  * nobody signed in the app opens read-only with no models instead of asking the service for them with no key, and
  * loads them again once someone signs in. The host never shows a sign-in prompt itself, so waiting for a key is
  * always "signed out" here. `service` is a seam for tests.
@@ -51,7 +51,6 @@ export function hostModelOptions(holder: TokenHolder, convert?: Converter, servi
   return {
     service,
     signedInNow: () => holder.signedIn(),
-    signingIn: () => false,
     signedOut: () => holder.waiting(),
   };
 }

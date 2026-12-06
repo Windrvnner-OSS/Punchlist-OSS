@@ -1,0 +1,86 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { closeWithin, saveSharedFolder } from '../../src/host/folderKeeper';
+import { findSoffice, inTouchWith, machineIdentity, placesFor, syncedFolders, teamFolders } from '../../src/host/platform';
+import { processTimeout } from './hostLifecycleHarness';
+
+const roots: string[] = [];
+function tmp() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-platform-'));
+  roots.push(root);
+  return root;
+}
+afterEach(() => {
+  for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+});
+
+it('a folder change can time out while the previous backend is still closing', async () => {
+  expect(await closeWithin({ close: async () => undefined }, 1000)).toBe(true);
+  expect(await closeWithin({ close: () => Promise.reject(new Error('x')) }, 1000)).toBe(true);
+  expect(await closeWithin({ close: () => new Promise<void>(() => undefined) }, 30)).toBe(false);
+});
+
+it('has no shared folder until one is connected, and suggests the one in OneDrive', () => {
+  const base = tmp();
+  const first = placesFor(base, { OneDriveCommercial: '/od-work', OneDrive: '/od' }, (p) => p === '/od');
+  expect(first.sharedPath).toBeNull(); expect(first.suggested).toBe(path.join('/od', 'Punchlist'));   // the work account's first, if it is there
+  expect(placesFor(base, {}, () => true).suggested).toBeNull();
+  saveSharedFolder(path.join(base, 'local'), '/team/Punchlist');
+  const p = placesFor(base, { OneDrive: '/od' }, () => false);
+  expect(p).toEqual({ localPath: path.join(base, 'local'), workPath: path.join(base, 'work'), libreOfficeProfile: path.join(base, 'libreoffice'), sharedPath: '/team/Punchlist', suggested: null });
+}, processTimeout);
+
+it('keeps the other settings when the shared folder is saved', () => {
+  const local = path.join(tmp(), 'local'); fs.mkdirSync(local, { recursive: true });
+  fs.writeFileSync(path.join(local, 'settings.json'), JSON.stringify({ indexAtOnce: 5 }));
+  saveSharedFolder(local, '/a'); saveSharedFolder(local, '/b');
+  expect(JSON.parse(fs.readFileSync(path.join(local, 'settings.json'), 'utf8'))).toEqual({ indexAtOnce: 5, sharedFolder: '/b' });
+}, processTimeout);
+
+it('reads the folders OneDrive syncs from team sites, and gives none rather than fail', async () => {
+  const out = '\r\nHKEY_CURRENT_USER\\Software\\SyncEngines\\Providers\\OneDrive\\a1\r\n    MountPoint    REG_SZ    C:\\Users\\x\\Team\\Deals - Documents\r\n\r\n'
+    + 'HKEY_CURRENT_USER\\Software\\SyncEngines\\Providers\\OneDrive\\b2\r\n    MountPoint    REG_SZ    C:\\Users\\x\\Team\\Punchlist\r\n';
+  expect(await syncedFolders('win32', async () => out)).toEqual(['C:\\Users\\x\\Team\\Deals - Documents', 'C:\\Users\\x\\Team\\Punchlist']);
+  expect(await syncedFolders('win32', () => Promise.reject(new Error('none found')))).toEqual([]);
+  expect(await syncedFolders('linux', async () => out)).toEqual([]);
+});
+
+it('finds the Punchlist folders that already hold the team\'s records, in OneDrive and in synced libraries', async () => {
+  const root = tmp(); const at = (...p: string[]) => path.join(root, ...p);
+  const records = (dir: string, name = 'changes-a1-_-0001.jsonl') => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, name), ''); };
+  records(at('OneDrive - Firm', 'Punchlist'));                                       // a shortcut added to My files
+  fs.mkdirSync(at('OneDrive', 'Punchlist'), { recursive: true });                    // a Punchlist folder with nothing of the app's in it
+  records(at('Team', 'Punchlist'));                                                  // a synced folder that is the Punchlist folder itself
+  records(at('Team', 'Library', 'Punchlist'), 'notes.txt');                          // something else called Punchlist
+  const env = { OneDriveCommercial: at('OneDrive - Firm'), OneDrive: at('OneDrive') };
+  expect(await teamFolders([at('Team', 'Punchlist'), at('Team', 'Library'), at('Gone')], env)).toEqual([at('OneDrive - Firm', 'Punchlist'), at('Team', 'Punchlist')]);
+  expect(await teamFolders([], {})).toEqual([]);
+}, processTimeout);
+
+it('reads the Windows machine id and user SID, and gives nothing rather than fail', () => {
+  const run = (file: string) => file === 'reg' ? '\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography\r\n    MachineGuid    REG_SZ    1b2c-33\r\n' : '"pc\\jdoe","S-1-5-21-1-2-3-1001"\r\n';
+  expect(machineIdentity('win32', run)).toBe('1b2c-33:S-1-5-21-1-2-3-1001');
+  expect(machineIdentity('win32', () => { throw new Error('no reg'); })).toBe('');
+});
+
+it('is in touch only while the shared folder is there and OneDrive runs, and asks again after 30 seconds', () => {
+  const shared = tmp(); let t = 0; let running = true; let asked = 0;
+  const run = () => { asked++; return running ? '"OneDrive.exe","1234","Console","1","90,000 K"' : 'INFO: No tasks are running which match the specified criteria.'; };
+  const touch = inTouchWith(shared, 'win32', run, () => t);
+  expect(touch()).toBe(true); running = false; expect(touch()).toBe(true); expect(asked).toBe(1);
+  t = 30_000; expect(touch()).toBe(false);
+  expect(inTouchWith(path.join(shared, 'gone'), 'linux')()).toBe(false);
+}, processTimeout);
+
+it('finds an installed executable in platform order, or reports none', () => {
+  const linux = new Set(['/usr/bin/soffice', '/usr/local/bin/soffice']);
+  expect(findSoffice('linux', (name) => linux.has(name))).toBe('/usr/bin/soffice');
+  linux.delete('/usr/bin/soffice');
+  expect(findSoffice('linux', (name) => linux.has(name))).toBe('/usr/local/bin/soffice');
+
+  const installed = 'C:\\Program Files\\LibreOffice\\program\\soffice.exe';
+  expect(findSoffice('win32', (name) => name === installed)).toBe(installed);
+  expect(findSoffice('win32', () => false)).toBeNull();
+});

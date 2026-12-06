@@ -1,4 +1,3 @@
-import type { Schedule } from './storeSeams';
 import type { Time } from './storeTime';
 
 /** Own the Store's callback sources and the work they have already started (#1739). */
@@ -37,15 +36,11 @@ export class StoreLifetime {
   }
 
   after(ms: number, callback: () => unknown, unref = false): () => void {
-    return this.once((run) => this.time.after(ms, run, unref), callback);
-  }
-
-  once(schedule: Schedule, callback: () => unknown): () => void {
     if (this.stopping) return () => undefined;
-    const cancel = this.own(schedule(() => {
+    const cancel = this.own(this.time.after(ms, () => {
       this.sources.delete(cancel);
       this.invoke(callback);
-    }));
+    }, unref));
     return cancel;
   }
 

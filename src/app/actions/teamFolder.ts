@@ -1,7 +1,6 @@
 import { z } from 'zod';
-import { fail, notFound, ok } from '../../domain/result';
+import { fail, notFound, ok, settled } from '../../domain/result';
 import { defineAction } from '../action';
-import { replaceWindowFolder } from '../folderReplacement';
 
 export const TeamFolder = defineAction({
   name: 'TeamFolder',
@@ -14,7 +13,7 @@ export const TeamFolder = defineAction({
     const { place } = store.services;
     if (!place) return fail(notFound('The Punchlist folder is not available.'));
     if (folder !== undefined) {
-      const result = await replaceWindowFolder(store, () => place.use(folder));
+      const result = await settled(() => place.use(folder));
       if (!result.ok) {
         if (result.error.kind !== 'invalid') return result;
         return fail({ ...result.error, message: `${result.error.message} Pass the path of a Punchlist folder.` });

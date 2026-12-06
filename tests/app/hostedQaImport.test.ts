@@ -23,7 +23,7 @@ async function hostedImport() {
     responded: '',
     status: '' as const,
   }));
-  const peer = createCatalogSession(store, { kind: 'outside' });
+  const peer = createCatalogSession(store);
   const open = async (accepted: { line: number; text: string; questionId: string }[] = []) => {
     const result = resultValue(await peer.dispatch({
       name: 'ApplyQaImport', input: { dealId, rows, accepted },
@@ -153,7 +153,7 @@ test('lists the settled questions left out of the close, with the reason for eac
   store.services.ai.checklist = async () => ok([
     { ...settled, result: 'satisfied', sources: [source] }, { ...orphan, result: 'satisfied', sources: [] },
   ]);
-  const peer = createCatalogSession(store, { kind: 'outside' });
+  const peer = createCatalogSession(store);
   const preview = resultValue(await peer.dispatch({ name: 'PreviewCloseSettledQuestions', input: { dealId } }));
   if (preview.kind !== 'action') throw new Error('Expected the preview rows');
   expect(preview.data).toMatchObject({
@@ -181,7 +181,7 @@ test('lists the reasons settled questions will close and refuses stale checklist
     store.services.ai.checklist = async () => ok([{ ...item, result, sources: [source] }]);
   };
   checklist('satisfied');
-  const peer = createCatalogSession(store, { kind: 'outside' });
+  const peer = createCatalogSession(store);
   expect(await peer.dispatch({ name: 'PreviewCloseSettledQuestions', input: { dealId, page: 5 } })).toMatchObject({
     ok: true, value: { kind: 'action', data: { total: 125, page: 5, pages: 5, items: expect.arrayContaining([
       {

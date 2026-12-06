@@ -29,9 +29,8 @@ async function waitForFolders(store: Store, dealId: string): Promise<void> {
 type Input = { dealId: string; deep?: boolean; onlyLeft?: boolean };
 
 /**
- * Claim the deal’s check synchronously and leave
- * that mark to its caller once it has a result, so that a window can end it in the same state change that shows
- * the result. A rejected backend call follows the same path as a failed result.
+ * Claim the deal’s check synchronously. The caller releases the claim when it publishes the result.
+ * A rejected backend call follows the same path as a failed result.
  */
 export function runCheck(
   store: Store, input: Input,
@@ -61,7 +60,7 @@ export const CheckEverything = defineAction({
   description: 'Check everything on a deal again: findings that may no longer stand come back marked',
   confirms: false,
   input: checkEverythingInput,
-  /** A caller outside the window: the deal's check is no longer marked as running once the result is back. */
+  /** Release the running check after its result returns. */
   async run(store, input) {
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;

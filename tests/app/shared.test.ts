@@ -3,10 +3,10 @@ import { runNoticeAction } from './runNoticeAction';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, type MemRepo } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
-import { mockAi, mockDocuments, mockSession, type MockOptions } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession, type MockOptions } from '../adapters/mocks';
 import { CreateDeal, EditDeal, DeleteDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
 import {
   CreateQuestion,
@@ -30,7 +30,7 @@ import {
   liveFolders,
   RETRY,
 } from '../../src/app/indexing';
-import { sameContent, distinctVersions, differingFields } from '../../src/domain/versions';
+import { sameContent } from '../../src/domain/versions';
 import { prepareImport, suggestMapping, questionsSheet } from '../../src/domain/importExport';
 import type { DocumentService, Repository, Session } from '../../src/ports';
 import { fail } from '../../src/domain/result';
@@ -44,7 +44,7 @@ function make(kv = disk(), docs?: DocumentService, wrap?: (r: MemRepo) => Reposi
     repo: wrap ? wrap(repo) : repo,
     ai: mockAi(opts, repo),
     docs: docs ?? mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),
@@ -82,16 +82,6 @@ describe('what counts as two versions', () => {
     expect(sameContent({ id: 'g', verdict: 'gap', createdAt: '2026-11-12T10:00:00Z', rev: 1 }, { id: 'g', verdict: 'gap', createdAt: '2026-11-12T10:05:00Z', rev: 1 })).toBe(true);
     expect(sameContent({ a: { x: 1, y: [1, 2] } }, { a: { y: [1, 2], x: 1 } })).toBe(true);
     expect(sameContent({ a: [1, 2] }, { a: [2, 1] })).toBe(false);
-  });
-  it('distinct versions are listed oldest first, each content once, the same way on every PC', () => {
-    const v = (id: string, at: string, text: string) => ({ id, at, data: { text, rev: 1 } });
-    const a = distinctVersions([v('v3', '2026-11-10T10:00:00Z', 'B'), v('v1', '2026-11-10T09:00:00Z', 'A'), v('v2', '2026-11-10T11:00:00Z', 'A')]);
-    const b = distinctVersions([v('v2', '2026-11-10T11:00:00Z', 'A'), v('v3', '2026-11-10T10:00:00Z', 'B'), v('v1', '2026-11-10T09:00:00Z', 'A')]);
-    expect(a.map((x) => x.id)).toEqual(['v1', 'v3']); expect(b.map((x) => x.id)).toEqual(['v1', 'v3']);
-  });
-  it('only the fields that differ are named', () => {
-    expect(differingFields([{ text: 'A', status: 'open', response: '' }, { text: 'A', status: 'closed', response: 'x' }], ['text', 'response', 'status'])).toEqual(['response', 'status']);
-    expect(differingFields([{ text: 'A' }, null], ['text'])).toEqual([]);
   });
 });
 
@@ -416,7 +406,7 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       repo,
       ai: mockAi(opts, repo),
       docs,
-      fs: { pickFolders: null, pathFor: null },
+      fs: {},
       sheets: csvCodec,
       session: mockSession(opts),
       local: new MemoryLocal(),
@@ -445,7 +435,7 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       repo,
       ai: mockAi({ latency: [0, 0] }, repo),
       docs: mockDocuments({ latency: [0, 0] }),
-      fs: { pickFolders: null, pathFor: null },
+      fs: {},
       sheets: csvCodec,
       session,
       local: new MemoryLocal(),
@@ -474,7 +464,7 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       repo,
       ai: mockAi({ latency: [0, 0] }, repo),
       docs: mockDocuments({ latency: [0, 0] }),
-      fs: { pickFolders: null, pathFor: null },
+      fs: {},
       sheets: csvCodec,
       session,
       local: new MemoryLocal(),

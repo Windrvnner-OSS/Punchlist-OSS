@@ -28,7 +28,7 @@
  * The person can stop an answer while it is worked on (`stop`): no new batch of a folder read and no new
  * tool is started, and the main session is asked at once to answer from what it has found so far.
  *
- * What the agent did is kept as steps (`Research`), which the window asks for while it works (`progress`) and which go
+ * What the agent did is kept as steps (`Research`), which the catalog returns while it works (`progress`) and which go
  * back with the answer. A citation is kept only if it names a document a model was given in this conversation (by the
  * search helper or attached) and a page that document has: the same rule as every other answer.
  *
@@ -115,7 +115,7 @@ export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
       ? opts.compactAt(model) : opts.compactAt ?? control.limits.compactAt),
   };
   /**
-   * the steps of answers being worked on now, by run id, for the window to ask about; dropped when the answer is
+   * the steps of answers being worked on now, by run id, for the catalog to read; dropped when the answer is
    * given
    */
   const running = new Map<string, Run>();
