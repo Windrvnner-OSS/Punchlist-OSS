@@ -5,7 +5,21 @@ import { fail, notFound } from '../../domain/result';
 import { defineAction } from '../action';
 import { offeredItems } from '../commands/checklist';
 import type { State } from '../state';
+import type { Store } from '../store';
+import { readChecklistRows } from './checklistStanding';
 import { dealField, pageField, paged, readDeal } from './reads';
+
+/**
+ * What the last check recorded for an item: how it stands, why, and the documents and sources that settled it, so
+ * that one item shows everything the list does. Nothing is added when no check can be read.
+ */
+async function checkedRow(store: Store, dealId: string, itemId: string) {
+  const read = await readChecklistRows(store, dealId);
+  const row = read.ok ? read.value.find((candidate) => candidate.id === itemId) : undefined;
+  if (!row) return {};
+  const { id, text, ...checked } = row;
+  return checked;
+}
 
 /** a deal's items in the order its checklist shows them */
 const dealItems = (state: State, dealId: string) =>
@@ -32,7 +46,8 @@ export const GetChecklistItem = defineAction({
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
     const found = dealItems(store.get(), deal.value.id).find((item) => item.id === input.item);
-    return found ? { ok: true, value: found } : fail(notFound('Checklist item not found', input.item));
+    if (!found) return fail(notFound('Checklist item not found', input.item));
+    return { ok: true, value: { ...found, ...(await checkedRow(store, deal.value.id, found.id)) } };
   },
 });
 

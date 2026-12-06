@@ -36,7 +36,8 @@ const ApplyInput = z.object({
   }))
     .describe('The phrased points to add as questions, as the preview returned them; leave one out to skip it'),
   links: z.array(LinkInput)
-    .describe('The offered links to make instead of a new question, as the preview returned them'),
+    .describe('The offered links to make instead of a new question, as the preview returned them; none when omitted')
+    .default([]),
   out: z.array(z.looseObject({ key: pointKey })).optional()
     .describe('The points left for Retry, displayed at confirmation and not applied'),
 });

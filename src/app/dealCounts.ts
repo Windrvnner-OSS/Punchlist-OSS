@@ -16,7 +16,9 @@ export function checklistStandingCounts(state: State, dealId: string) {
     if (!progress || (!progress.items && !counts.off)) return null;
     const { findings, gaps, satisfied, unsettled } = progress;
     standing = {
-      ...counts, all: findings + gaps + satisfied + unsettled,
+      // all counts the turned-off items too, as the loaded Checklist's own count does, so the number never changes
+      // when the rows arrive
+      ...counts, all: findings + gaps + satisfied + unsettled + counts.off,
       finding: findings, gap: gaps, open: unsettled, satisfied,
     };
   }
