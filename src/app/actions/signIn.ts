@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { control, SERVICE } from '../../control';
+import { control } from '../../control';
+import { keyFailureMessage } from '../../domain/keyFailure';
 import {
   fail, invalid, notFound, ok, rejected, settled, unavailable, type Failure, type Result,
 } from '../../domain/result';
@@ -55,16 +56,16 @@ export async function readSignIn(signin: AiSignIn | undefined): Promise<Result<S
   return ok(status);
 }
 
-function keyFailure(kind: Failure['kind']) {
-  if (kind === 'invalid') return `${SERVICE} didn’t accept that key.`;
-  if (kind === 'unreachable') return `${SERVICE} can’t be reached.`;
-  return `${SERVICE} couldn’t check that key.`;
+function safeKeyFailure(error: Failure) {
+  const { kind } = error;
+  const reason = 'reason' in error ? error.reason : undefined;
+  return fail({ kind, message: keyFailureMessage(kind, reason) });
 }
 
 async function pasteSignInKey(signin: AiSignIn | undefined, key: string): Promise<Result<void>> {
   if (!signin) return missingSignIn();
-  if (!control.signIn.apiKey) return fail({ kind: 'failed', message: 'Signing in with an API key is turned off.' });
-  const result = await safeSignIn(() => signin.paste(key), ({ kind }) => fail({ kind, message: keyFailure(kind) }));
+  if (!control.signIn.apiKey) return fail({ kind: 'failed', message: keyFailureMessage('failed', 'keyDisabled') });
+  const result = await safeSignIn(() => signin.paste(key), safeKeyFailure);
   return result.ok ? ok(undefined) : result;
 }
 
