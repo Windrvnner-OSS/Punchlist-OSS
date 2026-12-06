@@ -11,6 +11,7 @@ import { sameWords } from '../../domain/importExport';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { AskOrigin, linksForAsk } from '../askSubmission';
 import { changedElsewhere } from '../changedElsewhere';
+import { repeatedId } from '../repeatedIds';
 
 const Field = z.enum(['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded'])
   .describe('Which field of the question to change');
@@ -165,6 +166,14 @@ export const SetQuestionStatus = define({
   },
 });
 
+/** A refusal naming the first question that a bulk change lists twice, or null when each is listed once (#1739). */
+export function repeatedQuestionRefusal(state: Pick<State, 'questions'>, ids: readonly string[]) {
+  const id = repeatedId(ids);
+  if (id === undefined) return null;
+  const number = state.questions[id]?.n;
+  return rejected(`${number === undefined ? 'A question' : `Q${number}`} is listed twice`);
+}
+
 /**
  * Several questions' statuses set as one change with one Undo. Each question is checked as SetQuestionStatus checks
  * one. A refused move changes nothing. CloseSettledQuestions adds the checklist rule and uses this same status update
@@ -183,6 +192,8 @@ export const SetQuestionsStatus = define({
   }),
   targets: (_s, i) => i.set.map((x) => x.questionId),
   plan(state, input, ctx) {
+    const repeated = repeatedQuestionRefusal(state, input.set.map(({ questionId }) => questionId));
+    if (repeated) return fail(repeated);
     const upserts = []; const audit = []; const back = [];
     for (const { questionId, status } of input.set) {
       const q = state.questions[questionId];

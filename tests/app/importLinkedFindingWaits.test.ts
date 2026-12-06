@@ -29,8 +29,8 @@ async function linkedDeal() {
 
 const rowsFor = (questions: { n: number; text: string }[], response: (at: number) => string) =>
   questions.map(({ n, text }, at) => ({
-    n, text, askedBy: 'Counsel', received: '2026-11-01', workstream: 'Financing', priority: 'High',
-    response: response(at), respondedBy: '', responded: '', status: '',
+    n, text, askedBy: 'Counsel', received: '2026-11-01', workstream: 'Financing', priority: 'High' as const,
+    response: response(at), respondedBy: '', responded: '', status: '' as const,
   }));
 
 it('waits a row with a response whose linked finding is in two versions, and imports the rest', async () => {

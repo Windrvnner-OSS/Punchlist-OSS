@@ -1,0 +1,49 @@
+// @vitest-environment node
+import { expect, it } from 'vitest';
+import { AddDealItems, SetItemsOff } from '../../src/app/commands/checklist';
+import { CloseSettledQuestions } from '../../src/app/commands/closeSettled';
+import { SetQuestionsStatus } from '../../src/app/commands/questions';
+import { dealQuestions } from '../../src/app/state';
+import { largeDeal, make, operations } from './dealKit';
+
+async function bigDeal() {
+  const made = make();
+  const dealId = await largeDeal(made);
+  const ids = dealQuestions(made.store.get(), dealId).slice(0, 300).map(({ id }) => id);
+  return { ...made, dealId, ids };
+}
+
+const refusal = (n: number) => ({ ok: false, error: { kind: 'rejected', message: `Q${n} is listed twice` } });
+
+it('closing questions refuses a question listed twice and writes nothing', async () => {
+  const { store, dealId, ids } = await bigDeal();
+  const before = operations(store);
+  const questionIds = [...ids.slice(0, 199), ids[0]];
+  const result = await store.dispatch(CloseSettledQuestions, { dealId, questionIds }, { quiet: true });
+  expect(result).toMatchObject(refusal(1));
+  expect(operations(store)).toBe(before);
+  expect(dealQuestions(store.get(), dealId).every(({ status }) => status === 'open')).toBe(true);
+});
+
+it('setting question statuses refuses a question listed twice and writes nothing', async () => {
+  const { store, dealId, ids } = await bigDeal();
+  const before = operations(store);
+  const set = [...ids, ids[299]].map((questionId) => ({ questionId, status: 'closed' as const }));
+  expect(await store.dispatch(SetQuestionsStatus, { dealId, set }, { quiet: true })).toMatchObject(refusal(300));
+  expect(operations(store)).toBe(before);
+});
+
+it('turning items off refuses an item listed twice and writes nothing', async () => {
+  const { store, dealId } = await bigDeal();
+  const wanted = Array.from({ length: 200 }, (_, at) => ({
+    text: `Provide lease ${at + 1}`, from: [{ layer: 'broad' as const, value: '' }],
+  }));
+  expect(await store.dispatch(AddDealItems, { dealId, items: wanted }, { quiet: true })).toMatchObject({ ok: true });
+  const items = Object.values(store.get().items).filter((item) => item.dealId === dealId);
+  const before = operations(store);
+  const off = [items[0].id, items[1].id, items[0].id];
+  expect(await store.dispatch(SetItemsOff, { dealId, off }, { quiet: true })).toMatchObject({
+    ok: false, error: { kind: 'rejected', message: `"${items[0].text}" is listed twice` },
+  });
+  expect(operations(store)).toBe(before);
+});

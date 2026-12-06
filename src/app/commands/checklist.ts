@@ -18,6 +18,7 @@ import {
 } from '../../domain/checklist';
 import { type State, versionsWord } from '../state';
 import { conflictLabel } from '../recordLabel';
+import { repeatedId } from '../repeatedIds';
 import { sameContent } from '../../domain/versions';
 
 const Wanted = z.object({
@@ -52,6 +53,8 @@ export function setOff(
   bySwap: ReadonlySet<string> = new Set(),
 ): Result<{ upserts: Upsert[]; changed: string[] }> {
   const upserts: Upsert[] = []; const changed: string[] = [];
+  const again = repeatedId(ids);
+  if (again !== undefined) return fail(rejected(`"${state.items[again]?.text ?? 'An item'}" is listed twice`));
   for (const id of ids) {
     const it = state.items[id];
     if (it?.dealId !== dealId) return fail(notFound('That checklist item is not on this deal', id));
