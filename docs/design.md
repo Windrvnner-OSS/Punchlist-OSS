@@ -95,8 +95,9 @@ the failed keys.
 
 `login` reads a key through hidden input or stdin, never from an argument. A provider that uses account
 authorization can be selected with `login --sso`. For ChatGPT and configured North accounts, open the returned link
-and use `login --callback` to enter the final browser address if loopback cannot reach the host. Keys and callback
-URLs never appear in command results.
+and use `login --callback` to enter the final browser address if loopback cannot reach the host. The link and the
+address work once, within 10 minutes, and only on the host that issued the link; if that host stopped, run
+`login --sso` again. Keys and callback URLs never appear in command results.
 
 If a command pauses because its credential was refused or expired, it prints one line on stderr. Run `punchlist login`
 in another terminal to let the command continue, or press Ctrl-C to stop waiting. `login --status` reports `waiting`
