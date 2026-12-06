@@ -6,6 +6,7 @@ import { derivedId } from '../../src/domain/derivedId';
 import type { ChecklistRow } from '../../src/ports';
 import { scaleMemoInput } from '../fixtures/memoScale';
 
+const { deal } = scaleMemoInput;
 const [ratio, period] = scaleMemoInput.findings.filter((f) => /lock-up ratio|distribution test/i.test(f.title));
 const row: ChecklistRow = {
   id: 'distribution-test', text: 'Distribution covenants match the term sheet',
@@ -33,7 +34,8 @@ it('uses the original finding after a recheck or turn-off, including when it is 
   expect(Object.keys(state.findings).length).toBeGreaterThan(2000);
   const original = state.findings[ratio.id];
   const offRow: ChecklistRow = { ...row, result: 'unchecked', findingId: undefined };
-  const card = (off: boolean) => checklistQuestionTarget(state, off ? offRow : row, off, original.id);
+  const card = (off: boolean) =>
+    checklistQuestionTarget(state, deal.id, off ? offRow : row, off, original.id);
   const links = { linkedItem: row.id, linkedFinding: original.id, workstream: original.workstream };
   expect(card(false)).toMatchObject({ title: original.title, why: null, links });
   state.findings[original.id] = { ...original, status: 'closed' };
@@ -46,15 +48,15 @@ it('uses the original finding after a recheck or turn-off, including when it is 
   expect(card(true)).toMatchObject({ title: original.title, why: 'Its finding is no longer here' });
   state.findings[original.id] = original;
   expect(card(true)).toMatchObject({ title: original.title, why: null, links });
-  expect(checklistQuestionTarget(state, row, false, period.id).links.linkedFinding).toBe(period.id);
+  expect(checklistQuestionTarget(state, deal.id, row, false, period.id).links.linkedFinding).toBe(period.id);
 });
 
 it('uses the current item result until a draft has an original finding', () => {
   const state = checkedPortfolio();
   const gap = { ...row, result: 'gap' as const, findingId: undefined };
-  expect(checklistQuestionTarget(state, gap, false)).toMatchObject({ title: row.text, why: null });
-  expect(checklistQuestionTarget(state, gap, true).why).toBe('This item is turned off');
-  expect(checklistQuestionTarget(state, row, false)).toMatchObject({
+  expect(checklistQuestionTarget(state, deal.id, gap, false)).toMatchObject({ title: row.text, why: null });
+  expect(checklistQuestionTarget(state, deal.id, gap, true).why).toBe('This item is turned off');
+  expect(checklistQuestionTarget(state, deal.id, row, false)).toMatchObject({
     title: period.title, why: null, links: { linkedFinding: period.id },
   });
 });
