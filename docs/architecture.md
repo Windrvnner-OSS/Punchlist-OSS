@@ -401,6 +401,10 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   .ppsx and .ppsm. The converter supplies comment text for Word formats that use PDF conversion. The shared record keeps
   the counts, and the app reads PowerPoint annotations when a prompt sends the document. Body text supplies the title
   and document-text quote checks.
+- **Indexing reports every skipped file by name.** Failed conversions are retried on the next run, including a folder
+  check with an unchanged listing. A missing local word-index entry also triggers a read.
+- **Document sightings outlast the file.** The document read returns the last recorded place marked gone when no PC
+  sees the file. New journal observations replay after those already read even if the PC clock moves back.
 - **Meaning indexing reuses extraction.** When a meaning index is supplied, it takes three-line windows with a
   two-line step, keeping the final nonblank window of each PDF page and the converter's annotation text in a
   separate unit. Direct Office reads use each slide, the unpaginated Word body and its auxiliary parts, and
