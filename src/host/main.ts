@@ -153,7 +153,7 @@ function hostModelAccess(real: boolean, session: SessionStore) {
 
 interface BackendStart {
   install: ReturnType<typeof resolveInstall>;
-  soffice: string | undefined;
+  soffice: string;
   setupMode: boolean;
   real: boolean;
   machine: string;
