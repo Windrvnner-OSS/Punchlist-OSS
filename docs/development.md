@@ -17,7 +17,9 @@ own host for the current install when needed. The shipped build uses the configu
 use stand-ins and temporary profiles. The build uses Vite programmatically with no environment-file loading.
 
 Control settings come from `src/control.ts`. Rebuild after editing them. A newly started host uses the replacement
-build. Run `punchlist stop host --restart` to stop a running host and start it from this build.
+build. Run `punchlist stop host --restart` to drain a running host and start this build. The command can stop an
+older host that supports the lifecycle request even if its catalog wire version differs. If another launcher
+already started a compatible replacement, the command uses it.
 See [Requirements](requirements.md) for
 model-service details and the optional [pinned meaning models](../vendor/meaning-models/README.md). To build without
 them, set

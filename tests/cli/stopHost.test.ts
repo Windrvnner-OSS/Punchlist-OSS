@@ -33,6 +33,6 @@ test('stop host uses lifecycle control and never requests a normal connection', 
   expect(await run({ ...deps, argv: ['stop', 'host', '--format', 'json'] })).toBe(0);
   expect(JSON.parse(output.pop()!)).toMatchObject({ ok: true, data: { host: 'stopped' } });
   expect(await run({ ...deps, argv: ['stop', 'host', '--restart'] })).toBe(0);
-  expect(output.join('')).toContain('The Punchlist host restarted from this build.');
+  expect(output.join('')).toContain('The Punchlist host is running after restart.');
   expect(restarts).toEqual([false, true]);
 });

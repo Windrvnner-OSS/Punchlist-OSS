@@ -2,8 +2,8 @@ import { type Duplex } from 'node:stream';
 import { TextDecoder } from 'node:util';
 import { z } from 'zod';
 
-// Version 5 adds the local host shutdown request.
-export const WIRE_VERSION = 5;
+// Version 6 adds the request-scoped sign-in wait frame.
+export const WIRE_VERSION = 6;
 export const catalogMethods = ['catalog.describe', 'catalog.dispatch', 'catalog.confirm', 'catalog.stageFile'] as const;
 export const wirePayload = z.json();
 
@@ -28,6 +28,7 @@ const envelope = z.discriminatedUnion('kind', [
     method: z.enum([...catalogMethods, 'host.stop']),
     ...payloadFields,
   }),
+  z.strictObject({ kind: z.literal('waitingForSignIn'), id: z.string().min(1) }),
   z.strictObject({ kind: z.literal('response'), id: z.string().min(1), ...payloadFields }),
 ]);
 
@@ -50,24 +51,42 @@ export function writeFrame(peer: Duplex, frame: WireFrame): Promise<void> {
   });
 }
 
-export function validateHello(input: unknown, local: Hello): Hello {
+function validatePeer(input: unknown, local: Hello): Hello {
   const remote = hello.parse(input);
-  if (remote.version !== WIRE_VERSION) throw new Error('Incompatible socket wire version');
   if (remote.installId !== local.installId) throw new Error('Incompatible install identity');
   if ((local.epoch === null) === (remote.epoch === null)) throw new Error('Invalid hello epoch');
   return remote;
 }
 
-export async function handshake(peer: Duplex, frames: AsyncIterator<WireFrame>, local: Hello): Promise<Hello> {
+export function validateHello(input: unknown, local: Hello): Hello {
+  const remote = validatePeer(input, local);
+  if (remote.version !== local.version) throw new Error('Incompatible socket wire version');
+  return remote;
+}
+
+function requireHello({ value, done }: IteratorResult<WireFrame>) {
+  // #1739: An endpoint that closes before hello is occupied but has no authorized ready peer.
+  if (done) throw Object.assign(new Error('Peer closed before hello'), { code: 'EOF' });
+  return value;
+}
+
+export async function handshake(
+  peer: Duplex, frames: AsyncIterator<WireFrame>, local: Hello, mode?: 'lifecycle',
+): Promise<Hello> {
+  if (mode === 'lifecycle') {
+    // Only host.stop uses the stable envelope. Check the install before echoing the host's version (#1739).
+    const remote = validatePeer(requireHello(await frames.next()), local);
+    await writeFrame(peer, { ...local, version: remote.version });
+    return remote;
+  }
   const incoming = frames.next();
-  const [{ value, done }, written] = await Promise.all([
+  const [received, written] = await Promise.all([
     incoming,
     writeFrame(peer, local).then(() => null, (error: unknown) => error),
   ]);
-  // #1739: An endpoint that closes before hello is occupied but has no authorized ready peer.
-  if (done) throw Object.assign(new Error('Peer closed before hello'), { code: 'EOF' });
+  const remote = requireHello(received);
   if (written) throw written;
-  return validateHello(value, local);
+  return validateHello(remote, local);
 }
 
 const utf8 = new TextDecoder('utf-8', { fatal: true });

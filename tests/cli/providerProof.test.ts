@@ -134,10 +134,11 @@ test('built ChatGPT account CLI exchanges a callback, refreshes, and reads a cit
 
 test.each(claudeProviders)('built %s CLI classifies inference failures', async (provider) => {
   const api = claudeProofServer(provider);
-  await providerProof(provider, api.serve, async ({ run, home }) => {
+  await providerProof(provider, api.serve, async ({ run, home, invoke }) => {
     await run(['login'], 'fixture-key');
     await prepareDeal(run, home);
-    const ask = () => run(['ask', '--message', QUESTION, '--deal', '1', '-f', PDF, '--format', 'json']);
+    const args = ['ask', '--message', QUESTION, '--deal', '1', '-f', PDF, '--format', 'json'];
+    const ask = () => run(args);
     api.inject('busy');
     verifyAnswer(await ask());
     expect(api.attempts).toHaveLength(3);
@@ -162,7 +163,7 @@ test.each(claudeProviders)('built %s CLI classifies inference failures', async (
     expect(api.attempts).toHaveLength(2);
 
     api.inject('unauthorized');
-    const pending = ask();
+    const pending = invoke(args);
     void pending.catch(() => undefined);
     await vi.waitFor(async () => {
       const status = JSON.parse(await run(['login', '--status', '--format', 'json'])).data;
@@ -170,7 +171,12 @@ test.each(claudeProviders)('built %s CLI classifies inference failures', async (
     });
     expect(api.attempts).toHaveLength(1);
     await run(['login'], 'replacement-key');
-    verifyAnswer(await pending);
+    const resumed = await pending;
+    expect(resumed.code).toBe(0);
+    expect(resumed.stderr.trimEnd().split('\n')).toEqual([
+      'Waiting for Intelligence sign-in. Run punchlist login in another terminal or press Ctrl-C.',
+    ]);
+    verifyAnswer(resumed.stdout);
     expect(api.attempts).toHaveLength(2);
     const retry = api.attempts[1];
     expect(retry.auth).toBe(provider === 'vertex' ? 'replacement-key' : 'Bearer replacement-key');

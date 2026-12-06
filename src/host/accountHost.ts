@@ -48,6 +48,29 @@ export interface AccountFlow {
   forget(): void;
 }
 
+function openAttempt(
+  mine: Attempt, flow: AccountFlow, deadline: AbortSignal, finish: (credential?: Credential) => boolean,
+) {
+  let ready!: (linked: true) => void;
+  const linked = new Promise<true>((resolve) => {
+    ready = resolve;
+  });
+  const signal = AbortSignal.any([mine.controller.signal, deadline]);
+  mine.done = flow.signIn({
+    signal,
+    openBrowser: async (url) => {
+      mine.link = url;
+      ready(true);
+    },
+    pasted: (submit) => {
+      mine.submit = submit;
+    },
+  }).then((credential) => finish(signal.aborted ? undefined : credential),
+    () => finish());
+  mine.started = Promise.race([linked, mine.done]);
+  return mine.started;
+}
+
 export function accountHost(
   holder: TokenHolder, flow: AccountFlow, deadline = () => AbortSignal.timeout(SIGN_IN_WAIT_MS),
 ): AccountHost {
@@ -56,12 +79,20 @@ export function accountHost(
   let renewal: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
 
-  function use(credential: Credential) {
+  function finishAttempt(mine: Attempt, credential?: Credential) {
+    if (attempt !== mine) return false;
+    attempt = undefined;
+    if (!credential) {
+      problem = `Signing in to ${SERVICE} with the account did not work.`;
+      // Release this attempt's callers, but allow a later call to ask for renewal again.
+      holder.giveUp();
+      holder.tryAgain();
+      return false;
+    }
     holder.set(credential.token, credential);
     clearTimeout(renewal);
-    renewal = closed ? undefined : renewAt(credential, () => {
-      void host.renew();
-    });
+    renewal = closed ? undefined : renewAt(credential, () => void host.renew());
+    return true;
   }
 
   const host: AccountHost = {
@@ -73,37 +104,7 @@ export function accountHost(
       const mine: Attempt = { controller: new AbortController() };
       attempt = mine;
       problem = undefined;
-      let ready!: (linked: true) => void;
-      const linked = new Promise<true>((resolve) => {
-        ready = resolve;
-      });
-      const signal = AbortSignal.any([mine.controller.signal, deadline()]);
-      const done = flow.signIn({
-        signal,
-        openBrowser: async (url) => {
-          mine.link = url;
-          ready(true);
-        },
-        pasted: (submit) => {
-          mine.submit = submit;
-        },
-      }).then((credential) => {
-        if (attempt !== mine) return false;
-        attempt = undefined;
-        if (signal.aborted) return false;
-        use(credential);
-        return true;
-      }, () => {
-        if (attempt !== mine) return false;
-        attempt = undefined;
-        problem = `Signing in to ${SERVICE} with the account did not work.`;
-        // a failed renewal is asked for again by the next call, once the service answers
-        if (flow.hasRefresh()) holder.tryAgain();
-        return false;
-      });
-      mine.done = done;
-      mine.started = Promise.race([linked, done]);
-      return mine.started;
+      return openAttempt(mine, flow, deadline(), (credential) => finishAttempt(mine, credential));
     },
     async complete(address) {
       const pending = attempt;

@@ -38,7 +38,7 @@ interface Deps {
   /** The property names each catalog entry's typed words fill, in order. */
   positionals: Readonly<Record<string, readonly string[]>>;
   io: { stdin: Readable & { isTTY?: boolean }; stdout: Writable; stderr: Writable };
-  connect(): Promise<Result<CatalogClient>>;
+  connect(onSignInWait: () => void): Promise<Result<CatalogClient>>;
   stopHost?(restart: boolean): Promise<Result<HostStopOutcome>>;
 }
 
@@ -335,7 +335,7 @@ async function openDeal(context: Context): Promise<number> {
 const staleFix = 'Run the command again without --approve to get a new receipt.';
 
 async function approve(deps: Deps, receipt: string, report: Reporter): Promise<number> {
-  const connected = await deps.connect();
+  const connected = await deps.connect(report.signInWait);
   if (!connected.ok) return report.show('approve', null, connected);
   const result = await connected.value.confirm(receipt, { kind: 'approve' });
   const gone = !result.ok && result.error.kind === 'notFound';
@@ -474,7 +474,7 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   if (command.row.entries.includes(StopHost.name)) {
     return runStopHost(command, report, schemaOf(deps, StopHost.name), deps.stopHost);
   }
-  const connected = await deps.connect();
+  const connected = await deps.connect(report.signInWait);
   if (!connected.ok) return report.show(command.row.name, null, connected);
   const context: Context = { ...command, deps, report, client: connected.value };
   const { args } = command;

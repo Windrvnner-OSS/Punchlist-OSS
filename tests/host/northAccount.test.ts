@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { Server } from 'node:net';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -31,6 +32,21 @@ interface Scenario {
   requireBasic?: boolean;
   deadline?: () => AbortSignal;
   refreshGate?: Promise<void>;
+  lifetime?: null;
+  hangRefresh?: boolean;
+}
+
+function approvalCallback(link: URL) {
+  expect(link.origin + link.pathname).toBe(`${origin}/api/oauth/authorize`);
+  expect(link.searchParams.get('client_id')).toBe('public-client');
+  expect(link.searchParams.get('response_type')).toBe('code');
+  expect(link.searchParams.get('code_challenge_method')).toBe('S256');
+  expect(link.searchParams.has('scope')).toBe(false);
+  const callback = new URL(link.searchParams.get('redirect_uri')!);
+  expect(callback.href).toBe('http://127.0.0.1:8765/callback');
+  callback.searchParams.set('state', link.searchParams.get('state')!);
+  callback.searchParams.set('code', 'test-code');
+  return callback;
 }
 
 function setup(scenario: Scenario = {}) {
@@ -38,6 +54,7 @@ function setup(scenario: Scenario = {}) {
   const holder = tokenHolder({ waitMs: 0 });
   const grants: string[] = [];
   let link: URL;
+  let latestRefresh = '';
   const exp = Math.floor(Date.now() / 1000) + (expired ? -1 : 3600);
   const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`;
   const fetcher: typeof fetch = async (url, init) => {
@@ -60,13 +77,17 @@ function setup(scenario: Scenario = {}) {
       const challenge = createHash('sha256').update(body.get('code_verifier')!).digest('base64url');
       expect(challenge).toBe(link.searchParams.get('code_challenge'));
     } else {
-      expect(body.get('refresh_token')).toBe(`refresh-${grants.length - 1}`);
-      await refreshGate;
+      expect(body.get('refresh_token')).toBe(latestRefresh);
+      if (scenario.hangRefresh) await once(init!.signal!, 'abort');
+      if (grants.length === 2) await refreshGate;
     }
     if (grant === 'authorization_code' ? refuseCode : refuseRefresh) {
       return Response.json({ error: 'invalid_grant', error_description: 'test-code' }, { status: 400 });
     }
-    return Response.json({ access_token: jwt, refresh_token: `refresh-${grants.length}` });
+    latestRefresh = `refresh-${grants.length}`;
+    return Response.json({
+      access_token: jwt, refresh_token: latestRefresh, expires_in: scenario.lifetime,
+    });
   };
   const account = configuredAccount(true, config, holder, { fetch: fetcher, deadline });
   const signin = hostSignIn({ holder, account, apiKey: true, validate: async () => ok(undefined) });
@@ -74,16 +95,7 @@ function setup(scenario: Scenario = {}) {
   const status = async () => resultValue(await signin.status());
   function approved(address: string) {
     link = new URL(address);
-    expect(link.origin + link.pathname).toBe(`${origin}/api/oauth/authorize`);
-    expect(link.searchParams.get('client_id')).toBe('public-client');
-    expect(link.searchParams.get('response_type')).toBe('code');
-    expect(link.searchParams.get('code_challenge_method')).toBe('S256');
-    expect(link.searchParams.has('scope')).toBe(false);
-    const callback = new URL(link.searchParams.get('redirect_uri')!);
-    expect(callback.href).toBe('http://127.0.0.1:8765/callback');
-    callback.searchParams.set('state', link.searchParams.get('state')!);
-    callback.searchParams.set('code', 'test-code');
-    return callback;
+    return approvalCallback(link);
   }
   async function start() {
     expect((await signin.signIn()).ok).toBe(true);
@@ -96,6 +108,12 @@ it('exchanges a loopback code without a second login command', async () => {
   const { holder, jwt, start, status } = setup();
   expect((await fetch(await start())).ok).toBe(true);
   await expect.poll(status).toMatchObject({ signedIn: true });
+  expect(await holder.get()).toBe(jwt);
+});
+
+it('uses JWT expiry when the North token response has a null lifetime', async () => {
+  const { holder, jwt, signin, start } = setup({ lifetime: null });
+  expect((await signin.complete!((await start()).href)).ok).toBe(true);
   expect(await holder.get()).toBe(jwt);
 });
 
@@ -230,4 +248,50 @@ it('starts and finishes North account sign-in through the existing catalog comma
       session.dispose();
     }
   }, undefined, (backend) => ({ ...hostServices(backend), signin }));
+});
+
+it('releases a paused request after an unreachable renewal and allows another attempt', async () => {
+  const gate = deferred<void>();
+  const { account, holder, signin, start } = setup({ refreshGate: gate.promise });
+  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  const request = holder.withRequest(new AbortController().signal, async () => {
+    holder.refused(await holder.get());
+    return holder.get();
+  });
+  const completion = Promise.allSettled([request]);
+  await expect.poll(() => holder.waiting()).toBe(true);
+  const renewal = account!.renew();
+  try {
+    expect(holder.waiting()).toBe(true);
+    gate.reject(new Error('Service unreachable'));
+    await renewal;
+    expect(holder.waiting()).toBe(false);
+  } finally {
+    holder.giveUp();
+  }
+  expect(await completion).toEqual([
+    { status: 'rejected', reason: expect.objectContaining({ signedOut: true }) },
+  ]);
+  expect((await signin.signIn()).ok).toBe(true);
+});
+
+it('bounds a hung refresh without waiting for the browser deadline', async () => {
+  const browser = new AbortController();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(ms === control.timings.modelWait ? 1 : ms));
+  const { signin, start, grants } = setup({ hangRefresh: true, deadline: () => browser.signal });
+  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  const finished = deferred<void>();
+  const login = signin.signIn().finally(() => finished.resolve());
+  try {
+    await expect.poll(() => grants).toEqual(['authorization_code', 'refresh_token']);
+    let settled = false;
+    void finished.promise.then(() => { settled = true; });
+    await expect.poll(() => settled, { timeout: 300 }).toBe(true);
+    expect((await login).ok).toBe(false);
+    expect(browser.signal.aborted).toBe(false);
+  } finally {
+    browser.abort();
+    await login;
+  }
 });

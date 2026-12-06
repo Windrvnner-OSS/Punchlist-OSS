@@ -25,8 +25,8 @@ async function main(): Promise<number> {
       positionals: POSITIONALS,
       io: { stdin: process.stdin, stdout: process.stdout, stderr: process.stderr },
       stopHost: (restart) => stopHost(install, restart),
-      async connect() {
-        const result = await connectOrStart(install);
+      async connect(reportPause) {
+        const result = await connectOrStart(install, reportPause);
         if (!result.ok) return result;
         connection = result.value;
         return ok(result.value.catalog);

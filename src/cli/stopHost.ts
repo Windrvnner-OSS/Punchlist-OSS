@@ -1,6 +1,6 @@
 import { StopHost, type HostStopOutcome } from '../app/actions/stopHost';
 import { ok, unavailable, type Result } from '../domain/result';
-import { connectIfRunning, startFreshHost } from '../host/connect';
+import { connectIfRunning, connectOrStart } from '../host/connect';
 import type { Install } from '../host/install';
 import { chooseRequest } from './input';
 import type { Command } from './main';
@@ -14,11 +14,12 @@ export async function stopHost(install: Install, restart: boolean): Promise<Resu
   try {
     const stopped = await previous.stop();
     if (!stopped.ok) return stopped;
+    if (stopped.value === 'alreadyStopping') return ok({ host: 'alreadyStopping' });
   } finally {
     await previous.close();
   }
   if (!restart) return ok({ host: 'stopped' });
-  const next = await startFreshHost(install);
+  const next = await connectOrStart(install);
   if (!next.ok) return next;
   await next.value.close();
   return ok({ host: 'restarted' });
@@ -27,7 +28,8 @@ export async function stopHost(install: Install, restart: boolean): Promise<Resu
 const hostMessages: Record<HostStopOutcome['host'], string> = {
   notRunning: 'No Punchlist host is running.',
   stopped: 'The Punchlist host stopped.',
-  restarted: 'The Punchlist host restarted from this build.',
+  restarted: 'The Punchlist host is running after restart.',
+  alreadyStopping: 'The Punchlist host is already stopping.',
 };
 
 /** Validate before any socket call, since even an ordinary connection could start the host. */

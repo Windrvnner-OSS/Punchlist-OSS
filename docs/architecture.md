@@ -223,7 +223,11 @@ unusable one fails and the chat asks it again in a new conversation, as it does 
 The CLI starts `host.mjs` only if it cannot connect to its install's local endpoint. The host reserves ownership
 before composing the backend and booting the Store. Inherited process IPC reports startup success or failure.
 Commands then use the local catalog endpoint, with a user-scoped named pipe on Windows or a private Unix socket
-on Linux. The handshake checks the protocol version and install identity. Each host process has its own epoch.
+on Linux. The catalog handshake checks the protocol version and install identity. Each host process has its own
+epoch. The socket lifecycle method `host.stop` uses the same install check but replies to the host's hello with
+the host's version, so it can stop a host with a different catalog version that still supports that method.
+It works in setup mode and runs outside folder admission. It acknowledges first, then drains work and completes
+after releasing the endpoint. A second stop during the drain is a no-op.
 
 `src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. `team` uses the configured
 shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
@@ -237,6 +241,11 @@ updates without an attached CLI. Shutdown stops intake, drains pending writes an
 `SignIn` accepts exactly one of `status`, `key`, `sso`, or `callback`. The CLI reads keys and pasted callback URLs
 from hidden input or stdin. The host shares one token holder with the model connector across folder changes. A refused
 key check keeps the active credential, and catalog results and the journal never retain either secret.
+The host wraps an admitted caller in `holder.withRequest` so a call admitted while signed in can wait after its
+credential is refused or expires locally. `withoutSignInRequest` keeps background work out of that scope.
+When a request begins waiting, the host sends a `waitingForSignIn` frame with its request ID. The CLI prints
+one stderr notice while the request is pending. The shared-check wait cap still applies, and the connection's
+abort signal ends the wait.
 
 For a ChatGPT or configured North account, `login --sso` starts a pending authorization and returns its link. A newer
 browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host keeps the session

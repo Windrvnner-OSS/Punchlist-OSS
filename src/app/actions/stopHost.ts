@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { unavailable } from '../../domain/result';
 import { defineAction } from '../action';
 
-const outcome = z.object({ host: z.enum(['notRunning', 'stopped', 'restarted']) });
+const outcome = z.object({ host: z.enum(['notRunning', 'alreadyStopping', 'stopped', 'restarted']) });
 
 export const StopHost = defineAction({
   name: 'StopHost',

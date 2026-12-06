@@ -1,6 +1,7 @@
-import { jwtExpiry, type Credential } from '../backend/signInToken';
+import type { Credential } from '../backend/signInToken';
+import { accessToken, accountAccessError } from './accessToken';
 import type { AccountFlow } from './accountHost';
-import { authorize, exchange, nonce, refusalCode, takeTurn, type BrowserSignIn } from './oauth';
+import { authorize, exchange, nonce, refusalCode, refreshSignal, takeTurn, type BrowserSignIn } from './oauth';
 
 interface NorthOptions {
   origin: string;
@@ -15,23 +16,6 @@ interface Tokens {
   token_type?: unknown;
 }
 
-function credentialFrom(tokens: Tokens): Credential {
-  const token = tokens.access_token;
-  const seconds = tokens.expires_in;
-  const type = tokens.token_type;
-  if (typeof token !== 'string' || !/^[\x21-\x7e]+$/.test(token)
-    || (type !== undefined && (typeof type !== 'string' || type.toLowerCase() !== 'bearer'))) {
-    throw new Error('The account sign-in did not return a usable access token.');
-  }
-  const now = Date.now();
-  const expiresAt = seconds === undefined ? jwtExpiry(token)
-    : typeof seconds === 'number' && seconds >= 1 ? now + seconds * 1000 : NaN;
-  if (expiresAt === null || !Number.isSafeInteger(expiresAt) || expiresAt <= now) {
-    throw new Error('The account sign-in did not return a usable token expiry.');
-  }
-  return { token, kind: 'sso', expiresAt };
-}
-
 /** North uses a registered public client. Refresh tokens rotate and live only in this host. */
 export function northSignIn(options: NorthOptions): AccountFlow {
   const { origin, clientId, fetch: go = fetch } = options;
@@ -39,10 +23,10 @@ export function northSignIn(options: NorthOptions): AccountFlow {
   const turn = {};
   let refreshToken: string | undefined;
 
-  async function request(io: BrowserSignIn, fields: Record<string, string>) {
-    const reply = await exchange(go, tokenUrl, io.signal, { ...fields, client_id: clientId });
+  async function request(signal: AbortSignal, fields: Record<string, string>) {
+    const reply = await exchange(go, tokenUrl, signal, { ...fields, client_id: clientId });
     const body = await reply.json().catch(() => undefined);
-    io.signal.throwIfAborted();
+    signal.throwIfAborted();
     if (!reply.ok) {
       if (fields.grant_type === 'refresh_token' && reply.status < 500 && refusalCode(body) === 'invalid_grant') {
         refreshToken = undefined;
@@ -53,13 +37,15 @@ export function northSignIn(options: NorthOptions): AccountFlow {
     // The old refresh token is spent even if the new access token is not usable.
     const tokens: Tokens = body ?? {};
     refreshToken = typeof tokens.refresh_token === 'string' && tokens.refresh_token ? tokens.refresh_token : undefined;
-    return credentialFrom(tokens);
+    return accessToken(tokens, { bearer: 'optional', jwtExpiryFallback: true, error: accountAccessError });
   }
 
   async function signIn(io: BrowserSignIn): Promise<Credential> {
     io.signal.throwIfAborted();
     if (refreshToken) {
-      const renewed = await request(io, { grant_type: 'refresh_token', refresh_token: refreshToken });
+      const renewed = await request(refreshSignal(io.signal), {
+        grant_type: 'refresh_token', refresh_token: refreshToken,
+      });
       if (renewed) return renewed;
     }
     const verifier = nonce();
@@ -67,7 +53,7 @@ export function northSignIn(options: NorthOptions): AccountFlow {
       authorize: new URL('/api/oauth/authorize', origin).href, token: tokenUrl, clientId,
       registeredPort: 8765, redirectPath: '/callback',
     }, io, verifier, nonce());
-    return (await request(io, {
+    return (await request(io.signal, {
       grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri,
     }))!;
   }
