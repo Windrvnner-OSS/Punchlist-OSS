@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
-import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
+import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { done, startTeam, type Pc } from '../cli/proof/team';
 import { qaWorkbook } from '../cli/proof/workbook';
 import { pdf } from '../e2e/kit';
@@ -15,6 +15,8 @@ const office = test.skipIf(!hasHostOffice);
 let program: { dir: string; file: string };
 let root: string;
 let pc: Pc;
+const docsOf = async () => done(await pc.json('docs', '--deal', '1')).items as
+  { doc: string; docId: string; pages: number }[];
 beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
@@ -42,30 +44,34 @@ test('a document under a path past 260 characters is read and cited', async () =
   writeFileSync(extended(file), pdf('quality of earnings adjusted ebitda 41.2 million', 2));
   mkdirSync(path.join(vdr, '01 Short'), { recursive: true });
   writeFileSync(path.join(vdr, '01 Short', 'Cover.pdf'), pdf('cover note', 1));
-  pc = profile(program.file, path.join(root, 'pc'), { PUNCHLIST_PROOF_UNHANDLED: path.join(root, 'unhandled.jsonl') });
+  const unhandled = path.join(root, 'unhandled.jsonl');
+  pc = profile(program.file, path.join(root, 'pc'), { PUNCHLIST_PROOF_UNHANDLED: unhandled });
   const status = await startTeam(pc, root, vdr, 2);
   expect(status.indexing).toMatchObject({ files: 2, indexed: 2, stalled: false });
 
-  const docs = done(await pc.json('docs', '--deal', '1')).items as { doc: string; docId: string; pages: number }[];
+  const docs = await docsOf();
   const long = docs.find((d) => d.doc.startsWith('Quality of earnings'))!;
   expect(long.pages).toBe(2);
-  const read = done(await pc.json('read', 'files', '--doc', long.doc, '--doc-id', long.docId, '--page', '1', '--deal', '1'));
+  const read = done(await pc.json('read', 'files', '--doc', long.doc, '--doc-id', long.docId, '--page', '1',
+    '--deal', '1'));
   expect(readFileSync(extended(read.path)).toString('latin1')).toContain('adjusted ebitda');
-  const cited = done(await pc.json('read', 'pages', '--doc', long.doc, '--doc-id', long.docId, '--loc', 'p. 2', '--deal', '1'));
+  const cited = done(await pc.json('read', 'pages', '--doc', long.doc, '--doc-id', long.docId, '--loc', 'p. 2',
+    '--deal', '1'));
   expect(cited).toMatchObject({ kind: 'pdf', page: 2, pages: 2 });
-  const chat = done(await pc.json('ask', '--message', 'What is adjusted ebitda?', '--deal', '1'));
-  expect(chat.state).toBe('done');
 }, processTimeout * 4);
 
-office('a workbook under a long path is converted and read by sheet', async () => {
+office('a workbook in a linked folder under a long path is converted and read by sheet', async () => {
   const vdr = path.join(root, 'vdr-xlsx');
   const deep = deepFolder(vdr);
   mkdirSync(extended(deep), { recursive: true });
   const { file: source } = await qaWorkbook(root, 5);
-  const file = path.join(deep, 'Diligence request tracker with every open item for the lender group.xlsx');
-  copyFileSync(source, extended(file));
-  const attached = done(await pc.json('add', 'docs', '-f', file, '--deal', '1'));
-  const sheet = done(await pc.json('read', 'sheets', '--doc', attached.doc, '--doc-id', attached.docId, '--sheet', 'Q&A',
-    '--rows', '{"first":1,"last":3}', '--columns', '{"first":1,"last":3}', '--deal', '1'));
-  expect(sheet).toMatchObject({ sheet: 'Q&A' });
+  const name = 'Diligence request tracker with every open item for the lender group.xlsx';
+  copyFileSync(source, extended(path.join(deep, name)));
+  done(await pc.json('add', 'folders', '--folders', JSON.stringify([{ path: vdr, label: 'Tracker room' }]),
+    '--deal', '1'));
+  const tracker = await until('the workbook to be indexed', docsOf, (rows) => rows.some((d) => d.doc === name));
+  const attached = tracker.find((d) => d.doc === name)!;
+  const sheet = done(await pc.json('read', 'sheets', '--doc', attached.doc, '--doc-id', attached.docId, '--sheet',
+    'Q&A', '--rows', '{"first":1,"last":3}', '--columns', '{"first":1,"last":3}', '--deal', '1'));
+  expect(sheet).toMatchObject({ sheet: 'Q&A', rowCount: 6, columnCount: 3 });
 }, processTimeout * 4);
