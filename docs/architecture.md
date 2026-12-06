@@ -151,8 +151,9 @@ host and backend validate these settings at startup. Rebuild the program to appl
 enables its local catalog endpoint. An outside connection has no access to raw ports.
 
 The host can start before a Punchlist folder is saved. It has no runtime in that state, and `SignIn` and `TeamFolder`
-are the only operations it can dispatch. Setting the folder boots the runtime for the same connection. An unavailable
-saved folder still refuses startup.
+are the only operations it can dispatch. Setup can use an empty folder or create a missing folder through the folder
+keeper. Setting the folder boots the runtime for the same connection. Replacing a saved folder requires a target with
+Punchlist records. An unavailable saved folder still refuses startup.
 
 ## Ports and adapters
 
