@@ -202,3 +202,11 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     expect(refusal(await ApplyUnresolved.run(store, { ...unknown, points: [], links: [] }))).toMatchObject({ kind });
   });
 });
+
+describe('applying with no offered links', () => {
+  it('needs no links list when the preview offered none', () => {
+    const parsed = ApplyUnresolved.input.safeParse({ dealId: 'd1', points: [] });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.links).toEqual([]);
+  });
+});

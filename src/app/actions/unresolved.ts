@@ -29,7 +29,8 @@ const ApplyInput = z.object({
   points: z.array(z.object({ key: pointKey, text }))
     .describe('The phrased points to add as questions, as the preview returned them; leave one out to skip it'),
   links: z.array(z.object({ point: pointKey, questionId, fingerprint: approval }))
-    .describe('The offered links to make instead of a new question, as the preview returned them'),
+    .describe('The offered links to make instead of a new question, as the preview returned them; none when omitted')
+    .default([]),
 });
 
 /** The preview as plain data: each point's key and wording, each offered link by ids, and the points left unphrased. */
