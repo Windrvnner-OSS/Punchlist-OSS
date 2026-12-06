@@ -143,6 +143,14 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # a person's PC has Windows' long-path setting off until they turn it on; the runner's setting is shown, then turned off
+      - name: Turn off Windows long-path support, as on a default PC
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+          "before: $((Get-ItemProperty $key).LongPathsEnabled)"
+          Set-ItemProperty -Path $key -Name LongPathsEnabled -Value 0
+          "after: $((Get-ItemProperty $key).LongPathsEnabled)"
       - run: node --test tests/host/ciInstallOffice.spec.mjs
       - run: ./scripts/ci-install-office-windows.ps1
       - run: node scripts/socket-test-build.mjs
