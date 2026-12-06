@@ -550,7 +550,8 @@ describe('decisions, second batch', () => {
     expect(m.store.get().deals[a].folders[0]).toMatchObject({ label: 'Data room', files: 10, path: 'C:\\Deals\\Proseware\\VDR export' });
     await m.store.undo(opId(r));
     expect(m.store.get().deals[a].folders[0].label).toBe('VDR export');
-    expect((await m.store.dispatch(EditDeal, { dealId: a, folder: { path: 'elsewhere', label: 'x' } }, { quiet: true })).ok).toBe(false);
+    const missing = { path: 'C:/Deals/Proseware/Elsewhere', label: 'x' };
+    expect((await m.store.dispatch(EditDeal, { dealId: a, folder: missing }, { quiet: true })).ok).toBe(false);
   });
 
   it('a chat answer is cited the way a finding is, and the markers come out of text that leaves the app', async () => {

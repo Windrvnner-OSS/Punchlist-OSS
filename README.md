@@ -25,7 +25,8 @@ for supported platforms, model providers, and offline meaning search setup.
 3. Run `punchlist team` to inspect local folder discovery. Use `punchlist team --folder <path>` to connect the
    team folder.
 4. Run `punchlist deals` to list your deals and `punchlist open <number>` to choose one. For a new deal, see
-   `punchlist add deals --help` and `punchlist add folders --help`.
+   `punchlist add deals --help` and `punchlist add folders --help`. Relative data-room folder paths are resolved
+   from the directory where you run the command.
 
 ## Work on a deal
 

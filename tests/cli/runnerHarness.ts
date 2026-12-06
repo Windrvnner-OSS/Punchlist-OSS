@@ -103,6 +103,11 @@ export const dealPage = (page: number) => action({
 });
 
 export interface Options {
+  cwd?: string;
+  pathStyle?: 'win32' | 'posix';
+  rows?: readonly TypedRow[];
+  descriptions?: readonly EntryDescription[];
+  positionals?: Readonly<Record<string, readonly string[]>>;
   tty?: boolean;
   stdin?: string;
   reply?: (request: CatalogRequest) => Result<ActionOutcome> | undefined;
@@ -141,7 +146,9 @@ export function setup(options: Options = {}) {
   };
   const home = mkdtempSync(path.join(tmpdir(), 'cli-main-'));
   const go = (...argv: string[]) => run({
-    argv, home, pageSize: 25, rows, descriptions, positionals,
+    argv, home, cwd: options.cwd, pathStyle: options.pathStyle, pageSize: 25,
+    rows: options.rows ?? rows, descriptions: options.descriptions ?? descriptions,
+    positionals: options.positionals ?? positionals,
     io: { stdin, stdout, stderr }, connect: async () => ok(client),
   });
   const wrote = (name: string) => calls.filter((call) => call.name === name);
