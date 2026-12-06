@@ -22,7 +22,7 @@ import { parseBase, staleBaseAdmission } from './staleBase';
 import { numberedIssuesLists } from './issuesList';
 import { dealFindings } from './state';
 import { EditDeal, RestoreFolder } from './commands/deals';
-import { commandParseFailure } from './command';
+import { commandParseFailure, type CommandReceipt } from './command';
 import { resolveDealReference } from './dealReference';
 import { previewDiscard, undoOperation } from './operationControls';
 import { attachIntake, hostedIntakeRequired, stageFirst, type TakeIntake } from './intakeFile';
@@ -36,7 +36,7 @@ export type CatalogRequest = {
   fileGrant?: string;
 };
 export type ActionOutcome =
-  | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string }
+  | ({ kind: 'command'; navigate?: string } & CommandReceipt)
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
   | ConfirmationPreview;

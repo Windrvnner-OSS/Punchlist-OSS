@@ -73,6 +73,7 @@ export const CreateQuestion = define({
       priority: 'High',   // a question with no priority is High; a person can lower it
     });
     return ok({
+      created: { id, number: q.n },
       dealId: d.id,
       upserts: [{ kind: 'question', record: q, expectedRev: null }],
       index: { dealId: d.id, add: [{ kind: 'question', id }] },

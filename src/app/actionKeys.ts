@@ -1,6 +1,6 @@
 import { fail, type Result } from '../domain/result';
 
-type Receipt = { opId: string; unchanged?: boolean };
+import type { CommandReceipt } from './command';
 type Identity = { idempotencyKey?: string; submissionId?: string };
 type Reservation = { keys: string[]; opId?: string };
 
@@ -41,9 +41,9 @@ export class ActionKeys {
 
   async run(
     name: string, input: unknown, identity: Identity,
-    execute: (queued?: (opId: string) => void) => Promise<Result<Receipt>>,
+    execute: (queued?: (opId: string) => void) => Promise<Result<CommandReceipt>>,
     settled: (opId: string) => Promise<void>,
-  ): Promise<Result<Receipt>> {
+  ): Promise<Result<CommandReceipt>> {
     const derived = derivedKey(name, input, identity.submissionId);
     const keys: string[] = [];
     if (derived !== undefined) keys.push('derived:' + derived);

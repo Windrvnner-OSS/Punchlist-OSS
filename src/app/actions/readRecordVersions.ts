@@ -22,19 +22,20 @@ function titleOf(conflict: Conflict): string {
 
 export const Conflicts = defineAction({
   name: 'Conflicts',
-  description: 'List the records in two versions, each with who wrote it, on which PC and when, a page at a time',
+  description: 'List records in two versions with who wrote them, on which PC and when. With no deal, list firm lists',
   confirms: false,
   input: z.object({
-    deal: dealField,
+    deal: dealField.optional(),
     page: pageField,
     kind: z.enum(CONFLICT_KINDS).optional().describe('Only this kind of record'),
   }),
   async run(store, input) {
-    const deal = await readDeal(store, input.deal);
+    const deal = input.deal === undefined ? ok(undefined) : await readDeal(store, input.deal);
     if (!deal.ok) return deal;
-    const { id } = deal.value;
+    const id = deal.value?.id;
     const rows = Object.values(store.get().conflicts)
-      .filter((conflict) => conflict.dealId === id || conflict.id === id || conflict.kind === 'firmList')
+      .filter((conflict) => conflict.kind === 'firmList' || (id !== undefined
+        && (conflict.dealId === id || conflict.id === id)))
       .filter((conflict) => !input.kind || conflict.kind === input.kind)
       .sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id))
       .map((conflict) => ({ kind: conflict.kind, title: titleOf(conflict), ...storedConflict(conflict) }));

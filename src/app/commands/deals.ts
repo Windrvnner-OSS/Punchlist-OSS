@@ -96,6 +96,7 @@ export const CreateDeal = define({
       log: input.folders.length ? [`Indexing ${input.folders.length} folder${input.folders.length > 1 ? 's' : ''}`] : [],
     });
     return ok({
+      created: { id },
       dealId: id,
       // the deal goes into the list of the person who created it
       upserts: [{ kind: 'deal', record: deal, expectedRev: null }, { kind: 'member', record: firstMember(id, ctx.actor, ctx.at), expectedRev: null }],
