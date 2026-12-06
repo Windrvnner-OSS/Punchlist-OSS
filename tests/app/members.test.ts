@@ -2,11 +2,11 @@ import { ask } from './conversationFixtures';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { SetDealMember, isMine } from '../../src/app/commands/members';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { ok, type Result } from '../../src/domain/result';
 
 // a deal shows for the people who created it or added it
@@ -23,7 +23,7 @@ async function person(name: string, shared?: ReturnType<typeof memRepo>['shared'
     repo,
     ai: mockAi(opts, repo),
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session,
     local: new MemoryLocal(),

@@ -69,9 +69,16 @@ describe('the secrets check', () => {
     }
   });
   it('refuses the project key from .env, whatever its shape, and any .env file', () => {
-    const r = repo(); r.write('.env', 'PUNCHLIST_AI_KEY=plain-key-with-no-known-shape-123\n'); r.write('d.md', 'plain-key-with-no-known-shape-123\n'); r.git('add', 'd.md');
+    const r = repo();
+    const key = 'plain-key-with-no-known-shape-123';
+    r.write('.env', `PUNCHLIST_AI_KEY=${key}\n`);
+    r.write('d.md', `${key}\n`);
+    r.git('add', 'd.md');
     expect(r.check().status).toBe(1);
-    const e = repo(); e.write('.env.local', 'X=1\n'); e.git('add', '-f', '.env.local'); expect(e.check().status).toBe(1);
+    const e = repo();
+    e.write('.env.local', 'X=1\n');
+    e.git('add', '-f', '.env.local');
+    expect(e.check().status).toBe(1);
   });
 });
 

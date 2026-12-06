@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
-import { CATALOG } from '../../src/app/catalog';
-import { admittedPolicy, hostedPolicy } from '../../src/app/catalogPolicy';
+import { MemoryLocal } from '../adapters/local';
+import { CATALOG } from '../fixtures/catalogEntries';
+import { hostedPolicy } from '../../src/app/catalogPolicy';
 import { COMMANDS } from '../../src/app/commands/all';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { Store } from '../../src/app/store';
@@ -13,7 +13,7 @@ import { familyLinkId, type FamilyLink } from '../../src/domain/familyLink';
 import { memberId } from '../../src/domain/model';
 import { ok, resultValue, type Result } from '../../src/domain/result';
 import { createFolderRuntime, hostServices } from '../../src/host/runtime';
-import { fixture as hostFixture } from '../desktop/hostLifecycleHarness';
+import { fixture as hostFixture } from '../host/hostLifecycleHarness';
 import { emptyDeal, make, refusal } from './dealKit';
 import { carry, pc, syncAll } from './pcs';
 
@@ -355,7 +355,6 @@ it("plans against the deal's stored links when called through the hosted catalog
 it('keeps WriteFamilyLinks private to the host', () => {
   expect(COMMANDS.some(({ name }) => name === 'WriteFamilyLinks')).toBe(true);
   expect(hostedPolicy('WriteFamilyLinks')).toBeUndefined();
-  expect(admittedPolicy('WriteFamilyLinks', 'desktop')).toBeUndefined();
 });
 
 async function twoPcs() {

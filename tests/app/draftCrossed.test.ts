@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { SetResponse } from '../../src/app/commands/questions';
 import { RequestDraft, AcceptDraft } from '../../src/app/commands/drafts';
@@ -15,7 +15,7 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { ok } from '../../src/domain/result';
 import { CURRENT_SCHEMA, type Question } from '../../src/domain/model';
 import { Combined, isLine, type Line } from '../../src/backend/changeLog';
@@ -40,7 +40,7 @@ async function world() {
     repo,
     ai,
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),

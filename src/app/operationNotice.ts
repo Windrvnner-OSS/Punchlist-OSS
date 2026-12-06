@@ -32,7 +32,7 @@ type RetryIntent = {
 
 const quietRefusal = () => true;
 
-// #1739: The notice keeps the admitted input even if the original form changes later.
+// #1739: The notice keeps the originally admitted command input even if the caller later changes it.
 function retryNotice(store: Store, runtime: NoticeRuntime, intent: RetryIntent) {
   const { opId, pending } = intent;
   const actor = store.get().user?.name;

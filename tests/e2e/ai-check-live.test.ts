@@ -1,11 +1,11 @@
 // @vitest-environment node
 // The AI check on a live model service: `npm run ai:check -- <backend>`, where the backend is claude, north or openai.
 // Runs only from that command (vitest.config.ts leaves it out of every other run and hides the token from it). The
-// service is built the way the app builds it (src/desktop/model.ts): models and address from the control file
+// service is built the way the app builds it (src/backend/model.ts): models and address from the control file
 // (src/control.ts), or PUNCHLIST_AI_ADDRESS for the address; the token, an API key or a North token from
 // "Retrieve your token" at <your North>/developer, from PUNCHLIST_AI_KEY. It is never printed or written anywhere.
 import { it, expect } from 'vitest';
-import { modelService } from '../../src/desktop/model';
+import { modelService } from '../../src/backend/model';
 import { control } from '../../src/control';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { aiCheck } from './aiCheck';

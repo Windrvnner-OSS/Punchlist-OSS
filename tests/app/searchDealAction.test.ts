@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Searching one deal is an action: it returns the deal's hits, a page at a time, as data (#1629).
 import { describe, expect, it } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { DEAL_LOAD_FAILED } from '../../src/app/dealLoadFailed';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
@@ -9,7 +9,7 @@ import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { SetDealMember } from '../../src/app/commands/members';
 import { allHits, GROUP_PAGE } from '../../src/app/search';
-import { mockDocId } from '../../src/adapters/mocks';
+import { mockDocId } from '../adapters/mocks';
 import { emptyDeal, FINDINGS, largeDeal, make, refusal } from './dealKit';
 
 /** Two large deals that repeat each other's words: the second must never answer a search of the first. */

@@ -32,7 +32,7 @@ export const IndexDeal = defineAction({
     if (missing) return missing;
     const deal = store.get().deals[input.dealId];
     if (deal.stage !== 'indexing') return fail(rejected(NOT_INDEXING));
-    // the folders not finished, or all of them, as the window's Resume chooses
+    // Resume unfinished folders, or all folders if none are pending.
     const begun = await startRun(store, input.dealId, foldersToResume(store, deal));
     if (!begun.ok) return begun;
     return dealMissing(store, input.dealId) ?? ok({ started: true as const });

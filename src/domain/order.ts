@@ -11,12 +11,6 @@ import { WORKSTREAMS } from './model';
 const collator = new Intl.Collator('en-US', { sensitivity: 'base', numeric: true });
 export const byName = (a: string, b: string) => collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
 
-/** The names A to Z, each once, blanks left out (the caller adds its own "No …" option after them). */
-export const alphabetical = (names: Iterable<string>): string[] => [...new Set([...names].filter((x) => x.trim()))].sort(byName);
-
-/** The workstreams to pick from: the app's own and any other a record uses (an import can bring its own), A to Z. */
-export const workstreamChoices = (used: Iterable<string> = []): string[] => alphabetical([...WORKSTREAMS, ...used]);
-
 /** What a record with no workstream is listed under, last in every list. */
 export const NO_WORKSTREAM = 'No workstream';
 
@@ -47,9 +41,6 @@ export function groupedWorkstreams(names: Iterable<string>) {
   const label = workstreamGrouper(labels);
   return [...new Set(labels.map(label))].sort(byWorkstream);
 }
-
-export const selectedWorkstream = (choices: string[], chosen: string): string =>
-  choices.find((choice) => namesMatch(choice, chosen)) ?? chosen;
 
 /**
  * The stored workstream texts once each (#1739): a list of 2,000 rows has a dozen of them, and the name matching that

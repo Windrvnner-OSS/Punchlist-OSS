@@ -54,7 +54,7 @@ const ApplyInput = z.object({
 
 /**
  * Whether every position names what the preview could return: points kept separate within the list, and a repeat of
- * an earlier point. A repeated finding is not checked: as in the window, one gone since makes a finding of its own.
+ * an earlier point. A repeated finding is not checked. A finding deleted since the earlier import is treated as new.
  */
 function inPreview(input: z.infer<typeof ApplyInput>) {
   const isPoint = (at: number) => isPosition(at, input.points.length);

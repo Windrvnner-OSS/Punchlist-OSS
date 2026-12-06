@@ -21,7 +21,7 @@ export interface Had { kind: RecordKind; id: string; versions: (unknown | null)[
  * One record of the copy: its data, and any other versions that stand beside it as a choice, as they did on the deleted deal:
  * `alongside` other data, `deletedAlongside` a delete made without knowledge of an edit, so the choice stays a person's.
  */
-export interface Copied { kind: RecordKind; id: string; data: unknown; alongside: unknown[]; deletedAlongside: boolean }
+interface Copied { kind: RecordKind; id: string; data: unknown; alongside: unknown[]; deletedAlongside: boolean }
 
 /** the kinds of record a deal's copy holds: its members are not copied (the copy is in the list of the person who keeps it) */
 const COPIED: ReadonlySet<RecordKind> = new Set<RecordKind>(['question', 'finding', 'item', 'tombstone', 'familyLink']);

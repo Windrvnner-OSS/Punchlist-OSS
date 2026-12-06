@@ -1,8 +1,8 @@
 import { CreateDeal } from '../../src/app/commands/deals';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, type Disk, type MemRepo } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import type { AiService, DocumentService, LocalStore } from '../../src/ports';
 
@@ -27,7 +27,7 @@ export function make(over: {
     repo,
     ai: { ...mockAi(opts, repo), ...over.ai },
     docs: { ...mockDocuments(opts), ...over.docs },
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local,

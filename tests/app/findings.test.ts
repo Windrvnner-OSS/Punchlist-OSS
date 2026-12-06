@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession, mockFirstPass } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession, mockFirstPass } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { RequestDraft, ApplyDraft, AcceptDraft } from '../../src/app/commands/drafts';
@@ -15,7 +15,7 @@ import {
 } from '../../src/app/commands/findings';
 import { findingHistory, reassess } from '../../src/app/findings';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { dealFindings } from '../../src/app/state';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
@@ -29,7 +29,7 @@ function make(kv = disk()) {
     repo,
     ai: mockAi(opts, repo),
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),

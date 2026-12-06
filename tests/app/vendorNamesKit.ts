@@ -1,6 +1,5 @@
-// Finds vendor and service names in TypeScript strings, template parts, and JSX text at public source boundaries.
-// It does not read connectors, desktop provider internals, or control-file startup messages. Runtime text from those
-// sources can still reach the app. Comments, identifiers, and names split across expressions are not scanned.
+// Finds vendor and service names in app, CLI, and host TypeScript strings and template parts.
+// Connector and control source, fixed protocol inputs, comments, and identifiers are not scanned.
 import { readdirSync } from 'node:fs';
 import { parseSync, Visitor } from 'vite';
 // @ts-expect-error the script is plain JavaScript
@@ -13,6 +12,35 @@ const NAMES = ['Cla' + 'ude', 'Anthropic', 'ChatGPT', 'GPT', 'OpenAI', 'Copilot'
 // in any case, so a name written in capitals or lower case is caught too
 export const VENDOR = new RegExp(`\\b(${NAMES.join('|')})\\b`, 'i');
 const EACH_VENDOR = new RegExp(VENDOR.source, 'gi');
+
+interface HostInput {
+  after: RegExp;
+  values: readonly string[];
+}
+
+// The window removal moved these protocol inputs into the host. Do not exclude the surrounding error text.
+const HOST_INPUTS: Partial<Record<string, readonly HostInput[]>> = {
+  'src/host/chatgptSignIn.ts': [
+    { after: /^const ISSUER =\s*$/, values: ['https://auth.openai.com'] },
+    { after: /^const RESOURCE =\s*$/, values: ['https://api.openai.com/v1'] },
+    { after: /^const PLAN_SCOPE =\s*$/, values: ['chatgpt.tokens.use.direct'] },
+  ],
+  'src/host/providerSignIn.ts': [
+    { after: /^case\s+$/, values: ['azure', 'bedrock', 'vertex'] },
+    { after: /(?:^|[\s{])scope:\s*$/, values: ['https://cognitiveservices.azure.com/.default'] },
+    { after: /(?:^|[\s{])authorize:\s*$/, values: ['https://accounts.google.com/o/oauth2/v2/auth'] },
+  ],
+  'src/host/platform.ts': [
+    { after: /^const key =\s*$/, values: [String.raw`HKLM\SOFTWARE\Microsoft\Cryptography`] },
+  ],
+};
+
+function isHostInput(file: string, source: string, start: number, value: string): boolean {
+  const inputs = HOST_INPUTS[file];
+  if (!inputs) return false;
+  const before = source.slice(source.lastIndexOf('\n', start - 1) + 1, start).trimStart();
+  return inputs.some(({ after, values }) => values.includes(value) && after.test(before));
+}
 
 /** A match for the allowance: `line` is the trimmed source line, `number` is for display. */
 export interface VendorMatch { file: string; kind: string; line: string; number?: number }
@@ -38,7 +66,9 @@ export function vendorMatchesIn(file: string, source: string): VendorMatch[] {
   if (parsed.errors.length) throw new Error(`${file} does not parse: ${parsed.errors[0].message}`);
   new Visitor({
     Literal(node) {
-      if (typeof node.value === 'string') check(node.start, node.end, node.value);
+      if (typeof node.value === 'string' && !isHostInput(file, source, node.start, node.value)) {
+        check(node.start, node.end, node.value);
+      }
     },
     TemplateLiteral(node) {
       for (const part of node.quasis) check(part.start, part.end, part.value.cooked ?? '');
@@ -48,10 +78,9 @@ export function vendorMatchesIn(file: string, source: string): VendorMatch[] {
   return found;
 }
 
-const PUBLIC_SOURCE = /^src\/(ui|app|cli|host)\//;
+const PUBLIC_SOURCE = /^src\/(app|cli|host)\//;
 
-/** Read only UI, application, CLI, and host source. */
-function screenVendorMatches(files: string[], readSource: (file: string) => string): VendorMatch[] {
+function appVendorMatches(files: string[], readSource: (file: string) => string): VendorMatch[] {
   return files.filter((file) => PUBLIC_SOURCE.test(file)).flatMap((file) => vendorMatchesIn(file, readSource(file)));
 }
 
@@ -61,13 +90,13 @@ interface VendorAllowance extends Omit<VendorMatch, 'number'> {
   decision?: string;
 }
 
-export function screenVendorProblems(
+export function appVendorProblems(
   files: string[],
   readSource: (file: string) => string,
   allowance: VendorAllowance[],
   options: { decisions: string[]; verified: string[] },
 ): string[] {
-  return allowanceProblems(groupMatches(screenVendorMatches(files, readSource)), allowance, options);
+  return allowanceProblems(groupMatches(appVendorMatches(files, readSource)), allowance, options);
 }
 
 /** Every TypeScript source under src, with `/` separators. */

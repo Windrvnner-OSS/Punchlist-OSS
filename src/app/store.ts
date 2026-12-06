@@ -24,8 +24,6 @@ import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { watchModel } from './modelAvailability';
 import { capabilities } from './capabilities';
 import { observeServices, projectCapabilities } from './serviceCapabilities';
-import { folderAdmission, trackFolderWrite } from './folderReplacement';
-import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
 import { readSignInRevision } from './actions/signIn';
 import { listDealRecords, settled as settleResult } from './settled';
@@ -47,7 +45,6 @@ import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './h
 import { firstReadableVersionData } from '../domain/versions';
 import type { SuggestedEntry } from '../domain/suggested';
 import { noteWithCopies, schemaOfKind } from './storeRecords';
-import { settleChecklistFilter } from './checklistView';
 import { bucketOf, conflictFor, putConflict, type ConflictBuckets } from './recordBuckets';
 import { PeerReloads } from './peerReloads';
 import {
@@ -58,13 +55,11 @@ import {
   aliveFrom, editLocal, prefsFrom, savePreferenceChange,
   removeWindow, stampWindow, updatedPrefs, type PrefsChange,
 } from './localSettings';
-import { PageBeforeFinding } from './findingBack';
-import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';
+import { Subscribers } from './storeSeams';
 import { keepReplyInJournal, NOT_YET, ReplyRound, replyKey, type WaitingReply } from './storeReplies';
 import { pendingDealLoad, takeQuestionSnapshot } from './storeDealLoading';
 import { StoreBoot } from './storeBoot';
 import { StoreLifetime } from './storeLifetime';
-import { registerEditorPresentationTime } from './editorPresentationTime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
 import type { Services } from '../ports';
@@ -74,7 +69,7 @@ import {
   Operation, type AuditEntry, Deal, Question, Finding, Tombstone, CURRENT_SCHEMA, CLASH_KINDS,
   memberId, type RecordKind, type Folder,
 } from '../domain/model';
-import { keepUnseen, movedRouteHash } from './recovered';
+import { keepUnseen } from './recovered';
 import { Item, ListRecord } from '../domain/checklist';
 import { Undo, changedSince } from './commands/undo';
 import { COMMANDS } from './commands/all';
@@ -172,11 +167,12 @@ const fieldRecord = (input: unknown) => { const i = (input ?? {}) as { questionI
 const jumped = (was: number | undefined, now: number | undefined) => was !== undefined && now !== undefined && now !== was && now !== was + 1;
 /** failures in which nothing was wrong with the change itself: it could not be written, and can be once what was in the way is gone */
 const UNWRITTEN = new Set<Failure['kind']>(['unreachable', 'failed', 'storageFull']);
-/** commands a field on screen saves through: when one fails, the field itself is marked "Not saved" */
+/** Commands whose failed writes leave a field marked Not saved. */
 const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'EditFinding']);
 /**
- * Every window of this PC shares one journal. While a window has an operation in flight, or a save of its waits, it stamps
- * the shared `alive` key this often; a window not heard from for STALE_MS is gone, and only then is its pending work
+ * Every Store of this PC shares one journal. While a Store has an operation in flight, or a save of its waits, it
+ * stamps
+ * the shared `alive` key this often; a Store not heard from for STALE_MS is gone, and only then is its pending work
  * interrupted.
  */
 export const ALIVE_MS = 5_000, STALE_MS = 20_000;
@@ -219,25 +215,22 @@ const isKeptNotice = (x: unknown): x is KeptNotice => {
   return typeof notice?.text === 'string' && (notice.glyph === 'done' || notice.glyph === 'warn');
 };
 
-/** A patch that sets a document to read, listed (`doc`, index 0 included) or on its own (`docAside`), opens one. */
-const opensDocument = (patch: Partial<State['ui']>) => patch.doc != null || patch.docAside != null;
 
 export class Store {
   private state: State;
   private readonly peerReloads: PeerReloads;
   private peerReadStillCurrent: PeerReloads['peerReadStillCurrent'] =
     (read, before) => this.peerReloads.peerReadStillCurrent(read, before);
-  private listeners = new Map<Listener, boolean>();
-  private readonly peerRender: PeerRender;
+  private readonly listeners = new Set<Listener>();
   private readonly byName: Map<string, Command<any>>;
   /** every command by name; only the Store adds to it */
   get commands(): ReadonlyMap<string, Command<any>> { return this.byName; }
   private queues = new Map<string, Promise<unknown>>();
   /**
-   * The person's own saves in this window that could not be written (UNWRITTEN), by operation. In the window each reads as
+   * The person’s unwritten field saves (UNWRITTEN), by operation. Each is reported as
    * failed, with Retry; its journal entry stays pending, so if the app is closed first the next start offers it as
    * interrupted, with Retry and Discard. The app does not make them by itself: they are a person's own edits. A
-   * field sends its own text again once the app is connected (editField.tsx), and a field's save that goes through
+   * caller can send the same edit again once connected. A field save that goes through
    * settles every earlier one of that field still waiting (`settleField`). A save sent again from where its caller kept it
    * (the same idempotency key) settles the one it repeats. The value is that key, if any.
    */
@@ -245,10 +238,10 @@ export class Store {
   private readonly actionKeys = new ActionKeys();
   private readonly startup: StoreBoot;
   private toastSeq = 0;
-  /** this window, as recorded on the operations it starts */
+  /** this Store, as recorded on the operations it starts */
   private readonly windowId = globalThis.crypto.randomUUID();
 
-  /** the timers and the clock screens use (#1407) */
+  /** The Store’s clock and timers (#1407) */
   private readonly time: Time;
   private readonly lifetime: StoreLifetime;
   readonly after = (ms: number, fn: () => unknown, unref?: boolean) =>
@@ -274,21 +267,18 @@ export class Store {
 
   dispose() {
     this.lifetime.dispose();
-    this.peerRender.cancel();
     this.listeners.clear();
   }
   readonly now = () => this.time.now();
 
   private readonly auditHistory: AuditHistory;
   constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
-    options: { schedule?: Schedule; time?: Time } = {}) {
+    options: { time?: Time } = {}) {
     this.auditHistory = new AuditHistory(services.repo, () => this.state.audit, (audit) => {
       this.set({ ...this.state, audit });
     });
     this.time = options.time ?? realTime;
     this.lifetime = new StoreLifetime(this.time);
-    registerEditorPresentationTime(this, this.lifetime);
-    this.peerRender = new PeerRender((render) => this.lifetime.once(options.schedule ?? timerSchedule, render));
     this.state = initialState(capabilities(services));
     this.startup = new StoreBoot({
       services,
@@ -306,7 +296,6 @@ export class Store {
       netDown: () => this.netDown(),
       netUp: () => this.netUp(),
     });
-    settleChecklistFilter(this);
     this.conversationThreads = new ConversationThreads(this);
     this.byName = new Map([...commands, Undo].map((command) => [command.name, command]));
     services.ai = observeServices(watchModel(services.ai, (model) => {
@@ -315,7 +304,7 @@ export class Store {
     this.services = observeServices(services, () => this.refreshCapabilities());
     this.peerReloads = new PeerReloads({
       getState: () => this.state,
-      setState: (state, peer) => this.set(state, peer),
+      setState: (state) => this.set(state),
       read: (kind, id) => this.services.repo.get(kind, id),
       take: (kind, value, state) => this.take(kind, value, state),
       forgetVersions: (key) => this.versionsRead.delete(key),
@@ -335,46 +324,33 @@ export class Store {
   planContext = (opId: string): PlanCtx => planContextOf(this.services, this.state.user, opId, this.commands);
   // ---- state access -------------------------------------------------------
   get(): State { return this.state; }
-  /** Only view renders opt in; indexing and kept text still see each peer batch (#359). */
-  subscribe(fn: Listener, options: { peerFrame?: boolean } = {}): () => void {
-    this.listeners.set(fn, !!options.peerFrame);
-    return () => {
-      this.listeners.delete(fn);
-      if (this.peerRender.pending && ![...this.listeners.values()].some(Boolean)) this.peerRender.cancel();
-    };
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
   }
-  /** told the ids of a deleted deal's records in its copy, old → new, once the copy is kept: the window moves what it keeps by id */
+
+  /** Recovery publishes the old and new IDs so published attachments can follow the recovered deal. */
   private renamers = new Set<(ids: Record<string, string>) => void>();
   onRenamed(fn: (ids: Record<string, string>) => void): () => void { this.renamers.add(fn); return () => this.renamers.delete(fn); }
-  private set(next: State, peer = false) {
+  private set(next: State) {
     const prev = this.state;
     this.state = next;
     if ((this.fieldWrote.size || this.fieldWaits.size)
       && (next.questions !== prev.questions || next.deals !== prev.deals)) this.forgetMoved();
-    if (!peer) this.peerRender.cancel();
-    for (const [listener, deferPeer] of this.listeners) {
-      if (peer && deferPeer) this.deferPeerRender();
-      else listener(next);
-    }
+    for (const listener of this.listeners) listener(next);
   }
-  /** Finding records apply immediately; only the list's view notifications share a frame (#359). */
-  private deferPeerRender() {
-    this.peerRender.defer(() => {
-      for (const [listener, deferPeer] of this.listeners) if (deferPeer) listener(this.state);
-    });
-  }
+
   activity(patch: Partial<HostActivity> | ((activity: HostActivity) => Partial<HostActivity>)) {
     this.ui(typeof patch === 'function' ? patch(this.state.activity) : patch);
   }
   /** UI-only state (route, selection, filters, toasts). Never touches records. */
   ui(patch: Partial<State['ui']> | ((ui: State['ui']) => Partial<State['ui']>)) {
     const p = typeof patch === 'function' ? patch(this.state.ui) : patch;
-    const docOpens = this.state.ui.docOpens + (opensDocument(p) ? 1 : 0);
     const activityPatch = Object.fromEntries(activityKeys.flatMap((key) =>
       Object.hasOwn(p, key) ? [[key, p[key]]] : []));
     const activity = Object.keys(activityPatch).length ? { ...this.state.activity, ...activityPatch }
       : this.state.activity;
-    this.set({ ...this.state, activity, ui: { ...this.state.ui, ...p, docOpens } });
+    this.set({ ...this.state, activity, ui: { ...this.state.ui, ...p } });
   }
   /** How long a toast stays. Long enough to read it and reach Undo; the count stops while the pointer or focus is on it. */
   static readonly TOAST_MS = 8000;
@@ -402,7 +378,7 @@ export class Store {
       ...(sticky === 'stays' || sticky === 'kept' ? { stays: true } : {}),
       ...(sticky === 'kept' ? { kept: true } : {}),
     }];
-    // at most three notices: a fourth pushes out the oldest, so no Undo waits off screen for Ctrl Z to reach
+    // Keep at most three transient notices. Undo is also available from the journal.
     while (list.length > 3) {
       const index = list.findIndex((toast) => !toast.sticky);
       if (index < 0 || index === list.length - 1) break;
@@ -434,7 +410,7 @@ export class Store {
   private keptNotices(stored = this.services.local.read(KEPT_NOTICES)): KeptNotice[] {
     return Array.isArray(stored) ? stored.filter(isKeptNotice) : [];
   }
-  // #1739: Only the app registers a durable notice. The window's toast method only presents it.
+  // #1739: Register durable notices separately from transient notices.
   keepNotice(notice: KeptNotice) {
     editLocal(this.services.local, KEPT_NOTICES, (stored) => {
       const kept = this.keptNotices(stored);
@@ -467,7 +443,6 @@ export class Store {
   commandAdmission(name: string, opts: DispatchOptions = {}) {
     const failure = admissionFailure(this.readOnly(), name, opts.system);
     if (failure) return this.refuse(failure, opts);
-    return folderAdmission(this);
   }
 
   private async dispatchAction<I, In>(
@@ -545,9 +520,10 @@ export class Store {
     // Sequence on every target: wait for whatever is in flight on those records.
     const prior = Promise.all(targets.map((t) => this.queues.get(t) ?? Promise.resolve()));
     const sent = this.watchField(command.name, input, opts);
-    const run = prior.then(() => folderAdmission(this)
-      ?? this.live(() => this.executeRetained(command, input, opId, targets, sent)))
+    const run = prior.then(() => this.live(() => this.executeRetained(command, input, opId, targets, sent)))
       .catch((error) => this.crashed(error, command.name, opId, targets, opts));
+    // #1739: Keep the original repository open from journal receipt through target write.
+    this.track(run);
     for (const t of targets) this.queues.set(t, run.catch(() => undefined));
     try {
       const r = await run;
@@ -570,7 +546,7 @@ export class Store {
     }
   }
 
-  /** Remember the field's base and how many of this window's saves had landed when it was sent. */
+  /** Remember the field's base and how many of this Store's saves had landed when it was sent. */
   private watchField(command: string, input: unknown, opts: ExecuteOptions): ExecuteOptions {
     const key = opts.over !== undefined ? fieldKey(command, input) : null;
     if (!key) return opts;
@@ -750,7 +726,7 @@ export class Store {
     this.trackUnwritten(operation);
   }
 
-  /** The window that still holds a pending entry offers its Retry and Discard if settlement was refused (#565). */
+  /** The Store that still holds a pending entry offers its Retry and Discard if settlement was refused (#565). */
   private async settleFailedWrite(failed: Operation, revision: number): Promise<Operation> {
     const saved = await settleResult(() => this.services.repo.transaction({
       writes: [{ kind: 'op', id: failed.id, data: failed, expectedRev: revision }],
@@ -780,7 +756,7 @@ export class Store {
       && !operation.idempotencyKey?.startsWith('qa-import:');
   }
 
-  /** A receipt can reach the journal without reaching the window that sent the import. */
+  /** A receipt can reach the journal without reaching the Store that sent the import. */
   async refreshCommittedImportStep(operation: Operation): Promise<Result<void>> {
     const { id, dealId, resultRevs } = operation;
     const applied = resultRevs && Object.entries(resultRevs).every(([recordId, rev]) => this.revOf(recordId) === rev);
@@ -895,7 +871,7 @@ export class Store {
 
   private startEffect(effect: NonNullable<Plan['effect']>, opId: string) {
     this.liveRequests.add(opId);
-    // run as live work, so another window of this PC that opens the deal meanwhile sees this one is still at it
+    // run as live work, so another Store of this PC that opens the deal meanwhile sees this one is still at it
     let waits = false;
     const pending = this.live(async () => {
       waits = await this.runEffect(effect, opId).catch(() => false);
@@ -965,12 +941,14 @@ export class Store {
 
   /**
    * One try at writing a kept reply. A reply planned against a question that another PC changed in the moment before it was
-   * written (its change had reached the folder but not this window) is planned again against the question as it now stands,
+   * written (its change had reached the folder but not this Store) is planned again against the question as it now
+   * stands,
    * as long as reading it again finds it moved: each refusal then means another PC's change really arrived.
    */
   private async tryReply(cmd: Command<any>, input: unknown, o: { keep: boolean; again?: Failure['kind'] }): Promise<Result<{ opId: string }>> {
     const opts = { quiet: true, system: true, ...(o.keep ? { keep: true, idempotencyKey: replyKey(input), again: o.again } : {}) };
-    // a record this window does not hold (after a restart, its deal not loaded yet) is read first: a read that fails is no
+    // a record this Store does not hold (after a restart, its deal not loaded yet) is read first: a read that
+    // fails is no
     // reason to take it as deleted, which would end the reply with nothing written
     const ids = cmd.targets(this.state, input as any);
     if (ids.some((id) => this.revOf(id) === undefined) && !(await this.reloadTargets(ids))) return fail({ kind: 'unreachable', message: 'The Punchlist folder could not be read' });
@@ -978,7 +956,7 @@ export class Store {
     for (let n = 0; n < control.limits.replanNow && !r.ok && r.error.kind === 'conflict'; n++) {
       const { recordId, expected } = r.error;
       await this.reloadTargets(cmd.targets(this.state, input as any));
-      // the window still holds the version the refused plan was made on: planned again, it would be refused the same way
+      // the Store still holds the version the refused plan was made on: planned again, it would be refused the same way
       if (recordId && typeof expected === 'number' && this.revOf(recordId) === expected) break;
       r = await this.dispatch(cmd, input as any, opts);
     }
@@ -998,7 +976,7 @@ export class Store {
     },
   };
 
-  // #1739: The worker can be invoked by an admitted notice without exposing its callback to the window.
+  // #1739: The worker can be invoked by an admitted notice without exposing its callback to the caller.
   private keptRetryNotice() {
     return this.noticeIntents.create(this.retryNow.label, 'local', async () => {
       this.retryNow.run();
@@ -1076,7 +1054,7 @@ export class Store {
   }
   /** held replies to be said in the next notice, by request: the question's number, and whether the cause is its versions */
   private heldToSay = new Map<string, { n?: number; versions: boolean; message: string }>();
-  /** held replies already said in this window: said again only after the person tries one again (Retry, Draft all) */
+  /** held replies already said in this Store: said again only after the person tries one again (Retry, Draft all) */
   private heldSaid = new Set<string>();
   private heldTimer: (() => void) | null = null;
   /** the held notice of each cause last shown, and the drafts it counts */
@@ -1097,7 +1075,8 @@ export class Store {
       this.heldTimer = null; const now = [...this.heldToSay]; this.heldToSay.clear();
       for (const versions of [true, false]) {
         const group = now.filter(([, h]) => h.versions === versions); if (!group.length) continue;
-        // a held notice of the same cause still on screen takes these drafts into its count, in place, so drafts held one
+        // a held notice of the same cause still retained takes these drafts into its count, in place, so drafts
+        // held one
         // after another (as the model answers them) take one place in the notices and nothing in front of an Undo moves
         const shown = this.heldShown.get(versions);
         const still = !!shown && this.state.ui.toasts.some((t) => t.id === shown.id);
@@ -1114,7 +1093,7 @@ export class Store {
       const w = this.stoppedReplies.get(req) ?? this.waitingReplies.get(req);
       if (!w || (!this.waitingReplies.has(req) && w.last !== 'rejected')) return false;
       // a draft discarded meanwhile (the question no longer names this request) is not held any more; a question
-      // this window does not hold (its deal closed) cannot tell, and stays counted
+      // this Store does not hold (its deal closed) cannot tell, and stays counted
       const q = this.state.questions[(w.input as { questionId?: string } | null)?.questionId ?? ''];
       return !q || q.draft?.opId === req;
     }));
@@ -1159,7 +1138,8 @@ export class Store {
   }
 
   /**
-   * Kept replies whose try was still pending in the journal when the window that made it went away (the app closed while it
+   * Kept replies whose try was still pending in the journal when the Store that made it went away (the app closed
+   * while it
    * waited): written now, from the entry's own input. The entry is settled by the try that goes through, or by a later one
    * that is kept in its place.
    */
@@ -1169,8 +1149,8 @@ export class Store {
       if (op.state !== 'interrupted' || !keepsWork(op.command, op.input)) continue;
       const cmd = this.commands.get(op.command); const requestOpId = (op.input as { requestOpId?: unknown } | null)?.requestOpId;
       if (!cmd || typeof requestOpId !== 'string') continue;
-      // the entry is this window's now: pending again, so it is not offered in the interrupted bar (whose Discard could not
-      // stop it) and another window leaves it to this one
+      // the entry is this Store's now: pending again, so it is not offered as interrupted (Discard could not
+      // stop it) and another Store leaves it to this one
       mine.push({ ...op, state: 'pending', window: this.windowId });
       this.unwritten.set(op.id, replyKey(op.input));
       // tried in the shared round, as any waiting reply, not each at once; one try per reply: a second entry for it
@@ -1184,8 +1164,10 @@ export class Store {
     this.pulse();
   }
   /**
-   * Before a deal's pending drafts are given up: a reply to one of them that another window of this PC began after this one
-   * started (so this one never saw its entry) and still holds in the journal is watched, and written here once that window is
+   * Before a deal's pending drafts are given up: a reply to one of them that another Store of this PC began after
+   * this one
+   * started (so this one never saw its entry) and still holds in the journal is watched, and written here once
+   * that Store is
    * gone, rather than its draft being marked failed (`recheck`, `resumeReplies`).
    */
   private async adoptReplies(dealId: string): Promise<string[]> {
@@ -1200,13 +1182,15 @@ export class Store {
       const req = (op.input as { requestOpId?: unknown }).requestOpId; if (typeof req !== 'string' || !asked.has(req)) continue;
       this.set({ ...this.state, ops: { ...this.state.ops, [op.id]: op } }); held.push(req);   // not given up meanwhile
       if (op.state === 'interrupted') this.resumeReplies([op]);
-      else this.recheck(op.id, this.isLive(op) ? STALE_MS : 0);                        // written here once that window is gone
+      // Recheck once the other owner can no longer be alive.
+      else this.recheck(op.id, this.isLive(op) ? STALE_MS : 0);
     }
     return held;
   }
   /**
-   * Another window's kept reply puts each new try in place of the last, so the entry this window was watching is settled as
-   * discarded while the reply still waits there. The try now pending in its place is watched instead, so if that window
+   * Another Store's kept reply puts each new try in place of the last, so the entry this Store was watching is
+   * settled as
+   * discarded while the reply still waits there. The try now pending in its place is watched instead, so if that Store
    * closes, this one writes the reply (`recheck`, `resumeReplies`).
    */
   private async followReply(gone: Operation) {
@@ -1216,7 +1200,8 @@ export class Store {
     for (const l of all.value) {
       const op = this.parse('op', l) as Operation | null;
       if (!op || op.state !== 'pending' || this.state.ops[op.id] || !KEPT_REPLIES.has(op.command) || replyKey(op.input) !== key) continue;
-      this.set({ ...this.state, ops: { ...this.state.ops, [op.id]: op } }); this.recheck(op.id, 0);   // looked at now: its window may be gone already
+      this.set({ ...this.state, ops: { ...this.state.ops, [op.id]: op } });
+      this.recheck(op.id, 0); // The other owner may already be gone.
     }
   }
   private lastMessage = new Map<string, string>();
@@ -1231,7 +1216,7 @@ export class Store {
   private reassessmentRetryNotice(follow: { command: string; input: unknown }) {
     const { dealId, findingId, result } = follow.input as { dealId?: string; findingId?: string; result?: object };
     if (follow.command !== 'ApplyReassessment' || !dealId || !findingId || !result || !('error' in result)) return;
-    // #1739: A Retry notice starts the reassessment through the window's admitted intent.
+    // #1739: A Retry notice starts the reassessment through the registered intent.
     return this.noticeIntents.create('Retry', 'modelService', async () => {
       await reassess(this, dealId, findingId);
       return ok({ kind: 'action', data: null });
@@ -1241,7 +1226,7 @@ export class Store {
   /** request operation ids whose effect has ended in this session, its follow-up written or not */
   private endedRequests = new Set<string>();
   /**
-   * A question as this window shows it. A draft still pending on a request that has ended here has nothing coming: its
+   * A question as this Store shows it. A draft still pending on a request that has ended here has nothing coming: its
    * result was refused (storage full, two versions, the question deleted, then put back with Undo).
    * It shows as failed, so Retry and Discard are offered, and is never left spinning. That cannot
    * always be saved when it happens, for the same reasons, so the stored record catches up with the next change to the
@@ -1257,7 +1242,8 @@ export class Store {
   }
 
   /**
-   * The versions this window has read of each record nobody is shown a choice for (a deletion note, a person's own list of
+   * The versions this Store has read of each record nobody is shown a choice for (a deletion note, a person's own
+   * list of
    * deals), while it has more than one. Every write to such a record names them (`seen`), so the repository refuses one
    * planned before another PC's version arrived here, rather than set that version aside unseen.
    */
@@ -1349,14 +1335,18 @@ export class Store {
       if ((key && fieldKey(op.command, op.input) === key) || JSON.stringify(op.input) === same) await this.dropOp(op.id);
     }
   }
-  /** by a field's key, the value this window's last save of that field wrote: a save queued behind it was typed over it */
+  /**
+   * by a field's key, the value this Store's last save of that field wrote: a save queued behind it was typed over
+   * it
+   */
   private fieldWrote = new Map<string, { command: string; input: unknown; value: string; rev: number | undefined }>();
-  /** by a field's key, how many of this window's saves of it have been written */
+  /** by a field's key, how many of this Store's saves of it have been written */
   private fieldLanded = new Map<string, number>();
   /** field saves waiting their turn, with whether their field's value has moved since they were sent */
   private fieldWaits = new Set<FieldWait>();
   /**
-   * A field's value moved off what this window's save wrote (a change from elsewhere, an Undo): that write is no base any
+   * A field's value moved off what this Store's save wrote (a change from elsewhere, an Undo): that write is no
+   * base any
    * more, even if the value comes back; and a waiting save's field moved. Each state change is followed one version at a
    * time: when the record's rev jumps by more than one (a change and its put-back read in one sync), the field may have
    * moved unseen, so it counts as moved. So does the record going into a clash: the field shows one of its versions,
@@ -1376,9 +1366,12 @@ export class Store {
   }
   /** operations run again by a person's Retry: a second press, or the notice's Retry and the bar's, runs nothing more */
   private rerun = new Set<string>();
-  /** actions made here whose journal entry could not be settled: still pending in the journal, left to this window while it is open */
+  /**
+   * actions made here whose journal entry could not be settled: still pending in the journal, left to this Store
+   * while it is open
+   */
   private unsettledHere = new Set<string>();
-  /** The journal took a write again: the entries it refused before are written now, as they stand in the window. */
+  /** The journal took a write again: the entries it refused before are written now, as they stand in the Store. */
   private async settleLeftovers() {
     for (const id of [...this.unsettledHere]) {
       const op = this.state.ops[id];
@@ -1468,7 +1461,7 @@ export class Store {
     return result;
   }
 
-  // #1739: An uncertain write can have committed even though the window still offers Retry.
+  // #1739: An uncertain write can have committed even though the Store still offers Retry.
   private reconcileRetryReceipt(operation: Operation) {
     if (!isInterrupted(this.state.ops[operation.id])) return;
     const reconciled = this.reconcileRetainedRevision(operation);
@@ -1552,10 +1545,7 @@ export class Store {
       const checked = opts.validateRetry && await this.operationRetry.recheck(opId, opts.validateRetry);
       if (checked && !checked.ok) return checked;
     }
-    const folder = folderAdmission(this);
-    if (folder) return folder;
-    if (queuedDraftEdit(this, command.name, input)) return fail(draftEditRefusal);
-    return trackFolderWrite(this, this.execute(command, input, opId, targets, opts, revision));
+    return this.execute(command, input, opId, targets, opts, revision);
   }
   private reconcileRetainedRevision(operation: Operation): Result<'succeeded'> | undefined {
     if (operation.state !== 'succeeded' && operation.state !== 'discarded') return;
@@ -1569,7 +1559,7 @@ export class Store {
     return fail(rejected('This action has already finished'));
   }
 
-  /** the rev of any record this window holds, by id */
+  /** the rev of any record this Store holds, by id */
   private revOf(id: string): number | undefined {
     const s = this.state;
     return (s.deals[id] ?? s.questions[id] ?? s.findings[id] ?? s.items[id]
@@ -1694,7 +1684,10 @@ export class Store {
     return this.lifetime.activeHeartbeat;
   }
 
-  /** Run one operation, stamping `alive` for as long as any is in flight here, so a window that starts meanwhile leaves it alone. */
+  /**
+   * Run one operation, stamping `alive` for as long as any is in flight here, so a Store that starts meanwhile
+   * leaves it alone.
+   */
   private async live<T>(work: () => Promise<T>): Promise<T> {
     this.inFlight++;
     this.pulse();
@@ -1707,7 +1700,7 @@ export class Store {
   }
   /**
    * Stamp `alive` while an operation is in flight here or a save waits here (its entry is pending in the shared journal): a
-   * window that starts meanwhile leaves it to this one, and does not offer it for a Retry of its own.
+   * Store that starts meanwhile leaves it to this one, and does not offer it for a Retry of its own.
    */
   private pulse() {
     const on = this.inFlight > 0 || this.unwritten.size > 0 || this.unsettledHere.size > 0 || this.waitingReplies.size > 0;
@@ -1721,20 +1714,23 @@ export class Store {
     const firstFailure = !saved.ok && !this.heartbeatFailed;
     this.heartbeatFailed = !saved.ok;
     if (firstFailure) {
-      this.toast(`The window heartbeat could not be saved. ${saved.error.message}`, 'warn', undefined, 'stays');
+      this.toast(`The host heartbeat could not be saved. ${saved.error.message}`, 'warn', undefined, 'stays');
     }
   }
-  /** Closing stops this window counting as alive, so the next can resume its work. */
+  /** Closing stops this Store counting as alive, so the next can resume its work. */
   closing() {
     // Leave the pulse cadence intact on pagehide. Hosted teardown cancels it in dispose().
     editLocal(this.services.local, 'alive', (value) => removeWindow(value, this.windowId));
   }
-  /** Whether the window that started this operation was heard from lately. */
+  /** Whether the Store that started this operation was heard from lately. */
   private isLive(op: Operation): boolean {
     const at = op.window ? aliveFrom(this.services.local.read('alive'))[op.window] : undefined;
     return typeof at === 'string' && Date.parse(this.services.clock.now()) - Date.parse(at) < STALE_MS;
   }
-  /** Another window's operation that was in flight when this one started: looked at again until it settles, or is interrupted once that window is gone. */
+  /**
+   * Another Store's operation that was in flight when this one started: looked at again until it settles, or is
+   * interrupted once that Store is gone.
+   */
   private recheck(opId: string, delay = STALE_MS) {
     this.after(delay, async () => {
       const watched = this.state.ops[opId];
@@ -1752,7 +1748,7 @@ export class Store {
       }
       const ops = { ...this.state.ops }; if (next) ops[opId] = next; else delete ops[opId];
       this.set({ ...this.state, ops });
-      if (next && op?.state === 'pending') this.resumeReplies([next]);        // a reply that window was still waiting to write is written here
+      if (next && op?.state === 'pending') this.resumeReplies([next]);
       else if ((!next || next.state === 'discarded') && watched && keepsWork(watched.command, watched.input)) await this.followReply(watched);   // replaced by a later try
     });
   }
@@ -1824,8 +1820,8 @@ export class Store {
   }
   /**
    * The pending drafts on a deal that may still be running somewhere, so must not be marked failed: this
-   * window's, another window's of this PC while that window is alive, and another PC's (not in this PC's journal) until
-   * this PC has seen it for DRAFT_GIVE_UP_MS. Only drafts this PC started in a window now gone, or long-abandoned ones,
+   * Store's, another Store's of this PC while that Store is alive, and another PC's (not in this PC's journal) until
+   * this PC has seen it for DRAFT_GIVE_UP_MS. Only drafts this PC started in a Store now gone, or long-abandoned ones,
    * are given up.
    */
   private async recoverDrafts(dealId: string) {
@@ -1833,7 +1829,8 @@ export class Store {
     const held = await this.adoptReplies(dealId);
     const live = this.draftsNotEnded(dealId);
     await this.dispatch(recover, { dealId, liveRequestIds: [...live.ids, ...held] }, { quiet: true, system: true });
-    // another window of this PC was still at a draft: looked at again once it could have gone quiet, in case it closed mid-way
+    // another Store of this PC was still at a draft: looked at again once it could have gone quiet, in case it
+    // closed mid-way
     if (live.otherWindow || held.length) {
       this.after(STALE_MS, () => this.recoverIfLoaded(dealId));
     }
@@ -1958,7 +1955,7 @@ export class Store {
     const run = runCheck(this, { dealId, deep, onlyLeft });
     if (run.ok) this.checkEnded(dealId, await run.value);
   }
-  /** The window shows the deal's check as running; the check says so before it starts. */
+  /** The Store shows the deal's check as running; the check says so before it starts. */
   markCheckRunning(dealId: string, busy: 'quick' | 'deep', onlyLeft = false) {
     this.checkPolling.started(dealId, onlyLeft ? 'rest' : busy);
     const was = this.state.checks[dealId] ?? { at: null, offerDeep: null };
@@ -1973,7 +1970,7 @@ export class Store {
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: check } });
     if (source !== 'recovered') this.checkPolling.finished(this, dealId, result.ok);
   }
-  /** The window records the check and tells the person what happened. */
+  /** The Store records the check and tells the person what happened. */
   private checkEnded(dealId: string, r: Result<CheckSummary>, source?: 'recovered') {
     this.recordCheckResult(dealId, r, source);
     if (!r.ok) {
@@ -2003,12 +2000,12 @@ export class Store {
   private reloadTargets(ids: string[]) { return this.peerReloads.reloadTargets(ids); }
 
   // ---- per-person data: conversations and preferences (never part of a record transaction) ----
-  /** where the person's conversations are kept: the ConversationStore given, or else this window's local store */
+  /** where the person's conversations are kept: the ConversationStore given, or else this Store's local store */
   private readonly conversationThreads: ConversationThreads;
   private readPrefs() { return prefsFrom(this.services.local.read('prefs')); }
   /**
-   * Conversations and preferences belong to the person, not to one window. A window changes one conversation, or one
-   * preference, on top of what is stored, so a second window's conversations and choices are kept; each window follows
+   * Conversations and preferences belong to the person, not to one Store. A Store changes one conversation, or one
+   * preference, on top of what is stored, so a second Store's conversations and choices are kept; each Store follows
    * changes the others make.
    */
   setThread(key: string, messages: Message[]) {
@@ -2052,7 +2049,7 @@ export class Store {
     return ok(undefined);
   }
 
-  /** Another window changed preferences. Its conversations arrive through `conversations.watch`. */
+  /** Another Store changed preferences. Its conversations arrive through `conversations.watch`. */
   private localChanged(key: string) {
     if (key === 'prefs') {
       const prefs = this.readPrefs();
@@ -2094,22 +2091,13 @@ export class Store {
     if (r.value.unseen?.length) this.track(keepUnseen(this, r.value.unseen));
   }
   /**
-   * A deal deleted on another PC has been kept here as a copy (app/recovered.ts): the copy joins the list, a page left
-   * open on the deleted deal moves to the same page of the copy, and the person's conversations about the deal, its findings
-   * and its questions are carried over to the copy. `ids` gives each record's id in the copy by its old one.
+   * A recovered deal joins the list and its conversations follow its new deal, finding and question IDs.
+   * `ids` gives each copied record's new ID by its original one.
    */
   async tookCopy(dealId: string, copyId: string, ids: Record<string, string>) {
     await this.reloadRecord('deal', copyId);
     const me = this.state.user?.name; if (me) await this.reloadRecord('member', memberId(copyId, me));
     for (const fn of this.renamers) fn(ids);
-    const route = this.state.ui.route;
-    if ('dealId' in route && route.dealId === dealId) {
-      const sel = this.state.ui.selectedQuestion; this.ui({ selectedQuestion: sel ? ids[sel] ?? null : null });
-      this.navigated.notify(movedRouteHash(route, ids));
-      this.track(this.loadDeal(copyId));
-    }
-    const open = this.state.prefs.qaOpen[dealId];
-    if (open && ids[open]) this.setPrefs(({ qaOpen }) => ({ qaOpen: { ...qaOpen, [copyId]: ids[open] } }));
     await this.conversationThreads.copyThreads(dealId, ids);
   }
   /** Progress of indexing that is under way. It is shown from here and saved to the deal only when indexing finishes. */
@@ -2128,7 +2116,7 @@ export class Store {
     if (can !== this.state.can) this.set({ ...this.state, can });
   };
   /**
-   * Intelligence sign-in, looked at every 2 seconds while the app is open (desktop): while nobody is signed in the app
+   * Intelligence sign-in, looked at every 2 seconds while the host is active: while nobody is signed in the app
    * is read-only (decisions: "Intelligence sign-in"). When someone signs in after the app opened signed out, the session
    * is loaded again, so the models on offer and the person's name from the service come in.
    */
@@ -2164,13 +2152,17 @@ export class Store {
    * still read-only afterwards, or null, so a sign-in whose session did not load is not reported as done.
    */
   async settleSignIn(): Promise<string | null> {
-    // a look already under way may have read the status before the sign-in landed, so it is waited out and a new one made
+    // a look already under way may have read the status before the sign-in landed,
+    // so it is waited out and a new one made
     await this.signInLook;
     await this.lookAtSignIn();
     while (this.reloading) await this.reloading;
     return this.readOnly();
   }
-  /** the sign-in revision the session on screen was loaded under; undefined until the first look at a signed-in app */
+  /**
+   * the sign-in revision under which the current session was loaded; undefined until the first look at a signed-in
+   * app
+   */
   private loadedRevision: number | undefined;
   private reloadingSession = false;
   /** the session reload under way, for `settleSignIn` to wait on */
@@ -2216,7 +2208,7 @@ export class Store {
     }
     if (this.loadedRevision === revision) this.setSessionStale(false);
   }
-  /** a new sign-in's session has not loaded yet (or has): read-only meanwhile; screens see it in state */
+  /** a new sign-in's session has not loaded yet (or has): read-only meanwhile; reflected in status */
   private setSessionStale(stale: boolean) {
     const signin = this.state.signin;
     if (signin && !!signin.stale !== stale) this.set({ ...this.state, signin: { ...signin, stale } });
@@ -2248,13 +2240,8 @@ export class Store {
     this.startup.startProbe();
   }
   /** told the address to show when a kept copy of a deal moves the page, and when the app is connected again */
-  private readonly navigated = new Subscribers<[string]>();
-  readonly onNavigate = this.navigated.subscribe;
-  private readonly pageBeforeFinding = new PageBeforeFinding();
   /** a hash change moved the person off this address (#1408) */
-  leftAddress = (address: string) => this.pageBeforeFinding.leftAddress(address);
   /** the address to show after a finding of this deal is deleted (#1408) */
-  afterDeletingFinding = (dealId: string) => this.pageBeforeFinding.after(dealId);
   private readonly connected = new Subscribers<[]>();
   readonly onConnected = this.connected.subscribe;
   private netUp() {

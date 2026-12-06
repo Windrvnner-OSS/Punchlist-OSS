@@ -2,14 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { draftRequestKey } from '../../src/app/actions/requestQuestionDraft';
 import { memRepo, disk, refuseNext, refuse, quota, toAQuestion, ELSEWHERE, type MemRepo } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, EditQuestionField, SetResponse, DeleteQuestion } from '../../src/app/commands/questions';
 import { RequestDraft, DiscardDraft, AcceptDraft } from '../../src/app/commands/drafts';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { isDraftStale } from '../../src/domain/transitions';
-import { draftAll, typingIn, eligibleForDraft } from '../../src/app/drafting';
+import { runDraftAll, eligibleForDraft } from '../../src/app/actions/draftAll';
 import type { AiService } from '../../src/ports';
 import { ok, fail, resultValue } from '../../src/domain/result';
 
@@ -25,7 +25,7 @@ function make(ai?: Partial<AiService>, kv = disk()) {
     repo: memRepo(clock.now, kv),
     ai: { ...mockAi(opts), draft: foundDraft, ...ai },
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),
@@ -272,7 +272,7 @@ describe('a draft whose request has ended is never left pending', () => {
     const { dealId } = await dealWithQuestion(store);
     for (const t of ['Provide the capacity agreement.', 'Which ratio was agreed?', 'Confirm the grid date.', 'Send the insurance schedule.', 'Who is the EPC contractor?']) await store.dispatch(CreateQuestion, { dealId, text: t });
     const repo = store.services.repo as MemRepo;
-    const run = draftAll(store, dealId); await sleep(5);
+    const run = runDraftAll(store, dealId); await sleep(5);
     repo.peer.hold(dealId, ELSEWHERE); await store.refreshSync();                       // a change from another PC that waits on one that has not arrived
     expect(store.get().sync?.waiting.length).toBe(1);
     await run;
@@ -311,43 +311,48 @@ describe('the firm name', () => {
     expect((await store.dispatch(AcceptDraft, { dealId, questionId: qid })).ok).toBe(true); expect(store.get().questions[qid].respondedBy).toBe('[firm name]');
   });
   it('preferences saved with a firm name from before load without it', async () => {
-    const local = new MemoryLocal(); local.write('prefs', { theme: 'dark', model: null, firm: 'Old Name' });
+    const local = new MemoryLocal();
+    local.write('prefs', { model: 'careful', firm: 'Old Name' });
     const store = new Store({
       repo: memRepo(clock.now),
       ai: mockAi({ latency: [0, 0] }),
       docs: mockDocuments({ latency: [0, 0] }),
-      fs: { pickFolders: null, pathFor: null },
+      fs: {},
       sheets: csvCodec,
       session: mockSession({ latency: [0, 0] }),
       local,
       clock,
       ids,
     });
-    await store.boot(); expect(store.get().prefs.theme).toBe('dark'); expect('firm' in store.get().prefs).toBe(false);
+    await store.boot();
+    expect(store.get().prefs).toEqual({ model: 'careful', qaSeen: {} });
   });
 
   it('Draft all counts a draft that failed as failed, not as "without an answer"', async () => {
     const { store } = make({ draft: async () => fail({ kind: 'unreachable', message: 'The AI provider can’t be reached' }) });
     const { dealId } = await dealWithQuestion(store, 'Please confirm the lock-up test.');
     await store.dispatch(CreateQuestion, { dealId, text: 'Provide the operating budget.' });
-    await draftAll(store, dealId);
+    const result = await runDraftAll(store, dealId);
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.value.map(({ outcome }) => outcome)).toEqual(['failed', 'failed']);
     expect(Object.values(store.get().questions).map((q) => q.draft?.status)).toEqual(['failed', 'failed']);
-    expect(store.get().ui.toasts.at(-1)!.text).toBe('0 drafted · 2 failed');
   });
 
-  it('Draft all leaves alone a question whose response is being typed, or was given one after the batch began', async () => {
-    const { store } = make(); const { dealId, qid } = await dealWithQuestion(store, 'Please confirm the lock-up test.');
+  it('Draft all leaves a response written after the batch began in place', async () => {
+    const { store } = make(); const { dealId } = await dealWithQuestion(store, 'Please confirm the lock-up test.');
     await store.dispatch(CreateQuestion, { dealId, text: 'Provide the operating budget.' }); await store.dispatch(CreateQuestion, { dealId, text: 'Send the insurance report.' });
     const [, q2, q3] = Object.keys(store.get().questions);
-    typingIn.add(qid);                                                                                   // the person is typing in Q1's response
-    const run = draftAll(store, dealId); await store.dispatch(SetResponse, { dealId, questionId: q2, response: 'Sent on Nov 2.' });   // and Q2 got a response meanwhile
-    await run; typingIn.delete(qid);
+    const run = runDraftAll(store, dealId);
+    await store.dispatch(SetResponse, { dealId, questionId: q2, response: 'Sent on Nov 2.' });
+    await run;
     const qs = store.get().questions;
-    expect(qs[qid].draft, 'Q1, being typed in').toBeUndefined(); expect(qs[q3].draft?.status).toBe('found');
+    expect(qs[q3].draft?.status).toBe('found');
     expect(qs[q2].response, 'Q2, answered while its draft was out: the response stands').toBe('Sent on Nov 2.');
     // a question answered before its turn in a long batch (four are drafted at a time) is not drafted at all
     const more: string[] = []; for (const t of ['A?', 'B?', 'C?', 'D?', 'E?']) { await store.dispatch(CreateQuestion, { dealId, text: t }); more.push(Object.keys(store.get().questions).at(-1)!); }
-    const run2 = draftAll(store, dealId); await store.dispatch(SetResponse, { dealId, questionId: more[4], response: 'Answered by hand.' }); await run2;
+    const run2 = runDraftAll(store, dealId);
+    await store.dispatch(SetResponse, { dealId, questionId: more[4], response: 'Answered by hand.' });
+    await run2;
     expect(store.get().questions[more[4]].draft, 'answered before its turn').toBeUndefined();
   });
 });

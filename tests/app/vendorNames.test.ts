@@ -1,9 +1,6 @@
 // @vitest-environment node
-// The scan for vendor names, which the allowance checks across src (tests/app/vendorModelNames.test.ts). The service
-// name and the AI label come from the control file (names.service, names.aiContent), never written in
-// (docs/review-prompt.md, Privacy).
 import { describe, expect, it, vi } from 'vitest';
-import { screenVendorProblems, vendorMatchesIn } from './vendorNamesKit';
+import { appVendorProblems, vendorMatchesIn } from './vendorNamesKit';
 
 describe('the vendor name scan', () => {
   it('finds a vendor or the default service name in a string or JSX text, and not in a comment', () => {
@@ -17,27 +14,36 @@ describe('the vendor name scan', () => {
       "export const plain = 'Northwest office';",
       `export const tip = <button title="Ask ${vendor.toUpperCase()}" />;`,
     ].join('\n');
-    expect(vendorMatchesIn('src/ui/x.tsx', source).map((match) => match.number)).toEqual([2, 3, 4, 6]);
+    expect(vendorMatchesIn('src/app/x.tsx', source).map((match) => match.number)).toEqual([2, 3, 4, 6]);
   });
 
   it('reports unlisted vendor counts for all public source boundaries and skips connectors', () => {
     const sources: Record<string, string> = {
-      'src/ui/x.tsx': 'export const label = <p>Claude and Claude</p>;',
-      'src/app/x.ts': "export const label = 'hAiKu';",
+      'src/app/x.ts': "export const label = 'hAiKu and Haiku';",
       'src/cli/x.ts': "export const label = 'gPt';",
       'src/host/x.ts': 'export const label = `aZuRe`;',
       'src/host/clean.ts': 'export const Claude = 1; // Claude',
       'src/backend/x.ts': "export const label = 'Claude';",
     };
     const readSource = vi.fn((file: string) => sources[file]);
-    const problems = screenVendorProblems(Object.keys(sources), readSource, [], { decisions: [], verified: [] });
+    const problems = appVendorProblems(Object.keys(sources), readSource, [], { decisions: [], verified: [] });
     expect(problems).toEqual([
-      expect.stringMatching(/^src\/app\/x\.ts .*: 1 not listed \(lines 1\)$/),
+      expect.stringMatching(/^src\/app\/x\.ts .*: 2 not listed \(lines 1, 1\)$/),
       expect.stringMatching(/^src\/cli\/x\.ts .*: 1 not listed \(lines 1\)$/),
       expect.stringMatching(/^src\/host\/x\.ts .*: 1 not listed \(lines 1\)$/),
-      expect.stringMatching(/^src\/ui\/x\.tsx .*: 2 not listed \(lines 1, 1\)$/),
     ]);
     expect(readSource).not.toHaveBeenCalledWith('src/backend/x.ts');
+  });
+
+  it.each([
+    ['src/host/chatgptSignIn.ts', "const ISSUER = 'https://auth.openai.com';"],
+    ['src/host/providerSignIn.ts', "const options = { scope: 'https://cognitiveservices.azure.com/.default' };"],
+    ['src/host/platform.ts', String.raw`const key = 'HKLM\\SOFTWARE\\Microsoft\\Cryptography';`],
+  ])('still checks %s for vendor output beside a fixed input', (file, input) => {
+    const source = `${input}\nthrow new Error('Ask Claude');`;
+    expect(appVendorProblems([file], () => source, [], { decisions: [], verified: [] })).toEqual([
+      expect.stringContaining("throw new Error('Ask Claude');\": 1 not listed (lines 2)"),
+    ]);
   });
 
   it.each(['Codex', 'AWS', 'Amazon', 'Microsoft', 'Google'])('recognizes %s as a whole word', (vendor) => {
@@ -45,7 +51,7 @@ describe('the vendor name scan', () => {
       `export const label = '${vendor.toLowerCase()}';`,
       `export const plain = '${vendor}ish';`,
     ].join('\n');
-    expect(vendorMatchesIn('src/ui/x.ts', source).map((match) => match.number)).toEqual([1]);
+    expect(vendorMatchesIn('src/app/x.ts', source).map((match) => match.number)).toEqual([1]);
   });
 
   it('records each occurrence at its own line, deep in a multi-line template too', () => {

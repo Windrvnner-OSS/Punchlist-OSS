@@ -2,9 +2,9 @@
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession, type MockOptions } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession, type MockOptions } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, SetQuestionStatus, EditQuestionField } from '../../src/app/commands/questions';
 import { dealQuestions, dealFindings } from '../../src/app/state';
@@ -23,7 +23,7 @@ function windowOn(repo: MemRepo, shared: Map<string, string>, peers: ((k: string
     repo,
     ai: mockAi(opts, repo),
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local,
@@ -61,20 +61,29 @@ describe('two windows', () => {
     const c = windowOn(kv, shared, peers); await c.boot(); await new Promise((r) => setTimeout(r, 0));
     for (const w of [a, b, c]) expect(w.get().threads.all.map((m) => m.text)).toEqual(['asked in window A', 'answered in A', 'asked in window B', 'answered in B']);
   });
-  it('and the other’s preferences: choosing a theme in one and a column in the other keeps both', async () => {
-    const kv = memRepo(clock.now); const shared = new Map<string, string>(); const peers: ((k: string) => void)[][] = [];
-    const a = windowOn(kv, shared, peers), b = windowOn(kv, shared, peers); await a.boot(); await b.boot();
-    a.setPrefs({ theme: 'dark' }); b.setPrefs({ hideCols: { ...b.get().prefs.hideCols, priority: true } });
-    expect(JSON.parse(shared.get('prefs')!)).toMatchObject({ theme: 'dark', hideCols: { priority: true, askedBy: false } });
-    expect(a.get().prefs).toMatchObject({ theme: 'dark', hideCols: { priority: true } }); expect(b.get().prefs.theme).toBe('dark');
-    // preferences saved by an earlier build know only two columns and nothing of the pane: they load, and the rest take their defaults
-    shared.set('prefs', JSON.stringify({ theme: 'light', model: null, hideCols: { priority: true, askedBy: true } }));
-    const c = windowOn(kv, shared, peers); await c.boot();
-    expect(c.get().prefs).toEqual({ theme: 'light', model: null, hideCols: { priority: true, askedBy: true, response: false, status: false, respondedBy: true, responded: true }, qaOpen: {}, landing: 'overview', railOpen: { live: true }, qaSeen: {} });
-    // which sidebar groups are unfolded is kept with the other view choices, on top of what is stored
-    c.setPrefs({ railOpen: { live: false, pitch: true } });
-    expect(JSON.parse(shared.get('prefs')!)).toMatchObject({ theme: 'light', railOpen: { live: false, pitch: true } });
-    const e = windowOn(kv, shared, peers); await e.boot(); expect(e.get().prefs.railOpen).toEqual({ live: false, pitch: true });
+  it('keeps model selection and Q&A marks when another session saves independently', async () => {
+    const repo = memRepo(clock.now);
+    const shared = new Map<string, string>();
+    const peers: ((key: string) => void)[][] = [];
+    const first = windowOn(repo, shared, peers);
+    const second = windowOn(repo, shared, peers);
+    await first.boot();
+    await second.boot();
+
+    const late = peers[1].splice(0);
+    const qaSeen = { q_first: clock.now() };
+    first.setPrefs({ model: 'careful' });
+    expect(second.get().prefs.model).toBeNull();
+    second.setPrefs({ qaSeen });
+    peers[1].push(...late);
+    const expected = { model: 'careful', qaSeen };
+    expect(JSON.parse(shared.get('prefs')!)).toEqual(expected);
+    expect(first.get().prefs).toEqual(expected);
+    expect(second.get().prefs).toEqual(expected);
+
+    const restarted = windowOn(repo, shared, peers);
+    await restarted.boot();
+    expect(restarted.get().prefs).toEqual(expected);
   });
 });
 

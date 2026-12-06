@@ -29,12 +29,8 @@ import type { Repository, AiService, DocumentService, Session, ConversationStore
 import { nodeQaLogs } from './qaLogs';
 
 export interface BackendOptions {
-  /** whether a call to the model service is waiting on a sign-in window in front of the person; start-up waits for that rather than giving up */
-  signingIn?: () => boolean;
-  /** whether a call is waiting for a sign-in with no window to sign in from (an API key not yet entered): start-up then says so */
+  /** Whether there is no current credential for the model service. */
   signedOut?: () => boolean;
-  /** opens the single sign-on window again where there is one, so start-up's Retry after it was closed signs in rather than asking for a key */
-  signInAgain?: () => void;
   /** whether someone is signed in to the model service right now: start-up does not wait for a sign-in (the app opens read-only) */
   signedInNow?: () => boolean;
   /** the shared folder every PC on the team syncs (OneDrive), holding the app's own record files and nothing of the data room */
@@ -87,8 +83,6 @@ export interface Backend {
   installId: string;
   /** who the model service said is signed in, once the session has loaded (null before): a backend that replaces this one is given it */
   person(): string | null;
-  /** the file a page URL's token stands for (the shell serves `punchlist-doc://<token>` from it); null for a token this run did not give out */
-  fileFor(token: string): string | null;
   /** look at the model service's file store and take out what is over its limit; the shell runs it on a timer. Returns how many were taken out. */
   trim(): Promise<number>;
   /** Wait until every first pass started by indexing has ended (for tests and an orderly close). */
@@ -157,19 +151,29 @@ export function composeBackend(o: BackendOptions): Backend {
       changes: docs.changes, notes: docs.notes, deckComments: docs.deckComments, indexing: docs.indexing,
     },
     keeper, repo, shared, local, installId, clock, usage: usageLog(local).append,
-    // a record the backend wrote itself (a finding raised or marked) is announced like one from another PC, so the window reads it again
-    checklist: o.checklist, label: o.label, person: o.user, announce: (kind, id) => repo.announce(kind, id), ...(o.tuning ?? {}), timing: o.timing, inTouch: o.inTouch, now: o.now, retry: o.retry,
+    // Announce records written here like peer changes so the Store reads them again.
+    checklist: o.checklist, label: o.label, person: o.user, announce: (kind, id) => repo.announce(kind, id),
+    ...(o.tuning ?? {}), timing: o.timing, inTouch: o.inTouch, now: o.now, retry: o.retry,
   });
   // Conversations follow the person the model service says is signed in (whoami), so the same person on an office and a
   // home PC with different Windows logins sees the same conversations. Until the session has loaded, the PC's user.
-  const signed = nodeSession({ service: o.service, local, signedIn: o.user, clock, signingIn: o.signingIn, signedOut: o.signedOut, signInAgain: o.signInAgain, signedInNow: o.signedInNow }); let person: string | null = o.person ?? null;
-  const session: typeof signed = { ...signed, async load(opts) { const r = await signed.load(opts); if (r.ok && r.value.user.name) person = r.value.user.name; return r; } };
+  const signed = nodeSession({
+    service: o.service, local, signedIn: o.user, clock, signedOut: o.signedOut, signedInNow: o.signedInNow,
+  });
+  let person: string | null = o.person ?? null;
+  const session: typeof signed = {
+    async load(options) {
+      const result = await signed.load(options);
+      if (result.ok && result.value.user.name) person = result.value.user.name;
+      return result;
+    },
+  };
   const conversations = conversationLog({ shared, local, installId, user: () => person ?? o.user(), clock });
   // New documents a look found for a check of everything: the check reads them, so their first pass runs only once that
   // check has ended. By then the check has covered them, and the first pass has nothing left to ask about them; if the check
-  // did not finish (stopped, signed out, the service failing, or refused), the first pass checks them as it always would. If
-  // no check starts within a minute or two (the window closed meanwhile), the first pass runs anyway. Nothing is skipped.
-  // What is owed is also kept on this PC (owed.json), so that an app closed before the check ends runs those first passes when it next opens.
+  // did not finish (stopped, signed out, the service failing, or refused), the first pass still checks the files.
+  // If no check starts within a minute or two, the first pass runs anyway. Nothing is skipped.
+  // The queued work stays on this PC (owed.json) so the next host can finish it if this one stops early.
   const owed = new Map<string, { checking: boolean; timer: ReturnType<typeof setTimeout> }>();
   const keepOwed = () => { try { local.write('owed.json', JSON.stringify([...owed.keys()])); } catch { /* the first pass then waits for the next check */ } };
   const pay = (dealId: string) => { const w = owed.get(dealId); if (w) clearTimeout(w.timer); owed.delete(dealId); keepOwed(); track(ai.firstPass(dealId)); };
@@ -193,7 +197,8 @@ export function composeBackend(o: BackendOptions): Backend {
   }
 
   return {
-    repo, ai, docs, session, conversations, installId, person: () => person, fileFor: docs.fileFor, trim: () => keeper.trim(), ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
+    repo, ai, docs, session, conversations, installId, person: () => person, trim: () => keeper.trim(),
+    ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
     qaLogs: nodeQaLogs({ convert: o.convert }),
     idle,
     async drain() {

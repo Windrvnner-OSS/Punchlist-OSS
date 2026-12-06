@@ -6,7 +6,7 @@ import { accountSignInOn } from '../../src/control';
 import { resultValue } from '../../src/domain/result';
 import { chatgptHost, type ChatgptHost } from '../../src/host/chatgptHostSignIn';
 import { hostSignIn } from '../../src/host/hostSignIn';
-import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from '../desktop/chatgptStandIn';
+import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
 
 const open: ChatgptHost[] = [];
 afterEach(() => { for (const host of open.splice(0)) host.close(); });
@@ -16,12 +16,10 @@ function setup(expiresIn = 3600, gate?: Promise<void>) {
   const asked: { renew?: () => void } = {};
   const holder = tokenHolder({ waitMs: 0, needed: () => asked.renew?.() });
   const { store, writes } = memoryStore();
-  const nonceOf = (body: URLSearchParams) => linkOf().searchParams.get('nonce')!;
   let latest = '';
-  const linkOf = () => new URL(latest);
   s.tokenReplies.push((body) => body.get('grant_type') === 'refresh_token'
     ? { body: { access_token: 'access-2', refresh_token: 'refresh-2', token_type: 'Bearer', expires_in: 3600 } }
-    : { body: tokenReply({ nonce: nonceOf(body), expiresIn }) });
+    : { body: tokenReply({ nonce: new URL(latest).searchParams.get('nonce')!, expiresIn }) });
   const fetcher: typeof fetch = async (url, init) => {
     if (gate && String(url).endsWith('/oauth/token')) {
       const aborted = new Promise<never>((_, reject) => {
@@ -36,8 +34,8 @@ function setup(expiresIn = 3600, gate?: Promise<void>) {
   asked.renew = () => { void host.renew(); };
   const signin = hostSignIn({ holder, validate: async () => ({ ok: true, value: undefined }), chatgpt: host });
   const status = async () => resultValue(await signin.status());
-  const start = async () => {
-    expect(await signin.signIn()).toEqual({ ok: true, value: undefined });
+  const start = async (connection?: AbortSignal) => {
+    expect(await signin.signIn(connection)).toEqual({ ok: true, value: undefined });
     latest = (await status()).link!;
     return latest;
   };
@@ -48,7 +46,7 @@ function setup(expiresIn = 3600, gate?: Promise<void>) {
     const params = { state: url.searchParams.get('state')!, code: 'code-1', client_id: ISSUED, ...over };
     return `http://elsewhere.test:9${back.pathname}?${new URLSearchParams(params)}`;
   };
-  return { s, holder, writes, signin, status, start, approved };
+  return { s, holder, host, writes, signin, status, start, approved };
 }
 
 describe('the host signing in with the account', () => {
@@ -76,6 +74,27 @@ describe('the host signing in with the account', () => {
     expect(after).toMatchObject({ signedIn: true });
     expect(after.link).toBeUndefined();
     expect(await holder.get()).toBe('access-1');
+  });
+
+  it('takes the loopback callback even after the starting client disconnects', async () => {
+    const { holder, status, start } = setup();
+    const client = new AbortController();
+    const link = new URL(await start(client.signal));
+    client.abort();
+    const callback = new URL(link.searchParams.get('redirect_uri')!);
+    callback.search = new URLSearchParams({
+      state: link.searchParams.get('state')!, code: 'loopback-code', client_id: ISSUED,
+    }).toString();
+    expect((await fetch(callback)).ok).toBe(true);
+    await expect.poll(status).toMatchObject({ signedIn: true });
+    expect(await holder.get()).toBe('access-1');
+  });
+
+  it('does not reopen account sign-in after the host starts shutting down', async () => {
+    const { host, signin, status } = setup();
+    host.close();
+    expect((await signin.signIn()).ok).toBe(false);
+    expect((await status()).link).toBeUndefined();
   });
 
   it('refuses an address with the wrong state, keeps the sign-in open and names no secret', async () => {

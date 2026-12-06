@@ -6,8 +6,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { conversationLog } from '../../src/backend/conversationLog';
 import { Store } from '../../src/app/store';
 import { memRepo } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { convKey, type Scope } from '../../src/app/conversations';
 import { ask } from '../app/conversationFixtures';
@@ -155,7 +155,7 @@ describe('conversations in the synced folder', () => {
           repo,
           ai: mockAi(opts, repo),
           docs: mockDocuments(opts),
-          fs: { pickFolders: null, pathFor: null },
+          fs: {},
           sheets: csvCodec,
           session: mockSession(opts),
           local: new MemoryLocal(),
@@ -228,7 +228,7 @@ describe('conversations in the synced folder', () => {
         repo: memRepo(clock),
         ai: mockAi({ latency: [0, 0] }),
         docs: mockDocuments({}),
-        fs: { pickFolders: null, pathFor: null },
+        fs: {},
         sheets: csvCodec,
         session: mockSession({ latency: [0, 0] }),
         local: new MemoryLocal(),
@@ -264,7 +264,7 @@ describe('conversations in the synced folder', () => {
           repo: memRepo(clock),
           ai: mockAi({ latency: [0, 0] }),
           docs: mockDocuments({}),
-          fs: { pickFolders: null, pathFor: null },
+          fs: {},
           sheets: csvCodec,
           session: mockSession({ latency: [0, 0] }),
           local: new MemoryLocal(),
@@ -303,7 +303,7 @@ describe('conversations in the synced folder', () => {
       const store = new Store(
         {
           repo: memRepo(clock), ai: mockAi({ latency: [0, 0] }), docs: mockDocuments({}),
-          fs: { pickFolders: null, pathFor: null },
+          fs: {},
           sheets: csvCodec, session: mockSession({ latency: [0, 0] }), local: new MemoryLocal(),
           conversations: { ...real, load: real.load, save: async () => ({ ok: false as const, error: refusal }) },
           clock: { now: clock }, ids: { next: (p: string) => `${p}_${t++}` },
@@ -325,7 +325,7 @@ describe('conversations in the synced folder', () => {
       repo: memRepo(clock),
       ai: mockAi({ latency: [0, 0] }),
       docs: mockDocuments({}),
-      fs: { pickFolders: null, pathFor: null },
+      fs: {},
       sheets: csvCodec,
       session: mockSession({ latency: [0, 0] }),
       local: new MemoryLocal(),
@@ -358,7 +358,7 @@ describe('conversations in the synced folder', () => {
         repo: memRepo(clock),
         ai: mockAi({ latency: [0, 0] }),
         docs: mockDocuments({}),
-        fs: { pickFolders: null, pathFor: null },
+        fs: {},
         sheets: csvCodec,
         session: mockSession({ latency: [0, 0] }),
         local: new MemoryLocal(),

@@ -7,12 +7,12 @@
  */
 import type { Credential, TokenHolder } from '../backend/signInToken';
 import { SERVICE } from '../control';
-import { chatgptSignIn, type ChatgptDeps } from '../desktop/chatgptSignIn';
-import { SIGN_IN_WAIT_MS } from '../desktop/oauth';
+import { chatgptSignIn, type ChatgptDeps } from './chatgptSignIn';
+import { SIGN_IN_WAIT_MS } from './oauth';
 
 export interface ChatgptHost {
-  /** begins a sign-in, replacing any pending one; returns once its link is ready or it has ended */
-  start(): Promise<void>;
+  /** Replaces a pending attempt and reports whether the link is ready or sign-in has already succeeded. */
+  start(): Promise<boolean>;
   /** finishes the pending sign-in with the address the browser ended on; false when it was not taken or failed */
   complete(address: string): Promise<boolean>;
   /** the pending sign-in's link, while there is one */
@@ -55,20 +55,25 @@ export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): Chatgp
 
   const host: ChatgptHost = {
     async start() {
+      if (closed) return false;
       attempt?.controller.abort();
       const mine: Attempt = { controller: new AbortController() };
       attempt = mine;
       problem = undefined;
-      let ready!: () => void;
-      const linked = new Promise<void>((resolve) => { ready = resolve; });
+      let ready!: (linked: true) => void;
+      const linked = new Promise<true>((resolve) => { ready = resolve; });
       const signal = AbortSignal.any([mine.controller.signal, AbortSignal.timeout(SIGN_IN_WAIT_MS)]);
       const done = mine.done = chatgptSignIn(deps, {
         signal,
-        openBrowser: async (url) => { mine.link = url; ready(); },
+        openBrowser: async (url) => {
+          mine.link = url;
+          ready(true);
+        },
         pasted: (submit) => { mine.submit = submit; },
       }).then((credential) => {
         if (attempt !== mine) return false;
         attempt = undefined;
+        if (signal.aborted) return false;
         use(credential);
         return true;
       }, () => {
@@ -79,7 +84,7 @@ export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): Chatgp
         if (deps.store.read()?.refreshToken) deps.holder.tryAgain();
         return false;
       });
-      await Promise.race([linked, done]);
+      return Promise.race([linked, done]);
     },
     async complete(address) {
       const pending = attempt;
