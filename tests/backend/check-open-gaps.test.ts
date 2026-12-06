@@ -50,10 +50,11 @@ it('Check again rechecks all 100 open gaps of 2,000 items on unchanged documents
 
 it('a gap keeps its search trail when the search for it again cannot be read', async () => {
   let ids: string[] = [];
+  let query = 'zeta insurance';
   const agent = (c: Call) => {
     if (/This is turn 1 of/.test(c.prompt)) {
       ids = [...c.prompt.matchAll(/^(c\d+): /gm)].map((m) => m[1]);
-      return { tool: 'find', query: 'zeta insurance' };
+      return { tool: 'find', query };
     }
     return { items: ids.map((id) => ({ id, result: 'gap', need: 'the zeta insurance policy' })) };
   };
@@ -78,4 +79,36 @@ it('a gap keeps its search trail when the search for it again cannot be read', a
   const after = (await rowsOf(s))[0];
   expect(after).toMatchObject({ result: 'gap' });
   expect(after.searched).toEqual(trail);
+});
+
+it('a gap keeps the searches of this check when its second search cannot be read', async () => {
+  let ids: string[] = [];
+  let query = 'zeta insurance';
+  const agent = (c: Call) => {
+    if (/This is turn 1 of/.test(c.prompt)) {
+      ids = [...c.prompt.matchAll(/^(c\d+): /gm)].map((m) => m[1]);
+      return { tool: 'find', query };
+    }
+    return { items: ids.map((id) => ({ id, result: 'gap', need: 'the zeta insurance policy' })) };
+  };
+  const item = { broad: [{ id: 'c1', text: 'Zeta insurance is bound' }], product: [], sector: [] };
+  const docs = [doc(1, 'Datum.pdf', { words: ['datum'] })];
+  const service: AiDocs = {
+    attachedRoom: () => 'Attachments', records: () => docs,
+    wanted: async (_d, want) => docs.filter((r) => want.includes(r.docId))
+      .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
+  };
+  const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: docs }, {
+    shared: new Mem(), installId: 'pc', docs: service, agent, checklist: () => item,
+  } as never);
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  // in the next check the look reads (two agent replies), then the repeat search's replies cannot be read
+  query = 'zeta board';
+  const original = s.svc.complete.bind(s.svc);
+  let agentReplies = 0;
+  s.svc.complete = async (input) => (input.system?.includes('You are checking a batch') && ++agentReplies > 2
+    ? 'Sorry?' : original(input));
+  val(await s.ai.checkAll({ dealId: 'd1' }));
+  expect((await rowsOf(s))[0].searched).toEqual([{ q: 'zeta board', n: 0 }]);
 });

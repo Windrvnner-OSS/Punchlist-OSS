@@ -3958,8 +3958,8 @@ export function nodeAi(o: AiOptions) {
       readFor.set(it.id, new Set(l.docs ?? []));
       if (l.need) needOf.set(it.id, l.need);
       const where = l.result === 'ok' ? { where: l.where } : {};
-      // a gap whose search could not be repeated keeps the searches that found nothing
-      if (l.result === 'gap' && l.trail?.length) trailOf.set(it.id, l.trail);
+      // a gap whose search could not be repeated keeps the searches that found nothing, unless this check has its own
+      if (l.result === 'gap' && l.trail?.length && !trailOf.get(it.id)?.length) trailOf.set(it.id, l.trail);
       await note(it, l.result as Outcome, l.finding, where);
     };
     /** items the standard model said other documents would settle: a failed look at them keeps nothing recorded */
