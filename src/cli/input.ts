@@ -127,6 +127,21 @@ function fillPositionals(
   return ok(value);
 }
 
+/** A typed word for a number property is a number, as a number flag's value is (#1739). */
+function numberWords(
+  words: Record<string, unknown>, properties: Record<string, Property>,
+): Result<Record<string, unknown>> {
+  const value = { ...words };
+  for (const [name, word] of Object.entries(words)) {
+    const type = typeOfProperty(properties[name] ?? {});
+    if (typeof word !== 'string' || (type !== 'integer' && type !== 'number')) continue;
+    const number = toNumber(kebab(name), type, word);
+    if (!number.ok) return number;
+    value[name] = number.value;
+  }
+  return ok(value);
+}
+
 function setFlag(
   value: Record<string, unknown>, properties: Record<string, Property>, flag: string, values: string[],
 ): Result<void> {
@@ -148,7 +163,9 @@ export function buildInput(
   schema: object, parsed: Parsed, spec: InputSpec = {}, deal?: string,
 ): Result<Record<string, unknown>> {
   const properties = propertiesOf(schema);
-  const positional = fillPositionals(parsed.words, spec.positionals ?? [], properties);
+  const filled = fillPositionals(parsed.words, spec.positionals ?? [], properties);
+  if (!filled.ok) return filled;
+  const positional = numberWords(filled.value, properties);
   if (!positional.ok) return positional;
   const value: Record<string, unknown> = { ...positional.value };
   const slot = DEAL_SLOTS.find((name) => name in properties);

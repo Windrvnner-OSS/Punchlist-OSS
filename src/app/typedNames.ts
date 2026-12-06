@@ -40,7 +40,7 @@ const SINGULAR: Readonly<Record<string, string>> = {
   questions: 'question', findings: 'finding', deals: 'deal', docs: 'doc', items: 'item', chats: 'chat',
   folders: 'folder', sources: 'source', lists: 'list', drafts: 'draft', answers: 'answer',
   suggestions: 'suggestion', files: 'file', sheets: 'sheet', pages: 'page', families: 'family', issues: 'issue',
-  conflicts: 'conflict', versions: 'version', imports: 'import', edits: 'edit',
+  conflicts: 'conflict', notices: 'notice', versions: 'version', imports: 'import', edits: 'edit',
 };
 
 type Extra = { aliases?: string[]; flags?: Record<string, string>; by?: Pick[]; planned?: true };
@@ -200,6 +200,9 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('undo', ['Undo']),
   row('retry', ['Retry']),
   row('discard', ['DiscardOperation']),
+  // A notice `status` shows: its number to dismiss it, its intent id to run the action it offers.
+  row('dismiss notices', ['DismissNotice']),
+  row('run notices', ['RunNotice']),
   row('search', ['SearchDeal', 'SearchAllDeals'], {
     by: [{ entry: 'SearchAllDeals', when: { flag: 'all' } }, { entry: 'SearchDeal' }],
   }),

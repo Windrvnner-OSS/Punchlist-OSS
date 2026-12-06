@@ -211,3 +211,9 @@ test('mark questions --seen takes the question ids as words', () => {
   const result = chooseRequest(entries, parsed.value, { MarkQuestionsSeen: ['questions'] }, {}, 'd_1');
   expect(result).toMatchObject({ ok: true, value: { input: { dealId: 'd_1', questions: ['q_1', 'q_2'] } } });
 });
+
+test('a typed word for a number property is a number, and one that is not a number is refused', () => {
+  const spec = { positionals: ['noticeId'] };
+  expect(build(schemaOf('DismissNotice'), ['12'], spec)).toEqual({ ok: true, value: { noticeId: 12 } });
+  expect(build(schemaOf('DismissNotice'), ['twelve'], spec)).toMatchObject({ ok: false });
+});

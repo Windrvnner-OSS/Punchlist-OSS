@@ -52,6 +52,8 @@ export function createFolderRuntime(
   folder: string, backend: Backend, services: Services, time: Time = realTime,
 ): FolderRuntime {
   const store = new Store({ ...services }, undefined, { time: watcherTime(time) });
+  // No pointer rests on a notice here, so a notice stays until it is dismissed or run (#1739).
+  store.holdToasts();
   const work = new StoreLifetime(time);
   const retirement = new AbortController();
   let readiness: Promise<Result<void>> | undefined;

@@ -56,6 +56,7 @@ const sharedNames = [
 const publicNames = [
   ...sharedNames, ...confirming.filter((name) => !sharedNames.includes(name)), 'StopDraftAll',
   'Chat', 'Chats', 'AttachChatFile', 'Undo', 'DiscardOperation', 'Retry',
+  'DismissNotice', 'RunNotice',
 ];
 const cases = [
   ...privateNames.map((name) => ({ name, admitted: false })),

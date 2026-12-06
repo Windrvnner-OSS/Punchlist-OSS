@@ -212,6 +212,10 @@ function runHostedRequest(
 ): Promise<Result<ActionOutcome>> {
   const { entry, input, submissionId } = request;
   if (entry.name === 'Retry') return retryOperation(store, input as { opId: string }, confirmations);
+  if (entry.name === 'DismissNotice') return Promise.resolve(dismissNotice(store, input as { noticeId: number }));
+  if (entry.name === 'RunNotice') {
+    return runNotice(store, input as { intentId: string }, confirmations, connection);
+  }
   if (entry.name === 'Undo') {
     return undoOperation(store, input as { opId: string }, confirmations.live, submissionId);
   }
@@ -228,6 +232,19 @@ function runHostedRequest(
 function restoreHostedFolder(store: Store, request: ParsedRequest) {
   const input = request.input as z.output<typeof RestoreFolder.input>;
   return executeHostedRequest(store, { ...request, input: { ...input, indexHere: true } });
+}
+
+function dismissNotice(store: Store, { noticeId }: { noticeId: number }): Result<ActionOutcome> {
+  const dismissed = store.dismissToast(noticeId);
+  return dismissed.ok ? ok({ kind: 'action', data: null }) : dismissed;
+}
+
+/** #1739: A notice's own retry of a saved operation goes through `Retry`, so it keeps its guards. */
+function runNotice(
+  store: Store, { intentId }: { intentId: string }, confirmations: ConfirmationRegistry, connection?: AbortSignal,
+) {
+  const live = () => confirmations.live() && !connection?.aborted;
+  return store.runNotice(intentId, (opId) => retryOperation(store, { opId }, confirmations), live);
 }
 
 async function retryOperation(
