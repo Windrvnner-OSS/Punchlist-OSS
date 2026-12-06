@@ -7,6 +7,8 @@ import { int, prose } from './lenient';
 import { asData } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
 import type { Failure } from '../domain/result';
+import { interleave } from './meaningRanking';
+import { orderRecordMeaning, type RecordKind, type RecordScores } from './meaningRecords';
 import { rankRecords } from './recordSearch';
 import { findPage } from './agentBatches';
 import { qaRow, qaText } from './qaRow';
@@ -27,11 +29,12 @@ export type What = keyof typeof LABEL;
 
 /** what a search asks for: of what, which page of it, and the query's words as they are compared */
 /** `shown`: how many of the kinds searched listed something, counted as their result is put together */
-interface Asked { what: What; page: number; words: Set<string>; shown: number }
+interface Asked { what: What; page: number; words: Set<string>; query: string; shown: number }
 /** what one search found, as it is put together: for the main session, for the step's result, and for the step */
 interface Report { out: string[]; said: string[]; found: { where: string; quote: string }[] }
 /** the records of each deal, with the deal's name when there are several; `missed` the deals that could not be read */
-type Gathered<T> = { all: (T & { deal: string })[]; missed: string[] };
+type DealRecord = { deal: string; dealId: string };
+type Gathered<T> = { all: (T & DealRecord)[]; missed: string[] };
 
 /** the page a search asks for: a whole number of 1 or more, given as a number or its digits; page 1 otherwise */
 export const pageNumber = (v: unknown): number => Math.max(1, int(v) ?? 1);
@@ -51,13 +54,13 @@ export async function search(run: AgentRun, what: What, query: string, page = 1)
   const onPage = page > 1 ? ` · page ${page}` : '';
   const step = run.step({ kind: 'search', text: `Searched ${LABEL[what]} for ${quoted(query)}${onPage}` });
   const report: Report = { out: [], said: [], found: [] };
-  const asked: Asked = { what, page, words: queryWords(run, query), shown: 0 };
+  const asked: Asked = { what, page, query, words: queryWords(run, query), shown: 0 };
   if (what === 'documents' || what === 'all') await searchDocuments(run, asked, query, report);
   if (what === 'findings' || what === 'all') await searchFindings(run, asked, report);
   if (what === 'qa' || what === 'all') await searchQuestions(run, asked, report);
   const found = report.found.length ? { found: report.found } : {};
-  Object.assign(step, { result: report.said.join(' · '), done: true }, found);
   const noSuchPage = page > 1 && asked.shown === 0;
+  Object.assign(step, { result: report.said.join(' · '), done: !noSuchPage || !run.kit.gapSearch }, found);
   const searched = noSuchPage ? `\n${asData(query)}\n` : quoted(query);
   const result = `You searched ${LABEL[what]} for ${searched}.\n${report.out.join('\n')}`;
   if (!noSuchPage) return result;
@@ -78,11 +81,13 @@ function documentReadError(report: Report, error: Failure): void {
   report.said.push(error.message);
 }
 
-function reportMeaning(report: Report, meaning: ChatDocumentRanking['meaning']): string {
+function reportMeaning(report: Report, meaning: ChatDocumentRanking['meaning'], kind?: string): string {
   if (!meaning) return '';
   const counts = `Ranked by meaning: ${meaning.ranked} · Unranked: ${meaning.unembedded}`;
-  const detail = `${counts}. The unranked tail is in path/id order within each deal.`;
-  report.said.push(counts);
+  const detail = kind
+    ? `${kind} · ${counts}. Results combine keyword and meaning rankings.`
+    : `${counts}. The unranked tail is in path/id order within each deal.`;
+  report.said.push(kind ? `${kind} · ${counts}` : counts);
   report.out.push(detail);
   return detail;
 }
@@ -155,7 +160,8 @@ function notOpened(run: AgentRun, page: DealDoc[], sent: DealDoc[]): string {
 async function searchFindings(run: AgentRun, asked: Asked, report: Report): Promise<void> {
   const deals = run.question.deals;
   const { all, missed } = await gather(run, (dealId) => run.kit.findings(dealId));
-  const ranked = rankRecords(all, asked.words, (f) => `${f.title} ${f.body.join(' ')}`);
+  const text = (f: (typeof all)[number]) => [f.title, ...f.body].join('\n');
+  const ranked = await rankFound(run, asked, report, 'findings', all, text, text);
   const line = (f: (typeof all)[number]) =>
     `Finding “${f.title}” (${f.status}${f.deal ? `, ${f.deal}` : ''}): ${oneLine(f.body.join(' '))}`;
   const shown = pageOfList(ranked, asked.page, run.pages.searchPage, run.pages.chars, line);
@@ -176,7 +182,8 @@ async function searchFindings(run: AgentRun, asked: Asked, report: Report): Prom
 async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Promise<void> {
   const deals = run.question.deals;
   const { all, missed } = await gather(run, async (dealId) => byNumber(await run.kit.questions(dealId)));
-  const ranked = rankRecords(all, asked.words, qaText);
+  const text = (q: (typeof all)[number]) => [q.text ?? '', q.response ?? ''].join('\n');
+  const ranked = await rankFound(run, asked, report, 'qa', all, run.kit.gapSearch ? text : qaText, text);
   const row = (x: (typeof all)[number]) => qaRow(x, x.deal);
   const shown = pageOfList(ranked, asked.page, run.pages.searchPage, run.pages.chars, row);
   const listing = ranked.length
@@ -193,6 +200,34 @@ async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Pro
   const named = got.slice(0, 4).map((x) => `Q${x.n}`).join(', ') + more;
   const which = got.length ? named : missed.length === deals.length ? 'questions could not be read' : 'no questions';
   report.said.push(which + (missed.length && missed.length < deals.length ? ' · some could not be read' : ''));
+}
+
+/** Preserve both rankings and page their union, with unembedded non-keyword matches at the end. */
+async function rankFound<T extends DealRecord & { id: string }>(
+  run: AgentRun, asked: Asked, report: Report, kind: 'qa' | 'findings', records: T[],
+  keywords: (record: T) => string, passage: (record: T) => string,
+): Promise<T[]> {
+  const keyword = rankRecords(records, asked.words, keywords, run.kit.recordWords);
+  const meaning = run.kit.recordMeaning;
+  if (!meaning || !records.length) return keyword;
+  const scope: RecordKind = run.kit.gapSearch ? 'asked' : kind;
+  const scores = new Map<string, RecordScores>();
+  for (const dealId of run.question.deals) {
+    const inventory = records.filter((record) => record.dealId === dealId);
+    if (!inventory.length) continue;
+    const ranked = await meaning(dealId, scope, asked.query, inventory.map((record) => ({
+      id: record.id, text: passage(record),
+    })));
+    if (ranked) scores.set(dealId, ranked);
+  }
+  if (!scores.size) return keyword;
+  const combined = new Map(records.flatMap((record) => {
+    const score = scores.get(record.dealId)?.get(record.id);
+    return score === undefined ? [] : [[record.id, score]];
+  }));
+  const { scored, tail } = orderRecordMeaning(records, combined);
+  reportMeaning(report, { ranked: scored.length, unembedded: tail.length }, LABEL[kind]);
+  return [...new Set([...interleave([keyword, scored]), ...tail])];
 }
 
 /** a deal's questions in the order of their numbers, so that equal matches keep that order; null as it came */
@@ -278,7 +313,7 @@ async function gather<T>(run: AgentRun, read: (dealId: string) => Promise<T[] | 
     const deal = multi ? await kit.dealName(dealId) : '';
     const records = await read(dealId);
     if (!records) missed.push(dealId);
-    return (records ?? []).map((x) => ({ ...x, deal }));
+    return (records ?? []).map((x) => ({ ...x, deal, dealId }));
   }));
   return { all: perDeal.flat(), missed };
 }

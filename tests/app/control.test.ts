@@ -79,7 +79,7 @@ describe('the control file', () => {
   it('invents no most: only a percentage or a file name length refuses a very large whole number', () => {
     const kept = [
       'limits.compactShare', 'limits.partShare', 'limits.textShare', 'limits.sameFolder', 'limits.samplePercent',
-      'limits.askedCutoff', 'limits.dealNameMax', 'limits.folderLabelMax',
+      'limits.dealNameMax', 'limits.folderLabelMax',
     ];
     const refused: string[] = [];
     for (const [group, values] of Object.entries(control)) {
@@ -112,17 +112,6 @@ describe('the control file', () => {
     for (const value of [0, 1.5]) {
       expect(checkControl(edited((c) => { c.limits.unzippedMB = value; })))
         .toEqual(['limits.unzippedMB must be a whole number from 1.']);
-    }
-  });
-
-  it('ships the Already Asked? cutoff at 80 percent, any whole percent from 0 to 100 (#1218)', () => {
-    expect(control.limits.askedCutoff).toBe(80);
-    for (const value of [0, 50, 100]) {
-      expect(checkControl(edited((c) => { c.limits.askedCutoff = value; }))).toEqual([]);
-    }
-    for (const value of [-1, 101, 80.5]) {
-      expect(checkControl(edited((c) => { c.limits.askedCutoff = value; })))
-        .toEqual(['limits.askedCutoff must be a whole number from 0 to 100.']);
     }
   });
 

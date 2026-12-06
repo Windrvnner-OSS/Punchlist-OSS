@@ -12,6 +12,7 @@ export interface MeaningCoverage {
 export interface MeaningRanking {
   result: Result<Map<string, number>>;
   status: MeaningIndexStatus;
+  missingModel?: boolean;
 }
 
 export interface MeaningEncoder {
@@ -95,5 +96,14 @@ export function meaningSession(encoder: MeaningEncoder, retry?: RetryOptions) {
         return vectors;
       });
     },
+  };
+}
+
+export function serialQueue() {
+  let pending: Promise<unknown> = Promise.resolve();
+  return <T>(run: () => Promise<T>): Promise<T> => {
+    const next = pending.then(run);
+    pending = next.then(() => undefined, () => undefined);
+    return next;
   };
 }

@@ -75,7 +75,8 @@ are read and applied in batches, with one state publication per batch.
   `CheckAnswer`, `CheckSuggestion`, `DismissSuggestion`, `ReadSuggestions`,
   `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended),
   `StopDraftAll` (ends the deal's running batch; refused when none runs),
-  `RetryUnresolved` (phrases again the points the preview left out; returns every point in order), `ReadCitedPage`
+  `RetryUnresolved` (searches again for the points the preview left out, then phrases only the unmatched ones),
+  `ReadCitedPage`
   (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
   returning the local PDF path, page count and selected page), `ReadSheet` (deal and document IDs, document name and
   optional worksheet, inclusive row and column bounds and citation, returning display text, coordinates and formatting).
@@ -622,25 +623,20 @@ A deal's checklist is made up of its own item records, linked to the findings an
   If any selected question is no longer settled, none are closed. Each close is one change with one **Undo**.
   `PreviewCloseSettledQuestions` pages the questions it would close and, as `out`, those it leaves out and why.
 - **Add All Unresolved to Q&A…** (`AddUnresolved`) reads the rows again before writing and applies one change with one
-  **Undo**. The fast model phrases a question for each gap or open finding that has no linked question. It works in
+  **Undo**. The fast model phrases questions for gaps and open findings that do not get a link offer. It works in
   parts sized by `inParts`, and each call gets only the shared quiet retry. Points a reply left out are asked again as
   a part; a part that brings nothing is split down to single points. Points still without a question are counted and
   offered with **Retry**.
-  A link from a point to an open question is offered when a person approved it (#88), or under **Already Asked?** when
-  the question passes a keyword confidence and the model confirms it (#1218). Code scores each point's best open
-  question by the share of the point's words that the question names (`askedMatcher`, `src/domain/askedMatch.ts`),
-  with the words the search index keeps (`indexWords`, defined in `src/domain/words.ts` and re-exported by the
-  backend's `words.ts`, which the word index uses: numbers and short words count, filler is left out, plurals are
-  folded). A question is a candidate only when the share reaches `limits.askedCutoff` (`reaches`, whole numbers;
-  `askedCandidates` in `src/app/unresolvedLinks.ts`; a question is a candidate for one point only, ties go to the lower
-  question number). The index's words are reused, not its BM25 ranking: `app` cannot import the backend's
-  `recordSearch.ts`, and a raw BM25 score is not a percentage.
-  The optional port `covers` asks the standard model about all candidates at once, after the points are
-  phrased, in parts like the other batched calls, naming each pair by a neutral tag and sending the texts as
-  written, with no question number; code takes an answer only for an offered tag, once, as true or false
-  (`src/backend/covers.ts`, `confirmedLinks`). `covers` is a yes or no for a pair, where `addresses` gives yes,
-  partly, or no for an answer to a question. No candidate means no call, and a failed or rejected call means no offer.
-  No question is matched to a point by similar words alone.
+  Before phrasing, the model searches eligible open questions through the agent’s Q&A tool (#1961).
+  It proposes a link only when the question clearly asks for exactly what the point lacks. Four workers search
+  points, then code validates the permanent ids in point order and offers each question at most once. Deal status
+  shows how many searches remain. An exhausted
+  search goes to **Retry**, not to phrasing. Preview writes nothing, and one confirmation approves the whole apply.
+  The apply rechecks each link against the exact point and question shown (#88).
+
+  The agent combines keyword and local meaning rankings for Q&A and findings. The existing worker indexes question
+  text and responses, and finding titles and bodies, separately from the document inventory. When the meaning engine
+  is absent, the keyword ranking is used.
 
 ## Q&A log, imports, and the memo
 

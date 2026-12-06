@@ -86,7 +86,7 @@ test('the hosted catalog lists each public entry once', () => {
   expect(new Set(publicNames).size).toBe(publicNames.length);
   expect(described.filter(({ confirms }) => confirms).map(({ name }) => name).sort()).toEqual([
     ...confirming, 'AddFolders', 'UndoLastImport', 'ApplyQaImport', 'CloseSettledQuestions', 'ResolveConflict',
-    'DiscardOperation',
+    'DiscardOperation', 'ApplyUnresolved',
   ].sort());
 }, processTimeout);
 
