@@ -788,8 +788,9 @@ export function nodeDocuments(o: DocumentsOptions) {
   function noteSend(dealId: string, docId: string, outcome: SendOutcome) {
     const record = known(dealId, docId);
     if (!record) return;
-    // a success is journaled even where this PC knows of no failure: another PC's failures may reach it by sync later
-    if (outcome.ok) return say(dealId, { docId, sentOk: true });
+    // an upload that went through is journaled even where this PC knows of no failure: another PC's failures may reach
+    // it by sync later. A stored file reused ends a count already known, and otherwise writes nothing.
+    if (outcome.ok) return outcome.reused && !record.failedSends ? undefined : say(dealId, { docId, sentOk: true });
     say(dealId, { docId, failedSend: { error: outcome.error, service: control.models.service } });
   }
 

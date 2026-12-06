@@ -163,6 +163,14 @@ describe('what the service did with each document sent is reported for that docu
     expect(seen).toEqual([]);
   });
 
+  it('a document already in the store is reported as reused, so a stale rejection can end', async () => {
+    const { keeper } = setup();
+    await keeper.ensure([doc(1)]);
+    const { seen, sent } = reports();
+    await keeper.ensure([{ ...doc(1), sent }]);
+    expect(seen).toEqual([{ ok: true, reused: true }]);
+  });
+
   it('a document that is sent is reported as sent', async () => {
     const { keeper } = setup();
     const { seen, sent } = reports();

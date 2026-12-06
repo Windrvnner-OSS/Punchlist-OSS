@@ -2506,6 +2506,20 @@ describe('a document the service rejects, or whose file cannot be opened, is mar
     expect((await listed(office)).unreadable).toBeDefined();
   });
 
+  it('a stored file reused ends a rejection count, and routine reuse writes nothing', async () => {
+    const { root, office, send, listed } = await scanRoom();
+    const docId = office.docs.records('d1')[0].docId;
+    const journal = path.join(root, 'shared', 'docs-office-d1.jsonl');
+    const [wanted] = await office.docs.wanted('d1', [docId]);
+    wanted.sent?.({ ok: true, reused: true });
+    const quiet = fs.readFileSync(journal, 'utf8');
+    for (let n = 0; n < control.limits.describeTries; n++) await send(refused);
+    expect((await listed(office)).unreadable).toBeDefined();
+    wanted.sent?.({ ok: true, reused: true });
+    expect((await listed(office)).unreadable).toBeUndefined();
+    expect(quiet).not.toContain('sentOk');
+  });
+
   it('a document with no local text is not marked', async () => {
     const { office, send, listed } = await scanRoom();
     office.docs.records('d1')[0].words = [];

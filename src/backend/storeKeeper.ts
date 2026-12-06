@@ -22,7 +22,8 @@ export const fromStoreName = (name: string): { docId: string; name: string } | n
 
 interface Kept { fileId: string; usedAt: string }
 /** what happened when one document was sent: it went, or the service rejected it (#1661) */
-export type SendOutcome = { ok: true } | { ok: false; error: string };
+/** `reused`: the file was already in the store, so nothing was sent this time */
+export type SendOutcome = { ok: true; reused?: true } | { ok: false; error: string };
 export interface WantedDoc {
   docId: string;
   name: string;
@@ -100,6 +101,17 @@ export class StoreKeeper {
       throw e;
     }
   }
+  /** Upload each of these documents and keep where it went; returns the ids of the ones uploaded. */
+  private async uploadAll(docs: WantedDoc[]): Promise<Set<string>> {
+    const uploaded = new Set<string>();
+    for (const d of docs) {
+      const fileId = await this.upload(d);
+      uploaded.add(d.docId);
+      this.kept.set(d.docId, { fileId, usedAt: this.clock() });
+      this.save();
+    }
+    return uploaded;
+  }
   /**
    * Make sure these documents are in the store, uploading the ones that are not, and mark them all as used now.
    * Returns the store's id for each. Fails, uploading and removing nothing, if they cannot all be in the store at once.
@@ -114,10 +126,8 @@ export class StoreKeeper {
         if (want.size > this.limit) throw new Error(`These ${want.size} documents cannot all be loaded at once: the store holds ${this.limit}.`);
         await this.free(short().length, keep);
       }
-      for (const d of short()) {
-        const fileId = await this.upload(d);
-        this.kept.set(d.docId, { fileId, usedAt: this.clock() }); this.save();
-      }
+      const uploaded = await this.uploadAll(short());
+      for (const d of want.values()) if (!uploaded.has(d.docId)) d.sent?.({ ok: true, reused: true });
       const now = this.clock(); const ids: Record<string, string> = {};
       for (const id of want.keys()) { const k = this.kept.get(id)!; k.usedAt = now; ids[id] = k.fileId; }
       this.save();
