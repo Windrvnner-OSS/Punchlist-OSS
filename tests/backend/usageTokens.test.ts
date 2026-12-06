@@ -20,6 +20,11 @@ async function firstPassOf(report: boolean) {
   return result;
 }
 
+// A first pass over the deal below is about 1.8 s of CPU on a quiet machine (no disk flushes), so a loaded CI runner
+// takes it past vitest's 5 s default (5.1 s seen); three busy processes a core reproduce it. Only these tests wait
+// longer.
+const FIRST_PASS_DEADLINE_MS = 20_000;
+
 describe('token usage', () => {
   it('adds the counts a service reports to the line of the call kind and model that made them', async () => {
     const { ai, svc, usage } = await firstPassOf(true);
@@ -34,7 +39,7 @@ describe('token usage', () => {
     // each run's entry carries the same counts as the total
     const entered = usage.flatMap((e) => e.calls).reduce((sum, l) => sum + l.inputTokens, 0);
     expect(entered).toBe(100 * calls);
-  });
+  }, FIRST_PASS_DEADLINE_MS);
 
   it('logs a call that no entry wraps as a run of its own kind', async () => {
     const { ai, svc, usage } = await firstPassOf(true);
@@ -44,14 +49,14 @@ describe('token usage', () => {
     expect(usage.length).toBe(before + 1);
     const own = { kind: 'addresses', calls: 1, inputTokens: 100 };
     expect(usage.at(-1)).toMatchObject({ run: 'addresses', calls: [own] });
-  });
+  }, FIRST_PASS_DEADLINE_MS);
 
   it('counts a call whose service reported nothing as unreported, with no tokens', async () => {
     const { ai, svc } = await firstPassOf(false);
     const lines = ai.usage();
     expect(lines.reduce((sum, l) => sum + l.unreported, 0)).toBe(svc.calls.length);
     expect(lines.reduce((sum, l) => sum + l.inputTokens + l.outputTokens, 0)).toBe(0);
-  });
+  }, FIRST_PASS_DEADLINE_MS);
 });
 
 it('keeps a connector attempt that carried no counts as unreported beside the counts of the one that did', () => {
