@@ -145,7 +145,7 @@ const awsRegionProblem = (value: string) => !value || /^[a-z]{2}(?:-[a-z0-9]+)+-
 
 // ---- the values -----------------------------------------------------------------------------------------------------
 
-const outsideAccess = flag(false, 'Allow outside clients to connect to the test host after rebuilding (#1739).');
+const outsideAccess = flag(false, 'Allow outside clients to connect to the host after rebuilding (#1739).');
 
 const SPEC = {
   firm: {
