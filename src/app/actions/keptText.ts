@@ -55,7 +55,8 @@ export const KeepText = defineAction({
       const kept: Kept = { text, savedAt: store.services.clock.now() };
       if (record) kept.record = record;
       if (base !== undefined) kept.base = base;
-      return { ...map, [key]: kept };
+      map[key] = kept;
+      return map;
     });
     return saved.ok ? ok({ target: key, replaced }) : saved;
   },
@@ -92,9 +93,10 @@ export const DiscardKeptText = defineAction({
   async run(store, { target: key }) {
     let discarded: string | undefined;
     const saved = editLocal(store.services.local, KEPT_TEXT, (stored) => {
-      const { [key]: gone, ...rest } = keptMap(stored);
-      discarded = keptOf(gone)?.text;
-      return rest;
+      const map = keptMap(stored);
+      discarded = keptOf(map[key])?.text;
+      delete map[key];
+      return map;
     });
     if (!saved.ok) return saved;
     return discarded === undefined ? fail(notFound('No text is kept for', key)) : ok({ target: key, text: discarded });

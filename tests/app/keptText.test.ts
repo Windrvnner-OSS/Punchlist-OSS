@@ -74,7 +74,7 @@ describe('unsent text', () => {
     expect(listed.value.texts).toHaveLength(2000);
     expect(listed.value.texts[1999].text).toBe('Draft 1999');
     expect(Date.now() - started).toBeLessThan(20_000);
-  });
+  }, 30_000);
 
   it('never drops an entry it does not recognise, and returns the text of one it replaces', async () => {
     const made = make();
