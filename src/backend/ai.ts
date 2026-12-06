@@ -68,6 +68,7 @@ import { meaningRecords } from './meaningRecords';
 import type { MeaningSearch } from './meaningSearch';
 import { emptyMeaningRanking, rankChatDocuments, rankMeaning, type DocumentRanking } from './meaningRanking';
 import type { DocRecord, Review } from './documents';
+import { unreadableMark } from './placeTimes';
 import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
@@ -4510,7 +4511,7 @@ export function nodeAi(o: AiOptions) {
      * Every checklist item of a deal and how it stands, from what is recorded: no model is asked. The items are the ones
      * `progress` counts, in the same order, so the two always agree. An item no check has reached is `unchecked`. The
      * documents named are the ones read for the item when it came to its result; a check that came to none names none,
-     * and a document the deal no longer has is left out.
+     * and a document the deal no longer has is left out. On a gap, one marked unreadable is named apart, as not read.
      */
     checklist: unreadChecks(async (dealId: string): Promise<Result<ChecklistRow[]>> => {
         const latest = new Map<string, CheckLine>(); let done: string[] | undefined;
@@ -4518,13 +4519,17 @@ export function nodeAi(o: AiOptions) {
         const group = resultGroups(all);
         for (const l of all) { if (l.item) keep(latest, l, group); else if (l.done) done = l.done.items; }
         const recs = o.docs.records(dealId); const name = new Map(recs.map((r) => [r.docId, r.name]));
+        // a document the service rejected on every try, or whose file would not open, was given but not read (#1661)
+        const unreadable = new Set(recs.filter((r) => unreadableMark(r)).map((r) => r.docId));
         return ok((await shownItems(dealId, latest, done)).map(({ id, text }) => {
           const l0 = latest.get(id); const l = l0 && unmoored(l0, (d) => name.has(d)) ? { ...l0, result: 'unsettled' as const, why: UNMOORED } : l0; const settled = !!l?.result && l.result !== 'unsettled';
           const given = settled ? (l!.docs ?? []).filter((d) => name.has(d)) : [];
           const gap = l?.result === 'gap';
+          const unread = gap ? given.filter((d) => unreadable.has(d)) : [];
           return { id, text: l?.text ?? text ?? '', result: !l?.result ? 'unchecked' as const : l.result === 'ok' ? 'satisfied' as const : l.result,
             ...(l?.result === 'finding' && l.finding ? { findingId: l.finding } : {}), ...(l?.result === 'gap' && l.need ? { need: l.need } : {}),
-            docs: given.map((d) => ({ docId: d, name: name.get(d)! })),
+            docs: given.filter((d) => !unread.includes(d)).map((d) => ({ docId: d, name: name.get(d)! })),
+            ...(unread.length ? { unread: unread.map((d) => ({ docId: d, name: name.get(d)! })) } : {}),
             ...(l?.result === 'ok' && l.where?.some((x) => name.has(x.docId))
               ? { sources: placesNamed(l.where, name) }
               : {}),

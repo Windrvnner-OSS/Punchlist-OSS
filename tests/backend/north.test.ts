@@ -319,6 +319,12 @@ describe('the file store', () => {
     expect(north.seen.filter((s) => s.path === `/v1/files/${id}`)).toHaveLength(3);
     await expect(svc.complete({ model: 'fast', prompt: 'q', files: [id] })).resolves.toBe('ok');
   });
+  it('a file North cannot read is a rejection of that file, not an unreachable service (#1661)', async () => {
+    const { svc } = await setUp({ failFile: /Broken/ });
+    const file = { name: 'doc_000000000000000000000003__Broken.pdf', bytes: text('x') };
+    const failure = await svc.upload(file).catch((e) => e);
+    expect(failure).toMatchObject({ code: 'rejected' });
+  });
   it('a file North cannot read fails the upload and is taken out of the store', async () => {
     const { north, svc } = await setUp({ failFile: /Broken/ });
     await expect(svc.upload({ name: 'doc_000000000000000000000003__Broken.pdf', bytes: text('x') })).rejects.toThrow(/could not read .*Broken.pdf: The file could not be parsed/);

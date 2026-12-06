@@ -294,6 +294,8 @@ export interface ChecklistRow {
   findingId?: string;
   need?: string;
   docs: { docId: string; name: string }[];
+  /** on a gap: given documents marked unreadable (`DocListing.unreadable`), so not read and not in `docs` (#1661) */
+  unread?: { docId: string; name: string }[];
   sources?: ChecklistSource[];
   why?: string;
   at?: string;
@@ -451,7 +453,14 @@ export interface RoomMatch { dealId: string; files: number; matched: number }
 export interface DocumentRef { doc: string; docId: string }
 /** One point of an issues list, as `issuesList` reads it. `same`: the finding (`finding`, by id) or the earlier point (`point`, its place in the list) it repeats. */
 export interface IssuePoint { n: string; text: string; title: string; workstream: string; same?: { finding: string } | { point: number } }
-export interface DocListing { docId: string; name: string; folder: string; pages?: number }
+export interface DocListing {
+  docId: string;
+  name: string;
+  folder: string;
+  pages?: number;
+  /** set only when the service rejected the document on every try (#1661) */
+  unreadable?: { at: string; error: string; service: string };
+}
 export interface DraftFamily {
   name: string;
   mode: 'auto' | 'linked';

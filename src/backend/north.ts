@@ -109,7 +109,7 @@ async function waitForProcessing(
   while (status.status !== 'processed') {
     if (status.status === 'error') {
       const detail = status.status_details ? `: ${status.status_details}` : '';
-      throw new Error(`${SERVICE} could not read ${name}${detail}`);
+      throw Object.assign(new Error(`${SERVICE} could not read ${name}${detail}`), { code: 'rejected' });
     }
     if (Date.now() >= until) throw stillProcessing(name, wait);
     status = await poll();
