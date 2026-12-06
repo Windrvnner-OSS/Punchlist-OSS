@@ -108,6 +108,34 @@ async function waitForProcessing(
   }
 }
 
+/** the multipart body of an upload: the file under a name North accepts, a spreadsheet as text */
+async function uploadForm(file: { name: string; bytes: Uint8Array }, convert?: Converter) {
+  const form = new FormData();
+  const { name, blob } = isStorableWorkbook(file.name)
+    ? await workbookUpload(file, convert)
+    : { name: file.name, blob: new Blob([file.bytes as Uint8Array<ArrayBuffer>]) };
+  form.append('file', blob, latinName(name));
+  return form;
+}
+
+/** a dropped connection is tried again until `dropTries`, unless the request was cut off by its own deadline (#1739) */
+function retriesDrop(o: NorthOptions, error: unknown, init: RequestInit, method: string, dropped: number) {
+  const tries = o.dropTries ?? control.limits.dropTries;
+  return !init.signal?.aborted && retryDroppedRequest(error, method) && dropped <= tries;
+}
+
+/** wait for a new upload to be processed, and take it back off North when it never is (#1739) */
+async function processedOrRemoved(
+  uploaded: UploadedFile, name: string, wait: number, poll: () => Promise<UploadedFile>, remove: () => Promise<void>,
+) {
+  try {
+    await waitForProcessing(uploaded, name, wait, poll);
+  } catch (error) {
+    await remove().catch(() => undefined);
+    throw error;
+  }
+}
+
 type NorthService = ModelService & {
   chat(input: Parameters<ModelService['complete']>[0] & Partial<ConverseInput>, report?: ReportUse): Promise<Conversed>;
   agentTools(): Promise<string[]>;
@@ -140,8 +168,7 @@ export function northService(o: NorthOptions): NorthService {
         if (r.ok) return (await r.json()) as T;
       } catch (e) {
         if (e instanceof SyntaxError) throw e;
-        if (!init.signal?.aborted && retryDroppedRequest(e, method)
-          && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
+        if (retriesDrop(o, e, init, method, ++dropped)) {
           await sleep(doubled(1000, dropped - 1));
           continue;
         }
@@ -218,21 +245,12 @@ export function northService(o: NorthOptions): NorthService {
       return { text, conversation: r.conversation_id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}) };
     },
     async upload(file) {
-      const form = new FormData();
-      const { name, blob } = isStorableWorkbook(file.name)
-        ? await workbookUpload(file, o.convert)
-        : { name: file.name, blob: new Blob([file.bytes as Uint8Array<ArrayBuffer>]) };
-      form.append('file', blob, latinName(name));
-      const uploaded = await call<UploadedFile>('POST', '/v1/files', form, false);
-      try {
-        await waitForProcessing(uploaded, file.name, processWait(o), async () => {
-          await sleep(o.pollMs ?? 1000);
-          return call('GET', `/v1/files/${encodeURIComponent(uploaded.id)}`);
-        });
-      } catch (error) {
-        await this.remove(uploaded.id).catch(() => undefined);
-        throw error;
-      }
+      const uploaded = await call<UploadedFile>('POST', '/v1/files', await uploadForm(file, o.convert), false);
+      const poll = async () => {
+        await sleep(o.pollMs ?? 1000);
+        return call<UploadedFile>('GET', `/v1/files/${encodeURIComponent(uploaded.id)}`);
+      };
+      await processedOrRemoved(uploaded, file.name, processWait(o), poll, () => this.remove(uploaded.id));
       return uploaded.id;
     },
     async remove(fileId) {
