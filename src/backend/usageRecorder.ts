@@ -1,8 +1,16 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { control } from '../control';
 import type { UsageEntry, UsageFilter, UsageLine, UsageRun, UsageWriteFailure } from '../ports/usage';
 import type { ModelService, TokenUse } from './service';
 import { addToTally } from './usageCount';
 import { matchesUsage, usageLog } from './usageLog';
+
+/** Decision: token logging has one switch, `debug.usageLog`, on by default; off, runs are not written to the log. */
+export function usageWhenOn(write: (entry: UsageRun) => void): (entry: UsageRun) => void {
+  return (entry) => {
+    if (control.debug.usageLog) write(entry);
+  };
+}
 
 type Tally = Map<string, UsageLine>;
 type Folder = Parameters<typeof usageLog>[0];
