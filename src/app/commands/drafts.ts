@@ -14,7 +14,7 @@ import { Question, QuestionId, DealId, Source, wordingHash , localYmd, Finding }
 import { setResponse, setQuestionStatus, isDraftStale } from '../../domain/transitions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { changedElsewhere } from '../changedElsewhere';
-import { DRAFT_ENDED } from '../draftEnded';
+import { DRAFT_ENDED, endedError } from '../draftEnded';
 import { recordFailure } from '../failureLog';
 import type { Services } from '../../ports';
 
@@ -24,6 +24,17 @@ const TOO_LONG = 'The drafted response is longer than one cell holds, so it was 
 function logDraftFailure(services: Services, questionId: string, cause: string): string {
   const kept = recordFailure(services.local, { at: services.clock.now(), what: 'draft', id: questionId, cause });
   return kept.ok ? '' : ` (the failure log could not be written: ${kept.error.message})`;
+}
+
+/**
+ * A draft whose reply could not be saved is a failed draft: its refusal goes to the failure log (when on).
+ * Returns the reason to show, with a note if the log itself could not be written.
+ */
+export function unsavedDraftWhy(services: Services, reply: { cmd: { name: string }; input: unknown; why?: string }) {
+  if (reply.cmd.name !== 'ApplyDraft') return reply.why;
+  const { questionId } = reply.input as { questionId: string };
+  const unwritten = logDraftFailure(services, questionId, endedError(undefined, reply.why));
+  return unwritten ? `${reply.why ?? DRAFT_ENDED}${unwritten}` : reply.why;
 }
 
 const Target = z.object({ dealId: DealId, questionId: QuestionId });
