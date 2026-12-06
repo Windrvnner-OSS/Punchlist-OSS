@@ -86,7 +86,7 @@ import { indexCommittedFolders } from './indexing';
 import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
-import { logDraftFailure } from './commands/drafts';
+import { unsavedDraftWhy } from './commands/drafts';
 
 type Listener = (s: State) => void;
 
@@ -1046,15 +1046,9 @@ export class Store {
     const w = this.waitingReplies.get(requestOpId); if (!w) return;
     const key = replyKey(w.input); const entries = [...this.unwritten].filter(([, k]) => k === key).map(([id]) => id);
     for (const id of entries) this.unwritten.delete(id);                             // left pending in the journal, for the next start
-    this.stoppedReplies.set(requestOpId, { cmd: w.cmd, input: w.input, last: w.last, why: w.why, entries });
-    this.logUnsavedDraft(w);
+    const why = unsavedDraftWhy(this.services, w);
+    this.stoppedReplies.set(requestOpId, { cmd: w.cmd, input: w.input, last: w.last, why, entries });
     this.endWait(requestOpId);
-  }
-  /** A draft whose reply could not be saved is a failed draft: its refusal goes to the failure log. */
-  private logUnsavedDraft(reply: WaitingReply) {
-    if (reply.cmd.name !== 'ApplyDraft') return;
-    const cause = endedError(undefined, reply.why);
-    logDraftFailure(this.services, (reply.input as { questionId: string }).questionId, cause);
   }
   private endWait(requestOpId: string) {
     this.waitingReplies.delete(requestOpId); this.pulse();
