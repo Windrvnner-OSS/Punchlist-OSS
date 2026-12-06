@@ -51,6 +51,13 @@ const listRemovalByNumber = z.strictObject({
   list: z.number().int().positive().describe('The issues list number shown by findings or import issues --preview'),
 });
 
+/** What the folders flag takes, since a caller types it as a JSON list. */
+const FOLDER_LIST = 'as a JSON list such as [{"path": "C:/Deal/Legal", "label": "Legal"}]';
+const FOLDERS_FLAG = {
+  deal: `The data room folders to add to the deal, ${FOLDER_LIST}`,
+  add: `The folders to add, ${FOLDER_LIST}`,
+};
+
 export function hostedInput(entry: HostedEntry): z.ZodType {
   if (entry.name === 'RemoveIssuesList') {
     const byFile = z.strictObject({
@@ -68,8 +75,10 @@ export function hostedInput(entry: HostedEntry): z.ZodType {
   if (!omitted) return entry.input.strict();
   const shape: Record<string, z.ZodType> = { ...entry.input.shape };
   for (const field of omitted) delete shape[field];
-  if (entry.name === 'CreateDeal') shape.folders = z.array(TypedFolderInput).default([]);
-  if (entry.name === 'AddFolders') shape.folders = z.array(TypedFolderInput).min(1);
+  if (entry.name === 'CreateDeal') {
+    shape.folders = z.array(TypedFolderInput).default([]).describe(FOLDERS_FLAG.deal);
+  }
+  if (entry.name === 'AddFolders') shape.folders = z.array(TypedFolderInput).min(1).describe(FOLDERS_FLAG.add);
   if (entry.name === 'AcceptDraft') shape.replacement = replacement;
   return z.strictObject(shape);
 }
