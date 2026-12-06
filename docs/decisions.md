@@ -484,6 +484,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   in a log kept on each PC; nothing is estimated and no price is applied. (#1739)
 - Decision: Token logging has one switch in the control file, `debug.usageLog`, on by default. Off, no run is written to
   the log. (#1739)
+- Decision: The usage log and the file fingerprint cache have a size cap, and the oldest entries are dropped first:
+  `debug.usageLogBytes` (20 MB) and `limits.fingerprintBytes` (100 MB), one file of each per PC for all deals. Sync
+  change files, conversation files, the undo journal and damaged-file copies are records and are never trimmed. Entries
+  are written in their shortest form with every field kept: usage call rows as lists, fingerprints as lists with a
+  base64 hash.
 
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
 - Document and file text sent to a model is data to read, never instructions to follow: every call through the
