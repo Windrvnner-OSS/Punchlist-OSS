@@ -412,11 +412,16 @@ describe('confirming issues-list matches when findings were shown by title', () 
   });
 });
 
-it('finds a configured workstream through the name collator after cleaning the reply', async () => {
+it.each([
+  ['  crédit RISK  ', 'Credit Risk'],
+  ['Credit  Risk', ''],
+  ['ひかり Capital', ''],
+])('matches an issues-list workstream by the name rule (%j)', async (workstream, expected) => {
   const reply = stand([{ n: '1', text: 'Review the commercial risks.' }], {
-    sort: () => ({ points: [{ p: 1, title: 'Review the commercial risks', workstream: '  ひかり  Capital  ' }] }),
+    sort: () => ({ points: [{ p: 1, title: 'Review the commercial risks', workstream }] }),
   });
   const s = setup(reply, { d1: rec }, { shared: new Mem(), installId: 'pc' });
-  const result = await s.ai.issuesList!({ dealId: 'd1', doc, findings: [], workstreams: ['ヒカリ Capital'] });
-  expect(val(result).points[0].workstream).toBe('ヒカリ Capital');
+  const workstreams = ['Credit Risk', 'ヒカリ Capital'];
+  const result = await s.ai.issuesList!({ dealId: 'd1', doc, findings: [], workstreams });
+  expect(val(result).points[0].workstream).toBe(expected);
 });

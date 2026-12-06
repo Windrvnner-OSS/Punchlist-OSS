@@ -65,6 +65,8 @@ import { SetQaLogFolder } from '../../src/app/actions/setQaLogFolder';
 import { RetryQaLog } from '../../src/app/actions/retryQaLog';
 import { Model } from '../../src/app/actions/model';
 import { SignIn } from '../../src/app/actions/signIn';
+import { DiscardKeptText, KeepText, ReadKeptText } from '../../src/app/actions/keptText';
+import { StopHost } from '../../src/app/actions/stopHost';
 import { TeamFolder } from '../../src/app/actions/teamFolder';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { dealQuestions } from '../../src/app/state';
@@ -198,6 +200,23 @@ const settingsRows = (): Row[] => [
   {
     action: SignIn, refusal: 'no sign-in operation selected', expected: { kind: 'invalid' },
     run: async () => refusal(await SignIn.run(make().store, {})),
+  },
+  {
+    action: StopHost, refusal: 'direct catalog dispatch instead of the CLI lifecycle method',
+    expected: { kind: 'rejected', reason: 'unavailable' },
+    run: async () => refusal(await StopHost.run(make().store, {})),
+  },
+  {
+    action: KeepText, refusal: 'empty text', expected: { kind: 'invalid' },
+    run: async () => refusal(await KeepText.run(make().store, { target: 'deal:new', text: '' })),
+  },
+  {
+    action: ReadKeptText, refusal: 'a target nobody kept', expected: { kind: 'notFound' },
+    run: async () => refusal(await ReadKeptText.run(make().store, { target: 'deal:new' })),
+  },
+  {
+    action: DiscardKeptText, refusal: 'a target nobody kept', expected: { kind: 'notFound' },
+    run: async () => refusal(await DiscardKeptText.run(make().store, { target: 'deal:new' })),
   },
   {
     action: TeamFolder, refusal: 'a backend without a shared folder service', expected: MISSING,

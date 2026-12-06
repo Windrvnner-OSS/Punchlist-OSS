@@ -33,9 +33,11 @@ test.each([
 test('edit finding help lists only its snapshot flag', async () => {
   const { go, out } = runner();
   expect(await go('edit', 'findings', '--help')).toBe(0);
+  const snapshotShape = '{"title": "string", "workstream": "string", "body": ["string"]}';
   expect(out.join('').match(/^ +--base .*$/gm)).toEqual([
-    expect.stringContaining('--base <text>'),
+    expect.stringContaining('--base <JSON>'),
   ]);
+  expect(out.join('')).toContain(`JSON shape: ${snapshotShape}`);
 });
 
 test('a supplied snapshot fills omitted fields without reading a later version', async () => {

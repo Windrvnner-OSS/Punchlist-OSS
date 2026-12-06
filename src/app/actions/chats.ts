@@ -78,7 +78,7 @@ export const Chats = defineAction({
   input: z.strictObject({
     deal: dealField.optional(),
     allDeals: z.boolean().optional().describe('List chats across all deals and Home'),
-    text: z.string().optional().describe('Match the start of words in the chat'),
+    text: z.string().optional().describe('A phrase from a word start in one chat message'),
     chat: z.string().min(1).optional().describe('The chat number or key to read'),
     page: pageField,
   }),

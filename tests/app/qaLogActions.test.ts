@@ -68,7 +68,8 @@ describe('updating the log', () => {
     expect(result).toEqual({
       kind: 'updated',
       path: PATH,
-      counts: { unmerged: 0, changed: 0, added: QUESTIONS - LOGGED_QUESTIONS, answered: 0, updated: 0 },
+      counts: { unmerged: 0, changed: 0, added: QUESTIONS - LOGGED_QUESTIONS, answered: 0, updated: 0, unread: 0 },
+      unread: [],
       clashed: 0,
     });
     expect(saves).toHaveLength(1);

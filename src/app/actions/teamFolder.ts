@@ -7,7 +7,9 @@ export const TeamFolder = defineAction({
   description: 'Read or switch the Punchlist folder on this PC. Example: {}.',
   confirms: false,
   input: z.strictObject({
-    folder: z.string().min(1).optional().describe('The absolute path of an existing Punchlist folder'),
+    folder: z.string().min(1).optional().describe(
+      'Absolute path. First setup can use an empty folder or create it. A replacement must hold Punchlist records.',
+    ),
   }),
   async run(store, { folder }) {
     const { place } = store.services;

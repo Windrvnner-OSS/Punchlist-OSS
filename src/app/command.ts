@@ -33,7 +33,17 @@ export interface Remove { kind: RecordKind; id: string; rev: number | null; reso
 
 export interface AuditDraft { kind: AuditKind; recordId: string; dealId: string; field?: string; from?: unknown; to?: unknown; text?: string; ref?: { questionId?: string; findingId?: string; doc?: string }; undoes?: string }
 
+export type CreatedRecord = { id: string; number?: number };
+export type CommandReceipt = { opId: string; unchanged?: boolean; created?: CreatedRecord };
+
+/** Describe the successful command without another read of mutable records. */
+export function receiptOf(opId: string, created: CreatedRecord | undefined): CommandReceipt {
+  return created ? { opId, created } : { opId };
+}
+
 export interface Plan {
+  /** The identity returned for a command that creates one record, only after the write commits. */
+  created?: CreatedRecord;
   dealId?: string;
   upserts: Upsert[];
   removes?: Remove[];

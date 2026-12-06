@@ -37,3 +37,13 @@ test('numbers deal and Home chats separately in creation order, excluding record
   }
   expect(chatRows({ ...state, deals: {} }, { allDeals: true }).map(({ key }) => key)).toEqual(['all:c0001']);
 });
+
+test('chat search uses the written text of each message, not the one-line preview or adjacent messages', () => {
+  const { store } = make();
+  store.publishThread('all:c0001', [message(1, 'Résumé  covenant'), message(2, 'scope details')]);
+  store.publishThread('all:c0002', [message(3, 'Résumé covenant for the lenders')]);
+  const keys = (text: string) => chatRows(store.get(), { allDeals: true, text }).map(({ key }) => key);
+  expect(keys('RESUME COVENANT')).toEqual(['all:c0002']);
+  expect(keys('resume  covenant')).toEqual(['all:c0001']);
+  expect(keys('covenant scope')).toEqual([]);
+});

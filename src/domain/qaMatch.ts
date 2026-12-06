@@ -53,7 +53,9 @@ function lookupSender<Q extends MatchQuestion>(rows: MatchRow[], questions: Q[],
 /** a text's forms as the file holds it (`fileForms`), keyed by which form each is: the same text shares a key */
 export const formKeys = (text: string) => fileForms(text).map((form, which) => `${which}:${form}`);
 /** one pass of the lookup: a sender tier (-1: a row or question naming no one) and whether the number must match */
-type Pass = { tier: number; sameNumber: boolean };
+type RowPass = { tier: number; sameNumber: boolean };
+type RowOf<Q> = (q: Q) => Pick<MatchRow, 'text' | 'n'> | undefined;
+type Pass<Q> = RowPass & { rowOf: RowOf<Q> };
 /** a place in an index: a text form, a sender, and the number when the pass needs it */
 const placeKey = (form: string, name: string, n: number | null) => `${form}\u0000${name}\u0000${n ?? ''}`;
 
@@ -80,26 +82,32 @@ const rowName = (row: MatchRow, tier: number, sender: SenderOfName) => {
  * them), sender and number, so that the first question not yet taken is the row's: thousands of rows match quickly.
  */
 function indexForPass<Q extends MatchQuestion>(
-  questions: Q[], senders: SenderOf<Q>[], pass: Pass, sender: SenderOfName,
+  questions: Q[], senders: SenderOf<Q>[], pass: Pass<Q>, sender: SenderOfName,
 ): Map<string, number[]> {
   const index = new Map<string, number[]>();
   for (const [at, q] of questions.entries()) {
-    for (const form of formKeys(q.text)) {
+    const row = pass.rowOf(q);
+    if (!row || (pass.sameNumber && row.n == null)) continue;
+    for (const form of formKeys(row.text)) {
       for (const name of questionNames(q, senders, pass.tier, sender)) {
-        const key = placeKey(form, name, pass.sameNumber ? q.n : null);
-        const list = index.get(key);
-        if (list) list.push(at);
-        else index.set(key, [at]);
+        const key = placeKey(form, name, pass.sameNumber ? row.n : null);
+        addIndexedPlace(index, key, at);
       }
     }
   }
   return index;
 }
 
+function addIndexedPlace(index: Map<string, number[]>, key: string, position: number) {
+  const places = index.get(key);
+  if (places) places.push(position);
+  else index.set(key, [position]);
+}
+
 type Candidates = { places: number[]; next: number };
 /** a row's candidates in a pass: worked out once for all rows that look the same up */
 function candidatesFor(
-  index: Map<string, number[]>, cache: Map<string, Candidates>, row: MatchRow, pass: Pass, sender: SenderOfName,
+  index: Map<string, number[]>, cache: Map<string, Candidates>, row: MatchRow, pass: RowPass, sender: SenderOfName,
 ) {
   const name = rowName(row, pass.tier, sender);
   const keys = formKeys(row.text).map((form) => placeKey(form, name, pass.sameNumber ? row.n : null));
@@ -117,10 +125,18 @@ function candidatesFor(
  * The order the lookup tries: every sender tier with the row's number, then every sender tier without it, and only then
  * a row or question naming no one, with the number and then without. A known sender comes first, so a row naming no
  * one never takes a question from its own sender's row; within that, the number comes first, so a renumbered question
- * keeps its row (docs/decisions.md).
+ * keeps its row (docs/decisions.md). An exact match on the recorded workbook number and wording comes before an
+ * app-number match. With no matching number, prefer current wording (#1932).
  */
-const passesFor = <Q extends MatchQuestion>(senders: SenderOf<Q>[]) => [[...senders.keys()], [-1]]
-  .flatMap((tiers) => [true, false].flatMap((sameNumber) => tiers.map((tier) => ({ tier, sameNumber }))));
+function passesFor<Q extends MatchQuestion>(senders: SenderOf<Q>[], lastRow?: RowOf<Q>): Pass<Q>[] {
+  const current: RowOf<Q> = (q) => q;
+  const numbered = lastRow ? [lastRow, current] : [current];
+  const unnumbered = lastRow ? [current, lastRow] : [current];
+  return [[...senders.keys()], [-1]].flatMap((tiers) => [
+    ...numbered.flatMap((rowOf) => tiers.map((tier) => ({ tier, sameNumber: true, rowOf }))),
+    ...unnumbered.flatMap((rowOf) => tiers.map((tier) => ({ tier, sameNumber: false, rowOf }))),
+  ]);
+}
 
 /**
  * Which question each row is, by row index: the XLOOKUP of the merge (docs/decisions.md). Rows look up questions in
@@ -131,12 +147,13 @@ const passesFor = <Q extends MatchQuestion>(senders: SenderOf<Q>[]) => [[...send
  */
 export function matchQuestions<Q extends MatchQuestion>(
   rows: MatchRow[], pools: Q[][], senders: SenderOf<Q>[] = OWN_SENDER,
+  lastRow?: RowOf<Q>,
 ): Map<number, string> {
   const questions = pools.flat();
   const sender = lookupSender(rows, questions, senders);
   const matched = new Map<number, string>();
   const taken = new Set<string>();
-  for (const pass of passesFor(senders)) {
+  for (const pass of passesFor(senders, lastRow)) {
     const index = indexForPass(questions, senders, pass, sender);
     const cache = new Map<string, Candidates>();
     for (const [idx, row] of rows.entries()) {

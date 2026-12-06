@@ -17,13 +17,13 @@ export const fixtureStamp = (bytes: Uint8Array) => createHash('sha256').update(b
 const encode = (grid: string[][]) => new TextEncoder().encode(JSON.stringify(grid));
 export const originalStamp = fixtureStamp(encode([columns, ...LOG]));
 
-export function files(over: Partial<QaLogFiles> = {}) {
+export function files(over: Partial<QaLogFiles> = {}, initial = [columns, ...LOG]) {
   const saves: Parameters<QaLogFiles['save']>[0][] = [];
   const reads: Parameters<QaLogFiles['read']>[0][] = [];
   const made: Parameters<QaLogFiles['create']>[0][] = [];
   const key = ({ folder, file }: { folder: string; file: string }) => JSON.stringify([folder, file]);
   const written = new Map<string, string[][]>();
-  const grid = (at: Parameters<QaLogFiles['stamp']>[0]) => written.get(key(at)) ?? [columns, ...LOG];
+  const grid = (at: Parameters<QaLogFiles['stamp']>[0]) => written.get(key(at)) ?? initial;
   const stamp = (at: Parameters<QaLogFiles['stamp']>[0]) => {
     const created = made.find((item) => key(item) === key(at));
     return fixtureStamp(created && !written.has(key(at)) ? created.bytes : encode(grid(at)));

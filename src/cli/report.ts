@@ -1,4 +1,5 @@
 import type { Writable } from 'node:stream';
+import { SERVICE } from '../control';
 import type { ActionOutcome } from '../app/dispatchCatalog';
 import { fail, invalid, type Failure, type Result } from '../domain/result';
 import { EXIT, render, type DealLabel, type Format, type RenderOptions } from './output';
@@ -16,6 +17,7 @@ export function wantsJson(argv: string[]): boolean {
 
 export interface Reporter {
   format: Format;
+  signInWait(): void;
   /** Print a result and return its exit code. */
   show(command: string, label: DealLabel | null, outcome: Result<ActionOutcome>, options?: RenderOptions): number;
   /** Print a command used wrongly and return exit code 2. */
@@ -36,6 +38,9 @@ export function reporter(io: { stdout: Writable; stderr: Writable }, format: For
   });
   return {
     format,
+    signInWait() {
+      io.stderr.write(`Waiting for ${SERVICE} sign-in. Run punchlist login in another terminal or press Ctrl-C.\n`);
+    },
     show,
     usage,
     inputFailure: (command, label, error) => error.kind === 'invalid'

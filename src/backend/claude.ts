@@ -9,24 +9,18 @@
  * The key is given by the caller and never written anywhere. Light by default: every tier goes to Haiku, as live tests
  * use; `routing` sends fast, standard and thorough to Haiku, Sonnet and Opus.
  */
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
-import type { ModelService, ReportUse } from './service';
+import { withJoinedShared, type ModelService, type ReportUse } from './service';
 import type { SignInToken } from './signInToken';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
-import { retryDroppedRequest } from './requestRetry';
-import { commentLine } from './commentLines';
-import { COMMENT_WORKBOOK, sheetComments } from './sheetComments';
+import { busy, requestAborted, retryDroppedRequest } from './requestRetry';
+import { storable } from './modelDocuments';
 
 /** the current Claude models for the three tiers (the control file can pass others in `models`) */
 export const CLAUDE_MODELS = { fast: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', thorough: 'claude-opus-5-5' };
 const NAMES: Record<string, string> = { 'claude-haiku-5-5': 'Claude Haiku 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-opus-5-5': 'Claude Opus 5.5' };
-/** Workbook names that storable reads as a grid. CSV is already text. */
-export const isStorableWorkbook = (name: string): boolean => /\.(xlsx|xlsm|xlsb|xls|ods)$/i.test(name);
 
 export interface ClaudeOptions {
   /** the API key, or where the person's signed-in key comes from (src/backend/signInToken.ts): calls wait while there is none */
@@ -60,8 +54,6 @@ export interface ClaudeUse { calls: number; input: number; output: number; byMod
 
 /** a failure the app shows as "cannot be reached, retrying" rather than as one answer that failed */
 const unreachable = (e: unknown) => Object.assign(new Error(`${SERVICE} could not be reached: ${(e as Error).message}`), { code: 'unreachable' });
-/** a timeout (408), a rate limit (429), an overload (529) or a server error (500 and up): the service is there but cannot answer now */
-const busy = (status: number | undefined) => status === 408 || status === 429 || (status !== undefined && status >= 500);
 
 /** The SDK propagates middleware errors of this type immediately, leaving its HTTP retry rules in place. */
 class RequestEnded extends Error {
@@ -70,38 +62,32 @@ class RequestEnded extends Error {
   }
 }
 
-function requestAborted(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if (error.name === 'AbortError' || error.name === 'TimeoutError') return true;
-  const failure = error as { cause?: { code?: unknown }; code?: unknown };
-  const code = failure.cause?.code ?? failure.code;
-  return code === 'UND_ERR_HEADERS_TIMEOUT' || code === 'UND_ERR_BODY_TIMEOUT';
-}
-
 /** Undici reports a lost response body as a terminated stream. */
 const replyDropped = (error: unknown) => error instanceof TypeError && error.message === 'terminated';
 
 function requestRetries(timeoutMs: number): Middleware {
-  return async (request, next) => {
+  return async (request, next, { options }) => {
     const deadline = AbortSignal.timeout(timeoutMs);
     const signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
     const method = request.method ?? 'GET';
+    const inference = method === 'POST' && options?.path === '/v1/messages';
+    const readInsideAttempt = inference || method === 'GET' || method === 'DELETE';
     try {
       return await untilAbort(signal, async () => {
         const response = await next({ ...request, signal });
-        if (response.ok && response.body && (method === 'GET' || method === 'DELETE')) return finishRead(response);
+        if (response.ok && response.body && readInsideAttempt) return finishRead(response);
         return response;
       });
     } catch (error) {
-      if (!signal.aborted && !requestAborted(error) && retryDroppedRequest(error, method)) throw error;
+      if (!signal.aborted && retryDroppedRequest(error, method, inference)) throw error;
       // No cause: the SDK inspects causes for fetch failures and kicks off its own retry.
       throw new RequestEnded(error);
     }
   };
 }
 
-/** Read successful GET/DELETE replies inside the SDK attempt so a dropped body uses the same retry budget as a drop
- * before headers. The SDK can still parse the complete response. */
+/** Read successful bodies inside the SDK attempt when they can be retried after a drop. The SDK can still parse
+ * the complete response. */
 async function finishRead(response: Response): Promise<Response> {
   let body: ArrayBuffer;
   try {
@@ -122,33 +108,6 @@ function untilAbort<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
     signal.addEventListener('abort', cancel, { once: true });
     void run().then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel));
   });
-}
-
-/** a spreadsheet as text Claude can read: each sheet under its name, one row a line, cells split by tabs */
-async function sheetText(convert: Converter, file: { name: string; bytes: Uint8Array }): Promise<string> {
-  if (!convert.sheets) throw new Error(`${file.name} is a spreadsheet, and this converter cannot read one`);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-claude-'));
-  try {
-    const at = path.join(dir, path.basename(file.name)); fs.writeFileSync(at, file.bytes);
-    const sheets = await convert.sheets(at, true);
-    const grid = sheets.map((sheet) =>
-      `Sheet "${sheet.name}"\n${sheet.grid.map((row) => row.join('\t')).join('\n')}`).join('\n\n');
-    const comments = COMMENT_WORKBOOK.test(file.name) ? sheetComments(file.bytes) : [];
-    if (!comments.length) return grid;
-    const lines = comments.map((comment) => commentLine(`${comment.sheet}!${comment.cell}`, comment));
-    return `${grid}\n\nComments\n${lines.join('\n')}`;
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-}
-
-/** what goes into the store for a file: a PDF as it is, a spreadsheet as text, any other text as it is */
-export async function storable(file: { name: string; bytes: Uint8Array }, convert?: Converter): Promise<{ bytes: Uint8Array; type: string }> {
-  if (file.bytes[0] === 0x25 && file.bytes[1] === 0x50 && file.bytes[2] === 0x44 && file.bytes[3] === 0x46) return { bytes: file.bytes, type: 'application/pdf' };   // %PDF
-  if (isStorableWorkbook(file.name)) {
-    if (!convert) throw new Error(`${file.name} is a spreadsheet, and there is no converter to read it with`);
-    return { bytes: new TextEncoder().encode(await sheetText(convert, file)), type: 'text/plain' };
-  }
-  try { new TextDecoder('utf-8', { fatal: true }).decode(file.bytes); } catch { throw new Error(`${SERVICE} cannot read ${file.name}: only PDFs, text and spreadsheets`); }
-  return { bytes: file.bytes, type: 'text/plain' };
 }
 
 /** the text calls repeat, as the first block of a message, marked so that the service caches it up to here */
@@ -172,6 +131,15 @@ const oneShotRequest = (
 /** every input token of a reply, cache reads and writes included (the service reports them apart) */
 const inputTokensOf = (u: Anthropic.Usage) =>
   u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+
+/** Cut-off text belongs to the caller's recovery path, not to a completed turn. */
+function checkStop(reason: Anthropic.Message['stop_reason'], text: string, maxTokens: number): void {
+  if (reason === 'refusal') throw new Error(`${SERVICE} declined to answer this`);
+  if (reason === 'max_tokens') throw cutOff(`${SERVICE}'s reply was cut off at ${maxTokens} tokens`, text);
+  if (reason === 'model_context_window_exceeded') {
+    throw cutOff(`${SERVICE}'s reply was cut off at the context limit`, text);
+  }
+}
 
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
   // one client per key: a new key from a sign-in makes a new client, and a refused key asks for a sign-in and waits
@@ -235,7 +203,6 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   };
   return {
     use,
-    ...(o.transport ? {} : { cachesPrefix: true }),
     // listing one model needs the key and runs nothing
     async checkSignIn() {
       try {
@@ -245,26 +212,29 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     outputLimit: () => MAX_TOKENS,
     inputLimit: () => MAX_INPUT,
-    async whoami() { if (!o.who) throw new Error('the Anthropic API does not say who is signed in'); return { name: o.who }; },
+    async whoami() {
+      if (!o.who) throw new Error(`${SERVICE} does not say who is signed in`);
+      return { name: o.who };
+    },
     async models() {
       const ids = o.routing ? [tiers.fast, tiers.standard, tiers.thorough] : [tiers.fast];
       const models = [...new Set(ids)].map((id) => ({ id, name: NAMES[id] ?? id }));
       return o.routing ? { models, default: tiers.standard, ...tiers } : { models, default: tiers.fast, fast: tiers.fast, standard: tiers.fast, thorough: tiers.fast };
     },
-    async complete(input, report) {
+    async complete(input, report, recordPromptChars) {
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
       const model = pick(input.model); use.calls++; use.byModel[model] = (use.byModel[model] ?? 0) + 1;
       const docs = documents(input.files);
       let r: Anthropic.Message;
       try {
-        r = await send(oneShotRequest(model, input, docs, MAX_TOKENS));
+        const requestInput = o.transport ? withJoinedShared(input, recordPromptChars) : input;
+        r = await send(oneShotRequest(model, requestInput, docs, MAX_TOKENS));
       } catch (e) { return failed(e); }
       countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       use.log.push({ ask: input.prompt.split('\n').find((l) => /\?|Reply as JSON/.test(l))?.slice(0, 160) ?? input.prompt.slice(0, 160), files: (input.files ?? []).map((id) => names.get(id) ?? id), reply: text.slice(0, 1500) });
       if (use.log.length > 200) use.log.shift();
-      if (r.stop_reason === 'refusal') throw new Error(`${SERVICE} declined to answer this`);
-      if (r.stop_reason === 'max_tokens') throw cutOff(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);
+      checkStop(r.stop_reason, text, MAX_TOKENS);
       return text;
     },
     // The Anthropic API keeps no conversation, so this connector keeps each one itself, in memory, and resends it with
@@ -293,8 +263,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       } catch (e) { return failed(e); }
       const tokens = countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
-      if (r.stop_reason === 'refusal') throw new Error(`${SERVICE} declined to answer this`);
-      if (r.stop_reason === 'max_tokens') throw cutOff(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);
+      checkStop(r.stop_reason, text, MAX_TOKENS);
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
       const kept: Anthropic.ContentBlockParam[] = [...(text ? [{ type: 'text' as const, text }] : []), ...calls.map((x): Anthropic.ToolUseBlockParam => ({ type: 'tool_use', id: x.id, name: x.name, input: x.args }))];
       c.messages = [...messages, { role: 'assistant', content: kept.length ? kept : '(no reply)' }];   // kept only once the turn is whole; an empty turn is refused by the API

@@ -35,7 +35,7 @@ import {
 } from './operationControls';
 import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
-import { commandParseFailure, type Command, type Plan, type PlanCtx } from './command';
+import { commandParseFailure, receiptOf, type Command, type CommandReceipt, type Plan, type PlanCtx } from './command';
 import { OperationRetry } from './operationRetry';
 import { operationFailureNotices } from './operationNotice';
 import {
@@ -44,11 +44,11 @@ import {
 import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
 import type { SuggestedEntry } from '../domain/suggested';
-import { noteWithCopies, schemaOfKind } from './storeRecords';
+import { conflictOf, schemaOfKind, shownLoadedRecord } from './storeRecords';
 import { bucketOf, conflictFor, putConflict, type ConflictBuckets } from './recordBuckets';
 import { PeerReloads } from './peerReloads';
 import {
-  type State, type Message, type PageState, type RecordConflict,
+  type State, type Message, type PageState,
   initialState, FIRM, versionsWord, deleteWaits, storedConflict,
 } from './state';
 import {
@@ -63,10 +63,10 @@ import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
 import type { Services } from '../ports';
-import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
+import type { Transaction, Loaded, CheckSummary } from '../ports';
 import { ok, fail, errorText, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
 import {
-  Operation, type AuditEntry, Deal, Question, Finding, Tombstone, CURRENT_SCHEMA, CLASH_KINDS,
+  Operation, type AuditEntry, Deal, Question, Finding, CURRENT_SCHEMA, CLASH_KINDS,
   memberId, type RecordKind, type Folder,
 } from '../domain/model';
 import { keepUnseen } from './recovered';
@@ -86,6 +86,7 @@ import { indexCommittedFolders } from './indexing';
 import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
+import { unsavedDraftWhy } from './commands/drafts';
 
 type Listener = (s: State) => void;
 
@@ -379,8 +380,9 @@ export class Store {
       ...(sticky === 'stays' || sticky === 'kept' ? { stays: true } : {}),
       ...(sticky === 'kept' ? { kept: true } : {}),
     }];
-    // Keep at most three transient notices. Undo is also available from the journal.
-    while (list.length > 3) {
+    // Keep at most three transient notices. Undo is also available from the journal. The host holds its notices, so
+    // none is pushed out before a later command reads or runs it (#1739).
+    while (!this.toastsHeld && list.length > 3) {
       const index = list.findIndex((toast) => !toast.sticky);
       if (index < 0 || index === list.length - 1) break;
       const [old] = list.splice(index, 1);
@@ -449,7 +451,7 @@ export class Store {
   private async dispatchAction<I, In>(
     command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
     resume?: (input: I) => string | undefined,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     const refused = this.commandAdmission(command.name, opts);
     if (refused) return refused;
     const parsed = command.input.safeParse(rawInput);
@@ -461,7 +463,7 @@ export class Store {
   dispatchParsed<I, In>(
     command: Command<I, In>, input: I, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
     resume?: (input: I) => string | undefined,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     return this.actionKeys.run(command.name, input, opts, async (queued) => {
       const prepared = beforePlanning && await prepareHostedCommand(input, beforePlanning,
         () => this.commandAdmission(command.name, opts));
@@ -567,7 +569,7 @@ export class Store {
   private async execute<I, In>(
     command: Command<I, In>, input: I, opId: string, targets: string[], opts: ExecuteOptions,
     previousRev: number | null = null,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     const refused = opts.admit?.();
     if (refused) return refused;
     const key = opts.over !== undefined ? fieldKey(command.name, input) : null;
@@ -606,7 +608,7 @@ export class Store {
       finishAudit?.();
     }
     await this.finishTarget(plan, settled, command.name, input, opts);
-    return ok({ opId });
+    return ok(receiptOf(opId, plan.created));
   }
 
   /** Compare what a field was typed over when its save reaches the head of the queue. */
@@ -648,7 +650,8 @@ export class Store {
   }
 
   private notifyTarget(plan: Plan, opId: string, opts: ExecuteOptions) {
-    if (this.state.ui.toasts.some((toast) => toast.sticky && !toast.stays)) {
+    // The host holds its notices until a command dismisses or runs them, so a later write never clears one (#1739).
+    if (!this.toastsHeld && this.state.ui.toasts.some((toast) => toast.sticky && !toast.stays)) {
       this.ui((ui) => ({ toasts: ui.toasts.filter((toast) => !toast.sticky || toast.stays) }));
     }
     if (plan.message) this.rememberMessage(opId, plan.message);
@@ -1045,7 +1048,8 @@ export class Store {
     const w = this.waitingReplies.get(requestOpId); if (!w) return;
     const key = replyKey(w.input); const entries = [...this.unwritten].filter(([, k]) => k === key).map(([id]) => id);
     for (const id of entries) this.unwritten.delete(id);                             // left pending in the journal, for the next start
-    this.stoppedReplies.set(requestOpId, { cmd: w.cmd, input: w.input, last: w.last, why: w.why, entries });
+    const why = unsavedDraftWhy(this.services, w);
+    this.stoppedReplies.set(requestOpId, { cmd: w.cmd, input: w.input, last: w.last, why, entries });
     this.endWait(requestOpId);
   }
   private endWait(requestOpId: string) {
@@ -1219,7 +1223,7 @@ export class Store {
     const { dealId, findingId, result } = follow.input as { dealId?: string; findingId?: string; result?: object };
     if (follow.command !== 'ApplyReassessment' || !dealId || !findingId || !result || !('error' in result)) return;
     // #1739: A Retry notice starts the reassessment through the registered intent.
-    return this.noticeIntents.create('Retry', 'intelligence', async () => {
+    return this.noticeIntents.create('Retry', 'modelService', async () => {
       await reassess(this, dealId, findingId);
       return ok({ kind: 'action', data: null });
     });
@@ -1258,7 +1262,7 @@ export class Store {
     const settled = settledTarget(plan, revs, op, this.services.clock.now());
     this.releaseDiscardedDraft(settled);
     const next = applyTarget(this.state, plan, revs, settled, audit, {
-      conflictOf: (kind, id, rev, versions) => this.conflictOf(kind, id, rev, versions),
+      conflictOf,
       shownQuestion: (question) => this.shownQuestion(question),
     });
     const itemDeals = itemDealsTouched(this.state, plan);
@@ -1532,7 +1536,7 @@ export class Store {
   /** Reuse the saved journal entry, checking its original bases after the target queue drains. */
   private async executeRetained<I, In>(
     command: Command<I, In>, input: I, opId: string, targets: string[], opts: ExecuteOptions,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     const retained = opts.opId ? await this.operationRetry.revision(command, input, opId, opts) : ok(null);
     if (!retained.ok) return retained;
     const revision = retained.value;
@@ -1619,23 +1623,6 @@ export class Store {
     return r.data;
   }
 
-  /** The unchosen versions of a record, each read through the record's own schema. A version that cannot be read is kept, marked. */
-  private conflictOf(
-    kind: RecordKind, id: string, rev: number, versions: Version[] | undefined,
-  ): RecordConflict | null {
-    if (!versions || versions.length < 2 || !(CLASH_KINDS as readonly string[]).includes(kind)) return null;
-    const schema = schemaOfKind(kind)!;
-    const read = versions.map(({ data: raw, ...metadata }) => {
-      const d = raw ?? (metadata.deleted ? metadata.held : undefined);
-      const r = d && typeof d === 'object' ? schema.safeParse({ ...(d as object), rev }) : null;
-      const data = r?.success ? (r.data as RecordConflict['versions'][number]['data']) : null;
-      return { ...metadata, data, raw };
-    });
-    const first = firstReadableVersionData(read) as { dealId?: string } | null;
-    return {
-      kind: kind as RecordConflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read,
-    };
-  }
   /**
    * Put one loaded record into the buckets, with its unchosen versions if it has any. While a record is in a clash it
    * shows as its first readable version and cannot be edited. Only that record's entry is touched.
@@ -1645,17 +1632,30 @@ export class Store {
   ): void {
     const bucket = bucketOf(s, kind);
     if (!bucket) return;
-    const c = this.conflictOf(kind, l.id, l.rev, l.conflict);
+    const c = conflictOf(kind, l.id, l.rev, l.conflict);
     const shown = c ? firstReadableVersionData(c.versions) : null;
     if (c && !shown) this.unreadable++;
     const rec = c ? shown : this.parse(kind, l);
-    if (rec) bucket[(rec as { id: string }).id] = kind === 'question' ? this.shownQuestion(rec as Question) : kind === 'tombstone' ? noteWithCopies(rec as Tombstone, l.conflict) : rec;
-    if (!(CLASH_KINDS as readonly string[]).includes(kind)) { if (l.conflict) this.versionsRead.set(`${kind}/${l.id}`, l.conflict.map((v) => v.id)); else this.versionsRead.delete(`${kind}/${l.id}`); }
-    if (kind === 'tombstone') return;                                          // a tombstone has its record's id: it says nothing about that record's versions
-    if ((l.envelope?.schema ?? 1) > CURRENT_SCHEMA) this.newer.add(l.id); else this.newer.delete(l.id);
+    if (rec) {
+      bucket[(rec as { id: string }).id] = shownLoadedRecord(kind, rec, l, (question) => this.shownQuestion(question));
+    }
+    this.rememberLoadedVersions(kind, l);
+    if (kind === 'tombstone') return;
     if (c && rec) putConflict(s, c);
     else if (kind === 'familyLink') delete s.familyLinkConflicts[l.id];
     else delete s.conflicts[l.id];
+  }
+
+  private rememberLoadedVersions(kind: RecordKind, loaded: Loaded): void {
+    if (!(CLASH_KINDS as readonly string[]).includes(kind)) {
+      const key = `${kind}/${loaded.id}`;
+      if (loaded.conflict) this.versionsRead.set(key, loaded.conflict.map((version) => version.id));
+      else this.versionsRead.delete(key);
+    }
+    // A tombstone shares its record's ID but says nothing about the version of that record.
+    if (kind === 'tombstone') return;
+    if ((loaded.envelope?.schema ?? 1) > CURRENT_SCHEMA) this.newer.add(loaded.id);
+    else this.newer.delete(loaded.id);
   }
 
   boot(options: { retry?: boolean } = {}): Promise<void> {

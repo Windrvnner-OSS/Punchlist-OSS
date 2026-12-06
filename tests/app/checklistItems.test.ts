@@ -589,8 +589,8 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     expect(new Set(allHits(A.store.get(), 'lease term').map((h) => h.key)).size).toBe(4);    // the same wording in two deals is two hits, each its own key
     // the words in their order, as elsewhere in search
     expect(allHits(A.store.get(), 'collateral lender')).toEqual([]);
-    // across a hyphen, as elsewhere in search
-    expect(allHits(A.store.get(), 'inter-connection').map((h) => h.where))
+    expect(allHits(A.store.get(), 'inter-connection')).toEqual([]);
+    expect(allHits(A.store.get(), 'interconnection').map((h) => h.where))
       .toEqual(['Project Proseware', 'Project Wingtip']);
   });
 
@@ -618,11 +618,13 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     const s = { ...s0, items };
     expect(Object.keys(items).length).toBe(20000);
     const time = (q: string) => { const t0 = performance.now(); const n = allHits(s, q).length; return [performance.now() - t0, n] as const; };
-    const [first] = time('l'); expect(first).toBeLessThan(1500);                               // the first keystroke folds every wording once
+    // This includes grouping the checklist items.
+    const [first] = time('l');
+    expect(first).toBeLessThan(1500);
     const [ms, n] = time('lease term');
     expect(n).toBe(10 * parts.length * ITEMS.filter((x) => /lease term/i.test(x.t)).length);
     expect(ms).toBeLessThan(150);
-    // the broad first letters, which match most of the 20,000 wordings, once they are folded: each keystroke stays quick
+    // the broad first letters, which match most of the 20,000 wordings: each keystroke stays quick
     // (the best of three, so a busy machine's pauses are not counted as search's)
     const once = (q: string) => {
       const t0 = performance.now();

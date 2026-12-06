@@ -126,7 +126,7 @@ const madeTwice = (kind: RecordKind, version: Ver) => {
 };
 /** a version that made the record, by an import another PC may have made too */
 const isCreation = (kind: RecordKind, version: Ver) =>
-  !version.del && version.base.length === 0 && madeTwice(kind, version);
+  !version.del && !version.beside && version.base.length === 0 && madeTwice(kind, version);
 const sameQuestion = (a: Ver, b: Ver) => sameImported(a.data, b.data);
 
 /** whether the rule of `oneImport` has anything to do: a creation or an import's Undo stands beside another version */
