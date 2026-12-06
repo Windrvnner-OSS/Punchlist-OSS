@@ -68,6 +68,13 @@ export class NoticeIntents {
     return { label, intentId };
   }
 
+  /** The notice stays for its words, but no longer offers an action that can run only once. */
+  private withdrawAction(noticeId: number) {
+    this.store.ui((ui) => ({
+      toasts: ui.toasts.map((toast) => (toast.id === noticeId ? { ...toast, action: undefined } : toast)),
+    }));
+  }
+
   prune(notices: Notice[]) {
     const visible = new Set(notices.map(({ action }) => action?.intentId));
     for (const id of this.intents.keys()) {
@@ -95,7 +102,7 @@ export class NoticeIntents {
       const result = await settled(() => intent.run(retry, live));
       if (result.ok || !keepNoticeAfter(result)) {
         this.intents.delete(intentId);
-        this.store.hideToast(notice.id);
+        this.withdrawAction(notice.id);
       }
       if (!result.ok) this.store.toast(result.error.message, 'warn');
       return result;

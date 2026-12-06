@@ -8,7 +8,7 @@ import { processTimeout } from './hostLifecycleHarness';
 const noticeTexts = async (session: ReturnType<typeof createCatalogSession>) => {
   const status = await session.dispatch({ name: 'AppStatus', input: {} });
   if (!status.ok || status.value.kind !== 'action') throw new Error('status failed');
-  return (status.value.data as { notices: { id: number; text: string }[] }).notices;
+  return (status.value.data as { notices: { id: number; text: string; action: unknown }[] }).notices;
 };
 
 test('a notice is dismissed by its number, and a kept one stays dismissed for the next start', async () => {
@@ -61,14 +61,15 @@ test('newer notices never push out a notice whose action has not been run', asyn
   });
 }, processTimeout);
 
-test('a notice whose action ran is no longer listed with that action', async () => {
+test('a notice whose action ran stays for its words but no longer offers the action', async () => {
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
     const session = createCatalogSession(store);
     const action = noticeEffect(store, 'Retry now', 'local', () => undefined);
     store.toast('Could not start indexing', 'warn', action);
     await session.dispatch({ name: 'RunNotice', input: { intentId: action.intentId } });
-    expect((await noticeTexts(session)).map(({ text }) => text)).not.toContain('Could not start indexing');
+    const shown = (await noticeTexts(session)).find(({ text }) => text === 'Could not start indexing');
+    expect(shown).toMatchObject({ action: null });
   });
 }, processTimeout);
 
