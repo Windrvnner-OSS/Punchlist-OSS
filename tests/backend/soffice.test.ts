@@ -48,8 +48,24 @@ describe('findSoffice', () => {
     expect(found([bundledExe, installed], options)).toBe(bundledExe);
   });
 
-  it('skips empty and relative PATH entries and reports none', () => {
-    expect(found(['bin/soffice', '/soffice'], { env: { PATH: ':bin:.' } })).toBeNull();
+  it('skips empty and relative PATH entries', () => {
+    const files = ['soffice', './soffice', 'bin/soffice'];
+    expect(found(files, { env: { PATH: ':.:bin:' } })).toBeNull();
+  });
+
+  it('skips empty and relative Windows entries and a trailing semicolon', () => {
+    const files = ['soffice.exe', '.\\soffice.exe', 'bin\\soffice.exe'];
+    expect(found(files, { platform: 'win32', env: { PATH: ';.;bin;' } })).toBeNull();
+  });
+
+  it('reads an upper-case Windows PATH', () => {
+    const exe = 'D:\\Tools\\soffice.exe';
+    expect(found([exe], { platform: 'win32', env: { PATH: 'D:\\Tools;' } })).toBe(exe);
+  });
+
+  it('falls through a bundled path that is not a file', () => {
+    const files = ['/usr/bin/soffice'];
+    expect(found(files, { bundledRoot })).toBe('/usr/bin/soffice');
   });
 
   it('reports none when nothing is installed', () => {

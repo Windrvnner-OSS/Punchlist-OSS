@@ -392,10 +392,3 @@ Set the following in the control file:
    test suite and required Office components.
 
 [vc-runtime]: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
-
-## Bundling LibreOffice
-
-LibreOffice is under the Mozilla Public License 2.0. An installer that bundles it places the unmodified program in
-`runtime/libreoffice` under the install home, with LibreOffice's own license files kept as shipped, because the license
-forbids removing or altering license notices (section 3.4). Distributing the program in executable form also requires
-telling recipients how to obtain its source (section 3.2); the installer's notices must say so.

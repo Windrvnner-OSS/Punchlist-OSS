@@ -380,7 +380,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A deal's folders are checked for changes every 5 minutes.
 - LibreOffice is the only document converter. One search finds it everywhere: the copy bundled in the install home
   (`runtime/libreoffice/program/soffice`), then the installed locations, then `soffice` on PATH. A converted document
-  shows tracked changes as markup.
+  shows tracked changes as markup (#1739).
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
 - North uploads spreadsheets as text, with Excel cell comments after the grid, like the other model connectors (#1797).
