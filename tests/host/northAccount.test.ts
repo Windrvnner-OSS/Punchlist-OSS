@@ -222,7 +222,7 @@ it('starts and finishes North account sign-in through the existing catalog comma
       const callback = approved((started as { data: { link: string } }).data.link).href;
       const finished = await session.dispatch({ name: 'SignIn', input: { callback } });
       expect(finished).toEqual({
-        ok: true, value: { kind: 'action', data: { signedIn: true, sso: true, apiKey: true } },
+        ok: true, value: { kind: 'action', data: { signedIn: true, waiting: false, sso: true, apiKey: true } },
       });
       expect(JSON.stringify(finished)).not.toContain(jwt);
       expect(JSON.stringify(finished)).not.toContain(callback);
