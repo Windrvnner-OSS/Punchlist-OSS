@@ -168,3 +168,34 @@ it('lets a request admitted signed in wait when another call refuses the shared 
   await signin.paste('replacement-key');
   expect(await admitted).toBe('replacement-key');
 });
+
+it('lets a request that arrives after the access token ran out wait for its renewal', async () => {
+  let clock = 0;
+  const holder = tokenHolder({ waitMs: 0, now: () => clock });
+  holder.set('first', { kind: 'sso', expiresAt: 1000 });
+  holder.expectRenewal(true);
+  clock = 2000;
+  const arrived = holder.withRequest(new AbortController().signal, () => holder.get());
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(holder.waiting()).toBe(true);
+  holder.set('second', { kind: 'sso', expiresAt: 9000 });
+  await expect(arrived).resolves.toBe('second');
+  // a request that arrives while the first one is still waiting joins the same wait
+  clock = 10000;
+  const first = holder.withRequest(new AbortController().signal, () => holder.get());
+  const second = holder.withRequest(new AbortController().signal, () => holder.get());
+  await Promise.resolve();
+  await Promise.resolve();
+  holder.set('third', { kind: 'sso', expiresAt: 20000 });
+  await expect(Promise.all([first, second])).resolves.toEqual(['third', 'third']);
+});
+
+it('fails a request at once after the token ran out when no renewal is expected', async () => {
+  let clock = 0;
+  const holder = tokenHolder({ waitMs: 0, now: () => clock });
+  holder.set('first', { kind: 'sso', expiresAt: 1000 });
+  clock = 2000;
+  await expect(holder.withRequest(new AbortController().signal, () => holder.get()))
+    .rejects.toMatchObject({ signedOut: true });
+});

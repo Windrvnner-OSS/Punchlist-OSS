@@ -78,6 +78,8 @@ export interface TokenHolder extends SignInToken {
   tryAgain(): void;
   /** whether a call is waiting for someone to sign in right now */
   waiting(): boolean;
+  /** the host holds what it needs to renew an access token that runs out: requests that arrive meanwhile wait for it */
+  expectRenewal(on: boolean): void;
 }
 
 interface TokenHolderOptions {
@@ -147,12 +149,14 @@ function credentialSlot({ now = Date.now, token, details }: TokenHolderOptions) 
     held = { token: '', kind: 'apiKey' };
   }
 
+  function usable() {
+    if (!held.token) return undefined;
+    const expires = held.expiresAt ?? jwtExpiry(held.token);
+    return expires === null || expires > now() ? held : undefined;
+  }
+
   return {
-    usable() {
-      if (!held.token) return undefined;
-      const expires = held.expiresAt ?? jwtExpiry(held.token);
-      return expires === null || expires > now() ? held : undefined;
-    },
+    usable,
     dropExpired() {
       if (held.token) {
         // Other admitted requests can encounter the same expiry after the first reader clears the token (#1739).
@@ -174,6 +178,8 @@ function credentialSlot({ now = Date.now, token, details }: TokenHolderOptions) 
       held = { kind: 'apiKey', ...details, token: token.trim() };
       return !!held.token;
     },
+    /** a credential was held and has since run out or been refused, and no replacement has been set */
+    lost: () => expired || (!!held.token && !usable()),
     revision: () => revision,
   };
 }
@@ -224,7 +230,10 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
   const slot = credentialSlot(o);
   const waits = signInWaits(o.waitMs);
   const signedIn = () => !!slot.usable();
-  const scope = requestScope(signedIn, waits.generation);
+  let renewalExpected = false;
+  // A request that arrives after the access token ran out waits for its renewal rather than failing signed out.
+  const admitted = () => signedIn() || (renewalExpected && slot.lost());
+  const scope = requestScope(admitted, waits.generation);
   let asked = false;
 
   function ask() {
@@ -276,5 +285,6 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
     signedIn,
     revision: slot.revision,
     waiting: waits.waiting,
+    expectRenewal(on) { renewalExpected = on; },
   };
 }

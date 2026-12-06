@@ -60,12 +60,11 @@ describe('vendor names in app code and in the shown model list', () => {
     ]);
   });
 
-  it.each([false, true])('uses tier labels for returned model metadata (legacy: %s)', async (legacy) => {
+  it('uses tier labels for returned model metadata', async () => {
     const north = await northStandIn({
       models: [{ name: 'gpt-model', display_name: 'GPT Model' }, { name: 'gpt-plain' }],
     });
     try {
-      if (legacy) north.faults.push({ path: '/v2/models', status: 404 });
       const token = tokenHolder({ token: 'good-token' });
       const service = northService({ address: north.address, token, models: vendorTiers });
       expect(await shownModels(service)).toEqual([

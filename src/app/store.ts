@@ -648,7 +648,8 @@ export class Store {
   }
 
   private notifyTarget(plan: Plan, opId: string, opts: ExecuteOptions) {
-    if (this.state.ui.toasts.some((toast) => toast.sticky && !toast.stays)) {
+    // The host holds its notices until a command dismisses or runs them, so a later write never clears one (#1739).
+    if (!this.toastsHeld && this.state.ui.toasts.some((toast) => toast.sticky && !toast.stays)) {
       this.ui((ui) => ({ toasts: ui.toasts.filter((toast) => !toast.sticky || toast.stays) }));
     }
     if (plan.message) this.rememberMessage(opId, plan.message);

@@ -84,12 +84,14 @@ export function accountHost(
     attempt = undefined;
     if (!credential) {
       problem = `Signing in to ${SERVICE} with the account did not work.`;
+      holder.expectRenewal(false);
       // Release this attempt's callers, but allow a later call to ask for renewal again.
       holder.giveUp();
       holder.tryAgain();
       return false;
     }
     holder.set(credential.token, credential);
+    holder.expectRenewal(!closed && flow.hasRefresh());
     clearTimeout(renewal);
     renewal = closed ? undefined : renewAt(credential, () => void host.renew());
     return true;
@@ -118,6 +120,7 @@ export function accountHost(
       if (!closed && !attempt && flow.hasRefresh()) await host.start();
     },
     cancel() {
+      holder.expectRenewal(false);
       clearTimeout(renewal);
       attempt?.controller.abort();
       attempt = undefined;

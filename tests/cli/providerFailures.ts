@@ -7,6 +7,8 @@ type Fault = { status?: number; code?: string; seconds?: number; milliseconds?: 
 export const recovered = 'Received the answer. [absent]';
 export const goodReply = JSON.stringify({ text: recovered, sources: [] });
 // Use different budgets to prove which control values each connector actually reads.
+// A request reaches the service after its upload and checks; a slow runner needs longer than waitFor's one second.
+const signInWait = { timeout: 30_000, interval: 250 };
 export const retrySettings = { busyTries: 2, dropTries: 1 };
 
 export interface FaultScript {
@@ -29,7 +31,7 @@ async function refused(cli: Cli, script: FaultScript, status: number, provider: 
   if (signInAgain) {
     await vi.waitFor(async () => {
       expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: false, waiting: true });
-    });
+    }, signInWait);
     expect(script.chatAttempts()).toHaveLength(before + 1);
     await cli.ok(['login'], 'replacement-token\n');
     const result = await pending;
@@ -58,14 +60,14 @@ async function interruptedSignInWait(cli: Cli, script: FaultScript) {
   try {
     await vi.waitFor(async () => {
       expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: false, waiting: true });
-    });
+    }, signInWait);
   } finally {
     controller.abort();
     await cancelled;
   }
   await vi.waitFor(async () => {
     expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: false, waiting: false });
-  });
+  }, signInWait);
 }
 
 async function busyRetries(cli: Cli, script: FaultScript, provider: Provider, tries: number) {
