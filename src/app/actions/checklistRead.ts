@@ -8,12 +8,13 @@ import {
 import { isImportTableFile, readImportFile, type ImportTable } from '../transfer';
 import type { Store } from '../store';
 import { fail, ok, rejected } from '../../domain/result';
+import { sameSheetName } from '../../domain/sheets';
 import { intakeSource } from '../intakeFile';
 import { ImportPath } from './importParts';
 
 export const ChecklistFileInput = z.strictObject({
   path: ImportPath,
-  sheet: z.string().min(1).optional().describe('The exact worksheet name'),
+  sheet: z.string().min(1).optional().describe('The worksheet name, ignoring case'),
   headerRow: z.number().int().positive().optional().describe('The worksheet heading row, from 1'),
 });
 export const ChecklistPasteInput = z.strictObject({ text: z.string().describe('The checklist, pasted as text') });
@@ -31,7 +32,8 @@ export async function checklistWorksheet(store: Store, input: z.infer<typeof Che
   const result = await readImportFile(store, intakeSource(input), options);
   if (!result.ok) return result;
   const table = result.value;
-  if ((sheet !== undefined && sheet !== table.sheet) || (headerRow !== undefined && headerRow !== table.headerRow)) {
+  const otherSheet = sheet !== undefined && !sameSheetName(sheet, table.sheet);
+  if (otherSheet || (headerRow !== undefined && headerRow !== table.headerRow)) {
     return fail(rejected('The selected worksheet or heading row is not in the file'));
   }
   return result;

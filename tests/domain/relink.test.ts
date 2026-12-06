@@ -22,6 +22,34 @@ describe('paths from Windows and POSIX PCs', () => {
     expect(rewrite('M:\\Deals\\K', 'X:\\Deals', 'Z:\\Deals')).toBeNull();
   });
 
+  it('keeps POSIX backslashes inside names without changing portable UNC paths', () => {
+    const picked = '/caller/link\\name/..';
+    expect(rewrite('X:/Archive/Room', 'X:/Archive', picked)).toBe(`${picked}/Room`);
+    expect(deeper('X:/Archive/Room', picked)).toEqual([`${picked}/Room`, `${picked}/Archive/Room`]);
+    const rule = ruleFrom('X:/Archive/Room', `${picked}/Room`);
+    expect(rule).toEqual({ from: 'X:\\Archive', to: picked });
+    if (!rule) throw new Error('Expected a rule from the common room name');
+    expect(candidates('X:/Archive/Finance', [rule])).toEqual([`${picked}/Finance`]);
+    expect(parse('//server/share/Deals\\Matter')).toMatchObject({ win: true, parts: ['Deals', 'Matter'] });
+  });
+
+  it('gives literal POSIX backslashes a different lookup key from directory separators', () => {
+    expect(key('/caller/link\\name')).not.toBe(key('/caller/link/name'));
+  });
+
+  it('uses native POSIX grammar for a known local destination that begins with two slashes', () => {
+    const picked = '//caller/share/link\\name/..';
+    const from = 'X:/Archive/Room';
+    expect(rewrite(from, 'X:/Archive', picked, 'posix')).toBe(`${picked}/Room`);
+    expect(deeper(from, picked, 'posix')).toEqual([`${picked}/Room`, `${picked}/Archive/Room`]);
+    const rule = ruleFrom(from, `${picked}/Room`, 'posix');
+    expect(rule).toEqual({ from: 'X:\\Archive', to: picked });
+    if (!rule) throw new Error('Expected a rule from the common room name');
+    expect(candidates('X:/Archive/Finance', [rule], 'posix')).toEqual([`${picked}/Finance`]);
+    expect(key('//caller/share/link\\name', 'posix')).not.toBe(key('//caller/share/link/name', 'posix'));
+    expect(key('//caller/share/link\\name')).toBe(key('//caller/share/link/name'));
+  });
+
   it('learns from one located folder what the start of every path is on this PC', () => {
     expect(ruleFrom('X:\\Deals\\2026', '\\\\server\\deals\\2026')).toEqual({ from: 'X:\\Deals', to: '\\\\server\\deals' });   // a share's name is part of its root
     expect(ruleFrom('X:\\Deals\\2026\\Proseware', 'Z:\\Projects\\Deals\\2026\\Proseware')).toEqual({ from: 'X:\\', to: 'Z:\\Projects' });

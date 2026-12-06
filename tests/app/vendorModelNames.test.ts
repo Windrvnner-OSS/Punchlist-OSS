@@ -9,9 +9,9 @@ import { nodeSession } from '../../src/backend/session';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { Mem } from '../adapters/memRepo';
 import { northStandIn } from '../backend/northStandIn';
-import { appVendorMatches, srcSources, VENDOR } from './vendorNamesKit';
+import { appVendorProblems, srcSources } from './vendorNamesKit';
 // @ts-expect-error the script is plain JavaScript
-import { allowanceProblems, decisionEntries } from '../../scripts/allowance.mjs';
+import { decisionEntries } from '../../scripts/allowance.mjs';
 
 const vendorTiers = { fast: 'gpt-model', standard: 'gpt-plain', thorough: 'gpt-plain' };
 const allTiers = { fast: true, standard: true, thorough: true };
@@ -22,15 +22,14 @@ async function shownModels(service: Pick<ModelService, 'models' | 'whoami'>, pic
   return loaded.value.models;
 }
 
-describe('vendor names in app code and in the shown model list', () => {
-  it('accounts for each vendor name in app code', () => {
-    const found = appVendorMatches(srcSources(), (file) => readFileSync(file, 'utf8'));
+describe('vendor names in command paths and in the shown model list', () => {
+  it('accounts for each vendor name in app, CLI, and host code', () => {
     const allowance = JSON.parse(readFileSync('scripts/vendor-names-allowance.json', 'utf8'));
     const options = {
       decisions: decisionEntries(readFileSync('docs/decisions.md', 'utf8')),
       verified: JSON.parse(readFileSync('scripts/verified-decisions.json', 'utf8')),
     };
-    expect(allowanceProblems(found, allowance, options)).toEqual([]);
+    expect(appVendorProblems(srcSources(), (file) => readFileSync(file, 'utf8'), allowance, options)).toEqual([]);
   });
 
   it('uses tier labels for known models and for a custom identifier', async () => {
@@ -60,12 +59,11 @@ describe('vendor names in app code and in the shown model list', () => {
     ]);
   });
 
-  it.each([false, true])('uses tier labels for returned model metadata (legacy: %s)', async (legacy) => {
+  it('uses tier labels for returned model metadata', async () => {
     const north = await northStandIn({
       models: [{ name: 'gpt-model', display_name: 'GPT Model' }, { name: 'gpt-plain' }],
     });
     try {
-      if (legacy) north.faults.push({ path: '/v2/models', status: 404 });
       const token = tokenHolder({ token: 'good-token' });
       const service = northService({ address: north.address, token, models: vendorTiers });
       expect(await shownModels(service)).toEqual([

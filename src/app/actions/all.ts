@@ -23,6 +23,7 @@ import { ExportItems } from './exportItems';
 import { ExportQuestions } from './exportQuestions';
 import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from './familyLinks';
 import { KeepImportedLog } from './keepImportedLog';
+import { DiscardKeptText, KeepText, ReadKeptText } from './keptText';
 import { Model } from './model';
 import { OpenGaps } from './openGaps';
 import { History } from './readAudit';
@@ -31,6 +32,7 @@ import { ApplyQaImport, PreviewQaImport } from './qaImport';
 import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from './qaMaintenance';
 import { AppStatus, DealStatus } from './readStatus';
 import { GetDeal, ListAvailableDeals, ListDeals } from './readDeals';
+import { ListFailures } from './readFailures';
 import { SearchAllDeals } from './searchAllDeals';
 import { RankDocuments } from './rankDocuments';
 import { ListFamilies } from './readFamilies';
@@ -46,6 +48,7 @@ import { Chats } from './chats';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 import { SearchDeal } from './searchDeal';
 import { SignIn } from './signIn';
+import { StopHost } from './stopHost';
 import { TeamFolder } from './teamFolder';
 import { LocateDealFolder, MissingFolders, UseLocatedFolders } from './locateFolders';
 import { ScanDealFolder } from './scanDealFolder';
@@ -58,19 +61,19 @@ import { RetryQaLog } from './retryQaLog';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Chat, CheckAnswer,
   CheckSuggestion, DismissSuggestion, RequestQuestionDraft, DraftAll, StopDraftAll,
-  ListDeals, ListAvailableDeals, GetDeal,
+  ListDeals, ListAvailableDeals, GetDeal, ListFailures,
   ListQuestions, GetQuestion,
   ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListOfferedItems, ListDocuments, GetDocument,
   RankDocuments,
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
   ReadDocumentFile, ReadSheet, AttachSelectedFile, AttachChatFile,
   ReadCitedPage, ReadSuggestions, Chats, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal,
-  Usage,
+  Usage, KeepText, ReadKeptText, DiscardKeptText,
   LookForNewDocuments, SearchDeal, SearchAllDeals, ScanDealFolder, MissingFolders, LocateDealFolder,
   UseLocatedFolders,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, RetryUnresolved, ApplyUnresolved,
   ExportItems, ExportQuestions, ExportFindings, KeepImportedLog, RetryQaLog, MarkQuestionsSeen,
-  QaLogStatus, PlaceKeptEdit, SetQaLogFolder, SignIn, TeamFolder, Model,
+  QaLogStatus, PlaceKeptEdit, SetQaLogFolder, SignIn, TeamFolder, Model, StopHost,
 ];

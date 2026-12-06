@@ -1,6 +1,6 @@
 import type { AuditEntry } from '../domain/model';
 import type { Repository } from '../ports';
-import { fail, ok, settled, type Result } from '../domain/result';
+import { ok, settled, type Result } from '../domain/result';
 import type { State } from './state';
 
 export class AuditHistory {

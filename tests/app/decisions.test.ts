@@ -30,7 +30,8 @@ import type { ChecklistRow } from '../../src/ports';
 import { previewImport, proposeLayout, readImportBytes } from '../../src/app/transfer';
 import { tableFrom, type Sheet } from '../../src/domain/sheets';
 import type { SpreadsheetCodec } from '../../src/ports';
-import { allHits, fold } from '../../src/app/search';
+import { wordStartMatcher } from '../../src/domain/words';
+import { allHits } from '../../src/app/search';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { withoutMarkers, splitCited } from '../../src/domain/cite';
 
@@ -59,7 +60,7 @@ async function deal(m: ReturnType<typeof make>, name: string, firstPass = false)
   if (m.store.get().boot.stage !== 'ready') await m.store.boot();
   await m.store.dispatch(CreateDeal, { name, folders: [] });
   const d = Object.values(m.store.get().deals).find((x) => x.name === withProject(name))!;
-  if (firstPass) await mockFirstPass(m.repo, d.id, d.name, m.opts);
+  if (firstPass) await mockFirstPass(m.repo, d.id, m.opts);
   await m.store.loadDeal(d.id);
   return d.id;
 }
@@ -335,15 +336,20 @@ describe('an import says what it will overwrite before it writes anything', () =
     expect(again.ok && again.value.rows.map(({ outcome }) => outcome)).toEqual(Array(4).fill('unchanged'));
   });
 
-  it('reports a row that breaks a rule up front', async () => {
-    const m = make(); const a = await deal(m, 'Proseware');
-    const p = previewImport(m.store, a, rowsFrom(
+  it('reports an unusable Status up front and still imports both questions', async () => {
+    const made = make();
+    const dealId = await deal(made, 'Proseware');
+    const rows = rowsFrom(
       'Number,Question,Status\n'
       + '20,Fine,Open\n'
       + '21,Answered without a response,Answered\n',
-    ));
-    expect(p.ok).toBe(false); expect((p as any).error.message).toMatch(/^Row 3:/);
-    expect(dealQuestions(m.store.get(), a)).toEqual([]);
+    );
+    expect(previewImport(made.store, dealId, rows)).toMatchObject({
+      ok: true, value: { created: 2, unreadStatus: ['Row 3 Status: Answered'] },
+    });
+    expect(dealQuestions(made.store.get(), dealId)).toEqual([]);
+    expect(await made.store.dispatch(ImportQuestions, { dealId, rows })).toMatchObject({ ok: true });
+    expect(dealQuestions(made.store.get(), dealId).map(({ status }) => status)).toEqual(['open', 'open']);
   });
 
   it('a large merge is planned in well under a second', async () => {
@@ -376,14 +382,17 @@ describe('search results name where each hit is', () => {
     expect(allHits(m.store.get(), 'covenant').filter((h) => h.kind === 'document').map((h) => h.place)).toEqual([{ deal: 'Project Proseware', twin: 'Northwind LP', at: 'p. 4' }, { deal: 'Project Proseware', twin: 'Tailwind', at: 'p. 4' }, { deal: 'Project Wingtip', twin: '', at: 'p. 4' }]);
   });
 
-  it('ignores case, accents and stray spaces, and puts titles that start with the words first', async () => {
+  it('ignores case, accents and edge spaces, and puts titles that start with the words first', async () => {
     const m = make(); const a = await deal(m, 'Proseware');
     await m.store.dispatch(CreateFinding, { dealId: a, title: 'Sponsor résumé omits the lock up history', workstream: 'Legal' }, { quiet: true });
     await m.store.dispatch(CreateFinding, { dealId: a, title: 'Lock up ratio differs', workstream: 'Legal' }, { quiet: true });
-    expect(fold('  Résumé   OMITS ')).toBe('resume omits');
+    const match = wordStartMatcher('  Résumé   OMITS ');
+    expect(match('Sponsor Resume   Omits the details')).toBe(true);
+    expect(match('Sponsor Resume Omits the details')).toBe(false);
     expect(allHits(m.store.get(), 'RESUME').map((h) => h.title))
       .toEqual(['Sponsor résumé omits the lock up history']);
-    expect(allHits(m.store.get(), 'lock   up').map((h) => h.title))
+    expect(allHits(m.store.get(), 'lock   up')).toEqual([]);
+    expect(allHits(m.store.get(), 'lock up').map((h) => h.title))
       .toEqual(['Lock up ratio differs', 'Sponsor résumé omits the lock up history']);
   });
 });
@@ -550,7 +559,8 @@ describe('decisions, second batch', () => {
     expect(m.store.get().deals[a].folders[0]).toMatchObject({ label: 'Data room', files: 10, path: 'C:\\Deals\\Proseware\\VDR export' });
     await m.store.undo(opId(r));
     expect(m.store.get().deals[a].folders[0].label).toBe('VDR export');
-    expect((await m.store.dispatch(EditDeal, { dealId: a, folder: { path: 'elsewhere', label: 'x' } }, { quiet: true })).ok).toBe(false);
+    const missing = { path: 'C:/Deals/Proseware/Elsewhere', label: 'x' };
+    expect((await m.store.dispatch(EditDeal, { dealId: a, folder: missing }, { quiet: true })).ok).toBe(false);
   });
 
   it('a chat answer is cited the way a finding is, and the markers come out of text that leaves the app', async () => {
@@ -566,12 +576,13 @@ describe('decisions, second batch', () => {
 });
 
 describe('search finds what a person would type', () => {
-  it('across hyphens and spaces, by counterparty, and in a finding\'s detail', async () => {
+  it('keeps hyphens and spaces distinct and searches counterparties and finding detail', async () => {
     const m = make(); const a = await deal(m, 'Proseware');
     await m.store.dispatch(EditDeal, { dealId: a, counterparty: 'Northwind Sponsor LP' });
     await m.store.dispatch(CreateFinding, { dealId: a, title: 'Lock-up ratio differs', workstream: 'Legal', body: ['The model uses a DSCR covenant of 1.25x.'] });
     const kinds = (q: string) => allHits(m.store.get(), q).map((h) => h.kind);
-    for (const q of ['lockup', 'lock up', 'Lock-up', 'dscr covenant']) expect(kinds(q)).toContain('finding');
+    for (const q of ['Lock-up', 'dscr covenant']) expect(kinds(q)).toContain('finding');
+    for (const q of ['lockup', 'lock up']) expect(kinds(q)).not.toContain('finding');
     expect(kinds('northwind')).toContain('deal');
     expect(allHits(m.store.get(), 'k e')).toEqual([]);                  // a short query is not matched with its spaces taken out
   });

@@ -10,6 +10,7 @@ import { automaticFamilies, families, familyDraft, versionOf, type Family } from
 import type { LinkRead } from './familyLinks';
 import { roomPath } from './roomPath';
 import { indexWords } from './words';
+import { oneLine } from '../domain/whitespace';
 
 const PDF = /\.pdf$/i;
 /** "A vs B": two drafts' names with vs (or versus) between them, as people name a comparison */
@@ -184,8 +185,9 @@ const STATUS = new RegExp(
 const draftKey = (name: string) => {
   const v = versionOf(/\.[a-z0-9]{1,5}$/i.test(name) ? name : `${name}.x`);
   const stem = v ? v.base : base(name);
-  return stem.replace(/\b\d{1,4}[-_. ]\d{1,2}[-_. ]\d{1,4}\b|\b\d{8}\b/g, ' ').replace(/[()[\]]/g, ' ')
-    .replace(/\s+/g, ' ').trim().toLowerCase().replace(STATUS, ' ').replace(/\s+/g, ' ').trim();
+  const withoutDates = stem.replace(/\b\d{1,4}[-_. ]\d{1,2}[-_. ]\d{1,4}\b|\b\d{8}\b/g, ' ');
+  const wording = oneLine(withoutDates.replace(/[()[\]]/g, ' '));
+  return oneLine(wording.toLowerCase().replace(STATUS, ' '));
 };
 /** the name a blackline's own name gives the draft it was compared against: B in "A Redline to B", "A blackline against B", "A vs B" */
 const namedOriginal = (name: string): string | null => {

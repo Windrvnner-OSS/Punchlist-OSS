@@ -29,23 +29,70 @@ describe('a typed search matches the start of words', () => {
     expect(wordStartMatcher('cat')('The location')).toBe(false);
     expect(wordStartMatcher('cat')('Cat food')).toBe(true);
   });
-  it('needs every typed word to start a word, in any order', () => {
-    expect(wordStartMatcher('  CAT  lo ')('location of the cat')).toBe(true);
-    expect(wordStartMatcher('cat dog')('location of the cat')).toBe(false);
+  it.each([
+    ['  power purchase ', 'An executed Power Purchase Agreement', true],
+    ['power purchase', 'The purchase of power', false],
+    ['power purchase', 'The power sale and purchase agreement', false],
+    ['pow purchase', 'The power purchase agreement', false],
+    ['lock up', 'a Lock Up ratio', true],
+    ['lock up', 'Lock-up ratio', false],
+    ['lock up', 'Lock  up ratio', false],
+    ['lock up', 'Lock up ratio', false],
+    ['lock-up', 'Lock－up ratio', false],
+    ['o&m', 'The O&M plan', true],
+    ['o&m', 'The O & M plan', false],
+    ['t&cs', 'The T&Cs apply', true],
+    ['t&cs', 'The T＆Cs apply', false],
+    ['arc;west', 'Arc;West', false],
+    ['(a', 'apple', false],
+    ['(a', 'An (apple) orchard', true],
+    ['a.', 'An A-side contract', false],
+    ['a.', 'An A. contract', true],
+  ])('matches %j in %j with literal separators (%j)', (query, text, expected) => {
+    expect(wordStartMatcher(query)(text)).toBe(expected);
   });
-  it('finds names written in camel case and ampersand abbreviations with a plural', () => {
-    expect(wordStartMatcher('nextera')('NextEra Energy')).toBe(true);
-    expect(wordStartMatcher('jpmorgan')('JPMorgan Chase')).toBe(true);
-    expect(wordStartMatcher('100mw')('100MW plant')).toBe(true);
-    expect(wordStartMatcher('t&c')('T&Cs apply')).toBe(true);
+  it.each([
+    ['cedarbay', 'CedarBay Energy', true],
+    ['larkspring', 'LarkSpring Credit', true],
+    ['100mw', '100MW plant', true],
+    ['resume', 'Résumé', true],
+    ['resume', 'Résumé', true],
+    ['STRASSE', 'Die Straße endet hier', false],
+    ['stras', 'Die Straße endet hier', false],
+    ['oresund stras', 'The Øresund Straße closes', false],
+    ['øresund straß', 'The Øresund Straße closes', true],
+    ['δεν', 'Η Δενδροφυτεία', true],
+    ['ΟΣ', 'ΟΣΤΑ', true],
+    ['замок', 'Старинный за́мок', true],
+    ['φυτ', 'Η Δενδροφυτεία', false],
+    ['เ', 'เกณฑ์', true],
+    ['ເ', 'ເງື່ອນໄຂ', true],
+    ['q12', 'Q12 Provide the model', true],
+    ['cat', 'The 𐐀cat', false],
+    ['cat', 'The 𐐀 cat', true],
+    ['𐐨cat', 'The 𐐀cat', true],
+    ['दिन', 'The दन', false],
+    ['cafe', 'An écafe', false],
+  ])('compares letters under the name rule at real word starts (%j in %j, %j)', (query, text, expected) => {
+    expect(wordStartMatcher(query)(text)).toBe(expected);
   });
-  it('splits at breaks and keeps letters of any alphabet', () => {
-    expect(wordStartMatcher('o&m')('The O&M plan')).toBe(true);
-    expect(wordStartMatcher('rés')('Résumé')).toBe(true);
-    expect(wordStartMatcher('res')('Résumé')).toBe(false);
-    expect(wordStartMatcher('q12')('Q12 Provide the model')).toBe(true);
-    expect(wordStartMatcher('(a')('apple')).toBe(true);
+  describe.each([
+    ['سأل', 'سال', false],
+    ['سئل', 'سيل', false],
+    ['가ㄱ', '각', false],
+    ['เก', 'กเ', false],
+    ['ເງ', 'ງເ', false],
+  ])('uses name equality for %j and %j (%j)', (first, second, equal) => {
+    it('compares a complete phrase word', () => {
+      expect(wordStartMatcher(`${first} capital`)(`The ${second} capital schedule`)).toBe(equal);
+      expect(wordStartMatcher(`${second} capital`)(`The ${first} capital schedule`)).toBe(equal);
+    });
+    it('compares a final phrase word', () => {
+      expect(wordStartMatcher(`Lender ${first}`)(`The lender ${second} signed`)).toBe(equal);
+      expect(wordStartMatcher(`Lender ${second}`)(`The lender ${first} signed`)).toBe(equal);
+    });
   });
+
   it('gives each typed text its own answer when searches alternate', () => {
     const foo = wordStartMatcher('foo');
     const bar = wordStartMatcher('bar');
@@ -60,10 +107,27 @@ describe('a typed search matches the start of words', () => {
   });
   it('filters 3,000 long texts at once without a noticeable wait', () => {
     const body = 'location of the offtake contract '.repeat(60);
-    const texts = Array.from({ length: 3000 }, (_, i) => `Question ${i} ${body}`);
+    const texts = Array.from({ length: 3000 }, (_, i) => `${body}Offtake contract ${i} for the lender`);
     const started = performance.now();
-    const found = texts.filter(wordStartMatcher('offtake contrac 2999'));
-    expect(found).toHaveLength(1);
+    const found = texts.filter(wordStartMatcher('offtake contract 2999'));
+    expect(found).toEqual([`${body}Offtake contract 2999 for the lender`]);
     expect(performance.now() - started).toBeLessThan(1500);
   });
+  it('filters 3,000 accented long texts with the same wait bound', () => {
+    const body = 'Répartition de la réserve du projet pour le prêteur. '.repeat(60);
+    const texts = Array.from({ length: 3000 }, (_, i) => `${body}Dépôt de garantie ${i}`);
+    const started = performance.now();
+    const found = texts.filter(wordStartMatcher('depot de garantie 2999'));
+    expect(found).toEqual([`${body}Dépôt de garantie 2999`]);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+  it('rejects a nonmatch in a long unbroken CJK word without rescanning growing prefixes', () => {
+    const match = wordStartMatcher('風力');
+    const text = '海'.repeat(32000) + '風力';
+    const started = performance.now();
+    for (let pass = 0; pass < 4; pass++) expect(match(text)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(400);
+    expect(wordStartMatcher('海'.repeat(32000) + '風')(text)).toBe(true);
+  });
+
 });

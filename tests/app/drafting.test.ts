@@ -5,7 +5,6 @@ import { startQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
 import { resultValue } from '../../src/domain/result';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { EditQuestionField, SetResponse } from '../../src/app/commands/questions';
 import { canRequestDraft } from '../../src/app/commands/drafts';
 import { eligibleForDraft } from '../../src/app/actions/draftAll';
 import { wordingHash } from '../../src/domain/model';
@@ -13,7 +12,7 @@ import { dealQuestions } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
 import type { Question } from '../../src/domain/model';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
-import { fail, ok } from '../../src/domain/result';
+import { ok } from '../../src/domain/result';
 import { type AiService } from '../../src/ports';
 import { disk, ELSEWHERE, refuse, toAQuestion } from '../adapters/memRepo';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
@@ -110,6 +109,8 @@ it('shares single-request rules while Draft all limits replacements on a portfol
     at: q.updatedAt, opId: 'op_example' };
   for (const [record, single, batch] of [
     [q, true, true], [{ ...q, draft }, true, false], [{ ...q, draft: { ...draft, status: 'failed' } }, true, true],
+    // a draft that found nothing is asked again, as new documents may answer it
+    [{ ...q, draft: { ...draft, status: 'none', text: '' } }, true, true],
     [{ ...q, text: q.text + '?', draft }, true, true], [{ ...q, response: TYPED }, true, false],
     [{ ...q, text: ' ' }, false, false], [{ ...q, status: 'closed' }, false, false],
   ] as const) {

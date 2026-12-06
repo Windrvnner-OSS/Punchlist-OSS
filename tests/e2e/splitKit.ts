@@ -14,7 +14,6 @@ import {
   isVerifyAsk,
   isHearAsk,
   itemsIn,
-  listed,
   nth,
 } from '../backend/reviewKit';
 import { quotedPage } from '../backend/citedReplyKit';

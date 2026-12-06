@@ -1,5 +1,6 @@
 import { chmodSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { dealsMatchingReference } from '../app/dealReference';
 import { nodeFolder } from '../backend/nodeFolder';
 import { fail, invalid, notFound, ok, type Result } from '../domain/result';
 import type { Page } from '../domain/page';
@@ -38,7 +39,9 @@ export function resolveDealArg(
       ? ok({ id: deal.id, label: { number: deal.number, name: deal.name, id: deal.id } })
       : fail(notFound(`There is no deal number ${arg} now. Run \`punchlist deals\` to see the numbers.`));
   }
-  const known = deals.find((deal) => deal.id === arg || deal.name === arg);
+  const byId = deals.find((deal) => deal.id === arg);
+  const names = byId ? [] : dealsMatchingReference(deals, arg);
+  const known = byId ?? (names.length === 1 ? names[0] : undefined);
   return ok({ id: arg, label: known ? { number: known.number, name: known.name, id: known.id } : null });
 }
 

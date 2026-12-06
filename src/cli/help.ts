@@ -1,15 +1,18 @@
 import type { CatalogDescription } from '../app/catalog';
 
 /** What the runner needs of a catalog description: the host's `mcp` mark is not its concern. */
-export type EntryDescription = Pick<CatalogDescription, 'name' | 'description' | 'inputSchema'>;
-import { allowedFlagNames, isSecretSwitch, kebab, propertiesOf } from './input';
+export type EntryDescription = Pick<CatalogDescription, 'name' | 'description' | 'inputSchema'>
+  & Partial<Pick<CatalogDescription, 'kind'>>;
+import {
+  allowedFlagNames, isSecretSwitch, kebab, propertiesOf, requiredProperties, typeOfProperty, type Property,
+} from './input';
+import { jsonShape, takesJson } from './jsonShape';
 import { EXIT } from './output';
 import type { TypedName } from '../app/typedNames';
 import type { TypedRow } from './resolve';
 
 type TablePick = NonNullable<TypedName['by']>[number];
 
-interface Property { type?: string; description?: string; anyOf?: Property[] }
 type Positionals = Readonly<Record<string, readonly string[]>>;
 
 
@@ -31,9 +34,11 @@ const GLOBALS = [
 const EXIT_LINE = `Exit codes: ${EXIT.done} done, ${EXIT.failed} refused or failed, `
   + `${EXIT.usage} used wrongly, ${EXIT.confirm} waiting for --approve.`;
 
-function flagLabel(property: string, { type }: Property): string {
+function flagLabel(property: string, schema: Property): string {
+  const type = typeOfProperty(schema);
   const name = `--${kebab(property)}`;
   if (type === 'boolean' || isSecretSwitch(property)) return name;
+  if (takesJson(schema)) return `${name} <JSON>`;
   return `${name} <${type === 'integer' || type === 'number' ? 'number' : 'text'}>`;
 }
 
@@ -46,7 +51,8 @@ const columns = (pairs: string[][]) => {
 /** The top-level help: each command once with its alias, and the flags every command takes. */
 export function topHelp(rows: readonly TypedRow[], descriptions: readonly EntryDescription[]): string {
   const described = new Map(descriptions.map((entry) => [entry.name, entry.description]));
-  const shown = rows.filter((row) => !row.planned).map((row) => {
+  const catalogRows = rows.filter((row) => !row.planned && row.entries.length > 0);
+  const shown = catalogRows.map((row) => {
     const label = row.aliases.length ? `${row.name} (${row.aliases[0]})` : row.name;
     return [label, described.get(row.entries[0]) ?? ''];
   });
@@ -60,29 +66,50 @@ export function topHelp(rows: readonly TypedRow[], descriptions: readonly EntryD
     'Flags for every command:',
     ...columns(GLOBALS),
     '',
+    'Run `punchlist --version` to print the installed CLI version.',
+    '',
+    'For a list of strings, repeat a flag once per value or give positional words where shown.',
     EXIT_LINE,
     'Run `punchlist <command> --help` for one command.',
   ].join('\n');
 }
 
+/** A union's branches are alternative ways to use the same entry, each with its own required flags. */
+function usageGroups(group: readonly EntryDescription[]): readonly (readonly EntryDescription[])[] {
+  if (group.length !== 1) return [group];
+  const [entry] = group;
+  const { anyOf } = entry.inputSchema as Property;
+  return anyOf?.map((inputSchema) => [{ ...entry, inputSchema }]) ?? [group];
+}
+
+function entryUsage(
+  row: TypedRow, group: readonly EntryDescription[], positionals: Positionals, selector?: string,
+): string {
+  const all = group.flatMap(({ name, inputSchema }) =>
+    (positionals[name] ?? []).filter((property) => property in propertiesOf(inputSchema)));
+  // A property flag (for example --query) chooses this entry without any of the usual positionals.
+  const byProperty = selector !== undefined && flagsOf(group, []).has(selector);
+  const words = byProperty ? [] : [...new Set(all)];
+  const own = flagsOf(group, words);
+  const chosen = selector && !own.has(selector) ? [`--${selector}`] : [];
+  const required = group.map(({ inputSchema }) => requiredProperties(inputSchema));
+  const needs = (name: string) => name === selector || required.every((names) => names.includes(name));
+  const typed = words.map((word) => needs(word) ? `<${word}>` : `[${word}]`);
+  const flags = [...own].map(([name, property]) => {
+    const label = flagLabel(name, property);
+    return needs(name) ? label : `[${label}]`;
+  });
+  return ['punchlist', row.name, ...chosen, ...typed, ...flags].join(' ');
+}
+
 /** One usage line per entry a call can run (the table's picks), each with the words and flags of that entry. */
-function usageLines(
-  row: TypedRow, entries: readonly EntryDescription[], positionals: Positionals,
-): string[] {
-  // a name with picks has one usage per entry it can run; any other name shares its words and flags across entries
+function usageLines(row: TypedRow, entries: readonly EntryDescription[], positionals: Positionals): string[] {
   const picks = row.by ? uniquePicks(row.by) : [{ entry: '' } as TablePick];
-  return [...new Set(picks.map((pick) => {
+  const lines = picks.flatMap((pick) => {
     const group = pick.entry ? entries.filter((entry) => entry.name === pick.entry) : entries;
-    const selector = pick.when?.flag;
-    const all = [...new Set(group.flatMap((entry) => positionals[entry.name] ?? []))];
-    // a pick chosen by a property flag (`--query`) is typed with that flag, not with the words of another entry
-    const byProperty = selector !== undefined && flagsOf(group, []).has(selector);
-    const words = byProperty ? [] : all;
-    const own = flagsOf(group, words);
-    const chosen = selector && !own.has(selector) ? [`--${selector}`] : [];
-    return ['punchlist', row.name, ...chosen, ...words.map((word) => `[${word}]`),
-      ...[...own].map(([name, property]) => `[${flagLabel(name, property)}]`)].join(' ');
-  }))];
+    return usageGroups(group).map((choice) => entryUsage(row, choice, positionals, pick.when?.flag));
+  });
+  return [...new Set(lines)];
 }
 
 /** The flags the entries take, leaving out the properties the usage already shows as words. */
@@ -112,16 +139,14 @@ export function commandHelp(
   row: TypedRow, descriptions: readonly EntryDescription[], positionals: Positionals, pageSize: number,
 ): string {
   const entries = row.entries.flatMap((name) => descriptions.filter((entry) => entry.name === name));
-  const flags = new Map<string, Property>();
-  for (const entry of entries) {
-    const allowed = allowedFlagNames([entry.inputSchema]);
-    for (const [name, property] of Object.entries(propertiesOf(entry.inputSchema))) {
-      if (allowed.has(kebab(name))) flags.set(name, property);
-    }
-  }
+  const flags = flagsOf(entries, []);
   const local = LOCAL.find(([name]) => name === row.name);
   const usage = local ? [`punchlist ${local[1]}`] : usageLines(row, entries, positionals);
-  const own = [...flags].map(([name, property]) => [flagLabel(name, property), property.description ?? '']);
+  const own = [...flags].map(([name, property]) => {
+    const shape = takesJson(property) ? `JSON shape: ${jsonShape(property)}` : '';
+    return [flagLabel(name, property), [property.description, shape].filter(Boolean).join(' ')];
+  });
+  const globals = GLOBALS.filter(([label]) => !(flags.has('base') && label.startsWith('--base ')));
   const pages = flags.has('page') ? [`Lists show ${pageSize} rows a page; --page <number> reads another page.`] : [];
   return [
     ...usage.map((line, at) => `${at === 0 ? 'Usage' : '      '}: ${line}`),
@@ -131,7 +156,7 @@ export function commandHelp(
     ...pages,
     '',
     'Flags:',
-    ...columns([...own, ...GLOBALS]),
+    ...columns([...own, ...globals]),
     '',
     EXIT_LINE,
   ].filter((line, at, all) => line !== '' || all[at - 1] !== '').join('\n');

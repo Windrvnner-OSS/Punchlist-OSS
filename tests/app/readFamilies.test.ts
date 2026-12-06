@@ -42,8 +42,7 @@ async function sample(
   const entry = CATALOG.find(({ name }) => name === 'ListFamilies');
   if (entry?.kind !== 'action') throw new Error('ListFamilies is missing from the action catalog');
   const action: typeof ListFamilies = entry;
-  const deal = made.store.get().deals[dealId].name;
-  const list = async (page?: number) => resultValue(await action.run(made.store, { deal, page }));
+  const list = async (page?: number) => resultValue(await action.run(made.store, { deal: dealId, page }));
   const close = () => {
     finishQueue(ok(undefined));
     made.store.dispose();

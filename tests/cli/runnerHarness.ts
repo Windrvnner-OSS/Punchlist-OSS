@@ -1,5 +1,5 @@
 // Shared fixtures for the runner tests: a fake catalog client and the commands it knows.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -8,7 +8,7 @@ import type { ActionOutcome, CatalogRequest } from '../../src/app/dispatchCatalo
 import type { EntryDescription } from '../../src/cli/help';
 import { run, type CatalogClient } from '../../src/cli/main';
 import type { TypedRow } from '../../src/cli/resolve';
-import { fail, invalid, notFound, ok, unavailable, type Failure, type Result } from '../../src/domain/result';
+import { ok, type Result } from '../../src/domain/result';
 
 export const text = { type: 'string' };
 export const entry = (name: string, properties: object, required: string[] = []): EntryDescription => ({
@@ -82,7 +82,7 @@ export const rows: TypedRow[] = [
   { name: 'undo', aliases: [], entries: ['Undo'] },
   { name: 'add docs', aliases: [], entries: ['AttachSelectedFile'] },
   { name: 'edit', aliases: [], entries: ['EditThing'] },
-  { name: 'open', aliases: [], entries: ['OpenDeal'], planned: true },
+  { name: 'open', aliases: [], entries: [] },
 ];
 export const positionals = {
   Undo: ['opId'],
@@ -103,9 +103,14 @@ export const dealPage = (page: number) => action({
 });
 
 export interface Options {
+  cwd?: string;
+  pathStyle?: 'win32' | 'posix';
+  rows?: readonly TypedRow[];
+  descriptions?: readonly EntryDescription[];
+  positionals?: Readonly<Record<string, readonly string[]>>;
   tty?: boolean;
   stdin?: string;
-  reply?: (request: CatalogRequest) => Result<ActionOutcome> | undefined;
+  reply?: (request: CatalogRequest) => Result<ActionOutcome> | Promise<Result<ActionOutcome>> | undefined;
   confirm?: (receipt: string, answer: ConfirmationAnswer) => Result<ActionOutcome>;
 }
 
@@ -122,7 +127,7 @@ export function setup(options: Options = {}) {
   const client: CatalogClient = {
     async dispatch(request) {
       calls.push(request);
-      const given = options.reply?.(request);
+      const given = await options.reply?.(request);
       if (given) return given;
       if (request.name === 'ListDeals') return dealPage((request.input as { page: number }).page);
       if (request.name === 'SignIn' && (request.input as { status?: boolean }).status) {
@@ -141,7 +146,9 @@ export function setup(options: Options = {}) {
   };
   const home = mkdtempSync(path.join(tmpdir(), 'cli-main-'));
   const go = (...argv: string[]) => run({
-    argv, home, pageSize: 25, rows, descriptions, positionals,
+    argv, home, cwd: options.cwd, pathStyle: options.pathStyle, pageSize: 25,
+    rows: options.rows ?? rows, descriptions: options.descriptions ?? descriptions,
+    positionals: options.positionals ?? positionals,
     io: { stdin, stdout, stderr }, connect: async () => ok(client),
   });
   const wrote = (name: string) => calls.filter((call) => call.name === name);

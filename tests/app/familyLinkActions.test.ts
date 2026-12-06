@@ -14,6 +14,7 @@ import { memberId } from '../../src/domain/model';
 import { ok, resultValue, type Result } from '../../src/domain/result';
 import { createFolderRuntime, hostServices } from '../../src/host/runtime';
 import { fixture as hostFixture } from '../host/hostLifecycleHarness';
+import { callHosted } from '../host/hostedCatalogCall';
 import { emptyDeal, make, refusal } from './dealKit';
 import { carry, pc, syncAll } from './pcs';
 
@@ -341,9 +342,10 @@ it("plans against the deal's stored links when called through the hosted catalog
     expect(runtime.store.get().dealLoad[hostedDeal]).not.toBe('loaded');
     expect(runtime.store.get().deals[hostedDeal]).toMatchObject({ name: 'Project Hosted' });
     expect(runtime.store.get().members[member]).toMatchObject({ on: true });
-    resultValue(await runtime.accept(() => run(
-      runtime.store, 'LinkDocuments', 'Project Hosted', numbered(1_810), 'draft_0',
-    )));
+    resultValue(await runtime.accept(() => callHosted(runtime.store, {
+      name: 'LinkDocuments',
+      input: { deal: 'Project Hosted', docs: [numbered(1_810), 'draft_0'] },
+    })));
     expectLink(runtime.store, hostedDeal, linked(numbered(1_810), 'stored'));
     expectLink(runtime.store, hostedDeal, linked('draft_0', 'stored', true));
   } finally {

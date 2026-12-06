@@ -81,9 +81,9 @@ async function build(root: string, provider: Provider, address: string, api: Api
   await execute(process.execPath, ['cli-build.mjs'], { cwd: root });
 }
 
-function run(root: string, env: NodeJS.ProcessEnv, args: string[], input = '') {
+function run(root: string, env: NodeJS.ProcessEnv, args: string[], input = '', signal?: AbortSignal) {
   const child = execFile(process.execPath, [path.join(root, 'dist-cli/punchlist.mjs'), ...args], {
-    env, timeout: 45_000,
+    env, timeout: 45_000, signal, killSignal: signal ? 'SIGINT' : 'SIGTERM',
   });
   child.stdin?.end(input);
   return new Promise<{ code: number; stdout: string; stderr: string }>((resolve, reject) => {
@@ -141,7 +141,8 @@ export async function providerHarness(
       once(host, 'exit').then(() => { throw new Error('Host exited during startup'); }),
     ]);
     if (hello.kind !== 'hello') throw new Error(JSON.stringify(hello));
-    const invoke = (args: string[], input?: string) => run(root, env, [...args, '--format', 'json'], input);
+    const invoke = (args: string[], input?: string, signal?: AbortSignal) =>
+      run(root, env, [...args, '--format', 'json'], input, signal);
     const ok = async (args: string[], input?: string) => {
       const result = await invoke(args, input);
       if (result.code !== 0) throw new Error(`${args[0]} failed: ${result.stdout} ${result.stderr}`);

@@ -14,7 +14,6 @@ import {
   RecordIndexingProgress,
   foldersWithRemoved,
 } from '../../src/app/commands/deals';
-import { Undo } from '../../src/app/commands/undo';
 
 class Mem implements Folder {
   files = new Map<string, string>();

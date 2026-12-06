@@ -3,7 +3,7 @@ import type { Credential, TokenHolder } from '../backend/signInToken';
 import { control } from '../control';
 import { fail, invalid, ok, unavailable, type Result } from '../domain/result';
 import type { AiSignIn } from '../ports';
-import type { ChatgptHost } from './chatgptHostSignIn';
+import type { AccountHost } from './accountHost';
 import { openSystemBrowser } from './openSystemBrowser';
 import { SIGN_IN_WAIT_MS, type BrowserSignIn } from './oauth';
 
@@ -11,7 +11,7 @@ interface HostSignInOptions {
   holder: TokenHolder;
   validate(key: string): Promise<Result<void>>;
   apiKey?: boolean;
-  chatgpt?: ChatgptHost;
+  account?: AccountHost;
   browserSignIn?: (io: BrowserSignIn) => Promise<Credential>;
   openBrowser?: BrowserSignIn['openBrowser'];
 }
@@ -59,46 +59,53 @@ type HostSignIn = AiSignIn & { close(): void };
 
 /** One credential per host. Pasted keys stay in memory, and providers opt into system-browser sign-in. */
 export function hostSignIn(o: HostSignInOptions): HostSignIn {
-  if (o.chatgpt) return accountSignIn(o.holder, o.chatgpt);
-  const { holder, validate, apiKey = control.signIn.apiKey } = o;
+  if (o.account) return accountSignIn(o, o.account);
+  const { holder, apiKey = control.signIn.apiKey } = o;
   const account = browserAttempts(o);
   return {
     close: account.close,
     signIn: account.signIn,
     async status() {
-      return ok({ signedIn: holder.signedIn(), sso: !!o.browserSignIn, apiKey, revision: holder.revision() });
+      return ok({
+        signedIn: holder.signedIn(), waiting: holder.waiting(), sso: !!o.browserSignIn, apiKey,
+        revision: holder.revision(),
+      });
     },
-    async paste(token) {
-      const key = await pastedKey(token, { apiKey, validate });
-      if (!key.ok) return key;
-      account.cancel();
-      holder.set(key.value);
-      return ok(undefined);
-    },
+    paste: keyPaste(o, account.cancel),
   };
 }
 
-/** Signing in with the ChatGPT account: the link in the status, and the pasted address to finish (#1739). */
-function accountSignIn(holder: TokenHolder, chatgpt: ChatgptHost): HostSignIn {
+/** Signing in with an account: the link in the status, and the pasted address to finish (#1739). */
+function accountSignIn(options: HostSignInOptions, account: AccountHost): HostSignIn {
+  const { holder, apiKey = control.signIn.apiKey } = options;
   return {
-    close: chatgpt.close,
+    close: account.close,
     async status() {
-      const link = chatgpt.link();
-      const problem = chatgpt.problem();
+      const link = account.link();
+      const problem = account.problem();
       return ok({
-        signedIn: holder.signedIn(), sso: true, apiKey: false, revision: holder.revision(),
+        signedIn: holder.signedIn(), waiting: holder.waiting(), sso: true, apiKey, revision: holder.revision(),
         ...(link ? { link } : {}), ...(problem ? { problem } : {}),
       });
     },
     async signIn(connection) {
       if (connection?.aborted) return signInFailed();
-      return await chatgpt.start() ? ok(undefined) : signInFailed();
+      return await account.start() ? ok(undefined) : signInFailed();
     },
     async complete(address) {
-      return await chatgpt.complete(address) ? ok(undefined) : fail(invalid('That sign-in address was not accepted.'));
+      return await account.complete(address) ? ok(undefined) : fail(invalid('That sign-in address was not accepted.'));
     },
-    async paste() {
-      return fail(invalid('This service signs in with the account, not a key.'));
-    },
+    paste: keyPaste(options, account.cancel),
+  };
+}
+
+function keyPaste(options: HostSignInOptions, cancel: () => void) {
+  const { holder, validate, apiKey = control.signIn.apiKey } = options;
+  return async (token: string) => {
+    const key = await pastedKey(token, { apiKey, validate });
+    if (!key.ok) return key;
+    cancel();
+    holder.set(key.value);
+    return ok(undefined);
   };
 }

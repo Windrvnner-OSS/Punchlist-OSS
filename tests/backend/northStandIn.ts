@@ -65,7 +65,7 @@ interface StandInOptions {
   pageSize?: number;
   models?: ModelNames;
   failFile?: RegExp;
-  rejectToolResults?: boolean;
+  toolResultStatus?: number;
   fileTool?: string;
 }
 
@@ -229,7 +229,20 @@ const agents = [
     ],
   },
   { id: 'ag_2', name: 'Web', tools: [{ type: 'north_tool', north_tool: { name: 'web_search' } }] },
+  // more agents than one page of List Agents holds, the last using a tool only the third page shows
+  ...Array.from({ length: 248 }, (_, i) => ({
+    id: `ag_f${i}`,
+    name: `Filler ${i}`,
+    tools: i === 247 ? [{ type: 'north_tool', north_tool: { name: 'late_tool' } }] : [],
+  })),
 ];
+
+/** one page of List Agents: `offset` and `limit` as the reference gives them (defaults 0 and 100) */
+function agentsPage(url: URL) {
+  const offset = Number(url.searchParams.get('offset') ?? 0);
+  const limit = Number(url.searchParams.get('limit') ?? 100);
+  return agents.slice(offset, offset + limit);
+}
 
 async function uploadFile(s: StandIn, { req, body, reply }: Call) {
   const headers = { 'content-type': req.headers['content-type'] ?? '' };
@@ -241,7 +254,7 @@ async function uploadFile(s: StandIn, { req, body, reply }: Call) {
   }
   const f = form.get('file');
   if (!(f instanceof File)) return reply.error(422, 'VALIDATION_ERROR', 'Request validation failed.');
-  if (/[^\u0000-ɏ]/.test(f.name)) {
+  if (/(?!\p{Script=Latin})\p{L}/u.test(f.name)) {   // My files: names in the Latin alphabet only
     return reply.error(400, 'INVALID_FILENAME', 'File names must use the Latin alphabet.');
   }
   const file: StandInFile = {
@@ -354,9 +367,9 @@ function chat(s: StandIn, { body, reply }: Call) {
   if (b.conversation?.id && !s.conversations.has(b.conversation.id)) {
     return reply.error(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found.');
   }
-  // as North does: a client tool's result sent back as a role:tool message fails with a 500
-  if (s.o.rejectToolResults && b.messages?.some((m) => m.role === 'tool')) {
-    return reply.error(500, 'INTERNAL_ERROR', 'An internal error occurred.');
+  // North can reject a client tool's result sent back as a role:tool message with a 500.
+  if (s.o.toolResultStatus && b.messages?.some((m) => m.role === 'tool')) {
+    return reply.error(s.o.toolResultStatus, 'TOOL_RESULT_ERROR', 'The tool result failed.');
   }
   s.chats.push(b);
   chatAnswer(s, b, given, reply);
@@ -371,7 +384,7 @@ async function apiRoutes(s: StandIn, call: Call) {
   if (get && p === '/v1/models') return reply.send(200, s.models.map((m) => ({ id: m.name })));
   if (await fileRoutes(s, call)) return;
   // the person's agents (List Agents), with North's own tools by name
-  if (get && p === '/v1/agents') return reply.send(200, agents);
+  if (get && p === '/v1/agents') return reply.send(200, agentsPage(url));
   if (req.method === 'POST' && p === '/v1/chat') return chat(s, call);
   return reply.error(404, 'NOT_FOUND', 'Not found.');
 }

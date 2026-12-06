@@ -3,7 +3,7 @@
  * Recent reads are kept so repeated citations share the same text. A failed read is tried again.
  */
 import { pageOf } from '../domain/cite';
-import { cellPlace, cellText, type Sheet } from '../domain/sheets';
+import { cellPlace, cellText, CSV_SHEET, sameSheetName, type Sheet } from '../domain/sheets';
 import { control } from '../control';
 import { pdfPageTexts } from './pdfText';
 import { csvCellAt } from './csvFile';
@@ -44,7 +44,7 @@ function keptRead<T>(kept: Map<string, Promise<T>>, key: string, read: () => Pro
 /** a cell of a .csv file, whose one sheet is "Sheet1" (`documents.ts` names it so), read without holding the file */
 async function csvCell(at: string, loc: string): Promise<string | null> {
   const place = cellPlace(loc);
-  return place && place.sheet.toLowerCase() === 'sheet1' ? csvCellAt(at, place.row, place.column) : null;
+  return place && sameSheetName(place.sheet, CSV_SHEET) ? csvCellAt(at, place.row, place.column) : null;
 }
 
 /** Word quote text comes from the XML parts or the converter, depending on the format. */

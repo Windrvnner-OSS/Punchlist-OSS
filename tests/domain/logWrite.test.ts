@@ -41,14 +41,45 @@ describe('writing back into a Q&A log', () => {
     ]);
     expect(w.added).toBe(2);
   });
-  it('finds a question by its exact words, so a renumbered log lines up; a reworded one gets a row', () => {
+  it('finds renumbered and reworded questions by their exact current or last-written words', () => {
     const w = logWrite(table, map, [
       q(7, 'Who is the EPC contractor?', { response: 'Fabrikam' }),
       q(3, 'What insurances are in place now?'),
-    ]);
+    ], new Map([['q3', { text: 'What insurances are in place?' }]]));
     const row4 = w.steps.filter((s) => s.kind === 'cell' && s.row === 4);
     expect(row4).toEqual([{ kind: 'cell', row: 4, col: 3, value: 'Fabrikam' }]);
-    expect(w.added).toBe(1);
+    expect(w.steps).toContainEqual({ kind: 'cell', row: 5, col: 2, value: 'What insurances are in place now?' });
+    expect(w.added).toBe(0);
+  });
+  it('prefers current wording to a last-written match with the same number and sender', () => {
+    const wording = 'Which firm is the EPC contractor?';
+    const rows = [['Q2', 'Who is the EPC contractor?', '', ''], ['Q2', wording, '', '']];
+    const edit = logWrite({ ...table, rows, lines: [4, 6] }, map, [q(2, wording, { response: 'Fabrikam' })],
+      new Map([['q2', { text: rows[0][1] }]]));
+    expect(edit.steps).toEqual([{ kind: 'cell', row: 5, col: 3, value: 'Fabrikam' }]);
+    expect(edit.unread).toEqual([{ row: 4, text: rows[0][1], cells: [] }]);
+  });
+  it('uses last-written workbook numbers to distinguish a wording correction from another question', () => {
+    const earlier = 'What is the minimum DSCR covenant?';
+    const current = 'What is the loan tenor?';
+    const rows = [['701', earlier, 'First answer', ''], ['1', current, 'Second answer', '']];
+    const sent = new Map([['q1', { n: '701', text: earlier }], ['q2', { n: '1', text: current }]]);
+    const edit = logWrite({ ...table, rows, lines: [4, 5] }, map, [q(1, current), q(2, current)], sent);
+    expect(edit.added).toBe(0);
+    expect(edit.unread).toEqual([]);
+    expect(edit.taken).toMatchObject({ q1: { response: 'First answer' }, q2: { response: 'Second answer' } });
+    expect(edit.steps).toContainEqual({ kind: 'cell', row: 3, col: 2, value: current });
+  });
+  it('reports a row with a typed response but no question, and skips a blank row', () => {
+    const rows = [[], ['Q2', '', 'Typed answer without a question', 'Sponsor']];
+    const edit = logWrite({ ...table, rows, lines: [5, 6] }, map, []);
+    expect(edit.steps).toEqual([]);
+    expect(edit.unread).toEqual([{ row: 6, text: '', cells: [] }]);
+  });
+  it('leaves whitespace and number-only spacer rows out of unread', () => {
+    const rows = [['', '   '], ['Q2', ''], ['Q3', 'A question only in the workbook?']];
+    const edit = logWrite({ ...table, rows }, map, []);
+    expect(edit.unread).toEqual([{ row: 6, text: 'A question only in the workbook?', cells: [] }]);
   });
   it('writes nothing when the app has nothing the log lacks', () => {
     const plan = logWrite(table, map, [q(1, 'What is the minimum DSCR covenant?', { response: '1.20x' })]);
@@ -295,10 +326,10 @@ describe('a response cleared in the app (#39)', () => {
   });
 });
 
-it('seeds last-written tracking only for cells the app already holds', () => {
+it('seeds last-written tracking with the log number and cells the app already holds', () => {
   const question = q(1, 'What is the minimum DSCR covenant?');
   const held = logHolds(table, map, [question]);
-  expect(held[question.id]).toEqual({ text: question.text });
+  expect(held[question.id]).toEqual({ n: 'Q1', text: question.text });
 });
 
 it('tracks imported whitespace as a shared response only if the app already holds it', () => {
@@ -319,7 +350,7 @@ it('recognizes equivalent log names without writing or taking their spellings', 
   const map = suggestMapping(columns);
   const questions = [q(1, 'What is due?', { askedBy: 'Muller', respondedBy: 'Spónsor', workstream: 'Légal' })];
   expect(logHolds(table, map, questions)).toEqual({
-    q1: { text: 'What is due?', askedBy: 'MÜLLER', respondedBy: 'SPONSOR', workstream: ' legal ' },
+    q1: { n: '1', text: 'What is due?', askedBy: 'MÜLLER', respondedBy: 'SPONSOR', workstream: ' legal ' },
   });
   expect(logWrite(table, map, questions)).toMatchObject({ steps: [], taken: {}, displaced: {} });
 });

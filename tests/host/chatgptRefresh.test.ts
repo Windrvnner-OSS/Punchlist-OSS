@@ -150,7 +150,7 @@ describe('renewing a ChatGPT account sign-in', () => {
     const queued = new AbortController();
     let releaseBody!: () => void;
     s.tokenReplies.push(() => refreshed('refresh-2'));
-    const fetcher: typeof fetch = async (url, init) => {
+    const fetcher: typeof fetch = async (_url, init) => {
       s.tokenBodies.push(new URLSearchParams(String(init?.body)));
       return new Response(new ReadableStream({
         start(stream) {

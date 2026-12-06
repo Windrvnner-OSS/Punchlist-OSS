@@ -6,7 +6,7 @@ import { convKey, submitConversation } from '../../src/app/conversations';
 import type { Message } from '../../src/app/state';
 import { fail, ok } from '../../src/domain/result';
 import { type ConversationStore } from '../../src/ports';
-import { answer, id, instructions, sources, start } from './conversationSendingKit';
+import { answer, instructions, sources, start } from './conversationSendingKit';
 
 const restoredScope = { kind: 'all', conv: 'crestored' } as const;
 

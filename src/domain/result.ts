@@ -54,9 +54,13 @@ export type Failure =
     matches?: { id: string; name: string }[];
   }
   | { kind: 'storageFull'; message: string }
-  | { kind: 'unreachable'; message: string; reason?: 'keyUnchecked' }
+  | { kind: 'unreachable'; message: string; reason?: 'keyUnchecked'; cause?: string }
   // The service failed for this call. Meaning ranks can report the coverage they reached.
-  | { kind: 'failed'; message: string; reason?: Reason | 'keyDisabled'; meaningIndex?: MeaningIndexStatus };
+  | {
+    kind: 'failed'; message: string; reason?: Reason | 'keyDisabled'; meaningIndex?: MeaningIndexStatus;
+    /** what the service itself said, kept beside the short message */
+    cause?: string;
+  };
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: Failure };
 

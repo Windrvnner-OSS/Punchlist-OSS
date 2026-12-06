@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, thingsIn, Mem, checkLines, agentReads, type Call, OK,
+import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, Mem, checkLines, agentReads, type Call, OK,
   nth, heardAs } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { tokenHolder } from '../../src/backend/signInToken';

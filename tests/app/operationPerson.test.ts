@@ -11,12 +11,14 @@ it('keeps discard approval valid across signed-in spelling variants', async () =
     commandAdmission: () => undefined,
   } as unknown as Store;
   const drop = vi.fn(async () => ok(undefined));
-  const actors = ['ann', 'ÁNN', ' Ann ', 'Ａｎｎ'];
+  const actors = ['ann', 'ÁNN', ' Ann '];
   for (const actor of actors) {
     expect(await discardApproved(store, 'operation', 1, actor, new Set(), drop)).toEqual(ok(undefined));
   }
+  for (const actor of ['Ａｎｎ', undefined]) {
+    expect(await discardApproved(store, 'operation', 1, actor, new Set(), drop)).toMatchObject({
+      ok: false, error: { kind: 'conflict' },
+    });
+  }
   expect(drop).toHaveBeenCalledTimes(actors.length);
-  expect(await discardApproved(store, 'operation', 1, undefined, new Set(), drop)).toMatchObject({
-    ok: false, error: { kind: 'conflict' },
-  });
 });

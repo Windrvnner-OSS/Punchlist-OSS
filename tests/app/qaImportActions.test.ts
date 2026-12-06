@@ -10,6 +10,7 @@ import type { ImportRow } from '../../src/domain/importExport';
 import { dealQuestions } from '../../src/app/state';
 import { previewImport } from '../../src/app/transfer';
 import { QUESTIONS, freshStore, largeDeal, make, operations, refusal } from './dealKit';
+import { scaleQuestionText } from '../fixtures/qaScale';
 
 const NEW_ROWS = 100;
 const DELETED = 50;
@@ -19,7 +20,7 @@ const MATCHING = 1850;
 /** The row a Q&A log carries for question `n`, worded as `largeDeal` imported it. */
 const rowFor = (n: number, response = ''): ImportRow => ({
   n,
-  text: `Question ${n}: does clause ${n} of the facility agreement bind the borrower?`,
+  text: scaleQuestionText(n - 1),
   askedBy: 'Counsel',
   received: '2026-11-01',
   workstream: 'Financing',

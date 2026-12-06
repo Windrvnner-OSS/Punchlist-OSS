@@ -19,7 +19,6 @@ import { activityKeys, type HostActivity } from './hostActivity';
 import { preferredModel } from './preferredModel';
 import { control, SERVICE } from '../control';
 import { ActionKeys, commandBusy } from './actionKeys';
-import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { watchModel } from './modelAvailability';
 import { capabilities } from './capabilities';
@@ -35,7 +34,7 @@ import {
 } from './operationControls';
 import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
-import { commandParseFailure, type Command, type Plan, type PlanCtx } from './command';
+import { commandParseFailure, receiptOf, type Command, type CommandReceipt, type Plan, type PlanCtx } from './command';
 import { OperationRetry } from './operationRetry';
 import { operationFailureNotices } from './operationNotice';
 import {
@@ -44,12 +43,12 @@ import {
 import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
 import type { SuggestedEntry } from '../domain/suggested';
-import { noteWithCopies, schemaOfKind } from './storeRecords';
+import { conflictOf, schemaOfKind, shownLoadedRecord } from './storeRecords';
 import { bucketOf, conflictFor, putConflict, type ConflictBuckets } from './recordBuckets';
 import { PeerReloads } from './peerReloads';
 import {
-  type State, type Message, type PageState, type RecordConflict,
-  initialState, FIRM, versionsWord, deleteWaits, storedConflict,
+  type State, type Message, type PageState,
+  initialState, versionsWord, deleteWaits, storedConflict,
 } from './state';
 import {
   aliveFrom, editLocal, prefsFrom, savePreferenceChange,
@@ -63,14 +62,13 @@ import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
 import type { Services } from '../ports';
-import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
+import type { Loaded, CheckSummary } from '../ports';
 import { ok, fail, errorText, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
 import {
-  Operation, type AuditEntry, Deal, Question, Finding, Tombstone, CURRENT_SCHEMA, CLASH_KINDS,
+  Operation, type AuditEntry, Question, CURRENT_SCHEMA, CLASH_KINDS,
   memberId, type RecordKind, type Folder,
 } from '../domain/model';
 import { keepUnseen } from './recovered';
-import { Item, ListRecord } from '../domain/checklist';
 import { Undo, changedSince } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
@@ -85,6 +83,8 @@ import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
 import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { withdrawRemovedUndo } from './undoNotice';
+import { endedError } from './draftEnded';
+import { unsavedDraftWhy } from './commands/drafts';
 
 type Listener = (s: State) => void;
 
@@ -378,8 +378,9 @@ export class Store {
       ...(sticky === 'stays' || sticky === 'kept' ? { stays: true } : {}),
       ...(sticky === 'kept' ? { kept: true } : {}),
     }];
-    // Keep at most three transient notices. Undo is also available from the journal.
-    while (list.length > 3) {
+    // Keep at most three transient notices. Undo is also available from the journal. The host holds its notices, so
+    // none is pushed out before a later command reads or runs it (#1739).
+    while (!this.toastsHeld && list.length > 3) {
       const index = list.findIndex((toast) => !toast.sticky);
       if (index < 0 || index === list.length - 1) break;
       const [old] = list.splice(index, 1);
@@ -448,7 +449,7 @@ export class Store {
   private async dispatchAction<I, In>(
     command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
     resume?: (input: I) => string | undefined,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     const refused = this.commandAdmission(command.name, opts);
     if (refused) return refused;
     const parsed = command.input.safeParse(rawInput);
@@ -460,7 +461,7 @@ export class Store {
   dispatchParsed<I, In>(
     command: Command<I, In>, input: I, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
     resume?: (input: I) => string | undefined,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     return this.actionKeys.run(command.name, input, opts, async (queued) => {
       const prepared = beforePlanning && await prepareHostedCommand(input, beforePlanning,
         () => this.commandAdmission(command.name, opts));
@@ -566,7 +567,7 @@ export class Store {
   private async execute<I, In>(
     command: Command<I, In>, input: I, opId: string, targets: string[], opts: ExecuteOptions,
     previousRev: number | null = null,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     const refused = opts.admit?.();
     if (refused) return refused;
     const key = opts.over !== undefined ? fieldKey(command.name, input) : null;
@@ -605,7 +606,7 @@ export class Store {
       finishAudit?.();
     }
     await this.finishTarget(plan, settled, command.name, input, opts);
-    return ok({ opId });
+    return ok(receiptOf(opId, plan.created));
   }
 
   /** Compare what a field was typed over when its save reaches the head of the queue. */
@@ -647,7 +648,8 @@ export class Store {
   }
 
   private notifyTarget(plan: Plan, opId: string, opts: ExecuteOptions) {
-    if (this.state.ui.toasts.some((toast) => toast.sticky && !toast.stays)) {
+    // The host holds its notices until a command dismisses or runs them, so a later write never clears one (#1739).
+    if (!this.toastsHeld && this.state.ui.toasts.some((toast) => toast.sticky && !toast.stays)) {
       this.ui((ui) => ({ toasts: ui.toasts.filter((toast) => !toast.sticky || toast.stays) }));
     }
     if (plan.message) this.rememberMessage(opId, plan.message);
@@ -897,11 +899,11 @@ export class Store {
     this.showEffectResult(follow, kept, result);
     if (!kept || result.ok) return false;
     if (NOT_YET.has(result.error.kind)) {
-      this.waitReply(opId, command, follow.input, result.error.kind);
+      this.waitReply(opId, command, follow.input, result.error.kind, 1, result.error.message);
       return true;
     }
     if (result.error.kind !== 'rejected') return false;
-    await this.holdReply(opId, command, follow.input, result.error.kind);
+    await this.holdReply(opId, command, follow.input, result.error);
     this.sayHeld(opId, follow.input, result.error); // Said once held, so the notice counts it.
     return true;
   }
@@ -991,7 +993,7 @@ export class Store {
    * Kept replies whose tries ran out, by request: the draft shows as failed, and Retry on it (or the app connecting again) writes
    * this text rather than asking the model again. Their entries stay pending in the journal, so the next start writes them too.
    */
-  private stoppedReplies = new Map<string, { cmd: Command<any>; input: unknown; last?: Failure['kind']; entries: string[] }>();
+  private stoppedReplies = new Map<string, { cmd: Command<any>; input: unknown; last?: Failure['kind']; why?: string; entries: string[] }>();
   /** whether the draft of this request has text kept for Retry to write */
   hasKeptReply(requestOpId: string): boolean { return this.stoppedReplies.has(requestOpId); }
   /** Retry on a draft whose kept text could not be saved: its tries start again, at once. */
@@ -1002,7 +1004,7 @@ export class Store {
     this.endedRequests.delete(requestOpId);                                          // shown as being written again
     const shown = Object.values(this.state.questions).filter((q) => q.draft?.opId === requestOpId);
     if (shown.length) this.set({ ...this.state, questions: { ...this.state.questions, ...Object.fromEntries(shown.map((q) => [q.id, { ...q, draft: { ...q.draft!, status: 'pending' as const } }])) } });
-    this.waitReply(requestOpId, w.cmd, w.input, w.last, 0);                          // its five tries start again, the first at once
+    this.waitReply(requestOpId, w.cmd, w.input, w.last, 0, w.why);                          // its five tries start again, the first at once
   }
   private readonly replyRound = new ReplyRound(this, {
     waiting: this.waitingReplies,
@@ -1020,14 +1022,14 @@ export class Store {
    * stays pending in this PC's journal, so if the app is closed first the next start writes it (`resumeReplies`). It ends once
    * written, or once its plan finds nothing to write (the request was superseded or discarded) or is refused for good.
    */
-  private waitReply(requestOpId: string, cmd: Command<any>, input: unknown, last: Failure['kind'] | undefined, tries = 1) {
+  private waitReply(requestOpId: string, cmd: Command<any>, input: unknown, last: Failure['kind'] | undefined, tries = 1, why?: string) {
     if (this.waitingReplies.has(requestOpId)) return;
     // each reply keeps its own count and gaps (5, 10, 20, 40 seconds after its first try), whatever else is waiting;
     // one not tried yet (after a restart, or Retry) is due at once
     const first = this.replyWait.first;
     const due = this.now() + (tries ? first : 0);
     const gap = tries ? Math.min(first * 2, this.replyWait.max) : first;
-    this.waitingReplies.set(requestOpId, { cmd, input, last, tries, due, gap });
+    this.waitingReplies.set(requestOpId, { cmd, input, last, why, tries, due, gap });
     this.liveRequests.add(requestOpId); this.pulse();
     // a budget of one try is spent by the try that just failed: no second attempt is scheduled
     if (!this.quiescing && tries >= control.limits.replyTries) {
@@ -1044,7 +1046,8 @@ export class Store {
     const w = this.waitingReplies.get(requestOpId); if (!w) return;
     const key = replyKey(w.input); const entries = [...this.unwritten].filter(([, k]) => k === key).map(([id]) => id);
     for (const id of entries) this.unwritten.delete(id);                             // left pending in the journal, for the next start
-    this.stoppedReplies.set(requestOpId, { cmd: w.cmd, input: w.input, last: w.last, entries });
+    const why = unsavedDraftWhy(this.services, w);
+    this.stoppedReplies.set(requestOpId, { cmd: w.cmd, input: w.input, last: w.last, why, entries });
     this.endWait(requestOpId);
   }
   private endWait(requestOpId: string) {
@@ -1120,14 +1123,15 @@ export class Store {
    * this text once the question is settled, and the reply's entry stays pending in this PC's journal for the next start
    * (written here if no try of it got one).
    */
-  private async holdReply(requestOpId: string, cmd: Command<any>, input: unknown, last: Failure['kind']) {
+  private async holdReply(requestOpId: string, cmd: Command<any>, input: unknown, error: Failure) {
     await this.keepReply(cmd, input);
-    if (!this.waitingReplies.has(requestOpId)) this.waitingReplies.set(requestOpId, { cmd, input, last, tries: 0, due: Infinity, gap: 0 });
-    else this.waitingReplies.get(requestOpId)!.last = last;
+    const refusal = { last: error.kind, why: error.message };
+    if (!this.waitingReplies.has(requestOpId)) this.waitingReplies.set(requestOpId, { cmd, input, ...refusal, tries: 0, due: Infinity, gap: 0 });
+    else Object.assign(this.waitingReplies.get(requestOpId)!, refusal);
     this.stopReply(requestOpId);
   }
   private async holdWaitingReply(id: string, reply: WaitingReply, error: Failure) {
-    await this.holdReply(id, reply.cmd, reply.input, error.kind);
+    await this.holdReply(id, reply.cmd, reply.input, error);
     this.sayHeld(id, reply.input, error);
   }
 
@@ -1217,7 +1221,7 @@ export class Store {
     const { dealId, findingId, result } = follow.input as { dealId?: string; findingId?: string; result?: object };
     if (follow.command !== 'ApplyReassessment' || !dealId || !findingId || !result || !('error' in result)) return;
     // #1739: A Retry notice starts the reassessment through the registered intent.
-    return this.noticeIntents.create('Retry', 'intelligence', async () => {
+    return this.noticeIntents.create('Retry', 'modelService', async () => {
       await reassess(this, dealId, findingId);
       return ok({ kind: 'action', data: null });
     });
@@ -1233,7 +1237,7 @@ export class Store {
    * question, or with RecoverDrafts when the deal is next loaded.
    */
   private shownQuestion(q: Question): Question {
-    return q.draft?.status === 'pending' && q.draft.opId && this.endedRequests.has(q.draft.opId) ? { ...q, draft: { ...q.draft, status: 'failed' } } : q;
+    return q.draft?.status === 'pending' && q.draft.opId && this.endedRequests.has(q.draft.opId) ? { ...q, draft: { ...q.draft, status: 'failed', error: endedError(q.draft.error, this.stoppedReplies.get(q.draft.opId)?.why) } } : q;
   }
   private endRequest(opId: string) {
     this.endedRequests.add(opId);
@@ -1256,7 +1260,7 @@ export class Store {
     const settled = settledTarget(plan, revs, op, this.services.clock.now());
     this.releaseDiscardedDraft(settled);
     const next = applyTarget(this.state, plan, revs, settled, audit, {
-      conflictOf: (kind, id, rev, versions) => this.conflictOf(kind, id, rev, versions),
+      conflictOf,
       shownQuestion: (question) => this.shownQuestion(question),
     });
     const itemDeals = itemDealsTouched(this.state, plan);
@@ -1530,7 +1534,7 @@ export class Store {
   /** Reuse the saved journal entry, checking its original bases after the target queue drains. */
   private async executeRetained<I, In>(
     command: Command<I, In>, input: I, opId: string, targets: string[], opts: ExecuteOptions,
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  ): Promise<Result<CommandReceipt>> {
     const retained = opts.opId ? await this.operationRetry.revision(command, input, opId, opts) : ok(null);
     if (!retained.ok) return retained;
     const revision = retained.value;
@@ -1617,23 +1621,6 @@ export class Store {
     return r.data;
   }
 
-  /** The unchosen versions of a record, each read through the record's own schema. A version that cannot be read is kept, marked. */
-  private conflictOf(
-    kind: RecordKind, id: string, rev: number, versions: Version[] | undefined,
-  ): RecordConflict | null {
-    if (!versions || versions.length < 2 || !(CLASH_KINDS as readonly string[]).includes(kind)) return null;
-    const schema = schemaOfKind(kind)!;
-    const read = versions.map(({ data: raw, ...metadata }) => {
-      const d = raw ?? (metadata.deleted ? metadata.held : undefined);
-      const r = d && typeof d === 'object' ? schema.safeParse({ ...(d as object), rev }) : null;
-      const data = r?.success ? (r.data as RecordConflict['versions'][number]['data']) : null;
-      return { ...metadata, data, raw };
-    });
-    const first = firstReadableVersionData(read) as { dealId?: string } | null;
-    return {
-      kind: kind as RecordConflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read,
-    };
-  }
   /**
    * Put one loaded record into the buckets, with its unchosen versions if it has any. While a record is in a clash it
    * shows as its first readable version and cannot be edited. Only that record's entry is touched.
@@ -1643,17 +1630,30 @@ export class Store {
   ): void {
     const bucket = bucketOf(s, kind);
     if (!bucket) return;
-    const c = this.conflictOf(kind, l.id, l.rev, l.conflict);
+    const c = conflictOf(kind, l.id, l.rev, l.conflict);
     const shown = c ? firstReadableVersionData(c.versions) : null;
     if (c && !shown) this.unreadable++;
     const rec = c ? shown : this.parse(kind, l);
-    if (rec) bucket[(rec as { id: string }).id] = kind === 'question' ? this.shownQuestion(rec as Question) : kind === 'tombstone' ? noteWithCopies(rec as Tombstone, l.conflict) : rec;
-    if (!(CLASH_KINDS as readonly string[]).includes(kind)) { if (l.conflict) this.versionsRead.set(`${kind}/${l.id}`, l.conflict.map((v) => v.id)); else this.versionsRead.delete(`${kind}/${l.id}`); }
-    if (kind === 'tombstone') return;                                          // a tombstone has its record's id: it says nothing about that record's versions
-    if ((l.envelope?.schema ?? 1) > CURRENT_SCHEMA) this.newer.add(l.id); else this.newer.delete(l.id);
+    if (rec) {
+      bucket[(rec as { id: string }).id] = shownLoadedRecord(kind, rec, l, (question) => this.shownQuestion(question));
+    }
+    this.rememberLoadedVersions(kind, l);
+    if (kind === 'tombstone') return;
     if (c && rec) putConflict(s, c);
     else if (kind === 'familyLink') delete s.familyLinkConflicts[l.id];
     else delete s.conflicts[l.id];
+  }
+
+  private rememberLoadedVersions(kind: RecordKind, loaded: Loaded): void {
+    if (!(CLASH_KINDS as readonly string[]).includes(kind)) {
+      const key = `${kind}/${loaded.id}`;
+      if (loaded.conflict) this.versionsRead.set(key, loaded.conflict.map((version) => version.id));
+      else this.versionsRead.delete(key);
+    }
+    // A tombstone shares its record's ID but says nothing about the version of that record.
+    if (kind === 'tombstone') return;
+    if ((loaded.envelope?.schema ?? 1) > CURRENT_SCHEMA) this.newer.add(loaded.id);
+    else this.newer.delete(loaded.id);
   }
 
   boot(options: { retry?: boolean } = {}): Promise<void> {
@@ -1678,11 +1678,6 @@ export class Store {
   }
 
   private inFlight = 0;
-
-  /** The active heartbeat cancellation handle, or null once saves have settled. */
-  private get beat(): (() => void) | null {
-    return this.lifetime.activeHeartbeat;
-  }
 
   /**
    * Run one operation, stamping `alive` for as long as any is in flight here, so a Store that starts meanwhile

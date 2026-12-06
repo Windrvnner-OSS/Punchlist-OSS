@@ -1,13 +1,12 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import { gate } from '../fixtures/gate';
-import { runDraftAll } from '../../src/app/actions/draftAll';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { DRAFT_GIVE_UP_MS } from '../../src/app/store';
-import { openDeal, startUnattended } from '../../src/app/unattended';
+import { startUnattended } from '../../src/app/unattended';
 import type { Operation, Question } from '../../src/domain/model';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { copyRecoveryDisk, operationWrite, recoveryApp, recoveryDeal } from './recoveryKit';
@@ -55,7 +54,7 @@ test('a pruned request gives up only after the draft has been observed for the e
     await store.boot();
     expect(store.get().dealLoad[dealId]).toBeUndefined();
     vi.useFakeTimers();
-    await openDeal(store, dealId);
+    await store.loadDeal(dealId, { gaps: false });
     await vi.advanceTimersByTimeAsync(DRAFT_GIVE_UP_MS - 1);
     expect(store.get().questions[questionId].draft).toMatchObject({ opId: request.opId, status: 'pending' });
     await vi.advanceTimersByTimeAsync(1);

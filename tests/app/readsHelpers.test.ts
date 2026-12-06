@@ -1,4 +1,4 @@
-// The shared helpers of the read actions: a deal by id or name, its records loaded, a page of rows (#1616).
+// The shared helpers of the read actions: a deal by id, its records loaded, a page of rows (#1616).
 import { describe, expect, it } from 'vitest';
 import { DealBrief } from '../../src/app/actions/dealBrief';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
@@ -6,7 +6,7 @@ import { GetDeal } from '../../src/app/actions/readDeals';
 import { ListQuestions } from '../../src/app/actions/readQuestions';
 import { paged, readDeal, resolveDeal } from '../../src/app/actions/reads';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { SetDealMember } from '../../src/app/commands/members';
+import { resolveDealReference } from '../../src/app/dealReference';
 import { failDealLoads, make, refusal, twoDealsOfOneName } from './dealKit';
 
 async function twoProsewares() {
@@ -16,18 +16,16 @@ async function twoProsewares() {
 }
 
 describe('resolveDeal', () => {
-  it('refuses a name two of the deals share and lists both', async () => {
-    const { made, ids, name } = await twoProsewares();
-    const error = refusal(resolveDeal(made.store, name));
-    expect(error?.kind).toBe('rejected');
-    for (const id of ids) expect(error?.message).toContain(id);
-  });
-
-  it('takes a name exactly: padding and case make it another name', async () => {
-    const { made, name } = await twoProsewares();
-    for (const other of [` ${name} `, name.toUpperCase()]) {
-      expect(refusal(resolveDeal(made.store, other))?.kind).toBe('notFound');
+  it('refuses all names directly while the boundary resolves them', async () => {
+    const made = make();
+    await made.store.boot();
+    await made.store.dispatch(CreateDeal, { name: 'Atlas', folders: [] });
+    const [id] = Object.keys(made.store.get().deals);
+    for (const name of ['Atlas', 'project Atlas', 'Project Atlas']) {
+      expect(resolveDealReference(made.store.get(), name)).toEqual({ ok: true, value: id });
+      expect(refusal(resolveDeal(made.store, name))?.kind).toBe('notFound');
     }
+    expect(refusal(resolveDealReference(made.store.get(), 'Project  Atlas'))?.kind).toBe('notFound');
   });
 
   it('takes the id of either deal', async () => {
@@ -36,17 +34,6 @@ describe('resolveDeal', () => {
       const found = resolveDeal(made.store, id);
       expect(found.ok && found.value.id).toBe(id);
     }
-  });
-
-  it('leaves a deal off the person\'s list out of the refusal', async () => {
-    const { made, ids, name } = await twoProsewares();
-    await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-    const all = Object.keys(made.store.get().deals);
-    const other = all.find((id) => !ids.includes(id))!;
-    await made.store.dispatch(SetDealMember, { dealId: other, on: false });
-    const error = refusal(resolveDeal(made.store, name));
-    expect(error?.message).not.toContain(other);
-    for (const id of ids) expect(error?.message).toContain(id);
   });
 
   it('takes only an own record as an id, not a name every object has', async () => {
@@ -70,7 +57,7 @@ describe('resolveDeal', () => {
     });
   });
 
-  it('says a name no deal has is not found', async () => {
+  it('says an unknown id is not found', async () => {
     const { made } = await twoProsewares();
     expect(refusal(resolveDeal(made.store, 'Nothing'))?.kind).toBe('notFound');
   });
@@ -81,9 +68,9 @@ describe('readDeal', () => {
     const made = make();
     await made.store.boot();
     await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-    const name = Object.values(made.store.get().deals)[0].name;
+    const [{ id }] = Object.values(made.store.get().deals);
     failDealLoads(made);
-    const result = await readDeal(made.store, name);
+    const result = await readDeal(made.store, id);
     expect(refusal(result)).toEqual({
       kind: 'unreachable',
       message: 'The deal could not be loaded. Retry when it is available.',
@@ -94,8 +81,8 @@ describe('readDeal', () => {
     const made = make();
     await made.store.boot();
     await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-    const name = Object.values(made.store.get().deals)[0].name;
-    const result = await readDeal(made.store, name);
+    const [{ id, name }] = Object.values(made.store.get().deals);
+    const result = await readDeal(made.store, id);
     expect(result.ok && result.value.name).toBe(name);
   });
 });

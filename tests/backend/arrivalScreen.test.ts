@@ -4,7 +4,7 @@ import type { Checklist } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
 import { tooLong } from '../../src/backend/limits';
 import {
-  setup, deal, val, doc, itemsIn, affectsShown, affectedAs, OK, sentNames, Mem, type Call,
+  setup, deal, val, doc, itemsIn, affectsShown, affectedAs, isAffectsAsk, OK, sentNames, Mem, type Call,
 } from './reviewKit';
 
 const LIST: Checklist = {
@@ -80,14 +80,13 @@ describe('descriptions during arrival screening (#1442)', () => {
       affected: [],
     });
     const { s, recs } = await settledDeal({ affects: describesOnly });
-    s.svc.cachesPrefix = true;
     recs.d1.push(arrival(30));
     val(await s.ai.firstPass('d1'));
     await s.ai.described('d1');
-    const call = s.affectCalls[0];
-    expect(call.shared).toContain('These are the checklist items already settled');
-    expect(call.prompt).not.toContain('These are the checklist items already settled');
-    expect(sentNames(call)).toEqual(['Notice 30.pdf']);
+    const call = s.svc.calls.find(isAffectsAsk);
+    expect(call?.shared).toContain('These are the checklist items already settled');
+    expect(call?.prompt).not.toContain('These are the checklist items already settled');
+    expect(sentNames(s.affectCalls[0])).toEqual(['Notice 30.pdf']);
     expect(summaryOf(recs, 30)).toBe('A notice.');
   });
 

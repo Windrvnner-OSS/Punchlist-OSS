@@ -16,14 +16,15 @@ import {
 } from '../../domain/model';
 import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
 import { numbering } from './questions';
-import { matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
-import { sameText, sameWords, type ImportRow } from '../../domain/importExport';
+import { lineOf, matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
+import { sameText, sameWords, STATUS_LABEL, unreadImportCell, type ImportRow } from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { conflictFor } from '../recordBuckets';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { key } from '../../domain/checklist';
 import { namesSomeone, sameQuestionExceptRepeatedCells, withImportedCells } from '../../domain/importedCells';
 import { derivedId } from '../../domain/derivedId';
+import { displacedResponses, type ShownNote } from './keptVersions';
 import { changedSince } from './undo';
 import { commandLabel } from '../commandLabels';
 import type { Operation } from '../../domain/model';
@@ -52,7 +53,7 @@ export const ImportRowSchema = z.object({
 /** a deal's deleted questions, newest deletion first: their tombstones, and each question as it was, by id */
 function deletedQuestions(state: State, dealId: string) {
   const buried = Object.values(state.tombstones)
-    .filter((t) => t.kind === 'question' && t.dealId === dealId && !state.questions[t.id])
+    .filter((t) => t.kind === 'question' && t.dealId === dealId && !t.of && !state.questions[t.id])
     .sort((a, b) => b.at.localeCompare(a.at));
   const gone = new Map(buried.map((t) => [t.id, Question.parse({ ...(t.snapshot as object) })]));
   return { buried, gone };
@@ -96,11 +97,6 @@ const importedMessage = (created: number, updated: number, restored: number) => 
   `Imported · ${created} new · ${updated} updated${restored ? ` · ${restored} restored` : ''}`
 );
 
-/** The inverse of an import: what Undo takes back (the questions it added, the ones it changed and brought back). */
-const revertOf = (
-  dealId: string, created: string[], restore: Question[], findings: Finding[], buried: unknown,
-) => ({ command: 'RevertImport', input: { dealId, created, restore, findings, buried } });
-
 export type ImportInput = z.infer<typeof ImportQuestionsInput>;
 
 // #1739: Rows that would edit a conflicted question or linked finding wait without blocking the rest.
@@ -122,6 +118,7 @@ export interface ImportPlan extends Plan {
   matches: Map<number, string>;
   /** The rows whose question is waiting on a conflict, by row index (#1739) */
   waiting: Set<number>;
+  unreadStatus: string[];
 }
 
 /**
@@ -139,6 +136,22 @@ function noteImportEdit(existing: Question, proposed: Question, noted: Set<strin
     audit.push({ kind: 'edited', recordId: proposed.id, dealId: proposed.dealId, text: 'Updated by import' });
   }
   return true;
+}
+
+// #1931: An Answered cell without a response is unread, not a reason to reject the other cells.
+function importStatus(
+  question: Question, row: ImportRow, line: number, answerResponded: boolean,
+  unread: string[], ctx: Pick<PlanCtx, 'at' | 'actor'>,
+): Result<Question> {
+  if (row.status === 'answered' && !question.response.trim()) {
+    unread.push(unreadImportCell(line, 'status', row.cells?.status ?? STATUS_LABEL.answered));
+    return ok(question);
+  }
+  const autoAnswer = answerResponded && row.response.trim() && question.status === 'open';
+  const status = row.status || (autoAnswer ? 'answered' : '');
+  if (!status || status === question.status) return ok(question);
+  const changed = setQuestionStatus(question, status, ctx);
+  return changed.ok ? ok(changed.value.record) : changed;
 }
 
 export const ImportQuestions = define({
@@ -185,8 +198,9 @@ export const ImportQuestions = define({
 
     const rowIds = new Map<number, string>();
     const waiting = new Set<number>();
+    const unreadStatus: string[] = [];
     for (const [idx, row] of input.rows.entries()) {
-      const where = `Row ${row.line ?? idx + 2}`;                       // the line in the person's file, blank rows counted
+      const line = lineOf(row, idx);
       const id = matchOf.get(idx);
       let existing = id ? work.get(id) : undefined;
       if (existing && markWaitingRow(state, existing, row, idx, rowIds, waiting)) continue;
@@ -247,46 +261,80 @@ export const ImportQuestions = define({
         q = { ...r.value.question.record, text: q.text };
         if (r.value.finding) { findings.set(r.value.finding.record.id, r.value.finding.record); audit.push(...r.value.finding.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: r.value.finding!.record.id, dealId: d.id, ref: { questionId: q.id } }))); }
       }
-      // Only when the person asked for it, only where the file gives no status of its own, and only for a question still Open.
-      const status = row.status || (input.answerResponded && row.response.trim() && q.status === 'open' ? 'answered' as const : '');
-      if (status && status !== q.status) {
-        const r = setQuestionStatus(q, status, c);
-        if (!r.ok) return fail(rejected(`${where}: ${r.error.message}`));
-        q = r.value.record;
-      }
-      const chk = checkQuestion(q); if (!chk.ok) return fail(rejected(`${where}: ${chk.error.message}`));
+      const status = importStatus(q, row, line, input.answerResponded, unreadStatus, c);
+      if (!status.ok) return fail(rejected(`Row ${line}: ${status.error.message}`));
+      q = status.value;
+      const checked = checkQuestion(q);
+      if (!checked.ok) return fail(rejected(`Row ${line}: ${checked.error.message}`));
       rowIds.set(idx, q.id);
       if (existing && !gone.has(q.id) && !noteImportEdit(existing, q, editedNoted, audit)) continue;
       q.updatedAt = ctx.at;
       work.set(q.id, q);
     }
 
-    const upserts: Upsert[] = []; const restore: Question[] = [];
-    for (const q of work.values()) {
-      const orig = originals.get(q.id);
-      if (!orig) { upserts.push({ kind: 'question', record: q, expectedRev: null }); continue; }
-      if (JSON.stringify({ ...orig, updatedAt: '' }) === JSON.stringify({ ...q, updatedAt: '' })) continue;
-      upserts.push({ kind: 'question', record: q, expectedRev: orig.rev }); restore.push(orig);
-    }
-    for (const f of findings.values()) upserts.push({ kind: 'finding', record: f, expectedRev: findingOriginals.get(f.id)!.rev });
-    const wroteFindings = [...findings.keys()].map((id) => findingOriginals.get(id)!);
-    const updated = restore.length; const back = restored.map((t) => t.id);
-    const preview = { rowIds, matches: matchOf, waiting };
-    if (!upserts.length) {
-      return ok({ ...preview, upserts, audit: [], message: 'Nothing in the file differs from the log' });
-    }
-    const add = [...created, ...back].map((id) => ({ kind: 'question' as const, id }));
-    return ok({
-      ...preview, dealId: d.id, upserts, audit,
-      removes: back.map((id) => ({ kind: 'tombstone' as const, id, rev: null })),
-      index: add.length ? { dealId: d.id, add, remove: back.map((id) => ({ kind: 'tombstone' as const, id })) } : undefined,
-      // only findings this import wrote: a finding it left alone is never put back (#50)
-      inverse: revertOf(d.id, created, restore, wroteFindings, restored),
-      settledInput: settledImportInput(d.id, input),
-      message: importedMessage(created.length, updated, back.length),
-    });
+    return ok(finishImport(state, input, ctx, {
+      originals, work, findings, findingOriginals, created, restored, audit,
+      preview: { rowIds, matches: matchOf, waiting, unreadStatus },
+    }));
   },
 });
+
+type ImportWrites = {
+  originals: Map<string, Question>;
+  work: Map<string, Question>;
+  findings: Map<string, Finding>;
+  findingOriginals: Map<string, Finding>;
+  created: string[];
+  restored: Tombstone[];
+  audit: AuditDraft[];
+  preview: Pick<ImportPlan, 'rowIds' | 'matches' | 'waiting' | 'unreadStatus'>;
+};
+
+// #1931: The question changes, retained responses and Undo are committed together.
+function finishImport(state: State, input: ImportInput, ctx: PlanCtx, writes: ImportWrites): ImportPlan {
+  const { dealId } = input;
+  const { originals, work, findings, findingOriginals, created, restored, audit, preview } = writes;
+  const upserts: Upsert[] = [];
+  const restore: Question[] = [];
+  for (const question of work.values()) {
+    const original = originals.get(question.id);
+    if (!original) {
+      upserts.push({ kind: 'question', record: question, expectedRev: null });
+      continue;
+    }
+    if (JSON.stringify({ ...original, updatedAt: '' }) === JSON.stringify({ ...question, updatedAt: '' })) continue;
+    upserts.push({ kind: 'question', record: question, expectedRev: original.rev });
+    restore.push(original);
+  }
+  for (const finding of findings.values()) {
+    upserts.push({ kind: 'finding', record: finding, expectedRev: findingOriginals.get(finding.id)!.rev });
+  }
+  if (!upserts.length) {
+    return { ...preview, upserts, audit: [], message: 'Nothing in the file differs from the log' };
+  }
+  const buried = restored.map(({ snapshot }) => snapshot as Question);
+  const displaced = displacedResponses(state, [...restore, ...buried], work, ctx.actor);
+  const entries = displaced.map(({ record }) => record.id);
+  const back = restored.map(({ id }) => id);
+  const add = [
+    ...[...created, ...back].map((id) => ({ kind: 'question' as const, id })),
+    ...entries.map((id) => ({ kind: 'tombstone' as const, id })),
+  ];
+  const remove = back.map((id) => ({ kind: 'tombstone' as const, id }));
+  // Only findings this import wrote: a finding it left alone is never put back (#50).
+  const wroteFindings = [...findings.keys()].map((id) => findingOriginals.get(id)!);
+  return {
+    ...preview, dealId, upserts: [...upserts, ...displaced], audit,
+    removes: remove.map((entry) => ({ ...entry, rev: null })),
+    index: add.length ? { dealId, add, remove } : undefined,
+    inverse: {
+      command: 'RevertImport',
+      input: { dealId, created, restore, findings: wroteFindings, buried: restored, entries },
+    },
+    settledInput: settledImportInput(dealId, input),
+    message: importedMessage(created.length, restore.length, back.length),
+  };
+}
 
 export const RevertImport = define({
   name: 'RevertImport',
@@ -296,6 +344,7 @@ export const RevertImport = define({
   input: z.object({
     dealId: DealId,
     created: z.array(QuestionId).describe('The questions the import added'),
+    entries: z.array(z.string()).describe('Deleted entries made by the import'),
     restore: z.array(Question).describe('The questions the import changed, as they were'),
     findings: z.array(Finding).describe('The findings the import marked, as they were'),
     buried: z.array(Tombstone).default([])
@@ -304,7 +353,10 @@ export const RevertImport = define({
     said: z.string().optional()
       .describe('What the change being taken back was, for the notice; an import when not given'),
   }),
-  targets: (_s, i) => [...i.created, ...i.buried.map((t) => t.id), ...i.restore.map((q) => q.id), ...i.findings.map((f) => f.id)],
+  targets: (_s, i) => [
+    ...i.created, ...i.buried.map(({ id }) => id), ...i.restore.map(({ id }) => id),
+    ...i.findings.map(({ id }) => id), ...i.entries,
+  ],
   plan(state, input, ctx) {
     const upserts: Upsert[] = []; const removes = []; const reburied: string[] = []; const said = input.said ?? 'Import reverted';
     // A question the import made goes to Recently deleted, as any deleted question does, and the delete is marked as an
@@ -318,9 +370,12 @@ export const RevertImport = define({
     for (const t of input.buried) { const q = state.questions[t.id]; if (!q) continue; removes.push({ kind: 'question' as const, id: t.id, rev: q.rev }); upserts.push({ kind: 'tombstone', record: t, expectedRev: null }); reburied.push(t.id); }
     for (const snap of input.restore) { const q = state.questions[snap.id]; if (!q) return fail(rejected(`Q${snap.n} was deleted since the import`)); upserts.push({ kind: 'question', record: { ...snap, rev: q.rev, updatedAt: ctx.at }, expectedRev: q.rev }); }
     for (const snap of input.findings) { const f = state.findings[snap.id]; if (f) upserts.push({ kind: 'finding', record: { ...snap, rev: f.rev, updatedAt: ctx.at }, expectedRev: f.rev }); }
+    const entries = input.entries.map((id) => ({ kind: 'tombstone' as const, id }));
+    const remove = [...removes.map(({ id }) => ({ kind: 'question' as const, id })), ...entries];
+    const add = [...reburied, ...binned].map((id) => ({ kind: 'tombstone' as const, id }));
     return ok({
-      dealId: input.dealId, upserts, removes,
-      index: removes.length ? { dealId: input.dealId, remove: removes.map((r) => ({ kind: 'question' as const, id: r.id })), ...(reburied.length || binned.length ? { add: [...reburied, ...binned].map((id) => ({ kind: 'tombstone' as const, id })) } : {}) } : undefined,
+      dealId: input.dealId, upserts, removes: [...removes, ...entries.map((entry) => ({ ...entry, rev: null }))],
+      index: remove.length ? { dealId: input.dealId, add, remove } : undefined,
       audit: [...[...binned, ...reburied].map((id) => ({ kind: 'deleted' as const, recordId: id, dealId: input.dealId, text: said })), ...input.restore.map((q) => ({ kind: 'edited' as const, recordId: q.id, dealId: input.dealId, text: said })), ...input.findings.filter((f) => state.findings[f.id]).map((f) => ({ kind: 'edited' as const, recordId: f.id, dealId: input.dealId, text: said }))],
       message: said,
     });
@@ -346,6 +401,14 @@ export function lastImport(state: Pick<State, 'ops'>, dealId: string): Operation
   return last?.state === 'succeeded' && !last.undoneBy && last.inverse?.command === 'RevertImport' && last.results ? last : undefined;
 }
 
+// #1931: When partial Undo leaves a question alone, keep its old response in Deleted.
+function unchangedDisplacements(state: State, entries: string[], changed: Set<string>, left: Set<string>) {
+  return entries.filter((id) => {
+    const recordId = (state.tombstones[id] as ShownNote | undefined)?.of;
+    return recordId && !changed.has(id) && !left.has(recordId);
+  });
+}
+
 /** Number of changed questions named in the summary. The preview returns the full list. */
 const NAMED = 50;
 /**
@@ -369,7 +432,14 @@ export function undoLastImportPlan(state: State, dealId: string, includeUnchange
   for (const [id, snap] of theirs) { const f = linkOf(id, snap); if (f && changed.has(f)) changed.add(id); }
   const left = new Set([...theirs.map(([id]) => id), ...inv.created].filter((id) => changed.has(id)));
   const held = new Set([...left].map((id) => linkOf(id, inv.restore.find((q) => q.id === id) ?? gone.get(id))).filter(Boolean));
-  const keep = { dealId: inv.dealId, created: inv.created.filter((id) => !left.has(id)), restore: inv.restore.filter((q) => !left.has(q.id)), buried: inv.buried.filter((t) => !left.has(t.id)), findings: inv.findings.filter((f) => !changed.has(f.id) && !held.has(f.id)) };
+  const keep = {
+    dealId: inv.dealId,
+    created: inv.created.filter((id) => !left.has(id)),
+    restore: inv.restore.filter((q) => !left.has(q.id)),
+    buried: inv.buried.filter((t) => !left.has(t.id)),
+    findings: inv.findings.filter((f) => !changed.has(f.id) && !held.has(f.id)),
+    entries: unchangedDisplacements(state, inv.entries, changed, left),
+  };
   // named: what is still there to see, and a question the import updated that has been deleted since (it is in Deleted as the import left it)
   const named = [...left].filter((id) => state.questions[id] || inv.restore.some((q) => q.id === id)).map((id) => state.questions[id]?.n ?? inv.restore.find((q) => q.id === id)!.n).sort((a, b) => a - b);
   if (!includeUnchanged && !keep.created.length && !keep.restore.length && !keep.buried.length) {

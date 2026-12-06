@@ -12,14 +12,16 @@ const preview = (stage: ConfirmationPreview['stage'], receipt: string): Confirma
 });
 
 /** A host that wants the exact name, then a final approval, as a deal delete does. */
-function dealDelete(answers: { receipt: string; answer: ConfirmationAnswer }[]): CatalogClient {
+function dealDelete(
+  answers: { receipt: string; answer: ConfirmationAnswer }[], name = 'Project Atlas',
+): CatalogClient {
   return {
     dispatch: async () => fail(invalid('not used')),
     stageFile: async () => fail(invalid('not used')),
     async confirm(receipt, answer) {
       answers.push({ receipt, answer });
       if (answer.kind === 'typeName') {
-        return answer.name === 'Project Atlas' ? ok(preview('deleteFinal', 'R2')) : fail(invalid('Wrong name'));
+        return answer.name === name ? ok(preview('deleteFinal', 'R2')) : fail(invalid('Wrong name'));
       }
       return answer.kind === 'approve' ? ok({ kind: 'command', opId: 'op_1' }) : ok({ kind: 'canceled' });
     },
@@ -82,4 +84,27 @@ test('the impact the host reports is shown before the answer is asked for', asyn
   const withImpact = { ...preview('approve', 'R1'), impact: { changedSinceImport: 3 } };
   await confirmHere(dealDelete([]), withImpact, stdin, stdout);
   expect(shown.join('')).toContain('Impact: {"changedSinceImport":3}');
+});
+
+test('untrusted labels and impact stay on their own lines without changing the confirmation answers', async () => {
+  const name = 'Project\tAtlas';
+  const answers: { receipt: string; answer: ConfirmationAnswer }[] = [];
+  const { stdin, stdout } = terminal(`${name}\ny\n`);
+  const shown: string[] = [];
+  stdout.on('data', (chunk) => shown.push(String(chunk)));
+  const first: ConfirmationPreview = {
+    ...preview('typeDealName', 'R1'),
+    affected: [{ ...affected[0], label: name }, { kind: 'finding', id: 'f_1', rev: 1, label: 'Note\u0007\nCopy' }],
+    impact: { name: 'Archived\u2028Copy' },
+  };
+  expect(await confirmHere(dealDelete(answers, name), first, stdin, stdout))
+    .toEqual(ok({ kind: 'command', opId: 'op_1' }));
+  expect(answers).toEqual([
+    { receipt: 'R1', answer: { kind: 'typeName', name } },
+    { receipt: 'R2', answer: { kind: 'approve' } },
+  ]);
+  expect(shown).toEqual([
+    '  deal: Project Atlas\n', '  finding: Note Copy\n', '  Impact: {"name":"Archived\\u2028Copy"}\n',
+    'Type the deal\'s exact name to delete it: ', '  deal: Project Atlas\n', 'Approve? [y/N] ',
+  ]);
 });

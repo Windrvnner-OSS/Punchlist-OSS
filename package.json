@@ -2,6 +2,7 @@
   "name": "punchlist",
   "type": "module",
   "version": "0.9.20",
+  "license": "MIT",
   "scripts": {
     "typecheck": "tsc -p . --noEmit",
     "lint": "biome lint .",

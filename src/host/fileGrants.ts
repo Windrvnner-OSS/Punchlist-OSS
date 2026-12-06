@@ -1,7 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { posix, win32 } from 'node:path';
 import type { ImportFile } from '../app/importFile';
 import { fail, invalid, notFound, ok, type Result } from '../domain/result';
+import { FILE_CHUNK_BYTES } from './socketFrames';
 
 export type FileGrant = string;
 
@@ -10,8 +11,16 @@ export type FileStageReply = { fileGrant: FileGrant } | { received: number };
 type Staging = { name: string; chunks: Uint8Array[]; received: number };
 
 function stagedFile({ name, chunks, received }: Staging): ImportFile {
+  let contentHash: string | undefined;
   return {
     name,
+    get contentHash() {
+      if (contentHash !== undefined) return contentHash;
+      const hash = createHash('sha256');
+      for (const chunk of chunks) hash.update(chunk);
+      contentHash = hash.digest('hex');
+      return contentHash;
+    },
     async arrayBuffer() {
       const copy = new Uint8Array(received);
       let offset = 0;
@@ -39,6 +48,7 @@ export function createFileGrants() {
     const open = offset === 0 ? undefined : staging;
     const current = open ?? { name, chunks: [], received: 0 };
     discardStaging();
+    if (bytes.byteLength > FILE_CHUNK_BYTES) return fail(invalid('File chunk exceeds the staging limit'));
     if (offset !== current.received) return fail(invalid('File chunk does not continue the staged file'));
     if (!name || name === '.' || name === '..' || posix.basename(name) !== name || win32.basename(name) !== name) {
       return fail(invalid('Expected a file name without a directory'));

@@ -5,7 +5,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import { control, SERVICE } from '../../src/control';
 import fs from 'node:fs';
 import {
-  pair, aiOf, stallFreeClock, linesWritten as linesOf, roots, checks, turns, looked, verifies, logOf, roundsOf,
+  pair, aiOf, stallFreeClock, linesWritten as linesOf, roots, checks, turns, looked, logOf, roundsOf,
   allEnded, until, FAST, type Pair,
 } from './splitKit';
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';

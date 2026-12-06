@@ -13,17 +13,20 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Deals and search
 
-- Search is the `SearchAllDeals` and `SearchDeal` commands. Hits come grouped as Deals, Findings, Checklist Items,
-  Questions, and Documents, a page of 50 at a time, and a document hit says whether the document is loaded (#2).
+- Search is the `SearchAllDeals` and `SearchDeal` commands. They use the typed phrase rule below (#1889).
+  Hits come grouped as Deals, Findings, Checklist Items, Questions, and Documents, a page of 50 at a time.
+  A document hit says whether the document is loaded (#2).
 - Findings are grouped by workstream (A to Z, no workstream last), with open findings marked
   "May be out of date" first in each group. `deleted` lists deleted records.
 - "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization,
   followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as
   typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go.
-- Looking up a deal by a typed name, including a typed chat reference, ignores how many spaces lie between words.
+- Typed deal references use the app's name rule, including inner spaces, after applying the "Project " prefix (#1889).
 - The chat's deal pointer (#1054) and renames compare the exact deal name.
 - Deleting a deal asks for its name typed exactly, including every character, capital, accent and space.
-- The app's name rule (#262) trims edge spaces, ignores capitals and accents, and counts inner spaces.
+- The app's name rule (#262) trims edge spaces, ignores capitals and accents, and keeps inner spaces and punctuation
+  as written. It compares Greek sigma consistently across letter forms and removes Latin and Greek accents and
+  Cyrillic stress without compatibility folding (#1889).
 - Two deals are twins when their names match under that rule. A new deal is a duplicate by name and counterparty
   when both its name and its non-blank counterparty match the corresponding fields of an existing deal under that rule.
 - Labels distinguish same-name deals by counterparty, then by creation date, when listing matches (#27).
@@ -48,13 +51,19 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 ## Q&A
 
 - Every question follows one path: answer it from what the firm already has, then send what can't be resolved to the counterparty. A question created in the app is submitted by the firm.
-- Changes taken from the Q&A log keep the old value and appear under Changed. `mark questions <numbers> seen`
+- Changes taken from the Q&A log keep the old value and appear under Changed. `mark questions <numbers> --seen`
   clears the mark on this PC until a later update (#1739).
 - `check answers` reports whether an answer addresses the question, with a reason.
 - `use drafts` marks a question Answered, or leaves it Closed. Closing the question never discards its draft.
 - A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then shows as failed, with its text kept for **Retry** (#22).
 - `draft questions` requests a draft. `draft all` drafts only questions with no response. Replacing a response
   with a draft requires approval and supports Undo. An accepted draft records the firm as responder.
+- A draft that finds nothing leaves the answer blank; "no answer" is never written into the Q&A log or an export.
+- Draft all asks a question again whose last draft found nothing, so new documents reopen every no-answer question.
+- A failure keeps its reason: a failed draft stores why it failed (with what the service itself said) and every draft
+  command and Draft all entry shows it.
+- `debug.failureLog` (off by default) keeps each failed draft and what the service said on this PC; `debug.failureLogBytes`
+  caps it and the oldest lines are trimmed once it is over. `punchlist failures` lists them.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
 - Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
   documents say. Whether a question was already asked is decided only when a response is drafted: a model searches
@@ -67,6 +76,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A response on a question linked to a finding marks that finding; a response on an unlinked question is checked once against the open findings.
 - `import questions -f <path>` finds the table and columns in code and asks the model only when it cannot find a
   question column. `--preview` pages the outcomes without writing. Conflicted rows wait while the rest import (#1739).
+- Worksheets are selected by their written tab name, ignoring case only. An explicit missing tab is refused,
+  and import discovers a table only when no tab is selected (#1889).
 - Q&A and checklist imports keep an unused heading row as typed and mark it “Not used” (#380).
 - `undo imports` takes back this PC’s last Q&A import after confirmation. It refuses a handle that no longer names
   the last import and lists questions it leaves alone because they changed since (#1739).
@@ -102,9 +113,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `import questions -f <path>` updates matches and adds new questions in one approved import with one Undo. The
   paged `--preview` reports outcomes, changes, suggestions and skipped rows without writing. A row that would
   edit a conflicted question or linked finding waits for resolution without blocking other rows (#1739).
-- The same list imported on two PCs makes one set of questions, with IDs derived from the deal, number, the party in
-  lowercase with Latin and Greek accents removed, and wording, so capitals and accents never make a duplicate and two
-  parties that do not match never share an ID (#262).
+- The same list imported on two PCs makes one set of questions, with IDs derived from the deal, number, the party
+  name comparison key and wording (#262, #1889).
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
 - Export has no finding or link columns and always carries every column of the log.
@@ -177,7 +187,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The master checklist has four layers: general, structure, sector, and technology. There is always a general list.
 - The app includes default checklists (#1754).
 - Decision: `import items --preview` returns a paged review. Apply with `--preview-handle` and no second confirmation.
-  Only a successful apply consumes the handle. The command does not keep unfinished drafts or unsent text (#1739).
+  Only a successful apply consumes the handle. The apply does not keep an unfinished review (#1739).
 - Decision: `undo imports --checklist` uses the one handle the checklist apply returns for the list and every
   deal. It refuses if the list changed and names any deal operations left alone (#1739).
 - A deal has no "Add an item": the checklist stays based on the master checklist.
@@ -209,6 +219,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   .doc and .rtf text. These formats are confirm-only. A match confirms the quote and a miss leaves it untouched.
   The control-file switch `quotes.wordText` can use the shown page instead. Spreadsheet quotes match against the
   cell (#1743).
+- Only the place before a citation note supplies its sheet, cell, or page. A middle dot inside an Excel-quoted
+  tab name is part of that name, not a note separator. Outside citation padding is ignored. Without a qualified cell,
+  a known tab name takes precedence over an unqualified address such as Q1 (#1889).
 - PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both
   use PDF text extraction.
 - A blackline reading requires a quote. A missing quote is marked unconfirmed, and a present quote is exempt
@@ -251,9 +264,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The key is permanent (#1739).
 - Decision: `ask --stop` keeps the partial answer and `ask --retry` reuses the failed reply's question.
   `ask` waits for the reply unless told not to (#1739).
-- Typed searches over a list (chats, Find a deal, the list pickers, the Q&A filter, the queue strip's search, and
-  the question finder) match the start of words. Each typed word must start a word of the text, in any order.
-  For example, "contrac" finds "contract" and "cat" does not find "location".
+- Typed searches and list filters match a contiguous phrase from a word start within one field. They ignore capitals
+  and accents and count spaces and punctuation within the phrase. “Contrac” finds “contract”, “cat” does not
+  find “location”, and “lock up” does not find “lock-up” (#1889).
+- The test document rank uses the no-index keyword score on its known paths, with the search filler list removed
+  and each matching word counted once (#1218, #1889).
 - `chats` lists saved conversations newest activity first (#1739).
 - One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns`
   (default 25) turns, and one search run in a chat up to `limits.searchCalls` (default 15) calls. Both are settings in the control
@@ -329,7 +344,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A folder can be removed from a deal after a confirmation, with Undo, and restored later; new checks stop reading it, and existing citations still open.
 - Punchlist reads linked data-room files in place. Each PC finds deal folders automatically where it can and reports
   missing folders without a notice action. `LocateDealFolder` finds local copies and `UseLocatedFolders` applies
-  the chosen nonempty copies. The planned typed name for discovery is `locate folders` (#1739).
+  the chosen nonempty copies. The typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
 - ListDocuments and GetDocument cover every document in the deal's data room, with the findings that cite each, and each cited document no longer in it under its cited name (#1616).
 - Indexing builds each PC's word index and, when enabled, its local meaning index using the same readers.
@@ -428,8 +443,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Storage and sharing between PCs
 
-- Decision: A path typed in the terminal is the caller's own selection: the caller reads it and stages the bytes,
-  and the host grants them once per connection (#1739).
+- Decision: An intake file typed in the terminal is read by the caller, which stages the bytes for a one-use
+  grant from the host (#1739). Relative data-room folder paths resolve against the terminal's working directory (#1885).
 
 - For now, the app is designed around one person at a time on each deal, across any of their own PCs, syncing through
   a shared folder such as OneDrive. This is a design focus, not a restriction: new multi-person features wait for a
@@ -442,6 +457,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
 - `ScanDealFolder` previews supplied paths without saving them. `CreateDeal` and `AddFolders` scan paths before saving.
   `AddFolders` asks for approval if the paths hold another deal's room. Its typed name is `add folders` (#1739).
+- New data-room folder paths and selected local copies must be full paths on the host before any lookup or save
+  (#1885).
 - No design may lose or hide typed work. Every version not kept is listed under Deleted as "Superseded by" the person who chose, and can be restored.
 - A save that lands after its deal was deleted elsewhere goes to the recovered copy, removed fields included, unless the copy changed those fields or the save left out a field it never saw; then it is refused. A save to a deleted deal's member, or after its recovered copy was deleted, is refused (#664, #222).
 - A change that arrives before a change it builds on is held back without pausing the deal; one more than a day old is let go as a choice. A deal can't be deleted while such changes are on their way.
@@ -511,8 +528,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Local meaning inference uses the existing `limits.aiRetries` budget (#1823).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
-- A connector retries a busy or failing service up to `limits.aiRetries` times (default 2), honoring Retry-After, before it reports the service
-  unreachable (#1110).
+- Connectors retry busy responses (408, 429 and 5xx), honoring Retry-After, before reporting the service unreachable.
+  The budget is `limits.aiRetries` (default 2), except North uses `limits.busyTries` total attempts and
+  `limits.dropTries` additional attempts after connection drops (#1110, #1886).
 - Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets.
 - A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, at least 1,000),
   a temporary hold until real reply sizes are measured (#1079).
@@ -522,17 +540,28 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The model service sits behind one connector interface, chosen by `models.service`.
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
-- Decision: ChatGPT account sign-in returns an approval link. A loopback callback or a URL read through hidden input
-  completes it. The host keeps registration and refresh state only in memory and tries refresh before sign-in (#1739).
+- Decision: ChatGPT and configured North account sign-in return an approval link and accept a loopback or pasted
+  callback. The host keeps session state in memory and tries refresh before browser sign-in. A refresh exchange
+  uses the existing foreground service wait (`timings.modelWait`), independently of the browser deadline (#1739).
 - Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
   persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
+  A request waiting on that renewal stays paused until the renewal succeeds, the caller disconnects, the host stops
+  or sign-in is given up. North account renewals follow the same rule (#1739).
+- Decision: North account sign-in uses the registered redirect `http://127.0.0.1:8765/callback` and requests the
+  `offline_access` scope (#1739).
+- Decision: A North token reply with a missing or null lifetime uses the JWT expiry (#1739).
+- Decision: If the North loopback port is occupied, sign-in keeps that redirect and accepts the final browser
+  address through `login --callback` (#1739).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
   address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
   (#1739).
-- Decision: API keys stay in the host’s memory. When signed out, model calls fail without waiting and the Store
-  keeps submitted work (#1739).
+- Decision: API keys stay in the host’s memory and the Store keeps submitted work. A CLI request admitted while
+  signed in waits after credential refusal or local expiry and resumes on replacement. Failed renewal, sign-out,
+  disconnect, and host shutdown release the wait. Background work and calls admitted signed out do not wait (#1739).
+- Decision: A Bedrock 403 signs out only for a recognized credential error type in the header or structured body.
+  Other 403s fail only the call (#1886, #1900).
 - Live tests run through the Claude connector on Haiku 5.5 by default (with model routing only to test the full document pipeline), and only when asked for (`npm run e2e:live`, or `npm run ai:check` for one service).
 
 ## Testing and packaging
@@ -553,12 +582,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 decisions. Beyond it, these rules apply:
 
 - The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what
-  it shows matches what the file's native app shows. The "Project " prefix and the spacing rule for deal lookup by
-  typed name apply to deal names only.
+  it shows matches what the file's native app shows. The "Project " prefix applies only to deal names.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
-- Party names (Submitted by, Responded by) and workstreams match using the app's name rule (#262): the en-US base
-  collator compares NFKC text after trimming edge spaces. Capitals and accents are ignored, and inner spaces count.
+- Party names (Submitted by, Responded by) and workstreams match on the app's name comparison key (#262, #1889).
   Stored and displayed values keep their spelling, and a real edit from a file is written exactly as the file gives it.
   A group of workstreams is listed once, under the firm's configured spelling when it has one, else the first in
   collator order, and a group of party names uses its first spelling in collator order, ties by code unit. The
@@ -572,7 +599,8 @@ decisions. Beyond it, these rules apply:
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
 - A `Co-authored-by` trailer already on `main` does not block work: the attribution check skips those commits by id and refuses every new AI co-author trailer (#877, #1560).
-- A pull request's title and description never carry AI or chat attribution: a read-only workflow fails on every pull request event and names each line to delete, and it never edits a description (#1808).
+- A pull request's title and description never carry AI-tool or person attribution. A read-only workflow names
+  each offending line and never edits the pull request (#1808).
 - Never guess identities. Never cite finding codes.
 - The unused references module is removed (#770).
 - Deleting a finding or a question requires approval, as do removing a folder and a list swap that turns items off;
@@ -595,11 +623,31 @@ decisions. Beyond it, these rules apply:
 - Permanent IDs key command-line reads and writes. Ambiguous deal names are refused with the matches listed (#1739).
 - Decision: Clients of a host share one sign-in session. The command line takes a pasted key through hidden input or
   stdin, never as an argument. Catalog replies, logs, journals, and retained submissions exclude the key (#1739).
+- The shipped command-line host uses the configured model service with the shared sign-in. Other builds use the
+  stand-in (#1884).
 - Command-line deal deletion requires interactive confirmation (#1739).
+- Decision: `stop host` drains and releases the local host across catalog wire versions that support `host.stop`.
+  With `--restart` it starts the current build or uses a compatible replacement already running. Both forms are
+  no-ops when no host is running or a stop is already in progress (#1739).
+- Decision: `keep text <target> <text>` saves unsent text on this PC, `texts [target]` reads it in full with whether its
+  record changed since, and `discard texts <target>` returns what it discards. Keeping a target again returns the
+  earlier text (#1739).
+- Decision: `status` lists each notice with its number and action. `dismiss notices <number>` also clears a kept copy
+  saved on this PC, and `run notices <intent id>` runs the action once. The host keeps every notice until it is
+  dismissed or run (#1739).
+- Decision: `edit deals --base <rev>` refuses the edit when the deal changed since it was read, before a receipt is
+  issued (#1739).
+- Decision: `status` lists each firm checklist list with its layer, name, item count, who brought it in, when, and its
+  number of versions, with the totals (#1739).
 - Outside access is off by default (#1739).
+- Public socket hellos allow 4 KiB before the line feed and have five seconds by default (minimum one) to finish.
+  Later incoming public frames allow 48 MiB before the line feed, enough for a 32 MiB staged chunk in base64
+  plus its envelope. Whole files have no new limit (#1884).
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
-  filesystem socket (#1739).
-  Another local user can squat on the abstract name and only deny host startup. macOS is unsupported.
+  filesystem socket. Reserving the abstract name can deny startup but does not prove the host's identity (#1739).
+  macOS is unsupported.
+- An outside caller verifies a fresh host proof against a per-start key in the install home before sending catalog
+  input. Only the outside-enabled host that owns the endpoint publishes the key, protected for the local user (#1884).
 - Same-PC source reads return local PDFs and page counts, and spreadsheet display text joined to native workbook
   coordinates and formatting. Older workbooks use one XLSX re-export for both text and formatting (#1766).
 

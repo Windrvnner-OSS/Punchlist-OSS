@@ -1,13 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { topWords, tokens } from '../../src/backend/words';
-import { setup, doc, val, ask, deal, sentNames, itemsIn, Mem, type Call, OK } from './reviewKit';
-import type { DocRecord } from '../../src/backend/documents';
-
-const pad = (n: number) => String(n).padStart(3, '0');
-/** `n` unremarkable contracts, each a text PDF whose most-used words include "agreement" */
-const filler = (n: number, from = 1000, name = (i: number) => `Easement agreement ${pad(i)}.pdf`, words = ['easement', 'agreement', 'landowner', 'grantor', 'grantee', 'land', 'cable', 'route']): DocRecord[] =>
-  Array.from({ length: n }, (_, i) => doc(from + i, name(i), { rel: `05 Land/${name(i)}`, words }));
 
 // Each test here is a defect that was reproduced, then fixed, now asserting the behavior that fixes it.
 describe('discovery: file names', () => {

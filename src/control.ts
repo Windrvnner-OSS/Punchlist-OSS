@@ -268,9 +268,9 @@ const SPEC = {
     thorough: flag(true, 'Offer Thorough in the model picker. The model behind it is models.thorough.'),
   },
   signIn: {
-    sso: flag(true, "Offer single sign-on: available on the configured gateway or cloud providers."),
+    sso: flag(true, "Offer single sign-on: available on supported providers."),
     apiKey: flag(true, 'Offer signing in with a provider API key or a North developer token.'),
-    clientId: text('', 'The public OAuth client ID of the gateway, Azure (a UUID) or Vertex AI sign-in.', 0, 300),
+    clientId: text('', 'Public OAuth client ID for gateway, Azure (a UUID), Vertex AI, or North sign-in.', 0, 300),
   },
   blackline: {
     pipeline: choice<'A' | 'B'>(
@@ -290,6 +290,18 @@ const SPEC = {
       true,
       'Expand searches with the synonyms library and initials learned from file names. ' +
       'Off searches only the words given.',
+    ),
+  },
+  debug: {
+    failureLog: flag(
+      false,
+      'Keep a log of failed drafts, each with what the service itself said, so that nothing fails blind. ' +
+      'Read it with the failures command.',
+    ),
+    failureLogBytes: count(
+      200_000,
+      'The most the failure log holds, in characters. Once it goes over, the oldest lines are trimmed.',
+      1_000,
     ),
   },
   limits: {
@@ -454,6 +466,7 @@ const SPEC = {
       + 'at once while more changes keep arriving.', 1),
   },
   timings: {
+    hostHello: time(5 * SECOND, 'How long the local public host and its client wait to exchange hellos.', SECOND),
     roundLapse: time(
       15 * MINUTE,
       'A PC in a shared check that is quiet this long has gone; the others take its work.',
@@ -465,16 +478,16 @@ const SPEC = {
     roundRetryMax: time(1 * MINUTE, 'Longest wait between tries of a failed piece of a shared check.', 1 * SECOND),
     modelWait: time(
       2 * MINUTE,
-      'How long a check, or start-up, keeps the person waiting while the model service does not ' +
-      'answer, and how long a shared check waits on a sign-in before handing its part to the other ' +
-      'PCs. Start-up and calls a person makes wait for a sign-in until it is done.',
+      'How long a check, start-up, or account token renewal waits for the model service to answer. ' +
+      'A shared check also caps its sign-in wait at this time before handing its part to the other PCs.',
       10 * SECOND,
     ),
     modelCall: time(
       10 * MINUTE,
       'How long one request to the model service may take, reply included, before it counts as the ' +
       'service not being reached (the check then carries on later). No connector streams, so a ' +
-      'long reply on a slow model must arrive whole within it.',
+      'long reply on a slow model must arrive whole within it. This is also the local meaning search ' +
+      'worker’s inactivity window while it has work it can run and each request’s wait for a replacement.',
       2 * MINUTE,
     ),
     modelRetryEvery: time(5 * MINUTE, 'After that, how often the check tries again in the background.', 30 * SECOND),
@@ -669,6 +682,13 @@ const valueAt = (c: Control, path: string): unknown => {
 /** The ChatGPT account service's address is fixed in code (src/backend/chatgptRoute.ts); the rest use it. */
 const needsAddress = (provider: CloudProvider) => provider !== 'chatgpt';
 
+/** Offer account sign-in only when its service is selected and single sign-on is enabled (North also needs a client). */
+export const accountSignInOn = (c: Pick<Control, 'models' | 'signIn'>) =>
+  c.signIn.sso && (c.models.service === 'chatgpt' || (c.models.service === 'north' && !!c.signIn.clientId));
+
+/** Whether the account sign-in is the North one rather than the ChatGPT one. */
+export const northAccountSignIn = (c: Pick<Control, 'models'>) => c.models.service === 'north';
+
 function cloudProblem(c: Control): string | null {
   const provider = c.models.service;
   if (!isCloudProvider(provider)) return null;
@@ -698,10 +718,11 @@ const ACROSS: ((c: Control) => string | null)[] = [
   (c) => c.picker.fast || c.picker.standard || c.picker.thorough ? null : 'picker.fast, picker.standard and picker.thorough cannot all be off: the model picker needs one',
   (c) => c.signIn.sso || c.signIn.apiKey ? null : 'signIn.sso and signIn.apiKey cannot both be off, or nobody could sign in',
   cloudProblem,
-  // Direct services still require a key.
+  // Direct services without account sign-in still require a key.
   (c) => c.models.service !== 'chatgpt' || !c.signIn.apiKey ? null
     : "signIn.apiKey must be off with models.service 'chatgpt': it signs in with the account",
-  (c) => isCloudProvider(c.models.service) || c.signIn.apiKey ? null
+  (c) => isCloudProvider(c.models.service) || c.signIn.apiKey
+    || (c.models.service === 'north' && c.signIn.sso && !!c.signIn.clientId) ? null
     : `signIn.apiKey cannot be off with models.service '${c.models.service}': that service requires an API key`,
   (c) => c.models.service !== 'north' && c.models.service !== 'openai' || c.models.address ? null
     : `models.service '${c.models.service}' needs models.address set`,

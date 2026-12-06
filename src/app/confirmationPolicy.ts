@@ -10,6 +10,7 @@ import {
 import { eligibleForDraft, runDraftAll } from './actions/draftAll';
 import { editChecklistImpact } from './checklistImport';
 import { changedElsewhere } from './changedElsewhere';
+import { staleBaseRefusal } from './staleBase';
 import type { Command } from './command';
 import { ResolveConflict } from './commands/conflicts';
 import { AddFolders, CreateDeal, DeleteDeal, EditDeal, RemoveFolder } from './commands/deals';
@@ -121,7 +122,10 @@ export function prepareEdit(
 ) {
   return prepareGuardedCommand(store, {
     command: EditDeal, input, submissionId, options,
-    observe: (state) => withDeal(state, input.dealId, (deal) => editObservation(state, deal, input)),
+    observe: (state) => {
+      const stale = options?.base === undefined ? undefined : staleBaseRefusal(state, 'EditDeal', input, options.base);
+      return stale ?? withDeal(state, input.dealId, (deal) => editObservation(state, deal, input));
+    },
     shouldConfirm: (_observation, plan) => editChecklistImpact(plan).off > 0,
     impact: editChecklistImpact,
     affected: (observation, plan) => [
@@ -269,12 +273,12 @@ async function conflictNotes(store: Store, dealId: string, recordId: string) {
   if (!durable.ok) return durable;
   const notes = new Map<string, unknown>();
   const revisions = new Map<string, number>([[recordId, 0]]);
-  for (const { id, rev, envelope, conflict } of durable.value) {
+  for (const { id, rev, envelope, conflict, tombstoneFrom } of durable.value) {
     const data = envelope.data as Partial<Tombstone> | undefined;
     if (id !== recordId && data?.of !== recordId) continue;
     const parsed = Tombstone.safeParse(data);
     if (!parsed.success) return fail({ kind: 'conflict', message: 'A retained note could not be read', recordId: id });
-    notes.set(id, noteJson(noteWithCopies(parsed.data, conflict)));
+    notes.set(id, noteJson(noteWithCopies(parsed.data, conflict, tombstoneFrom)));
     revisions.set(id, rev);
   }
   return ok({ notes, revisions });

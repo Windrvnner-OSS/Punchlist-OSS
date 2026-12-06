@@ -4,6 +4,7 @@ import type { Finding, Tombstone } from '../../domain/model';
 import { fail, rejected, type Result } from '../../domain/result';
 import type { ChecklistRow } from '../../ports';
 import { dealMissing, defineAction } from '../action';
+import { askedLinks, type AskedQuestion } from '../asking';
 import { checklistRowsOf, listedChecklistRows } from '../checklistView';
 import { settled } from '../settled';
 import { itemStanding, type ItemKind } from '../state';
@@ -29,6 +30,9 @@ const FILTERS = ['all', 'finding', 'gone', 'gap', 'open', 'person', 'satisfied',
 /** A checklist row with how it stands now: the finding it raised, in how many versions, or deleted and restorable. */
 export type StandingRow = ChecklistRow & {
   standing: ItemKind | 'off';
+  asked: AskedQuestion[];
+  section?: string;
+  subsection?: string;
   finding?: Finding;
   versions?: number;
   gone?: Tombstone;
@@ -54,12 +58,16 @@ export const ChecklistStanding = defineAction({
     const filter = input.filter ?? 'all';
     const kept = [...checklist.active, ...checklist.offRows]
       .filter((row) => filter === 'all' || (checklist.kinds.get(row.id) ?? 'off') === filter);
+    const asked = askedLinks(state, deal.value.id);
     const rows = listedChecklistRows(state, checklist, kept).map((row): StandingRow => {
+      const item = state.items[row.id];
       const kind = checklist.kinds.get(row.id);
-      if (!kind) return { ...row, standing: 'off' };
+      const details = { section: item?.section, subsection: item?.subsection, asked: asked(row.id, row.findingId) };
+      if (!kind) return { ...row, ...details, standing: 'off' };
       const { finding, versions, gone } = itemStanding(state, deal.value.id, row);
       return {
         ...row,
+        ...details,
         standing: kind,
         ...(finding && { finding }),
         ...(versions && { versions: versions.versions.length }),

@@ -1,4 +1,4 @@
-// ListDeals and GetDeal: the deals a person has, read by id or name (#1616).
+// ListDeals and GetDeal: the deals a person has, read by id (#1616).
 import { describe, expect, it } from 'vitest';
 import { GetDeal, ListDeals } from '../../src/app/actions/readDeals';
 import { CATALOG } from '../fixtures/catalogEntries';
@@ -27,46 +27,14 @@ describe('the deal read actions', () => {
 });
 
 describe('GetDeal', () => {
-  it('reads the same deal by its id and by its name', async () => {
+  it('reads a deal by id but not by its exact name', async () => {
     const made = await booted();
     await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
     const deal = Object.values(made.store.get().deals)[0];
-    const byId = await GetDeal.run(made.store, GetDeal.input.parse({ deal: deal.id }));
-    const byName = await GetDeal.run(made.store, GetDeal.input.parse({ deal: deal.name }));
+    const byId = await GetDeal.run(made.store, { deal: deal.id });
+    const byName = await GetDeal.run(made.store, { deal: deal.name });
     expect(byId.ok && byId.value.id).toBe(deal.id);
-    expect(byName.ok && byName.value.id).toBe(deal.id);
-  });
-
-  it('does not match a padded or differently cased name', async () => {
-    const made = await booted();
-    await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-    const name = Object.values(made.store.get().deals)[0].name;
-    for (const wrong of [` ${name}`, `${name} `, name.toUpperCase(), name.toLowerCase()]) {
-      expect(refusal(await GetDeal.run(made.store, GetDeal.input.parse({ deal: wrong })))?.kind).toBe('notFound');
-    }
-  });
-
-  it('takes two deals whose names differ only by case as two names', async () => {
-    const made = await booted();
-    await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-    await made.store.dispatch(CreateDeal, { name: 'proseware', folders: [] });
-    const deals = Object.values(made.store.get().deals);
-    for (const deal of deals) {
-      const found = await GetDeal.run(made.store, GetDeal.input.parse({ deal: deal.name }));
-      expect(found.ok && found.value.id).toBe(deal.id);
-    }
-  });
-
-  it('refuses two deals of one name and lists both', async () => {
-    const made = await booted();
-    await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-    await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-    const ids = Object.keys(made.store.get().deals);
-    const name = made.store.get().deals[ids[0]].name;
-    expect(made.store.get().deals[ids[1]].name).toBe(name);
-    const error = refusal(await GetDeal.run(made.store, GetDeal.input.parse({ deal: name })));
-    expect(error?.kind).toBe('rejected');
-    for (const id of ids) expect(error?.message).toContain(id);
+    expect(refusal(byName)?.kind).toBe('notFound');
   });
 });
 

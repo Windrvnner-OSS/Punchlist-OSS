@@ -18,6 +18,7 @@
  */
 import { control } from '../control';
 import type { Folder } from './logRepository';
+import { appendLocal, readOwn, wholeLines } from './ownFile';
 import { DealPages, type IndexLine } from './pageIndex';
 import { indexWords } from './words';
 
@@ -179,8 +180,7 @@ export function wordIndex(local: Folder): WordIndex {
     if (pages) return pages;
     pages = new DealPages();
     deals.set(dealId, pages);
-    for (const line of (local.read(file(dealId)) ?? '').split('\n')) {
-      if (!line.trim()) continue;
+    for (const line of wholeLines(readOwn(local, file(dealId)) ?? '')) {
       // a line cut short when the PC stopped: that document is read again
       try { pages.put(JSON.parse(line) as IndexLine); } catch { /* read again later */ }
     }
@@ -195,8 +195,9 @@ export function wordIndex(local: Folder): WordIndex {
         d: docId, t: (pages[0]?.title ?? []).join(' '), n: pages.map((p) => p.length),
         p: pages.map((p) => [...p.counts].map(([w, n]) => `${w}:${n}`).join(' ')),
       };
-      local.append(file(dealId), `${JSON.stringify(line)}\n`);
-      of(dealId).put(line);
+      const index = of(dealId);
+      appendLocal(local, file(dealId), `${JSON.stringify(line)}\n`);
+      index.put(line);
     },
     score(dealId, q, docs, namedOnly = false) {
       const pages = of(dealId);

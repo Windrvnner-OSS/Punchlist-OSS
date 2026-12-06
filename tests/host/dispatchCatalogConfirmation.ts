@@ -6,7 +6,7 @@ import { processTimeout } from './hostLifecycleHarness';
 
 const deferred = [
   'KeepQaLog', 'MoveQaLogFolder', 'ImportQuestions', 'ImportIssuesList', 'RequestDraft', 'AddUnresolved',
-  'RunNotice', 'DismissNotice', 'constructor',
+  'constructor',
 ];
 
 test('the hosted catalog refuses deferred and private inputs before accessing them', async () => {

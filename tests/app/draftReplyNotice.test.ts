@@ -49,3 +49,24 @@ it('Retry Now writes the kept draft exactly once when storage has room again', a
   await vi.waitFor(() => expect(deal.now(question.id).draft?.status).toBe('found'));
   expect(draftLines(deal, question.id)).toHaveLength(1);
 });
+
+it('a held notice stays through an unrelated write that succeeds', async ({ onTestFinished }) => {
+  const deal = await world();
+  const { store, repo } = deal;
+  onTestFinished(() => store.closing());
+  vi.useFakeTimers();
+  store.holdToasts();
+  const opId = await deal.draft(deal.qs()[11]);
+  const restore = refuse(repo.shared, toAQuestion, quota);
+  deal.answer();
+  await store.settled(opId);
+  await vi.advanceTimersByTimeAsync(30);
+  const sticky = () => store.get().ui.toasts.filter((toast) => toast.sticky).map(({ text }) => text);
+  expect(sticky()).toHaveLength(1);
+  restore();
+  const other = await deal.draft(deal.qs()[12]);
+  deal.answer();
+  await store.settled(other);
+  await vi.advanceTimersByTimeAsync(30);
+  expect(sticky()).toHaveLength(1);
+});

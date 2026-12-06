@@ -1,5 +1,7 @@
+import { kebab } from './input';
 import type { ActionOutcome } from '../app/dispatchCatalog';
 import type { Failure, Result } from '../domain/result';
+import { singleLineDisplayText } from '../domain/displayText';
 
 export interface DealLabel { number?: number; name: string; id: string }
 export type Format = 'text' | 'json';
@@ -24,8 +26,19 @@ function fixFor(error: Failure): string {
   return (reason && FIXES[reason]) || FIXES[error.kind];
 }
 
+/** Hosted validation preserves the schema path, including the row and field inside a JSON flag. */
+function failureMessage(error: Failure): string {
+  if (error.kind !== 'invalid' || !error.fields) return error.message;
+  const path = Object.keys(error.fields).find(Boolean);
+  if (!path) return error.message;
+  const [name, ...nested] = path.split('.');
+  const flag = name === 'dealId' ? 'deal' : kebab(name);
+  const detail = nested.length ? ` (${nested.join('.')})` : '';
+  return `--${flag}${detail}: ${error.fields[path]}`;
+}
+
 function failureBody(error: Failure, fix?: string) {
-  const body: Record<string, unknown> = { code: error.kind, message: error.message, fix: fix ?? fixFor(error) };
+  const body: Record<string, unknown> = { code: error.kind, message: failureMessage(error), fix: fix ?? fixFor(error) };
   if ('reason' in error && error.reason) body.reason = error.reason;
   if ('matches' in error && error.matches) body.matches = error.matches;
   if ('meaningIndex' in error && error.meaningIndex) body.meaningIndex = error.meaningIndex;
@@ -36,7 +49,7 @@ function failureBody(error: Failure, fix?: string) {
 function dataOf(outcome: ActionOutcome, undoable: boolean): unknown {
   if (outcome.kind === 'action') return outcome.data;
   if (outcome.kind === 'command') {
-    const data: Record<string, unknown> = { opId: outcome.opId };
+    const data: Record<string, unknown> = { opId: outcome.opId, ...outcome.created };
     if (outcome.unchanged) data.unchanged = true;
     if (undoable && !outcome.unchanged) data.undo = { command: 'undo', handle: outcome.opId };
     return data;
@@ -48,26 +61,37 @@ function dataOf(outcome: ActionOutcome, undoable: boolean): unknown {
   return outcome;
 }
 
-const isPage = (data: unknown): data is { items: object[]; page: number; pages: number; total: number } =>
+const isPage = (data: unknown): data is { items: (object | string)[]; page: number; pages: number; total: number } =>
   typeof data === 'object' && data !== null && Array.isArray((data as { items?: unknown }).items)
   && typeof (data as { page?: unknown }).page === 'number';
 
 const scalar = (value: unknown) => ['string', 'number', 'boolean'].includes(typeof value);
 
+/** Escape the remaining separators JSON leaves raw, keeping the value and program-owned indentation. */
+export function textJson(value: unknown, indent = 0): string {
+  return JSON.stringify(value, null, indent).replace(/[\u007F-\u009F\u2028\u2029]/g, (char) =>
+    `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
 /** One record as `name=value` pairs; a nested value is kept as JSON, so nothing the host returned is dropped. */
-const recordLine = (record: object) => Object.entries(record)
+const recordLine = (record: object | string) => typeof record === 'string' ? singleLineDisplayText(record)
+  : Object.entries(record)
   .filter(([, value]) => value !== undefined && value !== null)
-  .map(([name, value]) => `${name}=${scalar(value) ? value : JSON.stringify(value)}`)
+  .map(([name, value]) => {
+    const shown = scalar(value) ? singleLineDisplayText(String(value)) : textJson(value);
+    return `${singleLineDisplayText(name)}=${shown}`;
+  })
   .join(' ');
 
 function textOf(data: unknown): string[] {
   if (isPage(data)) {
     const { items, page, pages, total, ...extra } = data;
-    const rest = Object.keys(extra).length > 0 ? [`Also: ${JSON.stringify(extra)}`] : [];
-    return [...items.map(recordLine), `Page ${page} of ${pages} (${total} in all)`, ...rest];
+    const rest = Object.keys(extra).length > 0 ? [`Also: ${textJson(extra)}`] : [];
+    const count = singleLineDisplayText(`Page ${page} of ${pages} (${total} in all)`);
+    return [...items.map(recordLine), count, ...rest];
   }
-  if (data !== null && typeof data === 'object') return [JSON.stringify(data, null, 2)];
-  return [String(data)];
+  if (data !== null && typeof data === 'object') return [textJson(data, 2)];
+  return [singleLineDisplayText(String(data))];
 }
 
 export interface RenderOptions {
@@ -92,10 +116,11 @@ export function render(
       : { ok: false, command, deal, error: failureBody(outcome.error, fix) };
     return { text: JSON.stringify(body), code };
   }
-  const head = deal ? [`Deal ${deal.number ?? '-'}: ${deal.name}`] : [];
+  const head = deal ? [singleLineDisplayText(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];
   if (!outcome.ok) {
     const body = failureBody(outcome.error, fix) as { message: string; fix: string };
-    return { text: [...head, body.message, body.fix].join('\n'), code };
+    const lines = [body.message, body.fix].map(singleLineDisplayText);
+    return { text: [...head, ...lines].join('\n'), code };
   }
   return { text: [...head, ...textOf(dataOf(outcome.value, undoable))].join('\n'), code };
 }

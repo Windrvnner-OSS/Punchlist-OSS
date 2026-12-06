@@ -113,7 +113,7 @@ export type Observation = {
 
 export type GuardedOptions = Pick<
   import('./store').ExecuteOptions, 'over' | 'quiet' | 'idempotencyKey' | 'retryApproved'
->;
+> & { base?: number };
 
 type GuardedRequest<I> = {
   options?: GuardedOptions;
