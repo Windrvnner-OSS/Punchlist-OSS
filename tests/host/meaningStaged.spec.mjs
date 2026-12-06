@@ -32,5 +32,5 @@ const models = resolve('vendor/meaning-models');
 if (await verifySmokeStaging(models)) {
   await launch(models);
 } else {
-  console.log('Staged-model smoke skipped because the weights were not staged.');
+  console.log('Model smoke skipped because the models have not been downloaded (run npm run cli:build).');
 }

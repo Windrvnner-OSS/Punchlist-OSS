@@ -82,5 +82,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const args = process.argv.slice(2);
   const withModels = !args.includes('--without-models');
   await buildCli(args.find((arg) => !arg.startsWith('--')), withModels ? { models: {} } : {});
-  console.log('Built punchlist.mjs, host.mjs, meaning-worker.mjs' + (withModels ? ' and the meaning-models folder.' : '.'));
+  const models = withModels ? ' and the meaning-models folder.' : '.';
+  console.log('Built punchlist.mjs, host.mjs, meaning-worker.mjs' + models);
 }

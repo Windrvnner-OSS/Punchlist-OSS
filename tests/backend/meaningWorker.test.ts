@@ -6,7 +6,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { MessagePort, Worker } from 'node:worker_threads';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { rolldown } from 'rolldown';
-import { bundledMeaningModels, hostMeaning, startMeaningWorker, type MeaningWorkerOptions } from '../../src/host/meaningWorkerClient';
+import {
+  bundledMeaningModels, hostMeaning, startMeaningWorker, type MeaningWorkerOptions,
+} from '../../src/host/meaningWorkerClient';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { rankingKit, RANKING_DEAL, RANKING_ROOM } from './rankingKit';
 import { buildEnglishRoom } from './searchRelevance/englishRoom';
@@ -432,8 +434,14 @@ test('enabled unstaged search returns model errors and coverage through the docu
   await checkMissingServingModel(search);
 });
 
-test('the bundled models are in the folder beside the program', () => {
+test('the host starts the worker with the models folder beside the program', async () => {
+  const spawn = vi.fn(() => { throw new Error('stop here'); });
+  const settings = { meaningSearch: true, meaningModel: 'small' } as const;
+  const search = hostMeaning(path.join(root, 'bundled-local'), settings, root, spawn)!;
+  searches.push(search);
+  await search.needs('deal', 'doc').catch(() => undefined);
   expect(bundledMeaningModels(root)).toBe(path.join(root, 'meaning-models'));
+  expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ modelPath: path.join(root, 'meaning-models') }));
 });
 
 async function checkUnstagedReads(search: MeaningSearch): Promise<void> {

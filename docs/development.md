@@ -26,7 +26,7 @@ model-service details.
 `npm run cli:build` also bundles the two [meaning search models](../vendor/meaning-models/README.md) (about 145 MB)
 into `dist-cli/meaning-models/`. The first build downloads them from the pinned release and keeps them in
 `vendor/meaning-models/`; later builds reuse them after checking their checksums. A build that cannot fetch or verify
-them fails. Test builds made through `buildCli` bundle nothing, and `--without-models` does the same from the command
+them fails. `buildCli` bundles them only when given the `models` option, and `--without-models` skips them from the command
 line. To rank by keywords only, set `search.meaningSearch` to `false`. When search by meaning is on and the models
 are missing, the meaning-index status reports it.
 
@@ -39,7 +39,7 @@ are missing, the meaning-index status reports it.
 | `npm run check:static` | Run types, lint, tracked-file checks, readability hints, and test allowance checks. |
 | `npx vitest run [file]` | Run the Node test suite or one test file. |
 | `npm run e2e` | Run assembled backend tests with stand-in model services. |
-| `npm run check:all` | Verify LibreOffice, run the full local gate, then build the program. |
+| `npm run check:all` | Verify LibreOffice, run the full local gate, then build the program with the models. |
 | `npm run models:verify` | Verify the downloaded meaning model files against their pinned checksums. |
 | `npm run e2e:live` | Opt-in live end-to-end tests. Set a model key as described in `.env.example`. |
 | `npm run ai:check -- <backend>` | Opt-in live smoke check for a supported model backend. |
@@ -121,8 +121,8 @@ shard prints the last snapshot from its own gate folder before the process and m
 
 The search relevance suite ranks 2,000 labelled questions against 1,000 documents and 12,000 pages. It reports
 where the correct document ranks for each question class. Run it in isolation if other tests are putting it under
-load. The manual Windows `meaning-models` job builds the program, verifies the bundled models, runs the CLI smoke test, and benchmarks
-offline meaning search on all 2,100 seed-1 questions. Both bundles must reach 99% exact hit@8. Partial and
+load. The manual Windows `meaning-models` job builds the program, verifies the bundled models, runs the CLI smoke
+test, and benchmarks offline meaning search on all 2,100 seed-1 questions. Both bundles must reach 99% exact hit@8. Partial and
 paraphrase hit@8 must be within two percentage points of 89.4% and 70.9% for medium and 82.3% and 60.9% for small,
 respectively. Run `npm run cli:build` once to download both models before running the benchmark locally.
 

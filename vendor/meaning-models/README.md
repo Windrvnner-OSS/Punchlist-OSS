@@ -16,6 +16,7 @@ Each model folder has `config.json`, `tokenizer.json`, `tokenizer_config.json`, 
   ([Apache-2.0 license](https://github.com/Snowflake-Labs/arctic-embed/blob/main/LICENSE)).
 
 `SHA256SUMS` pins the eight runtime files by content, so the release link is only where they are downloaded from.
+Each model folder must also carry its `LICENSE`.
 Only this README and `SHA256SUMS` are kept in Git.
 
 [small-export]: https://huggingface.co/Snowflake/snowflake-arctic-embed-s/tree/d3c1d2d433dd0fdc8e9ca01331a5f225639e798f

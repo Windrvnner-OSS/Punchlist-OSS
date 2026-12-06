@@ -16,7 +16,7 @@ import { fixture, processTimeout, seed } from './hostLifecycleHarness';
 
 const execute = promisify(execFile);
 
-test('the CLI emits a Node worker beside the host that reports missing staged model files', async () => {
+test('the CLI emits a Node worker beside the host that reports missing model files', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'punchlist-built-meaning-'));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   const program = path.join(root, 'dist-cli');

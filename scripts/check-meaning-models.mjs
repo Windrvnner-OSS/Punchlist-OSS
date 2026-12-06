@@ -40,12 +40,12 @@ export async function checkMeaningModels(root, { manifest = staging, licenses = 
   const required = licenses ? [...runtimePaths, ...notices] : runtimePaths;
   const allowed = new Set([...required, ...stagingFiles]);
   for (const file of payload(root)) {
-    if (!allowed.has(file)) throw new Error('Unexpected staged file: ' + file);
+    if (!allowed.has(file)) throw new Error('Unexpected model file: ' + file);
   }
   for (const file of required) {
     const fullPath = join(root, file);
     const stat = lstatSync(fullPath, { throwIfNoEntry: false });
-    if (!stat?.isFile() || !stat.size) throw new Error('Missing or invalid staged file: ' + file);
+    if (!stat?.isFile() || !stat.size) throw new Error('Missing or invalid model file: ' + file);
     const expected = hashes.get(file);
     if (!expected) continue;
     const hash = createHash('sha256');
@@ -64,7 +64,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const root = resolve(process.argv[2] ?? 'vendor/meaning-models');
   try {
     await checkMeaningModels(root);
-    console.log('Verified both staged meaning models.');
+    console.log('Verified both meaning models.');
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

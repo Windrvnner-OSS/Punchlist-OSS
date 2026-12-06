@@ -95,5 +95,5 @@ it('fails smoke verification for a payload extracted into the wrong directory', 
   for (const model of models) rmSync(join(root, model), { recursive: true });
   writeFileSync(join(root, 'model_quantized.onnx'), 'misplaced');
   await expect(verifySmokeStaging(root, { manifest: join(root, 'SHA256SUMS') }))
-    .rejects.toThrow('Unexpected staged file: model_quantized.onnx');
+    .rejects.toThrow('Unexpected model file: model_quantized.onnx');
 });
