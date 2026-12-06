@@ -3,7 +3,7 @@ import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
 import {
-  confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry, type ReceiptLifetime,
+  confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry, type GuardedOptions, type ReceiptLifetime,
 } from './actionConfirmation';
 import {
   prepareHostedFolderAddition, prepareHostedCreation, prepareMembership, prepareEdit,
@@ -246,7 +246,7 @@ async function retryOperation(
 async function guardHostedRequest(
   store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry,
 ): Promise<Result<ActionOutcome>> {
-  const { entry, policy, input, submissionId } = request;
+  const { entry, policy, input, submissionId, base } = request;
   const actor = store.get().user?.name;
   if (policy.loadRecords || entry.name === 'DraftAll') {
     const load = recordsLoader(policy.loadRecords);
@@ -260,7 +260,7 @@ async function guardHostedRequest(
   if (entry.name === 'DraftAll') return previewDraftBatch(store, (input as { dealId: string }).dealId, confirmations);
   const handler = guardedWorkflows.get(entry.name);
   if (!handler) return fail(notFound('Catalog entry not found', entry.name));
-  const prepared = await handler(store, input, submissionId);
+  const prepared = await handler(store, input, submissionId, base === undefined ? undefined : { base });
   if (!prepared.ok) return prepared;
   if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
   if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
@@ -299,7 +299,7 @@ function prepareNumberedListRemoval(
 }
 
 const guardedWorkflows = new Map<string, (
-  store: Store, input: any, submissionId?: string,
+  store: Store, input: any, submissionId?: string, options?: GuardedOptions,
 ) => ReturnType<typeof prepareMembership> | Promise<ReturnType<typeof prepareMembership>>>([
   ['CreateDeal', prepareHostedCreation],
   ['AddFolders', prepareHostedFolderAddition],
