@@ -298,7 +298,7 @@ it.each([2, 3])('reports a failed %s repository read during a first pass', async
 });
 
 it.each(['one deal', 'several deals'])('reports unread search sections across %s', async (scope) => {
-  const { ai, repo, calls } = setup((call, turn) => turn === 1
+  const { ai, repo, calls } = setup((_call, turn) => turn === 1
     ? { tool: 'search', what: 'qa', query: 'lender consent' }
     : { text: 'The log could not be read.', sources: [] }, { d1: [doc(1, 'Facility agreement.pdf')], d2: [] });
   try {

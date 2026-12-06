@@ -491,7 +491,6 @@ describe('faults found in the first build', () => {
 });
 
 describe('faults found later', () => {
-  const parts = () => Array.from({ length: 8 }, (_, k) => doc(10 + k, `Credit agreement part ${k + 1}.pdf`, { words: ['facility', 'agreement', 'margin'] }));
   const names = (s: ReturnType<typeof setup>, files?: string[]) => (files ?? []).map((id) => s.svc.files.get(id)?.name ?? '');
 
   it('a document too long for the fast model alone is still read by the standard model', async () => {

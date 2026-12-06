@@ -39,7 +39,7 @@ describe('a check whose PCs have all gone', () => {
     const docs: AiDocs = {
       attachedRoom: () => 'Attachments',
       records: (d) => (recs as Record<string, typeof recs.d1>)[d] ?? [],
-      wanted: async (d, ids) =>
+      wanted: async (_dealId, ids) =>
         recs.d1
           .filter((r) => ids.includes(r.docId))
           .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
