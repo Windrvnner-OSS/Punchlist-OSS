@@ -13,6 +13,7 @@ const dispatchPayload = z.strictObject({
   input: z.json(),
   fileGrant: z.string().min(1).optional(),
   submissionId: z.string().min(1).optional(),
+  includeActionPaths: z.literal(true).optional(),
   // #1739: The rev a read returned for the record being edited.
   base: z.number().int().nonnegative().optional(),
 });

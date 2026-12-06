@@ -1,8 +1,9 @@
+import { findSheet } from '../domain/sheets';
 import type {
   DisplayCell, SheetCell, SheetCellType, SheetLayout, SheetRange, SheetRectangle,
 } from '../ports/sheetRead';
 import {
-  attr, colOf, enabled, numberAttr, openingOf, sameSheetName, sheetNames, tags, workbookSheetPart,
+  attr, colOf, enabled, numberAttr, openingOf, sheetNames, tags, workbookSheetPart,
 } from './xlsxParts';
 import { readWorkbookStyles, type WorkbookStyles } from './xlsxPreviewStyles';
 import { partText, readZip } from './zipParts';
@@ -116,8 +117,7 @@ function extent(positions: Iterable<number>, tracks: Track[], merges: SheetRange
 export function readWorkbookSheet(bytes: Uint8Array, sheet: string): WorkbookSheet {
   const zip = readZip(bytes);
   const names = sheetNames(zip);
-  const canonical = names.find((name) => name === sheet)
-    ?? names.find((name) => sameSheetName(name, sheet)) ?? sheet;
+  const canonical = findSheet(names, sheet, (name) => name) ?? sheet;
   const xml = partText(zip, workbookSheetPart(zip, canonical));
   if (xml === null) throw new Error('the sheet is missing');
   const formats = readWorkbookStyles(zip);

@@ -238,7 +238,7 @@ async function writeLogFile(
 }
 
 type WrittenLog = Extract<ExportOutcome, { status: 'written' }>;
-type UpdateCounts = Pick<WrittenLog, 'added' | 'answered' | 'updated' | 'changed' | 'unmerged'>;
+type UpdateCounts = Pick<WrittenLog, 'added' | 'answered' | 'updated' | 'changed' | 'unmerged'> & { unread: number };
 
 export type QaLogStatusData =
   | { kind: 'busy' }
@@ -246,7 +246,7 @@ export type QaLogStatusData =
   | { kind: 'failed'; error: Failure; unmerged: number }
   | { kind: 'retrying'; by?: string }
   | { kind: 'retryLimit'; minutes: number }
-  | { kind: 'updated'; path: string; counts: UpdateCounts; clashed: number };
+  | { kind: 'updated'; path: string; counts: UpdateCounts; clashed: number; unread: WrittenLog['unread'] };
 
 type UpdateOptions = { place?: PlaceKept; observedStamp?: string; retainedFollowUp?: boolean };
 type WaitingUpdate = { cancel: () => void; linked: QaLog; tries: number };
@@ -293,8 +293,11 @@ async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (upda
 }
 
 function writtenOutcome(written: WrittenLog): QaLogStatusData {
-  const { path, unmerged, changed, added, answered, updated, clashed } = written;
-  return { kind: 'updated', path, counts: { unmerged, changed, added, answered, updated }, clashed: clashed.length };
+  const { path, unmerged, changed, added, answered, updated, clashed, unread } = written;
+  return {
+    kind: 'updated', path, counts: { unmerged, changed, added, answered, updated, unread: unread.length },
+    clashed: clashed.length, unread,
+  };
 }
 
 /** Update now, then retry a busy file every `timings.logRetryEvery`, `limits.logRetries` times. */

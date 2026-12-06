@@ -53,9 +53,7 @@ import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
-import {
-  replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService, type TokenUse,
-} from './service';
+import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
 import type { UsageRun } from '../ports/usage';
@@ -83,11 +81,11 @@ import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LONG_ASK,
   withFewerChanges, type ChangeShare } from './limits';
-import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
+import { UNREAD_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
 import type { Compare } from './sameSplit';
-import { tokens, fold, indexWords } from './words';
+import { distinctWordOverlap, fold, searchTerms, tokens } from '../domain/words';
 import type { WordIndex } from './wordIndex';
 import { SENTENCE_CITATIONS } from './agentPrompts';
 import {
@@ -106,6 +104,7 @@ import type { ChangeList } from './convert';
 import type { DeckComment } from './deckComments';
 import { DIRECT_DECK } from './officeText';
 import { isSheetName } from '../domain/sheets';
+import { validatedLayout, type LayoutReply } from './layoutReply';
 import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
@@ -199,7 +198,7 @@ export interface AiDocs {
 export interface AiOptions {
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> &
-    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'cachesPrefix'>>;
+    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
@@ -275,8 +274,6 @@ export const TIMING: Timing = {
 };
 
 
-/** filler words left out when a question is matched to documents (the control file's list) */
-const STOP = new Set(control.lists.searchFiller.map((w) => w.toLowerCase()));   // matched against words in lower case
 
 /** the library's abbreviations, each with the first long name in its group: searched as their long forms too, as a deal's own short names are */
 const libraryShort: Record<string, string> = Object.fromEntries((control.lists.synonyms as string[][]).flatMap((g) => { const long = g.find((m) => /\s/.test(m) || !/^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)); return long ? g.filter((m) => m !== long && /^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)).map((m) => [m, long]) : []; }));
@@ -422,9 +419,9 @@ const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample &&
 /** `where` are the places an "ok" rests on (none when the fast model was only asked whether an item still stands). On a weak reply, `why` is what the model is told and `reason` what a person is told if the item ends up not settled. */
 /** A workstream the model proposes is taken only from the firm's list, in its spelling; anything else is left blank for
  * a person to fill. */
-export function workstreamOf(value: unknown): string {
+export function workstreamOf(value: unknown, workstreams: readonly string[] = WORKSTREAMS): string {
   if (typeof value !== 'string') return '';
-  return WORKSTREAMS.find((workstream) => namesMatch(workstream, value)) ?? '';
+  return workstreams.find((workstream) => namesMatch(workstream, value)) ?? '';
 }
 const JSON_ONLY = 'Reply with one JSON object and nothing else.';
 /** the id a reply names among the ids shown, or null for "none" (the reply was checked by `namesOneShown`) */
@@ -577,6 +574,15 @@ export function notation(text: string): string[] {
   return [...new Set(found)];
 }
 const unreachable = (e: unknown) => (e as { code?: string })?.code === 'unreachable';
+
+/** North can refuse a native tool result with a 500 even after the connector's busy retries (#1886). */
+function refusesToolMode(error: unknown, hasResults: boolean): boolean {
+  const { code, status } = (error ?? {}) as { code?: string; status?: number };
+  if (code === 'unreachable') return hasResults && status === 500;
+  if (code === 'gone' || code === 'toolong' || code === 'spent' || status === 403) return false;
+  return hasResults || status === 400 || status === 422;
+}
+
 /** a call that waited for a sign-in as long as it may (src/backend/signInToken.ts): the service may be fine, nobody is signed in to it */
 const signedOutErr = (e: unknown) => !!(e as { signedOut?: boolean } | undefined)?.signedOut;
 /** what a check asked for ends with when this PC is signed out: never that the service cannot be reached */
@@ -738,7 +744,6 @@ export function nodeAi(o: AiOptions) {
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
   // ── the words a search compares ─────────────────────────────────────────────────────────────────────────────────────
-  const kept = (t: string) => tokens(t).filter((w) => !STOP.has(w)).map(fold);
   /** a short name as a search compares it: "O&M" and "PPAs" as "om" and "ppa" */
   const shortKey = (k: string) => fold(tokens(k).join(''));
   /** Short names are learned from paths, so edits to indexed words and descriptions leave the cache valid. */
@@ -754,7 +759,7 @@ export function nodeAi(o: AiOptions) {
     if (cached?.from === from) return;
     const learned = shortNamesIn(paths);
     const entries = Object.entries({ ...learned, ...libraryShort });
-    const map = new Map(entries.map(([key, value]) => [shortKey(key), kept(value)]));
+    const map = new Map(entries.map(([key, value]) => [shortKey(key), searchTerms(value)]));
     shorts.set(dealId, { from, map });
   }
   /**
@@ -764,7 +769,7 @@ export function nodeAi(o: AiOptions) {
   const words = (t: string, dealId?: string): Set<string> => {
     const long = dealId ? shorts.get(dealId)?.map : undefined;
     const out = new Set<string>();
-    for (const w of indexWords(t, STOP)) {
+    for (const w of searchTerms(t)) {
       out.add(w);
       for (const x of long?.get(w) ?? []) out.add(x);
     }
@@ -835,14 +840,16 @@ export function nodeAi(o: AiOptions) {
     return retried(async () => {
       spend(b);
       const asked = withDataRule(tries.prompted(input));
-      const sent = withJoinedShared(asked, o.service.cachesPrefix === true);
+      let sentChars: number | undefined;
       let reply = '';
       let use: TokenUse | undefined;
       try {
-        reply = await o.service.complete(sent, (u) => { use = addUse(use, u); });
+        reply = await o.service.complete(
+          asked, (reported) => { use = addUse(use, reported); }, (chars) => { sentChars = chars; },
+        );
         return reply;
       } finally {
-        count(kind, sent, String(reply ?? ''), use);
+        count(kind, asked, String(reply ?? ''), use, sentChars);
       }
     }, async (r) => {
       const text = String(r ?? '');
@@ -1205,10 +1212,9 @@ export function nodeAi(o: AiOptions) {
       try { r = await converse(shorter ? { ...input, prompt: `${input.prompt}\n\n${SHORTER}` } : input); }
       catch (e) {
         if (isCutOff(e)) { if (shorter) throw cutReply(e, keys); continue; }
-        // the way of calling tools is refused: tool results that fail (North answers a role:tool message with a 500), or tools
-        // refused as a bad request (400, 422). Any other error is the service's own and fails the turn as it is.
-        const { code, status } = (e ?? {}) as { code?: string; status?: number };
-        if (input.tools && !unreachable(e) && code !== 'gone' && code !== 'toolong' && code !== 'spent' && (input.results?.length || status === 400 || status === 422)) throw Object.assign(e as Error, { code: 'tools' });
+        if (input.tools && refusesToolMode(e, !!input.results?.length)) {
+          throw Object.assign(e as Error, { code: 'tools' });
+        }
         throw e;
       }
       if (!unfinished(r.text ?? '')) break;
@@ -1387,9 +1393,7 @@ export function nodeAi(o: AiOptions) {
   function score(d: DocRecord, path: string, q: Set<string>, dealId: string): number {
     const terms = [path, d.name, ...(d.words ?? []), d.summary ?? '', ...(d.keywords ?? [])];
     const have = words(terms.join(' '), dealId);
-    let count = 0;
-    for (const word of q) if (have.has(word)) count++;
-    return count;
+    return distinctWordOverlap(q, have);
   }
   /**
    * How well each of a deal's documents answers to these words, by document id. With this PC's word index: name and folder
@@ -2604,7 +2608,7 @@ export function nodeAi(o: AiOptions) {
   }
   async function readLayout(prompt: string) {
     try {
-      const reply = await askJson<{ sheet?: unknown; headerRow?: unknown; fields?: unknown }>({
+      const reply = await askJson<LayoutReply>({
         kind: 'layout', model: (await models()).fast, system: JSON_ONLY, prompt,
       }, ['sheet', 'headerRow', 'fields']);
       return ok(reply);
@@ -3239,8 +3243,7 @@ export function nodeAi(o: AiOptions) {
         for (const row of rows) {
           const k = (int(row?.p) ?? 0) - 1;
           // none of the firm's: left blank for a person, as a new finding's is (decisions)
-          const proposedWorkstream = clean(row?.workstream);
-          const workstream = i.workstreams.find((name) => namesMatch(name, proposedWorkstream)) ?? '';
+          const workstream = workstreamOf(row?.workstream, i.workstreams);
           if (!own.has(k)) continue;
           // the finding's title is the point's own text, never a model's wording (#1026)
           const title = points[k].text;
@@ -3281,12 +3284,7 @@ export function nodeAi(o: AiOptions) {
     async layout(i) {
       const read = await readLayout(spreadsheetLayoutPrompt(i.fileName, i.sheets, i.fields));
       if (!read.ok) return read;
-      const reply = read.value;
-      const headerRow = int(reply?.headerRow); const sheet = i.sheets.find((s) => s.name === reply?.sheet) ?? i.sheets.find((s) => typeof reply?.sheet === 'string' && s.name.trim().toLowerCase() === reply.sheet.trim().toLowerCase()); const row = sheet && headerRow !== null ? sheet.rows[headerRow - sheet.first] : undefined;
-      if (!sheet || !row) return fail({ kind: 'failed', message: 'No table found' });
-      const fields: Record<string, string> = {}; const on = new Set(row.map((c) => c.trim()));
-      for (const [k, v] of Object.entries((reply!.fields && typeof reply!.fields === 'object' ? reply!.fields : {}) as Record<string, unknown>)) if (i.fields.includes(k) && typeof v === 'string' && on.has(v.trim())) fields[k] = v.trim();       // only headings that are really in that row
-      return Object.keys(fields).length ? ok({ sheet: sheet.name, headerRow: headerRow!, fields }) : fail({ kind: 'failed', message: 'No table found' });
+      return validatedLayout(read.value, i.sheets, i.fields);
     },
   };
 

@@ -24,6 +24,7 @@ export function addToTally(
   input: Parameters<ModelService['complete']>[0],
   reply: string,
   use?: TokenUse,
+  sentChars = input.prompt.length + (input.shared?.length ?? 0),
 ): void {
   const key = `${kind}|${input.model}`;
   const line = tally.get(key) ?? {
@@ -32,7 +33,7 @@ export function addToTally(
   };
   line.calls++;
   line.docs += input.files?.length ?? 0;
-  line.sent += input.prompt.length + (input.shared?.length ?? 0);
+  line.sent += sentChars;
   line.received += reply.length;
   if (use) {
     line.inputTokens += use.input;

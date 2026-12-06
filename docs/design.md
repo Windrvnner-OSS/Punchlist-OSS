@@ -1,6 +1,7 @@
 # Command-line design
 
-`punchlist` is the public interface. `punchlist --help` lists the commands, and `punchlist <command> --help` explains
+`punchlist` is the public interface. `punchlist --version` prints the installed CLI version.
+`punchlist --help` lists the commands, and `punchlist <command> --help` explains
 its arguments and flags. The same command names, inputs, and defaults work from a terminal or a script.
 
 ## Names and results
@@ -18,7 +19,9 @@ its arguments and flags. The same command names, inputs, and defaults work from 
 
 ## Writes and approval
 
-A command sends submitted arguments or file contents to the host. A write can pass `--base <rev>` to notice if a
+Question references in writes accept the number shown by `questions` or the permanent ID. If a number matches
+more than one question, use the permanent ID. A command sends submitted arguments or file contents to the host.
+A write can pass `--base <rev>` to notice if a
 record changed after it was read. Actions that need approval first describe what would change and return a receipt.
 A separate `--approve <receipt>` call sends approval. Deal deletion also requires typing the deal name exactly.
 An approval is not permission to write over changes made after the preview.

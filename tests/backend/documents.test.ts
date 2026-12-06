@@ -7,7 +7,7 @@ import fs from 'node:fs'; import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PassThrough } from 'node:stream';
 import { spawnSync } from 'node:child_process';
-import { sheetPart } from '../../src/domain/sheets';
+import { cellText, sheetPart } from '../../src/domain/sheets';
 import { nodeDocuments, docIdFor, hashBytes, walk } from '../../src/backend/documents';
 import { roomPath, ATTACHED } from '../../src/backend/roomPath';
 import {
@@ -52,12 +52,12 @@ const olderLine = (vdr: string, bytes: Uint8Array, rel: string, words: string[],
 });
 const indexAll = async (x: ReturnType<typeof pc>, vdr: string, deal = 'd1') => { val(await x.docs.index(deal, [folder(vdr)])); await x.docs.settled(deal); return val(await x.docs.poll(deal)); };
 
-// Indexing flushes many writes to disk: the 30 files below take about 160 of them, 0.15 to 0.35 s on a quiet machine
-// and up to 5.2 s on a loaded CI runner against vitest's 5 s default (#131). The two groups below, which index real
-// folders, wait longer; tests with their own deadline keep it.
+// Indexing flushes writes to disk: the 30 files below take about 160 of them, and the test of two PCs' indexes a few
+// more. Each took 0.1 to 0.4 s on a quiet machine and 5.2 s on a loaded CI runner against vitest's 5 s default (#131).
+// Only these two tests get the longer deadline, as the real-folder test of logRepository does.
 const INDEXING_DEADLINE_MS = 20_000;
 
-describe('converted copies kept for the documents a person has open', { timeout: INDEXING_DEADLINE_MS }, () => {
+describe('converted copies kept for the documents a person has open', () => {
   it.each([3, 20])(
     'keeps the last %i' +
     ', as limits.openPdfsKept says, among 30 Word files opened one after another',
@@ -74,10 +74,10 @@ describe('converted copies kept for the documents a person has open', { timeout:
     for (const f of files) val(await a.docs.page('d1', { doc: f.name, docId: idOf(f.bytes) }, 'p. 1'));
     expect(a.work().filter((n) => n.endsWith('.pdf'))).toHaveLength(most);
     opened.openPdfsKept = 20;
-  });
+  }, INDEXING_DEADLINE_MS);
 });
 
-describe('documents on real folders', { timeout: INDEXING_DEADLINE_MS }, () => {
+describe('documents on real folders', () => {
   it("keeps every word on each PC's own index, also for documents another PC indexed first, and nothing of it in the shared folder", async () => {
     const { root, vdr } = room(); const a = pc(root, 'office', undefined, { index: true }); await indexAll(a, vdr);
     const b = pc(root, 'home', undefined, { index: true }); await indexAll(b, vdr);
@@ -91,7 +91,7 @@ describe('documents on real folders', { timeout: INDEXING_DEADLINE_MS }, () => {
     expect(fs.readdirSync(path.join(root, 'shared')).filter((f) => /^words\d*-/.test(f))).toEqual([]);
     // a second run on the same PC reads nothing again: the index already has every document
     const before = a.converted.length; await indexAll(a, vdr); expect(a.converted.length).toBe(before);
-  });
+  }, INDEXING_DEADLINE_MS);
   it('saves most-used words again when it rebuilds its index, replacing words from older rules (#1147)', async () => {
     const { root, vdr } = room();
     // this PC recorded the agreement under older rules, with no numbers among its words, and has no index of it now
@@ -1269,15 +1269,81 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
   });
 
   it('a spreadsheet is shown as the cells around the one cited', async () => {
-    const v = { kind: 'sheet', name: 'Model v12.xlsx', ...sheetPart(MODEL_SHEETS, 'Debt!B20') };
+    const v = { kind: 'sheet', name: 'Model v12.xlsx', ...sheetPart(MODEL_SHEETS, 'Debt!B20')! };
     expect(v.cell).toBe('B20'); expect(v.cols).toEqual(['A', 'B', 'C']); expect(v.rows.map((r) => r.r)).toEqual(Array.from({ length: 17 }, (_, i) => 12 + i));
     expect(v.rows.find((r) => r.r === 20)!.cells).toEqual(['Line 20', '20', '30']);
-    expect(sheetPart(MODEL_SHEETS, "'debt'!C2").rows[0]).toEqual({ r: 1, cells: ['Line 1', '1', '1.5'] });
-    const top = sheetPart(MODEL_SHEETS, 'Debt'); expect(top.cell).toBeUndefined(); expect(top.rows.length).toBe(40);
-    // nothing recognizable: the first sheet, from the top
-    expect(sheetPart(MODEL_SHEETS, 'p. 3').rows[0].cells).toEqual(['Cover']);
+    expect(sheetPart(MODEL_SHEETS, "'debt'!C2")?.rows[0]).toEqual({ r: 1, cells: ['Line 1', '1', '1.5'] });
+    const top = sheetPart(MODEL_SHEETS, 'Debt');
+    expect(top?.cell).toBeUndefined();
+    expect(top?.rows).toHaveLength(40);
     const { root, vdr } = room(); const a = pc(root, 'office'); await indexAll(a, vdr);
     expect(val(await a.docs.page('d1', { doc: 'Model v12.xlsx', docId: idOf(MODEL) }, 'Debt!B20'))).toEqual(v);
+  });
+
+  it('reads only the worksheet named in a citation', () => {
+    const sheets = [
+      { name: 'Summary', grid: [['Total debt', '900']] },
+      { name: 'Capex', grid: [['Capital costs', '150']] },
+      { name: "Owner's  Costs · Net", grid: [['Capital costs', '125']] },
+      { name: 'Q1 · Budget', grid: [['Capital costs', '135']] },
+    ];
+    const summary = { r: 1, cells: ['Total debt', '900'] };
+    const capex = { r: 1, cells: ['Capital costs', '150'] };
+    expect(cellText(sheets, 'Model!B1')).toBeNull();
+    expect(sheetPart(sheets, 'Model!B1')).toBeNull();
+    expect(sheetPart(sheets, 'Model')).toBeNull();
+    expect(sheetPart(sheets, 'p. 3')).toBeNull();
+    expect(sheetPart(sheets, '')?.rows[0].cells).toEqual(['Total debt', '900']);
+    const first = sheetPart(sheets, 'B1');
+    expect(first?.cell).toBe('B1');
+    expect(first?.rows[0]).toEqual(summary);
+    expect(cellText(sheets, 'CAPEX!$B$1')).toBe('150');
+    const selected = sheetPart(sheets, 'CAPEX!$B$1');
+    expect(selected?.cell).toBe('B1');
+    expect(selected?.rows[0]).toEqual(capex);
+    const cited = "'Owner''s  Costs · Net'!B1";
+    expect(cellText(sheets, cited)).toBe('125');
+    expect(sheetPart(sheets, cited)?.rows[0].cells).toEqual(['Capital costs', '125']);
+    expect(sheetPart(sheets, cited.replace('  ', ' '))).toBeNull();
+    expect(sheetPart(sheets, "'Q1 · Budget'!B1")?.rows[0].cells).toEqual(['Capital costs', '135']);
+  });
+
+  it('uses the qualified cell before a note unless the middle dot is quoted', () => {
+    const sheets = [
+      { name: 'A', grid: [['First worksheet', '900']] },
+      { name: 'A!B1 · C', grid: [['150', 'Second worksheet']] },
+    ];
+    expect(cellText(sheets, 'A!B1 · C!A1')).toBe('900');
+    expect(sheetPart(sheets, 'A!B1 · C!A1')?.rows[0].cells).toEqual(['First worksheet', '900']);
+    expect(cellText(sheets, "'A!B1 · C'!A1")).toBe('150');
+    expect(sheetPart(sheets, "'A!B1 · C'!A1")?.rows[0].cells).toEqual(['150', 'Second worksheet']);
+    expect(cellText(sheets, "'A'!B1 · C!A1")).toBe('900');
+  });
+
+  it('can open a valid citation past 140,000 worksheet rows', () => {
+    const grid = Array.from({ length: 140_001 }, (_, index) =>
+      index === 140_000 ? ['Committed capex', '150'] : ['Monthly forecast']);
+    const shown = sheetPart([{ name: 'Capex', grid }], 'Capex!B140001');
+    expect(shown?.cell).toBe('B140001');
+    expect(shown?.rows.find(({ r }) => r === 140_001)?.cells).toEqual(['Committed capex', '150']);
+  });
+
+  it('refuses an explicit worksheet that the document does not contain, including in CSV', async () => {
+    const { root, vdr } = room();
+    const csv = Buffer.from('Total debt,900');
+    put(vdr, 'Debt.csv', csv);
+    const a = pc(root, 'office');
+    const read = (doc: string, bytes: Uint8Array, loc: string) => a.docs.page('d1', { doc, docId: idOf(bytes) }, loc);
+    await indexAll(a, vdr);
+    for (const loc of ['Model!B1', 'Model']) {
+      expect(await read('Model v12.xlsx', MODEL, loc)).toEqual({
+        ok: false, error: { kind: 'invalid', message: 'The requested sheet does not exist.' },
+      });
+    }
+    expect(await read('Debt.csv', csv, 'Debt!B1')).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+    const listed = val(await read('Debt.csv', csv, 'SHEET1!B1'));
+    expect(listed).toMatchObject({ kind: 'sheet', cell: 'B1' });
+    expect(listed.kind === 'sheet' && listed.rows[0].cells).toEqual(['Total debt', '900']);
   });
 
   it('an attached spreadsheet not read is named, and read by the next run and the next freshen (#427)', async () => {

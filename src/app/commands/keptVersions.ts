@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import { define, type Upsert, type Remove } from '../command';
 import { DealId, Question, Finding, Tombstone } from '../../domain/model';
+import { sameWords } from '../../domain/importExport';
 import { contentMark, sameContent } from '../../domain/versions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import type { State } from '../state';
@@ -23,7 +24,14 @@ export interface DeletedCopy { ver: string; from: string; actor: string; at: str
  * What a Store adds to a deletion note it shows: where it came from, and the other notes of the same record, when
  * two PCs deleted different words.
  */
-export type ShownNote = Tombstone & { of?: string; from?: string; edited?: boolean; copies?: DeletedCopy[] };
+export type ShownNote = Tombstone & {
+  of?: string;
+  from?: string;
+  edited?: boolean;
+  copies?: DeletedCopy[];
+  /** The writer of a lone note that has no stored source PC. Ordinary Deleted rows need not show it. */
+  sourcePc?: string;
+};
 
 /** A version to keep aside: its words, who wrote it on which PC and when, and whether it is an edit that was not kept (rather than a delete). */
 export interface Aside { snapshot: unknown; by: string; from: string; at: string; edited?: boolean }
@@ -31,7 +39,10 @@ export interface Aside { snapshot: unknown; by: string; from: string; at: string
 export const entryId = (recordId: string, snapshot: unknown) => `${recordId}~${contentMark(snapshot)}`;
 export const entriesOf = (s: Pick<State, 'tombstones'>, recordId: string) => Object.values(s.tombstones).filter((t) => (t as ShownNote).of === recordId) as ShownNote[];
 /** A note as it is stored: without what a Store added to it for showing. */
-export const stored = (t: ShownNote): Tombstone => { const { copies: _c, ...rest } = t; return rest as Tombstone; };
+export function stored(t: ShownNote): Tombstone {
+  const { copies: _copies, sourcePc: _sourcePc, ...rest } = t;
+  return rest;
+}
 const titleOf = (snap: unknown) => { const x = (snap ?? {}) as { text?: unknown; title?: unknown }; return String(x.text ?? x.title ?? '').slice(0, 120); };
 
 /**
@@ -52,12 +63,37 @@ export function keepAside(kind: 'question' | 'finding', dealId: string, recordId
   return { upserts, ids };
 }
 
+// #1739: When the workbook wins, keep the app's previous question in Deleted.
+export function keepDisplacedQuestion(
+  previous: Question, next: Question, actor: string, tombstones: Record<string, Tombstone>,
+) {
+  const version = { snapshot: previous, by: actor, from: 'In the app', at: previous.updatedAt, edited: true };
+  return keepAside('question', previous.dealId, previous.id, [version], [next], tombstones);
+}
+
+// #1931: File replacements keep the pre-import response, not intermediate values from other workbook rows.
+export function displacedResponses(
+  state: State, before: Question[], after: Map<string, Question>, actor: string,
+): Upsert[] {
+  return before.flatMap((previous) => {
+    const next = after.get(previous.id)!;
+    if (!previous.response.trim() || sameWords(previous.response, next.response)) return [];
+    const aside = keepDisplacedQuestion(previous, next, actor, state.tombstones);
+    // An entry already in Deleted was not created by this import and does not belong to its Undo.
+    return aside.upserts.filter(({ record }) => !state.tombstones[record.id])
+      .map((write) => ({ ...write, expectedRev: null }));
+  });
+}
+
 /** The entries of a record that say what is now kept: they would list the same words twice. */
 export const sameAsKept = (s: Pick<State, 'tombstones'>, recordId: string, kept: unknown) => entriesOf(s, recordId).filter((e) => sameContent(e.snapshot, kept));
 
 /** Restoring a record whose deletion note has more than one copy: the copies not restored become entries. */
 export function otherCopies(t: ShownNote, chosen: unknown): Aside[] {
-  const all: Aside[] = [{ snapshot: t.snapshot, by: t.actor, from: t.from ?? '', at: t.at }, ...(t.copies ?? []).map((c) => ({ snapshot: c.snapshot, by: c.actor, from: c.from, at: c.at }))];
+  const all: Aside[] = [
+    { snapshot: t.snapshot, by: t.actor, from: t.from ?? t.sourcePc ?? '', at: t.at },
+    ...(t.copies ?? []).map((copy) => ({ snapshot: copy.snapshot, by: copy.actor, from: copy.from, at: copy.at })),
+  ];
   return all.filter((a) => !sameContent(a.snapshot, chosen));
 }
 

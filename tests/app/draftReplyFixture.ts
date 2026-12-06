@@ -12,7 +12,7 @@ import { ok } from '../../src/domain/result';
 import { readCsv } from '../../src/domain/sheets';
 import { disk, memRepo, type Disk } from '../adapters/memRepo';
 
-const mockedLimit = vi.hoisted(() => ({ replyTries: 5, replanNow: 10 }));
+const mockedLimit = vi.hoisted(() => ({ replyTries: 5, replanNow: 10, failureLog: false }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
   const limits = {
@@ -20,7 +20,8 @@ vi.mock('../../src/control', async (original) => {
     get replyTries() { return mockedLimit.replyTries; },
     get replanNow() { return mockedLimit.replanNow; },
   };
-  return { ...actual, control: { ...actual.control, limits } };
+  const debug = { ...actual.control.debug, get failureLog() { return mockedLimit.failureLog; } };
+  return { ...actual, control: { ...actual.control, limits, debug } };
 });
 
 export const limit = mockedLimit;

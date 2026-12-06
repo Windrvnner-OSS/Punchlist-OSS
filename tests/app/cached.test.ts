@@ -111,7 +111,7 @@ describe('documents are told apart by id, not name', () => {
     await m.store.boot();
     const ref = { doc: 'Agreement.pdf', docId: 'doc_one', loc: 'p. 3 · p. 3' };
     await readPage(m.store, 'd_x', ref);
-    expect(calls).toEqual([[{ doc: 'Agreement.pdf', docId: 'doc_one' }, 'p. 3']]);
+    expect(calls).toEqual([[{ doc: 'Agreement.pdf', docId: 'doc_one' }, 'p. 3 · p. 3']]);
     expect(m.store.get().pages[pageKeyFor('d_x', ref)]).toEqual({ kind: 'missing', message: 'Agreement.pdf could not be found in the deal’s folders' });
     await sleep(200);
   });

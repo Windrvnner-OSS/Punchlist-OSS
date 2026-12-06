@@ -108,6 +108,17 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     expect(repeated).toHaveLength(REPEAT_EARLIER);
   });
 
+  it('a later preview page shows the findings that received the issues after applying', async () => {
+    const { store, dealId } = await listDeal();
+    const source = { dealId, text: 'the pasted list' };
+    const { doc, rows } = await previewList(store, dealId);
+    const applied = resultValue(await ApplyIssuesList.run(store, { dealId, doc, points: rows }));
+    expect(applied.created).toBeGreaterThan(0);
+    const page = resultValue(await PreviewIssuesList.run(store, { ...source, page: 2 }));
+    expect(page.items.length).toBeGreaterThan(0);
+    expect(page.items.every(({ destination }) => destination.findingId)).toBe(true);
+  });
+
   it('undoes an apply: the findings it made go and its marks come off', async () => {
     const { store, dealId, points } = await listDeal();
     const before = dealFindings(store.get(), dealId).map(({ id, onLists }) => [id, onLists]);

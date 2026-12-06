@@ -137,6 +137,7 @@ export interface ImportPreview {
   created: number;
   updated: number;
   waiting: number;
+  unreadStatus?: string[];
   /** deleted questions a row matches, brought back */
   restored: number;
   changes: ImportChange[];
@@ -179,6 +180,7 @@ export function importPreviewOf(state: State, input: ImportInput, plan: ImportPl
   return {
     rows, created: count('new') + count('unmatched-with-suggestion'), updated: count('updated'),
     restored: count('restored'), waiting: plan.waiting.size, changes: importFieldChanges(rows),
+    ...(plan.unreadStatus.length ? { unreadStatus: plan.unreadStatus } : {}),
     ...(cellChanges.length ? { cellChanges } : {}), suggestions: [...suggestions.values()],
   };
 }
