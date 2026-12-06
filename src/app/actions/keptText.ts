@@ -36,7 +36,8 @@ const target = z.string().min(1).describe('The name of what the text is for, suc
 
 export const KeepText = defineAction({
   name: 'KeepText',
-  description: 'Keep unsent text on this PC under a target. Example: { "target": "question:q_1:response", "text": "…" }',
+  description: 'Keep unsent text on this PC under a target. '
+    + 'Example: { "target": "question:q_1:response", "text": "…" }',
   confirms: false,
   input: z.strictObject({
     target,

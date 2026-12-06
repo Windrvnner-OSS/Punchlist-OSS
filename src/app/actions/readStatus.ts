@@ -97,7 +97,8 @@ export const DealStatus = defineAction({
 
 export const AppStatus = defineAction({
   name: 'AppStatus',
-  description: 'Read the app status: version, account, connection, sign-in, models, notices and the firm lists with who brought each in, when, and its versions',
+  description: 'Read the app status: version, account, connection, sign-in, models, notices and the firm lists '
+    + 'with who brought each in, when, and its versions',
   confirms: false,
   input: z.object({}),
   async run(store) {

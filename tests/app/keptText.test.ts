@@ -23,7 +23,8 @@ describe('unsent text', () => {
     await keep(made, { target: 'deal:new', text: 'first' });
     expect(await keep(made, { target: 'deal:new', text: 'second' }))
       .toMatchObject({ ok: true, value: { replaced: 'first' } });
-    expect(await read(made, { target: 'deal:new' })).toMatchObject({ ok: true, value: { texts: [{ text: 'second' }] } });
+    expect(await read(made, { target: 'deal:new' }))
+      .toMatchObject({ ok: true, value: { texts: [{ text: 'second' }] } });
   });
 
   it('refuses empty text and a target nobody kept', async () => {
