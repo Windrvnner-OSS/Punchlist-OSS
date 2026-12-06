@@ -470,6 +470,7 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     await until(() => !w.store.liveRequests.has(opId), 10_000);
     expect(w.now(q.id).draft?.status).toBe('failed');
     expect(w.store.hasKeptReply(opId)).toBe(true);
+    expect(w.now(q.id).draft?.error).toMatch(/could not be saved: .+/);
     expect(refused).toBe(tries);
     back(); limit.replyTries = 5;
   }, 30_000);
