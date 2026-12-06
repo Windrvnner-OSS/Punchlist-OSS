@@ -8,9 +8,8 @@ import { blankDealReferenceMessage, nonblankDealReference } from '../dealReferen
 import { DEAL_LOAD_FAILED } from '../dealLoadFailed';
 import type { Store } from '../store';
 
-// The hosted catalog describes this field to callers before adapting names to IDs.
 export const dealField = z.string().regex(nonblankDealReference, blankDealReferenceMessage)
-  .describe("A deal's id or its name");
+  .describe('Deal ID (the catalog accepts and resolves names)');
 
 export const pageField = z.number().int().min(1).optional().describe('The page to read, from 1');
 

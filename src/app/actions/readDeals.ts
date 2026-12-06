@@ -20,7 +20,7 @@ export const ListDeals = defineAction({
 
 export const GetDeal = defineAction({
   name: 'GetDeal',
-  description: 'Read one deal by its id or its name',
+  description: 'Read one deal by ID (the catalog resolves names)',
   confirms: false,
   input: z.object({ deal: dealField }),
   async run(store, input) {

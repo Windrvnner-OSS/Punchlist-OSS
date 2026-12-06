@@ -144,9 +144,7 @@ test('catalog lookup honors own IDs, membership and original name spelling', asy
       expect(resultValue(await getDeal(store, '  Unique  '))).toMatchObject({
         kind: 'action', data: { id: id(0), name: names[0] },
       });
-      expect(await GetDeal.run(store, { deal: names[0] })).toMatchObject({
-        ok: false, error: { kind: 'notFound' },
-      });
+      expect(await GetDeal.run(store, { deal: names[0] })).toMatchObject({ ok: false, error: { kind: 'notFound' } });
       expect(resultValue(await getDeal(store, id(3)))).toMatchObject({ kind: 'action', data: { id: id(3) } });
       for (const reference of ['Off list', 'constructor', 'toString']) {
         expect(await getDeal(store, reference)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
