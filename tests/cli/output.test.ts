@@ -103,3 +103,52 @@ test('page-level data beyond the rows, such as an indexing status, is kept in th
   const { text } = render('docs', null, ok({ kind: 'action', data }), 'text');
   expect(text).toContain('Also: {"meaningIndex":{"state":"building"}}');
 });
+
+test('a deal heading and each record field stay on their own line', () => {
+  const label = { ...deal, name: 'Project\n\tAtlas' };
+  const data = { items: [{ ['record\u0007name']: 'Signed\r\nCopy' }], page: 1, pages: 1, total: 1 };
+  const outcome = ok({ kind: 'action' as const, data });
+  expect(render('docs', label, outcome, 'text').text).toBe(
+    'Deal 2: Project Atlas\nrecord name=Signed Copy\nPage 1 of 1 (1 in all)',
+  );
+  expect(json(outcome, label)).toMatchObject({ deal: label, data });
+});
+
+test('plain action text stays on one line', () => {
+  const data = 'Read\u2028\tthis\u0007now';
+  const outcome = ok({ kind: 'action' as const, data });
+  expect(render('docs', null, outcome, 'text').text).toBe('Read this now');
+  expect(json(outcome, null).data).toBe(data);
+});
+
+test('a refusal and its fix occupy exactly two lines', () => {
+  const message = 'Not found:\u0085\nContracts';
+  const fix = 'Try\tFinance';
+  const failure = fail(notFound(message));
+  expect(render('docs', null, failure, 'text', { fix }).text).toBe('Not found: Contracts\nTry Finance');
+  expect(JSON.parse(render('docs', null, failure, 'json', { fix }).text).error).toMatchObject({ message, fix });
+});
+
+const nested = { ['file\u0085name']: ['Notes\u007f\u2028\tCopy\u2029'] };
+const rawSeparators = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029]/u;
+
+test('nested rows and page extras show lossless JSON without raw separators', () => {
+  const data = { items: [{ copies: nested }], page: 1, pages: 1, total: 1, scope: nested };
+  const outcome = ok({ kind: 'action' as const, data });
+  const shown = render('docs', null, outcome, 'text').text;
+  expect(shown).not.toMatch(rawSeparators);
+  const [row, page, extra] = shown.split('\n');
+  expect(JSON.parse(row.slice('copies='.length))).toEqual(nested);
+  expect(page).toBe('Page 1 of 1 (1 in all)');
+  expect(JSON.parse(extra.slice('Also: '.length))).toEqual({ scope: nested });
+  expect(json(outcome, null).data).toEqual(data);
+});
+
+test('standalone JSON keeps its indentation and round-trips even when values include separators', () => {
+  const outcome = ok({ kind: 'action' as const, data: nested });
+  const shown = render('docs', null, outcome, 'text').text;
+  expect(shown).not.toMatch(rawSeparators);
+  expect(shown.split('\n')).toHaveLength(5);
+  expect(JSON.parse(shown)).toEqual(nested);
+  expect(json(outcome, null).data).toEqual(nested);
+});

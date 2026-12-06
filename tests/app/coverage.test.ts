@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
@@ -10,10 +11,10 @@ import type { CoverageRow } from './coverage/types';
 
 // The number of rows each area has; a row cannot be dropped or added without changing its count.
 const AREAS: Record<string, { rows: CoverageRow[]; count: number }> = {
-  conversations: { rows: conversations, count: 26 },
-  dealRecords: { rows: dealRecords, count: 104 },
+  conversations: { rows: conversations, count: 27 },
+  dealRecords: { rows: dealRecords, count: 106 },
   display: { rows: display, count: 68 },
-  files: { rows: files, count: 47 },
+  files: { rows: files, count: 50 },
   shell: { rows: session, count: 45 },
 };
 const all = Object.values(AREAS).flatMap(({ rows }) => rows);
@@ -42,5 +43,20 @@ test('each coverage row points to a typed command published by the host', () => 
     expect(row?.planned, `${id}: ${command} is not public`).toBeUndefined();
     expect(row, `${id}: ${command} is not in the typed-name table`).toBeDefined();
     for (const entry of row!.entries) expect(hosted.has(entry), `${id}: ${entry} is not hosted`).toBe(true);
+  }
+});
+
+function testDeclaration(title: string): RegExp {
+  const literal = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^\\s*(?:it|test)\\(\\s*(['"])${literal}\\1\\s*,`, 'm');
+}
+
+test('each linked behavior test names a test declared in its file', () => {
+  for (const { id, test: reference } of all) {
+    if (reference === undefined) continue;
+    const [file, title, ...afterTitle] = reference.split(' > ');
+    expect(Boolean(file && title) && afterTitle.length === 0, `${id}: expected file > name`).toBe(true);
+    const source = readFileSync(file, 'utf8');
+    expect(testDeclaration(title).test(source), `${id}: test not found: ${reference}`).toBe(true);
   }
 });

@@ -266,9 +266,13 @@ the exact name in the header. Read actions load through their existing workflows
 operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
 Hosted callers preview typed data-room paths with `ScanDealFolder`, then use `AddFolders` or `CreateDeal`.
 Both writes scan any supplied paths before saving and ask for approval if the paths hold another deal's room.
-`CreateDeal` also accepts a header without folders. `RemoveFolder`
-requires approval and supports Undo. `RestoreFolder` uses the saved removed row. `MissingFolders` lists
-missing or empty paths, `LocateDealFolder` looks for local copies, and `UseLocatedFolders` applies placements.
+`CreateDeal` also accepts a header without folders. `RemoveFolder` requires approval and supports Undo.
+`RestoreFolder` uses the saved removed row. `MissingFolders` lists missing or empty paths, `LocateDealFolder`
+looks for local copies, and `UseLocatedFolders` applies placements. The terminal resolves new local folder selections
+against its working directory. The host checks all such paths are fully qualified on its OS before scanning, locating
+or placing any folder. On POSIX, folder reads follow symbolic links before traversing parent segments, whether the path
+was typed relative or absolute. Local POSIX paths use `/` as their only separator, including when they start with `//`.
+Authored absolute paths and recorded folder references keep their spelling (#1885).
 A preview keeps parsed input, observed records and proposed writes private to one peer and runtime, except that the
 outside peers of one runtime share their receipts, so a later run of the command-line program can approve an earlier
 one until `limits.receiptMinutes` has passed (an expired receipt is dropped when the next one is issued or looked up, not

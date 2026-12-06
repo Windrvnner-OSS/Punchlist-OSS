@@ -4,6 +4,7 @@ import { defineAction, dealMissing } from '../action';
 import { overlap } from '../commands/deals';
 import { folderListed, guessLabel } from '../dealFolders';
 import { likelyTwin } from '../dupes';
+import { DataRoomFolderPath } from '../folderInput';
 import type { Store } from '../store';
 
 async function scanFolderPaths(store: Store, paths: string[]) {
@@ -29,6 +30,8 @@ export async function prepareTypedFolders(
   store: Store, folders: { path: string; label?: string }[], dealId?: string,
 ) {
   const paths = folders.map(({ path }) => path);
+  const checked = store.services.docs.checkFolderPaths?.(paths);
+  if (checked && !checked.ok) return checked;
   const scanned = await scanFolderPaths(store, paths);
   if (!scanned.ok) return scanned;
   const room = await findRoomTwin(store, paths, dealId);
@@ -45,7 +48,7 @@ export const ScanDealFolder = defineAction({
   confirms: false,
   input: z.strictObject({
     dealId: z.string().min(1).optional().describe('The existing deal to compare against, if any'),
-    paths: z.array(z.string().min(1)).min(1).describe('Data room folder paths to read'),
+    paths: z.array(DataRoomFolderPath).min(1).describe('Data room folder paths to read'),
   }),
   run: async (store, { dealId, paths }) => {
     const missing = dealId && dealMissing(store, dealId);

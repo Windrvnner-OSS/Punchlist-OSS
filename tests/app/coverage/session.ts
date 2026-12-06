@@ -11,6 +11,7 @@ const sessionReadsAndActions: CoverageRow[] = [
     id: 'shell#A2',
     what: 'Add a deal from the shared folder to my deals.',
     command: 'join deals',
+    test: 'tests/app/actionConfirmation.test.ts > membership previews removal',
   },
   {
     id: 'shell#A3',
