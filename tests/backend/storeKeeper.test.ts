@@ -115,3 +115,46 @@ describe('the file store is kept within its limit', () => {
     await again.ensure([doc(4)]); expect(await inStore(svc)).toEqual([id(1), id(3), id(4)]);
   });
 });
+
+describe('what happened to each document sent to the service is reported for that document (#1661)', () => {
+  const reports = () => {
+    const seen: unknown[] = [];
+    return { seen, sent: (outcome: unknown) => seen.push(outcome) };
+  };
+  const refusing = (message: string, code?: string) => {
+    const svc = new StandInService();
+    svc.upload = async () => { throw Object.assign(new Error(message), code ? { code } : {}); };
+    return svc;
+  };
+
+  it('a service refusal is reported with its exact text, and the failure is still thrown', async () => {
+    const { keeper } = setup(3, refusing('Provider could not read Document 1.pdf: file is damaged'));
+    const { seen, sent } = reports();
+    await expect(keeper.ensure([{ ...doc(1), sent }])).rejects.toThrow('file is damaged');
+    expect(seen).toEqual([
+      { ok: false, by: 'service', error: 'Provider could not read Document 1.pdf: file is damaged' },
+    ]);
+  });
+
+  it('a file that cannot be opened here is reported as a file failure', async () => {
+    const { keeper } = setup();
+    const { seen, sent } = reports();
+    const missing = { ...doc(1), sent, read: () => { throw new Error('ENOENT: no such file'); } };
+    await expect(keeper.ensure([missing])).rejects.toThrow('ENOENT');
+    expect(seen).toEqual([{ ok: false, by: 'file', error: 'ENOENT: no such file' }]);
+  });
+
+  it('a service that cannot be reached is not a failure of the document', async () => {
+    const { keeper } = setup(3, refusing('Provider could not be reached', 'unreachable'));
+    const { seen, sent } = reports();
+    await expect(keeper.ensure([{ ...doc(1), sent }])).rejects.toThrow('could not be reached');
+    expect(seen).toEqual([]);
+  });
+
+  it('a document that is sent is reported as sent', async () => {
+    const { keeper } = setup();
+    const { seen, sent } = reports();
+    await keeper.ensure([{ ...doc(1), sent }]);
+    expect(seen).toEqual([{ ok: true }]);
+  });
+});

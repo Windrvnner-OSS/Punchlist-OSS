@@ -128,6 +128,17 @@ describe('ListDocuments over the list', () => {
     ]);
   });
 
+  it('returns what a document was rejected with, exactly as the service said it (#1661)', async () => {
+    const unreadable = {
+      at: '2026-12-06T10:00:00Z', by: 'service' as const, error: 'Provider rejected A.pdf: damaged', service: 'claude',
+    };
+    const made = withList({ ...listed('d1', 'A.pdf', 'Vdr'), unreadable }, listed('d2', 'B.pdf', 'Vdr'));
+    const dealId = await emptyDeal(made);
+    const result = await list(made, dealId);
+    expect(result.ok && result.value.items).toMatchObject([{ docId: 'd1', unreadable }, { docId: 'd2' }]);
+    expect(result.ok && result.value.items[1]).not.toHaveProperty('unreadable');
+  });
+
   it('lists a document two findings cite with both ids once', async () => {
     const made = withList(listed('d1', 'A.pdf'));
     const dealId = await emptyDeal(made);

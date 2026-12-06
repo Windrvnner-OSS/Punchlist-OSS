@@ -78,6 +78,19 @@ describe('the checklist as it stands', () => {
     expect(c3.result).toBe('gap'); expect(sent).toContain(SC.name);
     expect(c3).not.toHaveProperty('unread'); expect(c3.docs).toContainEqual({ docId: SC.docId, name: SC.name });
   });
+  it('a gap names apart a given document the service rejected, and not one that merely has no text', async () => {
+    const failure = { by: 'service' as const, error: 'Provider could not read the bond', service: 'claude' };
+    const failedSends = { ...failure, tries: 3, at: '2026-12-06T10:00:00Z' };
+    const rejected = { ...doc(4, 'Decommissioning bond.pdf', { words: [] }), failedSends };
+    const scan = doc(5, 'Plain scan.pdf', { words: [] });
+    const rooms = { d1: [FA, TS, IM, rejected, scan] };
+    const s = setup(script, rooms, { shared: new Mem(), installId: 'pc', checklist: LIST });
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    const c3 = val(await s.ai.checklist('d1')).find((r) => r.id === 'c3')!;
+    expect(c3.unread).toEqual([{ docId: rejected.docId, name: rejected.name }]);
+    expect(c3.docs.map((d) => d.docId)).not.toContain(rejected.docId);
+  });
   it('a word search lists a document with no local text, which no words can rule out', async () => {
     const scan = doc(5, 'Scan 0001.pdf', { words: [] });
     const s = setup(script, { d1: [FA, TS, IM, scan] }, { shared: new Mem(), installId: 'pc', checklist: LIST });

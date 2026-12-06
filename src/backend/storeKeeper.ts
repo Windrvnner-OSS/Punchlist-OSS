@@ -21,7 +21,18 @@ export const storeName = (docId: string, name: string) => `${docId}__${name}`;
 export const fromStoreName = (name: string): { docId: string; name: string } | null => { const m = OURS.exec(name); return m ? { docId: m[1], name: name.slice(m[0].length) } : null; };
 
 interface Kept { fileId: string; usedAt: string }
-export interface WantedDoc { docId: string; name: string; read: () => Uint8Array | Promise<Uint8Array> }
+/** what happened when one document was sent: it went, the service refused it, or the file could not be opened here */
+export type SendOutcome = { ok: true } | { ok: false; by: 'service' | 'file'; error: string };
+export interface WantedDoc {
+  docId: string;
+  name: string;
+  read: () => Uint8Array | Promise<Uint8Array>;
+  /** told what happened to this document, once its send has been tried (#1661) */
+  sent?: (outcome: SendOutcome) => void;
+}
+
+/** a service that cannot be reached says nothing about the document */
+const unreachable = (e: unknown) => (e as { code?: string })?.code === 'unreachable';
 
 export class StoreKeeper {
   private kept = new Map<string, Kept>();                   // docId → where it is in the store and when it was last used
@@ -68,6 +79,24 @@ export class StoreKeeper {
     return out;
   }
 
+  /** Upload one document, telling it what came of it: a service refusal is reported with its exact text. */
+  private async upload(d: WantedDoc): Promise<string> {
+    let bytes: Uint8Array;
+    try {
+      bytes = await d.read();
+    } catch (e) {
+      d.sent?.({ ok: false, by: 'file', error: (e as Error).message });
+      throw e;
+    }
+    try {
+      const fileId = await this.svc.upload({ name: storeName(d.docId, d.name), bytes });
+      d.sent?.({ ok: true });
+      return fileId;
+    } catch (e) {
+      if (!unreachable(e)) d.sent?.({ ok: false, by: 'service', error: (e as Error).message });
+      throw e;
+    }
+  }
   /**
    * Make sure these documents are in the store, uploading the ones that are not, and mark them all as used now.
    * Returns the store's id for each. Fails, uploading and removing nothing, if they cannot all be in the store at once.
@@ -83,7 +112,7 @@ export class StoreKeeper {
         await this.free(short().length, keep);
       }
       for (const d of short()) {
-        const fileId = await this.svc.upload({ name: storeName(d.docId, d.name), bytes: await d.read() });
+        const fileId = await this.upload(d);
         this.kept.set(d.docId, { fileId, usedAt: this.clock() }); this.save();
       }
       const now = this.clock(); const ids: Record<string, string> = {};

@@ -1,4 +1,5 @@
-import type { DocLine, DocPlace, DocRecord, FileTimes, Listed } from './documents';
+import { control } from '../control';
+import type { DocLine, DocPlace, DocRecord, FileTimes, Listed, SendFailure } from './documents';
 import { ATTACHED } from './roomPath';
 
 /** #1799: The first description keeps both the summary and the words read from the document with it. */
@@ -8,6 +9,25 @@ export function takeDescription(record: DocRecord, line: DocLine): void {
   record.keywords = line.keywords ?? [];
   if (line.stated) record.stated = line.stated;
   delete record.undescribed;
+}
+
+/** #1661: A failed send is one more in a row; a send that went through ends the row. */
+export function takeSend(record: DocRecord, line: DocLine): void {
+  if (line.sentOk) delete record.failedSends;
+  if (line.failedSend) {
+    record.failedSends = { ...line.failedSend, tries: (record.failedSends?.tries ?? 0) + 1, at: line.at };
+  }
+}
+
+/**
+ * #1661: A document is unreadable once its sends have failed `limits.describeTries` times in a row, by the service's
+ * refusal or by the file not opening. A document with no local text is never unreadable for that reason.
+ */
+export function unreadableMark(record: DocRecord): Omit<SendFailure, 'tries'> | undefined {
+  const failed = record.failedSends;
+  if (!failed || failed.tries < control.limits.describeTries) return undefined;
+  const { at, by, error, service } = failed;
+  return { at, by, error, service };
 }
 
 /** #1800: The times of one listed file, left out when the file system gave none. */

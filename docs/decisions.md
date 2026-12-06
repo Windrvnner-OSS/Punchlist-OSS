@@ -538,6 +538,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A scanned PDF is sent to the model when the model or service can read it (#1661). No text is
   extracted from page images in the app. A word search keeps a document whose local text is empty, since no words can
   rule it out.
+- Decision: A document is marked unreadable only when it truly cannot be read or the model service rejects it after
+  repeated tries (#1661). Each send of a document that the service refuses (after the connector's own retries) or whose
+  file cannot be opened counts one failure on every PC, a send that goes through ends the count, and
+  `limits.describeTries` failures in a row mark it. The mark keeps the provider and the exact error text, shows on
+  `ListDocuments`, `GetDocument` and on a checklist gap that was given the document, and is never set because a
+  document has no local text. A service that cannot be reached is not a failure of the document.
 - The model service sits behind one connector interface, chosen by `models.service`.
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).

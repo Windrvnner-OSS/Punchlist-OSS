@@ -35,7 +35,7 @@ import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
 import { BUSY_WAITS, REST_MS } from './nodeFolder';
 import { sleep } from './sleep';
-import type { StoreKeeper, WantedDoc } from './storeKeeper';
+import type { SendOutcome, StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
 import { pageTextReader } from './pageText';
 import { openSheet, selectSheetRectangle } from './sheetRead';
@@ -57,7 +57,7 @@ import type { MeaningSearch } from './meaningSearch';
 import { automaticFamilies } from './families';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { familyDraftRefs, familyListing } from './familyClues';
-import { timesOf } from './placeTimes';
+import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
 import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
@@ -113,7 +113,11 @@ export interface DocRecord extends DocPlace {
   stated?: Review['stated'];
   properties?: FileProperties;
   undescribed?: { tries: number; at: string };
+  /** failed sends in a row (service refusal or file not opening), until a send goes through (#1661) */
+  failedSends?: SendFailure;
 }
+/** `error` is the provider's or the system's exact text; `service` names the provider (`models.service`) */
+export interface SendFailure { tries: number; at: string; by: 'service' | 'file'; error: string; service: string }
 export interface Stated { page: number; quote: string }
 export interface Review {
   summary: string;
@@ -130,6 +134,10 @@ export interface DocLine extends Partial<Pick<DocRecord,
   at: string;
   docId: string;
   tried?: number;
+  /** one more failed send of this document, on this PC (#1661) */
+  failedSend?: Pick<SendFailure, 'by' | 'error' | 'service'>;
+  /** this PC sent the document, so earlier failed sends no longer count (#1661) */
+  sentOk?: true;
   /** Replay order when this PC's clock is behind the journal. */
   order?: number;
   /** this PC no longer finds the document at this place */
@@ -576,12 +584,16 @@ export function nodeDocuments(o: DocumentsOptions) {
     return (d: DocRecord) => !!keptPlace(d);
   };
   /** a record as the document listing gives it: where its first place on the deal is, and its pages when it has them */
-  const asListing = (r: DocRecord, place: DocPlace, room: string): DocListing => ({
-    docId: r.docId,
-    name: place.name,
-    folder: shownFolder(place, room),
-    ...(r.pages !== undefined ? { pages: r.pages } : {}),
-  });
+  const asListing = (r: DocRecord, place: DocPlace, room: string): DocListing => {
+    const unreadable = unreadableMark(r);
+    return {
+      docId: r.docId,
+      name: place.name,
+      folder: shownFolder(place, room),
+      ...(r.pages !== undefined ? { pages: r.pages } : {}),
+      ...(unreadable ? { unreadable } : {}),
+    };
+  };
   /** the listing of a deal's documents that are still on it (#1616) */
   const listOnDeal = (dealId: string): DocListing[] => {
     const keptPlace = keptPlaceOf(dealId);
@@ -772,10 +784,23 @@ export function nodeDocuments(o: DocumentsOptions) {
     };
   }
 
+  /** What came of sending a document: a failure counts on every PC, and a send that went through clears it (#1661). */
+  function noteSend(dealId: string, docId: string, outcome: SendOutcome) {
+    const record = known(dealId, docId);
+    if (!record) return;
+    if (outcome.ok) {
+      if (record.failedSends) say(dealId, { docId, sentOk: true });
+      return;
+    }
+    const { by, error } = outcome;
+    say(dealId, { docId, failedSend: { by, error, service: control.models.service } });
+  }
+
   function wantedAt(dealId: string, doc: DocRecord, at: string): WantedDoc {
     const { docId, name } = doc;
     return {
       docId, name: paged(name) ? pdfName(name) : name,
+      sent: (outcome) => noteSend(dealId, docId, outcome),
       async read() {
         if (!paged(name)) return fs.readFileSync(at);
         const pdf = await pdfOf(dealId, doc, at);
