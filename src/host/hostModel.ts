@@ -7,6 +7,9 @@ import { modelService } from '../desktop/model';
 declare const __REAL_MODEL__: boolean | undefined;
 const realBuild = () => typeof __REAL_MODEL__ !== 'undefined' && __REAL_MODEL__;
 
+/** A test build stands in for a PC under a fixed name and user; the shipped build is this PC and its user. */
+export const hostIdentity = () => (realBuild() ? {} : { label: 'Test host', user: () => 'Test user' });
+
 /** The test stand-in responses, but model calls still need the shared sign-in (#1739). */
 export function hostModel(holder: SignInToken) {
   const service = new StandInService(() => '', '');

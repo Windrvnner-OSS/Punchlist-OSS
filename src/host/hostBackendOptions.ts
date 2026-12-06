@@ -10,6 +10,9 @@ export interface HostBackendInputs extends PcOptionSources {
   places: PcPlaces;
   holder: TokenHolder;
   convert?: Converter;
+  /** Overrides this PC's name and user, for a host that stands in for another PC (the lifecycle tests). */
+  label?: string;
+  user?: () => string;
 }
 
 /**
@@ -17,10 +20,12 @@ export interface HostBackendInputs extends PcOptionSources {
  * as the host signs in, with no window to sign in from (`hostModelOptions`).
  */
 export function hostBackendOptions(inputs: HostBackendInputs): BackendOptions {
-  const { sharedPath, person, places, holder, convert, ...sources } = inputs;
+  const { sharedPath, person, places, holder, convert, label, user, ...sources } = inputs;
   return {
     sharedPath, localPath: places.localPath, workPath: places.workPath, person,
     ...pcBackendOptions(sharedPath, places, sources),
+    ...(label === undefined ? {} : { label }),
+    ...(user === undefined ? {} : { user }),
     ...hostModelOptions(holder, convert),
     convert,
   };

@@ -11,7 +11,7 @@ import { assertControl, control } from '../control';
 import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer } from './catalogPeer';
 import { accountSignInOn, chatgptHost } from './chatgptHostSignIn';
-import { hostKeyProbe } from './hostModel';
+import { hostIdentity, hostKeyProbe } from './hostModel';
 import { hostSetup } from './hostSetup';
 import { hostBackendOptions } from './hostBackendOptions';
 import { hostSignIn } from './hostSignIn';
@@ -236,7 +236,7 @@ async function main() {
       install,
       backendOptions: (sharedPath, person) => hostBackendOptions({
         sharedPath, person, places: { localPath, workPath }, holder, convert,
-        meaning: { modelPath: modelsBesideProgram() },
+        ...hostIdentity(), meaning: { modelPath: modelsBesideProgram() },
       }),
       storeServices: hostServices,
       signin,
