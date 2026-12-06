@@ -1,23 +1,50 @@
 import { z } from 'zod';
-import type { UsageEntry, UsageFilter, UsageRun } from '../ports/usage';
+import { control } from '../control';
+import type { UsageEntry, UsageFilter, UsageLine, UsageRun } from '../ports/usage';
 import type { Folder } from './logRepository';
 
 const file = 'usage.jsonl';
+/** The older file of the log; it is deleted when the two files would pass the cap (Decision: drop the oldest). */
+const olderFile = 'usage.old.jsonl';
 const count = z.number().int().nonnegative();
+/** A call row is written as these values in this order, without their names: the log is about half the size. */
+const rowFields = [
+  'kind', 'model', 'calls', 'docs', 'sent', 'received',
+  'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'unreported',
+] as const;
+const rowSchema = z.tuple([
+  z.string(), z.string(), count, count, count, count, count, count, count, count, count,
+]).transform((values) => {
+  const named = rowFields.map((field, index) => [field, values[index]]);
+  return Object.fromEntries(named) as unknown as UsageLine;
+});
 const runSchema = z.object({
   run: z.string(), dealId: z.string().optional(), at: z.string().datetime({ offset: true }),
-  calls: z.array(z.object({
-    kind: z.string(), model: z.string(), calls: count, docs: count, sent: count, received: count,
-    inputTokens: count, outputTokens: count, cacheReadTokens: count, cacheWriteTokens: count, unreported: count,
-  })),
+  calls: z.array(rowSchema),
 });
 
-function readEntry(raw: string, index: number): UsageEntry {
+function encodedRun(entry: UsageRun): string {
+  const calls = entry.calls.map((row) => rowFields.map((field) => row[field]));
+  return JSON.stringify({ ...entry, calls });
+}
+
+function wholeFileLines(text: string): string[] {
+  const lines = text.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  return lines;
+}
+
+/** Each line of one file, with its number in that file; a damaged one names the older file, since two are read. */
+function entriesOf(text: string, older: boolean): UsageEntry[] {
+  return wholeFileLines(text).map((raw, index) => readEntry(raw, index, older ? ` (${olderFile})` : ''));
+}
+
+function readEntry(raw: string, index: number, where: string): UsageEntry {
   try {
     const result = runSchema.safeParse(JSON.parse(raw));
     if (result.success) return result.data;
   } catch { /* a damaged line does not cost the other lines in the file */ }
-  return { line: index + 1, raw, error: 'Damaged usage log line' };
+  return { line: index + 1, raw, error: `Damaged usage log line${where}` };
 }
 
 export function matchesUsage(entry: UsageRun, filter?: UsageFilter): boolean {
@@ -25,18 +52,44 @@ export function matchesUsage(entry: UsageRun, filter?: UsageFilter): boolean {
     && (!filter?.since || Date.parse(entry.at) >= Date.parse(filter.since));
 }
 
-export function usageLog(local: Pick<Folder, 'append' | 'read'>) {
+type UsageFolder = Pick<Folder, 'append' | 'read'> & Partial<Pick<Folder, 'move' | 'remove'>>;
+
+/**
+ * Before a run that would take the two files past the cap, the older file is deleted and the current file becomes the
+ * older one, so the two together never pass the cap. When the current file and the new run alone are over the cap
+ * (runs larger than half of it), the current file is deleted too. Nothing is rewritten, so a run another process
+ * appends meanwhile is never lost. A folder type that cannot move or remove files (the `Folder` interface makes both
+ * optional) keeps one growing file. Returns whether the current file was moved aside or deleted.
+ */
+function rotateBefore(local: UsageFolder, current: string, run: string): boolean {
+  const older = local.read(olderFile) ?? '';
+  const size = Buffer.byteLength(older) + Buffer.byteLength(current) + Buffer.byteLength(run);
+  if (size <= control.debug.usageLogBytes || !local.move || !local.remove) return false;
+  try {
+    local.remove(olderFile);
+    if (current === '') return false;
+    if (Buffer.byteLength(current) + Buffer.byteLength(run) > control.debug.usageLogBytes) local.remove(file);
+    else local.move(file, olderFile);
+    return true;
+  } catch {
+    return false; // the next run tries again
+  }
+}
+
+export function usageLog(local: UsageFolder) {
   return {
     append(entry: UsageRun) {
       // Keep a torn tail (a write another process left half done) visible without gluing the next run to it.
       const tail = local.read(file) ?? '';
-      const lead = tail && !tail.endsWith('\n') ? '\n' : '';
-      local.append(file, lead + JSON.stringify(entry) + '\n');
+      const text = `${encodedRun(entry)}\n`;
+      const moved = rotateBefore(local, tail, text);
+      const lead = !moved && tail && !tail.endsWith('\n') ? '\n' : '';
+      local.append(file, lead + text);
     },
     async read(filter?: UsageFilter): Promise<UsageEntry[]> {
-      const lines = (local.read(file) ?? '').split('\n');
-      if (lines.at(-1) === '') lines.pop();
-      return lines.map(readEntry).filter((entry) => 'error' in entry || matchesUsage(entry, filter));
+      // Each file is split on its own, so a torn last line of the older file never joins the first of the newer.
+      const entries = [...entriesOf(local.read(olderFile) ?? '', true), ...entriesOf(local.read(file) ?? '', false)];
+      return entries.filter((entry) => 'error' in entry || matchesUsage(entry, filter));
     },
   };
 }
