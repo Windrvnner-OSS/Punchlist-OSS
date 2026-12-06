@@ -57,7 +57,7 @@ import {
   replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService, type TokenUse,
 } from './service';
 import type { ToolMode } from './agent';
-import { withoutSignInRequest, withSignInCap } from './signInToken';
+import { trackBackground, withoutSignInRequest, withSignInCap } from './signInToken';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder } from './usageRecorder';
@@ -4696,11 +4696,7 @@ export function nodeAi(o: AiOptions) {
   (heart as { unref?: () => void }).unref?.();
   const preparing = new Set<string>();                                           // openings this PC is preparing now
   const background = new Set<Promise<unknown>>();
-  const later = (go: () => Promise<unknown>) => {
-    const work = withoutSignInRequest(go).catch(() => undefined);
-    background.add(work);
-    void work.finally(() => background.delete(work));
-  };
+  const later = (go: () => Promise<unknown>) => trackBackground(background, go);
   const observers = new Map<string, Observer>();
   const observerOf = (dealId: string) => {
     let ob = observers.get(dealId);

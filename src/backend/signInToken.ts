@@ -122,6 +122,13 @@ const requests = new AsyncLocalStorage<SignInRequest | undefined>();
 /** Host background work does not inherit the sign-in wait of the command that starts it. */
 export const withoutSignInRequest = <T,>(run: () => T): T => requests.run(undefined, run);
 
+/** Starts background work outside any sign-in wait and keeps it in `pending` until it settles. */
+export function trackBackground(pending: Set<Promise<unknown>>, go: () => Promise<unknown>) {
+  const work = withoutSignInRequest(go).catch(() => undefined);
+  pending.add(work);
+  void work.finally(() => pending.delete(work));
+}
+
 function requestScope(signedIn: () => boolean, generation: () => number) {
   const owner = {};
   return {
