@@ -236,7 +236,8 @@ updates without an attached CLI. Shutdown stops intake, drains pending writes an
 
 `SignIn` accepts exactly one of `status`, `key`, `sso`, or `callback`. The CLI reads keys and pasted callback URLs
 from hidden input or stdin. The host shares one token holder with the model connector across folder changes. A refused
-key check keeps the active credential, and catalog results and the journal never retain either secret.
+key check keeps the active credential. The host and catalog use the same wording for API-key validation failures,
+including malformed keys refused before a check. Catalog results and the journal never retain either secret.
 
 For a ChatGPT account, `login --sso` starts one pending authorization and returns its link. A newer attempt replaces
 it. The loopback callback or `login --callback` can complete the attempt. The host keeps the account session in memory
