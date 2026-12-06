@@ -263,8 +263,13 @@ async function login(context: Context): Promise<number> {
   const sso = args.booleans.has('sso');
   const callback = args.booleans.has('callback');
   const status = args.booleans.has('status');
-  if ([sso, callback, status].filter(Boolean).length > 1) {
-    return report.usage(row.name, 'Use one of --sso, --callback or --status.');
+  const logout = args.booleans.has('logout');
+  if ([sso, callback, status, logout].filter(Boolean).length > 1) {
+    return report.usage(row.name, 'Use one of --sso, --callback, --status or --logout.');
+  }
+  if (logout) {
+    const result = await client.dispatch({ name: row.entries[0], input: { logout: true } });
+    return report.show(row.name, null, result);
   }
   if (sso) return startAccountSignIn(context);
   if (callback) return submitSignInSecret(context, true);
@@ -481,7 +486,7 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   const context: Context = { ...command, deps, report, client: connected.value };
   const { args } = command;
   const given = [command.deal, command.base, command.file].some((value) => value !== undefined);
-  const loginSwitches = [...args.booleans].filter((name) => !['sso', 'callback', 'status'].includes(name));
+  const loginSwitches = [...args.booleans].filter((name) => !['sso', 'callback', 'status', 'logout'].includes(name));
   if (command.row.name === 'login' && (args.words.length + args.flags.size + loginSwitches.length > 0 || given)) {
     return report.usage('login', 'Pass the key or sign-in address through the prompt or stdin, not as an argument.');
   }

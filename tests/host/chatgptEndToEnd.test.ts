@@ -1,20 +1,28 @@
 // @vitest-environment node
 // Public account sign-in, model access, expiry and restart, with stand-in endpoints (#1875).
-import { expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { modelService } from '../../src/backend/model';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { control, type Control } from '../../src/control';
 import { ok, resultValue } from '../../src/domain/result';
 import { chatgptHost } from '../../src/host/chatgptHostSignIn';
-import { memorySession } from '../../src/host/chatgptSession';
 import type { AccountHost } from '../../src/host/accountHost';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { hostServices } from '../../src/host/runtime';
+import { fileSession } from '../../src/host/chatgptSession';
 import { planServer } from '../backend/chatgptStandIn';
 import { ISSUED, ISSUER, standIn, tokenReply } from './chatgptStandIn';
 import { withCatalogHost } from './dispatchCatalogFixture';
 import { processTimeout } from './hostLifecycleHarness';
+
+const folders: string[] = [];
+afterAll(() => {
+  for (const folder of folders) fs.rmSync(folder, { recursive: true, force: true });
+});
 
 function setup() {
   const identity = standIn();
@@ -29,15 +37,19 @@ function setup() {
     signIn: { ...control.signIn, sso: true, apiKey: false },
   };
 
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'chatgpt-e2e-'));
+  folders.push(folder);
+  const sessionFile = path.join(folder, 'account-session.json');
+
   function host() {
     let account: AccountHost;
     const holder = tokenHolder({ waitMs: 0, needed: () => { void account.renew(); } });
-    account = chatgptHost({ holder, store: memorySession(), fetch: identity.fetch, issuer: ISSUER, port: 0 });
+    account = chatgptHost({ holder, store: fileSession(sessionFile), fetch: identity.fetch, issuer: ISSUER, port: 0 });
     const signin = hostSignIn({ holder, account, apiKey: false, validate: async () => ok(undefined) });
     const { service } = modelService({
       config, token: holder, fetch: model.fetch, address: 'https://plan.example.test/v1',
     });
-    return { holder, signin, ask: () => service.complete({ model: 'standard', prompt: 'question' }) };
+    return { holder, signin, account, ask: () => service.complete({ model: 'standard', prompt: 'question' }) };
   }
 
   function approved(link: string) {
@@ -74,7 +86,7 @@ async function finishInSecondClient(signin: ReturnType<typeof hostSignIn>, appro
   }, undefined, (backend) => ({ ...hostServices(backend), signin }));
 }
 
-it('signs in by command, asks the model, renews at expiry, and starts signed out after restart', async () => {
+it('signs in by command, asks, renews at expiry, and signs in again after a restart from the saved one', async () => {
   const { identity, model, host, approved } = setup();
   const first = host();
   try {
@@ -93,11 +105,13 @@ it('signs in by command, asks the model, renews at expiry, and starts signed out
 
   const restarted = host();
   try {
-    expect(resultValue(await restarted.signin.status())).toEqual({
-      signedIn: false, waiting: false, sso: true, apiKey: false, revision: 0,
-    });
-    await expect(restarted.ask()).rejects.toMatchObject({ signedOut: true });
-    expect(identity.tokenBodies).toHaveLength(2);
+    expect(resultValue(await restarted.signin.status())).toMatchObject({ signedIn: false });
+    await restarted.account.renew();
+    expect(resultValue(await restarted.signin.status())).toMatchObject({ signedIn: true });
+    await restarted.ask();
+    expect(model.sent.at(-1)?.auth).toBe('Bearer renewed-1');
+    expect(identity.tokenBodies.at(-1)?.get('grant_type')).toBe('refresh_token');
+    expect(identity.tokenBodies.at(-1)?.get('refresh_token')).toBe('rotated-refresh');
   } finally {
     restarted.signin.close();
   }

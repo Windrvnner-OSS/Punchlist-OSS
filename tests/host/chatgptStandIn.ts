@@ -69,7 +69,6 @@ export function memoryStore(initial?: ChatgptSession) {
   const store: SessionStore & { fail: boolean } = {
     fail: false,
     read: () => kept,
-    clear() { kept = undefined; },
     write(session) {
       if (store.fail) throw new Error('the sign-in could not be saved');
       kept = structuredClone(session);

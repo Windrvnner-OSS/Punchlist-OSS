@@ -95,10 +95,12 @@ test('a boolean selector keeps its words in the usage, and one usage line is nev
 test('help never shows the sign-in address as a value to type after --callback', () => {
   const login = { name: 'login', aliases: [], entries: ['SignIn'] };
   const signIn = { name: 'SignIn', description: 'Sign in', inputSchema: { type: 'object', properties: {
-    key: { type: 'string' }, sso: { type: 'boolean' }, callback: { type: 'string' }, status: { type: 'boolean' },
+    key: { type: 'string' }, sso: { type: 'boolean' }, callback: { type: 'string' },
+    status: { type: 'boolean' }, logout: { type: 'boolean' },
   } } };
   const text = commandHelp(login, [signIn], {}, 25);
   expect(text).toContain('--callback');
+  expect(text).toContain('--logout');
   expect(text).not.toMatch(/--callback <|--key/);
 });
 
