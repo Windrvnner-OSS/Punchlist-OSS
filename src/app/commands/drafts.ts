@@ -16,8 +16,15 @@ import { ok, fail, notFound, rejected } from '../../domain/result';
 import { changedElsewhere } from '../changedElsewhere';
 import { DRAFT_ENDED } from '../draftEnded';
 import { recordFailure } from '../failureLog';
+import type { Services } from '../../ports';
 
 const TOO_LONG = 'The drafted response is longer than one cell holds, so it was not kept';
+
+/** Keep a failed draft's cause in the failure log (when on); says so if the log itself could not be written. */
+function logDraftFailure(services: Services, questionId: string, cause: string): string {
+  const kept = recordFailure(services.local, { at: services.clock.now(), what: 'draft', id: questionId, cause });
+  return kept.ok ? '' : ` (the failure log could not be written: ${kept.error.message})`;
+}
 
 const Target = z.object({ dealId: DealId, questionId: QuestionId });
 
@@ -59,13 +66,9 @@ export const RequestDraft = define({
       audit: [],
       effect: async (services) => {
         const r = await settled(() => services.ai.draft({ dealId, questionId, questionText: text }));
-        let logUnwritten = '';
-        if (!r.ok) {
-          const kept = recordFailure(services.local, {
-            at: services.clock.now(), what: 'draft', id: questionId, cause: failureText(r.error),
-          });
-          if (!kept.ok) logUnwritten = ` (the failure log could not be written: ${kept.error.message})`;
-        }
+        const cause = r.ok ? (r.value.text.length > TEXT_MAX ? TOO_LONG : null)
+          : failureText(r.error);
+        const logUnwritten = cause ? logDraftFailure(services, questionId, cause) : '';
         const result = r.ok ? r.value : { status: 'failed' as const, error: failureText(r.error) + logUnwritten };
         return { command: 'ApplyDraft', input: { dealId, questionId, requestOpId, result } };
       },

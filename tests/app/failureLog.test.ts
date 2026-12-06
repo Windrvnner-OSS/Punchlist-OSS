@@ -64,7 +64,7 @@ describe('the failure log', () => {
     expect(await ListFailures.run(store, {})).toEqual({ ok: true, value: [entry(1)] });
   });
 
-  const draftFailing = async (local: MemoryLocal) => {
+  const draftFailing = async (local: MemoryLocal, draft?: () => Promise<unknown>) => {
     const opts = { latency: [0, 0] as [number, number] };
     const failure = { kind: 'failed' as const, message: 'The service did not answer', cause: 'HTTP 429: rate limit' };
     let tick = 0;
@@ -72,7 +72,7 @@ describe('the failure log', () => {
     let seq = 0;
     const ids = { next: (prefix: string) => `${prefix}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
     const store = new Store({
-      repo: memRepo(clock.now, disk()), ai: { ...mockAi(opts), draft: async () => ({ ok: false, error: failure }) },
+      repo: memRepo(clock.now, disk()), ai: { ...mockAi(opts), draft: (draft ?? (async () => ({ ok: false, error: failure }))) as never },
       docs: mockDocuments(opts), fs: {}, sheets: csvCodec, session: mockSession(opts),
       local, clock, ids,
     });
@@ -90,6 +90,15 @@ describe('the failure log', () => {
     const listed = await ListFailures.run(store, {});
     expect(listed).toMatchObject({
       ok: true, value: [{ what: 'draft', id: questionId, cause: expect.stringContaining('HTTP 429') }],
+    });
+  });
+
+  it('logs a draft the service returned but that is too long to keep', async () => {
+    const tooLong = async () => ({ ok: true, value: { status: 'found', text: 'x'.repeat(40_000), sources: [] } });
+    const { store, questionId } = await draftFailing(new MemoryLocal(), tooLong);
+    expect(store.get().questions[questionId].draft?.status).toBe('failed');
+    expect(await ListFailures.run(store, {})).toMatchObject({
+      ok: true, value: [{ what: 'draft', id: questionId, cause: expect.stringContaining('longer than one cell') }],
     });
   });
 
