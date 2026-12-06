@@ -81,7 +81,7 @@ import {
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
-import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LONG_ASK,
+import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK,
   withFewerChanges, type ChangeShare } from './limits';
 import { UNREAD_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
@@ -147,7 +147,7 @@ import {
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPrompt,
   jsonRepairPrompt, memoRatingsPrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
-  spreadsheetLayoutPrompt, suggestPrompt, withoutMarks, type Redo, type RiskDefinitions,
+  spreadsheetLayoutPrompt, suggestPrompt, withoutMarks,
 } from './fencedPrompts';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */

@@ -1,4 +1,4 @@
-import { settled, type Result } from '../domain/result';
+import { settled } from '../domain/result';
 import type { Repository } from '../ports';
 import type { RecordKind } from '../domain/model';
 

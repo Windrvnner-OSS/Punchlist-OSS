@@ -19,7 +19,6 @@ import { activityKeys, type HostActivity } from './hostActivity';
 import { preferredModel } from './preferredModel';
 import { control, SERVICE } from '../control';
 import { ActionKeys, commandBusy } from './actionKeys';
-import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { watchModel } from './modelAvailability';
 import { capabilities } from './capabilities';
@@ -49,7 +48,7 @@ import { bucketOf, conflictFor, putConflict, type ConflictBuckets } from './reco
 import { PeerReloads } from './peerReloads';
 import {
   type State, type Message, type PageState,
-  initialState, FIRM, versionsWord, deleteWaits, storedConflict,
+  initialState, versionsWord, deleteWaits, storedConflict,
 } from './state';
 import {
   aliveFrom, editLocal, prefsFrom, savePreferenceChange,
@@ -63,14 +62,13 @@ import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
 import type { Services } from '../ports';
-import type { Transaction, Loaded, CheckSummary } from '../ports';
+import type { Loaded, CheckSummary } from '../ports';
 import { ok, fail, errorText, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
 import {
-  Operation, type AuditEntry, Deal, Question, Finding, CURRENT_SCHEMA, CLASH_KINDS,
+  Operation, type AuditEntry, Question, CURRENT_SCHEMA, CLASH_KINDS,
   memberId, type RecordKind, type Folder,
 } from '../domain/model';
 import { keepUnseen } from './recovered';
-import { Item, ListRecord } from '../domain/checklist';
 import { Undo, changedSince } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
@@ -1678,11 +1676,6 @@ export class Store {
   }
 
   private inFlight = 0;
-
-  /** The active heartbeat cancellation handle, or null once saves have settled. */
-  private get beat(): (() => void) | null {
-    return this.lifetime.activeHeartbeat;
-  }
 
   /**
    * Run one operation, stamping `alive` for as long as any is in flight here, so a Store that starts meanwhile

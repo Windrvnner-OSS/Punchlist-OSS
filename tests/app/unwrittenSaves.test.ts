@@ -147,7 +147,8 @@ describe('a save the Punchlist folder could not take', () => {
   it('is left to the window that made it: another window started meanwhile does not offer it', async () => {
     const a = start(); const dealId = await deal(a.store);
     away(a.kv); await a.store.dispatch(CreateQuestion, { dealId, text: 'Added while away' });
-    expect((a.store as any).beat).not.toBeNull();                                         // the window keeps saying it is alive while a save of its waits
+    // The window keeps saying it is alive while a save of its waits.
+    expect(a.store['lifetime'].activeHeartbeat).not.toBeNull();
     t += 30_000; (a.store as any).stamp();                                                // 30 seconds on: the first window's heartbeat has gone on meanwhile
     const b = start(a.kv, a.local, a.repo); await b.store.boot();
     expect(b.store.interruptedOps()).toEqual([]);

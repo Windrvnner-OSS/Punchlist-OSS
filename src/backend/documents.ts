@@ -28,7 +28,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
 import type {
-  DocumentService, DocumentRef, PageView, IndexTiming, DocListing, DraftFamily,
+  DocumentService, DocumentRef, PageView, IndexTiming, DocListing,
 } from '../ports';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
@@ -44,7 +44,7 @@ import {
 } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import { topWords } from './words';
-import { countPages, countWords, type WordIndex } from './wordIndex';
+import { countPages, type WordIndex } from './wordIndex';
 import { indexedSheetText } from './indexedSheetText';
 import { indexLog } from './indexingLog';
 import { deckComments, DIRECT, officeNotes } from './officeText';

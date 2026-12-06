@@ -121,7 +121,10 @@ describe('a save that could not be written, at the edges', () => {
     a.kv.local.write = (name, x) => { if (name === 'ops.json' && x.includes('Only once please') && ++n > 1) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); write(name, x); };
     expect((await a.store.dispatch(CreateQuestion, { dealId, text: 'Only once please' })).ok).toBe(true);
     a.kv.local.write = write;
-    expect((a.store as any).beat).not.toBeNull(); t += 30_000; (a.store as any).stamp();       // the first window's heartbeat goes on meanwhile
+    expect(a.store['lifetime'].activeHeartbeat).not.toBeNull();
+    // The first window's heartbeat goes on meanwhile.
+    t += 30_000;
+    (a.store as any).stamp();
     const b = start(a.kv, a.local, a.repo); await b.store.boot(); await b.store.loadDeal(dealId);
     const offered = b.store.interruptedOps();
     if (offered[0]) await b.store.retryOp(offered[0].id);
@@ -216,8 +219,9 @@ describe('more edge cases', () => {
     kv.local.write = (name, x) => { if (name === 'ops.json' && x.includes('Once the journal was busy') && ++n > 1) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); write(name, x); };
     expect((await store.dispatch(CreateQuestion, { dealId, text: 'Once the journal was busy' })).ok).toBe(true);
     kv.local.write = write;
-    expect((store as any).beat).not.toBeNull();
+    expect(store['lifetime'].activeHeartbeat).not.toBeNull();
     expect((await edit(store, dealId, 6, 'A later save')).ok).toBe(true);
-    expect(onDisk(kv).filter((o) => o.state === 'pending')).toEqual([]); expect((store as any).beat).toBeNull();
+    expect(onDisk(kv).filter((o) => o.state === 'pending')).toEqual([]);
+    expect(store['lifetime'].activeHeartbeat).toBeNull();
   });
 });
