@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { QaLog } from '../../domain/model';
+import { QaLog, UnreadLogRow } from '../../domain/model';
 import { fail, notFound, ok } from '../../domain/result';
 import { dealMissing, defineAction } from '../action';
 import { logOf, qaLogStatus, sameLogLink, type QaLogStatusData } from '../qaLog';
@@ -16,6 +16,8 @@ const logStatusOutput = z.object({
   state: z.enum(['idle', 'updating', 'waiting', 'failed']),
   waitingBy: z.string().optional(),
   undo: z.object({ command: z.literal('undo'), handle: z.string(), count: z.number().int().positive() }).optional(),
+  unreadCount: z.number().int().nonnegative(),
+  unread: z.array(UnreadLogRow),
   needsPlacing: z.array(z.object({
     file: z.string(), hash: z.string(), n: z.number().int().positive(), text: z.string(),
     rows: z.array(z.object({ row: z.number().int().positive(), text: z.string() })),
@@ -26,7 +28,7 @@ const noWrites = { added: 0, answered: 0, updated: 0, changed: 0 };
 
 export const QaLogStatus = defineAction({
   name: 'QaLogStatus',
-  description: 'Show the linked Q&A log, its last update and edits to place. For example, log.',
+  description: 'Show the linked Q&A log, its last update, unread rows and edits to place. For example, log.',
   confirms: false,
   output: logStatusOutput,
   input: z.object({ deal: z.string().min(1).describe('The deal whose Q&A log to show') }),
@@ -39,8 +41,10 @@ export const QaLogStatus = defineAction({
     if (!sameLogLink(logOf(store, deal), log)) return fail(notFound('The linked Q&A log changed. Run log again'));
     const { running, outcome, undo } = qaLogStatus(store, deal);
     const { file, folder, sheet } = log;
+    const last = logOf(store, deal)?.last;
+    const unread = last?.unread ?? [];
     return ok({
-      file, folder, sheet, last: lastUpdate(logOf(store, deal)?.last),
+      file, folder, sheet, last: lastUpdate(last), unreadCount: unread.length, unread,
       state: logState(running, outcome, read.ok),
       ...(outcome?.kind === 'retrying' && outcome.by ? { waitingBy: outcome.by } : {}),
       ...(undo ? { undo } : {}),
