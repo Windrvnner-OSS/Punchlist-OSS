@@ -7,7 +7,7 @@ import { define, type Plan, type Upsert } from '../command';
 import { DealId, QaLog, Question, QuestionId, QuestionStatus, Finding, type Deal } from '../../domain/model';
 import { setResponse, editQuestionField, checkQuestion } from '../../domain/transitions';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
-import { keepAside } from './keptVersions';
+import { keepDisplacedQuestion } from './keptVersions';
 import { windowsPath } from '../../domain/sheets';
 import { qaLogFolderKey } from '../../domain/qaLogPath';
 
@@ -215,13 +215,12 @@ function findingForLogTake(question: Question, findings: Record<string, Finding>
 
 // #1739: The workbook wins a both-changed cell. Keep the app version in the same commit and Undo.
 function recordLogDisplacement(
-  question: Question, next: Question, actor: string, tombstones: Parameters<typeof keepAside>[5],
+  question: Question, next: Question, actor: string, tombstones: Parameters<typeof keepDisplacedQuestion>[3],
   set: Record<string, string>, displaced: Record<string, string> | undefined,
   changes: { upserts: Upsert[]; entries: string[] },
 ) {
   if (!Object.keys(set).some((field) => displaced?.[field] !== undefined)) return;
-  const version = { snapshot: question, by: actor, from: 'In the app', at: question.updatedAt, edited: true };
-  const aside = keepAside('question', question.dealId, question.id, [version], [next], tombstones);
+  const aside = keepDisplacedQuestion(question, next, actor, tombstones);
   changes.upserts.push(...aside.upserts);
   changes.entries.push(...aside.ids);
 }

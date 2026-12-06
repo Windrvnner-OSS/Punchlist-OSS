@@ -3,6 +3,8 @@
 // carry the boundary are kept from it; the regular questions around them, at deal scale, stay editable.
 import { describe, it, expect, vi } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
+import type { Line } from '../../src/backend/changeLines';
+import { resultValue } from '../../src/domain/result';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 const build = vi.hoisted(() => ({ schema: 2 }));
@@ -82,4 +84,42 @@ describe('a build without the draft citation boundary reading this build\'s log 
     const unchanged = await older.get('question', 'q_mixed');
     expect(unchanged.ok && unchanged.value?.envelope.data).toEqual(mixed);
   });
+});
+
+it('a build without explicit restore choices cannot edit a question with a restored response', async () => {
+  const shared = new Memory();
+  build.schema = 3;
+  const writer = repository(shared, 'new');
+  const original = regular[0];
+  const typed = { ...original, response: 'Typed answer' };
+  const imported = { ...original, response: 'File answer' };
+  resultValue(await writer.transaction({ writes: [write(original, null)] }));
+  resultValue(await writer.transaction({ writes: [write(typed, 1)] }));
+  resultValue(await writer.transaction({ writes: [write(imported, 2)] }));
+  resultValue(await writer.transaction({ writes: [{ ...write(typed, 3), beside: true }] }));
+  expect(lineSchemas(shared)).toEqual([1, 1, 1, 3]);
+  const restored = resultValue(await writer.get('question', original.id));
+  expect(restored?.envelope.schema).toBe(3);
+  expect(restored?.conflict).toHaveLength(2);
+
+  // Drop the flag at the read boundary to exercise the older build's normal same-draft folding.
+  const read = shared.read.bind(shared);
+  vi.spyOn(shared, 'read').mockImplementation((name) => {
+    const raw = read(name);
+    if (!name.endsWith('.jsonl') || !raw) return raw;
+    return raw.split('\n').map((text) => {
+      if (!text) return text;
+      const line = JSON.parse(text) as Line;
+      const recs = line.recs.map(({ beside: _beside, ...record }) => record);
+      return JSON.stringify({ ...line, recs });
+    }).join('\n');
+  });
+  build.schema = 2;
+  const older = repository(shared, 'old');
+  await older.sync();
+  const folded = resultValue(await older.get('question', original.id))!;
+  expect(folded.conflict).toBeUndefined();
+  expect(folded.envelope).toMatchObject({ schema: 3, data: imported });
+  const edit = await older.transaction({ writes: [write({ ...imported, response: 'Edited' }, folded.rev)] });
+  expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer });
 });

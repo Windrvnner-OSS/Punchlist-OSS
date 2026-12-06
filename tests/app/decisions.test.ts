@@ -336,15 +336,20 @@ describe('an import says what it will overwrite before it writes anything', () =
     expect(again.ok && again.value.rows.map(({ outcome }) => outcome)).toEqual(Array(4).fill('unchanged'));
   });
 
-  it('reports a row that breaks a rule up front', async () => {
-    const m = make(); const a = await deal(m, 'Proseware');
-    const p = previewImport(m.store, a, rowsFrom(
+  it('reports an unusable Status up front and still imports both questions', async () => {
+    const made = make();
+    const dealId = await deal(made, 'Proseware');
+    const rows = rowsFrom(
       'Number,Question,Status\n'
       + '20,Fine,Open\n'
       + '21,Answered without a response,Answered\n',
-    ));
-    expect(p.ok).toBe(false); expect((p as any).error.message).toMatch(/^Row 3:/);
-    expect(dealQuestions(m.store.get(), a)).toEqual([]);
+    );
+    expect(previewImport(made.store, dealId, rows)).toMatchObject({
+      ok: true, value: { created: 2, unreadStatus: ['Row 3 Status: Answered'] },
+    });
+    expect(dealQuestions(made.store.get(), dealId)).toEqual([]);
+    expect(await made.store.dispatch(ImportQuestions, { dealId, rows })).toMatchObject({ ok: true });
+    expect(dealQuestions(made.store.get(), dealId).map(({ status }) => status)).toEqual(['open', 'open']);
   });
 
   it('a large merge is planned in well under a second', async () => {
