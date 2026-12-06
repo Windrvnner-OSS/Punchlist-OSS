@@ -6,7 +6,6 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
-import { qaWorkbook } from '../cli/proof/workbook';
 import { processTimeout } from './hostLifecycleHarness';
 
 const office = test.skipIf(!hasHostOffice);

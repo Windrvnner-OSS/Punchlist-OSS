@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { validateKey } from '../../src/backend/keyCheck';
 import { tokenHolder } from '../../src/backend/signInToken';
-import { ok, resultValue } from '../../src/domain/result';
+import { resultValue } from '../../src/domain/result';
 import { hostModel } from '../../src/host/hostModel';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { startHost } from '../../src/host/lifecycle';
