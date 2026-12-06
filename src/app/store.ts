@@ -85,7 +85,7 @@ import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
 import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { withdrawRemovedUndo } from './undoNotice';
-import { DRAFT_ENDED } from './draftEnded';
+import { endedError } from './draftEnded';
 
 type Listener = (s: State) => void;
 
@@ -1234,12 +1234,7 @@ export class Store {
    * question, or with RecoverDrafts when the deal is next loaded.
    */
   private shownQuestion(q: Question): Question {
-    return q.draft?.status === 'pending' && q.draft.opId && this.endedRequests.has(q.draft.opId) ? { ...q, draft: { ...q.draft, status: 'failed', error: q.draft.error ?? this.endedReason(q.draft.opId) } } : q;
-  }
-  /** Why a draft's request ended: the last refusal of its kept reply, else that the session ended (#1739). */
-  private endedReason(opId: string): string {
-    const why = this.stoppedReplies.get(opId)?.why;
-    return why ? `The draft could not be saved: ${why}` : DRAFT_ENDED;
+    return q.draft?.status === 'pending' && q.draft.opId && this.endedRequests.has(q.draft.opId) ? { ...q, draft: { ...q.draft, status: 'failed', error: endedError(q.draft.error, this.stoppedReplies.get(q.draft.opId)?.why) } } : q;
   }
   private endRequest(opId: string) {
     this.endedRequests.add(opId);
