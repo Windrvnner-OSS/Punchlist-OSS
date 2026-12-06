@@ -39,7 +39,7 @@ it('resumes two refused callers on replacement and exposes only a waiting flag',
   expect(await readSignIn(signin)).toMatchObject({ value: { signedIn: true, waiting: false } });
 });
 
-it.each(['disconnect', 'shutdown'] as const)('releases a refused caller on %s', async (end) => {
+it.each(['disconnect', 'shutdown', 'sign-out'] as const)('releases a refused caller on %s', async (end) => {
   const { holder, request } = session();
   const peer = new AbortController();
   const result = expect(request(peer)).rejects.toMatchObject({ signedOut: true });
@@ -49,8 +49,12 @@ it.each(['disconnect', 'shutdown'] as const)('releases a refused caller on %s', 
     expect(holder.waiting()).toBe(true);
   } finally {
     if (end === 'disconnect') peer.abort();
-    else holder.giveUp();
+    else if (end === 'shutdown') holder.giveUp();
+    else holder.clear();
+    const waitingAfterClear = end === 'sign-out' && holder.waiting();
+    if (waitingAfterClear) holder.giveUp();
     await result;
+    expect(waitingAfterClear).toBe(false);
   }
   expect(holder.waiting()).toBe(false);
 });
@@ -79,4 +83,72 @@ it('does not let background indexing wait for its caller’s replacement credent
   } finally {
     holder.giveUp();
   }
+});
+
+it('resumes an active request when its credential expires locally', async () => {
+  let now = 0;
+  const holder = tokenHolder({ waitMs: 0, now: () => now });
+  holder.set('first-token', { kind: 'sso', expiresAt: 1 });
+  const result = holder.withRequest(new AbortController().signal, async () => {
+    expect(await holder.get()).toBe('first-token');
+    now = 1;
+    return holder.get();
+  });
+  const completion = Promise.allSettled([result]);
+  try {
+    await expect.poll(() => holder.waiting()).toBe(true);
+  } finally {
+    holder.set('renewed-token');
+  }
+  expect(await completion).toEqual([{ status: 'fulfilled', value: 'renewed-token' }]);
+});
+
+it('notifies the waiting caller once, even if it has to wait again', async () => {
+  const { holder } = session();
+  let pauses = 0;
+  const request = holder.withRequest(new AbortController().signal, async () => {
+    for (let index = 0; index < 2; index++) {
+      holder.refused(await holder.get());
+      await holder.get();
+    }
+  }, () => { pauses++; });
+  const completion = Promise.allSettled([request]);
+  try {
+    for (const replacement of ['second-token', 'third-token']) {
+      await expect.poll(() => holder.waiting()).toBe(true);
+      expect(pauses).toBe(1);
+      holder.set(replacement);
+    }
+    expect(await completion).toEqual([{ status: 'fulfilled', value: undefined }]);
+  } finally {
+    holder.giveUp();
+  }
+});
+
+it('recovers multiple admitted requests even if a background call dropped the expired token first', async () => {
+  let now = 0;
+  const holder = tokenHolder({
+    waitMs: 0, now: () => now, token: 'initial-token', details: { kind: 'sso', expiresAt: 1 },
+  });
+  const expired = deferred<void>();
+  let waiting = 0;
+  const request = () => holder.withRequest(new AbortController().signal, async () => {
+    await expired.promise;
+    return holder.get();
+  }, () => {
+    waiting++;
+  });
+  const completion = Promise.allSettled([request(), request()]);
+  try {
+    now = 1;
+    await expect(holder.get()).rejects.toMatchObject({ signedOut: true });
+    expired.resolve();
+    await expect.poll(() => waiting).toBe(2);
+  } finally {
+    holder.set('replacement-token');
+  }
+  expect(await completion).toEqual([
+    { status: 'fulfilled', value: 'replacement-token' },
+    { status: 'fulfilled', value: 'replacement-token' },
+  ]);
 });

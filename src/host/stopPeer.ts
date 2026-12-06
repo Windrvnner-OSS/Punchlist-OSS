@@ -1,7 +1,9 @@
 import type { Duplex } from 'node:stream';
-import { fail, invalid, rejected, type Result } from '../domain/result';
+import { fail, invalid, ok, type Result } from '../domain/result';
 import { catalogJson } from './catalogPeer';
 import { writeFrame, type WireFrame } from './socketFrames';
+
+export type StopResult = Result<'alreadyStopping' | void>;
 
 type Request = Extract<WireFrame, { kind: 'request' }>;
 
@@ -12,10 +14,10 @@ export function hostStopPeer(shutdown: () => Promise<void>, closing: () => boole
   return {
     socket: () => stopper,
     async request(socket: Duplex, { id, payload, bytes }: Request) {
-      const reply = (result: Result<void> | null) =>
+      const reply = (result: StopResult | null) =>
         writeFrame(socket, { kind: 'response', id, payload: catalogJson(result) });
       if (payload !== null || bytes !== undefined) return reply(fail(invalid('Host stop takes no input.')));
-      if (stopper || closing()) return reply(fail(rejected('The Punchlist host is already stopping.')));
+      if (stopper || closing()) return reply(ok('alreadyStopping'));
       stopper = socket;
       complete = reply;
       try {

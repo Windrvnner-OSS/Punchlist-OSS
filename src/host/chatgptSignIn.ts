@@ -10,7 +10,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { Credential } from '../backend/signInToken';
-import { authorize, exchange, nonce, refusalCode, takeTurn, type BrowserSignIn } from './oauth';
+import { accessToken, accountAccessError } from './accessToken';
+import { authorize, exchange, nonce, refusalCode, refreshSignal, takeTurn, type BrowserSignIn } from './oauth';
 import { verifyIdToken } from './idToken';
 import type { ChatgptSession, SessionStore } from './chatgptSession';
 
@@ -48,7 +49,7 @@ export function chatgptSignIn(deps: ChatgptDeps, io: BrowserSignIn): Promise<Cre
 async function signIn(deps: ChatgptDeps, io: BrowserSignIn): Promise<Credential> {
   const session = deps.store.read() ?? chooseHostId(deps.store);
   if (session.refreshToken && session.clientId) {
-    const renewed = await refresh(deps, io.signal, session);
+    const renewed = await refresh(deps, refreshSignal(io.signal), session);
     if (renewed) return renewed;
   }
   return browserSignIn(deps, io, deps.store.read() ?? session);
@@ -95,7 +96,7 @@ async function browserSignIn(deps: ChatgptDeps, io: BrowserSignIn, session: Chat
     throw new Error('The account did not allow this app to use its plan.');
   }
   await verifyIdToken(idToken, { issuer, audience: clientId, nonce: idNonce, fetch: go, signal: io.signal });
-  const credential = credentialFrom(tokens);
+  const credential = accessToken(tokens, { error: accountAccessError });
   deps.store.write({ hostId: session.hostId, clientId, refreshToken: text(tokens.refresh_token), idToken });
   return credential;
 }
@@ -114,6 +115,7 @@ async function refresh(
   });
   if (!reply.ok) {
     const code = refusalCode(await reply.json().catch(() => ({})));
+    signal.throwIfAborted();
     if (reply.status < 500 && code && TERMINAL.has(code)) {
       deps.store.write({ hostId: session.hostId, clientId: session.clientId });
       return undefined;
@@ -121,18 +123,10 @@ async function refresh(
     throw new Error('The account sign-in could not be renewed.');
   }
   const tokens = await reply.json() as Tokens;
+  signal.throwIfAborted();
   // The old refresh token is spent, so the rotated one is kept before anything else can fail.
   deps.store.write({ ...session, refreshToken: text(tokens.refresh_token) ?? session.refreshToken });
-  return credentialFrom(tokens);
+  return accessToken(tokens, { error: accountAccessError });
 }
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
-
-function credentialFrom(tokens: Tokens): Credential {
-  const token = text(tokens.access_token);
-  const seconds = tokens.expires_in;
-  if (!token || !/^[\x21-\x7e]+$/.test(token) || typeof seconds !== 'number' || seconds < 1) {
-    throw new Error('The account sign-in did not return a usable access token.');
-  }
-  return { token, kind: 'sso', expiresAt: Date.now() + seconds * 1000 };
-}

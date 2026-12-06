@@ -523,14 +523,20 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
 - Decision: ChatGPT and configured North account sign-in return an approval link and accept a loopback or pasted
-  callback. The host keeps session state in memory and tries refresh before browser sign-in (#1739).
+  callback. The host keeps session state in memory and tries refresh before browser sign-in. A refresh exchange
+  uses the existing foreground service wait (`timings.modelWait`), independently of the browser deadline (#1739).
+- Decision: North account sign-in uses the registered redirect `http://127.0.0.1:8765/callback` (#1739).
+- Decision: A North token reply with a missing or null lifetime uses the JWT expiry (#1739).
+- Decision: If the North loopback port is occupied, sign-in keeps that redirect and accepts the final browser
+  address through `login --callback` (#1739).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
   address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
   (#1739).
-- Decision: API keys stay in the host’s memory and the Store keeps submitted work. A signed-in CLI request resumes
-  after credential refusal and replacement unless disconnected or the host shuts down. Other calls do not wait (#1739).
+- Decision: API keys stay in the host’s memory and the Store keeps submitted work. A CLI request admitted while
+  signed in waits after credential refusal or local expiry and resumes on replacement. Failed renewal, sign-out,
+  disconnect, and host shutdown release the wait. Background work and calls admitted signed out do not wait (#1739).
 - Live tests run through the Claude connector on Haiku 5.5 by default (with model routing only to test the full document pipeline), and only when asked for (`npm run e2e:live`, or `npm run ai:check` for one service).
 
 ## Testing and packaging
@@ -594,8 +600,9 @@ decisions. Beyond it, these rules apply:
 - Decision: Clients of a host share one sign-in session. The command line takes a pasted key through hidden input or
   stdin, never as an argument. Catalog replies, logs, journals, and retained submissions exclude the key (#1739).
 - Command-line deal deletion requires interactive confirmation (#1739).
-- Decision: `stop host` drains work before releasing the local host. With `--restart` it starts the current build
-  after release. Neither form starts a host when none is running.
+- Decision: `stop host` drains and releases the local host across catalog wire versions that support `host.stop`.
+  With `--restart` it starts the current build or uses a compatible replacement already running. Both forms are
+  no-ops when no host is running or a stop is already in progress (#1739).
 - Decision: `keep text <target> <text>` saves unsent text on this PC, `texts [target]` reads it in full with whether its
   record changed since, and `discard texts <target>` returns what it discards. Keeping a target again returns the
   earlier text (#1739).

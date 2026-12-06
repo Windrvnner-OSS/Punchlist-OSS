@@ -36,8 +36,10 @@ when, and how many versions it has.
 ## Host lifecycle
 
 `stop host` stops accepting work, waits for pending writes to be saved, and stops the local host.
-The next command that needs a host starts one. Add `--restart` to start the host immediately from the current
-build. If no host is running, either form reports that and leaves it stopped.
+The next command that needs a host starts one. Add `--restart` to start the current build immediately or use
+the compatible replacement if another caller already started one. Both forms report a no-op if no host is running
+or if a stop is already in progress. A host with a different catalog wire version can still be stopped if it
+supports the lifecycle request.
 
 ## Sign-in and files
 
@@ -46,8 +48,9 @@ authorization can be selected with `login --sso`. For ChatGPT and configured Nor
 and use `login --callback` to enter the final browser address if loopback cannot reach the host. Keys and callback
 URLs never appear in command results.
 
-If the model service refuses a credential during a command, use `login` in another terminal to let the command
-continue, or press Ctrl-C to stop waiting. `login --status` reports `waiting` while requests wait for new credentials.
+If a command pauses because its credential was refused or expired, it prints one line on stderr. Run `punchlist login`
+in another terminal to let the command continue, or press Ctrl-C to stop waiting. `login --status` reports `waiting`
+while requests wait for new credentials. A failed renewal releases the pending command with a signed-out failure.
 Commands started while signed out do not wait.
 
 A path passed to the CLI for file intake is read by the caller. The host consumes a one-use file grant before

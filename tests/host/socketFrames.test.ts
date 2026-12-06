@@ -102,3 +102,16 @@ test.each([0, 4 * 1024 * 1024])('round trips a staged file with %i bytes', async
     remote.destroy();
   }
 });
+
+test('lifecycle uses the peer’s wire version without relaxing the catalog handshake', async () => {
+  const [peer, remote] = duplexPair();
+  const differentHost = { ...host, version: WIRE_VERSION + 1 };
+  try {
+    await writeFrame(remote, differentHost);
+    await expect(handshake(peer, readFrames(peer), client, 'lifecycle')).resolves.toEqual(differentHost);
+    expect((await readFrames(remote).next()).value).toEqual({ ...client, version: differentHost.version });
+  } finally {
+    peer.destroy();
+    remote.destroy();
+  }
+});

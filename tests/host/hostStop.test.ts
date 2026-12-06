@@ -37,16 +37,26 @@ test('a socket stop acknowledges before draining and completes only after saving
   const input = await seed(options);
   const host = await processHost(options);
   const socket = await stopSocket(options);
+  const connect = await fixtureConnector(output);
+  const second = resultValue(await connect(options.install));
   try {
     await beginEdit(host, input, 'hold');
     await socket.acknowledge();
     expect((await readDurable(options, input.questionId)).text).toBe('Original');
+    expect(await second.stop()).toEqual({ ok: true, value: 'alreadyStopping' });
+    const late = resultValue(await connect(options.install));
+    try {
+      expect(await late.stop()).toEqual({ ok: true, value: 'alreadyStopping' });
+    } finally {
+      await late.close();
+    }
     host.control.send('release');
     expect(await host.ipc.next('edit')).toMatchObject({ ok: true });
     await socket.finished();
     expect((await readDurable(options, input.questionId)).text).toBe(input.value);
   } finally {
     socket.close();
+    await second.close();
     await host.close();
     options.clean();
   }

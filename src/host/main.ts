@@ -13,7 +13,7 @@ import { hostSetup } from './hostSetup';
 import { hostSignIn } from './hostSignIn';
 import { startHost, type RunningHost } from './lifecycle';
 import { hostMeaning } from './meaningWorkerClient';
-import { hostServices } from './runtime';
+import { hostServices, type FolderRuntime } from './runtime';
 import { inTouchWith, machineIdentity } from './platform';
 import { resolveInstall } from './install';
 import { installIdentity, startOwned } from './ownership';
@@ -42,9 +42,14 @@ async function publicPeer(
   function receive(frame: Extract<WireFrame, { kind: 'request' }> & { method: Request['method'] }) {
     return host.withReply(async () => {
       const { id, method, payload, bytes } = frame;
+      const pause = () => {
+        void writeFrame(socket, { kind: 'waitingForSignIn', id }).catch(() => socket.destroy());
+      };
+      const dispatch = async (runtime: FolderRuntime) =>
+        ok(await catalog(runtime, { method, payload, bytes }));
       const result = settingUp()
         ? await setup({ method, payload, bytes }, peer.signal).then(ok, requestFailed)
-        : await host.accept(async (runtime) => ok(await catalog(runtime, { method, payload, bytes })), peer.signal)
+        : await host.accept(dispatch, peer.signal, pause)
           .catch(requestFailed);
       if (peer.signal.aborted) return false;
       await writeFrame(socket, { kind: 'response', id, payload: catalogJson(result.ok ? result.value : result) });
@@ -163,10 +168,11 @@ async function main() {
   async function teardown() {
     signin.close();
     holder.giveUp();
-    accept = rejectPeer;
+    if (!stop.socket()) accept = rejectPeer;
     // A socket stop must finish replies too: a TeamFolder reply can commit its folder after sending success.
     if (stop.socket()) await Promise.all(replies);
     const drained = await host.close().then(ok, requestFailed);
+    accept = rejectPeer;
     // #1739: Shutdown must not signal caller loss to a request that the host is still draining.
     for (const peer of peers) {
       if (peer !== stop.socket()) peer.destroy();

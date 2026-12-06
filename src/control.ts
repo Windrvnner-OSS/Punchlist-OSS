@@ -465,9 +465,8 @@ const SPEC = {
     roundRetryMax: time(1 * MINUTE, 'Longest wait between tries of a failed piece of a shared check.', 1 * SECOND),
     modelWait: time(
       2 * MINUTE,
-      'How long a check, or start-up, keeps the person waiting while the model service does not ' +
-      'answer, and how long a shared check waits on a sign-in before handing its part to the other ' +
-      'PCs. Start-up and calls a person makes wait for a sign-in until it is done.',
+      'How long a check, start-up, or account token renewal waits for the model service to answer. ' +
+      'A shared check also caps its sign-in wait at this time before handing its part to the other PCs.',
       10 * SECOND,
     ),
     modelCall: time(

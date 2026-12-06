@@ -5,8 +5,8 @@
  * A person signs in by pasting an API key or with a provider's browser flow. The host supplies that credential
  * through `set` and the holder drops it on refusal or expiry.
  *
- * The CLI host only waits when a request admitted signed in encounters a refusal. Losing that request's
- * connection ends its wait. Background calls and requests admitted signed out fail without waiting.
+ * The CLI host only waits when a request admitted signed in loses its credential to refusal or expiry.
+ * Losing the connection ends the wait. Background calls and requests admitted signed out fail without waiting.
  * A shared check still releases its claims after the existing `withSignInCap` wait cap.
  * The token is never logged and never put in an error message.
  */
@@ -61,12 +61,12 @@ export async function credentialFrom(source: string | SignInToken): Promise<Cred
 }
 
 export interface TokenHolder extends SignInToken {
-  /** Let a signed-in caller wait for replacement credentials after a refusal. */
-  withRequest<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T>;
+  /** Let a signed-in caller wait for replacement credentials after refusal or expiry. */
+  withRequest<T>(signal: AbortSignal, run: () => Promise<T>, onPause?: () => void): Promise<T>;
   credential(waitMs?: number): Promise<Credential>;
   /** a new token from a sign-in; calls waiting for one carry on */
   set(token: string, details?: Omit<Credential, 'token'>): void;
-  /** sign out: drop the token (calls wait again) */
+  /** sign out: drop the token and release waiting calls */
   clear(): void;
   /** whether a token is held that has not expired */
   signedIn(): boolean;
@@ -110,7 +110,9 @@ interface SignInRequest {
   owner: object;
   signal: AbortSignal;
   active: boolean;
-  refused: boolean;
+  recovering: boolean;
+  generation: number;
+  onPause?: () => void;
 }
 
 const requests = new AsyncLocalStorage<SignInRequest | undefined>();
@@ -118,11 +120,11 @@ const requests = new AsyncLocalStorage<SignInRequest | undefined>();
 /** Host background work does not inherit the sign-in wait of the command that starts it. */
 export const withoutSignInRequest = <T,>(run: () => T): T => requests.run(undefined, run);
 
-function requestScope(signedIn: () => boolean) {
+function requestScope(signedIn: () => boolean, generation: () => number) {
   const owner = {};
   return {
-    async withRequest<T>(signal: AbortSignal, run: () => Promise<T>) {
-      const request = { owner, signal, active: signedIn(), refused: false };
+    async withRequest<T>(signal: AbortSignal, run: () => Promise<T>, onPause?: () => void) {
+      const request = { owner, signal, active: signedIn(), recovering: false, generation: generation(), onPause };
       try {
         return await requests.run(request, run);
       } finally {
@@ -136,42 +138,113 @@ function requestScope(signedIn: () => boolean) {
   };
 }
 
-export function tokenHolder(o: TokenHolderOptions): TokenHolder {
-  const now = o.now ?? Date.now;
-  const waiting = new Set<Waiter>();
-  let held: Credential = { kind: 'apiKey', ...o.details, token: o.token?.trim() || '' };
+function credentialSlot({ now = Date.now, token, details }: TokenHolderOptions) {
+  let held: Credential = { kind: 'apiKey', ...details, token: token?.trim() || '' };
   let revision = 0;
-  let stopped = false;
-  let asked = false;
-  const scope = requestScope(usable);
+  let expired = false;
 
-  function usable() {
-    if (!held.token) return false;
-    const expires = held.expiresAt ?? jwtExpiry(held.token);
-    return expires === null || expires > now();
+  function drop() {
+    held = { token: '', kind: 'apiKey' };
   }
+
+  return {
+    usable() {
+      if (!held.token) return undefined;
+      const expires = held.expiresAt ?? jwtExpiry(held.token);
+      return expires === null || expires > now() ? held : undefined;
+    },
+    dropExpired() {
+      if (held.token) {
+        // Other admitted requests can encounter the same expiry after the first reader clears the token (#1739).
+        expired = true;
+        drop();
+      }
+      return expired;
+    },
+    refuse(token: string) {
+      if (token !== held.token) return false;
+      drop();
+      return true;
+    },
+    replace(token: string, details?: Omit<Credential, 'token'>) {
+      revision++;
+      expired = false;
+      held = { kind: 'apiKey', ...details, token: token.trim() };
+      return !!held.token;
+    },
+    revision: () => revision,
+  };
+}
+
+function signInWaits(defaultWait?: number) {
+  const waiting = new Set<Waiter>();
+  let generation = 0;
+  let stopped = false;
+
+  function check(request?: SignInRequest) {
+    if (!request?.recovering) return;
+    if (request.signal.aborted || request.generation !== generation) throw signedOut();
+  }
+
+  return {
+    check,
+    async wait(waitMs?: number, request?: SignInRequest) {
+      const recovery = request?.recovering ? request : undefined;
+      const cap = waitMs ?? (recovery ? capped.getStore() : defaultWait ?? capped.getStore());
+      check(request);
+      if (stopped || cap === 0) throw signedOut();
+      const pending = waitForSignIn(waiting, cap, recovery?.signal);
+      if (recovery?.onPause) {
+        const notify = recovery.onPause;
+        recovery.onPause = undefined;
+        notify();
+      }
+      await pending;
+    },
+    release(stop = false) {
+      if (stop) stopped = true;
+      generation++;
+      for (const finish of waiting) finish(signedOut());
+    },
+    resume() {
+      stopped = false;
+      for (const finish of waiting) finish();
+    },
+    retry() {
+      stopped = false;
+    },
+    generation: () => generation,
+    waiting: () => waiting.size > 0,
+  };
+}
+
+export function tokenHolder(o: TokenHolderOptions): TokenHolder {
+  const slot = credentialSlot(o);
+  const waits = signInWaits(o.waitMs);
+  const signedIn = () => !!slot.usable();
+  const scope = requestScope(signedIn, waits.generation);
+  let asked = false;
+
   function ask() {
     if (asked) return;
     asked = true;
     o.needed?.();
   }
-  function drop() {
-    held = { token: '', kind: 'apiKey' };
-    ask();
-  }
+
   async function credential(waitMs?: number): Promise<Credential> {
     const request = scope.current();
-    const recovery = request?.refused ? request.signal : undefined;
-    if (recovery?.aborted) throw signedOut();
-    if (usable()) return held;
-    if (held.token) drop();
+    waits.check(request);
+    const current = slot.usable();
+    if (current) return current;
+    const expired = slot.dropExpired();
+    if (expired && request) request.recovering = true;
     ask();
-    if (usable()) return held;
-    const cap = waitMs ?? (recovery ? capped.getStore() : o.waitMs ?? capped.getStore());
-    if (stopped || cap === 0 || recovery?.aborted) throw signedOut();
-    await waitForSignIn(waiting, cap, recovery);
+    const replacement = slot.usable();
+    if (replacement) return replacement;
+    await waits.wait(waitMs, request);
     return credential(waitMs);
   }
+
   return {
     withRequest: scope.withRequest,
     async get(waitMs) {
@@ -180,32 +253,26 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
     credential,
     refused(token) {
       const request = scope.current();
-      if (request) request.refused = true;
-      if (token === held.token) drop();
+      if (request) request.recovering = true;
+      if (slot.refuse(token)) ask();
     },
     set(token, details) {
-      revision++;
-      held = { kind: 'apiKey', ...details, token: token.trim() };
-      if (!held.token) return;
+      if (!slot.replace(token, details)) return;
       asked = false;
-      stopped = false;
-      for (const finish of waiting) finish();
+      waits.resume();
     },
     clear() {
-      revision++;
-      held = { token: '', kind: 'apiKey' };
+      slot.replace('');
       asked = false;
+      waits.release();
     },
-    giveUp() {
-      stopped = true;
-      for (const finish of waiting) finish(signedOut());
-    },
+    giveUp: () => waits.release(true),
     tryAgain() {
-      stopped = false;
       asked = false;
+      waits.retry();
     },
-    signedIn: usable,
-    revision: () => revision,
-    waiting: () => waiting.size > 0,
+    signedIn,
+    revision: slot.revision,
+    waiting: waits.waiting,
   };
 }

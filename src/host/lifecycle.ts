@@ -27,7 +27,9 @@ export interface RunningHost {
   place: SharedPlace;
   /** True only on a fresh install: the host allows no folder and none has been saved yet. */
   inSetup(): boolean;
-  accept<T>(work: (runtime: FolderRuntime) => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>>;
+  accept<T>(
+    work: (runtime: FolderRuntime) => Promise<Result<T>>, signal?: AbortSignal, onPause?: () => void,
+  ): Promise<Result<T>>;
   /** Send a reply, then return the outcome of any folder switch the reply acknowledged (#1739). */
   withReply(send: () => Promise<boolean>): Promise<Result<void>>;
   changeFolder(path: string): Promise<Result<void>>;
@@ -91,10 +93,10 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   const started = await openOrSetup({ keeper, install, allowNoFolder, startupError: () => startupError });
   if (!started.ok) return started;
   const closing = new AbortController();
-  const accept: RunningHost['accept'] = (run, signal) => requests.accept((runtime) => {
+  const accept: RunningHost['accept'] = (run, signal, onPause) => requests.accept((runtime) => {
     if (!signal || !options.holder) return run(runtime);
     const connection = AbortSignal.any([signal, closing.signal]);
-    return options.holder.withRequest(connection, () => run(runtime));
+    return options.holder.withRequest(connection, () => run(runtime), onPause);
   }, signal);
   return ok<RunningHost>({
     active,

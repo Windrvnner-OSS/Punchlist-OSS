@@ -3,6 +3,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
+import { control } from '../control';
+import { accessToken } from './accessToken';
 import type { Credential } from '../backend/signInToken';
 
 export interface BrowserSignIn {
@@ -36,6 +38,11 @@ interface Authorization { code: string; redirectUri: string; clientId: string | 
 /** how long a browser sign-in waits for the person to finish it */
 export const SIGN_IN_WAIT_MS = 10 * 60_000;
 
+/** A foreground renewal waits for the service, not for a person to complete a browser flow (#1739). */
+export function refreshSignal(signal: AbortSignal): AbortSignal {
+  return AbortSignal.any([signal, AbortSignal.timeout(control.timings.modelWait)]);
+}
+
 const HOST = '127.0.0.1';
 export const nonce = () => randomBytes(32).toString('base64url');
 
@@ -49,16 +56,12 @@ export async function oauthSignIn(o: OAuthOptions, io: BrowserSignIn): Promise<C
   const reply = await exchange(io.fetch ?? fetch, o.token, io.signal, form);
   if (!reply.ok) throw new Error('The identity provider refused the authorization code.');
   const result = await reply.json() as { access_token?: unknown; expires_in?: unknown; token_type?: unknown };
-  const { access_token: token, token_type: tokenType, expires_in: lifetime } = result;
   // Microsoft Entra can return the lifetime in seconds as a JSON string.
-  const seconds = typeof lifetime === 'string' && /^\d+$/.test(lifetime) ? Number(lifetime) : lifetime;
-  const expiresAt = typeof seconds === 'number' && seconds >= 1 ? Date.now() + seconds * 1000 : NaN;
-  if (typeof token !== 'string' || !/^[\x21-\x7e]+$/.test(token)
-    || typeof tokenType !== 'string' || tokenType.toLowerCase() !== 'bearer'
-    || !Number.isFinite(expiresAt) || expiresAt > Number.MAX_SAFE_INTEGER) {
-    throw new Error('The identity provider did not return a usable access token.');
-  }
-  return { token, kind: 'sso', expiresAt };
+  const lifetime = result.expires_in;
+  const expires_in = typeof lifetime === 'string' && /^\d+$/.test(lifetime) ? Number(lifetime) : lifetime;
+  return accessToken({ ...result, expires_in }, {
+    bearer: 'required', error: 'The identity provider did not return a usable access token.',
+  });
 }
 
 /** Shares one callback between the local browser and pasted remote-browser addresses (#1875). */

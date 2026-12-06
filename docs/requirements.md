@@ -301,8 +301,7 @@ The reference titles below are from Cohere's North documentation.
   `punchlist login`. For `punchlist login --sso`, register a public OAuth client in North with redirect URI
   `http://127.0.0.1:8765/callback`, enable `signIn.sso`, and set `signIn.clientId`. Grant the client's scopes in
   North, including `offline_access` for renewal. If loopback cannot reach the host, submit the final browser address
-  through `punchlist login --callback`. See the
-  [North OAuth guide](https://private.docs.cohere.com/reference/auth-oauth-public-client).
+  through `punchlist login --callback`. See the **North OAuth guide**.
 - **Endpoints:** The API root is `<models.address>/api`. The app uses these endpoints.
   - `POST /v1/chat` with `stream: false`, the model name, and document IDs in `file_ids`. See **Chat**.
   - `POST /v1/files` and `GET /v1/files/{id}` to upload a file and wait for processing, `GET /v1/files` to list the
