@@ -7,7 +7,7 @@ import {
 } from './actionConfirmation';
 import {
   prepareHostedFolderAddition, prepareHostedCreation, prepareMembership, prepareEdit,
-  prepareFolderRemoval, prepareQuestionDelete,
+  prepareFolderRemoval, preparePartyRemoval, prepareQuestionDelete,
   prepareFindingDelete, prepareChatResponse, prepareListRemoval, prepareConflict, previewDealDeletion,
   previewDraftBatch, prepareDraftAcceptance,
 } from './confirmationPolicy';
@@ -347,6 +347,7 @@ const guardedWorkflows = new Map<string, (
   ['SetDealMember', prepareMembership],
   ['EditDeal', prepareEdit],
   ['RemoveFolder', prepareFolderRemoval],
+  ['RemoveParties', preparePartyRemoval],
   ['DeleteQuestion', prepareQuestionDelete],
   ['DeleteFinding', prepareFindingDelete],
   ['UseAsResponse', prepareChatResponse],

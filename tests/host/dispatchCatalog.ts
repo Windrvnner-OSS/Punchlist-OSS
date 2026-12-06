@@ -26,7 +26,7 @@ const privateNames = [
 ];
 const confirming = [
   'CreateDeal', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList',
-  'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll',
+  'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll', 'RemoveParties',
 ];
 const sharedNames = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
@@ -39,7 +39,7 @@ const sharedNames = [
   'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
-  'ReadMemory', 'AddParties', 'EditMemory', 'EditParties', 'RemoveParties',
+  'ReadMemory', 'AddParties', 'EditMemory', 'EditParties',
   'ListDeals', 'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems',
   'GetChecklistItem', 'ListOfferedItems', 'ReadCitedPage', 'History', 'Conflicts', 'Deleted', 'DealStatus', 'AppStatus',
   'Usage',

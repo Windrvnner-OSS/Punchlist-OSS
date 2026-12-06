@@ -26,7 +26,7 @@ const shared = [
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'Chat', 'Chats', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
   'ListDeals', 'GetDeal', 'ReadMemory', 'ListQuestions',
-  'AddParties', 'EditMemory', 'EditParties', 'RemoveParties',
+  'AddParties', 'EditMemory', 'EditParties',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListOfferedItems',
   'ReadCitedPage', 'History', 'Conflicts', 'Deleted', 'DealStatus', 'AppStatus', 'Usage',
   'ListAvailableDeals', 'SearchAllDeals',
@@ -47,7 +47,7 @@ const shared = [
 const confirmed = [
   'ApplyUnresolved',
   'CreateDeal', 'AddFolders', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion',
-  'DeleteFinding', 'RemoveIssuesList',
+  'DeleteFinding', 'RemoveIssuesList', 'RemoveParties',
   'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll', 'ResolveConflict', 'DiscardOperation', 'ApplyQaImport',
   'CloseSettledQuestions', 'UndoLastImport',
 ];

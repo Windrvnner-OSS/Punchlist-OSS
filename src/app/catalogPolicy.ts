@@ -38,7 +38,7 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   // #1739: The host guards these public workflows.
   ...policyEntries({ disposition: 'public' }, ['CreateDeal']),
   ...policyEntries({ disposition: 'public', reference: 'dealId' }, [
-    'RemoveFolder', 'DeleteDeal', 'SetDealMember',
+    'RemoveFolder', 'DeleteDeal', 'SetDealMember', 'RemoveParties',
   ]),
   ...policyEntries(
     { disposition: 'public', reference: 'dealId', writeAction: true }, ['DraftAll'],
@@ -93,7 +93,7 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'MissingFolders', 'LocateDealFolder',
     'ReadDocumentFile', 'ReadSheet', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings',
     'MakeDealMemo',
-    'AddParties', 'EditMemory', 'EditParties', 'RemoveParties',
+    'AddParties', 'EditMemory', 'EditParties',
   ]),
   ...policyEntries({ disposition: 'public', reference: 'dealId' }, ['RetryUnresolved']),
   ...policyEntries({ disposition: 'public', reference: 'dealId' }, ['ReadCitedPage', 'Usage']),
