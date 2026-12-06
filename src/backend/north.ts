@@ -307,6 +307,9 @@ function textOf(content: unknown): string {
 
 /** a failed response as a NorthError, read from North's error shape where it is one */
 async function failure(r: Response, signal: AbortSignal): Promise<NorthError> {
+  const { status } = r;
+  const isBusy = busy(status);
+  const denied = permissionDenied(status);
   let b: {
     error_code?: string;
     message?: string;
@@ -316,15 +319,15 @@ async function failure(r: Response, signal: AbortSignal): Promise<NorthError> {
   try {
     b = (await r.json()) ?? {};
   } catch (error) {
-    if (!permissionDenied(r.status) && (signal.aborted || requestAborted(error))) {
+    // A busy status or permission refusal is already known even when its error body times out (#1886).
+    if (!isBusy && !denied && (signal.aborted || requestAborted(error))) {
       throw unreachable((error as Error).message);
     }
     // When the body is missing or not North's shape, the status says enough.
   }
-  const { status } = r;
   const code = b.error_code ?? r.headers.get('x-north-error-code') ?? '';
   const after = retryAfterMs(r.headers.get('retry-after')) ?? retryAfterMs(b.details?.retry_after_seconds);
-  const retryable = !permissionDenied(status) && (busy(status) || b.is_retryable === true);
+  const retryable = !denied && (isBusy || b.is_retryable === true);
   const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${b.message ?? r.statusText}`;
   return new NorthError(message, status, code, retryable, after);
 }

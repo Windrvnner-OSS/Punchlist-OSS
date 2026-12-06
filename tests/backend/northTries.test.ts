@@ -235,17 +235,25 @@ describe('North inference transport', () => {
     expect(attempts).toBe(2);
   });
 
-  it.each([200, 408, 503])('does not retry a response with status %i whose body reports a timeout', async (status) => {
-    let attempts = 0;
-    const north = service(async () => {
-      if (++attempts > 1) return answer();
-      return timedOutBody(new Response(null, { status }));
-    });
-    await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
-    expect(attempts).toBe(1);
+  it.each([[200, 1], [408, 2], [503, 2]])('makes %i status take %i attempts when the body reports a timeout', async (
+    status, expectedAttempts,
+  ) => {
+    const response = new Response(null, { status, headers: { 'Retry-After': '7' } });
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(timedOutBody(response))
+      .mockResolvedValueOnce(answer());
+    const waits: number[] = [];
+    const north = service(fetch, { sleep: async (ms) => { waits.push(ms); } });
+    const pending = north.complete(question);
+    if (expectedAttempts === 1) await expect(pending).rejects.toMatchObject({ code: 'unreachable' });
+    else await expect(pending).resolves.toBe('second answer');
+    expect(fetch).toHaveBeenCalledTimes(expectedAttempts);
+    expect(waits).toEqual(expectedAttempts === 1 ? [] : [7000]);
   });
 
-  it.each([200, 408, 503])('does not retry status %i when the body outlasts the deadline', async (status) => {
+  it.each([[200, 1], [408, 2], [503, 2]])('makes %i status take %i attempts after the deadline', async (
+    status, expectedAttempts,
+  ) => {
     let attempts = 0;
     const north = service(async (_url, init) => {
       if (++attempts > 1) return answer();
@@ -257,8 +265,10 @@ describe('North inference transport', () => {
       });
       return new Response(body, { status });
     }, { timeoutMs: 20 });
-    await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
-    expect(attempts).toBe(1);
+    const pending = north.complete(question);
+    if (expectedAttempts === 1) await expect(pending).rejects.toMatchObject({ code: 'unreachable' });
+    else await expect(pending).resolves.toBe('second answer');
+    expect(attempts).toBe(expectedAttempts);
   });
 });
 
