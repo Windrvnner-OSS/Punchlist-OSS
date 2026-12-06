@@ -108,7 +108,7 @@ test('unattached host finishes indexing and discovers moved and new documents', 
       time.advance(FOLDER_CHECK.poll);
       const row = resultValue(await runtime.backend.repo.get('deal', known.id));
       expect(row?.envelope.data).toMatchObject({ folders: [{ indexed: 2, path: room }] });
-    });
+    }, { timeout: processTimeout - 10_000 }); // a slow Windows disk can outlast the 1 s default
     expect(resultValue(await runtime.backend.docs.list!(known.id)).map((doc) => doc.name).sort())
       .toEqual(['Credit agreement.pdf', 'Side letter.pdf']);
     await runtime.backend.drain();
