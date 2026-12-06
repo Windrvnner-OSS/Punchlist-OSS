@@ -258,20 +258,7 @@ export function northService(o: NorthOptions): NorthService {
      * the names of North's own tools that the person's agents use (GET /v1/agents, the reference's List Agents page),
      * for north.hostedTools
      */
-    async agentTools() {
-      const names = new Set<string>();
-      const limit = 100;
-      for (let offset = 0; ; offset += limit) {
-        // List Agents pages with `offset` and `limit`; a page shorter than the limit is the last one
-        const agents = await call<AgentTools[]>('GET', `/v1/agents?offset=${offset}&limit=${limit}`);
-        for (const agent of agents) {
-          for (const tool of agent.tools ?? []) {
-            if (tool.type === 'north_tool' && tool.north_tool?.name) names.add(tool.north_tool.name);
-          }
-        }
-        if (agents.length < limit) return [...names].sort();
-      }
-    },
+    agentTools: () => northAgentTools((path) => call<AgentTools[]>('GET', path)),
     async list() {
       const out: { id: string; name: string }[] = []; let next: string | null | undefined;
       do {
@@ -294,6 +281,21 @@ interface ModelsPage {
 /** the part of an agent in List Agents that names its tools */
 interface AgentTools {
   tools?: { type?: string; north_tool?: { name?: string } }[] | null;
+}
+
+/** The names of the North tools agents use. List Agents pages with `offset` and `limit`; a short page is the last. */
+async function northAgentTools(get: (path: string) => Promise<AgentTools[]>): Promise<string[]> {
+  const names = new Set<string>();
+  const limit = 100;
+  for (let offset = 0; ; offset += limit) {
+    const agents = await get(`/v1/agents?offset=${offset}&limit=${limit}`);
+    for (const agent of agents) {
+      for (const tool of agent.tools ?? []) {
+        if (tool.type === 'north_tool' && tool.north_tool?.name) names.add(tool.north_tool.name);
+      }
+    }
+    if (agents.length < limit) return [...names].sort();
+  }
 }
 
 /** the text of an assistant message: a plain string, or the `text` parts of a list (thinking and other parts left out) */
