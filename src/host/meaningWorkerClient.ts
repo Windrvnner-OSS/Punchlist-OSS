@@ -302,12 +302,15 @@ async function supplyBatches(
   }
 }
 
+/** The meaning models ship in one folder beside the built program, as the bundled LibreOffice does (#1739). */
+export const bundledMeaningModels = (program: string) => path.join(program, 'meaning-models');
+
 export function hostMeaning(
   localPath: string, search: Pick<Control['search'], 'meaningSearch' | 'meaningModel'> = control.search,
   program = path.dirname(fileURLToPath(import.meta.url)), spawn = spawnWorker,
 ): MeaningSearch | undefined {
   if (!search.meaningSearch) return undefined;
-  const modelPath = path.resolve(program, '..', 'vendor', 'meaning-models');
+  const modelPath = bundledMeaningModels(program);
   const workerPath = path.join(program, 'meaning-worker.mjs');
   return startMeaningWorker({
     localPath, modelPath, workerPath, model: search.meaningModel, retries: control.limits.aiRetries,

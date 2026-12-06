@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { MessagePort, Worker } from 'node:worker_threads';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { rolldown } from 'rolldown';
-import { hostMeaning, startMeaningWorker, type MeaningWorkerOptions } from '../../src/host/meaningWorkerClient';
+import { bundledMeaningModels, hostMeaning, startMeaningWorker, type MeaningWorkerOptions } from '../../src/host/meaningWorkerClient';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { rankingKit, RANKING_DEAL, RANKING_ROOM } from './rankingKit';
 import { buildEnglishRoom } from './searchRelevance/englishRoom';
@@ -430,6 +430,10 @@ test('enabled unstaged search returns model errors and coverage through the docu
   searches.push(search);
   await checkUnstagedReads(search);
   await checkMissingServingModel(search);
+});
+
+test('the bundled models are in the folder beside the program', () => {
+  expect(bundledMeaningModels(root)).toBe(path.join(root, 'meaning-models'));
 });
 
 async function checkUnstagedReads(search: MeaningSearch): Promise<void> {
