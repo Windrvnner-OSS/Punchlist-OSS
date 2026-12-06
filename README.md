@@ -23,7 +23,8 @@ for supported platforms, model providers, and offline meaning search setup.
    If the callback cannot reach the host, paste the final browser address into `punchlist login --callback`. Enter
    keys and callback URLs through the prompt or stdin, never as arguments.
 3. Run `punchlist team` to inspect local folder discovery. Use `punchlist team --folder <path>` to connect the
-   team folder.
+   team folder. On first setup, you can use an empty folder or a path Punchlist will create. To switch folders
+   later, choose one that already contains Punchlist records.
 4. Run `punchlist deals` to list your deals and `punchlist open <number>` to choose one. For a new deal, see
    `punchlist add deals --help` and `punchlist add folders --help`.
 

@@ -366,7 +366,8 @@ Set the following in the control file:
 4. Run `node dist-cli/punchlist.mjs --help` to check the build. For the commands below, use that entry point or set up
    a `punchlist` alias or wrapper that calls Node with the entry path.
 5. Run `punchlist login`. Then inspect folder discovery with `punchlist team` and connect with
-   `punchlist team --folder <absolute-path>`.
+   `punchlist team --folder <absolute-path>`. First setup accepts an empty folder or creates a missing folder.
+   A replacement folder must already contain Punchlist records.
 6. Run `punchlist deals` to verify that the shared folder is readable. See [Development](development.md) for the
    test suite and required Office components.
 
