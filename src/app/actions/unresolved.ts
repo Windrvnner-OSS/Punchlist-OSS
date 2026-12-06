@@ -26,7 +26,11 @@ const dealId = z.string().min(1).describe('The id of a deal');
 
 const ApplyInput = z.object({
   dealId,
-  points: z.array(z.object({ key: pointKey, text }))
+  points: z.array(z.object({
+    key: pointKey,
+    text,
+    workstream: z.string().optional().describe('The workstream the preview showed; refused if it changed since'),
+  }))
     .describe('The phrased points to add as questions, as the preview returned them; leave one out to skip it'),
   links: z.array(z.object({ point: pointKey, questionId, fingerprint: approval }))
     .describe('The offered links to make instead of a new question, as the preview returned them'),
@@ -59,7 +63,10 @@ function sentSelection(store: Store, input: z.infer<typeof ApplyInput>) {
     q: { id: link.questionId },
     approval: { questionId: link.questionId, fingerprint: link.fingerprint },
   }));
-  const points = input.points.map((point) => ({ ...pointOf(point.key), text: point.text }));
+  // #1960: a workstream the preview showed is kept, so a change since is refused rather than silently replaced
+  const points = input.points.map(({ key, text, workstream }) => ({
+    ...pointOf(key), text, ...(workstream === undefined ? {} : { workstream }),
+  }));
   const linked = new Set(input.links.map((link) => link.point));
   const sent: UnresolvedPreview = { points, links: [], out: [] };
   return { points: selectUnresolved(sent, linked, new Map()).points, links };

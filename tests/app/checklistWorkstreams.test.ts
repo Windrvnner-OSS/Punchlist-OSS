@@ -200,3 +200,13 @@ it('refuses a new question whose workstream changed after it was previewed, even
   expect(result).toMatchObject({ ok: false, error: { reason: 'linkChanged' } });
   expect(Object.values(store.get().questions)).toHaveLength(0);
 });
+
+it('refuses to add a previewed gap question after its workstream changes before the apply', async () => {
+  const { store, dealId, id } = await checkedDeal();
+  const preview = resultValue(await PreviewUnresolved.run(store, { dealId }));
+  expect(preview.points[0].workstream).toBe('Financial');
+  resultValue(await store.dispatch(RegroupDealItems, { dealId, groups: [{ id, section: 'Legal' }] }));
+  const applied = await ApplyUnresolved.run(store, { dealId, ...preview });
+  expect(applied.ok).toBe(false);
+  expect(Object.values(store.get().questions)).toHaveLength(0);
+});
