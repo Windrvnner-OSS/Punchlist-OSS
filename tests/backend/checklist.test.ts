@@ -71,7 +71,7 @@ describe('the checklist as it stands', () => {
     recs.d1 = recs.d1.filter((r) => !cited.has(r.docId));
     const after = val(await s.ai.checklist('d1')).find((r) => r.id === 'c1')!; expect([after.result, after.sources]).toEqual(['unsettled', undefined]);
   });
-  it('a gap lists a scanned document given for it among its documents, as it does any other, since the model was sent the file', async () => {
+  it('a gap lists a scanned document given for it among its documents, like any other', async () => {
     const SC = doc(4, 'Decommissioning bond.pdf', { words: [] });                                         // a scan: indexed, but with no text to read
     const s = setup(script, { d1: [FA, TS, IM, SC] }, { shared: new Mem(), installId: 'pc', checklist: LIST }); await deal(s.repo); val(await s.ai.firstPass('d1'));
     const c3 = val(await s.ai.checklist('d1')).find((r) => r.id === 'c3')!; const sent = s.calls.filter((c) => itemsIn(c).some((it) => it.text.includes('decommissioning'))).flatMap((c) => c.files.map((f) => fromStoreName(f.name)!.name));
