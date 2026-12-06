@@ -466,7 +466,12 @@ export interface FamilyLinkProblem {
   recordId?: string;
   versions?: FamilyLinkVersion[];
 }
-export interface DocPlaceRef { folder: string; name: string }
+export interface DocPlaceRef {
+  folder: string;
+  name: string;
+  /** The last recorded place of a document no longer seen in the deal. */
+  gone?: true;
+}
 export interface DraftRef {
   doc: string;
   docId: string;

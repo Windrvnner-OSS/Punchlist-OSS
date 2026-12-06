@@ -50,7 +50,7 @@ function firstBytes(text: string, size: number) {
  * it is cut off again, so the next line is not glued to it. When it cannot be cut off yet (the disk is still full),
  * no other line is added to that file until it has been.
  */
-function appendLocal(local: Folder, name: string, text: string) {
+export function appendLocal(local: Folder, name: string, text: string) {
   mendLocal(local, name);
   const before = sizeBefore(local, name);
   try { local.append(name, text); }

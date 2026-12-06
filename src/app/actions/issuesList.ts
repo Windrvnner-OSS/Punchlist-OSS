@@ -179,7 +179,7 @@ async function attachPreview(store: Store, dealId: string, doc: ReadIssuesList['
     return result;
   }
   const places = await settled(() => store.services.docs.places(dealId, doc.docId));
-  return places.ok && places.value.length ? ok(doc)
+  return places.ok && places.value.some((place) => !place.gone) ? ok(doc)
     : fail(rejected('Preview the issues list again before importing.'));
 }
 
