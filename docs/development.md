@@ -79,8 +79,8 @@ the end-to-end proofs in two timed shards (`tests/host/cliProof*` and `tests/hos
 `tests/host` with `tests/app/actionConfirmation.test.ts` and `tests/cli/dealLedger.test.ts`, and the confirmation
 files. A job that runs part of a folder leaves files out with `PUNCHLIST_EXCLUDE_TESTS` (globs separated by commas or
 line breaks); the command-line `--exclude` does not reach the projects of a gate run. A skip check with
-`--scope platform` looks for stale Windows allowances only in the files that run covered. `check` (which needs `scale`), `cli-windows` and
-`pr-body-attribution` gate merges. A local `check:all` is optional.
+`--scope platform` looks for stale Windows allowances only in the files that run covered.
+`check` (which needs `scale`), `cli-windows` and `pr-body-attribution` gate merges. A local `check:all` is optional.
 Re-run a failing Vitest file on its own before treating a timing failure under load as real.
 
 Vitest keeps its default test and hook deadlines. The real-folder test in `tests/backend/logRepository.test.ts`
