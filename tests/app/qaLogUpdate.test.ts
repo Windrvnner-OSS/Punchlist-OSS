@@ -271,7 +271,8 @@ it('stops after 40 retries and offers a fresh manual attempt', async () => {
   if (stopped?.kind !== 'retryLimit') throw new Error('Expected a manual retry after the automatic limit');
   expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated' });
   expect(save).toHaveBeenCalledTimes(42);
-});
+  // 5.1 seconds on a loaded CI runner, past the 5 second default (2,000 questions, 41 timed saves)
+}, 20_000);
 
 it('retries a busy log as often and as many times as the control file says', async () => {
   setting.logRetries = 3;
