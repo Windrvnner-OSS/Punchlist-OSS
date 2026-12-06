@@ -1,22 +1,17 @@
-# Temporary probe: measures timing reports on the Windows runner. Not for merge.
+# Temporary probe: repeats flaky timing tests under CPU load. Not for merge.
 name: timing-probe
 on:
   push:
     branches: [claude/project-thread-4nw91z]
 jobs:
-  probe:
-    runs-on: windows-latest
-    timeout-minutes: 90
+  stress:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: timing, cmd: 'npx vitest run --config tests/scratch/vitest.config.mts tests/scratch/timing-scale.test.ts' }
-          - { name: backend-folders, cmd: 'npx vitest run tests/backend/folderLook.test.ts tests/backend/sameRoom.test.ts tests/backend/documents.test.ts' }
-          - { name: split-1, cmd: 'npx vitest run tests/e2e/split.test.ts' }
-          - { name: split-2, cmd: 'npx vitest run tests/e2e/split.test.ts' }
-          - { name: split-3, cmd: 'npx vitest run tests/e2e/split.test.ts' }
-          - { name: host-work, cmd: 'npx vitest run tests/host/hostWork.test.ts' }
+        os: [windows-latest, ubuntu-latest]
+        copy: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,12 +19,30 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - if: matrix.name == 'host-work'
+      - name: Build host for the workbook case
+        if: matrix.os == 'windows-latest'
         run: |
           ./scripts/ci-install-office-windows.ps1
           node scripts/socket-test-build.mjs
           node scripts/host-build.mjs
           npm run cli:build
-      - run: ${{ matrix.cmd }}
+      - name: Repeat under load
+        shell: bash
         env:
           PUNCHLIST_OFFICE: required
+        run: |
+          for i in 1 2 3 4; do node -e "for(;;){}" & done
+          fails=0; runs=0
+          for r in 1 2 3; do
+            runs=$((runs+1))
+            npx vitest run tests/e2e/split.test.ts > split-$r.log 2>&1 || { fails=$((fails+1)); echo "SPLIT RUN $r FAILED"; grep -E "FAIL|Error" split-$r.log | head -8; }
+          done
+          echo "SPLIT runs=$runs fails=$fails"
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            wf=0
+            for r in 1 2 3 4 5; do
+              npx vitest run tests/host/hostWork.test.ts -t "update settles the original workbook after reassociation" > host-$r.log 2>&1 || { wf=$((wf+1)); echo "HOST RUN $r FAILED"; grep -E "FAIL|Error|timed out" host-$r.log | head -5; }
+            done
+            echo "HOST runs=5 fails=$wf"
+          fi
+          kill $(jobs -p) 2>/dev/null || true
