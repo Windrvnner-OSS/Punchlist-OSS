@@ -155,6 +155,7 @@ async function applyList(store: Store, dealId: string, list: ReadIssuesList, sep
   const review = reviewIssuesList(store.get(), dealId, list, new Set(separate));
   const done = await importIssuesList(store, { dealId, list, points: review.input });
   if (!done.ok) return done;
+  previews.clear(store, dealId);
   const waiting = review.goes.filter((target) => target && typeof target !== 'number'
     && issuePointWaits(store.get(), target.id)).length;
   if (done.value.unchanged) return ok({

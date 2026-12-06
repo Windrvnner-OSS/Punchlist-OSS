@@ -197,6 +197,7 @@ export const ApplyQaImport = defineAction({
         return planned;
       },
     }, commandInput(input));
+    if (done.ok) filePreviews.clear(store, input.dealId);
     const unread = combinedUnread(given.value.read?.unread ?? [], unreadStatus);
     return done.ok ? ok(importedCounts(store, done.value, input, unread)) : done;
   },
@@ -286,6 +287,7 @@ export async function prepareHostedQaImport(
     async run() {
       const applied = await pending.value.run();
       if (!applied.ok || applied.value.kind !== 'command') return applied;
+      filePreviews.clear(store, dealId);
       return ok({ kind: 'action' as const, data: importedCounts(store, applied.value, input, unread) });
     },
   });

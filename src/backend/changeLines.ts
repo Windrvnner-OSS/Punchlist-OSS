@@ -23,6 +23,8 @@ export interface RecChange {
    * a delete that takes back a question an import made, so another PC's import of the same question still stands
    */
   undoesImport?: true;
+  /** A version explicitly restored as a choice beside the current record. */
+  beside?: true;
 }
 /**
  * `remove` is written but not read here: whether a filed record is listed is told by its own versions (see

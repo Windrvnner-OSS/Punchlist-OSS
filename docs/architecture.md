@@ -625,6 +625,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   An Answered cell without a response is reported as unread and leaves the question's status alone.
   The import files displaced nonblank responses under Deleted in the same transaction, except for spacing-only
   differences. The `import questions` receipt returns the handle that `undo imports` checks against the last import.
+  A successful apply clears the paged preview. An explicitly restored response stands beside the file's response
+  for a person to choose, and Undo leaves that question alone.
 - **The master checklist** is imported with `import items --preview` from a paste or a typed path. The model
   reads text whole in one call (in halves through `parts.ts` when the service refuses it as too long or cuts
   the reply off). The thorough model rereads unplaced lines, and the app accounts for each line
@@ -642,7 +644,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   `src/backend/issuesListReplies.ts` use the shared retry budget without a separate repair request. A cutoff fails
   the whole-file read. Sorting and match confirmation can keep entries before the last and ask about the rest.
   `import issues --preview` pages the points and destinations without writing deal records or attaching the file.
-  Applying previewed points attaches the exact bytes the preview read without another model call.
+  Applying previewed points attaches the exact bytes the preview read without another model call and clears the
+  paged preview after success.
   Apply uses the join rules in `src/app/issuesListJoins.ts` and refuses if its destinations changed while queued.
   Points on findings in two versions wait. Apply returns an Undo handle for a write.
   `remove issues <list>` takes the list number from `findings` or the preview and asks for confirmation.

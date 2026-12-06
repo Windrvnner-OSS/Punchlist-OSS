@@ -6,7 +6,7 @@ import { DeleteDeal } from '../../src/app/commands/deals';
 import { UndoLastImport } from '../../src/app/commands/importQuestions';
 import { SetResponse } from '../../src/app/commands/questions';
 import { Undo } from '../../src/app/commands/undo';
-import { entriesOf } from '../../src/app/commands/keptVersions';
+import { entriesOf, RestoreVersion } from '../../src/app/commands/keptVersions';
 import { dealQuestions } from '../../src/app/state';
 import { ok, resultValue } from '../../src/domain/result';
 import { createFileGrants } from '../../src/host/fileGrants';
@@ -57,6 +57,35 @@ test('a later page refuses a file preview for a deleted deal', async () => {
   resultValue(await store.dispatch(DeleteDeal, { dealId, typedName }));
   expect(await PreviewQaImport.run(store, { ...source, page: 2 }))
     .toMatchObject({ ok: false, error: { kind: 'notFound' } });
+});
+
+test.each(['local', 'hosted'] as const)('a later file preview page reflects a %s apply', async (caller) => {
+  const { store, bytes } = fileImport(workbook.slice(0, 50));
+  const dealId = await deal(store);
+  const files = createFileGrants();
+  const peer = createCatalogSession(store);
+  const preview = async (page: number) => {
+    if (caller === 'local') return resultValue(await PreviewQaImport.run(store, { dealId, path, page }));
+    const staged = resultValue(files.stage({ name: 'questions.csv', bytes }));
+    if (!('fileGrant' in staged)) throw new Error('Expected a grant');
+    const result = resultValue(await peer.dispatch({
+      name: 'PreviewQaImport', input: { dealId, page }, fileGrant: staged.fileGrant,
+    }, files.take));
+    if (result.kind !== 'action') throw new Error('Expected a preview');
+    return result.data;
+  };
+  expect(await preview(1)).toMatchObject({ created: 50 });
+  if (caller === 'local') {
+    expect(resultValue(await ApplyQaImport.run(store, { dealId, path }))).toMatchObject({ created: 50 });
+  } else {
+    const rows = sheet(headings, workbook.slice(0, 50));
+    const pending = resultValue(await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, rows } }));
+    if (pending.kind !== 'confirmation') throw new Error('Expected a confirmation');
+    expect(resultValue(await peer.confirm(pending.receipt, { kind: 'approve' })))
+      .toMatchObject({ kind: 'action', data: { created: 50 } });
+  }
+  expect(await preview(2)).toMatchObject({ created: 0, updated: 0 });
+  peer.dispose();
 });
 
 test('the hosted preview reuses a read for the same bytes, not another file with the same name', async () => {
@@ -179,3 +208,29 @@ test('partial import Undo leaves the displaced text of a question changed since 
   expect(dealQuestions(store.get(), dealId).map(({ response }) => response)).toEqual(['Not yet']);
   expect(entriesOf(store.get(), one.id)).toMatchObject([{ snapshot: { response: 'Yes' } }]);
 });
+
+test('Undo last import leaves both versions when a displaced typed response was restored beside the file response',
+  async () => {
+    const { store } = make();
+    const dealId = await deal(store);
+    const [row] = sheet(headings, [['1', 'Is the waiver signed?', '', 'Open', 'High']]);
+    resultValue(await ApplyQaImport.run(store, { dealId, rows: [row] }));
+    const [{ id }] = dealQuestions(store.get(), dealId);
+    const typed = 'Typed response with the signing details';
+    const file = 'File response from the borrower';
+    resultValue(await store.dispatch(SetResponse, { dealId, questionId: id, response: typed }));
+    const applied = resultValue(await ApplyQaImport.run(store, {
+      dealId, rows: [{ ...row, response: file }, { ...row, n: 2, text: 'Is the waiver filed?' }],
+    }));
+    const entries = entriesOf(store.get(), id);
+    expect(entries).toMatchObject([{ snapshot: { response: typed } }]);
+    resultValue(await store.dispatch(RestoreVersion, { dealId, entryId: entries[0].id }));
+    const responses = () => [
+      ...(store.get().conflicts[id]?.versions ?? []).map(({ data }) => (data as { response: string }).response),
+      ...entriesOf(store.get(), id).map(({ snapshot }) => (snapshot as { response: string }).response),
+    ].sort();
+    expect(responses()).toEqual([file, typed]);
+    resultValue(await store.dispatch(UndoLastImport, { dealId, importId: applied.opId }));
+    expect(responses()).toEqual([file, typed]);
+    expect(dealQuestions(store.get(), dealId).map((question) => question.id)).toEqual([id]);
+  });

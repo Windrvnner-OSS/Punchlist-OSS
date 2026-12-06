@@ -17,7 +17,8 @@
 import { control } from '../control';
 import type { Repository, Transaction, Loaded, Version, SyncState, Recovered, Write, Delete, Seen } from '../ports';
 import {
-  CURRENT_SCHEMA, CLASH_KINDS, schemaOf, type AuditEntry, type ClashKind, type Operation, type RecordKind,
+  CURRENT_SCHEMA, CLASH_KINDS, QUESTION_RESTORE_SCHEMA, schemaOf,
+  type AuditEntry, type ClashKind, type Operation, type RecordKind,
 } from '../domain/model';
 import { errorText, failedAs, ok, fail, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
@@ -1202,7 +1203,10 @@ export class LogRepository implements Repository {
     const { kind, id, data } = write;
     const was = write.keepsSchema ? this.loaded(kind, id, had)?.envelope.schema : undefined;
     const base = write.beside ? this.view.basesBeside(kind, id, had) : this.view.bases(kind, id, had);
-    recs.push({ kind, id, ver: nextVersion(), base, data, schema: Math.max(was ?? 0, schemaOf(kind, data)) });
+    // #1931: An older build can fold away this explicit choice, so it must not edit it.
+    const minimum = write.beside && kind === 'question' ? QUESTION_RESTORE_SCHEMA : schemaOf(kind, data);
+    const schema = Math.max(was ?? 0, minimum);
+    recs.push({ kind, id, ver: nextVersion(), base, data, schema, ...(write.beside ? { beside: true } : {}) });
     if (write.expectedRev !== null) return;
     // When a clash is copied, its versions stand beside the new record.
     for (const other of write.alongside ?? []) {

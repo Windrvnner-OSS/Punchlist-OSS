@@ -10,6 +10,9 @@ export function previewReads<T, Extra extends object = object>() {
     get(store: Store, dealId: string) {
       return stores.get(store)?.get(dealId);
     },
+    clear(store: Store, dealId: string) {
+      stores.get(store)?.delete(dealId);
+    },
     async read(store: Store, dealId: string, key: string, reuse: boolean, load: () => Promise<Result<T>>) {
       const byDeal = stores.get(store) ?? new Map<string, PreviewRead<T, Extra>>();
       stores.set(store, byDeal);
