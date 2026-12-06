@@ -8,6 +8,8 @@ const models = ['medium', 'small'];
 const runtime = ['config.json', 'onnx/model_quantized.onnx', 'tokenizer.json', 'tokenizer_config.json'];
 const stagingFiles = ['README.md', 'SHA256SUMS'];
 const runtimePaths = models.flatMap((model) => runtime.map((file) => model + '/' + file));
+/** Every file a bundled program carries for the meaning models: the runtime files and each model's license. */
+export const bundledFiles = [...runtimePaths, ...models.map((model) => model + '/LICENSE')];
 
 function checksums(manifest) {
   const entries = new Map();
