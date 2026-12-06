@@ -107,15 +107,24 @@ interface FingerprintFolder {
  * added to as files are worked out, and written whole every 200 new ones, or when forced. A write that fails, or an
  * append that fails, is worked out again next time.
  */
+/** A file the folder cannot read just now is read as empty: the fingerprints are a cache, worked out again. */
+function textOf(local: FingerprintFolder, name: string, fallback: string): string {
+  try {
+    return local.read(name) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function fingerprintStore(local: FingerprintFolder, capBytes: () => number) {
-  let all = unpackFingerprints(local.read('hashes.json') ?? '{}');
-  for (const line of (local.read('hashes-new.jsonl') ?? '').split('\n')) {
+  let all = unpackFingerprints(textOf(local, 'hashes.json', ''));
+  const pending = textOf(local, 'hashes-new.jsonl', '');
+  for (const line of pending.split('\n')) {
     const earlier = readFingerprintLine(line);
     if (earlier) relearn(all, earlier[0], earlier[1]);
   }
   let unsaved = 0;
   // A line cut short by a close has no newline: the next line starts apart from it instead of joining it.
-  const pending = local.read('hashes-new.jsonl') ?? '';
   let lead = pending !== '' && !pending.endsWith('\n') ? '\n' : '';
   return {
     get: (abs: string): Fingerprint | undefined => all[abs],

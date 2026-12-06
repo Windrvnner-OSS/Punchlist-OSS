@@ -144,3 +144,10 @@ it('counts the folder table in the size it holds to, to the byte', () => {
   expect(Buffer.byteLength(packed.text)).toBeLessThanOrEqual(cap);
   expect(Buffer.byteLength(packed.text) + 120).toBeGreaterThan(cap);
 });
+
+it('starts with no fingerprints when a cache file cannot be read, and carries on', () => {
+  const local = { ...memoryLocal(), read: () => { throw new Error('EACCES'); } };
+  const store = fingerprintStore(local, () => 1_000_000);
+  expect(store.all()).toEqual({});
+  expect(() => store.learned('a', { size: 1, mtimeMs: 1, hash: hashOf(1) })).not.toThrow();
+});
