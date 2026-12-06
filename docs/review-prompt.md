@@ -94,8 +94,9 @@ verdict, and no criteria in your own words.
 > File a GitHub issue only for a problem too large to fix now (after checking for an existing one, reproduced on the
 > current build, with its template and labels).
 >
-> Read the required GitHub checks (`check` and `pr-body-attribution`) on the latest commit. A missing or failing one
-> leaves the review incomplete. Run the local tests needed to reproduce findings and report any that could not run.
+> Read the required GitHub checks (`check`, `cli-windows` and `pr-body-attribution`) on the latest commit. A missing or
+> failing one leaves the review incomplete. Run the local tests needed to reproduce findings and report any that could
+> not run.
 > Re-run a failing file on its own before treating a failure as real.
 >
 > Post the review on the pull request as a comment review, and follow the same no-attribution rule in it. List the

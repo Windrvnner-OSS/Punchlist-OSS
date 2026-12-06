@@ -14,6 +14,8 @@ export type WaitingReply = {
   cmd: Command<any>;
   input: unknown;
   last?: Failure['kind'];
+  /** the words of the latest refusal, shown on the draft if the tries run out */
+  why?: string;
   tries: number;
   due: number;
   gap: number;
@@ -131,6 +133,7 @@ export class ReplyRound {
       return;
     }
     reply.last = result.error.kind;
+    reply.why = result.error.message;
     if (result.error.kind === 'conflict') return;
     // Start the next round with a different reply when the folder refused this one.
     this.hooks.waiting.delete(requestId);

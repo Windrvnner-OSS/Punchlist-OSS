@@ -40,7 +40,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-  # the unit, backend and end-to-end tests, in three groups at once
+  # the unit, backend and end-to-end tests, in ten shards at once
   unit:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -92,7 +92,7 @@ jobs:
           ps -eo pid,etime,pcpu,pmem,stat,args --sort=-pcpu | head -20
           free -m
 
-  # The standalone host, its transport, and the program that starts it.
+  # The host confirmation tests, read together from one report.
   cli:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -112,12 +112,13 @@ jobs:
       - run: node scripts/office-check.mjs
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs
-      - run: npm run cli:build
-      - run: npx vitest run tests/cli tests/host tests/app/actionConfirmation.test.ts
-      - run: node scripts/check-skipped-tests.mjs
+      # the unit shards run every other test file; this job holds the one check that needs its files in a single report
+      - run: >-
+          npx vitest run tests/host/hostConfirmation.test.ts
+          tests/host/hostLifecycle.test.ts tests/host/hostFiles.test.ts
       - run: node scripts/check-host-confirmation-tests.mjs
 
-  # The required check covers static checks, unit shards and the built program.
+  # The required check covers static checks, the unit shards and the confirmation tests.
   check:
     if: always()
     needs: [static, unit, cli]
@@ -133,11 +134,17 @@ jobs:
     name: cli-windows part (${{ matrix.part }})
     runs-on: windows-latest
     timeout-minutes: 30
-    # The end-to-end proofs are the longest files, so they run in their own job beside the rest of the host tests.
+    # The end-to-end proofs are the longest files, so they run in two timed shards of their own. The host tests run
+    # without them, and the files the confirmation check needs run together in one report
+    # (scripts/host-confirmation-tests.mjs).
     strategy:
       fail-fast: false
       matrix:
-        part: [proofs, host]
+        include:
+          - { part: proofs-1, kind: proofs, shard: 1/2 }
+          - { part: proofs-2, kind: proofs, shard: 2/2 }
+          - { part: host, kind: host }
+          - { part: guard, kind: guard }
     env:
       PUNCHLIST_GATE_DIR: out/gate/ci-cli-windows-${{ matrix.part }}
       PUNCHLIST_SOCKET_ALT_USER: '1'
@@ -149,22 +156,43 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: node --test tests/host/ciInstallOffice.spec.mjs
+      # a default PC has Windows' long-path setting off, so the runner's setting is turned off and checked
+      - name: Turn off Windows long-path support, as on a default PC
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+          "before: $((Get-ItemProperty $key).LongPathsEnabled)"
+          Set-ItemProperty -Path $key -Name LongPathsEnabled -Value 0
+          $after = (Get-ItemProperty $key).LongPathsEnabled
+          "after: $after"
+          if ($after -ne 0) { exit 1 }
+      - if: matrix.kind == 'guard'
+        run: node --test tests/host/ciInstallOffice.spec.mjs
       - run: ./scripts/ci-install-office-windows.ps1
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs
       - run: npm run cli:build
-      - if: matrix.part == 'proofs'
-        run: npx vitest run tests/host/cliProof tests/host/cliStandIn
-      - if: matrix.part == 'host'
+      - if: matrix.kind == 'proofs'
+        run: npx vitest run tests/host/cliProof tests/host/cliStandIn --shard ${{ matrix.shard }}
+      # the command-line --exclude does not reach the projects of a gate run, so the config leaves the files out
+      - if: matrix.kind == 'host'
+        env:
+          PUNCHLIST_EXCLUDE_TESTS: |-
+            tests/host/cliProof*
+            tests/host/cliStandIn*
+            tests/host/hostConfirmation.test.ts
+            tests/host/hostLifecycle.test.ts
+            tests/host/hostFiles.test.ts
+        run: npx vitest run tests/host tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts
+      - if: matrix.kind == 'guard'
         run: >-
-          npx vitest run tests/host tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts
-          --exclude 'tests/host/cliProof*' --exclude 'tests/host/cliStandIn*'
+          npx vitest run tests/host/hostConfirmation.test.ts
+          tests/host/hostLifecycle.test.ts tests/host/hostFiles.test.ts
       - run: node scripts/check-skipped-tests.mjs --scope platform
-      - if: matrix.part == 'host'
+      - if: matrix.kind == 'guard'
         run: node scripts/check-host-confirmation-tests.mjs
 
-  # The required `cli-windows` check covers both Windows parts.
+  # The required `cli-windows` check covers every Windows part.
   cli-windows:
     if: always()
     needs: [cli-windows-part]

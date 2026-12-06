@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { plainReason, sameFolder, unusable } from '../backend/teamFolderFiles';
-import { temporaryFileName } from '../backend/temporaryFile.mjs';
+import { replaceFile } from '../backend/temporaryFile.mjs';
 import { fail, ok, type Result } from '../domain/result';
 import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
 
@@ -48,19 +48,9 @@ export function settingsProblem(localPath: string): string | null {
 /** Keep the shared folder a person connected in this PC's settings.json, leaving its other settings as they are. */
 export function saveSharedFolder(localPath: string, folder: string) {
   const file = path.join(localPath, 'settings.json');
-  const temporary = temporaryFileName(file);
   const now = readSettings(file);
   fs.mkdirSync(localPath, { recursive: true });
-  // Force the working file to disk before it replaces the settings (#217).
-  try {
-    fs.writeFileSync(temporary, JSON.stringify({ ...now, sharedFolder: folder }, null, 2), { flush: true });
-    fs.renameSync(temporary, file);
-  } catch (error) {
-    try {
-      fs.rmSync(temporary, { force: true });
-    } catch { /* Report the settings write failure even if the working file is held. */ }
-    throw error;
-  }
+  replaceFile(file, JSON.stringify({ ...now, sharedFolder: folder }, null, 2));
 }
 
 /** A switch is refused if the old backend is still saving at this deadline. */

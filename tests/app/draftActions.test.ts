@@ -114,7 +114,9 @@ describe('the request a draft action', () => {
     for (const n of [1, 3, 7, 1500]) {
       const question = questionAt(store, dealId, n);
       const result = await RequestQuestionDraft.run(store, { dealId, questionId: question.id });
-      expect(result).toEqual({ ok: true, value: { questionId: question.id, outcome: expectedOutcome(n) } });
+      expect(result).toMatchObject({ ok: true, value: { questionId: question.id, outcome: expectedOutcome(n) } });
+      // a failed draft always says why
+      if (expectedOutcome(n) === 'failed') expect(result.ok && result.value.error).toBeTruthy();
     }
     expect(questionAt(store, dealId, 1).draft).toMatchObject({ status: 'found', text: DRAFT });
   });
@@ -155,7 +157,9 @@ describe('the request a draft action', () => {
     const dealId = await largeDeal(store, 50);
     const question = questionAt(store, dealId, 2);
     const result = await RequestQuestionDraft.run(store, { dealId, questionId: question.id });
-    expect(result).toEqual({ ok: true, value: { questionId: question.id, outcome: 'failed' } });
+    expect(result).toMatchObject({
+      ok: true, value: { questionId: question.id, outcome: 'failed', error: expect.stringContaining('boom') },
+    });
     expect(store.get().questions[question.id].draft?.status).toBe('failed');
   });
 });
@@ -215,11 +219,32 @@ describe('the draft all action', { timeout: 60_000 }, () => {
   it('returns no entries when nothing is left to draft', async () => {
     const store = make();
     const dealId = await largeDeal(store, 20);
-    expect((await DraftAll.run(store, { dealId })).ok).toBe(true);
+    const first = await DraftAll.run(store, { dealId });
+    expect(first.ok).toBe(true);
+    // only a question that found nothing, or failed, is asked again: new documents may answer it
+    const unanswered = new Set((first.ok ? first.value : [])
+      .filter((entry) => entry.outcome === 'noAnswer' || entry.outcome === 'failed').map((entry) => entry.questionId));
     const again = await DraftAll.run(store, { dealId });
-    const left = again.ok ? again.value.filter((entry) => entry.outcome !== 'failed') : [];
+    const left = again.ok ? again.value.filter((entry) => !unanswered.has(entry.questionId)) : [];
     expect(left).toEqual([]);
     expect(store.get().ui.batch).toBeNull();
+  });
+
+  it('asks again exactly the questions that found nothing or failed, and carries why a draft failed', async () => {
+    const store = make();
+    const dealId = await largeDeal(store, 20);
+    const first = await DraftAll.run(store, { dealId });
+    const entries = first.ok ? first.value : [];
+    const unanswered = entries.filter((entry) => entry.outcome === 'noAnswer' || entry.outcome === 'failed');
+    expect(unanswered.length).toBeGreaterThan(3);
+    for (const entry of entries.filter((one) => one.outcome === 'failed')) expect(entry.error).toBeTruthy();
+    for (const entry of entries.filter((one) => one.outcome === 'noAnswer')) {
+      const question = store.get().questions[entry.questionId];
+      expect([question.response, question.draft?.text]).toEqual(['', '']);
+    }
+    const again = await DraftAll.run(store, { dealId });
+    const askedAgain = (again.ok ? again.value : []).map((entry) => entry.questionId).sort();
+    expect(askedAgain).toEqual(unanswered.map((entry) => entry.questionId).sort());
   });
 
   it('marks what a stop left undone as skipped', async () => {

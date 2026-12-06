@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
-import { handshake, readFrames, WIRE_VERSION } from '../../src/host/socketFrames';
+import { receivePublicHello } from '../../src/host/publicHello';
+import { readFrames } from '../../src/host/socketFrames';
 import { processTimeout } from './hostLifecycleHarness';
 // @ts-expect-error The fixture builder is a standalone JavaScript script.
 import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
@@ -116,9 +117,8 @@ test('a client survives a host that drops it while the handshake is written', as
   try {
     for (let attempt = 0; attempt < 300; attempt += 1) {
       const peer = await connectLocal(endpoint);
-      await handshake(peer, readFrames(peer), {
-        kind: 'hello', version: WIRE_VERSION, installId: 'fixture', epoch: null,
-      }).catch(() => undefined);
+      await receivePublicHello(peer, readFrames(peer), 'fixture', async () => Buffer.alloc(32))
+        .catch(() => undefined);
       peer.destroy();
     }
   } finally {

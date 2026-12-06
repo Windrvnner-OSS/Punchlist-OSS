@@ -85,6 +85,7 @@ import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
 import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { withdrawRemovedUndo } from './undoNotice';
+import { endedError } from './draftEnded';
 
 type Listener = (s: State) => void;
 
@@ -897,11 +898,11 @@ export class Store {
     this.showEffectResult(follow, kept, result);
     if (!kept || result.ok) return false;
     if (NOT_YET.has(result.error.kind)) {
-      this.waitReply(opId, command, follow.input, result.error.kind);
+      this.waitReply(opId, command, follow.input, result.error.kind, 1, result.error.message);
       return true;
     }
     if (result.error.kind !== 'rejected') return false;
-    await this.holdReply(opId, command, follow.input, result.error.kind);
+    await this.holdReply(opId, command, follow.input, result.error);
     this.sayHeld(opId, follow.input, result.error); // Said once held, so the notice counts it.
     return true;
   }
@@ -991,7 +992,7 @@ export class Store {
    * Kept replies whose tries ran out, by request: the draft shows as failed, and Retry on it (or the app connecting again) writes
    * this text rather than asking the model again. Their entries stay pending in the journal, so the next start writes them too.
    */
-  private stoppedReplies = new Map<string, { cmd: Command<any>; input: unknown; last?: Failure['kind']; entries: string[] }>();
+  private stoppedReplies = new Map<string, { cmd: Command<any>; input: unknown; last?: Failure['kind']; why?: string; entries: string[] }>();
   /** whether the draft of this request has text kept for Retry to write */
   hasKeptReply(requestOpId: string): boolean { return this.stoppedReplies.has(requestOpId); }
   /** Retry on a draft whose kept text could not be saved: its tries start again, at once. */
@@ -1002,7 +1003,7 @@ export class Store {
     this.endedRequests.delete(requestOpId);                                          // shown as being written again
     const shown = Object.values(this.state.questions).filter((q) => q.draft?.opId === requestOpId);
     if (shown.length) this.set({ ...this.state, questions: { ...this.state.questions, ...Object.fromEntries(shown.map((q) => [q.id, { ...q, draft: { ...q.draft!, status: 'pending' as const } }])) } });
-    this.waitReply(requestOpId, w.cmd, w.input, w.last, 0);                          // its five tries start again, the first at once
+    this.waitReply(requestOpId, w.cmd, w.input, w.last, 0, w.why);                          // its five tries start again, the first at once
   }
   private readonly replyRound = new ReplyRound(this, {
     waiting: this.waitingReplies,
@@ -1020,14 +1021,14 @@ export class Store {
    * stays pending in this PC's journal, so if the app is closed first the next start writes it (`resumeReplies`). It ends once
    * written, or once its plan finds nothing to write (the request was superseded or discarded) or is refused for good.
    */
-  private waitReply(requestOpId: string, cmd: Command<any>, input: unknown, last: Failure['kind'] | undefined, tries = 1) {
+  private waitReply(requestOpId: string, cmd: Command<any>, input: unknown, last: Failure['kind'] | undefined, tries = 1, why?: string) {
     if (this.waitingReplies.has(requestOpId)) return;
     // each reply keeps its own count and gaps (5, 10, 20, 40 seconds after its first try), whatever else is waiting;
     // one not tried yet (after a restart, or Retry) is due at once
     const first = this.replyWait.first;
     const due = this.now() + (tries ? first : 0);
     const gap = tries ? Math.min(first * 2, this.replyWait.max) : first;
-    this.waitingReplies.set(requestOpId, { cmd, input, last, tries, due, gap });
+    this.waitingReplies.set(requestOpId, { cmd, input, last, why, tries, due, gap });
     this.liveRequests.add(requestOpId); this.pulse();
     // a budget of one try is spent by the try that just failed: no second attempt is scheduled
     if (!this.quiescing && tries >= control.limits.replyTries) {
@@ -1044,7 +1045,7 @@ export class Store {
     const w = this.waitingReplies.get(requestOpId); if (!w) return;
     const key = replyKey(w.input); const entries = [...this.unwritten].filter(([, k]) => k === key).map(([id]) => id);
     for (const id of entries) this.unwritten.delete(id);                             // left pending in the journal, for the next start
-    this.stoppedReplies.set(requestOpId, { cmd: w.cmd, input: w.input, last: w.last, entries });
+    this.stoppedReplies.set(requestOpId, { cmd: w.cmd, input: w.input, last: w.last, why: w.why, entries });
     this.endWait(requestOpId);
   }
   private endWait(requestOpId: string) {
@@ -1120,14 +1121,15 @@ export class Store {
    * this text once the question is settled, and the reply's entry stays pending in this PC's journal for the next start
    * (written here if no try of it got one).
    */
-  private async holdReply(requestOpId: string, cmd: Command<any>, input: unknown, last: Failure['kind']) {
+  private async holdReply(requestOpId: string, cmd: Command<any>, input: unknown, error: Failure) {
     await this.keepReply(cmd, input);
-    if (!this.waitingReplies.has(requestOpId)) this.waitingReplies.set(requestOpId, { cmd, input, last, tries: 0, due: Infinity, gap: 0 });
-    else this.waitingReplies.get(requestOpId)!.last = last;
+    const refusal = { last: error.kind, why: error.message };
+    if (!this.waitingReplies.has(requestOpId)) this.waitingReplies.set(requestOpId, { cmd, input, ...refusal, tries: 0, due: Infinity, gap: 0 });
+    else Object.assign(this.waitingReplies.get(requestOpId)!, refusal);
     this.stopReply(requestOpId);
   }
   private async holdWaitingReply(id: string, reply: WaitingReply, error: Failure) {
-    await this.holdReply(id, reply.cmd, reply.input, error.kind);
+    await this.holdReply(id, reply.cmd, reply.input, error);
     this.sayHeld(id, reply.input, error);
   }
 
@@ -1233,7 +1235,7 @@ export class Store {
    * question, or with RecoverDrafts when the deal is next loaded.
    */
   private shownQuestion(q: Question): Question {
-    return q.draft?.status === 'pending' && q.draft.opId && this.endedRequests.has(q.draft.opId) ? { ...q, draft: { ...q.draft, status: 'failed' } } : q;
+    return q.draft?.status === 'pending' && q.draft.opId && this.endedRequests.has(q.draft.opId) ? { ...q, draft: { ...q.draft, status: 'failed', error: endedError(q.draft.error, this.stoppedReplies.get(q.draft.opId)?.why) } } : q;
   }
   private endRequest(opId: string) {
     this.endedRequests.add(opId);
