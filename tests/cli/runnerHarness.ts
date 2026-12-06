@@ -82,7 +82,7 @@ export const rows: TypedRow[] = [
   { name: 'undo', aliases: [], entries: ['Undo'] },
   { name: 'add docs', aliases: [], entries: ['AttachSelectedFile'] },
   { name: 'edit', aliases: [], entries: ['EditThing'] },
-  { name: 'open', aliases: [], entries: ['OpenDeal'], planned: true },
+  { name: 'open', aliases: [], entries: [] },
 ];
 export const positionals = {
   Undo: ['opId'],

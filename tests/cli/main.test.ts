@@ -272,7 +272,8 @@ test('help prints without connecting for the top, a command, help <command>, and
   const never = () => { throw new Error('connected'); };
   const base = { home: '/nonexistent', pageSize: 25, rows, descriptions, positionals, io, connect: never as never };
   expect(await run({ ...base, argv: ['--help'] })).toBe(0);
-  expect(out.join('')).toContain('open <deal>');
+  const openLines = out.join('').split('\n').filter((line) => /^ +open\b/.test(line));
+  expect(openLines).toEqual([expect.stringMatching(/^ +open <deal> +Use a deal/)]);
   out.length = 0;
   expect(await run({ ...base, argv: ['questions', '--help'] })).toBe(0);
   expect(out.join('')).toContain('Usage: punchlist questions');

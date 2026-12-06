@@ -8,7 +8,9 @@ import { typedNameOf } from '../cli/proof/program';
 const office = test.skipIf(!hasHostOffice);
 
 /** Typed names the proof leaves to other tests, each with the reason (nothing is left out silently). */
-const LEFT_OUT: Record<string, string> = {};
+const LEFT_OUT: Record<string, string> = {
+  open: 'tests/cli/builtProgram.test.ts opens a numbered deal and reads its questions from the running host.',
+};
 
 /** The first words of every program call the proof scenarios make, read from their source. */
 function calledNames(): Set<string> {
