@@ -71,12 +71,12 @@ describe('the checklist as it stands', () => {
     recs.d1 = recs.d1.filter((r) => !cited.has(r.docId));
     const after = val(await s.ai.checklist('d1')).find((r) => r.id === 'c1')!; expect([after.result, after.sources]).toEqual(['unsettled', undefined]);
   });
-  it('a gap names apart a document given for it that has no readable text, as not read, and does not count it', async () => {
+  it('a gap lists a scanned document given for it among its documents, as it does any other, since the model was sent the file', async () => {
     const SC = doc(4, 'Decommissioning bond.pdf', { words: [] });                                         // a scan: indexed, but with no text to read
     const s = setup(script, { d1: [FA, TS, IM, SC] }, { shared: new Mem(), installId: 'pc', checklist: LIST }); await deal(s.repo); val(await s.ai.firstPass('d1'));
     const c3 = val(await s.ai.checklist('d1')).find((r) => r.id === 'c3')!; const sent = s.calls.filter((c) => itemsIn(c).some((it) => it.text.includes('decommissioning'))).flatMap((c) => c.files.map((f) => fromStoreName(f.name)!.name));
     expect(c3.result).toBe('gap'); expect(sent).toContain(SC.name);
-    expect(c3.unread).toEqual([{ docId: SC.docId, name: SC.name }]); expect(c3.docs.some((d) => d.docId === SC.docId)).toBe(false); expect(c3.docs.length).toBeGreaterThan(0);
+    expect(c3).not.toHaveProperty('unread'); expect(c3.docs).toContainEqual({ docId: SC.docId, name: SC.name });
   });
   it('a satisfied item says where it was settled: the document, the page and the passage; an "ok" with no place a person can open is sent back, and if it still has none the item is left not settled, with the reason', async () => {
     const one = () => ({ broad: [{ id: 'c1', text: 'The credit agreement is in the data room' }, { id: 'c2', text: 'The sponsor is named in the credit agreement' }, { id: 'c3', text: 'The lock-up ratio is stated' }], product: [], sector: [] });

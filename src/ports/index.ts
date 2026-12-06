@@ -286,8 +286,6 @@ export interface ChecklistRow {
   findingId?: string;
   need?: string;
   docs: { docId: string; name: string }[];
-  /** on a gap: documents given for it with no readable text (scans, most often), so not read and not in `docs` */
-  unread?: { docId: string; name: string }[];
   sources?: ChecklistSource[];
   why?: string;
   at?: string;

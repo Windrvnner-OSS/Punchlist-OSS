@@ -533,6 +533,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - For deal document analysis, send PDFs whole so the model can read the pages directly. PDF checklist uploads are
   disabled until the model can read the original PDF during import (#118). If a service refuses a PDF as too large,
   the planned fallback is to send sections of up to 200 pages with a 10-page overlap (#119).
+- Decision: A scanned PDF is sent to the model when the model or service can read it (#1661). No text is
+  extracted from page images in the app.
 - The model service sits behind one connector interface, chosen by `models.service`.
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
