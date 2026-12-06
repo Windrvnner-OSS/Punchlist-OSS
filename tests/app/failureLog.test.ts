@@ -6,9 +6,9 @@ vi.mock('../../src/control', async (original) => {
   return { ...real, control: { ...real.control, debug: { failureLog: true, failureLogBytes: 900 } } };
 });
 
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
@@ -57,7 +57,7 @@ describe('the failure log', () => {
     const ids = { next: (prefix: string) => `${prefix}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
     const store = new Store({
       repo: memRepo(clock.now, disk()), ai: { ...mockAi(opts), draft: async () => ({ ok: false, error: failure }) },
-      docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null }, sheets: csvCodec, session: mockSession(opts),
+      docs: mockDocuments(opts), fs: {}, sheets: csvCodec, session: mockSession(opts),
       local: new MemoryLocal(), clock, ids,
     });
     await store.boot();
