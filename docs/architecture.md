@@ -106,7 +106,7 @@ are read and applied in batches, with one state publication per batch.
   `planned` until every command it names is public; `entryFor` picks the entry a call runs from the ids and flags typed,
   never one that is not public yet), and an `mcp` flag in the policy list. A caller may send the `rev`
   a read returned as `base`; `src/app/staleBase.ts` compares it inside the record queue, right before planning, and
-  refuses a command that cannot compare it. `tests/app/coverage/` lists public workflow coverage.
+  refuses a command that cannot compare it. `EditDeal` compares it when its preview observes the deal, so a deal edit whose deal this host has seen change is refused before a receipt is issued, and the receipt's own guard refuses a write over a change that arrives later. `tests/app/coverage/` lists public workflow coverage.
   `ACTIONS` (`src/app/actions/all.ts`) lists actions. `CATALOG` (`src/app/catalog.ts`) collects commands and actions,
   each marked by `kind`. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
   `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`, `ListFamilies`)
@@ -241,6 +241,12 @@ starting another host. An invalid proof or unreadable key refuses the connection
 48 MiB per frame before the line feed. File staging sends the whole file in decoded chunks of up to 32 MiB, and
 replies keep their existing payloads, including the full worksheet for `ReadSheet` without a range (#1884).
 
+The socket lifecycle method `host.stop` uses a lifecycle hello: the host checks the install identity and proof but
+not the catalog version, so it can stop a host with a different catalog version that still supports that method.
+A lifecycle connection may send only `host.stop`. The method works in setup mode and runs outside folder admission.
+It acknowledges first, then drains work and completes after releasing the endpoint. A second stop during the drain
+is a no-op.
+
 `src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. `team` uses the configured
 shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
 authoritative until its admitted work drains. The host sends the folder switch reply before retiring that runtime,
@@ -253,11 +259,16 @@ updates without an attached CLI. Shutdown stops intake, drains pending writes an
 `SignIn` accepts exactly one of `status`, `key`, `sso`, or `callback`. The CLI reads keys and pasted callback URLs
 from hidden input or stdin. The host shares one token holder with the model connector across folder changes. A refused
 key check keeps the active credential, and catalog results and the journal never retain either secret.
+The host wraps an admitted caller in `holder.withRequest` so a call admitted while signed in can wait after its
+credential is refused or expires locally. `withoutSignInRequest` keeps background work out of that scope.
+When a request begins waiting, the host sends a `waitingForSignIn` frame with its request ID. The CLI prints
+one stderr notice while the request is pending. The shared-check wait cap still applies, and the connection's
+abort signal ends the wait.
 
-For a ChatGPT account, `login --sso` starts one pending authorization and returns its link. A newer attempt replaces
-it. The loopback callback or `login --callback` can complete the attempt. The host keeps the account session in memory
-only and renews it from the refresh token. When a sign-in succeeds, the caller waits for the Store to load the session
-before another command can use it. `Model` reports the available tiers and saves a preferred tier locally.
+For a ChatGPT or configured North account, `login --sso` starts a pending authorization and returns its link. A newer
+browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host keeps the session
+in memory only and renews it from the refresh token. When sign-in succeeds, the caller waits for the Store to load
+the session before another command can use it. `Model` reports the available tiers and saves a preferred tier locally.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.

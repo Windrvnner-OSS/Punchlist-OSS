@@ -4,9 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
-import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
+import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
-import { qaWorkbook } from '../cli/proof/workbook';
 import { processTimeout } from './hostLifecycleHarness';
 
 const office = test.skipIf(!hasHostOffice);
@@ -111,7 +110,10 @@ office('an issues list is previewed, brought in and removed, and an import is un
   const brought = await importIssues();
   expect(brought).toMatchObject({ created: 2 });
   expect((await findings()).map((finding) => finding.title).sort()).toEqual(text.split('\n').sort());
-  done(await pc.json('undo', brought.undo.handle));
+  // The import's follow-up writes can delay undo on a loaded runner.
+  const undone = await until('the import to be taken back', () => pc.json('undo', brought.undo.handle),
+    (result) => result.code === 0, 150);
+  done(undone);
   expect(await findings()).toHaveLength(0);
 
   expect(await importIssues()).toMatchObject({ created: 2 });

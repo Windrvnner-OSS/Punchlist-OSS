@@ -213,6 +213,15 @@ test('mark questions --seen takes the question ids as words', () => {
   expect(result).toMatchObject({ ok: true, value: { input: { dealId: 'd_1', questions: ['q_1', 'q_2'] } } });
 });
 
+test('a typed word for a number property is a number, and one that is not a number is refused', () => {
+  const spec = { positionals: ['noticeId'] };
+  expect(build(schemaOf('DismissNotice'), ['12'], spec)).toEqual({ ok: true, value: { noticeId: 12 } });
+  expect(build(schemaOf('DismissNotice'), ['twelve'], spec)).toMatchObject({ ok: false });
+  // a number too long to be exact is refused, never rounded onto a different record
+  expect(build(schemaOf('DismissNotice'), ['3.00000000000000001'], spec)).toMatchObject({ ok: false });
+  expect(build(filtered, ['--page', '2.0000000000000000001'], {}, 'd_1')).toMatchObject({ ok: false });
+});
+
 test('an object flag never takes only the first object from a supplied array', () => {
   const schema = { properties: { range: { type: 'object' } } };
   expect(build(schema, ['--range', '[{"start":1},{"start":2}]'])).toMatchObject({

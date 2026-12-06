@@ -41,14 +41,16 @@ function proofFor(key: Buffer, challenge: string, host: Omit<PublicHostHello, 'p
     .digest();
 }
 
+/** Answers a client's hello and says whether it is a lifecycle client, which may only stop the host. */
 export function answerPublicHello(peer: Duplex, frames: AsyncIterator<WireFrame>, host: PublicProofHost) {
   return withinHelloDeadline(async () => {
     const incoming = await nextHello(frames);
     if (incoming.kind !== 'publicClientHello') throw new Error('Expected a public client hello.');
-    validateHelloIdentity(incoming, host.installId);
+    validateHelloIdentity(incoming, host.installId, incoming.lifecycle === true);
     const { installId, epoch } = host;
     const hello = { kind: 'publicHostHello', version: WIRE_VERSION, installId, epoch } as const;
     await writeFrame(peer, { ...hello, proof: proofFor(host.key, incoming.challenge, hello).toString('hex') });
+    return incoming.lifecycle === true;
   });
 }
 
@@ -57,18 +59,21 @@ export function receivePublicHello(
   frames: AsyncIterator<WireFrame>,
   installId: string,
   readKey: ReadKey,
+  lifecycle?: true,
 ): Promise<PublicHostHello> {
   let verifying = false;
   return withinHelloDeadline(async (signal) => {
     const challenge = randomBytes(32).toString('hex');
     const [remote, writeFailure] = await Promise.all([
       nextHello(frames),
-      writeFrame(peer, { kind: 'publicClientHello', version: WIRE_VERSION, installId, challenge })
+      writeFrame(peer, {
+        kind: 'publicClientHello', version: WIRE_VERSION, installId, challenge, ...(lifecycle ? { lifecycle } : {}),
+      })
         .then(() => null, (error: unknown) => error),
     ]);
     if (writeFailure) throw writeFailure;
     if (remote.kind !== 'publicHostHello') throw new Error('Expected a public host hello.');
-    validateHelloIdentity(remote, installId);
+    validateHelloIdentity(remote, installId, lifecycle === true);
     verifying = true;
     const key = await readKey(signal).catch(() => { throw invalidProof(); });
     const proof = Buffer.from(remote.proof, 'hex');

@@ -6,7 +6,7 @@ import type { Duplex } from 'node:stream';
 import { restrictPipeToCurrentUser } from './windowsPipeAccess';
 
 export interface LocalListener {
-  close(): Promise<void>;
+  close(released?: () => Promise<void>): Promise<void>;
 }
 
 export function connectLocal(endpoint: string): Promise<Duplex> {
@@ -85,7 +85,12 @@ async function listenWindowsPipe(endpoint: string, accept: (peer: Duplex) => voi
     throw error;
   }
   restricted = true;
-  return { close: () => closeServer(server) };
+  return { close: (released) => releaseListener(server, released) };
+}
+
+/** Stop listening before notifying final peers, then wait for those connections to close. */
+async function releaseListener(server: Server, released?: () => Promise<void>): Promise<void> {
+  await Promise.all([closeServer(server), released?.()]);
 }
 
 export async function listenLocal(endpoint: string, accept: (peer: Duplex) => void): Promise<LocalListener> {
@@ -109,12 +114,11 @@ export async function listenLocal(endpoint: string, accept: (peer: Duplex) => vo
     throw error;
   }
   return {
-    async close() {
-      try {
-        await closeServer(server);
-      } finally {
+    close(released) {
+      return releaseListener(server, async () => {
         await closeServer(ownership);
-      }
+        await released?.();
+      });
     },
   };
 }

@@ -1,4 +1,5 @@
 import type { Readable, Writable } from 'node:stream';
+import { StopHost, type HostStopOutcome } from '../app/actions/stopHost';
 import type { ConfirmationAnswer, ConfirmationPreview } from '../app/actionConfirmation';
 import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
 import type { HostConnection } from '../host/connect';
@@ -20,6 +21,7 @@ import {
 import { stageFileAtPath } from '../host/stageFile';
 import { hostedIntakeRequired } from '../app/intakeFile';
 import { EXIT, type DealLabel } from './output';
+import { runStopHost } from './stopHost';
 import { readSecret } from './prompt';
 import { reporter, wantsJson, type Reporter } from './report';
 import { indexRows, resolveWords, type TypedRow } from './resolve';
@@ -42,7 +44,8 @@ interface Deps {
   /** The property names each catalog entry's typed words fill, in order. */
   positionals: Readonly<Record<string, readonly string[]>>;
   io: { stdin: Readable & { isTTY?: boolean }; stdout: Writable; stderr: Writable };
-  connect(): Promise<Result<CatalogClient>>;
+  connect(onSignInWait: () => void): Promise<Result<CatalogClient>>;
+  stopHost?(restart: boolean): Promise<Result<HostStopOutcome>>;
 }
 
 const SHORT = { c: 'continue', f: 'file', h: 'help', m: 'model', s: 'chat' };
@@ -50,7 +53,7 @@ const GLOBAL_FLAGS = ['deal', 'format', 'approve', 'base', 'file', 'help'];
 /** Deleting a deal needs a person at a terminal, and has no Undo (decisions #1739). */
 const TERMINAL_ONLY = ['DeleteDeal'];
 
-interface Command {
+export interface Command {
   row: TypedRow;
   args: Parsed;
   preset: Record<string, string>;
@@ -329,7 +332,7 @@ async function openDeal(context: Context): Promise<number> {
 const staleFix = 'Run the command again without --approve to get a new receipt.';
 
 async function approve(deps: Deps, receipt: string, report: Reporter): Promise<number> {
-  const connected = await deps.connect();
+  const connected = await deps.connect(report.signInWait);
   if (!connected.ok) return report.show('approve', null, connected);
   const result = await connected.value.confirm(receipt, { kind: 'approve' });
   const gone = !result.ok && result.error.kind === 'notFound';
@@ -477,7 +480,10 @@ function withoutSelectors(deps: Deps, row: TypedRow, args: Parsed): Parsed {
 }
 
 async function execute(deps: Deps, command: Command, report: Reporter): Promise<number> {
-  const connected = await deps.connect();
+  if (command.row.entries.includes(StopHost.name)) {
+    return runStopHost(command, report, schemaOf(deps, StopHost.name), deps.stopHost);
+  }
+  const connected = await deps.connect(report.signInWait);
   if (!connected.ok) return report.show(command.row.name, null, connected);
   const context: Context = { ...command, deps, report, client: connected.value };
   const { args } = command;

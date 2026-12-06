@@ -23,7 +23,7 @@ vi.mock(import('../../src/control'), async (importOriginal) => {
 });
 
 const key = 'sk-test-CANARY';
-const signedOut = { signedIn: false, sso: false, apiKey: true };
+const signedOut = { signedIn: false, waiting: false, sso: false, apiKey: true };
 const signedIn = { ...signedOut, signedIn: true };
 const headlessSignIn = (holder = tokenHolder({ waitMs: 0 })) =>
   hostSignIn({ holder, validate: async () => ok(undefined) });
@@ -212,7 +212,9 @@ test('the public entry neither echoes nor retains the key', async () => {
 
 const address = 'http://127.0.0.1:1455/auth/callback?code=secret-code-9&state=abc';
 const accountSignIn = (over: Partial<AiSignIn> = {}): AiSignIn => ({
-  status: async () => ok({ signedIn: false, sso: true, apiKey: false, link: 'https://auth.example.test/go?state=abc' }),
+  status: async () => ok({
+    signedIn: false, waiting: false, sso: true, apiKey: false, link: 'https://auth.example.test/go?state=abc',
+  }),
   signIn: async () => ok(undefined),
   paste: async () => fail({ kind: 'invalid', message: 'no key' }),
   ...over,
@@ -223,7 +225,7 @@ test('SignIn takes the pasted address as the one operation, and the status carri
   const signin = accountSignIn({
     async status() {
       const link = taken ? undefined : 'https://auth.example.test/go?state=abc';
-      return ok({ signedIn: !!taken, sso: true, apiKey: false, link });
+      return ok({ signedIn: !!taken, waiting: false, sso: true, apiKey: false, link });
     },
     async complete(value) {
       taken = value;
@@ -234,7 +236,7 @@ test('SignIn takes the pasted address as the one operation, and the status carri
     const started = await session.dispatch(request({ sso: true }));
     expect(started).toMatchObject({ ok: true, value: { data: { link: 'https://auth.example.test/go?state=abc' } } });
     expect(await session.dispatch(request({ callback: address }))).toEqual(action({
-      signedIn: true, sso: true, apiKey: false,
+      signedIn: true, waiting: false, sso: true, apiKey: false,
     }));
     expect(taken).toBe(address);
     for (const input of [{ callback: address, sso: true }, { callback: address, key }, { callback: '' }]) {
@@ -272,7 +274,7 @@ test('a malformed address is refused without echoing it', async () => {
 
 test('a link that is not a web address is not passed on', async () => {
   const signin = accountSignIn({
-    status: async () => ok({ signedIn: false, sso: true, apiKey: false, link: 'javascript:alert(1)' }),
+    status: async () => ok({ signedIn: false, waiting: false, sso: true, apiKey: false, link: 'javascript:alert(1)' }),
   });
   await withSignIn(signin, async (session) => {
     const reply = await session.dispatch(request({ status: true }));
