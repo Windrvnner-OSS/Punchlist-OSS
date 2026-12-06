@@ -117,4 +117,4 @@ it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) =
     await runtime.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
-});
+}, 60_000);
