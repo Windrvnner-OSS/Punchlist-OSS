@@ -38,3 +38,22 @@ test('no LibreOffice starts nothing', async () => {
   const { install } = profile();
   expect(await launchArgs({ ...install, soffice: () => null })).toBeNull();
 });
+
+// A LibreOffice reachable only through PATH starts the host: the real search runs, not a replaced one.
+test('a LibreOffice found only on PATH is passed to the host', async () => {
+  const { home } = profile();
+  const onPath = '/opt/tools/soffice';
+  const exists = (name: string) => name === onPath;
+  const env = { PUNCHLIST_HOME: home, PATH: '/opt/tools' };
+  const install = resolveInstall({ appData: home, env, platform: 'linux', exists });
+  expect(await launchArgs(install)).toEqual([path.resolve(home), onPath, 'setup']);
+});
+
+// A PATH folder reached through a link and `..` is passed as written: resolving it as text would change its target.
+test('the LibreOffice path found on PATH is not rewritten by the launcher', async () => {
+  const { home } = profile();
+  const exists = (name: string) => name === '/opt/link/../soffice';
+  const env = { PUNCHLIST_HOME: home, PATH: '/opt/link/..' };
+  const install = resolveInstall({ appData: home, env, platform: 'linux', exists });
+  expect((await launchArgs(install))?.[1]).toBe('/opt/link/../soffice');
+});
