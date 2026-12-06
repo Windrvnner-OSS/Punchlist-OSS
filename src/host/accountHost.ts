@@ -82,82 +82,96 @@ function openAttempt(
 export function accountHost(
   holder: TokenHolder, flow: AccountFlow, deadline = () => AbortSignal.timeout(SIGN_IN_WAIT_MS),
 ): AccountHost {
-  let attempt: Attempt | undefined;
-  let problem: string | undefined;
-  let renewal: ReturnType<typeof setTimeout> | undefined;
-  let retry: ReturnType<typeof setTimeout> | undefined;
-  let closed = false;
+  return new Account(holder, flow, deadline);
+}
+
+class Account implements AccountHost {
+  private attempt: Attempt | undefined;
+  private failure: string | undefined;
+  private renewal: ReturnType<typeof setTimeout> | undefined;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private closed = false;
+
+  constructor(
+    private readonly holder: TokenHolder,
+    private readonly flow: AccountFlow,
+    private readonly deadline: () => AbortSignal,
+  ) {}
 
   /** A temporary outage starts another renewal cycle without a new browser approval (#1892). */
-  function retryRenewal() {
+  private retryRenewal() {
     // Waiting requests stay waiting: the refresh token is kept and the timer, not a new request, drives the retry.
-    holder.expectRenewal(flow.hasRefresh());
-    retry = setTimeout(() => {
-      retry = undefined;
-      void host.renew();
+    this.holder.expectRenewal(this.flow.hasRefresh());
+    this.retry = setTimeout(() => {
+      this.retry = undefined;
+      void this.renew();
     }, control.timings.aiRetryWait).unref();
   }
 
-  function finishAttempt(mine: Attempt, credential?: Credential, error?: unknown) {
-    if (attempt !== mine) return false;
-    attempt = undefined;
+  private finishAttempt(mine: Attempt, credential?: Credential, error?: unknown) {
+    if (this.attempt !== mine) return false;
+    this.attempt = undefined;
     if (!credential && error instanceof RefreshUnavailable) {
-      retryRenewal();
+      this.retryRenewal();
       return false;
     }
     if (!credential) {
-      problem = `Signing in to ${SERVICE} with the account did not work.`;
-      holder.expectRenewal(false);
+      this.failure = `Signing in to ${SERVICE} with the account did not work.`;
+      this.holder.expectRenewal(false);
       // Release this attempt's callers, but allow a later call to ask for renewal again.
-      holder.giveUp();
-      holder.tryAgain();
+      this.holder.giveUp();
+      this.holder.tryAgain();
       return false;
     }
-    holder.set(credential.token, credential);
-    holder.expectRenewal(!closed && flow.hasRefresh());
-    clearTimeout(renewal);
-    renewal = closed ? undefined : renewAt(credential, () => void host.renew());
+    this.holder.set(credential.token, credential);
+    this.holder.expectRenewal(!this.closed && this.flow.hasRefresh());
+    clearTimeout(this.renewal);
+    this.renewal = this.closed ? undefined : renewAt(credential, () => void this.renew());
     return true;
   }
 
-  const host: AccountHost = {
-    async start() {
-      if (closed) return false;
-      clearTimeout(retry);
-      retry = undefined;
-      // Do not interrupt a refresh exchange for another request to use the same rotating token.
-      if (attempt?.started && !attempt.link && flow.hasRefresh()) return attempt.started;
-      attempt?.controller.abort();
-      const mine: Attempt = { controller: new AbortController() };
-      attempt = mine;
-      problem = undefined;
-      return openAttempt(mine, flow, deadline(), (credential, error) => finishAttempt(mine, credential, error));
-    },
-    async complete(address) {
-      const pending = attempt;
-      if (!pending?.submit?.(address)) return false;
-      return (await pending.done) === true;
-    },
-    link: () => attempt?.link,
-    problem: () => problem,
-    async renew() {
-      // with no refresh token kept there is nothing to renew, and a sign-in waits for someone to ask for it
-      if (!closed && !attempt && !retry && flow.hasRefresh()) await host.start();
-    },
-    cancel() {
-      holder.expectRenewal(false);
-      clearTimeout(renewal);
-      clearTimeout(retry);
-      retry = undefined;
-      attempt?.controller.abort();
-      attempt = undefined;
-      problem = undefined;
-      flow.forget();
-    },
-    close() {
-      closed = true;
-      host.cancel();
-    },
+  start = async () => {
+    if (this.closed) return false;
+    clearTimeout(this.retry);
+    this.retry = undefined;
+    // Do not interrupt a refresh exchange for another request to use the same rotating token.
+    if (this.attempt?.started && !this.attempt.link && this.flow.hasRefresh()) return this.attempt.started;
+    this.attempt?.controller.abort();
+    const mine: Attempt = { controller: new AbortController() };
+    this.attempt = mine;
+    this.failure = undefined;
+    const finish = (credential?: Credential, error?: unknown) => this.finishAttempt(mine, credential, error);
+    return openAttempt(mine, this.flow, this.deadline(), finish);
   };
-  return host;
+
+  complete = async (address: string) => {
+    const pending = this.attempt;
+    if (!pending?.submit?.(address)) return false;
+    return (await pending.done) === true;
+  };
+
+  link = () => this.attempt?.link;
+
+  problem = () => this.failure;
+
+  renew = async () => {
+    // with no refresh token kept there is nothing to renew, and a sign-in waits for someone to ask for it
+    if (!this.closed && !this.attempt && !this.retry && this.flow.hasRefresh()) await this.start();
+  };
+
+  cancel = () => {
+    this.holder.expectRenewal(false);
+    clearTimeout(this.renewal);
+    clearTimeout(this.retry);
+    this.retry = undefined;
+    this.attempt?.controller.abort();
+    this.attempt = undefined;
+    this.failure = undefined;
+    this.flow.forget();
+  };
+
+  close = () => {
+    this.closed = true;
+    this.cancel();
+  };
 }
