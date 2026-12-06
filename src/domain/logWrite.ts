@@ -6,9 +6,11 @@ import { isNameField, namesMatch } from './names';
  * it last wrote it is updated, but not one someone else changed in the log since: theirs stands, and any difference
  * in the text counts as a change. Questions the log lacks get rows of their own at the end. The app adds no columns.
  */
-import type { Question } from './model';
+import type { Question, UnreadLogRow } from './model';
 import type { ReadTable, SheetEdit } from './sheets';
-import { prepareImport, IMPORT_FIELDS, sameText, STATUS_LABEL, type Mapping, type ImportField } from './importExport';
+import {
+  prepareImport, IMPORT_FIELDS, mappedCell, sameText, STATUS_LABEL, type Mapping, type ImportField,
+} from './importExport';
 import { matchQuestions } from './qaMatch';
 import { numberParts } from './questionNumber';
 
@@ -21,7 +23,14 @@ const dated = (k: ImportField) => (k === 'received' || k === 'responded' ? { dat
 /** a question's value for a field, as the app writes it */
 export function cellValue(q: Question, k: ImportField): string { return k === 'status' ? STATUS_LABEL[q.status] ?? '' : k === 'n' ? String(q.n) : String((q as unknown as Record<string, unknown>)[k] ?? ''); }
 
+export type UnreadLogCell = UnreadLogRow['cells'][number];
+
+type LogTable = Pick<ReadTable, 'rows' | 'lines' | 'cols' | 'lastRow'>;
+type SentCells = ReadonlyMap<string, Readonly<Record<string, string>>>;
+
 export interface LogWrite {
+  rowOf: Map<string, number>;
+  unread: UnreadLogRow[];
   steps: SheetEdit[];
   /** questions given a row of their own at the end of the log */
   added: number;
@@ -42,22 +51,32 @@ export interface LogWrite {
 }
 
 /**
- * Which row of the log stands for each question, by question id: the row's index in `table.rows`. The import's own
- * lookup (`matchQuestions`, #1080), with each row's number as the log writes it ("Q4", "4.", "#004"). After a
- * question's own sender, the sender the app last wrote for it (`sent`) still counts, so a party a person corrects in
- * the app keeps its row.
+ * The import's exact wording and sender lookup, preferring the row's number. The wording and sender the app last
+ * wrote also count, so an app correction stays on the same row (#1932).
  */
-export function matchRows(table: Pick<ReadTable, 'rows'>, mapping: Mapping, questions: Question[], sent: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map()): Map<string, number> {
-  const cell = (r: string[], k: ImportField) => (mapping[k] == null ? '' : String(r[mapping[k]!] ?? ''));
-  // a row with no question in it (a heading's spacer, a blank line) stands for none; `at` keeps each row's place
-  const at = table.rows.flatMap((r, i) => (cell(r, 'text').trim() ? [i] : []));
-  const rows = at.map((i) => {
-    const r = table.rows[i];
-    return { n: numberParts(cell(r, 'n'))?.n ?? null, text: cell(r, 'text'), askedBy: cell(r, 'askedBy') };
+export function matchRows(
+  table: Pick<ReadTable, 'rows'>, mapping: Mapping, questions: Question[], sent: SentCells = new Map(),
+): Map<string, number> {
+  const cell = mappedCell.bind(null, mapping);
+  const at = table.rows.flatMap((row, index) => cell(row, 'text') ? [index] : []);
+  const rows = at.map((index) => {
+    const row = table.rows[index];
+    return { n: numberParts(cell(row, 'n'))?.n ?? null, text: cell(row, 'text'), askedBy: cell(row, 'askedBy') };
   });
-  const lastSent = (q: Question) => sent.get(q.id)?.askedBy ?? '';
-  const matched = matchQuestions(rows, [questions], [(q) => q.askedBy, lastSent]);
-  return new Map([...matched].map(([idx, id]) => [id, at[idx]]));
+  const senders = [(q: Question) => q.askedBy, (q: Question) => sent.get(q.id)?.askedBy ?? ''];
+  const lastRow = sent.size ? (q: Question) => lastWrittenRow(sent.get(q.id)) : undefined;
+  const matched = matchQuestions(rows, [questions], senders, lastRow);
+  return new Map([...matched].map(([index, id]) => [id, at[index]]));
+}
+
+/** Use the workbook's own number with its last-written wording (#1932). */
+function lastWrittenRow(sent: Readonly<Record<string, string>> | undefined) {
+  if (!sent?.text) return undefined;
+  return { text: sent.text, n: numberParts(sent.n ?? '')?.n ?? null };
+}
+
+export function unreadLogRow(table: LogTable, mapping: Mapping, index: number, cells: UnreadLogCell[]): UnreadLogRow {
+  return { row: table.lines[index], text: mappedCell(mapping, table.rows[index], 'text'), cells };
 }
 
 /**
@@ -70,13 +89,13 @@ export function logHolds(table: Pick<ReadTable, 'rows'>, mapping: Mapping, quest
   const rows = table.rows; const width = Math.max(0, ...rows.map((r) => r.length));
   const w = logWrite({ rows, cols: Array.from({ length: width }, (_, i) => i), lines: rows.map((_, i) => i + 2), lastRow: rows.length + 1 }, mapping, questions);
   const out: Record<string, Record<string, string>> = {};
-  for (const [id, i] of matchRows(table, mapping, questions)) {
+  for (const [id, i] of w.rowOf) {
     const now: Record<string, string> = {};
     for (const [field, value] of Object.entries(w.sent[id] ?? {})) {
       const column = mapping[field as ImportField];
       // A proposed take has yet to reach the app, so this import does not establish a shared value.
-      if (field === 'n' || column == null || w.taken[id]?.[field] !== undefined) continue;
-      const cell = String(rows[i][column] ?? '');
+      if (column == null || w.taken[id]?.[field] !== undefined) continue;
+      const cell = mappedCell(mapping, rows[i], field as ImportField);
       if (hasCellValue(field, cell) && value === cell) now[field] = value;
     }
     out[id] = now;
@@ -125,6 +144,8 @@ function isFirstLogResponse(field: ImportField, log: string): boolean {
 function logCellAction(
   field: ImportField, app: string, log: string, sent: string | undefined, read: string | undefined,
 ): 'skip' | 'same' | 'take' | 'write' {
+  // Team words the app cannot read still belong to the workbook (#1932).
+  if ((field === 'status' || field === 'priority') && read === '' && hasCellValue(field, log)) return 'take';
   if (!hasCellValue(field, app) && sent === undefined) {
     return isFirstLogResponse(field, log) ? 'take' : 'skip';
   }
@@ -147,57 +168,106 @@ function noteLogTake(
   if (appChanged) (plan.displaced[questionId] ??= {})[field] = app;
 }
 
-/**
- * The steps that bring `questions` into the log `table` was read from. A question is the log's row with the same words,
- * failing that the row with its number; each row stands for one question. `mapping` gives each field's column in `table`.
- * `sent`: what the app last wrote into the log, by question id and field.
- */
-export function logWrite(table: Pick<ReadTable, 'rows' | 'lines' | 'cols' | 'lastRow'>, mapping: Mapping, questions: Question[], sent: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map()): LogWrite {
-  const col = (k: ImportField) => (mapping[k] == null ? null : table.cols[mapping[k]!] ?? null);
-  const cell = (r: string[], k: ImportField) => (mapping[k] == null ? '' : String(r[mapping[k]!] ?? ''));
-  const out: LogWrite = { steps: [], added: 0, answered: 0, updated: 0, displaced: {}, sent: {}, taken: {} };
-  const rowOf = matchRows(table, mapping, questions, sent);
-  const fresh = questions.filter((q) => !rowOf.has(q.id));
-  // new rows are numbered as the log numbers its own: "Q4", "4.", "#4" or plain 4
-  const style = table.rows.map((r) => numberParts(cell(r, 'n'))).find((x) => x) ?? { pre: '', post: '' };
-  // each row as the import reads it (dates, statuses and priorities in the app's terms), so a cell written another way
-  // ("11/12/2026", "Outstanding", "H") that says what the app holds is not taken for a change
-  const read = new Map(prepareImport(table.rows, mapping, table.rows.map((_, i) => i)).rows.map((r) => [r.line!, r] as const));
-  for (const q of questions) {
-    const i = rowOf.get(q.id); if (i === undefined) continue;
-    const imported = read.get(i) as unknown as Record<string, unknown> | undefined;
-    const r = table.rows[i];
-    const before = sent.get(q.id) ?? {};
+type PlanRow = {
+  row: number;
+  source: string[];
+  imported?: Record<string, unknown>;
+  before: Readonly<Record<string, string>>;
+  col: (field: ImportField) => number | null;
+  cell: (source: string[], field: ImportField) => string;
+};
+
+type WrittenCell = 'answer' | 'change';
+
+function planLogCell(
+  out: LogWrite, question: Question, row: PlanRow, field: ImportField, now: Record<string, string>,
+): WrittenCell | undefined {
+  const column = row.col(field);
+  if (column == null) return;
+  const log = row.cell(row.source, field);
+  // A row keeps the number the workbook gave it.
+  if (field === 'n') {
+    if (log.trim()) now.n = log;
+    return;
+  }
+  const app = cellValue(question, field);
+  const read = row.imported ? String(row.imported[field] ?? '') : undefined;
+  const action = logCellAction(field, app, log, row.before[field], read);
+  if (action === 'skip') return;
+  if (action === 'take') noteLogTake(out, question.id, field, app, log, row.before[field]);
+  now[field] = action === 'write' ? app : log;
+  if (action !== 'write') return;
+  out.steps.push({ kind: 'cell', row: row.row, col: column, value: app, ...dated(field) });
+  return field === 'response' && !log.trim() ? 'answer' : 'change';
+}
+
+function planMatchedRow(out: LogWrite, question: Question, row: PlanRow) {
+  const now: Record<string, string> = {};
+  const written = new Set(FIELDS.map((field) => planLogCell(out, question, row, field, now)));
+  out.sent[question.id] = now;
+  if (written.has('answer')) out.answered++;
+  else if (written.has('change')) out.updated++;
+}
+
+type NumberStyle = Pick<NonNullable<ReturnType<typeof numberParts>>, 'pre' | 'post'>;
+
+function appendedValue(
+  question: Question, field: ImportField, style: NumberStyle | null | undefined,
+): string | number {
+  if (field !== 'n') return cellValue(question, field);
+  return style?.pre || style?.post ? `${style.pre}${question.n}${style.post}` : question.n;
+}
+
+function appendLogRows(out: LogWrite, table: LogTable, mapping: Mapping, fresh: Question[]) {
+  if (!fresh.length) return;
+  // Keep the workbook's own numbering and append below its last used row.
+  const style = table.rows.map((row) => numberParts(mappedCell(mapping, row, 'n'))).find((parts) => parts);
+  const last = table.lastRow - 1;
+  out.steps.push({ kind: 'rows', after: last, count: fresh.length });
+  for (const [index, question] of fresh.sort((a, b) => a.n - b.n).entries()) {
     const now: Record<string, string> = {};
-    let filled = false;
-    let changed = false;
-    for (const k of FIELDS) {
-      const c = col(k); if (c == null) continue; const v = cellValue(q, k); const has = cell(r, k);
-      if (k === 'n') { if (has.trim()) now.n = has; continue; }                       // a row keeps the number the log gave it
-      const readValue = imported ? String(imported[k] ?? '') : undefined;
-      const action = logCellAction(k, v, has, before[k], readValue);
-      if (action === 'skip') continue;
-      if (action === 'same' || action === 'take') {
-        if (action === 'take') noteLogTake(out, q.id, k, v, has, before[k]);
-        now[k] = has;
-        continue;
-      }
-      out.steps.push({ kind: 'cell', row: table.lines[i] - 1, col: c, value: v, ...dated(k) }); now[k] = v;
-      if (k === 'response' && !has.trim()) filled = true; else changed = true;
+    for (const field of FIELDS) {
+      const column = mapping[field];
+      const col = column == null ? null : table.cols[column];
+      if (col == null) continue;
+      const value = appendedValue(question, field, style);
+      if (value === '') continue;
+      out.steps.push({ kind: 'cell', row: last + 1 + index, col, value, ...dated(field) });
+      now[field] = String(value);
     }
-    out.sent[q.id] = now;
-    if (filled) out.answered++; else if (changed) out.updated++;
+    out.sent[question.id] = now;
   }
-  if (fresh.length) {
-    const last = table.lastRow - 1;                                                   // new rows go below the last row the log uses, styled like it
-    out.steps.push({ kind: 'rows', after: last, count: fresh.length });
-    fresh.sort((a, b) => a.n - b.n).forEach((q, j) => {
-      const now: Record<string, string> = {};
-      for (const k of FIELDS) { const c = col(k); const v = k === 'n' ? (style.pre || style.post ? `${style.pre}${q.n}${style.post}` : q.n) : cellValue(q, k); if (c != null && v !== '') { out.steps.push({ kind: 'cell', row: last + 1 + j, col: c, value: v, ...dated(k) }); now[k] = String(v); } }
-      out.sent[q.id] = now;
+  out.added = fresh.length;
+}
+
+/** Bring questions into the workbook using matchRows, comparing each cell with what the app last sent. */
+export function logWrite(
+  table: LogTable, mapping: Mapping, questions: Question[], sent: SentCells = new Map(),
+): LogWrite {
+  const rowOf = matchRows(table, mapping, questions, sent);
+  const matchedRows = new Set(rowOf.values());
+  const cell = mappedCell.bind(null, mapping);
+  const unread = table.rows.flatMap((row, index) =>
+    !matchedRows.has(index) && row.some((value) => value !== '') ? [unreadLogRow(table, mapping, index, [])] : []);
+  const out: LogWrite = {
+    rowOf, unread, steps: [], added: 0, answered: 0, updated: 0, displaced: {}, sent: {}, taken: {},
+  };
+  const col = (field: ImportField) => {
+    const column = mapping[field];
+    return column == null ? null : table.cols[column] ?? null;
+  };
+  // A cell written another way ("11/12/2026", "Outstanding", "H") may still mean what the app holds.
+  const imported = prepareImport(table.rows, mapping, table.rows.map((_, index) => index)).rows;
+  const read = new Map(imported.map((row) => [row.line!, row as unknown as Record<string, unknown>]));
+  for (const question of questions) {
+    const index = rowOf.get(question.id);
+    if (index === undefined) continue;
+    planMatchedRow(out, question, {
+      row: table.lines[index] - 1, source: table.rows[index], imported: read.get(index),
+      before: sent.get(question.id) ?? {}, col, cell,
     });
-    out.added = fresh.length;
   }
+  appendLogRows(out, table, mapping, questions.filter((question) => !rowOf.has(question.id)));
   return out;
 }
 

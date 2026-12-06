@@ -13,6 +13,11 @@ export const IMPORT_FIELDS = [['n', 'Number'], ['text', 'Question'], ['askedBy',
 export type ImportField = typeof IMPORT_FIELDS[number][0];
 export type Mapping = Record<ImportField, number | null>;
 
+export function mappedCell(mapping: Mapping, row: string[], field: ImportField): string {
+  const column = mapping[field];
+  return column == null ? '' : String(row[column] ?? '');
+}
+
 /**
  * Which row of a sheet holds the column headings. A log often sits under a title and some padding, so this is the first
  * row, anywhere in the sheet, with a heading we recognize as the question column; failing that the first row. It is a
@@ -204,7 +209,7 @@ export function prepareImport(
   table: string[][], mapping: Mapping, lines?: number[], o: PrepareOptions = {},
 ): Prepared {
   const today = o.today ?? localYmd(new Date().toISOString());
-  const get = (r: string[], k: ImportField) => (mapping[k] == null ? '' : String(r[mapping[k]!] ?? ''));
+  const get = mappedCell.bind(null, mapping);
   // a value read as a number, date, priority or status is read without control characters; text is
   // kept whole
   const read = (r: string[], k: ImportField) => (

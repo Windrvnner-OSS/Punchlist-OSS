@@ -81,6 +81,13 @@ export const Folder = z.object({
 });
 export type Folder = z.infer<typeof Folder>;
 
+export const UnreadLogRow = z.object({
+  row: z.number().int().positive(),
+  text: z.string(),
+  cells: z.array(z.object({ field: z.enum(['status', 'priority']), value: z.string() })),
+});
+export type UnreadLogRow = z.infer<typeof UnreadLogRow>;
+
 /**
  * The deal's Q&A log: one per deal, the consolidated log of every party's questions, and the team's own
  * file, `file` in `folder` on their NAS or drive; the app keeps no copy. `sheet`, `headerRow` and `mapping` say where its
@@ -104,6 +111,7 @@ export const QaLog = z.object({
     archive: z.string().describe('The archive copy of the version of the file that the last update replaced'),
     at: z.string().describe('When the last update was written'),
     by: z.string().describe('Who wrote the last update'),
+    unread: z.array(UnreadLogRow).optional(),
     wrote: z.object({
       added: z.number().int().nonnegative().describe('Questions added to the workbook'),
       answered: z.number().int().nonnegative().describe('Responses written to the workbook'),
