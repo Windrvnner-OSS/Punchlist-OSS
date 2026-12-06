@@ -96,6 +96,21 @@ describe('a saved account sign-in', () => {
     expect(onDisk()).toEqual({ hostId: saved.hostId, clientId: ISSUED });
   });
 
+  it('has saved a renewal that was still running when the host stopped once the session turn is idle', async () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    let release!: () => void;
+    const { host } = startHost(new Promise<void>((resolve) => { release = resolve; }));
+    const store = fileSession(file());
+    const renewing = host.renew();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    host.close();
+    expect(onDisk().refreshToken).toBe('saved-refresh');
+    release();
+    await renewing.catch(() => undefined);
+    expect(onDisk().refreshToken).toBe('refresh-2');
+    expect(store.read()?.refreshToken).toBe('refresh-2');
+  });
+
   it('is not brought back by a renewal that was still running when the person signed out', async () => {
     fs.writeFileSync(file(), JSON.stringify(saved));
     let release!: () => void;
