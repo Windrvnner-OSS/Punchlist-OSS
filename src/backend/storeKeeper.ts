@@ -38,7 +38,8 @@ export interface WantedDoc {
 const REJECTING_STATUS = [400, 413, 415, 422];
 const rejected = (e: unknown) => {
   const { code, status } = e as { code?: string; status?: number };
-  if (code === 'unreachable') return false;                              // a connector's own word that the service is out of reach wins
+  // a connector's own word that the service is out of reach wins over any status it carries
+  if (code === 'unreachable') return false;
   return code === 'rejected' || (status !== undefined && REJECTING_STATUS.includes(status));
 };
 
