@@ -34,6 +34,7 @@ const shared = [
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved',
   'RetryUnresolved', 'ApplyUnresolved', 'Undo',
   'Retry', 'ReadDocumentFile', 'ReadSheet', 'SignIn', 'TeamFolder', 'Model', 'StopHost',
+  'KeepText', 'ReadKeptText', 'DiscardKeptText', 'DismissNotice', 'RunNotice',
   'PreviewIssuesList', 'ApplyIssuesList',
   'KeepImportedLog', 'MarkQuestionsSeen', 'PlaceKeptEdit', 'QaLogStatus', 'RetryQaLog', 'SetQaLogFolder',
   'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
