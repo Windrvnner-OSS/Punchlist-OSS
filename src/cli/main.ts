@@ -8,7 +8,7 @@ import { fail, invalid, ok, rejected, type Result } from '../domain/result';
 import { parseArgv, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
-import { fillFindingEdit, findingEditCliSchema } from './editFinding';
+import { findingEditCliSchema, prepareFindingEdit } from './editFinding';
 import {
   allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers, type DealRow, type NumberedDeal,
 } from './current';
@@ -417,25 +417,14 @@ async function sendRequest(
     return report.show(row.name, shown, fail(rejected(message)));
   }
   const resolved = resolveFolderInput(name, input, deps.cwd, deps.pathStyle);
-  if (!resolved.ok) {
-    return resolved.error.kind === 'invalid'
-      ? report.usage(row.name, resolved.error.message)
-      : report.show(row.name, shown, resolved);
-  }
+  if (!resolved.ok) return report.inputFailure(row.name, shown, resolved.error);
   const request: CatalogRequest = { name, input: resolved.value };
   if (context.base !== undefined) request.base = context.base;
   const withFile = await attachFile(context, request);
   if (typeof withFile === 'number') return withFile;
-  if (name === 'EditFinding') {
-    const completed = await fillFindingEdit(client, resolved.value);
-    if (!completed.ok) {
-      return completed.error.kind === 'invalid'
-        ? report.usage(row.name, completed.error.message)
-        : report.show(row.name, shown, completed);
-    }
-    withFile.input = completed.value;
-  }
-  const sent = await finish(context, await client.dispatch(withFile));
+  const prepared = await prepareFindingEdit(client, withFile, report, row.name, shown);
+  if (typeof prepared === 'number') return prepared;
+  const sent = await finish(context, await client.dispatch(prepared));
   const outcome = name === 'ListDeals' ? numbered(sent, deals) : sent;
   return report.show(row.name, shown, outcome, { undoable: !TERMINAL_ONLY.includes(name) });
 }
