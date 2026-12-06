@@ -21,12 +21,20 @@ const run = (name: string, rows = 3): UsageRun => ({
 
 function memoryFolder() {
   const files = new Map<string, string>();
+  const claimedAt = new Map<string, number>();
   return {
     files,
+    claimedAt,
     read: (key: string) => files.get(key) ?? null,
     append: (key: string, text: string) => { files.set(key, (files.get(key) ?? '') + text); },
     move: (from: string, to: string) => { files.set(to, files.get(from) ?? ''); files.delete(from); },
     remove: (key: string) => { files.delete(key); },
+    createExclusive: (key: string) => {
+      if (files.has(key)) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+      files.set(key, '');
+      claimedAt.set(key, Date.now());
+    },
+    modifiedAt: (key: string) => claimedAt.get(key) ?? 0,
   };
 }
 const total = (folder: ReturnType<typeof memoryFolder>) =>
@@ -156,4 +164,65 @@ it('keeps at least half the cap of recent history after every run once the log h
     log.append(run(`run-${n}`, 1));
     if (n > 30) expect(total(folder)).toBeGreaterThan(cap.bytes / 2 - 300);
   }
+});
+
+it('keeps the older file when a run decides to rotate on a read another process has since rotated', async () => {
+  cap.bytes = 3_000;
+  const folder = memoryFolder();
+  const other = usageLog(folder as never);
+  let n = 0;
+  const size = () => Buffer.byteLength(folder.files.get('usage.jsonl') ?? '');
+  while (size() < cap.bytes / 2 - 300) other.append(run(`early-${++n}`, 1));
+  const stale = folder.files.get('usage.jsonl') ?? '';
+  // another process rotates: the stale text is now the older file and the current file is small
+  folder.files.set('usage.old.jsonl', stale);
+  folder.files.set('usage.jsonl', '');
+  other.append(run('fresh', 1));
+  let reads = 0;
+  const lagging = {
+    ...folder,
+    read: (key: string) => (key === 'usage.jsonl' && reads++ === 0 ? stale : folder.read(key)),
+  };
+  usageLog(lagging as never).append(run('late', 1));
+  expect(folder.files.get('usage.old.jsonl')).toBe(stale);
+  expect((await names(other)).slice(-2)).toEqual(['fresh', 'late']);
+});
+
+it('removes a rotation claim left by a crashed process and rotates', async () => {
+  cap.bytes = 3_000;
+  const folder = memoryFolder();
+  const log = usageLog(folder as never);
+  folder.createExclusive('usage.rotating');
+  folder.claimedAt.set('usage.rotating', Date.now() - 60_000);
+  for (let n = 1; n <= 40; n++) log.append(run(`run-${n}`, 1));
+  expect(folder.files.has('usage.old.jsonl')).toBe(true);
+  expect(folder.files.has('usage.rotating')).toBe(false);
+  expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
+});
+
+it('still appends while another process holds the rotation claim', async () => {
+  cap.bytes = 3_000;
+  const folder = memoryFolder();
+  const log = usageLog(folder as never);
+  for (let n = 1; n <= 40; n++) log.append(run(`run-${n}`, 1));
+  folder.createExclusive('usage.rotating');
+  const before = (await names(log)).length;
+  log.append(run('while-held', 1));
+  expect((await names(log)).at(-1)).toBe('while-held');
+  expect((await names(log)).length).toBeGreaterThan(before - 20);
+  expect(folder.files.has('usage.rotating')).toBe(true);
+});
+
+it('rotates on a real folder and leaves no claim behind', async () => {
+  const { mkdtempSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { nodeFolder } = await import('../../src/backend/nodeFolder');
+  const dir = mkdtempSync(join(tmpdir(), 'usage-claim-'));
+  cap.bytes = 3_000;
+  const log = usageLog(nodeFolder(dir));
+  for (let n = 1; n <= 40; n++) log.append(run(`run-${n}`, 1));
+  expect(existsSync(join(dir, 'usage.old.jsonl'))).toBe(true);
+  expect(existsSync(join(dir, 'usage.rotating'))).toBe(false);
+  expect((await names(log)).at(-1)).toBe('run-40');
 });
