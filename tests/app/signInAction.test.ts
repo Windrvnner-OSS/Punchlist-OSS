@@ -66,12 +66,15 @@ test('one peer can paste a key and another can read the same status', async () =
   });
 });
 
-test.each([{}, { key, status: true }, { sso: true, status: true }, { key, sso: true }])(
+test.each([
+  {}, { key, status: true }, { sso: true, status: true }, { key, sso: true },
+  { logout: true, status: true }, { logout: true, sso: true },
+])(
   'requires exactly one sign-in operation, case %#',
   async (input) => {
     await withSignIn(headlessSignIn(), async (session) => {
       expect(await session.dispatch(request(input))).toEqual(
-        refusal('invalid', 'Pass exactly one of key, sso, status, or callback.'),
+        refusal('invalid', 'Pass exactly one of key, sso, status, callback, or logout.'),
       );
     });
   },
@@ -299,5 +302,31 @@ test('a link that is not a web address is not passed on', async () => {
   await withSignIn(signin, async (session) => {
     const reply = await session.dispatch(request({ status: true }));
     expect(inspect(reply, { depth: 9 })).not.toContain('javascript');
+  });
+});
+
+test('SignIn logout signs the host out and reports the status', async () => {
+  let out = false;
+  const signin = accountSignIn({
+    status: async () => ok({ signedIn: !out, waiting: false, sso: true, apiKey: false }),
+    async signOut() {
+      out = true;
+      return ok(undefined);
+    },
+  });
+  await withSignIn(signin, async (session) => {
+    expect(await session.dispatch(request({ logout: true }))).toEqual(action({
+      signedIn: false, waiting: false, sso: true, apiKey: false,
+    }));
+  });
+});
+
+test('SignIn logout says so when the saved sign-in could not be removed, and where it is not offered', async () => {
+  const failing = accountSignIn({ signOut: async () => fail({ kind: 'failed', message: 'could not remove it' }) });
+  await withSignIn(failing, async (session) => {
+    expect(await session.dispatch(request({ logout: true }))).toEqual(refusal('failed', 'Signing out did not work.'));
+  });
+  await withSignIn(accountSignIn(), async (session) => {
+    expect(await session.dispatch(request({ logout: true }))).toEqual(refusal('notFound', 'Action is not available'));
   });
 });

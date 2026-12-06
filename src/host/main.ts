@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import os from 'node:os';
+import path from 'node:path';
 import { libreOfficeConverter } from '../backend/convert';
 import { validateKey } from '../backend/keyCheck';
 import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
 import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
+import { fileSession, type SessionStore } from './chatgptSession';
+import { takeTurn } from './oauth';
 import { configuredAccount, hostAccount } from './hostAccount';
 import { hostKeyProbe, hostModelOptions, realBuild } from './hostModel';
 import { hostSetup } from './hostSetup';
@@ -137,14 +140,15 @@ function reportFailure(error: unknown) {
   }
 }
 
-function hostModelAccess(real: boolean) {
+function hostModelAccess(real: boolean, session: SessionStore) {
   const asked: { renew?: () => void } = {};
   const holder = tokenHolder({ waitMs: 0, needed: () => asked.renew?.() });
-  const account = configuredAccount(real, control, holder);
-  asked.renew = () => { void account?.renew(); };
+  const account = configuredAccount(real, control, holder, session);
+  const renew = () => { void account?.renew(); };
+  asked.renew = renew;
   const validate = (key: string) => validateKey(key, (token) => hostKeyProbe(token));
   const methods = account ? { account } : hostAccount(real);
-  return { holder, signin: hostSignIn({ holder, validate, ...methods }) };
+  return { holder, signin: hostSignIn({ holder, validate, ...methods }), renewSaved: renew };
 }
 
 interface BackendStart {
@@ -193,7 +197,9 @@ async function main() {
     kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: randomUUID(),
   } satisfies Hello;
   const real = realBuild();
-  const { holder, signin } = hostModelAccess(real);
+  // The ChatGPT sign-in is saved in this PC's own folder, outside the shared one (#1739).
+  const session = fileSession(path.join(install.places().localPath, 'account-session.json'));
+  const { holder, signin, renewSaved } = hostModelAccess(real, session);
   const machine = real ? machineIdentity() : '';
   const peers = new Set<Duplex>();
   const replies = new Set<Promise<void>>();
@@ -203,6 +209,8 @@ async function main() {
   const { value: host, owner } = await startOwned(install, async () => {
     return startBackend({ install, soffice, setupMode, real, machine, holder, signin });
   }, (peer) => accept(peer));
+  // Only the host that owns this install renews, so two starting hosts never spend one rotating refresh token.
+  renewSaved();
 
   let closing: Promise<void> | undefined;
   const shutdown = () => closing ??= teardown();
@@ -211,6 +219,8 @@ async function main() {
   async function teardown() {
     signin.close();
     holder.giveUp();
+    // A renewal already sent finishes and saves its token before ownership passes to the next host.
+    await takeTurn(session, async () => undefined);
     if (!stop.socket()) accept = rejectPeer;
     // A socket stop must finish replies too: a TeamFolder reply can commit its folder after sending success.
     if (stop.socket()) await Promise.all(replies);

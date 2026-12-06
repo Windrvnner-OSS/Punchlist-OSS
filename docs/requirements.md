@@ -43,7 +43,9 @@ The three original connectors follow these references. The other routes cite the
 `signIn.apiKey` enables the key prompt. `signIn.sso` enables account authorization for providers that offer it.
 Run `punchlist login`. When the key method is enabled, the command accepts a key through a hidden prompt or stdin.
 Use `punchlist login --sso` to choose enabled account authorization explicitly. Access tokens, pasted keys, and
-ChatGPT account state are kept in memory only. A refused or expired credential needs renewal or a valid sign-in.
+North account state are kept in memory only. The ChatGPT account sign-in is saved in this PC's own app folder, so a
+restart signs in again by itself; `punchlist login --logout` removes it. A refused or expired credential needs
+renewal or a valid sign-in.
 A permission refusal (403) fails only that call. See the Bedrock section for credential errors that also use 403.
 
 For OAuth with a custom model gateway, Azure OpenAI, or Google Vertex AI, register a public native client for
