@@ -80,6 +80,7 @@ import {
   readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
+import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LONG_ASK,
   withFewerChanges, type ChangeShare } from './limits';
 import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
@@ -142,7 +143,7 @@ import { retrier, type RetryOptions } from './retry';
 import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import {
   addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
-  findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPairsPrompt, issuesListPrompt,
+  findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPrompt,
   jsonRepairPrompt, memoRatingsPrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
   spreadsheetLayoutPrompt, suggestPrompt, withoutMarks, type Redo, type RiskDefinitions,
@@ -587,7 +588,6 @@ const unasked = (mine: number[], total: number) => {
   return range(mine[0] + 1, total).filter((g) => !own.has(g));
 };
 /** the size of a part of the issues check's pair comparisons (`limits.issuesBatch`, fewer when the limits are small) */
-type PairPart = { a: string; b: string };
 const pairSize = (pairs: PairPart[], each: (texts: string[]) => number, outLimit: number, inLimit: number) =>
   partSize({
     cap: control.limits.issuesBatch, out: 8, outLimit, in: each(pairs.map((p) => `${p.a} ${p.b}`)), inLimit,
@@ -1063,14 +1063,18 @@ export function nodeAi(o: AiOptions) {
     return unshownIdsReason(text, shown, named);
   };
 
+  // Issues-list replies use the shared retry path without a separate model repair (#1887).
+  const { askIssueArray, askIssueSort, askIssuePairs } = issuesListReplies((input, keys) =>
+    askJson({ ...input, kind: 'issuesList', split: true, system: JSON_ONLY }, keys, undefined, false));
+
   /**
    * An issues list's points, read from its file in one call, as every other document is read: the model gives each
    * point with the words the list gives it and the number or reference the list gives it (#1026). The reply is
-   * not paged, checked against the file's text or matched to it. A reply that cannot be read is asked for again
-   * (`tried`); one cut off at the length limit fails the read, as it does anywhere else.
+   * not paged, checked against the file's text or matched to it. The shared retry policy asks again for an unreadable
+   * reply. A reply cut off at the length limit fails the whole-file read.
    */
   async function readIssuePoints(
-    name: string, fileId: string, model: Ask['model'], tried: <T>(ask: () => Promise<T>) => Promise<T>,
+    name: string, fileId: string, model: Ask['model'],
   ): Promise<Result<{ n: string; text: string }[]>> {
     const prompt = [
       `${name} is an issues list: the points one party raises on a deal's documents. List every point of it, in order.`,
@@ -1079,14 +1083,9 @@ export function nodeAi(o: AiOptions) {
       'and notes that raise no point.',
       'Reply as JSON: {"points": [{"n": "1", "text": "…"}]}',
     ].join('\n');
-    const ask: Ask = { kind: 'issuesList', split: true, model, system: JSON_ONLY, files: [fileId], prompt };
+    const ask = { model, files: [fileId], prompt };
     try {
-      // a reply that is not an object with its points is asked for again (`tried`), as every other read is
-      const reply = await tried(async () => {
-        const got = await askJson<{ points?: unknown }>(ask, ['points']);
-        if (!got || !Array.isArray(got.points)) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
-        return got.points as { n?: unknown; text?: unknown }[];
-      });
+      const reply = await askIssueArray<{ n?: unknown; text?: unknown }>(ask, 'points');
       // the list's own words, number and point alike, are the reply's as given, spacing and line breaks included;
       // a point with no words (or only white space) is no point (#1059)
       const given = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -3162,16 +3161,11 @@ export function nodeAi(o: AiOptions) {
     async issuesList(i) {
       // Two steps. The list is read from its file in one call, each point in the list's own words. Then the points
       // are sorted into workstreams and compared with the deal's findings and each other, with no file: the whole
-      // list in one call, as the checklist's duplicate check is asked, in parts only for a list longer than
-      // `limits.issuesBatch`. A reply that cannot be read is asked for again for half as many points. Nothing is half
-      // done: a point that cannot be read or sorted fails the whole, to be asked again.
-      // a call that fails (a timeout, a server error) is asked again twice by every call's own retry (retry.ts), which
-      // also covers that case, so it is not asked again here too; only a reply that cannot be read is (`unread`), twice
-      const tried = async <T>(ask: () => Promise<T>): Promise<T> => { for (let k = 0; ; k++) { try { return await ask(); } catch (e) { if ((e as { code?: string })?.code !== 'unread' || k >= 2) throw e; } } };
+      // list in one call when it fits, otherwise in parts. A point that cannot be read or sorted fails the import.
       const file = await issuesListFile(i);
       if (!file.ok) return file;
       const fast = (await models()).fast;
-      const got = await readIssuePoints(i.doc.doc, file.value, fast, tried);
+      const got = await readIssuePoints(i.doc.doc, file.value, fast);
       if (!got.ok) return got;
       const read = got.value;
       if (!read.length) return fail({ kind: 'failed', message: 'No points were found in it' });
@@ -3229,26 +3223,28 @@ export function nodeAi(o: AiOptions) {
           }
           return true;
         }
-        let reply: { points?: unknown } | null = null; const own = new Set(mine);
+        let rows: SortedIssuePoint[];
+        const own = new Set(mine);
         const prompt = promptOf(mine, level, share);
-        const input: Ask = { kind: 'issuesList', split: true, model: fast, system: JSON_ONLY, prompt,
-          unusable: sameUnusable(i.findings, share) };
-        try { reply = await tried(() => askJson(input, ['points'])); }
-        catch (e) {
-          if (isTooLong(e)) { if (level < 2) return ask(mine, halves, level + 1); if (mine.length > 1) return halved(); }
-          if ((e as { code?: string })?.code !== 'cutoff') throw e;
+        const input = { model: fast, prompt };
+        try {
+          rows = await askIssueSort(input, sameUnusable(i.findings, share));
+        } catch (error) {
+          if (!isTooLong(error)) throw error;
+          if (level < 2) return ask(mine, halves, level + 1);
+          if (mine.length > 1) return halved();
+          throw error;
         }
         const missing = new Set(mine);
-        type Sorted = { p?: unknown; workstream?: unknown; same?: unknown };
-        if (reply && Array.isArray(reply.points)) for (const r of reply.points as Sorted[]) {
-          const k = (int(r?.p) ?? 0) - 1;
+        for (const row of rows) {
+          const k = (int(row?.p) ?? 0) - 1;
           // none of the firm's: left blank for a person, as a new finding's is (decisions)
-          const proposedWorkstream = clean(r?.workstream);
+          const proposedWorkstream = clean(row?.workstream);
           const workstream = i.workstreams.find((name) => namesMatch(name, proposedWorkstream)) ?? '';
           if (!own.has(k)) continue;
           // the finding's title is the point's own text, never a model's wording (#1026)
           const title = points[k].text;
-          const same = sameOf(i.findings, r?.same, k, share);
+          const same = sameOf(i.findings, row?.same, k, share);
           // a point asked about with several shares keeps its first title, and the first thing any share says it repeats
           const had = sorted.get(k);
           if (!had) sorted.set(k, { title, workstream, ...(same ? { same } : {}) }); else if (!had.same && same) had.same = same;
@@ -3275,18 +3271,8 @@ export function nodeAi(o: AiOptions) {
       const byId = new Map(i.findings.map((f) => [f.id, f]));
       const pairs = [...loose].sort((a, b) => a - b).map((k) => { const same = sorted.get(k)!.same!; return { k, a: points[k].text, b: 'finding' in same ? `the finding ${full(byId.get(same.finding)!)}` : `the earlier point ${points[same.point].text}` }; });
       if (pairs.length) {
-        const done = await inParts(pairs, pairSize(pairs, tokensEach, outLimit(fast), inLimit(fast)), async (part) => {
-          const reply = await tried(async () => {
-            // a pair is not a saved record, so the pairs are numbered per prompt (#1162)
-            const prompt = issuesListPairsPrompt(part);
-            const r = await askJson<{ same?: unknown }>({
-              kind: 'issuesList', split: true, model: fast, system: JSON_ONLY, prompt,
-            }, ['same']);
-            if (!r || !Array.isArray(r.same)) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
-            return r;
-          });
-          const yes = new Set((reply.same as unknown[]).map(int)); return { got: new Map(part.map((_, n) => [n, yes.has(n + 1)])) };
-        });
+        const size = pairSize(pairs, tokensEach, outLimit(fast), inLimit(fast));
+        const done = await inParts(pairs, size, (part) => askIssuePairs(part, fast));
         if (done.stopped && !isCutOff(done.stopped)) return failure(done.stopped, UNREAD_REPLY);
         pairs.forEach((p, n) => { if (done.got.get(n) !== true) delete sorted.get(p.k)!.same; });
       }
