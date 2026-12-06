@@ -31,11 +31,11 @@ it('keeps the first pass tally on this PC and reports damaged lines after restar
     expect(firstPass).toMatchObject({ dealId });
     expect(ordered(saved.flatMap((entry) => 'calls' in entry ? entry.calls : [])))
       .toEqual(ordered(pc.backend.ai.usage()));
-    expect(fs.existsSync(path.join(pc.dirs.shared, 'usage.jsonl'))).toBe(false);
+    expect(fs.readdirSync(pc.dirs.shared).filter((name) => name.startsWith('usage.'))).toEqual([]);
   } finally {
     await pc.backend.close();
   }
-  fs.appendFileSync(path.join(pc.dirs.local, 'usage.jsonl'), '{"broken":true}\n{"partial"');
+  fs.appendFileSync(path.join(pc.dirs.local, 'usage.1.jsonl'), '{"broken":true}\n{"partial"');
   const restarted = await pcApp(root, 'office', options);
   try {
     const entries = await restarted.backend.ai.usageLog({ dealId });
