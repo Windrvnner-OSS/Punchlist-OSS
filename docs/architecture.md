@@ -750,7 +750,7 @@ by default), `usage.old.jsonl` is deleted and `usage.jsonl` becomes the older fi
 (a single run larger than half the cap is still kept whole).
 Nothing is rewritten, so a run another process adds meanwhile is kept. The oldest runs leave the totals once deleted.
 
-The file fingerprint cache (`hashes.json`, path to size, date and hash, with the hash in base64url) is capped by
+The file fingerprint cache (`hashes.json`: a table of folders, and one entry per file pointing at its folder with the file name, size, date and a base64url hash) is capped by
 `limits.fingerprintBytes` (100 MB by default). Over it, the oldest-learned fingerprints are left out when it is
 written, and their files are read and hashed again, and their folders indexed again, when next needed.
 

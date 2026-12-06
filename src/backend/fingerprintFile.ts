@@ -39,36 +39,54 @@ export function readFingerprintLine(line: string): [string, Fingerprint] | null 
   }
 }
 
+/** A path split after its last separator: the folder (kept once for all its files, with its separator) and the name. */
+function splitPath(abs: string): [string, string] {
+  const at = Math.max(abs.lastIndexOf('/'), abs.lastIndexOf('\\')) + 1;
+  return [abs.slice(0, at), abs.slice(at)];
+}
+
 /** The text of `hashes.json`; a file that cannot be read is no fingerprints, and its files are worked out again. */
 export function unpackFingerprints(text: string): Fingerprints {
   const all: Fingerprints = {};
   try {
-    for (const [abs, value] of Object.entries(JSON.parse(text) as Record<string, unknown>)) {
-      const entry = entryOf(value);
-      if (entry) all[abs] = entry;
+    const { dirs, entries } = JSON.parse(text) as { dirs: unknown[]; entries: unknown[] };
+    for (const [at, name, ...rest] of entries as unknown[][]) {
+      const dir = dirs[at as number];
+      const entry = entryOf(rest);
+      if (typeof dir === 'string' && typeof name === 'string' && entry) all[dir + name] = entry;
     }
   } catch { /* worked out again */ }
   return all;
 }
 
+const emptyFile = '{"dirs":[],"entries":[]}';
+
 /**
  * The text to write and the entries it holds: all of them when they fit `capBytes`, else the newest that do.
- * Entries are in the order they were learned, so the dropped ones come from the front.
+ * Entries are in the order they were learned, so the dropped ones come from the front. The file is a table of the
+ * folders and the entries, each pointing at its folder by position, so a folder's path is written once. The table
+ * is numbered in the order the newest-first walk meets folders, which lets the walk know every entry's exact size.
  */
 export function packFingerprints(all: Fingerprints, capBytes: number): { text: string; kept: Fingerprints } {
   const paths = Object.keys(all);
-  const parts = paths.map((abs) => `${JSON.stringify(abs)}:${JSON.stringify(listOf(all[abs] as Fingerprint))}`);
-  let size = 2;
+  const dirs = new Map<string, number>();
+  const parts: string[] = [];
+  let size = Buffer.byteLength(emptyFile);
   let first = paths.length;
   while (first > 0) {
-    const comma = first < paths.length ? 1 : 0;   // only between two entries
-    const next = size + Buffer.byteLength(parts[first - 1] as string) + comma;
+    const [dir, name] = splitPath(paths[first - 1] as string);
+    const at = dirs.get(dir) ?? dirs.size;
+    const dirCost = dirs.has(dir) ? 0 : Buffer.byteLength(JSON.stringify(dir)) + (dirs.size > 0 ? 1 : 0);
+    const part = JSON.stringify([at, name, ...listOf(all[paths[first - 1] as string] as Fingerprint)]);
+    const next = size + dirCost + Buffer.byteLength(part) + (parts.length > 0 ? 1 : 0);
     if (next > capBytes) break;
+    dirs.set(dir, at);
+    parts.push(part);
     size = next;
     first--;
   }
   const kept = first === 0 ? all : Object.fromEntries(paths.slice(first).map((abs) => [abs, all[abs] as Fingerprint]));
-  return { text: `{${parts.slice(first).join(',')}}`, kept };
+  return { text: `{"dirs":${JSON.stringify([...dirs.keys()])},"entries":[${parts.reverse().join(',')}]}`, kept };
 }
 
 /** A fingerprint worked out now: it goes last, so a file learned again is the newest, not the oldest. */
