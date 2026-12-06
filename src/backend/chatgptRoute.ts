@@ -6,6 +6,7 @@
  */
 import { SERVICE } from '../control';
 import { tooLong } from './limits';
+import { busy, credentialRefused, readTextKeepingDenial, requestAborted } from './requestRetry';
 import type { ReportUse, TokenUse } from './service';
 
 /** fields the plan route refuses, so none is sent */
@@ -43,12 +44,12 @@ type PlanAttempt =
  * response, or as a retry when the stream stopped before its last event.
  */
 export async function planAttempt(
-  response: Response, streamed: boolean, report?: ReportUse,
+  response: Response, streamed: boolean, signal: AbortSignal, report?: ReportUse,
 ): Promise<PlanAttempt | undefined> {
-  if (!response.ok) return planFailure(response);
+  if (!response.ok) return planFailure(response, signal);
   if (!streamed) return undefined;
   // a body that breaks off is like a stream that stops early: nothing was kept, so the call is simply made again
-  const stream = await response.text().catch(() => '');
+  const stream = await planBody(response, signal);
   const final = finalResponse(stream);
   if (!final) {
     // Decision (#1739): an ending with no answer was still paid for, so its token counts are reported before the retry.
@@ -59,15 +60,22 @@ export async function planAttempt(
   return { kind: 'reply', reply: { ok: true, status: response.status, text: final } };
 }
 
-async function planFailure(response: Response): Promise<PlanAttempt | undefined> {
-  const body = await response.clone().text().catch(() => '');
+async function planBody(response: Response, signal: AbortSignal): Promise<string> {
+  try {
+    return await readTextKeepingDenial(response);
+  } catch (error) {
+    if (signal.aborted || requestAborted(error)) throw error;
+    return '';
+  }
+}
+
+async function planFailure(response: Response, signal: AbortSignal): Promise<PlanAttempt | undefined> {
+  const body = await planBody(response.clone(), signal);
   const code = errorCode(body);
   if (code === USAGE_LIMIT) throw new Error("the plan's usage limit is reached");
-  // Busy, sign-in and other failures are the connector's usual handling. Any other refusal ends the call and is
-  // told in neutral words, keeping its status, plain code and field: the service's text is never quoted.
-  // Sign-in (401) and busy (408, 429) failures stay with the connector, which does not read their text.
-  const refusal = response.status >= 400 && response.status < 500 && ![401, 408, 429].includes(response.status);
-  if (!refusal) return undefined;
+  // Sign-in and busy failures stay with the connector. Other 4xx failures keep only neutral details.
+  const { status } = response;
+  if (status < 400 || status >= 500 || credentialRefused(status) || busy(status)) return undefined;
   void response.body?.cancel().catch(() => undefined);
   const message = (code && STOPS[code]) || 'this request was refused';
   const text = JSON.stringify({ error: { message, code, param: fieldOf(body) } });
