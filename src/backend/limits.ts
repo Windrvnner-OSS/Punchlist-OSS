@@ -6,7 +6,7 @@
  * - A reply cut off at the output limit throws with `code: 'cutoff'`, and `text`, what came before the cut.
  * - A request refused as longer than the model takes throws with `code: 'toolong'`.
  */
-import { control, SERVICE, AI_LABEL } from '../control';
+import { control, SERVICE } from '../control';
 
 /** a reply that stopped at the output limit, with what text came before the cut when there was any */
 export const cutOff = (message: string, text?: string) => Object.assign(new Error(message), { code: 'cutoff', ...(text ? { text } : {}) });
@@ -15,14 +15,13 @@ export const tooLong = (message: string, status?: number) => Object.assign(new E
 /** what a person is told when a reply stays cut off at the length limit, or a request stays too long, after the work was split, sent with fewer documents or asked for shorter */
 export const TOO_LONG_REPLY = `The reply was longer than ${SERVICE} allows.`;   // the service named as the control file names it
 export const TOO_LONG_ASK = `This was too long to send to ${SERVICE}.`;
-// a failed call, named with the app's word for the AI, never "the model"
-export const UNREAD_REPLY = `The ${AI_LABEL}’s reply could not be read`;
-export const UNUSABLE_REPLY = `The ${AI_LABEL}’s reply could not be used`;
-export const UNREACHED = `The ${AI_LABEL} could not be reached`;
-export const CUT_ON_IT = `The ${AI_LABEL}’s reply on it was cut off at the length limit.`;
-export const CUT_BEFORE_IT = `It was not checked: the ${AI_LABEL}’s replies on the items before it were cut off`
+// A failed call names the service, not the label for model-written content.
+export const UNREAD_REPLY = `${SERVICE}’s reply could not be read`;
+export const UNREACHED = `${SERVICE} could not be reached`;
+export const CUT_ON_IT = `${SERVICE}’s reply on it was cut off at the length limit.`;
+export const CUT_BEFORE_IT = `It was not checked: ${SERVICE}’s replies on the items before it were cut off`
   + ' at the length limit.';
-export const UNUSABLE_ON_IT = `The ${AI_LABEL}’s reply on it could not be used.`;
+export const UNUSABLE_ON_IT = `${SERVICE}’s reply on it could not be used.`;
 export const isCutOff = (e: unknown) => (e as { code?: string } | null)?.code === 'cutoff';
 export const isTooLong = (e: unknown) => (e as { code?: string } | null)?.code === 'toolong';
 

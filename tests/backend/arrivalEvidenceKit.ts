@@ -87,7 +87,6 @@ export async function evidence() {
       .map((record) => ({ docId: record.docId, name: record.name, read: () => Buffer.from(record.name) })),
     away: (_dealId, ids) => ids.filter((id) => id === missingArrival.docId),
   });
-  s.svc.cachesPrefix = true;
   s.svc.inputLimit = () => 200_000;
   s.svc.outputLimit = () => 48_000;
   await deal(s.repo);
