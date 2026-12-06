@@ -19,7 +19,10 @@ its arguments and flags. The same command names, inputs, and defaults work from 
 ## Writes and approval
 
 A command sends submitted arguments or file contents to the host. A write can pass `--base <rev>` to notice if a
-record changed after it was read. Actions that need approval first describe what would change and return a receipt.
+record changed after it was read. For `edit findings`, give only the fields to change. The CLI reads the finding
+and fills in the other fields. Its `--base <text>` takes a JSON snapshot with `title`, `workstream`, and `body`
+instead of a revision. The host keeps changes to untouched fields and refuses conflicting changes to the same field.
+Actions that need approval first describe what would change and return a receipt.
 A separate `--approve <receipt>` call sends approval. Deal deletion also requires typing the deal name exactly.
 An approval is not permission to write over changes made after the preview.
 
