@@ -55,6 +55,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then shows as failed, with its text kept for **Retry** (#22).
 - `draft questions` requests a draft. `draft all` drafts only questions with no response. Replacing a response
   with a draft requires approval and supports Undo. An accepted draft records the firm as responder.
+- A draft that finds nothing leaves the answer blank; "no answer" is never written into the Q&A log or an export.
+- Draft all asks a question again whose last draft found nothing, so new documents reopen every no-answer question.
+- A failure keeps its reason: a failed draft stores why it failed (with what the service itself said) and every draft
+  command and Draft all entry shows it.
+- `debug.failureLog` (off by default) keeps each failed draft and what the service said on this PC; `debug.failureLogBytes`
+  caps it and the oldest lines are trimmed once it is over. `punchlist failures` lists them.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
 - Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
   documents say. Whether a question was already asked is decided only when a response is drafted: a model searches
@@ -524,6 +530,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   check keeps the current key (#1739).
 - Decision: ChatGPT account sign-in returns an approval link. A loopback callback or a URL read through hidden input
   completes it. The host keeps registration and refresh state only in memory and tries refresh before sign-in (#1739).
+- Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
+  persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
@@ -539,7 +547,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Use test fixtures and stand-ins for routine verification.
 - `npm run check:all` first proves LibreOffice converts a two-sheet workbook and then requires it: its LibreOffice
   tests fail rather than skip. A plain test run still skips them without LibreOffice (#85).
-- The required GitHub checks (`check` and `pr-body-attribution`) and an adversarial review gate merging.
+- The required GitHub checks (`check`, `cli-windows` and `pr-body-attribution`) and an adversarial review gate merging.
   The local `npm run check:all` is optional (#710, #718).
 - The optional offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
   on Arm are outside the supported and tested target (#1823).
@@ -593,11 +601,18 @@ decisions. Beyond it, these rules apply:
 - Permanent IDs key command-line reads and writes. Ambiguous deal names are refused with the matches listed (#1739).
 - Decision: Clients of a host share one sign-in session. The command line takes a pasted key through hidden input or
   stdin, never as an argument. Catalog replies, logs, journals, and retained submissions exclude the key (#1739).
+- The shipped command-line host uses the configured model service with the shared sign-in. Other builds use the
+  stand-in (#1884).
 - Command-line deal deletion requires interactive confirmation (#1739).
 - Outside access is off by default (#1739).
+- Public socket hellos allow 4 KiB before the line feed and have five seconds by default (minimum one) to finish.
+  Later incoming public frames allow 48 MiB before the line feed, enough for a 32 MiB staged chunk in base64
+  plus its envelope. Whole files have no new limit (#1884).
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
-  filesystem socket (#1739).
-  Another local user can squat on the abstract name and only deny host startup. macOS is unsupported.
+  filesystem socket. Reserving the abstract name can deny startup but does not prove the host's identity (#1739).
+  macOS is unsupported.
+- An outside caller verifies a fresh host proof against a per-start key in the install home before sending catalog
+  input. Only the outside-enabled host that owns the endpoint publishes the key, protected for the local user (#1884).
 - Same-PC source reads return local PDFs and page counts, and spreadsheet display text joined to native workbook
   coordinates and formatting. Older workbooks use one XLSX re-export for both text and formatting (#1766).
 

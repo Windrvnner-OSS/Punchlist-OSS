@@ -12,15 +12,19 @@ import { fail, notFound, ok, rejected, type Result } from '../../domain/result';
 import type { Question } from '../../domain/model';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
-import { draftOutcome, draftRequestKey, retryKeptDraft, type DraftOutcome } from './requestQuestionDraft';
+import { draftRequestKey, endedEntry, retryKeptDraft, type DraftEnding } from './requestQuestionDraft';
 
-export type DraftAllEntry = { questionId: string; outcome: DraftOutcome };
+export type DraftAllEntry = DraftEnding;
 
 const WORKERS = 4;
 const SIGN_IN_POLL_MS = 500;
 
+/**
+ * A draft that found nothing (`none`) is asked again by every Draft all, as the documents may have changed since:
+ * Decision: new documents reopen every no-answer question. A found draft is kept until its question changes.
+ */
 export const eligibleForDraft = (q: Question) => canRequestDraft(q) && !q.response.trim()
-  && (!q.draft || q.draft.status === 'failed' || isDraftStale(q));
+  && (!q.draft || q.draft.status === 'failed' || q.draft.status === 'none' || isDraftStale(q));
 
 const batchStops = new WeakMap<Store, Map<string, boolean>>();
 
@@ -64,7 +68,7 @@ async function waitForSignIn(store: Store, dealId: string): Promise<boolean> {
 }
 
 type Held = (question: Question) => boolean;
-type Tally = { refused: Set<string>; skipped: Set<string> };
+type Tally = { refused: Map<string, string>; skipped: Set<string> };
 
 /** The question as it is now when its turn comes, or nothing when a draft would no longer be right for it. */
 function stillToDraft(store: Store, dealId: string, question: Question, held: Held): Question | undefined {
@@ -90,7 +94,7 @@ async function askOne(
   } else if (requested.error === worklistChanged) {
     tally.skipped.add(question.id);
   } else {
-    tally.refused.add(question.id);   // refused (a paused deal, say): counted as failed, not lost
+    tally.refused.set(question.id, requested.error.message);   // refused (a paused deal, say): failed, with why
   }
   return true;
 }
@@ -153,8 +157,9 @@ function entriesOf(store: Store, todo: Question[], tally: Tally): DraftAllEntry[
   const now = store.get().questions;
   return todo.map((question) => {
     if (tally.skipped.has(question.id)) return { questionId: question.id, outcome: 'skipped' as const };
-    if (tally.refused.has(question.id)) return { questionId: question.id, outcome: 'failed' as const };
-    return { questionId: question.id, outcome: draftOutcome(now[question.id]) };
+    const refusal = tally.refused.get(question.id);
+    if (refusal !== undefined) return { questionId: question.id, outcome: 'failed' as const, error: refusal };
+    return endedEntry(question.id, now[question.id]);
   });
 }
 
@@ -179,7 +184,7 @@ async function draftBatch(
     const todo = approved ?? dealQuestions(store.get(), dealId).filter((q) => eligibleForDraft(q) && !isHeld(q));
     if (!todo.length) return ok([]);
     store.activity({ batch: { dealId, total: todo.length, done: 0, stopping: false } });
-    const tally: Tally = { refused: new Set(), skipped: new Set() };
+    const tally: Tally = { refused: new Map(), skipped: new Set() };
     const queue = todo.slice();
     // Keep the deal reserved until every worker has stopped, even if one throws (#1708).
     const guard = approved || held ? isHeld : undefined;
