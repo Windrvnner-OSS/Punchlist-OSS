@@ -2242,7 +2242,7 @@ export function nodeAi(o: AiOptions) {
   const guards = new Map<string, () => Promise<void>>();
   async function say(dealId: string, line: Omit<CheckLine, 'v' | 'at' | 'n'>, unguarded = false) {
     // only what a batch settles is held back when the PC has slept or rejoined: lines that say who is in a round, and what it is, are always written
-    const settles = line.item || line.looked || line.glanced || line.verified || line.sample || line.skipped;
+    const settles = line.item || line.looked || line.verified || line.sample || line.skipped;
     if (!unguarded && settles) await guards.get(dealId)?.();
     if (!seen.has(dealId)) await lines(dealId);
     const n = (seen.get(dealId) ?? 0) + 1; seen.set(dealId, n);

@@ -63,7 +63,11 @@ are read and applied in batches, with one state publication per batch.
 
 - Work that needs a service after the commit, such as an AI call, is an effect whose only output is a follow-up command, for example `RequestDraft` followed by `ApplyDraft`. A late result is dropped when it is planned, because it names the request it answers. A draft that can't be written yet is kept and retried, never dropped (`Store.waitReply`).
 - **Undo** runs the stored inverse command as a normal operation, and is refused if the records have changed since.
-- Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that failed. Operations that a crash left pending are offered with **Retry** and **Discard**. **Retry** waits for other saves, loads its target records, and checks their original revisions. It then reuses the interrupted entry with its current journal revision until the result is durable.
+- Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that
+  failed. Operations that a crash left pending are offered with **Retry** and **Discard**. **Retry** waits for other
+  saves, loads its target records, and checks their original revisions.
+  It validates the recorded input against the command schema without rewriting it and reuses the interrupted entry
+  with its current journal revision until the result is durable.
 - A save that couldn't be written stays pending in the journal and is offered again, including after a restart. The
   app never re-runs a person's submitted operation by itself.
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
@@ -558,8 +562,9 @@ documents, including for an item with no baseline. An item's evidence has no per
 call carries at most `limits.docsPerCall` documents. Items with identical chunks share calls, and the item's
 replies are combined in code.
 The check agent can search for items with no baseline or whose settled documents cannot be sent.
-A look is a `looked` line in the round (`looked` in `rounds.ts`, read through `roundsLook.ts`) with the documents it
-cited or was sent directly, so any PC can settle a flagged item from the log alone.
+A look is a `looked` line in the round (`rounds.ts`) with the documents it cited or was sent directly, so any PC
+can settle a flagged item from the log alone. The round plan starts
+items at `glance` for a first pass, quick check, or check of what was left out, and at `check` for a deep check.
 A new item the look passes is written as a result; a finding or a look that could not tell is flagged, and the standard
 model settles it on the documents from the look, with any named arrivals, once every look in the round is in.
 The standard model also settles a sample of the passes again: a share of them (a tenth, at least five, as shipped, by
@@ -698,7 +703,8 @@ combines facts for each pair. Any dismissal puts the suggestion away. A proposal
 matches its wording. `ReadSuggestions` (`suggestions`) and `Chats` return the same kept entries with any live
 check state. Recovery reads conversation history before making a copy of a deleted deal and keeps suggestion facts
 under the copied question IDs.
-A suggestion retry saves the same fact to the conversation log.
+A suggestion retry saves the same fact to the conversation log. A saved model thread records the documents
+it opened, using an empty list if it opened none.
 
 The host catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves the question and pending reply
 together before the worker runs and waits by default. Answers for one chat run in order. The saved reply names the
