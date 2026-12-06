@@ -40,6 +40,7 @@ export const CreateFinding = define({
     });
     const chk = checkFinding(f); if (!chk.ok) return chk;
     return ok({
+      created: { id },
       dealId: d.id,
       upserts: [{ kind: 'finding', record: f, expectedRev: null }],
       index: { dealId: d.id, add: [{ kind: 'finding', id }] },

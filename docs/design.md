@@ -16,6 +16,10 @@ its arguments and flags. The same command names, inputs, and defaults work from 
   including permanent identifiers and revisions where the command returns them. Scripts use those rather than
   matching text output.
 - Exit status `0` means success, `1` a refusal or failure, `2` invalid usage, and `3` approval is required.
+- Without a selected deal, `conflicts` lists firm checklist conflicts. With a deal, it includes that
+  deal's conflicts as well.
+- Finding reads and `items --standing` show linked questions in `asked`, with their IDs, numbers and statuses.
+  Checklist standing also includes each item's section and subsection when the item has those headings.
 
 ## Writes and approval
 
@@ -28,7 +32,8 @@ An approval is not permission to write over changes made after the preview.
 
 Successful writes that can be reversed return an operation identifier for `undo`. Use `status` to inspect pending
 work and `retry` or `discard` with its operation identifier. Records and operations are saved before success is
-returned.
+returned. `add deals`, `add questions`, and `add findings` also return the new record's permanent `id`.
+`add questions` returns its assigned `number`.
 
 Unsent text is kept on this PC: `keep text <target> <text>` saves it, `texts` reads every kept text in full with
 whether its record changed since, and `discard texts <target>` returns what it removes. `status` lists notices with
