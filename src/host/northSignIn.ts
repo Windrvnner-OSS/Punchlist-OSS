@@ -23,16 +23,22 @@ export function northSignIn(options: NorthOptions): AccountFlow {
   const turn = {};
   let refreshToken: string | undefined;
 
-  /** One token request. A renewal the service cannot answer is retried without a new approval (#1892). */
-  async function request(signal: AbortSignal, fields: Record<string, string>) {
+  /**
+   * One token request. A renewal the service cannot answer, or that outlasts its own deadline, is retried without a
+   * new approval; the caller leaving still ends it (#1892).
+   */
+  async function request(signal: AbortSignal, fields: Record<string, string>, caller: AbortSignal = signal) {
     const renewing = fields.grant_type === 'refresh_token';
-    const reply = await exchange(go, tokenUrl, signal, { ...fields, client_id: clientId }).catch((error: unknown) => {
+    const interrupted = (error?: unknown) => {
+      caller.throwIfAborted();
+      if (renewing) throw new RefreshUnavailable();
       signal.throwIfAborted();
-      throw renewing ? new RefreshUnavailable() : error;
-    });
+      throw error;
+    };
+    const reply = await exchange(go, tokenUrl, signal, { ...fields, client_id: clientId }).catch(interrupted);
     if (renewing && reply.status >= 500) throw new RefreshUnavailable();
-    const body = await reply.json().catch(() => undefined);
-    signal.throwIfAborted();
+    const body = await reply.json().catch(() => (signal.aborted ? interrupted() : undefined));
+    if (signal.aborted) interrupted();
     if (!reply.ok) {
       if (renewing && refusalCode(body) === 'invalid_grant') {
         refreshToken = undefined;
@@ -52,7 +58,7 @@ export function northSignIn(options: NorthOptions): AccountFlow {
     if (refreshToken) {
       const renewed = await request(refreshSignal(io.signal), {
         grant_type: 'refresh_token', refresh_token: refreshToken,
-      });
+      }, io.signal);
       if (renewed) return renewed;
     }
     const verifier = nonce();

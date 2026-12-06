@@ -321,6 +321,8 @@ it('bounds a hung refresh without waiting for the browser deadline', async () =>
     await expect.poll(() => settled, { timeout: 300 }).toBe(true);
     expect((await login).ok).toBe(false);
     expect(browser.signal.aborted).toBe(false);
+    // A renewal that outlasts its deadline is tried again after the retry wait, without a new approval.
+    await expect.poll(() => grants.filter((grant) => grant === 'refresh_token').length).toBeGreaterThan(1);
   } finally {
     browser.abort();
     await login;
