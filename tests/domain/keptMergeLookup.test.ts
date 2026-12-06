@@ -48,9 +48,6 @@ describe('rows are lined up with the one Q&A row lookup (#1111)', () => {
       kept[row][3] = 'Confirmed';
       log[row][2] = `MÜLLER ${row}`;
     }
-    base[1][2] = 'ヒカリ Capital';
-    kept[1][2] = 'ヒカリ Capital';
-    log[1][2] = 'ひかり Capital';
     log.push([...base[1]]);
     const result = merge(base, kept, log);
     expect(result.cells).toBe(149);

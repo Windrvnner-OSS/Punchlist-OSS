@@ -6,7 +6,7 @@ import type { State } from '../state';
 import { DEAL_LOAD_FAILED } from '../dealLoadFailed';
 import type { Store } from '../store';
 import { isMine } from '../commands/members';
-import { allHits, fold, GROUP_PAGE, loadDealForSearch, type Hit, type HitKind } from '../search';
+import { allHits, GROUP_PAGE, loadDealForSearch, type Hit, type HitKind } from '../search';
 
 export interface FoundHit {
   kind: HitKind;
@@ -66,7 +66,7 @@ export const SearchDeal = defineAction({
   confirms: false,
   input: z.object({
     dealId: z.string().min(1).describe('The deal to search'),
-    query: z.string().describe('The words to look for, whatever their case or accents'),
+    query: z.string().describe('Phrase from a word start. Spaces and punctuation count, but case and accents do not.'),
     page: z.number().int().min(1).optional().describe('Which page of hits, counted from 1; the first when left out'),
   }),
   run: async (store, input): Promise<Result<Found>> => {
@@ -82,7 +82,7 @@ export const SearchDeal = defineAction({
     if (unread) return fail(unread);
     const page = input.page ?? 1;
     // An empty deal search matches nothing.
-    const hits = fold(input.query) ? allHits(store.get(), input.query, input.dealId) : [];
+    const hits = input.query.trim() ? allHits(store.get(), input.query, input.dealId) : [];
     const first = (page - 1) * GROUP_PAGE;
     const shown = hits.slice(first, first + GROUP_PAGE).map((hit) => foundHit(hit, store.get()));
     return ok({ total: hits.length, counts: hitCounts(hits), page, pageSize: GROUP_PAGE, hits: shown });

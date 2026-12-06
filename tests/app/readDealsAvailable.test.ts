@@ -45,6 +45,20 @@ describe('ListAvailableDeals', () => {
     const none = await ListAvailableDeals.run(made.store, ListAvailableDeals.input.parse({ text: 'rosew' }));
     expect(none.ok && none.value.total).toBe(0);
   });
+
+  it('matches a literal phrase within one deal field, ignoring only case and accents', async () => {
+    const made = make();
+    const [deal] = await dealsOf(made, ['Résumé Reserve']);
+    deal.counterparty = 'Credit  Risk';
+    const matching = async (text: string) => {
+      const result = await ListAvailableDeals.run(made.store, ListAvailableDeals.input.parse({ text }));
+      return result.ok && result.value.items.map(({ id }) => id);
+    };
+    expect(await matching('resume reserve')).toEqual([deal.id]);
+    expect(await matching('CREDIT  risk')).toEqual([deal.id]);
+    expect(await matching('credit risk')).toEqual([]);
+    expect(await matching('reserve credit')).toEqual([]);
+  });
 });
 
 describe('SearchAllDeals', () => {

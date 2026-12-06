@@ -17,8 +17,7 @@
 import { control } from '../control';
 import type { Repository, Transaction, Loaded, Version, SyncState, Recovered, Write, Delete, Seen } from '../ports';
 import {
-  CURRENT_SCHEMA, CLASH_KINDS, QUESTION_RESTORE_SCHEMA, schemaOf,
-  type AuditEntry, type ClashKind, type Operation, type RecordKind,
+  CURRENT_SCHEMA, CLASH_KINDS, schemaOf, type AuditEntry, type ClashKind, type Operation, type RecordKind,
 } from '../domain/model';
 import { errorText, failedAs, ok, fail, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
@@ -27,6 +26,7 @@ import { wholeLines } from './ownFile';
 import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
 import { CHANGED, full, NEWER } from './repositoryFailures';
+import { loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
 import { recoveredWriteClashes } from './recoveredWrite';
 import {
   changedOnto, recoveredDeal, recoveredId, recoveredIds, remap, removedFields, type Had,
@@ -915,10 +915,7 @@ export class LogRepository implements Repository {
   private loaded(kind: RecordKind, id: string, asHad = false): Loaded | null {
     const st = this.view.state(kind, id, asHad); if (!st.heads.length || (st.heads.length === 1 && st.heads[0].del)) return null;
     const h = st.heads[0]; const envelope = { schema: Math.max(...st.heads.map((v) => v.schema)), kind, rev: st.rev, updatedAt: h.at, data: h.data };
-    if (st.heads.length === 1) {
-      const alike = st.tips.length > 1 ? st.tips.flatMap((t) => { const v = this.view.version(t); return v && !v.del ? [{ by: v.by, from: v.from, ...(v.pc === this.id ? { here: true as const } : {}) }] : []; }) : [];
-      return { kind, id, rev: st.rev, envelope, ...(alike.length > 1 ? { alike } : {}) };
-    }
+    if (st.heads.length === 1) return loadedSingleHead(st, envelope, this.view, this.id);
     // a deleted version carries the copy its deletion note kept, so a person choosing sees the words that were deleted
     const held = (v: (typeof st.heads)[number]) => (this.view.lineMate(v, 'tombstone', id)?.data as { snapshot?: unknown } | undefined)?.snapshot;
     const conflict: Version[] = st.heads.map((v) => ({ id: v.ver, by: v.by, from: v.from, at: v.at, data: v.del ? undefined : v.data, ...(v.del ? { deleted: true, ...(held(v) ? { held: held(v) } : {}) } : {}), ...(v.pc === this.id ? { here: true } : {}) }));
@@ -1200,13 +1197,10 @@ export class LogRepository implements Repository {
   }
 
   private addWrite(recs: RecChange[], write: Write, had: boolean, nextVersion: () => string) {
-    const { kind, id, data } = write;
+    const { kind, id } = write;
     const was = write.keepsSchema ? this.loaded(kind, id, had)?.envelope.schema : undefined;
     const base = write.beside ? this.view.basesBeside(kind, id, had) : this.view.bases(kind, id, had);
-    // #1931: An older build can fold away this explicit choice, so it must not edit it.
-    const minimum = write.beside && kind === 'question' ? QUESTION_RESTORE_SCHEMA : schemaOf(kind, data);
-    const schema = Math.max(was ?? 0, minimum);
-    recs.push({ kind, id, ver: nextVersion(), base, data, schema, ...(write.beside ? { beside: true } : {}) });
+    recs.push(recordChangeForWrite(write, nextVersion(), base, was));
     if (write.expectedRev !== null) return;
     // When a clash is copied, its versions stand beside the new record.
     for (const other of write.alongside ?? []) {

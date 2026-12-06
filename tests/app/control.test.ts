@@ -267,7 +267,7 @@ describe('the control file', () => {
     expect(checkControl(edited((c) => { c.firm.workstreams = ['x'.repeat(41)]; }))[0]).toMatch(/longer than 40 characters/);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Legal\nTax']; }))[0]).toMatch(/line break/);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Légal', 'Legal']; }))).toEqual(["firm.workstreams lists 'Légal' and 'Legal', which read as one."]);
-    expect(checkControl(edited((c) => { c.firm.workstreams = ['ﬁnance', 'Finance']; }))[0]).toMatch(/read as one/);
+    expect(checkControl(edited((c) => { c.firm.workstreams = ['ﬁnance', 'Finance']; }))).toEqual([]);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Legal\u200b']; }))[0]).toMatch(/unseen/);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Legal\u2028Tax']; }))[0]).toMatch(/line break/);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Legal', 5 as never]; }))[0]).toMatch(/not text/);

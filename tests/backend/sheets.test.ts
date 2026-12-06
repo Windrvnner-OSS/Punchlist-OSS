@@ -173,7 +173,8 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
   it('keeps cells where they are, so a citation like B3 points at the same cell', async () => {
     const f = await fileOf('xlsx', [['Model', [['', '', ''], ['', 'Title', ''], ['', 'CFADS', 41.2]]]]);
     const part = sheetPart(await lo.sheets!(f, true), 'Model!C3');
-    expect(part.cell).toBe('C3'); expect(part.rows.find((r) => r.r === 3)!.cells.slice(0, 3)).toEqual(['', 'CFADS', '41.2']);
+    expect(part?.cell).toBe('C3');
+    expect(part?.rows.find((r) => r.r === 3)?.cells.slice(0, 3)).toEqual(['', 'CFADS', '41.2']);
   }, 60_000);
 
   it('an export opens with its text whole, the header bold, cells wrapped and each column sized to its text', async () => {

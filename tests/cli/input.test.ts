@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
+import { POSITIONALS } from '../../src/cli/positionals';
 import { parseArgv } from '../../src/cli/argv';
 import {
   allowedFlagNames, booleanFlagNames, buildInput, chooseRequest, type InputSpec,
@@ -210,4 +211,20 @@ test('mark questions --seen takes the question ids as words', () => {
   const entries = [{ name: 'MarkQuestionsSeen', inputSchema: schemaOf('MarkQuestionsSeen') }];
   const result = chooseRequest(entries, parsed.value, { MarkQuestionsSeen: ['questions'] }, {}, 'd_1');
   expect(result).toMatchObject({ ok: true, value: { input: { dealId: 'd_1', questions: ['q_1', 'q_2'] } } });
+});
+
+test('an object flag never takes only the first object from a supplied array', () => {
+  const schema = { properties: { range: { type: 'object' } } };
+  expect(build(schema, ['--range', '[{"start":1},{"start":2}]'])).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('--range') },
+  });
+});
+
+test('remove issues takes the displayed list number as a numeric positional', () => {
+  const parsed = parseArgv(['7'], { booleans: names, short: {} });
+  if (!parsed.ok) throw new Error('parse');
+  const entries = [{ name: 'RemoveIssuesList', inputSchema: schemaOf('RemoveIssuesList') }];
+  expect(chooseRequest(entries, parsed.value, POSITIONALS, {}, 'd_1')).toMatchObject({
+    ok: true, value: { input: { list: 7 } },
+  });
 });

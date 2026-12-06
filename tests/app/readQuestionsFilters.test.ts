@@ -76,7 +76,7 @@ describe('ListQuestions filters', () => {
     expect(legal.counts.all).toBe(rows.length);
   });
 
-  it('filters by words at the start of a word in the question, response, asker and number', async () => {
+  it('filters by phrases from a word start in the question, response, asker or number', async () => {
     const { made, dealId } = await deal();
     const withResponse = QUESTIONS - Math.ceil(QUESTIONS / STATUSES.length);
     expect((await list(made, dealId, { text: 'consent' })).total).toBe(withResponse);

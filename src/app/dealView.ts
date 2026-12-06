@@ -13,6 +13,6 @@ function newestFirst(a: Deal, b: Deal) {
 export function dealRows(state: DealState, query = '') {
   const matches = wordStartMatcher(query);
   const rows = Object.values(state.deals).map((deal) => ({ deal, mine: isMine(state, deal.id) }));
-  return rows.filter(({ deal }) => matches(`${deal.name} ${deal.counterparty}`))
+  return rows.filter(({ deal }) => matches(deal.name) || matches(deal.counterparty))
     .sort((a, b) => Number(a.mine) - Number(b.mine) || newestFirst(a.deal, b.deal));
 }

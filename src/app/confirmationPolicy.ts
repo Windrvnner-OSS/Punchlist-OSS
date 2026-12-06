@@ -269,12 +269,12 @@ async function conflictNotes(store: Store, dealId: string, recordId: string) {
   if (!durable.ok) return durable;
   const notes = new Map<string, unknown>();
   const revisions = new Map<string, number>([[recordId, 0]]);
-  for (const { id, rev, envelope, conflict } of durable.value) {
+  for (const { id, rev, envelope, conflict, tombstoneFrom } of durable.value) {
     const data = envelope.data as Partial<Tombstone> | undefined;
     if (id !== recordId && data?.of !== recordId) continue;
     const parsed = Tombstone.safeParse(data);
     if (!parsed.success) return fail({ kind: 'conflict', message: 'A retained note could not be read', recordId: id });
-    notes.set(id, noteJson(noteWithCopies(parsed.data, conflict)));
+    notes.set(id, noteJson(noteWithCopies(parsed.data, conflict, tombstoneFrom)));
     revisions.set(id, rev);
   }
   return ok({ notes, revisions });

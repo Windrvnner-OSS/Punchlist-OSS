@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import type { Sheet } from '../domain/sheets';
+import { CSV_SHEET, type Sheet } from '../domain/sheets';
 import { csvCellPieces } from './csvFile';
 import { MeaningWindow, meaningLines, meaningWindows } from './meaningChunks';
 import { ingestMeaning } from './meaningIngest';
@@ -14,7 +14,7 @@ interface SheetSource {
 }
 
 async function sheetSources(at: string, sheetsOf: () => Promise<Sheet[]>): Promise<SheetSource[]> {
-  if (/\.csv$/i.test(at)) return [{ name: 'Sheet1', pieces: (source = at) => csvCellPieces(source) }];
+  if (/\.csv$/i.test(at)) return [{ name: CSV_SHEET, pieces: (source = at) => csvCellPieces(source) }];
   return (await sheetsOf()).map((sheet) => ({ name: sheet.name, pieces: () => sheet.grid }));
 }
 

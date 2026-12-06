@@ -131,4 +131,9 @@ export const conversations: CoverageRow[] = [
     what: 'A file sent in a finding chat offers Add to Sources if it is not already among the sources.',
     command: 'add sources',
   },
+  {
+    id: 'conversations#29', command: 'attach files',
+    what: 'Attach staged files to a conversation so they can be sent together.',
+    test: 'tests/host/chatFiles.test.ts > stages each typed file separately and sends both in one hosted chat',
+  },
 ];

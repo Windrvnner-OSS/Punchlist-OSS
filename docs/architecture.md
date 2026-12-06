@@ -74,7 +74,9 @@ are read and applied in batches, with one state publication per batch.
   `RetryUnresolved` (phrases again the points the preview left out; returns every point in order), `ReadCitedPage`
   (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
   returning the local PDF path, page count and selected page), `ReadSheet` (deal and document IDs, document name and
-  optional worksheet, inclusive row and column bounds and citation, returning display text, coordinates and formatting),
+  optional worksheet, inclusive row and column bounds and citation, returning display text, coordinates and formatting).
+  Worksheet names match in any case, with spaces and accents as written. Citing a missing worksheet returns an invalid
+  result, not the first worksheet. Other document commands include
   `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
@@ -138,8 +140,8 @@ are read and applied in batches, with one state publication per batch.
   receives a typed `invalid` refusal.
 Party and workstream equality comes from `src/domain/names.ts`. An operation that needs a lookup key chooses one
 existing spelling per matching group.
-Derived question IDs use the party in lowercase with Latin and Greek accents removed, and
-sync compares the three name fields for records with matching IDs. Individual displayed and exported cells keep their
+Derived question IDs use the same comparison key as name matching.
+Sync compares the three name fields for records with matching IDs. Individual displayed and exported cells keep their
 stored spelling.
 
 ## The control file
@@ -149,8 +151,9 @@ host and backend validate these settings at startup. Rebuild the program to appl
 enables its local catalog endpoint. An outside connection has no access to raw ports.
 
 The host can start before a Punchlist folder is saved. It has no runtime in that state, and `SignIn` and `TeamFolder`
-are the only operations it can dispatch. Setting the folder boots the runtime for the same connection. An unavailable
-saved folder still refuses startup.
+are the only operations it can dispatch. Setup can use an empty folder or create a missing folder through the folder
+keeper. Setting the folder boots the runtime for the same connection. Replacing a saved folder requires a target with
+Punchlist records. An unavailable saved folder still refuses startup.
 
 ## Ports and adapters
 
@@ -215,8 +218,10 @@ not shown), or for a failure that resending can fix (that is, not unreachable, c
 Every call gets these retries, however many calls before it failed. A reply still unusable when its tries run out,
 or a JSON repair of one that names such an id, is a failed reply and is never used: a draft or a reassessment then
 goes on to its next try where it has one (once more, then once to the thorough model) and fails after the last; a
-check of which responses a change affects fails. A chat turn inside a kept conversation is not retried there: an
-unusable one fails and the chat asks it again in a new conversation, as it does an empty one.
+check of which responses a change affects fails. An unusable or empty turn fails and the chat asks it again in a new
+conversation. The connector still retries busy HTTP responses in the kept conversation. If North still returns a
+500 for a native tool result after those retries, the chat sends the result as a user message in the same conversation.
+A 403 fails the turn without changing the tool mode.
 
 ### Process, setup and transport
 
@@ -257,8 +262,8 @@ before another command can use it. `Model` reports the available tiers and saves
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
 An exact deal ID can select any loaded header. Lookup by typed name searches the person's deal list, applies the
-"Project " prefix rule, and ignores how many spaces lie between words. If several deals match, the refusal lists
-each ID and stored name.
+"Project " prefix rule and compares names without regard to capitals or accents, but with written inner spaces.
+If several deals match, the refusal lists each ID and stored name.
 Direct read actions and the chat's deal pointer (#1054) match stored names exactly.
 Reference lookup uses deal headers. A command that needs deal records loads them after validation and rechecks sign-in
 before planning. Deal edits that can change checklist items use that preparation. A rename compares the new name with
@@ -349,7 +354,11 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   for the same content (a timestamp, who made the change, or the model's workstream choice) must be listed as a
   bookkeeping field in `src/domain/versions.ts`. Otherwise, records with derived IDs clash when they should not.
 - **Clashes stay local to one record.** A line built on a version that hasn't arrived yet is held back until that version arrives, without pausing the rest of the deal. A held line more than a day old is let go and shown as a choice (`letGoStuck`).
-- **Nothing is thrown away.** Every version that is not kept becomes a deletion entry under **Deleted** (`src/app/commands/keptVersions.ts`). When a deal is deleted on one PC, another PC keeps any changes the deleting PC hadn't seen, as a recovered copy (`src/domain/recovered.ts`).
+- **Nothing is thrown away.** Every distinct version that is not kept becomes an entry under **Deleted**
+  (`src/app/commands/keptVersions.ts`). Undo of a choice restores the deletion snapshots it displaced. While a
+  conflict is open, **Deleted** hides only entries or copies whose snapshots match a competing version. When a deal
+  is deleted on one PC, another PC keeps changes the deleting PC hadn't seen as a recovered copy
+  (`src/domain/recovered.ts`).
 - **A local copy guards against sync loss.** Each PC keeps its own files outside the synced folder, and restores any lines that the shared copy loses, even when the shared folder lost all of them and the PC lost its install files too.
 - **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.
 - **Files are written safely.** A file that is replaced in full is written beside the old file, flushed, and then moved over it. When a sync client or virus scanner holds a file, the app waits briefly for it.
@@ -357,7 +366,8 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 - At startup, the app reads the list of deals first and each deal's files in the background. A deal that a person opens moves to the front of the queue.
 
 The Store keeps clashing records in `state.conflicts`, returns the alternatives through `Conflicts`, and refuses any
-write except the person's choice (`ResolveConflict`). `sameContent` and `distinctVersions` in
+write except the person's choice (`ResolveConflict`). Restoring a set-aside entry beside a choice does not supersede
+the versions the choice joined, so they can stand again if the choice is undone. `sameContent` and `distinctVersions` in
 `src/domain/versions.ts` define what counts as "the same" and the order that every PC agrees on.
 
 Some things are left out on purpose: a coordinator, edit leases, host handover, and compaction. The design relies on OneDrive behavior that can't be tested here: programs can write in the synced folder, changes arrive within a minute, and a file changed in two places is kept as two files.
