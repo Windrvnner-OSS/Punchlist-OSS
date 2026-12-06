@@ -79,7 +79,7 @@ describe('the checklist as it stands', () => {
     expect(c3).not.toHaveProperty('unread'); expect(c3.docs).toContainEqual({ docId: SC.docId, name: SC.name });
   });
   it('a gap names apart a given document the service rejected, and not one that merely has no text', async () => {
-    const failure = { by: 'service' as const, error: 'Provider could not read the bond', service: 'claude' };
+    const failure = { error: 'Provider could not read the bond', service: 'claude' };
     const failedSends = { ...failure, tries: 3, at: '2026-12-06T10:00:00Z' };
     const rejected = { ...doc(4, 'Decommissioning bond.pdf', { words: [] }), failedSends };
     const scan = doc(5, 'Plain scan.pdf', { words: [] });

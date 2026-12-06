@@ -21,8 +21,8 @@ export const storeName = (docId: string, name: string) => `${docId}__${name}`;
 export const fromStoreName = (name: string): { docId: string; name: string } | null => { const m = OURS.exec(name); return m ? { docId: m[1], name: name.slice(m[0].length) } : null; };
 
 interface Kept { fileId: string; usedAt: string }
-/** what happened when one document was sent: it went, the service refused it, or the file could not be opened here */
-export type SendOutcome = { ok: true } | { ok: false; by: 'service' | 'file'; error: string };
+/** what happened when one document was sent: it went, or the service rejected it (#1661) */
+export type SendOutcome = { ok: true } | { ok: false; error: string };
 export interface WantedDoc {
   docId: string;
   name: string;
@@ -31,8 +31,15 @@ export interface WantedDoc {
   sent?: (outcome: SendOutcome) => void;
 }
 
-/** a service that cannot be reached says nothing about the document */
-const unreachable = (e: unknown) => (e as { code?: string })?.code === 'unreachable';
+/**
+ * The service rejected this file, as against being busy, signed out or out of reach: a connector's own `rejected`
+ * (a file it could not process) or an HTTP 400, 413, 415 or 422 answer to the upload.
+ */
+const REJECTING_STATUS = [400, 413, 415, 422];
+const rejected = (e: unknown) => {
+  const { code, status } = e as { code?: string; status?: number };
+  return code === 'rejected' || (status !== undefined && REJECTING_STATUS.includes(status));
+};
 
 export class StoreKeeper {
   private kept = new Map<string, Kept>();                   // docId → where it is in the store and when it was last used
@@ -81,19 +88,13 @@ export class StoreKeeper {
 
   /** Upload one document, telling it what came of it: a service refusal is reported with its exact text. */
   private async upload(d: WantedDoc): Promise<string> {
-    let bytes: Uint8Array;
-    try {
-      bytes = await d.read();
-    } catch (e) {
-      d.sent?.({ ok: false, by: 'file', error: (e as Error).message });
-      throw e;
-    }
+    const bytes = await d.read();
     try {
       const fileId = await this.svc.upload({ name: storeName(d.docId, d.name), bytes });
       d.sent?.({ ok: true });
       return fileId;
     } catch (e) {
-      if (!unreachable(e)) d.sent?.({ ok: false, by: 'service', error: (e as Error).message });
+      if (rejected(e)) d.sent?.({ ok: false, error: (e as Error).message });
       throw e;
     }
   }

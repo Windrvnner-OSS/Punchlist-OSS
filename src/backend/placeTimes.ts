@@ -20,14 +20,14 @@ export function takeSend(record: DocRecord, line: DocLine): void {
 }
 
 /**
- * #1661: A document is unreadable once its sends have failed `limits.describeTries` times in a row, by the service's
- * refusal or by the file not opening. A document with no local text is never unreadable for that reason.
+ * #1661: A document is unreadable once the service has rejected its sends `limits.describeTries` times in a row. A
+ * document with no local text is never unreadable for that reason.
  */
 export function unreadableMark(record: DocRecord): Omit<SendFailure, 'tries'> | undefined {
   const failed = record.failedSends;
   if (!failed || failed.tries < control.limits.describeTries) return undefined;
-  const { at, by, error, service } = failed;
-  return { at, by, error, service };
+  const { at, error, service } = failed;
+  return { at, error, service };
 }
 
 /** #1800: The times of one listed file, left out when the file system gave none. */

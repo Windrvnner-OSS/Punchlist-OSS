@@ -2458,7 +2458,7 @@ it('indexes comments from converter-only Word files without adding them to the c
 });
 
 describe('a document the service rejects, or whose file cannot be opened, is marked unreadable (#1661)', () => {
-  const refused = { ok: false, by: 'service', error: 'Provider could not read Scan.pdf: file is damaged' } as const;
+  const refused = { ok: false, error: 'Provider could not read Scan.pdf: file is damaged' } as const;
 
   async function scanRoom() {
     const root = tmp();
@@ -2481,7 +2481,7 @@ describe('a document the service rejects, or whose file cannot be opened, is mar
     for (let n = 1; n < control.limits.describeTries; n++) await send(refused);
     expect((await listed(office)).unreadable).toBeUndefined();
     await send(refused);
-    const mark = { by: 'service', error: refused.error, service: control.models.service };
+    const mark = { error: refused.error, service: control.models.service };
     expect((await listed(office)).unreadable).toMatchObject(mark);
     expect((await listed(home)).unreadable).toMatchObject(mark);
   });

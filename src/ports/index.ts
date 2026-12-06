@@ -450,8 +450,8 @@ export interface DocListing {
   name: string;
   folder: string;
   pages?: number;
-  /** set only when the service rejected the document, or the file could not be opened, on every try (#1661) */
-  unreadable?: { at: string; by: 'service' | 'file'; error: string; service: string };
+  /** set only when the service rejected the document on every try (#1661) */
+  unreadable?: { at: string; error: string; service: string };
 }
 export interface DraftFamily {
   name: string;

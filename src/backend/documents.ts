@@ -113,11 +113,11 @@ export interface DocRecord extends DocPlace {
   stated?: Review['stated'];
   properties?: FileProperties;
   undescribed?: { tries: number; at: string };
-  /** failed sends in a row (service refusal or file not opening), until a send goes through (#1661) */
+  /** sends the service rejected in a row, until a send goes through (#1661) */
   failedSends?: SendFailure;
 }
-/** `error` is the provider's or the system's exact text; `service` names the provider (`models.service`) */
-export interface SendFailure { tries: number; at: string; by: 'service' | 'file'; error: string; service: string }
+/** `error` is the provider's exact text; `service` names the provider (`models.service`) */
+export interface SendFailure { tries: number; at: string; error: string; service: string }
 export interface Stated { page: number; quote: string }
 export interface Review {
   summary: string;
@@ -134,8 +134,8 @@ export interface DocLine extends Partial<Pick<DocRecord,
   at: string;
   docId: string;
   tried?: number;
-  /** one more failed send of this document, on this PC (#1661) */
-  failedSend?: Pick<SendFailure, 'by' | 'error' | 'service'>;
+  /** one more send of this document the service rejected, on this PC (#1661) */
+  failedSend?: Pick<SendFailure, 'error' | 'service'>;
   /** this PC sent the document, so earlier failed sends no longer count (#1661) */
   sentOk?: true;
   /** Replay order when this PC's clock is behind the journal. */
@@ -784,7 +784,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     };
   }
 
-  /** What came of sending a document: a failure counts on every PC, and a send that went through clears it (#1661). */
+  /** A rejected send counts on every PC; a send that went through ends the count (#1661). */
   function noteSend(dealId: string, docId: string, outcome: SendOutcome) {
     const record = known(dealId, docId);
     if (!record) return;
@@ -792,8 +792,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (record.failedSends) say(dealId, { docId, sentOk: true });
       return;
     }
-    const { by, error } = outcome;
-    say(dealId, { docId, failedSend: { by, error, service: control.models.service } });
+    say(dealId, { docId, failedSend: { error: outcome.error, service: control.models.service } });
   }
 
   function wantedAt(dealId: string, doc: DocRecord, at: string): WantedDoc {
