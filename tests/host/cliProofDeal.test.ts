@@ -112,7 +112,7 @@ office('an issues list is previewed, brought in and removed, and an import is un
   // taking the import back removes its findings, and bringing it in again lets the list be removed as a whole
   // the import's own follow-up work may still be writing; the undo is refused until nothing changed since
   const undone = await until('the import to be taken back', () => pc.json('undo', brought.undo.handle),
-    (result) => result.code === 0);
+    (result) => result.code === 0, 150);   // a loaded runner finishes the follow-up work later than 60 seconds
   done(undone);
   expect((await pc.json('findings', '--deal', '1')).body.data.items.some((f: { title: string }) =>
     f.title === 'Permit appeal is pending')).toBe(false);

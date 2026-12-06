@@ -55,7 +55,7 @@ import type {
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import type { ToolMode } from './agent';
-import { withSignInCap } from './signInToken';
+import { trackBackground, withoutSignInRequest, withSignInCap } from './signInToken';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder } from './usageRecorder';
@@ -1299,7 +1299,7 @@ export function nodeAi(o: AiOptions) {
     for (const id of add) asked.add(key(id));
     const miss = (id: string, was?: DocRecord) => missedDescription(dealId, id, was);
     const q = waiting.get(dealId) ?? { ids: [], run: null }; waiting.set(dealId, q); q.ids.push(...add);
-    q.run ??= costs.outsideRun(() => logged('describe', dealId, async () => {
+    q.run ??= withoutSignInRequest(() => costs.outsideRun(() => logged('describe', dealId, async () => {
       await null;                                                                // so that `q.run` is set before anything below can clear it
       try { while (q.ids.length) {
         const group = q.ids.splice(0, control.limits.describeAtOnce);
@@ -1322,7 +1322,7 @@ export function nodeAi(o: AiOptions) {
           for (const id of [...group, ...q.ids.splice(0)]) asked.delete(key(id)); break;
         }
       } } finally { q.run = null; }                                              // cleared in the same step as the queue is seen empty: a document queued after that starts a new round
-    }).catch(() => undefined));
+    }).catch(() => undefined)));
   }
   // ── third-party reports: every issue an outside advisor raises is a finding (reports.ts) ──
   const writes = { repo: o.repo, clock, announce: o.announce };
@@ -4694,7 +4694,7 @@ export function nodeAi(o: AiOptions) {
   (heart as { unref?: () => void }).unref?.();
   const preparing = new Set<string>();                                           // openings this PC is preparing now
   const background = new Set<Promise<unknown>>();
-  const later = (go: () => Promise<unknown>) => { const p = go().catch(() => undefined); background.add(p); void p.finally(() => background.delete(p)); };
+  const later = (go: () => Promise<unknown>) => trackBackground(background, go);
   const observers = new Map<string, Observer>();
   const observerOf = (dealId: string) => {
     let ob = observers.get(dealId);
@@ -4882,7 +4882,7 @@ export function nodeAi(o: AiOptions) {
     mine.set(dealId, next);
     await renew(dealId, R);
     if (mine.get(dealId) !== next) return;
-    const timer = setInterval(() => void tick(dealId), T.watch);
+    const timer = withoutSignInRequest(() => setInterval(() => void tick(dealId), T.watch));
     (timer as { unref?: () => void }).unref?.();
     next.timer = timer;
   }

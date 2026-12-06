@@ -28,7 +28,7 @@ The control file sets which model serves each tier. In output, the service is ca
 | Google Vertex AI | `'vertex'` | Claude publisher models, with Google OAuth or a bound API key. |
 | ChatGPT account | `'chatgpt'` | Responses API on the person's ChatGPT plan, with account sign-in only (no API key). |
 | Anthropic (Claude API) | `'claude'` | Messages API, with an API key. |
-| North (Cohere) | `'north'` | North API, with a developer token. |
+| North (Cohere) | `'north'` | North API, with a developer token or configured account sign-in. |
 
 Stand-in tests cover each route. An opt-in live smoke check covers sign-in, model discovery, file upload, a question
 about that file, and cleanup on OpenAI-compatible, Anthropic, or North. The broader live end-to-end suite uses
@@ -306,20 +306,26 @@ The reference titles below are from Cohere's North documentation.
 - **Account:** A North instance and a North account for each person, with access to all three models the app uses.
   When model role-based access control (RBAC) is on, which is the default, an administrator grants access under
   **Admin > Models**. See **Managing models and providers**.
-- **Sign-in:** Use a developer token at the `punchlist login` prompt, with `signIn.apiKey` enabled. Find the token
-  on the instance's `/developer` page under **Retrieve your token**. A rejected or expired token requires a new login.
+- **Sign-in:** With `signIn.apiKey` enabled, paste a developer token from the instance's `/developer` page into
+  `punchlist login`. For `punchlist login --sso`, register a public OAuth client in North with redirect URI
+  `http://127.0.0.1:8765/callback`, enable `signIn.sso`, and set `signIn.clientId`. Grant the client's scopes in
+  North, including `offline_access` for renewal, which the app requests. If loopback cannot reach the host, submit the
+  final browser address through `punchlist login --callback`. See **Authenticating external clients via OAuth** and
+  **About the North API** (the API root and the `/api/oauth/authorize` and `/api/oauth/token` paths).
 - **Endpoints:** The API root is `<models.address>/api`. The app uses these endpoints.
   - `POST /v1/chat` with `stream: false`, the model name, and document IDs in `file_ids`. See **Chat**.
   - `POST /v1/files` and `GET /v1/files/{id}` to upload a file and wait for processing, `GET /v1/files` to list the
     app's files, and `DELETE /v1/files/{id}` to remove one. If polling the newly uploaded file fails, the app
     attempts to delete that upload before reporting the failure.
+  - File names sent to North keep every Latin-alphabet character, as **My files** requires; only letters of other
+    alphabets become an underscore, and the app keeps the original name.
   - `GET /v1/users/me` for the person's name, and to check a pasted token before accepting it
-  - `GET /v2/models` to list models, or `GET /v1/models` on instances without that route. See **List models**.
+  - `GET /v2/models` to list models. See **List models**.
 
   Use an endpoint that accepts the bearer token directly. See **Identity-Aware Proxy (IAP) authentication** for
   details on deployments that require a separate IAP token header.
 - **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to API model identifiers
-  from your instance's model list. Use the `name` field from `/v2/models` or the `id` field from `/v1/models`.
+  from your instance's model list. Use the `name` field from `/v2/models`.
   Punchlist checks these identifiers when it connects. See **Managing models and providers**.
 - **Limits:** North accepts an optional `max_tokens`. The **Chat** reference gives no default or maximum.
   The app sends `limits.outputTokens` or the model's own `max_tokens` from `/v2/models` when that is smaller.
@@ -354,7 +360,7 @@ Other files in a provider's store are left alone.
 | `models.fast`, `models.standard`, `models.thorough` | The model names for the three tiers, the same settings for every provider. They default to Claude Haiku, Sonnet and Opus; any other service needs its own names set. |
 | `models.address` | The API root for North, OpenAI-compatible servers, gateways, Azure, Bedrock and Vertex AI; not used by Claude or a ChatGPT account. |
 | `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
-| `signIn.clientId` | The public OAuth client ID for gateway, Azure and Vertex AI single sign-on. |
+| `signIn.clientId` | The public OAuth client ID for gateway, Azure, Vertex AI and North single sign-on. |
 | `models.toolCalls` | How the chat agent calls its tools: `'inline'` (the default), `'hybrid'`, or `'native'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |
 | `limits.outputTokens` | Most tokens one reply may hold (default 32,000); not above what the models allow. |

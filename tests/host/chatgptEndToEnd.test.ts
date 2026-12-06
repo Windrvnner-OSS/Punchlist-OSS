@@ -6,8 +6,9 @@ import { modelService } from '../../src/backend/model';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { control, type Control } from '../../src/control';
 import { ok, resultValue } from '../../src/domain/result';
-import { chatgptHost, type ChatgptHost } from '../../src/host/chatgptHostSignIn';
+import { chatgptHost } from '../../src/host/chatgptHostSignIn';
 import { memorySession } from '../../src/host/chatgptSession';
+import type { AccountHost } from '../../src/host/accountHost';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { hostServices } from '../../src/host/runtime';
 import { planServer } from '../backend/chatgptStandIn';
@@ -29,10 +30,10 @@ function setup() {
   };
 
   function host() {
-    let account: ChatgptHost;
+    let account: AccountHost;
     const holder = tokenHolder({ waitMs: 0, needed: () => { void account.renew(); } });
     account = chatgptHost({ holder, store: memorySession(), fetch: identity.fetch, issuer: ISSUER, port: 0 });
-    const signin = hostSignIn({ holder, chatgpt: account, validate: async () => ok(undefined) });
+    const signin = hostSignIn({ holder, account, apiKey: false, validate: async () => ok(undefined) });
     const { service } = modelService({
       config, token: holder, fetch: model.fetch, address: 'https://plan.example.test/v1',
     });
@@ -93,7 +94,7 @@ it('signs in by command, asks the model, renews at expiry, and starts signed out
   const restarted = host();
   try {
     expect(resultValue(await restarted.signin.status())).toEqual({
-      signedIn: false, sso: true, apiKey: false, revision: 0,
+      signedIn: false, waiting: false, sso: true, apiKey: false, revision: 0,
     });
     await expect(restarted.ask()).rejects.toMatchObject({ signedOut: true });
     expect(identity.tokenBodies).toHaveLength(2);

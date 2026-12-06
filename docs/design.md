@@ -22,7 +22,7 @@ its arguments and flags. The same command names, inputs, and defaults work from 
 Question references in writes accept the number shown by `questions` or the permanent ID. If a number matches
 more than one question, use the permanent ID. A command sends submitted arguments or file contents to the host.
 A write can pass `--base <rev>` to notice if a
-record changed after it was read. Actions that need approval first describe what would change and return a receipt.
+record, including a deal, changed after it was read. Actions that need approval first describe what would change and return a receipt.
 A separate `--approve <receipt>` call sends approval. Deal deletion also requires typing the deal name exactly.
 An approval is not permission to write over changes made after the preview.
 
@@ -30,12 +30,31 @@ Successful writes that can be reversed return an operation identifier for `undo`
 work and `retry` or `discard` with its operation identifier. Records and operations are saved before success is
 returned.
 
+Unsent text is kept on this PC: `keep text <target> <text>` saves it, `texts` reads every kept text in full with
+whether its record changed since, and `discard texts <target>` returns what it removes. `status` lists notices with
+their numbers and actions. `dismiss notices <number>` clears a notice, including a kept one, and `run notices
+<intent id>` runs the action it offers, once. `status` also lists each firm checklist list with who brought it in,
+when, and how many versions it has.
+
+## Host lifecycle
+
+`stop host` stops accepting work, waits for pending writes to be saved, and stops the local host.
+The next command that needs a host starts one. Add `--restart` to start the current build immediately or use
+the compatible replacement if another caller already started one. Both forms report a no-op if no host is running
+or if a stop is already in progress. A host with a different catalog wire version can still be stopped if it
+supports the lifecycle request.
+
 ## Sign-in and files
 
 `login` reads a key through hidden input or stdin, never from an argument. A provider that uses account
-authorization can be selected with `login --sso`. For a ChatGPT account, open the returned link and use
-`login --callback` to enter the final browser address if loopback cannot reach the host. Keys and callback URLs never
-appear in command results.
+authorization can be selected with `login --sso`. For ChatGPT and configured North accounts, open the returned link
+and use `login --callback` to enter the final browser address if loopback cannot reach the host. Keys and callback
+URLs never appear in command results.
+
+If a command pauses because its credential was refused or expired, it prints one line on stderr. Run `punchlist login`
+in another terminal to let the command continue, or press Ctrl-C to stop waiting. `login --status` reports `waiting`
+while requests wait for new credentials. A failed renewal releases the pending command with a signed-out failure.
+Commands started while signed out do not wait.
 
 A path passed to the CLI for file intake is read by the caller. The host consumes a one-use file grant before
 applying the operation. File-producing commands accept paths explicitly, and source reads can return paths, file
