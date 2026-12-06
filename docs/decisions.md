@@ -528,8 +528,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Local meaning inference uses the existing `limits.aiRetries` budget (#1823).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
-- A connector retries a busy or failing service up to `limits.aiRetries` times (default 2), honoring Retry-After, before it reports the service
-  unreachable (#1110).
+- Connectors retry busy responses (408, 429 and 5xx), honoring Retry-After, before reporting the service unreachable.
+  The budget is `limits.aiRetries` (default 2), except North uses `limits.busyTries` total attempts and
+  `limits.dropTries` additional attempts after connection drops (#1110, #1886).
 - Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets.
 - A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, at least 1,000),
   a temporary hold until real reply sizes are measured (#1079).
@@ -550,6 +551,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (#1739).
 - Decision: API keys stay in the host’s memory. When signed out, model calls fail without waiting and the Store
   keeps submitted work (#1739).
+- Decision: A Bedrock 403 signs out only for a recognized credential error type in the header or structured body.
+  Other 403s fail only the call (#1886, #1900).
 - Live tests run through the Claude connector on Haiku 5.5 by default (with model routing only to test the full document pipeline), and only when asked for (`npm run e2e:live`, or `npm run ai:check` for one service).
 
 ## Testing and packaging

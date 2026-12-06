@@ -217,8 +217,10 @@ not shown), or for a failure that resending can fix (that is, not unreachable, c
 Every call gets these retries, however many calls before it failed. A reply still unusable when its tries run out,
 or a JSON repair of one that names such an id, is a failed reply and is never used: a draft or a reassessment then
 goes on to its next try where it has one (once more, then once to the thorough model) and fails after the last; a
-check of which responses a change affects fails. A chat turn inside a kept conversation is not retried there: an
-unusable one fails and the chat asks it again in a new conversation, as it does an empty one.
+check of which responses a change affects fails. An unusable or empty turn fails and the chat asks it again in a new
+conversation. The connector still retries busy HTTP responses in the kept conversation. If North still returns a
+500 for a native tool result after those retries, the chat sends the result as a user message in the same conversation.
+A 403 fails the turn without changing the tool mode.
 
 ### Process, setup and transport
 

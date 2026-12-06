@@ -117,13 +117,18 @@ describe('asking', () => {
     const none = await svc.converse!({ model: 'standard', prompt: 'q', tools });
     expect(none.calls).toEqual([{ id: 'call_2_0', name: 'brief', args: {} }]);
   });
-  it('a North that fails a role:tool result with a 500 fails that turn, as neither unreachable nor gone', async () => {
-    const { svc } = await setUp({ rejectToolResults: true, answer: () => ({ calls: [{ name: 'search', arguments: '{}' }] }) });
+  it('reports a native tool result 500 as unreachable after three attempts at the connector boundary', async () => {
+    const { north, svc } = await setUp({
+      toolResultStatus: 500,
+      answer: () => ({ calls: [{ name: 'search', arguments: '{}' }] }),
+    });
     const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object' } }];
     const first = await svc.converse!({ model: 'standard', prompt: 'q', tools });
-    const err = await svc.converse!({ model: 'standard', prompt: 'turn 2', tools, results: [{ id: first.calls![0].id, text: 'found' }], conversation: first.conversation }).catch((e) => e);
-    expect(err).toBeInstanceOf(Error); expect(err.status).toBe(500); expect(err.code).not.toBe('unreachable'); expect(err.code).not.toBe('gone');
-    expect((await svc.converse!({ model: 'standard', prompt: 'found\n\nturn 2', tools, conversation: first.conversation })).calls).toHaveLength(1);   // the same result as a message is taken
+    await expect(svc.converse!({
+      model: 'standard', prompt: 'turn 2', tools, conversation: first.conversation,
+      results: [{ id: first.calls![0].id, text: 'found' }],
+    })).rejects.toMatchObject({ status: 500, code: 'unreachable' });
+    expect(north.seen.filter(({ path }) => path === '/v1/chat')).toHaveLength(4);
   });
   it('North\'s own tools go with the function tools, and the ones its agents use can be listed', async () => {
     const north = await northStandIn({ answer: () => 'ok' }); close = north.close;
@@ -134,13 +139,13 @@ describe('asking', () => {
     expect(await svc.agentTools()).toEqual(['file_reader', 'web_search']);
   });
 
-  /** the chat agent on the stand-in North, which fails a role:tool result with a 500 and reads files on a call with tools only through its file tool */
-  async function agentOnNorth(mode: 'inline' | 'hybrid' | 'native', hostedTools: string[]) {
+  /** North refuses role:tool results and reads files on a call with tools only through its file tool. */
+  async function agentOnNorth(mode: 'inline' | 'hybrid' | 'native', hostedTools: string[], toolResultStatus = 500) {
     const said = (b: ChatBody) => String([...(b.messages ?? [])].reverse().find((m) => m.role === 'user')?.content ?? '');
     const read = (files: { bytes: Uint8Array }[]) => files.map((f) => new TextDecoder().decode(f.bytes)).join(' ');
     let got = '';                                                                                    // what the model read: the conversation keeps its files, so it is read on the turn they come with
     const reply = (b: ChatBody, files: { bytes: Uint8Array }[]) => { got ||= read(files); return said(b).includes('You searched documents for “ratio”') ? { text: `Read: ${got || 'nothing'}`, sources: [] } : { tool: 'search', what: 'documents', query: 'ratio' }; };
-    const north = await northStandIn({ rejectToolResults: true, fileTool: 'file_reader', answer: (b, files) => {
+    const north = await northStandIn({ toolResultStatus, fileTool: 'file_reader', answer: (b, files) => {
       if (!(b.messages ?? []).some((m) => m.role === 'system' && String(m.content).includes('You work in turns')) && !b.conversation) return '{"text": "", "sources": []}';   // the search helper
       const r = reply(b, files); if (!b.tools) return JSON.stringify(r);
       const { tool, ...args } = r as Record<string, unknown>; return { calls: [{ name: typeof tool === 'string' ? tool : 'answer', arguments: JSON.stringify(args) }] };
@@ -162,15 +167,34 @@ describe('asking', () => {
     const r = await ai.answer({ dealId: 'd1', message: 'What is the lock-up ratio?', history: [], model: 'standard', attachments: [{ doc: DOC.name, docId: 'doc_1' }] });
     return { north, r, turns: north.chats.filter((b) => b.conversation || (b.messages ?? []).some((m) => m.role === 'system' && String(m.content).includes('call one tool'))) };
   }
-  it('every way of calling tools answers on the stand-in North, reading the attached file, with North\'s file tool named', async () => {
-    for (const mode of ['inline', 'hybrid', 'native'] as const) {
-      const { north, r, turns } = await agentOnNorth(mode, ['file_reader']);
-      expect(r.ok && r.value.text).toBe('Read: The lock-up ratio is 1.25x.');
-      expect(turns.every((b) => mode === 'inline' ? !b.tools : (b.tools as { type: string }[]).some((t) => t.type === 'north_tool'))).toBe(true);
-      if (mode === 'native') expect(north.seen.filter((x) => x.path === '/v1/chat').length).toBe(north.chats.length + 1);   // the role:tool result failed with a 500, and went again in the message
-      await north.close(); close = undefined;
+  it.each(['inline', 'hybrid', 'native'] as const)('reads the attachment in %s tool mode', async (mode) => {
+    const { north, r, turns } = await agentOnNorth(mode, ['file_reader']);
+    expect(r).toMatchObject({ ok: true, value: { text: 'Read: The lock-up ratio is 1.25x.' } });
+    for (const turn of turns) {
+      if (mode === 'inline') expect(turn.tools).toBeUndefined();
+      else expect(turn.tools).toContainEqual({ type: 'north_tool', north_tool: { name: 'file_reader' } });
     }
+    const calls = north.seen.filter(({ path }) => path === '/v1/chat');
+    expect(calls).toHaveLength(north.chats.length + (mode === 'native' ? 3 : 0));
+    if (mode !== 'native') return;
+    const sent = calls.map(({ body }) => JSON.parse(body!) as ChatBody);
+    const firstResult = sent.findIndex((body) => body.messages?.some(({ role }) => role === 'tool'));
+    expect(firstResult).toBeGreaterThan(0);
+    const native = sent[firstResult];
+    expect(sent.slice(firstResult, firstResult + 3)).toEqual([native, native, native]);
+    expect(sent[firstResult + 3]).toMatchObject({
+      conversation: native.conversation,
+      messages: [{ role: 'user', content: expect.stringContaining('You searched documents for “ratio”') }],
+    });
   });
+  it.each([[403, 'failed', 1], [503, 'unreachable', 3]] as const)(
+    'ends a native tool result with %i as %s after %i request(s), without changing tool mode',
+    async (status, kind, attempts) => {
+      const { north, r } = await agentOnNorth('native', ['file_reader'], status);
+      expect(r).toMatchObject({ ok: false, error: { kind } });
+      expect(north.seen.filter(({ path }) => path === '/v1/chat')).toHaveLength(north.chats.length + attempts);
+    },
+  );
   it('without North\'s file tool named, a call with tools does not read the attached file: what the setting is for', async () => {
     const { r } = await agentOnNorth('hybrid', []); expect(r.ok && r.value.text).toBe('Read: nothing');
   });
@@ -204,12 +228,15 @@ describe('asking', () => {
 });
 
 describe('failures', () => {
-  it('no connection is "unreachable"; an error from North fails that call with its code and message', async () => {
+  it('retries a dropped inference once before a BAD_MODEL response fails it with its code and message', async () => {
     const { north, svc } = await setUp();
-    north.faults.push({ path: '/v1/chat', drop: true }, { path: '/v1/chat', status: 400, code: 'BAD_MODEL' });   // a chat that dropped after it was sent is not sent again: it may be answered, and paid for, twice
-    await expect(svc.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
-    const e = await svc.complete({ model: 'fast', prompt: 'q' }).catch((x) => x);
-    expect(e.message).toMatch(/400 BAD_MODEL: A fault the test asked for/); expect(e.code).toBeUndefined();
+    north.faults.push({ path: '/v1/chat', drop: true }, { path: '/v1/chat', status: 400, code: 'BAD_MODEL' });
+    await expect(svc.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({
+      status: 400, northCode: 'BAD_MODEL', message: expect.stringContaining('400 BAD_MODEL: A fault the test asked for'),
+    });
+    const calls = north.seen.filter(({ path }) => path === '/v1/chat');
+    expect(calls).toHaveLength(2);
+    expect(calls[1].body).toBe(calls[0].body);
   });
   it('a read that dropped, or a connection that could not be made, is tried again a couple of times before it counts as unreachable (decisions: Retries)', async () => {
     const north = await northStandIn(); close = north.close; const waits: number[] = [];
@@ -231,7 +258,7 @@ describe('failures', () => {
     const svc = northService({ address: north.address, token: tokenHolder({ waitMs: 100, token: 'good-token' }), models: TIERS, sleep: async (ms) => { waits.push(ms); } });
     north.faults.push({ path: '/v1/chat', status: 429, retryAfter: 7 }, { path: '/v1/chat', status: 503 });
     expect(await svc.complete({ model: 'fast', prompt: 'q' })).toBe('ok');
-    expect(waits).toEqual([7000, 4000]);
+    expect(waits).toEqual([7000, 2000]);
   });
   it('busy for too long counts as unreachable, so the check carries on later', async () => {
     const { north, svc } = await setUp();

@@ -29,11 +29,11 @@ type Made = Awaited<ReturnType<typeof twoDeals>>;
 const search = (made: Made, input: { query: string; page?: number }, dealId = made.first) =>
   SearchDeal.run(made.store, { dealId, ...input });
 
-// Every test builds two deals of 150 findings and 2,000 questions: 1.7 to 2.5 s of CPU on a quiet machine, and 5.2 s on
-// a loaded CI runner against vitest's 5 s default (#131). Only this file waits longer.
-const BUILD_TWO_DEALS_DEADLINE_MS = 20_000;
+// This test builds two deals of 150 findings and 2,000 questions, 1.9 s of CPU on a quiet machine and 5.2 s on a loaded
+// CI runner against vitest's 5 s default (#131). Only it waits longer.
+const SERVICE_DOWN_DEADLINE_MS = 20_000;
 
-describe('the search deal action', { timeout: BUILD_TWO_DEALS_DEADLINE_MS }, () => {
+describe('the search deal action', () => {
   it('is a catalog action that requires no confirmation', () => {
     const found = CATALOG.find((entry) => entry.name === 'SearchDeal');
     expect(found).toBe(SearchDeal);
@@ -185,7 +185,7 @@ describe('the search deal action', { timeout: BUILD_TWO_DEALS_DEADLINE_MS }, () 
     expect((await fresh.dispatch(AddDealItems, { dealId: made.first, items })).ok).toBe(true);
     const result = await SearchDeal.run(fresh, { dealId: made.first, query: 'escrow agreement' });
     expect(result.ok && result.value.hits.some((hit) => hit.kind === 'item')).toBe(true);
-  });
+  }, SERVICE_DOWN_DEADLINE_MS);
 
   // the first search fails on the load's read and on the one retry; the second search's retry finds the service back
   it('reads the checklist again after a failed read, so a recovered service is searched', async () => {
