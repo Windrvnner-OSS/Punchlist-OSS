@@ -12,24 +12,26 @@ import type { Store } from '../store';
 
 const KEPT_TEXT = 'kept-text';
 
-type Kept = { text: string; savedAt: string; record?: string; base?: number };
-type KeptMap = Record<string, Kept>;
+type Kept = { text: string; savedAt?: string; record?: string; base?: number };
+type KeptMap = Record<string, unknown>;
 
-const isKept = (value: unknown): value is Kept => {
-  const kept = value as Partial<Kept> | null;
-  return typeof kept?.text === 'string' && typeof kept.savedAt === 'string';
-};
+const keptOf = (value: unknown): Kept | undefined =>
+  typeof (value as Partial<Kept> | null)?.text === 'string' ? value as Kept : undefined;
 
-/** What this PC holds: any entry that is not of the kept shape is left out, so one bad entry costs only itself. */
+/**
+ * What this PC holds, every entry as stored: one this app does not recognise is carried through every write untouched,
+ * and a lookup never reaches an inherited property such as `constructor`.
+ */
 function keptMap(stored: unknown): KeptMap {
   const entries = stored && typeof stored === 'object' && !Array.isArray(stored) ? Object.entries(stored) : [];
-  return Object.fromEntries(entries.filter(([, value]) => isKept(value)));
+  return Object.assign(Object.create(null) as KeptMap, Object.fromEntries(entries));
 }
 
 /** The revision of a record this host has loaded, or null when it is not loaded (or is gone). */
 function revisionOf(state: State, id: string): number | null {
-  const held = state.questions[id] ?? state.findings[id] ?? state.deals[id] ?? state.items[id];
-  return held ? held.rev : null;
+  const tables = [state.questions, state.findings, state.deals, state.items];
+  const held = tables.find((records) => Object.hasOwn(records, id));
+  return held ? (held[id] as { rev: number }).rev : null;
 }
 
 const target = z.string().min(1).describe('The name of what the text is for, such as question:<id>:response');
@@ -49,7 +51,7 @@ export const KeepText = defineAction({
     let replaced: string | null = null;
     const saved = editLocal(store.services.local, KEPT_TEXT, (stored) => {
       const map = keptMap(stored);
-      replaced = map[key]?.text ?? null;
+      replaced = keptOf(map[key])?.text ?? null;
       const kept: Kept = { text, savedAt: store.services.clock.now() };
       if (record) kept.record = record;
       if (base !== undefined) kept.base = base;
@@ -72,11 +74,13 @@ export const ReadKeptText = defineAction({
   input: z.strictObject({ target: target.optional() }),
   async run(store, { target: key }) {
     const map = keptMap(store.services.local.read(KEPT_TEXT));
-    if (key !== undefined) {
-      return map[key] ? ok({ texts: [rowOf(store, key, map[key])] }) : fail(notFound('No text is kept for', key));
-    }
-    const keys = Object.keys(map).sort();
-    return ok({ texts: keys.map((name) => rowOf(store, name, map[name])) });
+    const shown = Object.keys(map).sort().flatMap((name) => {
+      const kept = keptOf(map[name]);
+      return kept ? [rowOf(store, name, kept)] : [];
+    });
+    if (key === undefined) return ok({ texts: shown });
+    const one = shown.filter((row) => row.target === key);
+    return one.length ? ok({ texts: one }) : fail(notFound('No text is kept for', key));
   },
 });
 
@@ -89,7 +93,7 @@ export const DiscardKeptText = defineAction({
     let discarded: string | undefined;
     const saved = editLocal(store.services.local, KEPT_TEXT, (stored) => {
       const { [key]: gone, ...rest } = keptMap(stored);
-      discarded = gone?.text;
+      discarded = keptOf(gone)?.text;
       return rest;
     });
     if (!saved.ok) return saved;

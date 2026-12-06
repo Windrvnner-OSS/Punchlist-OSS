@@ -75,4 +75,23 @@ describe('unsent text', () => {
     expect(listed.value.texts[1999].text).toBe('Draft 1999');
     expect(Date.now() - started).toBeLessThan(20_000);
   });
+
+  it('never drops an entry it does not recognise, and returns the text of one it replaces', async () => {
+    const made = make();
+    made.store.services.local.write('kept-text', { odd: { text: 'older wording' }, other: { note: 1 } });
+    expect(await keep(made, { target: 'odd', text: 'newer' }))
+      .toMatchObject({ ok: true, value: { replaced: 'older wording' } });
+    expect(made.store.services.local.read('kept-text')).toMatchObject({ other: { note: 1 }, odd: { text: 'newer' } });
+    expect(await DiscardKeptText.run(made.store, { target: 'odd' }))
+      .toMatchObject({ ok: true, value: { text: 'newer' } });
+    expect(made.store.services.local.read('kept-text')).toMatchObject({ other: { note: 1 } });
+  });
+
+  it('treats a target or record named like an object property as an ordinary name', async () => {
+    const made = make();
+    expect(await read(made, { target: 'constructor' })).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    await keep(made, { target: 'constructor', text: 'x', record: 'constructor', base: 1 });
+    expect(await read(made, { target: 'constructor' }))
+      .toMatchObject({ ok: true, value: { texts: [{ target: 'constructor', rev: null, changedSince: null }] } });
+  });
 });
