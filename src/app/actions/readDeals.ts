@@ -1,4 +1,4 @@
-/** The deals a person has, and one deal by id or name, handed back as data (#1616). */
+/** The deals a person has, and one deal by ID, handed back as data (#1616). */
 import { z } from 'zod';
 import { byName } from '../../domain/order';
 import { defineAction } from '../action';
