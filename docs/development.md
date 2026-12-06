@@ -70,16 +70,27 @@ If only single sign-on is enabled, `login` starts it. `login --sso` starts singl
 browser address through hidden input or stdin if loopback did not reach the host. The account is kept for the life
 of the host.
 
-The workflow checks on GitHub cover static checks, ten test shards weighted by `tests/unit-times.json`, and a Linux
+The workflow checks on GitHub cover static checks, ten test shards weighted by `tests/unit-times.json`, a `scale` job
+that runs `tests/backend/check-agent-scale.test.ts` alone on its own runner (its 180 s wall-clock budget is not
+relaxed; the shards leave the file out), and a Linux
 job that runs the host confirmation tests together so `scripts/check-host-confirmation-tests.mjs` reads them from one
 report (the shards also run those files, and every other test file). Windows runs four jobs for the named pipes and native path handling:
 the end-to-end proofs in two timed shards (`tests/host/cliProof*` and `tests/host/cliStandIn*`), the rest of
 `tests/host` with `tests/app/actionConfirmation.test.ts` and `tests/cli/dealLedger.test.ts`, and the confirmation
 files. A job that runs part of a folder leaves files out with `PUNCHLIST_EXCLUDE_TESTS` (globs separated by commas or
 line breaks); the command-line `--exclude` does not reach the projects of a gate run. A skip check with
-`--scope platform` looks for stale Windows allowances only in the files that run covered. `check`, `cli-windows` and
-`pr-body-attribution` gate merges. A local `check:all` is optional.
+`--scope platform` looks for stale Windows allowances only in the files that run covered.
+`check` (which needs `scale`), `cli-windows` and `pr-body-attribution` gate merges. A local `check:all` is optional.
 Re-run a failing Vitest file on its own before treating a timing failure under load as real.
+
+The tracked-file checks scan text for secrets and attribution, including text introduced and then removed on the
+branch. The pull request check separately uses the shared AI-tool and person attribution rules on the title and
+description. It reports the location and kind without quoting the text, and fails when the GitHub API read fails.
+
+The vendor-name test checks TypeScript strings and template text under `src/app`, `src/cli`, and `src/host`.
+It excludes fixed host protocol and registry inputs, and does not scan connector or control source. It does not
+sanitize runtime text. A separate assertion verifies that model labels use generic tiers while preserving model IDs
+for routing.
 
 Vitest keeps its default test and hook deadlines. The real-folder test in `tests/backend/logRepository.test.ts`
 sets its own deadline because it flushes writes to disk. Run one `check:all` at a time on a shared runner. If CPU

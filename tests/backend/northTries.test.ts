@@ -4,6 +4,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { commentWorkbook } from './fixtures/commentWorkbook';
+import { DROP_PHASES, dropReply, timedOutBody } from './fixtures/transportFailure';
 
 const setting = vi.hoisted(() => ({ busyTries: 3, dropTries: 2, processWait: 5 * 60_000 }));
 vi.mock('../../src/control', async (original) => {
@@ -18,10 +20,11 @@ vi.mock('../../src/control', async (original) => {
 });
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
-const service = (fetch: typeof globalThis.fetch) => northService({
-  address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS, fetch,
-  sleep: () => new Promise<void>((resolve) => setTimeout(resolve, 1)), pollMs: 1,
-});
+const service = (fetch: typeof globalThis.fetch, more: Partial<Parameters<typeof northService>[0]> = {}) =>
+  northService({
+    address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS, fetch,
+    sleep: () => new Promise<void>((resolve) => setTimeout(resolve, 1)), pollMs: 1, ...more,
+  });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json' },
 });
@@ -43,6 +46,229 @@ describe('a call North cannot take or loses', () => {
     await expect(service(dropped).checkSignIn!()).rejects.toMatchObject({ code: 'unreachable' });
     expect(asked).toBe(again + 1);
     setting.dropTries = 2;
+  });
+});
+
+const question = { model: 'fast', prompt: 'q' };
+const answer = () => json({
+  conversation_id: 'conv_1', finish_reason: 'COMPLETE', messages: [{ role: 'assistant', content: 'second answer' }],
+});
+
+describe('North inference transport', () => {
+  it.each([
+    [408, 3, {}], [429, 3, {}], [500, 3, { is_retryable: false }],
+    [502, 3, null], [503, 1, {}], [504, 3, {}],
+  ])('reports busy status %i as unreachable after %i attempts', async (status, busyTries, body) => {
+    let attempts = 0;
+    const north = service(async (_url, init) => {
+      expect(init?.method).toBe('POST');
+      attempts++;
+      return json(body, status);
+    }, { busyTries, sleep: async () => {} });
+    await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable', status });
+    expect(attempts).toBe(busyTries);
+  });
+
+  it.each([
+    ['no guidance', null, {}, [1000, 2000]],
+    ['zero seconds', '0', {}, [0, 0]],
+    ['body guidance', null, { details: { retry_after_seconds: 5 } }, [5000, 5000]],
+    ['invalid guidance', '-1', {}, [1000, 2000]],
+    ['array guidance', null, { details: { retry_after_seconds: [] } }, [1000, 2000]],
+    ['false guidance', null, { details: { retry_after_seconds: false } }, [1000, 2000]],
+    ['true guidance', null, { details: { retry_after_seconds: true } }, [1000, 2000]],
+    ['long guidance', '120', {}, [60_000, 60_000]],
+  ])('waits between busy replies with %s', async (_label, header, body, expected) => {
+    const waits: number[] = [];
+    const north = service(async () => {
+      const reply = json(body, 503);
+      if (header !== null) reply.headers.set('Retry-After', header);
+      return reply;
+    }, { busyTries: 3, sleep: async (ms) => { waits.push(ms); } });
+    await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
+    expect(waits).toEqual(expected);
+  });
+
+  it('uses the second backoff wait when the service gives guidance only for the first retry', async () => {
+    const replies = [new Response(null, { status: 429, headers: { 'Retry-After': '7' } }), json({}, 503), answer()];
+    const waits: number[] = [];
+    const north = service(async () => replies.shift()!, { sleep: async (ms) => { waits.push(ms); } });
+    await expect(north.complete(question)).resolves.toBe('second answer');
+    expect(waits).toEqual([7000, 2000]);
+  });
+
+  it('does not retry an ordinary 400', async () => {
+    let attempts = 0;
+    const north = service(async () => {
+      attempts++;
+      return json({ error_code: 'bad_request', message: 'invalid parameter' }, 400);
+    });
+    await expect(north.complete(question)).rejects.toMatchObject({ status: 400, northCode: 'bad_request' });
+    expect(attempts).toBe(1);
+  });
+
+  it('does not retry or sign out on a permission refusal with a retry hint', async () => {
+    const token = tokenHolder({ token: 'unchanged', waitMs: 0 });
+    const credentials: (string | null)[] = [];
+    const north = service(async (_url, init) => {
+      credentials.push(new Headers(init?.headers).get('authorization'));
+      return credentials.length === 1 ? json({ is_retryable: true }, 403) : answer();
+    }, { token });
+    await expect(north.complete(question)).rejects.toMatchObject({ status: 403 });
+    expect(token.signedIn()).toBe(true);
+    await expect(north.complete(question)).resolves.toBe('second answer');
+    expect(credentials).toEqual(['Bearer unchanged', 'Bearer unchanged']);
+  });
+
+  it('keeps the North permission refusal when its error body times out', async () => {
+    const token = tokenHolder({ token: 'unchanged', waitMs: 0 });
+    let attempts = 0;
+    const refusal = new Response(null, { status: 403, headers: { 'x-north-error-code': 'NO_ACCESS' } });
+    const north = service(async () => ++attempts === 1 ? timedOutBody(refusal) : answer(), { token });
+    const error = await north.complete(question).catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ status: 403, northCode: 'NO_ACCESS', retryable: false });
+    expect(error).not.toHaveProperty('code', 'unreachable');
+    expect(attempts).toBe(1);
+    expect(await token.get()).toBe('unchanged');
+  });
+
+  it('drops a credential refused by 401 even when its error body times out', async () => {
+    const token = tokenHolder({ token: 'old', waitMs: 0, needed: () => token.set('new') });
+    const credentials: (string | null)[] = [];
+    const north = service(async (_url, init) => {
+      credentials.push(new Headers(init?.headers).get('authorization'));
+      return credentials.length === 1 ? timedOutBody(new Response(null, { status: 401 })) : answer();
+    }, { token });
+    await expect(north.complete(question)).resolves.toBe('second answer');
+    expect(credentials).toEqual(['Bearer old', 'Bearer new']);
+  });
+
+  it.each(DROP_PHASES)('retries a new inference request whose reply drops %s', async (phase) => {
+    let attempts = 0;
+    const north = service(async () => ++attempts === 1 ? dropReply(phase, answer()) : answer());
+    await expect(north.complete(question)).resolves.toBe('second answer');
+    expect(attempts).toBe(2);
+  });
+
+  it('reports a dropped inference reply as unreachable after the drop budget is exhausted', async () => {
+    let attempts = 0;
+    const north = service(async () => {
+      attempts++;
+      return dropReply('in the body', answer());
+    }, { dropTries: 1 });
+    await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
+    expect(attempts).toBe(2);
+  });
+
+  it('leaves a submitted conversation turn alone when its successful response drops', async () => {
+    const messages: string[] = [];
+    const north = service(async (url, init) => {
+      const request = new Request(url, init);
+      expect(new URL(request.url).pathname).toBe('/api/v1/chat');
+      const turn = await request.json() as { conversation?: { id: string }; messages: { content: string }[] };
+      if (messages.length > 0) expect(turn.conversation?.id).toBe('conv_1');
+      messages.push(...turn.messages.map((message) => message.content));
+      return messages.length === 2 ? dropReply('in the body', answer()) : answer();
+    });
+    const first = await north.converse!({ ...question, prompt: 'first' });
+    const next = north.converse!({ ...question, prompt: 'second', conversation: first.conversation });
+    await expect(next).rejects.toMatchObject({ code: 'unreachable' });
+    expect(messages).toEqual(['first', 'second']);
+  });
+
+  it.each(DROP_PHASES)('does not create a second PDF when the upload reply drops %s', async (phase) => {
+    const uploads: string[] = [];
+    const north = service(async (url, init) => {
+      const request = new Request(url, init);
+      expect(new URL(request.url).pathname).toBe('/api/v1/files');
+      expect(request.method).toBe('POST');
+      const file = (await request.formData()).get('file') as File;
+      uploads.push(await file.text());
+      return dropReply(phase, json({ id: 'file_1', status: 'processed' }));
+    });
+    const file = { name: 'Memo.pdf', bytes: new TextEncoder().encode('%PDF-1.7 memo') };
+    await expect(north.upload(file)).rejects.toMatchObject({ code: 'unreachable' });
+    expect(uploads).toEqual(['%PDF-1.7 memo']);
+  });
+
+  it('retries a dropped processing lookup and removes the original upload if processing fails', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(json({ id: 'original/id', status: 'processing' }))
+      .mockResolvedValueOnce(dropReply('in the body', json({ id: 'original/id', status: 'processing' })))
+      .mockResolvedValueOnce(json({ id: 'different-id', status: 'error', status_details: 'unreadable PDF' }))
+      .mockResolvedValueOnce(json({}));
+    const north = service(fetch, { dropTries: 1, sleep: async () => {} });
+    const file = { name: 'Memo.pdf', bytes: new TextEncoder().encode('%PDF-1.7 memo') };
+
+    await expect(north.upload(file)).rejects.toThrow('could not read Memo.pdf: unreadable PDF');
+    expect(fetch.mock.calls.map(([url, init]) => [init?.method, new URL(String(url)).pathname])).toEqual([
+      ['POST', '/api/v1/files'],
+      ['GET', '/api/v1/files/original%2Fid'],
+      ['GET', '/api/v1/files/original%2Fid'],
+      ['DELETE', '/api/v1/files/original%2Fid'],
+    ]);
+  });
+
+  it('uploads a workbook as its unchanged grid with the cell comments after it', async () => {
+    const convert = Object.assign(async () => '', {
+      id: 'stand-in',
+      sheets: async () => [{ name: 'Debt & Cash', grid: [['Item', 'Value'], ['Senior', '412.5']] }],
+    });
+    const north = service(async (url, init) => {
+      const request = new Request(url, init);
+      expect(new URL(request.url).pathname).toBe('/api/v1/files');
+      const file = (await request.formData()).get('file') as File;
+      expect(file).toMatchObject({ name: 'Model.xlsx.txt', type: 'text/plain' });
+      const [grid, comments] = (await file.text()).split('\n\nComments\n');
+      expect(grid).toBe('Sheet "Debt & Cash"\nItem\tValue\nSenior\t412.5');
+      expect(comments).toContain('Debt & Cash!A1 by Reviewer & Co: Legacy1');
+      expect(comments?.match(/Threadmarker\d+/g)).toEqual(['Threadmarker1', 'Threadmarker2']);
+      return json({ id: 'file_1', status: 'processed' });
+    }, { convert });
+    await expect(north.upload({ name: 'Model.xlsx', bytes: commentWorkbook(1, 2) })).resolves.toBe('file_1');
+  });
+
+  it.each([408, 502])('recovers after a single busy reply with status %i', async (status) => {
+    let attempts = 0;
+    const north = service(async () => ++attempts === 1 ? json({ message: 'try again' }, status) : answer());
+    await expect(north.complete(question)).resolves.toBe('second answer');
+    expect(attempts).toBe(2);
+  });
+
+  it.each([[200, 1], [408, 2], [503, 2]])('makes %i status take %i attempts when the body reports a timeout', async (
+    status, expectedAttempts,
+  ) => {
+    const response = new Response(null, { status, headers: { 'Retry-After': '7' } });
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(timedOutBody(response))
+      .mockResolvedValueOnce(answer());
+    const waits: number[] = [];
+    const north = service(fetch, { sleep: async (ms) => { waits.push(ms); } });
+    const pending = north.complete(question);
+    if (expectedAttempts === 1) await expect(pending).rejects.toMatchObject({ code: 'unreachable' });
+    else await expect(pending).resolves.toBe('second answer');
+    expect(fetch).toHaveBeenCalledTimes(expectedAttempts);
+    expect(waits).toEqual(expectedAttempts === 1 ? [] : [7000]);
+  });
+
+  it.each([[200, 1], [408, 2], [503, 2]])('makes %i status take %i attempts after the deadline', async (
+    status, expectedAttempts,
+  ) => {
+    let attempts = 0;
+    const north = service(async (_url, init) => {
+      if (++attempts > 1) return answer();
+      const signal = init?.signal;
+      const body = new ReadableStream({
+        start(controller) {
+          signal?.addEventListener('abort', () => controller.error(new TypeError('terminated')), { once: true });
+        },
+      });
+      return new Response(body, { status });
+    }, { timeoutMs: 20 });
+    const pending = north.complete(question);
+    if (expectedAttempts === 1) await expect(pending).rejects.toMatchObject({ code: 'unreachable' });
+    else await expect(pending).resolves.toBe('second answer');
+    expect(attempts).toBe(expectedAttempts);
   });
 });
 

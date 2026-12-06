@@ -198,14 +198,19 @@ describe('data integrity follow-ups', () => {
     expect(m.store.get().questions[q.id].rev).toBe(was.rev + 1);
   });
 
-  it('an import error names the line in the person’s file, blank rows counted', async () => {
+  it('an unread Status names the line in the file, counting blank rows', async () => {
     const { prepareImport, suggestMapping } = await import('../../src/domain/importExport');
-    const { ImportQuestions } = await import('../../src/app/commands/importQuestions');
-    const m = make(); const a = await deal(m, 'Proseware');
-    const tb = readCsv(new TextEncoder().encode('Number,Question,Status\n20,Fine,Open\n,,\n,,\n21,Answered without a response,Answered\n')); if (!tb.ok) throw new Error('csv');
-    const rows = prepareImport(tb.value.rows, suggestMapping(tb.value.columns), tb.value.lines).rows;
-    const r = await m.store.dispatch(ImportQuestions, { dealId: a, rows }, { quiet: true });
-    expect(r.ok).toBe(false); expect((r as any).error.message).toMatch(/^Row 5:/);
+    const { previewImport } = await import('../../src/app/transfer');
+    const made = make();
+    const dealId = await deal(made, 'Proseware');
+    const csv = 'Number,Question,Status\n20,Fine,Open\n,,\n,,\n21,Answered without a response,Answered\n';
+    const table = readCsv(new TextEncoder().encode(csv));
+    if (!table.ok) throw new Error(table.error.message);
+    const { columns, lines, rows } = table.value;
+    const prepared = prepareImport(rows, suggestMapping(columns), lines);
+    expect(previewImport(made.store, dealId, prepared.rows)).toMatchObject({
+      ok: true, value: { created: 2, unreadStatus: ['Row 5 Status: Answered'] },
+    });
   });
 
   it('an import keeps each workstream as written, capitals included, and keeps controls', async () => {

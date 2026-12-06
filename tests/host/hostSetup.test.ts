@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -10,7 +10,7 @@ import { resolveInstall } from '../../src/host/install';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import type { AiSignIn } from '../../src/ports';
-import { deferred, processTimeout } from './hostLifecycleHarness';
+import { deferred } from './hostLifecycleHarness';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const clean of cleanups.splice(0)) clean(); });
@@ -58,7 +58,7 @@ test('a host without allowNoFolder still refuses to start with no saved folder',
     install: profile.install, backendOptions: profile.backendOptions, storeServices: hostServices,
   });
   expect(started).toMatchObject({ ok: false });
-}, processTimeout);
+});
 
 test('with allowNoFolder the host starts with no runtime and serves sign-in and the folder', async () => {
   const { host, setup } = await setupHost();
@@ -69,7 +69,7 @@ test('with allowNoFolder the host starts with no runtime and serves sign-in and 
   }));
   const folder = { method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: {} } } as const;
   expect(await setup(folder)).toMatchObject({ ok: true, value: { kind: 'action', data: { path: null } } });
-}, processTimeout);
+});
 
 test('any other entry says to set the folder first, and a confirmation is not found', async () => {
   const { setup } = await setupHost();
@@ -78,18 +78,34 @@ test('any other entry says to set the folder first, and a confirmation is not fo
   expect(refused).toMatchObject({ ok: false, error: { message: expect.stringContaining('team --folder') } });
   const confirm = { method: 'catalog.confirm', payload: { receipt: 'r', answer: { kind: 'approve' } } } as const;
   expect(await setup(confirm)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
-}, processTimeout);
+});
 
-test('setting the folder starts the runtime, and a bad folder is refused', async () => {
-  const { host, home, setup } = await setupHost();
-  const missing = path.join(home, 'nope');
-  const bad = { method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder: missing } } };
-  expect(await setup(bad as never)).toMatchObject({ ok: false });
+test.each(['empty', 'missing'])('setup starts the runtime in a(n) %s team folder', async (state) => {
+  const { host, home, install, setup } = await setupHost();
+  const folder = path.join(home, 'new', 'team');
+  if (state === 'empty') mkdirSync(folder, { recursive: true });
+  expect(existsSync(folder)).toBe(state === 'empty');
+
+  const use = { method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder } } } as const;
+  expect(await setup(use)).toMatchObject({ ok: true });
+  expect(existsSync(folder)).toBe(true);
+  expect(host.active()?.folder).toBe(folder);
+  expect(install.places().sharedPath).toBe(folder);
+});
+
+test('setup refuses a file or a nonempty folder without Punchlist records', async () => {
+  const { host, home, install, setup } = await setupHost();
+  const unrelated = path.join(home, 'unrelated');
+  mkdirSync(unrelated);
+  const file = path.join(unrelated, 'document.txt');
+  writeFileSync(file, 'not a team folder');
+  for (const folder of [file, unrelated]) {
+    const use = { method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder } } } as const;
+    expect(await setup(use)).toMatchObject({ ok: false });
+  }
   expect(host.active()).toBeNull();
-  const use = { method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder: teamFolder(home) } } };
-  expect(await setup(use as never)).toMatchObject({ ok: true });
-  expect(host.active()).not.toBeNull();
-}, processTimeout);
+  expect(install.places().sharedPath).toBeNull();
+});
 
 test('a pasted key reaches sign-in and never comes back in a reply', async () => {
   const { setup } = await setupHost();
@@ -99,7 +115,7 @@ test('a pasted key reaches sign-in and never comes back in a reply', async () =>
   expect(pasted).toContain(key);
   expect(JSON.stringify(reply)).not.toContain(key);
   vi.restoreAllMocks();
-}, processTimeout);
+});
 
 test('the setup route is only for a fresh install, and ends once a folder is chosen', async () => {
   const { host, home, setup } = await setupHost();
@@ -107,7 +123,7 @@ test('the setup route is only for a fresh install, and ends once a folder is cho
   const use = { method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder: teamFolder(home) } } };
   expect(await setup(use as never)).toMatchObject({ ok: true });
   expect(host.inSetup()).toBe(false);
-}, processTimeout);
+});
 
 test('unreadable saved settings stop the start instead of looking like a fresh install', async () => {
   const profile = freshProfile();
@@ -118,7 +134,7 @@ test('unreadable saved settings stop the start instead of looking like a fresh i
     install: profile.install, backendOptions: profile.backendOptions, storeServices: hostServices, allowNoFolder: true,
   });
   expect(started).toMatchObject({ ok: false });
-}, processTimeout);
+});
 
 test('the setup route checks a request like the catalog does', async () => {
   const { setup } = await setupHost();
@@ -129,7 +145,7 @@ test('the setup route checks a request like the catalog does', async () => {
   expect(await setup({ method: 'catalog.dispatch', payload: withBase })).toMatchObject({ ok: false });
   const withGrant = { name: 'SignIn', input: { status: true }, fileGrant: 'grant_1' };
   expect(await setup({ method: 'catalog.dispatch', payload: withGrant })).toMatchObject({ ok: false });
-}, processTimeout);
+});
 
 test('a file staged while no folder is set is answered with how to set the folder', async () => {
   const { setup } = await setupHost();
@@ -137,7 +153,7 @@ test('a file staged while no folder is set is answered with how to set the folde
   const withBytes = { method: 'catalog.dispatch', payload, bytes: new Uint8Array(1) } as const;
   const reply = await setup(withBytes);
   expect(reply).toMatchObject({ ok: false, error: { message: expect.stringContaining('punchlist team --folder') } });
-}, processTimeout);
+});
 
 test('a sign-in during a folder choice does not release the choice', async () => {
   const release = deferred<void>();
@@ -167,7 +183,7 @@ test('a second folder choice while one is being made is refused', async () => {
   expect(await setup(request)).toMatchObject({ ok: false, error: { kind: 'rejected' } });
   release.resolve();
   expect(await first).toMatchObject({ ok: true });
-}, processTimeout);
+});
 
 test('a provider refusal that quotes the key does not reach the reply', async () => {
   const key = 'sk-canary-987';

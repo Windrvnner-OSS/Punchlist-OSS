@@ -34,9 +34,9 @@ export function chatNumbers(state: State, home: Home): Map<string, number> {
 export function chatRows(state: State, opts: { dealId?: string; allDeals: boolean; text?: string }): ChatRow[] {
   const chats = pastConversations(state);
   const numbers = numbered(chats, !opts.allDeals && opts.dealId ? { dealId: opts.dealId } : 'home');
-  const matches = wordStartMatcher(opts.text?.trim().toLowerCase() ?? '');
+  const matches = wordStartMatcher(opts.text ?? '');
   return chats.filter((chat) => (opts.allDeals || chat.dealId === opts.dealId)
-    && matches(`${chat.title} ${chat.words}`)).map((chat) => {
+    && chat.messages.some(matches)).map((chat) => {
     const { key, scope, dealId, about, title, preview, at } = chat;
     const number = numbers.get(key);
     return {

@@ -109,7 +109,8 @@ describe('a deal\'s Q&A log', () => {
     const [q1, q2] = dealQuestions(store.get(), dealId);
     await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: '1.20x' });
     expect(await updateQaLog(store, dealId)).toEqual({
-      kind: 'updated', path: PATH, counts: { added: 0, answered: 1, updated: 0, changed: 0, unmerged: 0 }, clashed: 0,
+      kind: 'updated', path: PATH, clashed: 0, unread: [],
+      counts: { added: 0, answered: 1, updated: 0, changed: 0, unmerged: 0, unread: 0 },
     });
     expect(reads[0]).toEqual({ folder: 'X:\\Deals\\Proseware\\Q&A', file: 'Lender A Q&A.xlsx' });
     expect(saves[0]).toEqual({
@@ -133,6 +134,7 @@ describe('a deal\'s Q&A log', () => {
     const { f, saves } = files(); const { store, dealId } = await make(f);
     const q2 = dealQuestions(store.get(), dealId)[1];
     expect(logOf(store, dealId)!.last!.sent[q2.id]).toEqual({
+      n: '2',
       text: 'Who is the EPC contractor?',
       response: 'Fabrikam',
     });

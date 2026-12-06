@@ -2,7 +2,7 @@ import { errorText, fail, failedWith, ok, type Result } from '../domain/result';
 import { settled } from './settled';
 import type { Store } from './store';
 
-export type ImportFile = { name: string; arrayBuffer(): Promise<ArrayBuffer> };
+export type ImportFile = { name: string; contentHash?: string; arrayBuffer(): Promise<ArrayBuffer> };
 export type ImportSource = ImportFile | string;
 type OpenedImport = { name: string; bytes: Uint8Array };
 

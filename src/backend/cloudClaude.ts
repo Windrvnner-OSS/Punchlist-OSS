@@ -8,8 +8,9 @@ import { documentText } from './documentData';
 import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { saysTooLong, tooLong } from './limits';
-import { retryDroppedRequest } from './requestRetry';
-import { doubled } from './retry';
+import {
+  busy, busyWait, credentialRefused, permissionDenied, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
+} from './requestRetry';
 import { credentialFrom, type Credential, type SignInToken } from './signInToken';
 
 type Route = { provider: 'bedrock'; region: string } | { provider: 'vertex' };
@@ -95,27 +96,51 @@ function authHeaders(route: Route, url: URL, body: string, credential: Credentia
   return new Headers({ ...headers, [name]: value });
 }
 
+/** Read one response before the request loop decides whether to retry or renew credentials. */
+async function readReply(
+  go: typeof fetch, url: URL, headers: Headers, body: string, count: boolean, provider: Route['provider'],
+) {
+  const signal = AbortSignal.timeout(control.timings.modelCall);
+  let reply: Response | undefined;
+  let raw = '';
+  try {
+    reply = await go(url, { method: 'POST', headers, body, redirect: 'error', signal });
+    if (!busy(reply.status)) raw = await readCloudText(reply, provider);
+  } catch (error) {
+    const mayReplay = !reply || (reply.ok && !count);
+    if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
+      throw unreachable(`${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`);
+    }
+    reply = undefined;
+  }
+  return { reply, raw };
+}
+
+async function readCloudText(reply: Response, provider: Route['provider']): Promise<string> {
+  if (!credentialRefused(reply.status) && !permissionDenied(reply.status)) return reply.text();
+  // A Bedrock error type header takes precedence over the optional body (#1886, #1900).
+  if (provider === 'bedrock' && reply.headers.has('x-amzn-errortype')) {
+    void reply.body?.cancel().catch(() => undefined);
+    return '';
+  }
+  // Keep the received status when the optional details cannot be read (#1886).
+  return reply.text().catch(() => '');
+}
+
 async function request<T>(o: CloudClaudeOptions, model: string, payload: object, count = false): Promise<T> {
   const { url, body } = endpointAndBody(o, model, payload, count);
   const go = o.fetch ?? fetch;
   for (let retries = 0; ; ) {
     const credential = await credentialFrom(o.key);
     const headers = authHeaders(o.route, url, body, credential);
-    const reply = await go(url, {
-      method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(control.timings.modelCall),
-    }).catch((error: unknown) => {
-      if (retryDroppedRequest(error, 'POST')) return undefined;
-      throw unreachable(`${SERVICE} could not be reached.`);
-    });
-    // A failed connection can be retried before an inference request went out.
+    const { reply, raw } = await readReply(go, url, headers, body, count, o.route.provider);
     if (!reply || busy(reply.status)) {
-      await waitForService(reply, retries, o.retryMs ?? 1000);
+      await waitForService(reply, retries, o.retryMs ?? REQUEST_RETRY_FIRST_MS);
       retries++;
       continue;
     }
-    const raw = await reply.text().catch(() => { throw unreachable(`${SERVICE} stopped answering.`); });
     if (reply.ok) return JSON.parse(raw) as T;
-    if (refused(o.route, reply, raw)) {
+    if (refused(o.route.provider, reply, raw)) {
       o.key.refused(credential.token);
       retries = 0;
       continue;
@@ -125,24 +150,29 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
   }
 }
 
-const busy = (status: number) => status === 408 || status === 429 || status >= 500;
-
 async function waitForService(reply: Response | undefined, retries: number, retryMs: number) {
   const delay = reply?.headers.get('retry-after');
   void reply?.body?.cancel().catch(() => undefined);
   if (retries >= control.limits.aiRetries) throw unreachable(`${SERVICE} could not be reached.`);
-  await sleep(delay && +delay >= 0 ? Math.min(+delay * 1000, 60_000) : doubled(retryMs, retries));
+  await sleep(busyWait(retries, retryMs, retryAfterMs(delay)));
+}
+
+/** Bedrock error types can carry a namespace before the code or a suffix after it. */
+function bedrockErrorCode(type: unknown): string | undefined {
+  return typeof type === 'string' ? type.split(':', 1)[0].split('#').pop() : undefined;
 }
 
 type CloudError = {
+  code?: unknown;
   __type?: unknown;
   error?: { status?: unknown; details?: { reason?: unknown }[] };
 };
 
 const BEDROCK_AUTH_ERRORS = new Set([
-  'ExpiredTokenException', 'UnrecognizedClientException', 'InvalidClientTokenId', 'InvalidSignatureException',
-  'IncompleteSignature', 'IncompleteSignatureException',
-  'MissingAuthenticationToken', 'MissingAuthenticationTokenException',
+  'ExpiredToken', 'ExpiredTokenException', 'UnrecognizedClient', 'UnrecognizedClientException',
+  'InvalidClientTokenId', 'InvalidClientTokenIdException', 'InvalidSignatureException',
+  'IncompleteSignature', 'IncompleteSignatureException', 'MissingAuthenticationToken',
+  'MissingAuthenticationTokenException',
 ]);
 
 function errorEnvelope(body: string): CloudError | undefined {
@@ -153,22 +183,23 @@ function errorEnvelope(body: string): CloudError | undefined {
   }
 }
 
-function bedrockAuthFailure(reply: Response, envelope: CloudError | undefined) {
-  const reported = reply.headers.get('x-amzn-errortype') ?? envelope?.__type;
-  const code = typeof reported === 'string' ? reported.split(':')[0].split('#').at(-1) : undefined;
-  // #1739: An explicit IAM permission denial is not a rejected credential, even on a 401.
+function bedrockAuthFailure(reply: Response, envelope: CloudError | undefined): boolean {
+  const bodyType = envelope?.__type ?? (reply.status === 400 ? envelope?.code : undefined);
+  const reported = reply.headers.get('x-amzn-errortype') ?? bodyType;
+  const code = bedrockErrorCode(reported);
+  // An explicit permission denial is not a rejected credential, even on 401 (#1900).
   if (code === 'NotAuthorized' || code === 'AccessDeniedException') return false;
-  return reply.status === 401 || (code !== undefined && BEDROCK_AUTH_ERRORS.has(code));
+  return credentialRefused(reply.status) || (code !== undefined && BEDROCK_AUTH_ERRORS.has(code));
 }
 
-function vertexAuthFailure(reply: Response, error: CloudError['error']) {
+function vertexAuthFailure(reply: Response, error: CloudError['error']): boolean {
   if (error?.status === 'PERMISSION_DENIED') return false;
-  if (reply.status === 401 || error?.status === 'UNAUTHENTICATED') return true;
+  if (credentialRefused(reply.status) || error?.status === 'UNAUTHENTICATED') return true;
   return Array.isArray(error?.details) && error.details.some((detail) => detail?.reason === 'API_KEY_INVALID');
 }
 
-function refused(route: Route, reply: Response, body: string): boolean {
-  if (reply.status !== 400 && reply.status !== 401 && reply.status !== 403) return false;
+function refused(provider: Route['provider'], reply: Response, body: string): boolean {
+  if (reply.status !== 400 && !credentialRefused(reply.status) && !permissionDenied(reply.status)) return false;
   const envelope = errorEnvelope(body);
-  return route.provider === 'bedrock' ? bedrockAuthFailure(reply, envelope) : vertexAuthFailure(reply, envelope?.error);
+  return provider === 'bedrock' ? bedrockAuthFailure(reply, envelope) : vertexAuthFailure(reply, envelope?.error);
 }
