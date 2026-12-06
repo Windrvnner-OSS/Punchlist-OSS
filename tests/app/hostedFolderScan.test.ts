@@ -227,7 +227,9 @@ it('reports missing folders, finds their local copies, and refuses a stale place
   const place = vi.spyOn(store.services.docs, 'placeFolders');
   const placements = [...places].reverse().map(({ folder, local }) => ({ folder, local }));
   expect(await session.dispatch({ name: 'UseLocatedFolders', input: { dealId, placements } })).toMatchObject({
-    ok: false, error: { kind: 'conflict', recordId: pickedFolder.folder },
+    ok: false, error: {
+      kind: 'conflict', recordId: pickedFolder.folder, message: 'Deal folder is no longer on the deal',
+    },
   });
   expect(place).not.toHaveBeenCalled();
 });
