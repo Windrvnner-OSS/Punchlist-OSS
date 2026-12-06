@@ -254,7 +254,7 @@ async function uploadFile(s: StandIn, { req, body, reply }: Call) {
   }
   const f = form.get('file');
   if (!(f instanceof File)) return reply.error(422, 'VALIDATION_ERROR', 'Request validation failed.');
-  if (/[^\u0000-ɏ]/.test(f.name)) {
+  if (/(?!\p{Script=Latin})\p{L}/u.test(f.name)) {   // My files: names in the Latin alphabet only
     return reply.error(400, 'INVALID_FILENAME', 'File names must use the Latin alphabet.');
   }
   const file: StandInFile = {

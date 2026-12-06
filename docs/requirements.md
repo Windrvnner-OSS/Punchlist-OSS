@@ -308,13 +308,15 @@ The reference titles below are from Cohere's North documentation.
   - `POST /v1/files` and `GET /v1/files/{id}` to upload a file and wait for processing, `GET /v1/files` to list the
     app's files, and `DELETE /v1/files/{id}` to remove one. If polling the newly uploaded file fails, the app
     attempts to delete that upload before reporting the failure.
+  - File names sent to North keep every Latin-alphabet character, as **My files** requires; only letters of other
+    alphabets become an underscore, and the app keeps the original name.
   - `GET /v1/users/me` for the person's name, and to check a pasted token before accepting it
-  - `GET /v2/models` to list models, or `GET /v1/models` on instances without that route. See **List models**.
+  - `GET /v2/models` to list models. See **List models**.
 
   Use an endpoint that accepts the bearer token directly. See **Identity-Aware Proxy (IAP) authentication** for
   details on deployments that require a separate IAP token header.
 - **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to API model identifiers
-  from your instance's model list. Use the `name` field from `/v2/models` or the `id` field from `/v1/models`.
+  from your instance's model list. Use the `name` field from `/v2/models`.
   Punchlist checks these identifiers when it connects. See **Managing models and providers**.
 - **Limits:** North accepts an optional `max_tokens`. The **Chat** reference gives no default or maximum.
   The app sends `limits.outputTokens` or the model's own `max_tokens` from `/v2/models` when that is smaller.
