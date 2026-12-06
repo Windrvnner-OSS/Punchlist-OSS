@@ -46,5 +46,5 @@ test('a LibreOffice found only on PATH is passed to the host', async () => {
   const exists = (name: string) => name === onPath;
   const env = { PUNCHLIST_HOME: home, PATH: '/opt/tools' };
   const install = resolveInstall({ appData: home, env, platform: 'linux', exists });
-  expect(await launchArgs(install)).toEqual([path.resolve(home), onPath, 'setup']);
+  expect(await launchArgs(install)).toEqual([path.resolve(home), path.resolve(onPath), 'setup']);
 });
