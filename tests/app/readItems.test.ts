@@ -4,6 +4,7 @@ import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/read
 import { CATALOG } from '../fixtures/catalogEntries';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateDeal } from '../../src/app/commands/deals';
+import { ok } from '../../src/domain/result';
 import { emptyDeal, largeDeal, make, refusal } from './dealKit';
 
 const get = (made: ReturnType<typeof make>, deal: string, item: string) =>
@@ -81,5 +82,33 @@ describe('GetChecklistItem', () => {
     const foreign = Object.values(made.store.get().items).find((item) => item.dealId === other)!;
     expect(refusal(await get(made, dealId, foreign.id))?.kind).toBe('notFound');
     expect(refusal(await get(made, dealId, 'i_missing'))?.kind).toBe('notFound');
+  });
+});
+
+describe('GetChecklistItem with a check on record', () => {
+  it('returns how the item stands, why, and the sources that settled it', async () => {
+    const sources = [{ docId: 'd1', name: 'Policy.pdf', loc: 'p. 2' }];
+    const made = make({
+      ai: {
+        checklist: async (dealId: string) => ok(
+          Object.values(made.store.get().items).filter((item) => item.dealId === dealId).map((item) => ({
+            id: item.id, text: item.text, result: 'satisfied' as const, docs: [], why: 'The policy covers it', sources,
+          })),
+        ),
+      },
+    });
+    const dealId = await emptyDeal(made);
+    await made.store.loadDeal(dealId);
+    await made.store.dispatch(AddDealItems, { dealId, items: wanted(1, 'Own') });
+    const item = Object.values(made.store.get().items).find((candidate) => candidate.dealId === dealId)!;
+    const result = await get(made, dealId, item.id);
+    expect(result.ok && result.value).toMatchObject({ id: item.id, result: 'satisfied', why: 'The policy covers it', sources });
+  });
+
+  it('still returns the item when no check is available', async () => {
+    const { made, dealId } = await twoDeals();
+    const item = Object.values(made.store.get().items).find((candidate) => candidate.dealId === dealId)!;
+    const result = await get(made, dealId, item.id);
+    expect(result.ok && result.value.id).toBe(item.id);
   });
 });
