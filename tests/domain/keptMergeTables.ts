@@ -2,6 +2,8 @@
 import type { KeptTable, KeptMerge } from '../../src/domain/keptMerge';
 import { tableFrom, withSteps, type Sheet } from '../../src/domain/sheets';
 
+export const LOG_HEAD = ['No.', 'Question', 'Response', 'Notes'];
+
 /** questions in a log at deal scale */
 export const N = 2000;
 /** a grid read as the import reads the log's sheet */

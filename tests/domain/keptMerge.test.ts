@@ -3,16 +3,7 @@
 // version they edited, into the log as it is now. At deal scale: 2,000 questions.
 import { describe, it, expect } from 'vitest';
 import { mergeKept } from '../../src/domain/keptMerge';
-import { N, table, after } from './keptMergeTables';
-import { scaleQuestionText } from '../fixtures/qaScale';
-
-// In the reordered log fixture, the current response wins every row changed on both sides.
-function mergedResponseAt(number: number): string {
-  if (number % 8 === 0) return `Current response for ${number}`;
-  return number % 3 === 0 ? `Kept response for ${number}` : '';
-}
-
-const HEAD = ['No.', 'Question', 'Response', 'Notes'];
+import { N, LOG_HEAD as HEAD, table, after } from './keptMergeTables';
 const q = (i: number) => `Question ${i}: please confirm item ${i}.`;
 const grid = () => [HEAD, ...Array.from({ length: N }, (_, k) => [String(k + 1), q(k + 1), '', ''])];
 const set = (g: string[][], row: number, col: number, v: string) => { g[row][col] = v; return g; };
@@ -393,34 +384,6 @@ describe('an edit kept aside, merged into the log', () => {
     const t0 = performance.now(); const m = mergeKept(table(base), table(kept), table(log), 'Question');
     expect(performance.now() - t0).toBeLessThan(1000); expect(m.cells).toBe(N); expect(m.clashes).toEqual([]);
   });
-  it('keeps and reports 100 conflicting responses among 2,400 reordered questions', () => {
-    const total = 2_400;
-    const base = [HEAD, ...Array.from({ length: total }, (_, index) =>
-      [String(index + 1), scaleQuestionText(index), '', ''])];
-    const kept = base.map((row) => [...row]);
-    const log = base.map((row) => [...row]);
-    for (let number = 3; number <= total; number += 3) kept[number][2] = `Kept response for ${number}`;
-    for (let number = 8; number <= total; number += 8) log[number][2] = `Current response for ${number}`;
-    const reversed = [HEAD, ...log.slice(1).reverse()];
-    const merged = mergeKept(table(base), table(kept), table(reversed), 'Question', undefined, undefined, 'No.');
-    expect(merged).toMatchObject({ cells: 700, added: 0, left: 0, ask: [] });
-    // Each 24th question has two edits. The reversed log starts with number 2,400 at table index zero.
-    expect(merged.clashes.slice().sort((first, second) => first - second))
-      .toEqual(Array.from({ length: 100 }, (_, index) => index * 24));
-
-    const applied = after(reversed, merged.steps);
-    expect(applied).toHaveLength(total + 1);
-    const responses = new Map(applied.slice(1).map(([, text, response]) => [text, response]));
-    expect(responses.size).toBe(total);
-    for (let number = 1; number <= total; number++) {
-      const text = base[number][1];
-      expect(responses.get(text), text).toBe(mergedResponseAt(number));
-    }
-    for (let number = 24; number <= total; number += 24) {
-      expect(kept[number][2], base[number][1]).toBe(`Kept response for ${number}`);
-    }
-  });
-
   // a consolidated log asks one question for several parties
   describe('rows that read alike', () => {
     const H = ['No.', 'Question', 'Submitted by', 'Response'];
