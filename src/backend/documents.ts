@@ -25,6 +25,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { control } from '../control';
+import { fingerprintStore } from './fingerprintFile';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
@@ -475,14 +476,15 @@ export function nodeDocuments(o: DocumentsOptions) {
   };
 
   // ---- fingerprints: a file is read once, and again only if its size or date changes
-  let hashes: Record<string, { size: number; mtimeMs: number; hash: string }> = {};
-  try { hashes = JSON.parse(o.local.read('hashes.json') ?? '{}'); } catch { /* worked out again */ }
   // The whole list is written now and then (it can be long). In between, each fingerprint is added as one line to a short
   // file beside it as soon as it is worked out, so that closing the app part-way loses none: the lines are read back at the
-  // next start, and the file is emptied whenever the whole list is written.
-  try { for (const line of (o.local.read('hashes-new.jsonl') ?? '').split('\n')) { if (!line) continue; const [abs, size, mtimeMs, hash] = JSON.parse(line) as [string, number, number, string]; if (typeof abs === 'string' && typeof hash === 'string') hashes[abs] = { size, mtimeMs, hash }; } } catch { /* a line cut short by a close: the rest stand */ }
-  const learned = (abs: string, size: number, mtimeMs: number, hash: string) => { hashes[abs] = { size, mtimeMs, hash }; unsaved++; try { o.local.append('hashes-new.jsonl', JSON.stringify([abs, size, mtimeMs, hash]) + '\n'); } catch { /* worked out again next time */ } };
-  let unsaved = 0; const saveHashes = (force = false) => { if (!unsaved || (!force && unsaved < 200)) return; unsaved = 0; try { o.local.write('hashes.json', JSON.stringify(hashes)); o.local.write('hashes-new.jsonl', ''); } catch { /* worked out again next time */ } };
+  // next start, and the file is emptied whenever the whole list is written. Over `limits.fingerprintBytes` the
+  // oldest-learned fingerprints are left out, and are worked out again when needed.
+  const prints = fingerprintStore(o.local, () => control.limits.fingerprintBytes);
+  const learned = (abs: string, size: number, mtimeMs: number, hash: string) => {
+    prints.learned(abs, { size, mtimeMs, hash });
+  };
+  const saveHashes = prints.save;
   // ---- where indexing stopped: how far each folder of a deal had got, kept on this PC while a run is unfinished, so that a
   // session that ended part-way (or a run that failed) can still say where it left off. An entry goes when its folder finishes.
   let stoppedAt: Record<string, Record<string, DealFolder & { finished?: boolean }>> = {};   // `finished`: the run that covered this folder got to its end
@@ -498,7 +500,8 @@ export function nodeDocuments(o: DocumentsOptions) {
   /** `failed`, when given, is told the code of the error that stopped the reading */
   function hashOf(abs: string, st?: { size: number; mtimeMs: number }, failed?: { code?: string }): string | null {
     try {
-      const s = st ?? fs.statSync(abs); const had = hashes[abs];
+      const s = st ?? fs.statSync(abs);
+      const had = prints.get(abs);
       if (had && had.size === s.size && had.mtimeMs === s.mtimeMs) return had.hash;
       const h = createHash('sha256'); const fd = fs.openSync(abs, 'r'); const buf = Buffer.alloc(1 << 20);
       try { for (let n = fs.readSync(fd, buf, 0, buf.length, null); n > 0; n = fs.readSync(fd, buf, 0, buf.length, null)) h.update(buf.subarray(0, n)); } finally { fs.closeSync(fd); }
@@ -1213,7 +1216,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const bring = async (i: number): Promise<RoomBytes> => {
       const { f, folder } = list[i];
       const name = path.basename(f.abs);
-      const had = hashes[f.abs];
+      const had = prints.get(f.abs);
       // its details could not be read: it is named, not read
       if (f.unreadable) return { hash: null, local: null, size: 0 };
       const hash = had && had.size === f.size && had.mtimeMs === f.mtimeMs ? had.hash : null;
@@ -1466,7 +1469,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const opened = openedHere(dealId, p, at, mine); const vouched = had?.opened ?? [];
       const unchanged = printed[dealId]?.[p] === listingPrint(files)
         && sameList([...mine].sort(), [...(had?.shut ?? [])].sort()) && sameList(opened, [...vouched].sort());
-      if (f.finished && unchanged && !check.missing.has(p) && wordsIndexed(o.index, dealId, files, hashes)) {
+      if (f.finished && unchanged && !check.missing.has(p) && wordsIndexed(o.index, dealId, files, prints.all())) {
         check.listed(p, files, closed);
         noteUnchangedRead(dealId, p, mine, opened);
         continue;

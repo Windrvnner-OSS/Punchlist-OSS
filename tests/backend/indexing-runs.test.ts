@@ -1,6 +1,15 @@
 // @vitest-environment node
 // What a run of indexing may and may not record, and what the app writes to the deal when runs stop, resume and overlap.
-import { describe, it, expect, afterAll } from 'vitest';
+import { readFingerprintLine, unpackFingerprints } from '../../src/backend/fingerprintFile';
+import { describe, it, expect, afterAll, vi } from 'vitest';
+// the cap on the fingerprint cache is read from the control file by the indexing code; a test can set it here
+const fingerprintCap = vi.hoisted(() => ({ bytes: 0 }));
+vi.mock('../../src/control', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/control')>();
+  const real_ = real.control.limits;
+  const limits = { ...real_, get fingerprintBytes() { return fingerprintCap.bytes || real_.fingerprintBytes; } };
+  return { ...real, control: { ...real.control, limits } };
+});
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeDocuments } from '../../src/backend/documents';
 import type { Converter } from '../../src/backend/convert';
@@ -183,6 +192,29 @@ describe('what a run reads and says of itself', () => {
   const opened = (vdr: string) => { const opens: string[] = []; const real = fs.createReadStream; (fs as any).createReadStream = (f: any, ...rest: any[]) => { if (typeof f === 'string' && f.startsWith(vdr)) opens.push(path.basename(f)); return (real as any)(f, ...rest); }; return { opens, undo: () => { (fs as any).createReadStream = real; } }; };
   const once = async (x: ReturnType<typeof pc>, vdr: string) => { val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1'); return val(await x.docs.poll('d1')); };
 
+  it('keeps the fingerprint cache to its cap, and indexes files whose fingerprint was left out again', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    for (let n = 0; n < 30; n++) put(vdr, `Agreement ${n}.pdf`, pdf(`agreement number ${n}`));
+    const x = pc(root, 'A', { atOnce: 1 });
+    fingerprintCap.bytes = 2_000;
+    try {
+      await once(x, vdr);
+    } finally {
+      fingerprintCap.bytes = 0;
+    }
+    const written = x.local.read('hashes.json') ?? '';
+    const kept = Object.keys(unpackFingerprints(written));
+    expect(Buffer.byteLength(written)).toBeLessThanOrEqual(2_000);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.length).toBeLessThan(30);
+    expect(x.docs.records('d1')).toHaveLength(30);
+    const again = pc(root, 'A', { atOnce: 1 });
+    await once(again, vdr);
+    expect(again.docs.records('d1')).toHaveLength(30);
+    expect(Object.keys(unpackFingerprints(again.local.read('hashes.json') ?? ''))).toHaveLength(30);
+  });
+
   it('retries a failed conversion on every run and keeps naming the file', async () => {
     const root = tmp();
     const vdr = path.join(root, 'vdr');
@@ -230,7 +262,14 @@ describe('what a run reads and says of itself', () => {
     const now = fs.statSync(a).size; expect(now).not.toBe(old);
     const rec = x.docs.records('d1').find((r: any) => r.name === 'a.pdf')!; expect(rec).toMatchObject({ size: now, pages: 2 });
     expect(p.timing.bytes).toBe(now + fs.statSync(b).size);                                // the bytes that came across, not the sizes in the listing
-    const remembered = `${x.local.read('hashes.json') ?? ''}\n${x.local.read('hashes-new.jsonl') ?? ''}`; expect(remembered).not.toContain(`"size":${old},`);
+    const remembered = [
+      ...Object.values(unpackFingerprints(x.local.read('hashes.json') ?? '{}')),
+      ...(x.local.read('hashes-new.jsonl') ?? '').split('\n').flatMap((line) => {
+        const read = readFingerprintLine(line);
+        return read ? [read[1]] : [];
+      }),
+    ];
+    expect(remembered.map((print) => print.size)).not.toContain(old);
     fs.mkdirSync(path.join(vdr, 'sub')); fs.renameSync(a, path.join(vdr, 'sub', 'a.pdf'));
     expect((await x.docs.page('d1', { doc: 'a.pdf', docId: rec.docId }, 'p. 1')).ok).toBe(true);
   });

@@ -299,6 +299,12 @@ const SPEC = {
       'Off stops new runs being added; lines already there stay. ' +
       'Read it with the usage command.',
     ),
+    usageLogBytes: count(
+      20_000_000,
+      'The most the usage log holds, in bytes. The log is kept in two files; a run that would take the two ' +
+      'past this deletes the older one, and the newer becomes the older.',
+      1_000,
+    ),
     failureLog: flag(
       false,
       'Keep a log of failed drafts, each with what the service itself said, so that nothing fails blind. ' +
@@ -311,6 +317,12 @@ const SPEC = {
     ),
   },
   limits: {
+    fingerprintBytes: count(
+      100_000_000,
+      'The most the file fingerprint cache holds, in bytes. Over it, the oldest fingerprints are left out and their ' +
+      'files are read and hashed again when next needed.',
+      10_000,
+    ),
     docsPerCall: count(
       8,
       'Documents given to one model call; a model reads only a handful of named documents well. ' +
