@@ -592,6 +592,12 @@ documents have not changed. The standard model also settles a spot check of the 
 started with), drawn by hash of the round id and the item so every PC draws the same, and a
 sampled item's later line replaces its pass.
 A deep check skips the look and has the standard model judge every item.
+A recheck of chosen items is a round of its own kind, `items`: its pieces are the chosen items at `check` (an item
+with a finding contributes that finding), so it skips the look and the spot check as a deep check does. It is never the
+check of everything: it serves no request and no round serves it, it never merges with another round, it writes no
+full-check line, leaves out the documents of its `done` line, and `leftOf` skips it, so the last check, its date, the
+offer to check in depth and what the last check left out stay as they were. It waits behind any open round without
+leaving a `wanted` line.
 
 Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Two PCs that open a round of the same kind while out of sync merge them into the round with the lower id; a batch still running in the merged round writes its results for the kept round, even once that has ended, unless a later round has begun.
 

@@ -1962,6 +1962,16 @@ export class Store {
     const was = this.state.checks[dealId] ?? { at: null, offerDeep: null };
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: { ...was, busy } } });
   }
+  /** A recheck of chosen items shows the deal as checking, and leaves its last check and polling alone (#1739). */
+  markItemsCheckRunning(dealId: string) {
+    const was = this.state.checks[dealId] ?? { at: null, offerDeep: null };
+    this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: { ...was, busy: 'deep' } } });
+  }
+  /** The recheck of chosen items is over: the deal's last check record is as it was. */
+  endItemsCheck(dealId: string) {
+    const { busy: _busy, ...rest } = this.state.checks[dealId] ?? { at: null, offerDeep: null };
+    this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: rest } });
+  }
   /** Record the result and release the reservation if this is the check that owns it. */
   recordCheckResult(dealId: string, result: Result<CheckSummary>, source?: 'recovered') {
     const before = this.state.checks[dealId] ?? { at: null, offerDeep: null };

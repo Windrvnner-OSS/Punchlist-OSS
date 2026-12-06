@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
 import type { Source } from '../domain/model';
 import { inPool, isOpenGap } from './roundsLook';
 
-export { serves, type RoundKind } from '../domain/checkRounds';
+export { coversEverything, serves, type RoundKind } from '../domain/checkRounds';
 /**
  * What an item piece needs first:
  *   check   the full check by the standard model;

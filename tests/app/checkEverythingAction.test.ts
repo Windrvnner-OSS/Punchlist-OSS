@@ -129,6 +129,37 @@ describe('the check everything action', () => {
     expect(result.ok && result.value).toMatchObject({ findings: open, toReassess: MARKED, newFindings: 0 });
   });
 
+  it('rechecks chosen items only: returns their rows and leaves the last check of the deal alone', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    await CheckEverything.run(made.store, { dealId });
+    const recorded = { ...made.store.get().checks[dealId] };
+    const rows = await made.store.services.ai.checklist!(dealId);
+    const chosen = rows.ok ? rows.value.slice(0, 2).map((row) => row.id) : [];
+    expect(chosen).toHaveLength(2);
+    const running = CheckEverything.run(made.store, { dealId, items: chosen });
+    expect(made.store.get().checks[dealId].busy).toBe('deep');
+    const again = await CheckEverything.run(made.store, { dealId, items: chosen });
+    expect(refusal(again)).toMatchObject({ kind: 'rejected', message: CHECK_RUNNING });
+    const result = await running;
+    expect(result.ok && result.value).toMatchObject({ items: 2, findings: 0 });
+    expect(result.ok && result.value).toMatchObject({ standing: chosen.map((id) => ({ id })) });
+    const after = made.store.get().checks[dealId];
+    expect(after.busy).toBeUndefined();
+    expect({ at: after.at, offerDeep: after.offerDeep, left: after.left }).toEqual(
+      { at: recorded.at, offerDeep: recorded.offerDeep, left: recorded.left });
+  });
+
+  it('refuses to recheck items together with a deep check or the rest of one', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const deep = await CheckEverything.run(made.store, { dealId, items: ['i'], deep: true });
+    expect(refusal(deep)).toMatchObject({ kind: 'rejected' });
+    const left = await CheckEverything.run(made.store, { dealId, items: ['i'], onlyLeft: true });
+    expect(refusal(left)).toMatchObject({ kind: 'rejected' });
+    expect(made.store.get().checks[dealId]?.busy).toBeUndefined();
+  });
+
   it('marks the check deep when asked for the deep one', async () => {
     const made = make();
     const dealId = await largeDeal(made);

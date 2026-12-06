@@ -464,8 +464,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
 - `discard` asks before discarding an interrupted operation and names that operation (#1055).
 - A deal's analysis is split between the PCs that have the deal open, in rounds (a round is one shared run of checks on the deal, split into pieces of work) that any PC can take over. A requested check that an abandoned round doesn't cover writes that round off.
-- Two rounds of one kind open at once become the one with the lower id. A batch still running in the other counts
-  for the kept round, unless a later check has begun (#795).
+- Two rounds of one kind open at once become the one with the lower id, except rechecks of chosen items, which never
+  merge. A batch still running in the other counts for the kept round, unless a later check has begun (#795, #1739).
 - A deal's status names who is working on its check.
 - A check waiting on the model service says so after 2 minutes and resumes by itself; a check waiting on a sign-in says that instead.
 - Attachments are kept in the shared folder under their document's id. A file attached on Home is kept with the person's conversations.
@@ -521,6 +521,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of the ok items, and searches again for every open gap, and offers **Check Again in Depth** when too much is overturned. It runs the check loop above on every item.
 - Every check rechecks every open gap: it is searched for again even when the documents have not changed. The standard model's spot-check of the other passes (ok items) is a flat 5 of them (all when fewer),
   set by `limits.samplePercent` (0) and `limits.sampleLeast` (5) in the control file (#1553).
+- `check <item>...` checks only the chosen checklist items again, in full, as a deep check does (an item with a finding
+  is its finding's recheck). It leaves every other item, the date of the last check and the offer to check in depth as
+  they were, and the result lists the chosen items' rows (#1739).
 - Deal status reports incomplete checks and unchecked items. A check requested out of sync starts after sync
   returns. The host reads ongoing and shared check state through `watchChecks`.
 - A gap shows its search trail ("Searched for …").
