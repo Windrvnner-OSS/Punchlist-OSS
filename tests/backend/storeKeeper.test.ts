@@ -115,3 +115,66 @@ describe('the file store is kept within its limit', () => {
     await again.ensure([doc(4)]); expect(await inStore(svc)).toEqual([id(1), id(3), id(4)]);
   });
 });
+
+describe('what the service did with each document sent is reported for that document (#1661)', () => {
+  const reports = () => {
+    const seen: unknown[] = [];
+    return { seen, sent: (outcome: unknown) => seen.push(outcome) };
+  };
+  const refusing = (message: string, extra: object) => {
+    const svc = new StandInService();
+    svc.upload = async () => { throw Object.assign(new Error(message), extra); };
+    return svc;
+  };
+  const rejections: [string, object][] = [
+    ['an HTTP 422 answer', { status: 422 }],
+    ['an HTTP 400 answer', { status: 400 }],
+    ['an HTTP 413 answer', { status: 413 }],
+    ['a file the connector could not process', { code: 'rejected' }],
+  ];
+
+  it.each(rejections)('%s is reported with its exact text, and the failure is still thrown', async (_name, extra) => {
+    const message = 'Provider could not read Document 1.pdf: file is damaged';
+    const { keeper } = setup(3, refusing(message, extra));
+    const { seen, sent } = reports();
+    await expect(keeper.ensure([{ ...doc(1), sent }])).rejects.toThrow('file is damaged');
+    expect(seen).toEqual([{ ok: false, error: message }]);
+  });
+
+  it.each([
+    ['a service that cannot be reached', { code: 'unreachable' }],
+    ['a rate limit', { status: 429 }],
+    ['a sign-in refusal', { status: 401 }],
+    ['a server error', { status: 503 }],
+    ['a busy service that answered 400 and was retried until out of reach', { status: 400, code: 'unreachable' }],
+    ['an error with no status', {}],
+  ])('%s is not a rejection of the document', async (_name, extra) => {
+    const { keeper } = setup(3, refusing('Provider said no', extra));
+    const { seen, sent } = reports();
+    await expect(keeper.ensure([{ ...doc(1), sent }])).rejects.toThrow('Provider said no');
+    expect(seen).toEqual([]);
+  });
+
+  it('a file that cannot be opened here is not reported to the service side at all', async () => {
+    const { keeper } = setup();
+    const { seen, sent } = reports();
+    const missing = { ...doc(1), sent, read: () => { throw new Error('EBUSY: file is locked'); } };
+    await expect(keeper.ensure([missing])).rejects.toThrow('EBUSY');
+    expect(seen).toEqual([]);
+  });
+
+  it('a document already in the store is reported as reused, so a stale rejection can end', async () => {
+    const { keeper } = setup();
+    await keeper.ensure([doc(1)]);
+    const { seen, sent } = reports();
+    await keeper.ensure([{ ...doc(1), sent }]);
+    expect(seen).toEqual([{ ok: true, reused: true }]);
+  });
+
+  it('a document that is sent is reported as sent', async () => {
+    const { keeper } = setup();
+    const { seen, sent } = reports();
+    await keeper.ensure([{ ...doc(1), sent }]);
+    expect(seen).toEqual([{ ok: true }]);
+  });
+});
