@@ -9,6 +9,7 @@ vi.mock('../../src/control', async (importOriginal) => {
   return { ...real, control: { ...real.control, debug } };
 });
 import { usageLog } from '../../src/backend/usageLog';
+import { memoryFolder } from '../adapters/memoryFolder';
 
 const line = (kind: string) => ({
   kind, model: 'claude-haiku-5-5', calls: 12, docs: 96, sent: 2_208_000, received: 48_000,
@@ -19,22 +20,6 @@ const run = (name: string, rows = 3): UsageRun => ({
   calls: ['draft', 'describe', 'check', 'search', 'reports', 'list'].slice(0, rows).map(line),
 });
 
-function memoryFolder() {
-  const files = new Map<string, string>();
-  const exists = (key: string) => files.has(key);
-  return {
-    files,
-    list: () => [...files.keys()],
-    size: (key: string) => (exists(key) ? Buffer.byteLength(files.get(key) ?? '') : -1),
-    read: (key: string) => files.get(key) ?? null,
-    append: (key: string, text: string) => { files.set(key, (files.get(key) ?? '') + text); },
-    createExclusive: (key: string) => {
-      if (exists(key)) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
-      files.set(key, '');
-    },
-    remove: (key: string) => { files.delete(key); },
-  };
-}
 type Folder = ReturnType<typeof memoryFolder>;
 const total = (folder: Folder) => [...folder.files.values()].reduce((sum, text) => sum + Buffer.byteLength(text), 0);
 const names = async (log: ReturnType<typeof usageLog>) =>

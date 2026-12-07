@@ -9,6 +9,6 @@ export const ListFailures = defineAction({
   confirms: false,
   input: z.object({}),
   async run(store) {
-    return { ok: true, value: readFailures(store.services.local) };
+    return { ok: true, value: readFailures(store.services.failures) };
   },
 });

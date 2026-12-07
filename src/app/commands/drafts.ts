@@ -22,7 +22,7 @@ const TOO_LONG = 'The drafted response is longer than one cell holds, so it was 
 
 /** Keep a failed draft's cause in the failure log (when on); says so if the log itself could not be written. */
 function logDraftFailure(services: Services, questionId: string, cause: string): string {
-  const kept = recordFailure(services.local, { at: services.clock.now(), what: 'draft', id: questionId, cause });
+  const kept = recordFailure(services.failures, { at: services.clock.now(), what: 'draft', id: questionId, cause });
   return kept.ok ? '' : ` (the failure log could not be written: ${kept.error.message})`;
 }
 

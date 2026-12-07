@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { PreviewUnresolved, RetryUnresolved } from '../../src/app/actions/unresolved';
 import { prepareUnresolved } from '../../src/app/addUnresolved';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
-import { readFailures } from '../../src/app/failureLog';
+import { MemoryFailures } from '../adapters/failures';
 import { itemId } from '../../src/domain/checklist';
 import { fail, ok } from '../../src/domain/result';
 import { setup, val, type Call } from '../backend/reviewKit';
@@ -108,6 +108,8 @@ it('offers eligible exact and reworded duplicates once, in gap order at deal sca
 it('retains failed searches for Retry and never drafts a point from an invalid id or failed search', async () => {
   const { store, dealId, get } = await fixture();
   debug.failureLog = true;
+  const failures = new MemoryFailures();
+  store.services.failures = failures;
   try {
     store.services.ai.askedAlready = async ({ point }) => {
       if (point === FAILED) return fail({ kind: 'failed', message: 'Search unavailable' });
@@ -116,7 +118,7 @@ it('retains failed searches for Retry and never drafts a point from an invalid i
     const preview = val(await PreviewUnresolved.run(store, { dealId }));
     expect(preview.out.map(({ what }) => what)).toEqual([REWORDED, FAILED]);
     expect(preview.points.map(({ text }) => text)).not.toContain(FAILED);
-    expect(readFailures(store.services.local)).toEqual(expect.arrayContaining([
+    expect(failures.read()).toEqual(expect.arrayContaining([
       expect.objectContaining({ what: 'asked', cause: 'Search unavailable' }),
       expect.objectContaining({ what: 'asked', cause: 'The search named a question outside the eligible pool' }),
     ]));

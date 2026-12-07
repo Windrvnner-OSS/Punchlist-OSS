@@ -807,9 +807,11 @@ its write error stay in memory until the folder runtime closes.
 ### Failure log
 
 The local failure log is on by default (`debug.failureLog`) and is listed by `punchlist failures`. It keeps the
-service error text passed to it verbatim. The serialized log is limited to `debug.failureLogBytes` of UTF-8
-(20 MB by default).
-It removes the oldest entries first and shortens an oversized entry's error text at a code-point boundary.
+service error text passed to it verbatim, one JSON line per failure, in numbered files `failures.<n>.jsonl` in this
+PC's local folder, never in preferences.json. The usage log uses the same rotation (`src/backend/numberedLog.ts`).
+The files are limited to `debug.failureLogBytes` of UTF-8 (20 MB by default): a line that would take the newest file
+past half of that, or all of them past it, starts a new file and deletes the oldest. An oversized entry's error text
+is shortened at a code-point boundary. A damaged line is listed as it is, never dropped.
 
 ### File fingerprint cache
 

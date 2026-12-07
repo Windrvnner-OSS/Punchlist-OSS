@@ -1,0 +1,83 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const cap = vi.hoisted(() => ({ bytes: 20_000 }));
+vi.mock('../../src/control', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/control')>();
+  const debug = { ...real.control.debug, get failureLogBytes() { return cap.bytes; } };
+  return { ...real, control: { ...real.control, debug } };
+});
+import { failureLog } from '../../src/backend/failureLog';
+import { memoryFolder } from '../adapters/memoryFolder';
+
+const entry = (n: number, cause = `HTTP 429 number ${n}`) => (
+  { at: '2026-12-05T10:00:00Z', what: 'draft', id: `q_${n}`, cause }
+);
+const total = (folder: ReturnType<typeof memoryFolder>) =>
+  [...folder.files.values()].reduce((sum, text) => sum + Buffer.byteLength(text), 0);
+
+afterEach(() => { cap.bytes = 20_000; });
+
+describe('the failure log in its own numbered files', () => {
+  it('keeps what a failure said, newest last, in failures.1.jsonl', () => {
+    const folder = memoryFolder();
+    const log = failureLog(folder as never);
+    log.record(entry(1));
+    log.record(entry(2));
+    expect(log.read()).toEqual([entry(1), entry(2)]);
+    expect([...folder.files.keys()]).toEqual(['failures.1.jsonl']);
+  });
+
+  it('keeps every file within the cap over 3,000 failures and keeps the newest in order', () => {
+    cap.bytes = 200_000;
+    const folder = memoryFolder();
+    const log = failureLog(folder as never);
+    const cause = '失敗 café 😀 '.repeat(20);
+    for (let n = 0; n < 3_000; n++) log.record(entry(n, cause));
+    const kept = log.read();
+    expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
+    expect(kept.length).toBeGreaterThan(300);
+    expect(kept.length).toBeLessThan(3_000);
+    expect(kept.map((line) => line.id)).toEqual(
+      Array.from({ length: kept.length }, (_, i) => `q_${3_000 - kept.length + i}`));
+  });
+
+  it('cuts one failure longer than the whole cap at a code-point boundary, quotes and newlines escaped', () => {
+    cap.bytes = 1_000;
+    const folder = memoryFolder();
+    const log = failureLog(folder as never);
+    log.record(entry(1));
+    const result = log.record(entry(2, `HTTP 500: ${'"bad"\n😀'.repeat(4_000)}`));
+    expect(result.ok).toBe(true);
+    const kept = log.read();
+    expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
+    expect(kept.at(-1)?.cause.startsWith('HTTP 500: "bad"\n😀')).toBe(true);
+    expect(kept.at(-1)?.cause).not.toContain('�');
+  });
+
+  it('fails, keeping the older failures, when a line cannot fit even without its cause', () => {
+    cap.bytes = 1_000;
+    const log = failureLog(memoryFolder() as never);
+    log.record(entry(1));
+    expect(log.record({ ...entry(2), id: '界'.repeat(400) }).ok).toBe(false);
+    expect(log.read()).toEqual([entry(1)]);
+  });
+
+  it('reports a damaged line as it is rather than dropping it', () => {
+    const folder = memoryFolder();
+    folder.files.set('failures.1.jsonl', '{"at":\n');
+    const log = failureLog(folder as never);
+    log.record(entry(1));
+    expect(log.read()).toEqual([
+      { at: '', what: 'damaged failure log line', id: 'failures.1.jsonl:1', cause: '{"at":' },
+      entry(1),
+    ]);
+  });
+
+  it('reports a write the folder refuses', () => {
+    const folder = memoryFolder();
+    folder.append = () => { throw new Error('The disk is full'); };
+    const result = failureLog(folder as never).record(entry(1));
+    expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('The disk is full') } });
+  });
+});

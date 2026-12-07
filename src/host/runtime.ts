@@ -25,6 +25,7 @@ export function hostServices(backend: Backend): StoreServices {
     docs: backend.docs,
     sheets: backend.sheets ?? csvCodec,
     qaLogs: backend.qaLogs,
+    failures: backend.failures,
     session: backend.session,
     conversations: backend.conversations,
     fs: {

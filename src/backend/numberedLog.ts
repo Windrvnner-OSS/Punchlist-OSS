@@ -7,17 +7,24 @@ export type NumberedFolder = Pick<Folder, 'append' | 'read' | 'list' | 'size'>
 /** One file's text, with the label a damaged line in it is reported under (empty for the newest file). */
 export interface NumberedText { name: string; text: string; where: string }
 
-/** Where a run goes, and what to do once it has been added. */
+/** Where a line goes, and what to do once it has been added. */
 interface Placement { target: string; afterAdding?: () => void }
 
 /**
  * A log kept as numbered files `<prefix>.<n>.jsonl` in a PC's local folder; the highest number is the one lines are
  * added to (Decision: drop the oldest). Used by the usage log and the failure log. `cap` is read on every add.
+ *
+ * Where the next line goes: once the newest file would pass half the cap, or all the files would pass the cap, a
+ * newer file is created exclusively, so of several processes that decide together exactly one succeeds and the
+ * others add to its file. Only after the line is in the new file are the older files deleted: every file but the
+ * previous one, which goes too when it and the new line together pass the cap. A deletion therefore never touches a
+ * file anyone is still choosing to add to (the previous one, dropped only for a line that large, is the exception),
+ * and a line that cannot be added deletes nothing. Nothing is rewritten. A folder that cannot create exclusively or
+ * remove keeps one growing file.
  */
 export function numberedLog(local: NumberedFolder, prefix: string, cap: () => number) {
   const generationFile = new RegExp(`^${prefix}\\.(\\d+)\\.jsonl$`);
   const nameOf = (generation: number) => `${prefix}.${generation}.jsonl`;
-
   function generationsOf(): number[] {
     const numbers = local.list().flatMap((name) => {
       const match = generationFile.exec(name);
@@ -25,18 +32,7 @@ export function numberedLog(local: NumberedFolder, prefix: string, cap: () => nu
     });
     return numbers.sort((first, second) => first - second);
   }
-
   const sizeOf = (generation: number) => Math.max(0, local.size(nameOf(generation)));
-
-  /**
-   * Where the next run goes. Once the newest file would pass half the cap, or all the files would pass the cap, a
-   * newer file is created exclusively, so of several processes that decide together exactly one succeeds and the
-   * others add to its file. Only after the run is in the new file are the older files deleted: every file but the
-   * previous one, which goes too when it and the new run together pass the cap. A deletion therefore never touches a
-   * file anyone is still choosing to add to (the previous one, dropped only for a run that large, is the exception),
-   * and a run that cannot be added deletes nothing. Nothing is rewritten. A folder that cannot create exclusively or
-   * remove keeps one growing file.
-   */
   function placementFor(run: string): Placement {
     const generations = generationsOf();
     const current = generations.at(-1) ?? 1;
@@ -71,7 +67,7 @@ export function numberedLog(local: NumberedFolder, prefix: string, cap: () => nu
       local.append(target, text);
       afterAdding?.();
     },
-    /** Every file's text, oldest first. A file deleted by a rotation after it was listed makes the listing start over. */
+    /** Every file's text, oldest first; a file a rotation deleted after it was listed restarts the listing. */
     read(): NumberedText[] {
       for (let attempt = 0; ; attempt++) {
         const generations = generationsOf();
