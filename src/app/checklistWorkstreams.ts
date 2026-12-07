@@ -24,6 +24,22 @@ const groupKey = ({ text, section, subsection }: Pick<ListItem, 'text' | 'sectio
   JSON.stringify([key(text), key(section ?? ''), key(subsection ?? '')]);
 
 /**
+ * An item reworded from a wording is found by that wording under its own headings; by the wording alone only when
+ * one row was reworded from it and no current row has it (#1739).
+ */
+function addWasWorkstreams(current: Held[], byGroup: Map<string, string>, byText: Map<string, string | null>) {
+  const wasText = new Map<string, string | null>();
+  for (const item of current) {
+    if (!item.workstream || !item.was) continue;
+    const own = groupKey({ ...item, text: item.was });
+    if (!byGroup.has(own)) byGroup.set(own, item.workstream);
+    const text = key(item.was);
+    wasText.set(text, wasText.has(text) ? null : item.workstream);
+  }
+  for (const [text, workstream] of wasText) if (!byText.has(text)) byText.set(text, workstream);
+}
+
+/**
  * The workstreams a list holds, found for an item by its wording under the same headings, else by its wording alone
  * when only one row has it. The wording an item was reworded from finds it only when no current wording is that.
  */
@@ -35,9 +51,7 @@ function earlierWorkstreams(current: Held[]) {
     // a wording held by two rows is not told apart by its text alone, whether or not both rows have a match
     byText.set(key(item.text), byText.has(key(item.text)) ? null : item.workstream ?? null);
   }
-  for (const item of current) {
-    if (item.workstream && item.was && !byText.has(key(item.was))) byText.set(key(item.was), item.workstream);
-  }
+  addWasWorkstreams(current, byGroup, byText);
   return (item: ListItem) => byGroup.get(groupKey(item)) ?? byText.get(key(item.text)) ?? undefined;
 }
 

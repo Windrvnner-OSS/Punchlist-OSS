@@ -61,6 +61,21 @@ describe('asking the model for workstreams', () => {
     expect(planWorkstreams([{ text: 'Lease?' }], current).kept.get(0)).toBe('Real Estate');
   });
 
+  it('tells apart items reworded from one wording by their headings, and asks about the wording alone', () => {
+    const current = [
+      { text: 'Certificates', was: 'Provide certificates', section: 'Corporate', workstream: 'Legal' },
+      { text: 'Land titles', was: 'Provide certificates', section: 'Project Land', workstream: 'Real Estate' },
+    ];
+    const items = [
+      { text: 'Provide certificates', section: 'Project Land' },
+      { text: 'Provide certificates', section: 'Corporate' },
+      { text: 'Provide certificates', section: 'Treasury' },
+    ];
+    const plan = planWorkstreams(items, current);
+    expect([0, 1, 2].map((at) => plan.kept.get(at))).toEqual(['Real Estate', 'Legal', undefined]);
+    expect(plan.ask).toEqual([2]);
+  });
+
   it('gives the matched workstream, and Other to an item the model judged and could not place', () => {
     const items = [{ text: 'a' }, { text: 'b' }, { text: 'c' }];
     const plan = planWorkstreams(items);
