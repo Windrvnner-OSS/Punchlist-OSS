@@ -53,8 +53,11 @@ export async function askInOrder<P, R>(
       stopped = true;
     });
   } finally {
-    // Parts never placed (after a failure) still hold their permits; give them back.
-    for (const outcome of await Promise.all(runs)) if (outcome.kind === 'done') outcome.release(true);
+    // Parts never placed still hold their permits, and a part waiting for one must be able to skip: give each back
+    // as its ask ends, then wait for every ask to have ended.
+    stopped = true;
+    for (const run of runs) void run.then((outcome) => outcome.kind === 'done' && outcome.release(true));
+    await Promise.all(runs);
   }
 }
 

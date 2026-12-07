@@ -92,7 +92,12 @@ describe('askInOrder', () => {
     }, async () => {}, gate);
     const outcome = run.then(() => 'resolved', (error: Error) => error.message);
     await tick();
+    await tick();
     expect(slowEnded).toBe(false);
+    let settledEarly = false;
+    void outcome.then(() => { settledEarly = true; });
+    await tick();
+    expect(settledEarly).toBe(false);
     slow.finish('late');
     expect(await outcome).toBe('boom');
     expect(slowEnded).toBe(true);
@@ -128,6 +133,20 @@ describe('askInOrder', () => {
     }, async () => {}, gate, true);
     await expect(run).rejects.toThrow('first');
     expect(begun).toEqual([0]);
+  });
+
+  it('does not deadlock when the gate shrinks while placing fails with parts still waiting', async () => {
+    const gate = createGate({ max: () => 4 });
+    const run = askInOrder([0, 1, 2, 3, 4], async (part) => part, async (part) => {
+      if (part !== 0) return;
+      gate.throttled(0);
+      throw new Error('place');
+    }, gate, true);
+    const outcome = await Promise.race([
+      run.then(() => 'resolved', (error: Error) => error.message),
+      new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 1000)),
+    ]);
+    expect(outcome).toBe('place');
   });
 
   it('after a failed ask starts none, places what came before it in order, and throws the lowest failure', async () => {
