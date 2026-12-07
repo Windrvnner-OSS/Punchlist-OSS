@@ -440,7 +440,10 @@ const hasIssuesOrIsNotReport = (reply: Record<string, unknown> | null) =>
  */
 async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>>, known: Known[]) {
   const kept = got.rows.slice(0, -1);
-  if (!kept.length || (await got.unusable(JSON.stringify({ issues: kept })))) return;
+  if (!kept.length) return;
+  const prefix = JSON.stringify({ issues: kept });
+  const said = await got.unusable(prefix);
+  if (said) return r.k.kept(prefix, said, r.k.models.standard);
   await r.takeAll(kept as Record<string, unknown>[], known);
 }
 

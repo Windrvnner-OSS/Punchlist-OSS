@@ -265,7 +265,8 @@ describe('a memo whose risk grouping fails for a reason that is not an outage', 
     await finding(s.repo, 'f_1', 'Lock-up differs', { status: 'open' });
     await finding(s.repo, 'f_2', 'Cure period differs', { status: 'open' });
     expect((await s.ai.memo!('d1')).ok).toBe(true);
-    expect(failures.lines).toEqual([expect.objectContaining({
+    // the test's rating replies also name an id they were not given, which the log keeps as rejected replies
+    expect(failures.lines.filter((line) => line.what === 'summary groups')).toEqual([expect.objectContaining({
       what: 'summary groups', id: 'd1', cause: expect.stringContaining('HTTP 400: grouping refused'),
     })]);
   });

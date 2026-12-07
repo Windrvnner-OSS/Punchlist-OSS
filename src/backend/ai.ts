@@ -1086,7 +1086,8 @@ export function nodeAi(o: AiOptions) {
 
   // Issues-list replies use the shared retry path without a separate model repair (#1887).
   const { askIssueArray, askIssueSort, askIssuePairs } = issuesListReplies((input, keys) =>
-    askJson({ ...input, kind: 'issuesList', split: true, system: JSON_ONLY }, keys, undefined, false));
+    askJson({ ...input, kind: 'issuesList', split: true, system: JSON_ONLY }, keys, undefined, false),
+    (reply, said, model) => keptRejection('rejected reply (cut off)', 'issuesList', model, reply, said));
 
   /**
    * An issues list's points, read from its file in one call, as every other document is read: the model gives each
@@ -1118,8 +1119,9 @@ export function nodeAi(o: AiOptions) {
   }
   /** a reply read as JSON, or none (`unusable`) when its caller cannot use it once its tries ran out (#1105) */
   async function usableJson<T>(text: string, keys: string[], unusable?: Unusable) {
-    if (unusable && await unusable(text)) return { got: null, unusable: true };
-    return { got: json<T>(text, ...keys), unusable: false };
+    const said = unusable ? await unusable(text) : false;
+    if (said) return { got: null, unusable: said };
+    return { got: json<T>(text, ...keys), unusable: false as const };
   }
   const repairJson = (model: string, raw: string, keys: string[], shape?: string) =>
     complete({ kind: 'fix', model, system: JSON_ONLY, prompt: jsonRepairPrompt(raw, keys, shape) });
@@ -1127,7 +1129,9 @@ export function nodeAi(o: AiOptions) {
   async function askJson<T = Record<string, unknown>>(input: Ask, keys: string[], shape?: string, fix = true): Promise<T | null> {
     const raw = await whole(input, keys);
     const read = await usableJson<T>(raw, keys, input.unusable);
-    if (read.got || read.unusable || !fix || !String(raw ?? '').trim()) return read.got;
+    // an unusable reply was kept by `complete`, try by try; one that is not JSON is kept here, with what repair gave
+    if (read.got || read.unusable) return read.got;
+    if (!fix || !String(raw ?? '').trim()) return keptUnread(input, raw);
     let fixed: string;
     try {
       fixed = await repairJson(input.model, raw, keys, shape);
@@ -1138,7 +1142,14 @@ export function nodeAi(o: AiOptions) {
       return null;
     }
     if (unfinished(fixed)) throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
-    return (await usableJson<T>(fixed, keys, input.unusable)).got;
+    const again = await usableJson<T>(fixed, keys, input.unusable);
+    if (again.unusable) keptRejection('rejected reply', input.kind, input.model, fixed, again.unusable);
+    return again.got ?? (again.unusable ? null : keptUnread(input, raw));
+  }
+  /** a reply that could not be read as the JSON asked for, even after repair: kept as it came, and no answer */
+  function keptUnread(input: Ask, raw: string): null {
+    keptRejection('unreadable reply', input.kind, input.model, String(raw ?? ''), ' It could not be read as JSON.');
+    return null;
   }
   /**
    * A reply cut off at the output limit, whether the service said so or its JSON stops partway (limits.ts, decisions:
@@ -1408,6 +1419,7 @@ export function nodeAi(o: AiOptions) {
         ? askSentBack(input, keys, back.usable, back.wrong, undefined, back.citations, back.complete)
         : askJson(input, keys),
       unusable: (sent, keys, shown, listed) => docsUnusable(sent, false, keys, where, shown, [], listed),
+      kept: (reply, said, model) => keptRejection('rejected reply (cut off)', 'report', model, reply, said),
       send: async (rec, share) => {
         const { files, listing, got, listedHandles } = await sendForDeals(sentOf(dealId, [rec]), false, share);
         return got.length ? { files, listing, sent: got, listedHandles } : null;
@@ -4378,7 +4390,9 @@ export function nodeAi(o: AiOptions) {
     if (!reply || !('affected' in reply)) throw unread();
     const pairs = strings(reply.affected);
     const whole = cut ? pairs.slice(0, -1) : pairs;
-    if (cut && await unusable(JSON.stringify({ affected: whole }))) throw unread();
+    const prefix = JSON.stringify({ affected: whole });
+    const said = cut && await unusable(prefix);
+    if (said) { keptRejection('rejected reply (cut off)', 'affects', model, prefix, said); throw unread(); }
     return affectedPart(part, these, whole, cut);
   }
   /** what the pairs of an affects reply say, by place in `these`; with `cut`, only the targets they name */

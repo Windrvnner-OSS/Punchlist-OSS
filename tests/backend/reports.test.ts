@@ -383,6 +383,23 @@ describe('third-party reports at deal scale', () => {
     expect(stateOf(log).tries('read', docs[0].docId)).toBe(1);
   });
 
+  it('a cut-off reply whose kept issues name a finding it was not shown is kept, with why and the model', async () => {
+    const docs = room().filter((d) => d.name === 'Independent Engineer Report.pdf');
+    const { k, findings, refused } = kit(docs, {
+      answer: ({ kind, prompt, name }) => {
+        if (kind !== 'report') return undefined;
+        const r = readReply(prompt, name);
+        const issues = r.issues.slice(0, 7).map((x, i) => (i === 0 ? { ...x, covered: 'f_not_shown' } : x));
+        return Object.assign(new Error('cut'), { code: 'cutoff', partial: { ...r, issues } });
+      },
+    });
+    await sweep(k);
+    expect(raisedTitles(findings)).toEqual([]);
+    expect(refused).toEqual([{
+      reply: expect.stringContaining('f_not_shown'), said: expect.stringContaining('f_not_shown'), model: 'standard',
+    }]);
+  });
+
   it('a read that fails writes nothing; the next sweep reads it again', async () => {
     const docs = room().filter((d) => d.name === 'Independent Engineer Report.pdf');
     const findings = new Map<string, Known & { issue?: Issue }>();

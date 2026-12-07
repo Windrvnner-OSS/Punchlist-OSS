@@ -129,6 +129,7 @@ export function kit(
   const marks: { id: string; why: string }[] = [];
   const cites: { id: string; locs: string[] }[] = [];
   const held = new Set<string>();
+  const refused: { reply: string; said: boolean | string; model: string }[] = [];
   const byFile = new Map(docs.map((r) => [`file:${r.docId}`, r]));
   const k: ReportKit = {
     dealId: 'd1',
@@ -199,8 +200,9 @@ export function kit(
       return true;
     },
     newId: () => `f_${++made}`,
+    kept: (reply, said, model) => { refused.push({ reply, said, model }); },
   };
-  return { k, log, findings, calls, marks, cites, shownTo };
+  return { k, log, findings, calls, marks, cites, shownTo, refused };
 }
 export const raisedTitles = (f: Map<string, Known & { issue?: Issue }>) =>
   [...f.values()].filter((x) => x.issue).map((x) => x.title);
