@@ -1,4 +1,5 @@
 // Builds the Node 22 runner, host and local meaning worker into dist-cli/. Dependencies stay in node_modules.
+import { chmodSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -72,6 +73,8 @@ export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn,
   });
   // The shebang lets the `punchlist` command that package.json `bin` links run this file directly.
   await entry('src/cli/bin.ts', 'punchlist.mjs', true, '#!/usr/bin/env node');
+  // The first entry empties the folder, so a rebuild drops the mode npm set on the linked file. Restore it.
+  chmodSync(resolve(outDir, 'punchlist.mjs'), 0o755);
   await buildHost(outDir, { define, plugins, sourcemap: true, external });
   await entry('src/host/meaningWorkerEntry.ts', 'meaning-worker.mjs', false);
   // After the last entry: the first one empties the folder.

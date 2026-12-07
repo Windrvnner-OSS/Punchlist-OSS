@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import manifest from '../../package.json';
@@ -29,3 +29,9 @@ test('only the command entry carries the shebang', () => {
   const host = readFileSync(path.join(program, 'host.mjs'), 'utf8');
   expect(host.startsWith('#!')).toBe(false);
 });
+
+// A rebuild empties the output folder, so the entry a linked `punchlist` points at must come back executable.
+test.skipIf(process.platform === 'win32')('a rebuild leaves the command entry executable', async () => {
+  await buildCli(program, { realModel: false });
+  expect(statSync(path.join(program, 'punchlist.mjs')).mode & 0o111).toBe(0o111);
+}, 120_000);
