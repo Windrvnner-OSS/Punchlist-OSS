@@ -536,7 +536,7 @@ export interface SpreadsheetCodec {
     /** the sheet column of each column */
     cols?: number[];
     rows: string[][];
-    lines?: number[];
+    lines: number[];
     sheets?: string[];
     sheet?: string;
     headerRow?: number;

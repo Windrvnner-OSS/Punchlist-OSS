@@ -39,8 +39,8 @@ export async function checklistWorksheet(store: Store, input: z.infer<typeof Che
   return result;
 }
 
-export const worksheetSource = ({ name, columns, rows }: ImportTable) => ({
-  kind: 'file' as const, file: name, columns, rows,
+export const worksheetSource = ({ name, columns, rows, lines, headerRow }: ImportTable) => ({
+  kind: 'file' as const, file: name, columns, rows, rowNumbers: lines, headerRow,
 });
 
 async function readWorksheet(store: Store, input: z.infer<typeof ChecklistFileInput>) {
@@ -82,6 +82,6 @@ export const ReadChecklistImport = defineAction({
     const read = await readChecklist(store, input);
     if (!read.ok) return read;
     const reading = read.value;
-    return ok({ reading, left: omittedChecklistLines(tieChecklistReading(reading)) });
+    return ok({ reading, left: omittedChecklistLines(tieChecklistReading(reading), reading.source) });
   },
 });

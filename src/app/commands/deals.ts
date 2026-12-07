@@ -8,7 +8,7 @@ import { ok, fail, notFound, rejected } from '../../domain/result';
 import { ItemId, leftBehind, turnedOffIn } from '../../domain/checklist';
 import { namesMatch } from '../../domain/names';
 import { windowsPath } from '../../domain/sheets';
-import { addItems, missingItems, setOff, usableFirm } from './checklist';
+import { addItems, missingItems, repeatedItemRefusal, setOff, usableFirm } from './checklist';
 import type { State } from '../state';
 import { DataRoomFolderPath } from '../folderInput';
 import { editDealContext } from './dealContextFields';
@@ -437,6 +437,8 @@ function editChecklist(state: State, deal: Deal, next: Deal, before: DealHeader,
   const layerChanged = changed && state.dealLoad[deal.id] === 'loaded';
   const added = layerChanged ? addItems(state, deal.id, missingItems(state, next), ctx) : { upserts: [], ids: [] };
   const swap = input.swap && layerChanged ? swapItems(state, deal, next, before) : { off: [], on: [] };
+  const repeated = repeatedItemRefusal(state, [...(input.itemsOff ?? []), ...(input.itemsOn ?? [])]);
+  if (repeated) return fail(repeated);
   const offIds = [...new Set([...(input.itemsOff ?? []), ...swap.off])];
   const onIds = [...new Set([...(input.itemsOn ?? []), ...swap.on])];
   const off = setOff(state, deal.id, offIds, true, ctx, new Set([...(input.offBySwap ?? []), ...swap.off]));

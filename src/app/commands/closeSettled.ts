@@ -5,7 +5,7 @@ import { define } from '../command';
 import { settledChecklistAvailable, settledQuestionIds, unreadChecklist } from '../settledView';
 import type { State } from '../state';
 import type { Store } from '../store';
-import { SetQuestionsStatus } from './questions';
+import { repeatedQuestionRefusal, SetQuestionsStatus } from './questions';
 
 type CloseBlocked = { kind: 'checklist-unavailable'; message: string } | { kind: 'changed'; count: number };
 type CloseRefusal = Extract<Failure, { kind: 'rejected' }> & { closeBlocked: CloseBlocked };
@@ -47,6 +47,8 @@ export const CloseSettledQuestions = define({
   targets: (_state, input) => input.questionIds,
   prepare: (store, input) => refresh(store, input),
   plan(state, { dealId, questionIds }, ctx) {
+    const repeated = repeatedQuestionRefusal(state, questionIds);
+    if (repeated) return fail(repeated);
     const blocked = closeBlocked(state, dealId, questionIds);
     if (blocked) return refusal(blocked);
     const set = questionIds.map((questionId) => ({ questionId, status: 'closed' as const }));

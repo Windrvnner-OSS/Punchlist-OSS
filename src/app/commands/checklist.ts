@@ -18,6 +18,7 @@ import {
 } from '../../domain/checklist';
 import { type State, versionsWord } from '../state';
 import { conflictLabel } from '../recordLabel';
+import { repeatedId } from '../repeatedIds';
 import { sameContent } from '../../domain/versions';
 
 const Wanted = z.object({
@@ -47,9 +48,17 @@ export function addItems(state: Pick<State, 'items'>, dealId: string, wanted: Wa
   return { upserts, ids };
 }
 
+/** A refusal naming the first item that a list names twice, or null when each is named once (#1739). */
+export function repeatedItemRefusal(state: Pick<State, 'items'>, ids: readonly string[]) {
+  const id = repeatedId(ids);
+  if (id === undefined) return null;
+  const text = state.items[id]?.text;
+  return rejected(text === undefined ? 'An item is listed twice' : `"${text}" is listed twice`);
+}
+
 /**
  * The writes that turn items off or on. An item already as asked is left alone; one this Store does not hold is
- * refused.
+ * refused. A caller refuses an item it lists twice first (`repeatedItemRefusal`).
  */
 export function setOff(
   state: Pick<State, 'items'>, dealId: string, ids: string[], off: boolean, ctx: Pick<PlanCtx, 'at'>,
@@ -114,6 +123,8 @@ export const SetItemsOff = define({
   }),
   targets: (_s, i) => [...i.off, ...i.on],
   plan(state, input, ctx) {
+    const repeated = repeatedItemRefusal(state, [...input.off, ...input.on]);
+    if (repeated) return fail(repeated);
     const a = setOff(state, input.dealId, input.off, true, ctx, new Set(input.offBySwap ?? []));
     if (!a.ok) return a;
     const b = setOff(state, input.dealId, input.on, false, ctx);
