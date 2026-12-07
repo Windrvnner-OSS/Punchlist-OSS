@@ -86,6 +86,6 @@ export function labelProblem(places: Place[]): string | undefined {
     || (Array.isArray(about) && about.every((x) => typeof x === 'string'));
   const unlabeled = places.filter((place) => !names(place.about));
   if (!unlabeled.length) return undefined;
-  return 'Each place in "where" needs "about": the parties from the Deal parties list that its document is about, '
+  return 'Each place in "where" needs "about": names from the Deal parties list that its document is about, '
     + `or [] when it is about none of them. Missing for: ${unlabeled.map((place) => place.doc).join(', ')}.`;
 }

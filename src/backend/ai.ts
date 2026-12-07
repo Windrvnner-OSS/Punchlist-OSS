@@ -2374,8 +2374,8 @@ export function nodeAi(o: AiOptions) {
   /**
    * Party scoping (docs/decisions.md, "Deal memory"): the model labels the party each cited place is about and code
    * decides. A place with no label from the deal's parties is a reply to ask again; an "ok" whose places are all about
-   * another party than the item's is a gap that names those documents, so a buyer's document never satisfies an
-   * item about the target.
+   * another party than the item's is a gap that names those documents, so another party's document never
+   * satisfies an item about the target.
    */
   function scopeSeen(
     it: ChecklistItem, cited: Cited[], unplaced: number[] | undefined, sent: Sent[],

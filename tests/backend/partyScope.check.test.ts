@@ -49,7 +49,10 @@ describe('party scoping in the check', () => {
   });
 
   it('keeps the item satisfied when a document about the target is cited too', async () => {
-    const both = okOn((c) => [{ doc: tag(c, BUYER), about: BUYER_PARTY }, { doc: tag(c, TARGET), about: TARGET_PARTY }]);
+    const both = okOn((c) => [
+      { doc: tag(c, BUYER), about: BUYER_PARTY },
+      { doc: tag(c, TARGET), about: TARGET_PARTY },
+    ]);
     expect((await firstPass(both, ESG)).result.gaps).toEqual([]);
   });
 
@@ -119,7 +122,10 @@ describe('party scoping in the check', () => {
       expect(result.gaps).toEqual([{ title: 'ESG policies and reporting' }]);
     });
     it('is raised when a document about the target is cited too, or the item is about the buyer', async () => {
-      const both = finding((c) => [{ doc: tag(c, BUYER), about: BUYER_PARTY }, { doc: tag(c, TARGET), about: TARGET_PARTY }]);
+      const both = finding((c) => [
+        { doc: tag(c, BUYER), about: BUYER_PARTY },
+        { doc: tag(c, TARGET), about: TARGET_PARTY },
+      ]);
       expect((await firstPass(both, ESG)).result.written).toHaveLength(1);
       const buyerOnly = finding((c) => [{ doc: tag(c, BUYER), about: BUYER_PARTY }]);
       expect((await firstPass(buyerOnly, BUYER_ITEM)).result.written).toHaveLength(1);
