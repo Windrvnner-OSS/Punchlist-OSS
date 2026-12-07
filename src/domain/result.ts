@@ -89,7 +89,9 @@ export const errorText = (error: unknown): string => {
   if (typeof message === 'string') return message;
   // a value with no text form (for example, one with no prototype) is still named, never lost
   try { return String(error); } catch (formatting) {
-    return `${Object.prototype.toString.call(error)} (it could not be turned into text: ${errorText(formatting)})`;
+    // the failure of the formatting itself is named once more, never formatted again, so this cannot recurse
+    const why = formatting instanceof Error ? formatting.message : Object.prototype.toString.call(formatting);
+    return `${Object.prototype.toString.call(error)} (it could not be turned into text: ${why})`;
   }
 };
 

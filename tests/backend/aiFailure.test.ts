@@ -122,3 +122,8 @@ it('names a thrown value that cannot be turned into text, and why', () => {
   const stubborn = { toString() { throw new Error('formatting failed'); } };
   expect(errorText(stubborn)).toMatch(/\[object Object\] \(it could not be turned into text: formatting failed\)$/);
 });
+
+it('names a value whose formatting keeps throwing itself, without overflowing the stack', () => {
+  const loop: { toString(): never } = { toString() { throw loop; } };
+  expect(errorText(loop)).toMatch(/\[object Object\] \(it could not be turned into text: \[object Object\]\)$/);
+});

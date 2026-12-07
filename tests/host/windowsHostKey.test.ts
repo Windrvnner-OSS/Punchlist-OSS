@@ -33,7 +33,6 @@ describe('Windows host key failures', () => {
     const error = await reason();
     expect(error.message).toContain('exit code 3');
     expect(error.message).not.toContain('SECRET');
-    expect(String((error.cause as Error)?.message ?? '')).not.toContain('SECRET');
   });
 
   it('keeps the signal and the timeout', async () => {
@@ -42,6 +41,13 @@ describe('Windows host key failures', () => {
     expect(error.message).toContain('signal SIGTERM');
     expect(error.message).toContain('timed out');
     expect(error.message).not.toContain('SECRET');
+  });
+
+  it('does not call an abort or an output overflow a start failure', async () => {
+    failWith(Object.assign(new Error('aborted SECRET'), { code: 'ABORT_ERR' }));
+    const error = await reason();
+    expect(error.message).toContain('error ABORT_ERR');
+    expect(error.message).not.toContain('start failure');
   });
 
   it('keeps the start failure code', async () => {

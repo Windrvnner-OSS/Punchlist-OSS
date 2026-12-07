@@ -23,7 +23,10 @@ function runFailure(error: ExecFileException) {
   const parts = [`Could not protect or read the local host record (PowerShell`];
   const details: string[] = [];
   if (typeof error.code === 'number') details.push(`exit code ${error.code}`);
-  if (typeof error.code === 'string') details.push(`start failure ${error.code}`);
+  if (typeof error.code === 'string') {
+    const didNotStart = error.code === 'ENOENT' || error.code === 'EACCES';
+    details.push(`${didNotStart ? 'start failure' : 'error'} ${error.code}`);
+  }
   if (error.signal) details.push(`signal ${error.signal}`);
   if (error.killed) details.push('timed out or was stopped');
   parts.push(details.length ? `: ${details.join(', ')})` : ')');
@@ -36,7 +39,8 @@ export function windowsHostKey(operation: Operation, installId: string, bytes: B
   // #1884: Resolve the system binary directly, never from a shared working directory or shell search path.
   const program = join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   return new Promise<Buffer>((resolve, reject) => {
-    const failed = () => reject(new Error('Could not protect or read the local host record.'));
+    const failed = (cause?: NodeJS.ErrnoException) =>
+      reject(new Error(`Could not protect or read the local host record${cause?.code ? ` (error ${cause.code})` : ''}.`));
     const child = execFile(program, ['-NoProfile', '-NonInteractive', '-Command', keyScript(operation)], {
       env: { ...environment, SystemRoot },
       signal,
