@@ -52,6 +52,7 @@ it('asks for the party each cited place is about only when a scope rule is given
   const scoped = checkPrompt('these documents', items, false, undefined, rule);
   expect(scoped).toContain(rule);
   expect(scoped).toContain('"about"');
+  expect(scoped).toMatch(/finding.s "sources".*"about"/);
   const plain = checkPrompt('these documents', items, false);
   expect(plain).not.toContain('"about"');
   expect(checkPrompt('these documents', items, true, undefined, rule)).not.toContain('"about"');

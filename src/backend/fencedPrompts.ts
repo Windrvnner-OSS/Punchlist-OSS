@@ -54,7 +54,7 @@ export function checkPrompt(
     + `${asked}\n\n`
     + `${LATEST_VERSION}\n\n`
     + `Give each item one "result":\n"ok" when the documents satisfy it.${where}\n${finding}\n${more}\n${shape}`
-    + (scoped ? `\n\n${scope}` : '')
+    + (scoped ? `\n\n${scope} Each entry of a finding's "sources" also carries "about", as a "where" place does.` : '')
     + secondLook(items, redo);
 }
 

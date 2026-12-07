@@ -101,4 +101,28 @@ describe('party scoping in the check', () => {
     const buyerOnly = okOn((c) => [{ doc: tag(c, BUYER), about: HALBERD }]);
     expect((await firstPass(buyerOnly, many)).result.gaps).toHaveLength(12);
   });
+
+  describe('a finding raised on an item', () => {
+    const finding = (cites: (c: Call) => { doc: string; about?: unknown }[]) => (c: Call) => ({
+      items: itemsIn(c).map((it) => ({
+        id: it.tag,
+        result: 'finding',
+        title: 'Animal welfare standards remain under review',
+        workstream: 'Other',
+        body: ['The framework says they are under review. [1]'],
+        sources: cites(c).map((x) => ({ ...x, page: 3, quote: 'Words from the document.' })),
+      })),
+    });
+    it('is not raised from a document about another party alone', async () => {
+      const { result } = await firstPass(finding((c) => [{ doc: tag(c, BUYER), about: HALBERD }]), ESG);
+      expect(result.written).toEqual([]);
+      expect(result.gaps).toEqual([{ title: 'ESG policies and reporting' }]);
+    });
+    it('is raised when a document about the target is cited too, or the item is about the buyer', async () => {
+      const both = finding((c) => [{ doc: tag(c, BUYER), about: HALBERD }, { doc: tag(c, TARGET), about: AURORA }]);
+      expect((await firstPass(both, ESG)).result.written).toHaveLength(1);
+      const buyerOnly = finding((c) => [{ doc: tag(c, BUYER), about: HALBERD }]);
+      expect((await firstPass(buyerOnly, BUYER_ITEM)).result.written).toHaveLength(1);
+    });
+  });
 });

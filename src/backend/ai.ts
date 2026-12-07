@@ -2455,6 +2455,8 @@ export function nodeAi(o: AiOptions) {
       else if (result === 'finding') {
         const title = typeof r.title === 'string' ? r.title : ''; const paras = prose(r.body);
         const fitted = await fitConfirmed(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, false, true);
+        const scoped = !quick && scope && scopeSeen(it, r.sources as Cited[], fitted.unplaced, sent, scope);
+        if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline not shown to be against this deal's own draft never raises a
         // finding by itself
         if (fitted.sources.length && !fitted.sources.some((x) => mainIn(sent, x))) {
