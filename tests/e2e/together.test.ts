@@ -67,8 +67,8 @@ describe('two PCs on one data room at once', () => {
     }
     // both PCs index at the same moment, each from its own copy of the folder
     await Promise.all([startIndexing(A.store, dealId, A.store.get().deals[dealId].folders), startIndexing(B.store, dealId, B.store.get().deals[dealId].folders)]);
-    await untilIndexed(A, dealId);
-    await untilIndexed(B, dealId);
+    await untilIndexed(A, dealId, undefined, 'the office to finish indexing');
+    await untilIndexed(B, dealId, undefined, 'the laptop to finish indexing');
     // A PC can finish its share before the round watcher picks up a block released by the other PC.
     await until('the shared first pass to finish', async () => {
       const checked = await A.backend.ai.checked!(dealId);

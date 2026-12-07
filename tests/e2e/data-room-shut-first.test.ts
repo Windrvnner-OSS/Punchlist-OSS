@@ -18,8 +18,8 @@ describe('a folder in the data room closed from the first indexing', () => {
     } finally { open(); open = () => {}; }
     // it opens: the look at the deal's folders (as before a check) reads it, and the check is complete
     expect(val(await A.backend.docs.freshen!(dealId))).toBe('running');
-    // Reading the reopened folder took 7.8 s idle and 18 s on a busy machine, so the 20 s default is too tight. This
-    // is the 150 s window the deal's first indexing uses.
+    // Measured here: reading the reopened folder takes about 8 s on an idle machine and about 18 s with 32 busy
+    // processes, so the 20 s default is too tight. 150 s is the window the other 120-document tests give `newDeal`.
     await untilIndexed(A, dealId, 150_000);
     await A.backend.idle();
     const r2 = val(await A.backend.ai.checkAll!({ dealId })); await A.backend.idle();

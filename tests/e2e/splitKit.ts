@@ -182,9 +182,9 @@ async function indexPair(A: PcApp, B: PcApp, dealId: string, net: Pair['net'], o
     await B.store.boot();
     return !!B.store.get().deals[dealId];
   });
-  await indexPc(A, dealId);
+  await indexPc(A, dealId, 'the office to index');
   net.now();
-  if (!one) await indexPc(B, dealId);
+  if (!one) await indexPc(B, dealId, 'the laptop to index');
   await A.backend.idle();
   await B.backend.idle();
   net.now();
@@ -193,9 +193,9 @@ async function indexPair(A: PcApp, B: PcApp, dealId: string, net: Pair['net'], o
     docsIn >= 2 && (B.backend.docs as any).records(dealId).length === docsIn);
 }
 
-async function indexPc(pc: PcApp, dealId: string) {
+async function indexPc(pc: PcApp, dealId: string, what: string) {
   await startIndexing(pc.store, dealId, pc.store.get().deals[dealId].folders);
-  await untilIndexed(pc, dealId);
+  await untilIndexed(pc, dealId, undefined, what);
 }
 
 function waitForLaptop(svc: Model, script: Script | undefined, syncDir: string, dealId: string, laptopId: string) {

@@ -91,3 +91,13 @@ it('fails within seconds, not the window, when a real indexing run loses the dat
     await pc.backend.close();
   }
 }, 60_000);
+
+it('fails with the error when the indexing progress cannot be read', async () => {
+  const pc = pcAnswering([{ ok: false, error: { kind: 'failed', message: 'index gone' } }]);
+  await expect(untilIndexed(pc, 'deal', 5000)).rejects.toThrow('indexing progress could not be read: index gone');
+});
+
+it('names the wait it was given when it times out', async () => {
+  const pc = pcAnswering([running]);
+  await expect(untilIndexed(pc, 'deal', 200, 'the office to index')).rejects.toThrow('the office to index');
+});
