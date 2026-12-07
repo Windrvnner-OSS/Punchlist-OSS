@@ -134,7 +134,8 @@ import { SERVICE, control } from '../control';
 import { failure } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
-  view, openRounds, serves, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor, docsHash, isItem,
+  view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor,
+  docsHash, isItem,
   itemOf, findingOf, counts, keptRound, resultGroups, isLatestCheck, Observer,
   type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem,
 } from './rounds';
@@ -3621,9 +3622,6 @@ export function nodeAi(o: AiOptions) {
     const readFor = new Map<string, Set<string>>(); const needOf = new Map<string, string>();
     /** each item's search trail in this check */
     const trailOf = new Map<string, Trail>();
-    // a gap already searched for on these same documents is not searched again: nothing has arrived that a search could find (cost)
-    // (and worded the same: a reworded item is searched for afresh, and never shows the old wording's searches)
-    const searched = (it: ChecklistItem) => { const l = prior.get(it.id); return l?.result === 'gap' && l.run === run && l.text === it.text && !!l.trail?.length; };
     const note = async (
       it: ChecklistItem,
       result: Outcome,
@@ -3633,9 +3631,7 @@ export function nodeAi(o: AiOptions) {
       const places = result === 'ok' ? more.where ?? [] : [];
       const where = places.flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...quoteFields(x) }] : []));
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
-      const trail = trailOf.get(it.id)?.length
-        ? { trail: trailOf.get(it.id)! }
-        : result === 'gap' && searched(it) ? { trail: prior.get(it.id)!.trail } : {};
+      const trail = trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)! } : {};
       const line = {
         item: it.id,
         text: it.text,
@@ -3963,6 +3959,8 @@ export function nodeAi(o: AiOptions) {
       readFor.set(it.id, new Set(l.docs ?? []));
       if (l.need) needOf.set(it.id, l.need);
       const where = l.result === 'ok' ? { where: l.where } : {};
+      // a gap whose search could not be repeated keeps the searches that found nothing, unless this check has its own
+      if (l.result === 'gap' && l.trail?.length && !trailOf.get(it.id)?.length) trailOf.set(it.id, l.trail);
       await note(it, l.result as Outcome, l.finding, where);
     };
     /** items the standard model said other documents would settle: a failed look at them keeps nothing recorded */
@@ -4006,12 +4004,10 @@ export function nodeAi(o: AiOptions) {
       }
       if (cited.length) await settleOwn(cited, own, true);
     };
-    /** a gap already searched for stays as it was: nothing has arrived that a search could find */
-    const keepGap = (it: ChecklistItem) => restore(it, prior.get(it.id)!);
     /** items with no documents to start from, put to the agent a few at a time, one run after another */
     const search = async (items: ChecklistItem[]) => {
-      for (const it of items.filter(searched)) await keepGap(it);
-      for (const part of batches(items.filter((it) => !searched(it)))) {
+      // every open gap is searched for again on every check, even on documents it was searched on before (decisions.md)
+      for (const part of batches(items)) {
         await place(part, await checkBatch(agentRun, part));
       }
     };
@@ -4112,8 +4108,7 @@ export function nodeAi(o: AiOptions) {
       }
       const searchable = open.filter((it) => !named.get(it.id)?.length);
       for (const it of open.filter((it) => named.get(it.id)?.length)) judge(it, 'held', []);
-      for (const it of searchable.filter(searched)) judge(it, 'none', prior.get(it.id)!.docs ?? []);
-      for (const part of batches(searchable.filter((it) => !searched(it)))) {
+      for (const part of batches(searchable)) {
         const out = await checkBatch(agentRun, part);
         for (const it of part) {
           const r = out.get(it.id)!;
@@ -4447,7 +4442,7 @@ export function nodeAi(o: AiOptions) {
      * standard model agrees it no longer stands. Then a sample of what the fast model passed, the share set by
      * `control.limits.samplePercent` (at least `sampleLeast`), is checked by the standard model too. Where they
      * disagree the standard model's answer stands; and if it overturns more than one in five of the sample,
-     * `offerDeep` says so.
+     * `offerDeep` says so. Every open gap is searched for again on every check, outside the sample.
      *
      * The deep check (`deep`): the standard model on everything, no sample.
      *
@@ -4460,7 +4455,10 @@ export function nodeAi(o: AiOptions) {
      *
      * The check is a round (see `request`): other PCs on the deal share it, and it ends when the round ends.
      */
-    async checkAll(input: { dealId: string; deep?: boolean; only?: 'left' }): Promise<Result<CheckSummary>> {
+    async checkAll(
+      input: { dealId: string; deep?: boolean; only?: 'left'; items?: string[] },
+    ): Promise<Result<CheckSummary>> {
+      if (input.items) return request(input.dealId, 'items', input.items);
       return request(input.dealId, input.only === 'left' ? 'rest' : input.deep ? 'deep' : 'quick');
     },
     /**
@@ -4850,7 +4848,10 @@ export function nodeAi(o: AiOptions) {
   async function lastRound(dealId: string, roundId: string) {
     const roundView = view(await lines(dealId));
     const kept = keptRound(roundView, roundId);
-    return !!kept && !liveOpening(roundView) && isLatestCheck(roundView, kept.def.id);
+    // an opening of a recheck of chosen items does not stand in the way of another check's batch (#1739)
+    const waiting = ([id, op]: [string, { ended: boolean; kind: RoundKind }]) => !op.ended && !roundView.rounds.has(id);
+    const opening = [...roundView.openings].some((entry) => waiting(entry) && entry[1].kind !== 'items');
+    return !!kept && !opening && isLatestCheck(roundView, kept.def.id);
   }
   /** say this PC is still in the round; after a gap longer than a lapse (it slept) that is a new epoch */
   async function renew(dealId: string, R: RoundState) {
@@ -4994,7 +4995,8 @@ export function nodeAi(o: AiOptions) {
       if (st.left) { if (!othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: R.def.id } }); stopWatch(dealId); return; }
       if (st.rejoin || nowMs() - st.lastRenew >= T.renew) await renew(dealId, R);
       // two rounds of the same kind open at once: the lower id is kept, and this one is merged into it, its own pieces with it
-      const W = openRounds(v).find((y) => y !== R && y.def.kind === R.def.kind && y.def.id < R.def.id);
+      const sameKind = (y: RoundState) => y.def.kind === R.def.kind && R.def.kind !== 'items';   // rechecks never merge
+      const W = openRounds(v).find((y) => y !== R && sameKind(y) && y.def.id < R.def.id);
       if (W && (R.def.by === me || !ob.live(R.def.by, T.lapse))) {
         const extra = R.pieces.filter((p) => !W.pieces.some((q) => q.key === p.key));
         await say(dealId, { merged: { round: R.def.id, into: W.def.id, extra } });
@@ -5021,15 +5023,25 @@ export function nodeAi(o: AiOptions) {
     const facts = factsOf(v2, R2); if (undone(R2, facts).length) return false;
     const x = checkedRecords(await settled(() => open(dealId, R2, foreground)));
     const t = tally(dealId, R2, facts);
-    await say(dealId, { done: { items: x.list.map((it) => it.id), docs: R2.def.docList, round: R2.def.id, unchecked: t.unchecked } });
+    // a recheck of chosen items covers no documents: its `done` line leaves them out (#1739)
+    const covered = R2.def.kind === 'items' ? {} : { docs: R2.def.docList };
+    await say(dealId, {
+      done: { items: x.list.map((it) => it.id), ...covered, round: R2.def.id, unchecked: t.unchecked },
+    });
     // a folder in the data room that no PC could open has never been read: a check is not of everything while there is one
-    const full: FullCheck | undefined = o.docs.unread?.(dealId).length ? undefined : R2.def.kind === 'first' ? (!x.everChecked && x.list.length && !x.unsettled().length ? { mode: 'first', items: x.list.length, findings: x.findings.length } : undefined)
+    const firstFull: FullCheck | undefined = !x.everChecked && x.list.length && !x.unsettled().length
+      ? { mode: 'first', items: x.list.length, findings: x.findings.length } : undefined;
+    const full: FullCheck | undefined = o.docs.unread?.(dealId).length ? undefined
+      : R2.def.kind === 'items' ? undefined
+      : R2.def.kind === 'first' ? firstFull
       : t.unchecked.items || t.unchecked.findings ? undefined
       : R2.def.kind === 'rest' ? completes(dealId, v2, R2)
       : { mode: R2.def.kind, items: t.items, findings: t.findings, ...(t.sample ? { sample: t.sample } : {}) };
     const at = finishedAt(v2, R2); if (full) await say(dealId, { full: { ...full, round: R2.def.id, ...(at ? { done: at } : {}) } });
     if (t.raised.length) later(() => entries.responses(dealId));               // a finding raised now may already be answered by a response given earlier
-    reportsSoon(dealId);                       // every issue an outside advisor raises is a finding
+    // a recheck of chosen items reads no outside advisor's report: only a finding it raised is answered above
+    // every issue an outside advisor raises is a finding
+    if (R2.def.kind !== 'items') reportsSoon(dealId);
     return true;
   }
   /**
@@ -5039,13 +5051,19 @@ export function nodeAi(o: AiOptions) {
    */
   function completes(dealId: string, v: View, R: RoundState): FullCheck | undefined {
     let S: RoundState | undefined = R; for (let i = 0; S?.def.kind === 'rest' && i < 50; i++) S = S.def.of ? v.rounds.get(S.def.of) : undefined;
-    if (!S || S.def.kind === 'first' || S.def.kind === 'rest' || S.def.docs !== R.def.docs) return undefined;
+    if (!S || !coversEverything(S.def.kind) || S.def.docs !== R.def.docs) return undefined;
     const t = tally(dealId, S, factsOf(v, S)); return { mode: S.def.kind, items: t.items, findings: t.findings, ...(t.sample ? { sample: t.sample } : {}) };
   }
   /** what a round came to, from its lines */
   function tally(dealId: string, R: RoundState, facts: Map<string, PieceFacts>) {
     const items = R.pieces.filter(isItem); const fs = R.pieces.filter((p) => !isItem(p)); let size = 0, overturned = 0, unread = 0;
-    for (const p of items) { const s = facts.get(p.key)?.sample?.sample; if (!s) continue; size++; if (!s.after || s.after === 'unsettled') unread++; else if (s.after !== s.before) overturned++; }
+    for (const p of items) {
+      const s = facts.get(p.key)?.sample?.sample;
+      // an open gap is rechecked outside the spot check, so it is not counted in it
+      if (!s || s.before === 'gap') continue;
+      size++;
+      if (!s.after || s.after === 'unsettled') unread++; else if (s.after !== s.before) overturned++;
+    }
     if (R.def.kind === 'quick') for (const p of fs) { const x = facts.get(p.key); if (x?.fast?.stands !== true || !x.standard) continue; size++; if (x.standard.stands === null) unread++; else if (x.standard.marked) overturned++; }
     const raised = items.filter((p) => { const l = facts.get(p.key)?.result; return l?.result === 'finding' && l.finding === findingIdFor(dealId, R.def.docs, itemOf(p)); });
     return {
@@ -5061,7 +5079,9 @@ export function nodeAi(o: AiOptions) {
    * from the lines alone, so it costs no model call.
    */
   function leftOf(v: View, latest: Map<string, CheckLine>) {
-    const L = [...v.rounds.values()].filter((r) => r.def.kind !== 'first' && r.end?.kind === 'done').sort((a, b) => b.n - a.n)[0]; if (!L) return null;
+    // a recheck of chosen items is never the latest check of the deal (#1739)
+    const checks = (r: RoundState) => r.def.kind !== 'first' && r.def.kind !== 'items' && r.end?.kind === 'done';
+    const L = [...v.rounds.values()].filter(checks).sort((a, b) => b.n - a.n)[0]; if (!L) return null;
     const facts = factsOf(v, L);
     return { round: L, items: L.pieces.filter((p) => isItem(p) && latest.get(itemOf(p))?.result === 'unsettled'), findings: L.pieces.filter((p) => !isItem(p) && facts.get(p.key)?.standard?.stands === null) };
   }
@@ -5082,6 +5102,8 @@ export function nodeAi(o: AiOptions) {
   const met = (v: View, w: View['wanted'][number]) => [...v.rounds.values()].some((r) => r.n > w.n && serves(r.def.kind, w.kind));
   /** a live opening or open round of the same kind as `id`'s, with a lower id: the one to join instead */
   const rivalOf = (dealId: string, v: View, ob: Observer, kind: RoundKind, id: string, known: Set<string>) => {
+    // a recheck of chosen items is never the same work as another: the items differ (#1739)
+    if (kind === 'items') return undefined;
     for (const R of openRounds(v)) if (R.def.kind === kind && R.def.id < id && liveIn(dealId, R, ob).length) return R.def.id;
     for (const [oid, op] of v.openings) if (!op.ended && !v.rounds.has(oid) && op.kind === kind && oid < id && op.by !== me && ob.live(op.by, T.lapse)) return oid;
     // one opened by another PC at the same time as this one, already ended by its round line or its `done`: it did what this one is preparing to do
@@ -5101,10 +5123,35 @@ export function nodeAi(o: AiOptions) {
       .map((f) => ({ f, also: [] }));
     return { items: hit.items, revisit: [...seenItems, ...unsaidItems], look: [...named, ...unsaid] };
   }
+  /** why chosen items cannot be rechecked, or undefined when each is on the checklist (#1739) */
+  const unchosen = (x: Ctx, chosen: string[]): string | undefined => {
+    if (!chosen.length) return 'Name at least one checklist item to check again';
+    const missing = chosen.filter((id) => !x.list.some((it) => it.id === id));
+    return missing.length ? `Not on this deal's checklist, or turned off: ${missing.join(', ')}` : undefined;
+  };
+  /**
+   * The pieces of a recheck of chosen items, the deep check's own: the item at the full check, and, for an item whose
+   * finding a person now owns, that finding checked by the standard model, as the deep check does (#1739).
+   */
+  function chosenPieces(x: Ctx, chosen: string[], item: (it: ChecklistItem) => Piece): Piece[] {
+    const named = chosen.flatMap((id) => x.list.filter((it) => it.id === id));
+    const owned = (it: ChecklistItem) => x.owned(it);
+    const findingOf = (it: ChecklistItem) => `finding:${x.latest.get(it.id)!.finding}`;
+    const raised = new Set([...x.findings, ...x.closed].map((f) => `finding:${f.id}`));
+    const pieceOf = (it: ChecklistItem): Piece[] => {
+      if (!owned(it)) return [item(it)];
+      return raised.has(findingOf(it)) ? [{ key: findingOf(it) }] : [];
+    };
+    return [...new Set(named)].flatMap(pieceOf);
+  }
   /** what a round of `kind` would work, from how things stand now; the marks that need no model are made here */
-  async function prepare(dealId: string, kind: RoundKind, x: Ctx, marked: string[]): Promise<Piece[]> {
-    await payOwed(dealId, marked); await markReworded(x, marked);
+  async function prepare(
+    dealId: string, kind: RoundKind, x: Ctx, marked: string[], chosen?: string[],
+  ): Promise<Piece[]> {
     const item = (it: ChecklistItem, stage: Piece['stage'], reason: string): Piece => ({ key: `item:${it.id}`, text: it.text, reason, stage });
+    // a recheck of chosen items touches nothing else: no fee owed, no finding marked for a reworded item (#1739)
+    if (kind === 'items') return chosenPieces(x, chosen ?? [], (it) => item(it, 'check', 'recheck'));
+    await payOwed(dealId, marked); await markReworded(x, marked);
     if (kind === 'first') {
       if (!x.recs.length || (!x.list.length && !x.findings.length)) return [];
       const must = x.list.filter((it) => x.why(it) === 'new'); let revisit: ChecklistItem[] = []; let look: { f: Raised; also: DocRecord[] }[] = [];
@@ -5161,7 +5208,9 @@ export function nodeAi(o: AiOptions) {
    * meanwhile with a lower id is joined instead (`yielded`); with nothing to work and no mark made, the opening ends
    * with today's `done` line, so the arrivals are recorded and a PC waiting on it goes on at once (`empty`).
    */
-  async function begin(dealId: string, kind: RoundKind, given?: { x: Ctx; n: number }): Promise<{ round?: string; yielded?: string; empty?: true; mine?: boolean; busy?: true }> {
+  async function begin(
+    dealId: string, kind: RoundKind, given?: { x: Ctx; n: number }, chosen?: string[],
+  ): Promise<{ round?: string; yielded?: string; empty?: true; mine?: boolean; busy?: true }> {
     // taking its turn in the lane, it looks once more: a round or an opening that appeared meanwhile is for the caller to join or wait on
     let known: Set<string>;                                                        // the openings this PC had seen when it began: any other is one opened at the same time
     { const { v, ob } = await look(dealId); await buryDead(dealId, v, ob); if (openRounds(v).some((r) => !r.end) || liveOpening(v)) return { busy: true }; known = new Set(v.openings.keys()); }
@@ -5178,7 +5227,7 @@ export function nodeAi(o: AiOptions) {
     try {
       const c = given ? ok(given.x) : await open(dealId); if (!c.ok) throw Object.assign(new Error(c.error.message), { code: c.error.kind === 'unreachable' ? 'unreachable' : undefined, kind: c.error.kind });
       const x = c.value; const marked: string[] = [];
-      const pieces = await prepare(dealId, kind, x, marked);
+      const pieces = await prepare(dealId, kind, x, marked, chosen);
       const { v, ob } = await look(dealId);
       // An opening can outlive close while its model call is in flight (#1609).
       if (closing) throw STALE;
@@ -5264,6 +5313,8 @@ export function nodeAi(o: AiOptions) {
         const { v, ob } = await look(dealId); await buryDead(dealId, v, ob, resume);
         let R = openRounds(v).find((r) => !r.end);
         if (R && !liveIn(dealId, R, ob).some((pc) => pc !== me) && !resume(R)) { await say(dealId, { abandoned: { round: R.def.id } }); if (mine.get(dealId)?.round === R.def.id) stopWatch(dealId); R = undefined; }
+        // a recheck of chosen items is no first pass: the first pass goes on once it ends (#1739)
+        if (R?.def.kind === 'items') { await sleep(poll); continue; }
         if (R) {
           await join(dealId, R);
           const mineNow = o.docs.records(dealId).map((r) => r.docId); if (mineNow.some((id) => !R.def.docList.includes(id))) await say(dealId, { due: { round: R.def.id, by: me, docs: docsHash(mineNow) } });
@@ -5331,26 +5382,43 @@ export function nodeAi(o: AiOptions) {
   const noteName = (dealId: string) => `ended-${dealId}.json`;
   const waitingOn = new Map<string, Someone>();                                  // deals where this PC's check waits behind another PC's round: who is running it
   const notes = new Map<string, string>();                                       // where the notes are kept when this PC has no local folder (tests)
-  const keepNote = (dealId: string, n: { round?: string; wanted?: string; kind: RoundKind }) => { try { if (o.local) o.local.write(noteName(dealId), JSON.stringify(n)); else notes.set(dealId, JSON.stringify(n)); } catch { /* best effort */ } };
+  // a recheck of chosen items is not told afterwards: its rows are read with `items` (#1739)
+  const keepNote = (dealId: string, n: { round?: string; wanted?: string; kind: RoundKind }) => {
+    if (n.kind === 'items') return;
+    try {
+      if (o.local) o.local.write(noteName(dealId), JSON.stringify(n));
+      else notes.set(dealId, JSON.stringify(n));
+    } catch { /* best effort */ }
+  };
   /**
    * A person's check of everything. It joins an open round that serves it; behind a round of another kind it writes
    * `wanted` and waits; otherwise it starts one. Then this PC works its share, and the request waits, outside the lane,
    * for the round to end: `done` gives the summary, `merged` is followed, `abandoned` says the check could not finish.
    */
-  async function request(dealId: string, kind: 'quick' | 'deep' | 'rest', restarts = 0): Promise<Result<CheckSummary>> {
-    const mark = { stalled: false }; const r = await checkOnce(dealId, kind, mark);
+  async function request(
+    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items?: string[], restarts = 0,
+  ): Promise<Result<CheckSummary>> {
+    const mark = { stalled: false }; const r = await checkOnce(dealId, kind, mark, items);
     // a round that stalled under a check the person is still waiting on carries on by itself, as the first pass does, rather than
     // ending "could not finish" for the person to press again, by the same rule as the first pass; twice at most, so a check that cannot finish ends
     // it is asked again as it was asked: "the rest" stays the rest, and is refused as usual if the documents have changed since
-    if (!r.ok && mark.stalled && restarts < 2) return request(dealId, kind, restarts + 1);
+    if (!r.ok && mark.stalled && restarts < 2) return request(dealId, kind, items, restarts + 1);
     return r;
   }
   /** `mark.stalled` is set when the request ends because its round was written off, one mark per request */
-  async function checkOnce(dealId: string, kind: 'quick' | 'deep' | 'rest', mark: { stalled: boolean }): Promise<Result<CheckSummary>> {
+  async function checkOnce(
+    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', mark: { stalled: boolean }, chosen?: string[],
+  ): Promise<Result<CheckSummary>> {
     return logged('checkAll', dealId, async () => {
       const c = await open(dealId); if (!c.ok) return c; const x = c.value; const n0 = seen.get(dealId) ?? 0;
       if (!x.recs.length) return fail({ kind: 'rejected', message: 'No documents have been indexed for this deal yet' });
-      if (!x.list.filter((it) => !x.owned(it)).length && !x.findings.length) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
+      const nothing = !x.list.filter((it) => !x.owned(it)).length && !x.findings.length;
+      if (kind !== 'items' && nothing) {
+        const message = 'There is nothing to check yet: this deal has no checklist items and no open findings';
+        return fail({ kind: 'rejected', message });
+      }
+      const unknown = kind === 'items' ? unchosen(x, chosen ?? []) : undefined;
+      if (unknown) return fail({ kind: 'rejected', message: unknown });
       if (kind === 'rest') {
         const lo = leftOf(view(await lines(dealId)), x.latest);
         if (!lo || (!lo.items.length && !lo.findings.length)) return fail({ kind: 'rejected', message: 'The last check left nothing out' });
@@ -5364,10 +5432,25 @@ export function nodeAi(o: AiOptions) {
         const { v, ob } = await look(dealId); await buryDead(dealId, v, ob, (R) => serves(R.def.kind, kind) && holds(dealId, R));   // a left round that does what was asked is finished, not paid for again
         const R = openRounds(v).find((r) => !r.end);
         if (R && serves(R.def.kind, kind)) { waitingOn.delete(dealId); roundId = R.def.id; await join(dealId, R); break; }
-        if (R || liveOpening(v)) { { const by = R ? { who: R.def.who, label: R.def.label } : { who: liveOpening(v)?.[1].who, label: liveOpening(v)?.[1].label }; waitingOn.set(dealId, someone(by, [whoAmI().who, by.who])); } if (!want) { want = `w_${ulid()}_${me}`; await say(dealId, { wanted: { id: want, kind, by: me, ...whoAmI() } }); } await sleep(poll); continue; }
+        if (R || liveOpening(v)) {
+          const opening = liveOpening(v)?.[1];
+          const by = R ? { who: R.def.who, label: R.def.label } : { who: opening?.who, label: opening?.label };
+          waitingOn.set(dealId, someone(by, [whoAmI().who, by.who]));
+          // a recheck of chosen items leaves no `wanted` line: no PC could carry it out
+          if (!want && kind !== 'items') {
+            want = `w_${ulid()}_${me}`;
+            await say(dealId, { wanted: { id: want, kind, by: me, ...whoAmI() } });
+          }
+          await sleep(poll);
+          continue;
+        }
         let b: Awaited<ReturnType<typeof begin>>;
         waitingOn.delete(dealId);
-        try { b = await inLane(dealId, async () => begin(dealId, kind, first ? (first = false, { x, n: n0 }) : undefined)); } catch (e) { return unreachable(e) ? failure(e, '') : fail({ kind: 'failed', message: COULD_NOT }); }
+        const given = first ? { x, n: n0 } : undefined;
+        first = false;
+        try {
+          b = await inLane(dealId, async () => begin(dealId, kind, given, chosen));
+        } catch (e) { return unreachable(e) ? failure(e, '') : fail({ kind: 'failed', message: COULD_NOT }); }
         if (b.round) { roundId = b.round; break; }
         // yielded to another PC's round of the same kind, or (with no piece at all) nothing to do: look again
         if (b.empty) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
@@ -5407,7 +5490,11 @@ export function nodeAi(o: AiOptions) {
     const forget = () => { try { if (o.local) o.local.write(noteName(dealId), ''); else notes.delete(dealId); } catch { /* told again next time */ } };
     // a check wanted while out of touch that no round has met, with none under way that could still meet it: once back in
     // touch it is started (in place of an older "told it did not start")
-    if (n.wanted && !id) { if (openRounds(v).some((r) => !r.end) || liveOpening(v)) return undefined; forget(); return n.kind === 'first' ? undefined : { restart: n.kind }; }
+    if (n.wanted && !id) {
+      if (openRounds(v).some((r) => !r.end) || liveOpening(v)) return undefined;
+      forget();
+      return n.kind === 'first' || n.kind === 'items' ? undefined : { restart: n.kind };
+    }
     const R = keptRound(v, id);
     if (!R?.end) return undefined;
     forget();

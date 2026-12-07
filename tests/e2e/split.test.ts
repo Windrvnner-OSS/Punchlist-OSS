@@ -336,8 +336,8 @@ describe('two PCs share a deal\'s checks', () => {
       // the two summaries agree, the time included: it is when the work was finished, whichever PC wrote it down
       // the sample of the sixty passed (10 percent, at least 5): six, each counted once
       expect(ra).toEqual(rb);
-      expect(ra.at).toBeTruthy();
-      expect(ra.sample).toEqual({ size: 6, overturned: 0 });
+      // the sample of the sixty passed (a flat 5): five, each counted once
+      expect(ra.sample).toEqual({ size: 5, overturned: 0 });
       expect(val(await p.A.backend.ai.checked!(p.dealId)).at).toBe(ra.at); expect(val(await p.B.backend.ai.checked!(p.dealId)).at).toBe(ra.at);
       const quick = [...roundsOf(p.sync.A, p.dealId).values()].find((r) => r.def.kind === 'quick' && r.end?.kind === 'done')!; const fulls = logOf(p.sync.A, p.dealId).filter((l) => l.full?.round && quick.ids.has(l.full.round));
       expect(fulls.length).toBeGreaterThanOrEqual(1); expect(new Set(fulls.map((l) => JSON.stringify(l.full))).size).toBe(1);

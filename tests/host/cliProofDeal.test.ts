@@ -36,6 +36,15 @@ office('unresolved points become questions, settled questions close, and the wor
   const preview = done(await pc.json('import', 'items', '--preview', '--layer', 'broad', '--text', CHECKLIST));
   done(await pc.json('import', 'items', '--preview-handle', preview.preview));
   done(await pc.json('check', '--deal', '1'));
+  // one chosen item is checked again alone: the result names it, and the deal's last check is as it was
+  const listed = done(await pc.json('items', '--standing', '--deal', '1'));
+  const lockUp = listed.items.find((row: { text: string }) => row.text.includes('lock-up'));
+  const again = done(await pc.json('check', lockUp.id, '--deal', '1'));
+  // the lock-up item raised a finding, so its recheck is that finding's recheck, as in a deep check
+  expect(again).toMatchObject({ items: 0, findings: 1, standing: [{ id: lockUp.id }] });
+  const unknown = await pc.json('check', 'i_000000000000000000000000', '--deal', '1');
+  expect(unknown.body.ok).toBe(false);
+  expect(unknown.body.error?.message).toContain('i_000000000000000000000000');
 
   // the finding the check raised, and the checklist item behind it, are found by the words they use
   const found = done(await pc.json('search', 'lock-up', '--deal', '1'));
