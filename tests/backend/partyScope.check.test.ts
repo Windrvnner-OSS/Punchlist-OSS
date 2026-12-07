@@ -1,16 +1,36 @@
 // @vitest-environment node
-/** Party scoping: a document about another party never settles an item about the target. */
+/**
+ * Party scoping: a document about another party never settles an item about the target. Run on several made-up
+ * deals, with different parties, roles, file names and checklist topics, so nothing depends on one sample deal.
+ */
 import { describe, expect, it } from 'vitest';
 import { deal, doc, setup, tag, val, type Call } from './aiKit';
 import { itemsIn } from './reviewKit';
 
-const PARTIES = '- Target: Acme Foods Ltd\n- Seller: founding family\n- Buyer: Northgate Capital Partners';
-const BUYER = doc(91, 'buyer_esg_framework.pdf', { summary: 'The buyer’s ESG framework.' });
-const TARGET = doc(92, 'target_sustainability_report.pdf', { summary: 'The target’s sustainability report.' });
-const ESG = { broad: [{ id: 'e1', text: 'ESG policies and reporting' }], product: [], sector: [] };
-const BUYER_ITEM = { broad: [{ id: 'e2', text: 'The buyer’s ESG investing requirements' }], product: [], sector: [] };
-const BUYER_PARTY = 'Northgate Capital Partners';
-const TARGET_PARTY = 'Acme Foods Ltd';
+type Scenario = {
+  name: string; parties: string; target: string; other: string; otherRole: string;
+  otherFile: string; targetFile: string; topic: string; otherTopic: string;
+};
+const SCENARIOS: Scenario[] = [
+  {
+    name: 'a buy-side deal', target: 'Bluefin Marine Ltd', other: 'Orchid Holdings', otherRole: 'buyer',
+    parties: '- Target: Bluefin Marine Ltd\n- Seller: the Reyes family\n- Buyer: Orchid Holdings',
+    otherFile: 'orchid_insurance_programme.pdf', targetFile: 'bluefin_fleet_records.pdf',
+    topic: 'Insurance cover and claims history', otherTopic: 'The buyer’s insurance requirements',
+  },
+  {
+    name: 'a financing with a lender', target: 'Kestrel Freight GmbH', other: 'Harbor Bank', otherRole: 'lender',
+    parties: '- Target: Kestrel Freight GmbH\n- Lender: Harbor Bank\n- Sponsor: Delta Partners',
+    otherFile: 'harbor_bank_credit_policy.pdf', targetFile: 'kestrel_customer_contracts.pdf',
+    topic: 'Customer contracts and termination rights', otherTopic: 'The lender’s covenant requirements',
+  },
+  {
+    name: 'a sell-side deal', target: 'Pinewood Retail Inc', other: 'Summit Equity', otherRole: 'sponsor',
+    parties: '- Target: Pinewood Retail Inc\n- Sponsor: Summit Equity\n- Adviser: Ledger & Co',
+    otherFile: 'summit_fund_terms.pdf', targetFile: 'pinewood_lease_schedule.pdf',
+    topic: 'Property lease schedule', otherTopic: 'The sponsor’s reporting requirements',
+  },
+];
 
 /** a standard-model reply of "ok", each cited document with the party the model says it is about */
 const okOn = (cites: (c: Call) => { doc: string; about?: unknown }[]) => (c: Call) => ({
@@ -22,14 +42,11 @@ const okOn = (cites: (c: Call) => { doc: string; about?: unknown }[]) => (c: Cal
   })),
 });
 
-async function firstPass(answer: (c: Call) => object, list: typeof ESG, parties: string | null = PARTIES) {
-  const s = setup(answer, { d1: [BUYER, TARGET] }, { checklist: () => list });
-  await deal(s.repo);
-  if (parties !== null) await withParties(s.repo, parties);
-  const result = val(await s.ai.firstPass('d1'));
-  const need = val(await s.ai.checklist('d1')).map((row) => row.need ?? '').join('\n');
-  return { result, calls: s.calls, need };
-}
+const list = (...texts: string[]) => ({
+  broad: texts.map((text, i) => ({ id: `e${i + 1}`, text })),
+  product: [],
+  sector: [],
+});
 
 async function withParties(repo: Parameters<typeof deal>[0], text: string) {
   const current = val(await repo.get('deal', 'd1'));
@@ -37,12 +54,26 @@ async function withParties(repo: Parameters<typeof deal>[0], text: string) {
   val(await repo.transaction({ writes: [{ kind: 'deal', id: 'd1', data, expectedRev: current!.rev }] }));
 }
 
-describe('party scoping in the check', () => {
+describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
+  const OTHER = doc(91, sc.otherFile, { summary: `A document about ${sc.other}.` });
+  const TARGET = doc(92, sc.targetFile, { summary: `A document about ${sc.target}.` });
+  const ITEM = list(sc.topic);
+  const OTHER_ITEM = list(sc.otherTopic);
+
+  async function firstPass(answer: (c: Call) => object, items: typeof ITEM, parties: string | null = sc.parties) {
+    const s = setup(answer, { d1: [OTHER, TARGET] }, { checklist: () => items });
+    await deal(s.repo);
+    if (parties !== null) await withParties(s.repo, parties);
+    const result = val(await s.ai.firstPass('d1'));
+    const need = val(await s.ai.checklist('d1')).map((row) => row.need ?? '').join('\n');
+    return { result, calls: s.calls, need };
+  }
+
   it('leaves an item a gap when the only document cited is about another party, naming it', async () => {
-    const buyerOnly = okOn((c) => [{ doc: tag(c, BUYER), about: BUYER_PARTY }]);
-    const { result, calls, need } = await firstPass(buyerOnly, ESG);
-    expect(result.gaps).toEqual([{ title: 'ESG policies and reporting' }]);
-    expect(need).toContain(`buyer_esg_framework.pdf (${BUYER_PARTY})`);
+    const otherOnly = okOn((c) => [{ doc: tag(c, OTHER), about: sc.other }]);
+    const { result, calls, need } = await firstPass(otherOnly, ITEM);
+    expect(result.gaps).toEqual([{ title: sc.topic }]);
+    expect(need).toContain(`${sc.otherFile} (${sc.other})`);
     const check = calls.find((c) => c.prompt.includes('Add "where"'))!;
     expect(check.prompt).toContain('A document about another party does not satisfy an item about the target.');
     expect(check.prompt).toContain('"about"');
@@ -50,15 +81,15 @@ describe('party scoping in the check', () => {
 
   it('keeps the item satisfied when a document about the target is cited too', async () => {
     const both = okOn((c) => [
-      { doc: tag(c, BUYER), about: BUYER_PARTY },
-      { doc: tag(c, TARGET), about: TARGET_PARTY },
+      { doc: tag(c, OTHER), about: sc.other },
+      { doc: tag(c, TARGET), about: sc.target },
     ]);
-    expect((await firstPass(both, ESG)).result.gaps).toEqual([]);
+    expect((await firstPass(both, ITEM)).result.gaps).toEqual([]);
   });
 
   it('keeps an item that names the buyer satisfied by the buyer’s document', async () => {
-    const buyerOnly = okOn((c) => [{ doc: tag(c, BUYER), about: BUYER_PARTY }]);
-    expect((await firstPass(buyerOnly, BUYER_ITEM)).result.gaps).toEqual([]);
+    const otherOnly = okOn((c) => [{ doc: tag(c, OTHER), about: sc.other }]);
+    expect((await firstPass(otherOnly, OTHER_ITEM)).result.gaps).toEqual([]);
   });
 
   it('ignores a citation that cannot be placed: a target document on a page it lacks does not count', async () => {
@@ -67,12 +98,12 @@ describe('party scoping in the check', () => {
         id: it.tag,
         result: 'ok',
         where: [
-          { doc: tag(c, BUYER), page: 2, quote: 'Words from the document.', about: BUYER_PARTY },
-          { doc: tag(c, TARGET), page: 9999, quote: 'Words from the document.', about: TARGET_PARTY },
+          { doc: tag(c, OTHER), page: 2, quote: 'Words from the document.', about: sc.other },
+          { doc: tag(c, TARGET), page: 9999, quote: 'Words from the document.', about: sc.target },
         ],
       })),
     });
-    expect((await firstPass(missingPage, ESG)).result.gaps).toEqual([{ title: 'ESG policies and reporting' }]);
+    expect((await firstPass(missingPage, ITEM)).result.gaps).toEqual([{ title: sc.topic }]);
   });
 
   it('asks again when a cited place has no party label, and uses the corrected reply', async () => {
@@ -80,29 +111,29 @@ describe('party scoping in the check', () => {
     const answer = (c: Call) => {
       if (!c.prompt.includes('Add "where"')) return okOn(() => [])(c);
       asked += 1;
-      const about = asked === 1 ? undefined : BUYER_PARTY;
-      return okOn((x) => [{ doc: tag(x, BUYER), about }])(c);
+      const about = asked === 1 ? undefined : sc.other;
+      return okOn((x) => [{ doc: tag(x, OTHER), about }])(c);
     };
-    const { result } = await firstPass(answer, ESG);
+    const { result } = await firstPass(answer, ITEM);
     expect(asked).toBeGreaterThan(1);
-    expect(result.gaps).toEqual([{ title: 'ESG policies and reporting' }]);
+    expect(result.gaps).toEqual([{ title: sc.topic }]);
   });
 
   it('changes nothing without a parties file', async () => {
-    const buyerOnly = okOn((c) => [{ doc: tag(c, BUYER) }]);
-    const { result, calls } = await firstPass(buyerOnly, ESG, null);
+    const otherOnly = okOn((c) => [{ doc: tag(c, OTHER) }]);
+    const { result, calls } = await firstPass(otherOnly, ITEM, null);
     expect(result.gaps).toEqual([]);
     expect(calls.every((c) => !c.prompt.includes('"about"'))).toBe(true);
   });
 
   it('settles every new item’s first-look "ok" in the standard model, not a sample of five', async () => {
     const many = {
-      broad: Array.from({ length: 12 }, (_, i) => ({ id: `m${i}`, text: `ESG policy number ${i + 1}` })),
+      broad: Array.from({ length: 12 }, (_, i) => ({ id: `m${i}`, text: `${sc.topic}, point ${i + 1}` })),
       product: [],
       sector: [],
     };
-    const buyerOnly = okOn((c) => [{ doc: tag(c, BUYER), about: BUYER_PARTY }]);
-    expect((await firstPass(buyerOnly, many)).result.gaps).toHaveLength(12);
+    const otherOnly = okOn((c) => [{ doc: tag(c, OTHER), about: sc.other }]);
+    expect((await firstPass(otherOnly, many)).result.gaps).toHaveLength(12);
   });
 
   describe('a finding raised on an item', () => {
@@ -110,25 +141,25 @@ describe('party scoping in the check', () => {
       items: itemsIn(c).map((it) => ({
         id: it.tag,
         result: 'finding',
-        title: 'Animal welfare standards remain under review',
+        title: `${sc.topic} is not settled`,
         workstream: 'Other',
-        body: ['The framework says they are under review. [1]'],
+        body: ['The document says it is open. [1]'],
         sources: cites(c).map((x) => ({ ...x, page: 3, quote: 'Words from the document.' })),
       })),
     });
     it('is not raised from a document about another party alone', async () => {
-      const { result } = await firstPass(finding((c) => [{ doc: tag(c, BUYER), about: BUYER_PARTY }]), ESG);
+      const { result } = await firstPass(finding((c) => [{ doc: tag(c, OTHER), about: sc.other }]), ITEM);
       expect(result.written).toEqual([]);
-      expect(result.gaps).toEqual([{ title: 'ESG policies and reporting' }]);
+      expect(result.gaps).toEqual([{ title: sc.topic }]);
     });
     it('is raised when a document about the target is cited too, or the item is about the buyer', async () => {
       const both = finding((c) => [
-        { doc: tag(c, BUYER), about: BUYER_PARTY },
-        { doc: tag(c, TARGET), about: TARGET_PARTY },
+        { doc: tag(c, OTHER), about: sc.other },
+        { doc: tag(c, TARGET), about: sc.target },
       ]);
-      expect((await firstPass(both, ESG)).result.written).toHaveLength(1);
-      const buyerOnly = finding((c) => [{ doc: tag(c, BUYER), about: BUYER_PARTY }]);
-      expect((await firstPass(buyerOnly, BUYER_ITEM)).result.written).toHaveLength(1);
+      expect((await firstPass(both, ITEM)).result.written).toHaveLength(1);
+      const otherOnly = finding((c) => [{ doc: tag(c, OTHER), about: sc.other }]);
+      expect((await firstPass(otherOnly, OTHER_ITEM)).result.written).toHaveLength(1);
     });
   });
 });

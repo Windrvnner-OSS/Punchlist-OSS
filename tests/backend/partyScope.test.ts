@@ -2,97 +2,99 @@
 import { describe, expect, it } from 'vitest';
 import { itemSubject, labelProblem, outOfScope, outOfScopeNeed, scopeRule } from '../../src/backend/partyScope';
 
-const PARTIES = [
-  '- Target: Acme Foods Ltd',
-  '- Seller: founding family — owns the target',
-  '- Buyer: Northgate Capital Partners',
-].join('\n');
+/** made-up deals with different parties, roles and topics: nothing here depends on one deal */
+const DEALS = [
+  { target: 'Bluefin Marine Ltd', other: 'Orchid Holdings', role: 'Buyer', third: 'Reyes family', thirdRole: 'Seller',
+    plain: 'Insurance cover and claims history' },
+  { target: 'Kestrel Freight GmbH', other: 'Harbor Bank', role: 'Lender', third: 'Delta Partners', thirdRole: 'Sponsor',
+    plain: 'Customer contracts and termination rights' },
+  { target: 'Pinewood Retail Inc', other: 'Summit Equity', role: 'Sponsor', third: 'Ledger & Co', thirdRole: 'Adviser',
+    plain: 'Property lease schedule' },
+];
 
-describe('scopeRule', () => {
-  it('names the target and says other parties’ documents do not satisfy an item about it', () => {
-    const rule = scopeRule(PARTIES)!;
-    expect(rule).toContain('Acme Foods Ltd');
+describe.each(DEALS)('party scope on a deal for $target', (d) => {
+  const parties = `- Target: ${d.target}\n- ${d.role}: ${d.other}\n- ${d.thirdRole}: ${d.third} — a note`;
+  const places = (...about: unknown[]) => about.map((a, i) => ({ doc: `d${i}.pdf`, about: a }));
+  const roleItem = `The ${d.role.toLowerCase()}’s requirements for ${d.plain.toLowerCase()}`;
+
+  it('writes a rule that names the target, and is absent without one', () => {
+    const rule = scopeRule(parties)!;
+    expect(rule).toContain(d.target);
     expect(rule).toContain('names no party');
-    expect(rule).toContain('another party');
-  });
-  it('is absent without parties or without a target', () => {
     expect(scopeRule('')).toBeUndefined();
-    expect(scopeRule('- Buyer: Northgate Capital Partners')).toBeUndefined();
+    expect(scopeRule(`- ${d.role}: ${d.other}`)).toBeUndefined();
+  });
+
+  it('takes the target as the subject of an item that names no party', () => {
+    expect(itemSubject(parties, d.plain)).toBe(d.target);
+  });
+
+  it('takes the party an item names by role or by name, ignoring capitals and accents', () => {
+    expect(itemSubject(parties, roleItem)).toBe(d.other);
+    expect(itemSubject(parties, `${d.other.toUpperCase()} terms`)).toBe(d.other);
+  });
+
+  it('decides nothing when an item names several parties', () => {
+    expect(itemSubject(parties, `Contracts between the ${d.role.toLowerCase()} and the ${d.thirdRole.toLowerCase()}`))
+      .toBeUndefined();
+  });
+
+  it('returns the places when every one is about another listed party', () => {
+    expect(outOfScope(parties, d.plain, places(d.other))).toEqual([{ doc: 'd0.pdf', party: d.other }]);
+    expect(outOfScope(parties, d.plain, places(d.other, d.third))).toHaveLength(2);
+  });
+
+  it('stands when a place is about the subject, covers several parties with it, or is about none of them', () => {
+    expect(outOfScope(parties, d.plain, places(d.other, d.target))).toBeUndefined();
+    expect(outOfScope(parties, d.plain, places([d.other, d.target.toLowerCase()]))).toBeUndefined();
+    expect(outOfScope(parties, d.plain, places(d.other, 'an industry body'))).toBeUndefined();
+    expect(outOfScope(parties, d.plain, places(d.other, []))).toBeUndefined();
+  });
+
+  it('lets an item about another party be satisfied by that party’s documents', () => {
+    expect(outOfScope(parties, roleItem, places(d.other))).toBeUndefined();
+    expect(outOfScope(parties, roleItem, places(d.target))).toEqual([{ doc: 'd0.pdf', party: d.target }]);
+  });
+
+  it('does nothing without a target, without places or with an undecided subject', () => {
+    expect(outOfScope(`- ${d.role}: ${d.other}`, d.plain, places(d.other))).toBeUndefined();
+    expect(outOfScope(parties, d.plain, [])).toBeUndefined();
+    const both = `the ${d.role.toLowerCase()} and the ${d.thirdRole.toLowerCase()}`;
+    expect(outOfScope(parties, both, places(d.other))).toBeUndefined();
+  });
+
+  it('names the other party’s documents in the need', () => {
+    const need = outOfScopeNeed(parties, d.plain, [{ doc: 'one.pdf', party: d.other }]);
+    expect(need).toContain(d.target);
+    expect(need).toContain(`one.pdf (${d.other})`);
+    expect(need).toContain(d.plain);
   });
 });
 
-describe('itemSubject', () => {
-  it('is the target when an item names no party', () => {
-    expect(itemSubject(PARTIES, 'ESG policies and reporting')).toBe('Acme Foods Ltd');
-  });
-  it('is the party an item names by role or by name, ignoring capitals and accents', () => {
-    const buyerItem = 'The buyer’s ESG investing requirements for acquisitions';
-    expect(itemSubject(PARTIES, buyerItem)).toBe('Northgate Capital Partners');
-    expect(itemSubject(PARTIES, 'NORTHGATE capital partners fund terms')).toBe('Northgate Capital Partners');
-  });
-  it('matches whole words only: buyers is not the buyer, Sunday is not a party called Sun', () => {
-    const parties = '- Target: Acme Corp\n- Buyer: Zed Capital\n- Adviser: Sun';
-    expect(itemSubject(parties, 'List of key buyers and customers')).toBe('Acme Corp');
-    expect(itemSubject(parties, 'Sunday trading hours policy')).toBe('Acme Corp');
-    expect(itemSubject(parties, 'Targeted capex plan')).toBe('Acme Corp');
+describe('item words', () => {
+  const parties = '- Target: Test Co\n- Buyer: Zed Capital\n- Adviser: Sun';
+  it('match whole words only: buyers is not the buyer, Sunday is not a party called Sun', () => {
+    expect(itemSubject(parties, 'List of key buyers and customers')).toBe('Test Co');
+    expect(itemSubject(parties, 'Sunday trading hours policy')).toBe('Test Co');
+    expect(itemSubject(parties, 'Targeted capex plan')).toBe('Test Co');
     expect(itemSubject(parties, 'The buyer’s funding')).toBe('Zed Capital');
   });
-  it('keeps a word whole when its script uses combining marks', () => {
-    expect(itemSubject('- Target: Acme\n- Buyer: का', 'काका ESG')).toBe('Acme');
-  });
-  it('is not decided when an item names several parties', () => {
-    expect(itemSubject(PARTIES, 'Contracts between the buyer and the seller')).toBeUndefined();
-  });
-});
-
-describe('outOfScope', () => {
-  const places = (...about: unknown[]) => about.map((a, i) => ({ doc: `d${i}.pdf`, about: a }));
-  it('returns the places when every one is about another recognised party', () => {
-    const found = outOfScope(PARTIES, 'ESG policies and reporting', places('Northgate Capital Partners'));
-    expect(found).toEqual([{ doc: 'd0.pdf', party: 'Northgate Capital Partners' }]);
-  });
-  it('stands when one place is about the subject, or one covers several parties including it', () => {
-    const stands = (...about: unknown[]) => outOfScope(PARTIES, 'ESG policies', places(...about));
-    expect(stands('Northgate Capital Partners', 'Acme Foods Ltd')).toBeUndefined();
-    expect(stands(['Northgate Capital Partners', 'acme foods ltd'])).toBeUndefined();
-  });
-  it('stands when a label is not a party on the list', () => {
-    expect(outOfScope(PARTIES, 'ESG policies', places('Northgate Capital Partners', 'an analyst'))).toBeUndefined();
-  });
-  it('lets a buyer item be satisfied by buyer documents', () => {
-    expect(outOfScope(PARTIES, 'The buyer’s ESG requirements', places('Northgate Capital Partners'))).toBeUndefined();
-  });
-  it('does nothing without a target, without places or with an undecided subject', () => {
-    expect(outOfScope('- Buyer: Northgate', 'ESG', places('Northgate'))).toBeUndefined();
-    expect(outOfScope(PARTIES, 'ESG', [])).toBeUndefined();
-    expect(outOfScope(PARTIES, 'the buyer and the seller', places('Northgate Capital Partners'))).toBeUndefined();
-  });
-});
-
-describe('outOfScopeNeed', () => {
-  it('keeps the other party’s documents named', () => {
-    const others = [{ doc: 'buyer_esg.pdf', party: 'Northgate Capital Partners' }];
-    const need = outOfScopeNeed(PARTIES, 'ESG policies and reporting', others);
-    expect(need).toContain('Acme Foods Ltd');
-    expect(need).toContain('buyer_esg.pdf (Northgate Capital Partners)');
-    expect(need).toContain('ESG policies and reporting');
+  it('keep a word whole when its script uses combining marks', () => {
+    expect(itemSubject('- Target: Test Co\n- Buyer: का', 'काका audit')).toBe('Test Co');
   });
 });
 
 describe('labelProblem', () => {
-  it('asks again for a place the model gave no label at all', () => {
-    const places = [{ doc: 'a.pdf', about: 'Acme Foods Ltd' }, { doc: 'b.pdf', about: undefined }];
-    const why = labelProblem(places);
+  it('asks again for a place the model gave no label at all, or a malformed one', () => {
+    const why = labelProblem([{ doc: 'a.pdf', about: 'X' }, { doc: 'b.pdf', about: undefined }]);
     expect(why).toContain('"about"');
     expect(why).toContain('b.pdf');
-  });
-  it('asks again for a malformed label: an array that holds anything but names', () => {
     expect(labelProblem([{ doc: 'a.pdf', about: [null] }])).toContain('a.pdf');
-    expect(labelProblem([{ doc: 'a.pdf', about: [{ party: 'Buyer' }] }])).toContain('a.pdf');
+    expect(labelProblem([{ doc: 'a.pdf', about: [{ party: 'X' }] }])).toContain('a.pdf');
   });
-  it('accepts labels from the list, an empty list, or a name off the list (a market study about none of them)', () => {
+  it('accepts a name, several names, an empty list, or a name off the list', () => {
     const places = [
-      { doc: 'a.pdf', about: 'acme foods ltd' }, { doc: 'b.pdf', about: ['Northgate Capital Partners'] },
+      { doc: 'a.pdf', about: 'one' }, { doc: 'b.pdf', about: ['one', 'two'] },
       { doc: 'c.pdf', about: [] }, { doc: 'd.pdf', about: 'an analyst' },
     ];
     expect(labelProblem(places)).toBeUndefined();

@@ -118,8 +118,8 @@ describe('finding the documents a request is answered from', () => {
 describe('the deal’s scope rule', () => {
   it('is in the message the check agent is asked, which is all of the question its turns show', async () => {
     const { run, asked } = agentOf({});
-    await checkBatch({ ...run, scope: 'The target is Acme Foods Ltd.' }, items);
-    expect(asked[0].message).toContain('The target is Acme Foods Ltd.');
+    await checkBatch({ ...run, scope: 'The target is Northwind Freight Ltd.' }, items);
+    expect(asked[0].message).toContain('The target is Northwind Freight Ltd.');
   });
   it('is absent from the message without one', async () => {
     const { run, asked } = agentOf({});
