@@ -15,8 +15,8 @@ punchlist --help
 ```
 
 `npm install -g .` puts the `punchlist` command on your PATH. It links to this checkout, so keep the checkout in
-place and run `npm run cli:build` again after changes. During development, `npm link` links the checkout
-instead, so a rebuild takes effect at once. Without either, run `node dist-cli/punchlist.mjs` in its place.
+place and run `npm run cli:build` again after changes. `npm link` does the same for development. Without
+either, run `node dist-cli/punchlist.mjs` in its place.
 See [Requirements](docs/requirements.md) for supported platforms, model providers, and offline meaning search setup.
 
 1. Give the team read and write access to the same Punchlist folder. For OneDrive, add the shared folder to
