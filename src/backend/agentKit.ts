@@ -56,7 +56,11 @@ export type TalkAsk = Ask & {
   reason?: string;
 };
 /** what a turn of a kept conversation gives back */
-type Talked = { reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[] };
+export type Talked = {
+  reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[];
+  /** why `reply` is null: the model's reply, refused or not JSON */
+  unread?: Error;
+};
 /** the documents in a folder a person named, as `folder` finds them; `asked` is the name it was found by (#1678) */
 export type FolderFound = { folders: string[]; docs: DealDoc[]; near: string[]; asked?: string };
 /** what the search helper read: its reply and the documents it gave the model */

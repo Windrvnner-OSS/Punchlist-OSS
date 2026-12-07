@@ -119,7 +119,7 @@ import {
   docHandle, docsUnusable, namesOnlyShown, notGivenNote, promptIdsIn, sentAs, unknownIds,
   unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
-import { codeOf } from './agentKit';
+import { codeOf, type Talked } from './agentKit';
 import type { SendBack } from './reportTypes';
 import { fittedRead, readReassessment, readReassessmentRound, type ReadAgain } from './reassessReads';
 import { createListedSend } from './listedSend';
@@ -887,7 +887,8 @@ export function nodeAi(o: AiOptions) {
       // one that stops before its end is left to the cut-off handling (`whole`): its last citation may be cut (#1162)
       const said = !text.trim() || (unfinished(text) ? false : await unusableSaid(unusable, text));
       const refused = tries.failed(said, unusable ? text : undefined);
-      if (refused) keptRejection('rejected reply', kind, input.model, text, said);
+      // the reason `tries` worked out (such as a length said in numbers) is kept, not only the verdict's yes
+      if (refused) keptRejection('rejected reply', kind, input.model, text, typeof refused === 'string' ? refused : said);
       return refused;
     });
   };
@@ -1297,8 +1298,15 @@ export function nodeAi(o: AiOptions) {
     const c = r.calls?.[0];
     return c ? replyOfCall(c) : json(r.text, ...keys);
   };
-  const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens) => ({ reply, conversation: r.conversation, ...(tokens !== undefined ? { tokens } : {}), ...(r.calls?.length ? { calls: r.calls.map((c) => c.id) } : {}) });
-  async function talkJson(input: Talk, keys: string[], shape: string): Promise<{ reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[] }> {
+  /** a turn's result: its reply, or null with `unread`, why the model's reply could not be read (agentKit.ts Talked) */
+  const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens, unread?: Error) => ({
+    reply,
+    conversation: r.conversation,
+    ...(tokens !== undefined ? { tokens } : {}),
+    ...(r.calls?.length ? { calls: r.calls.map((c) => c.id) } : {}),
+    ...(unread ? { unread } : {}),
+  });
+  async function talkJson(input: Talk, keys: string[], shape: string): Promise<Talked> {
     let r: Conversed;
     // a turn cut off at the output limit, said so or stopping partway, is asked once more for a shorter reply, as askJson does
     for (let shorter = false; ; shorter = true) {
@@ -1331,7 +1339,11 @@ export function nodeAi(o: AiOptions) {
    * What cannot be used after that is kept, as it came, and gives no reply.
    */
   async function sentBackOnce(input: Talk, keys: string[], shape: string, r: Conversed) {
-    const unread = (text: string, what: string) => keptFailure(what, input.kind, unreadReply(input.model, text));
+    const unread = (text: string, what: string) => {
+      const error = unreadReply(input.model, text);
+      keptFailure(what, input.kind, error);
+      return error;
+    };
     try {
       const f = await converse({
         kind: 'fix',
@@ -1349,14 +1361,13 @@ export function nodeAi(o: AiOptions) {
       const fixed = replyOf(f, keys);
       if (!fixed) {
         unread(String(r.text ?? ''), 'unreadable reply');
-        unread(String(f.text ?? ''), 'unreadable reply (after repair)');
+        return out(f, null, f.tokens ?? r.tokens, unread(String(f.text ?? ''), 'unreadable reply (after repair)'));
       }
       return out(f, fixed, f.tokens ?? r.tokens);
     } catch (e) {
       if (unreachable(e)) throw e;
       keptFailure('json reply retry', input.kind, e);
-      unread(String(r.text ?? ''), 'unreadable reply');
-      return out(r, null);
+      return out(r, null, r.tokens, unread(String(r.text ?? ''), 'unreadable reply'));
     }
   }
 
@@ -2535,7 +2546,9 @@ export function nodeAi(o: AiOptions) {
     if (!got.length) return null; sent = got;
     const out: NonNullable<Checked> = Object.assign(new Map<string, Seen>(), { docs: got.map((s) => s.rec.docId) });
     // a reply cut off at the length limit keeps the items that came back whole: the caller asks about the rest in smaller parts
-    let reply: { items?: unknown } | null; let cut = false; let cutText: string | undefined;
+    let reply: { items?: unknown } | null;
+    let cut = false;
+    let cutText: string | undefined;
     const unusable = checkUnusable(sent, items, listedHandles);
     try {
       // a reply naming a document it was not given, or an item it was not shown, is asked again (#1162)

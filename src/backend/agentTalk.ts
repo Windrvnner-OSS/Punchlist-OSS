@@ -136,6 +136,7 @@ export class KeptConversation {
       for (const doc of this.run.shown()) this.listed.add(doc);
       this.attached = now;
       this.calls = talked.calls ?? [];
+      this.unreadWhy = talked.reply ? undefined : talked.unread;
       return talked.reply;
     } catch (e) {
       return this.afterFailure(e, turn, fresh, !!message.results, tried);
