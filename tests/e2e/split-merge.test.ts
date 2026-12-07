@@ -20,7 +20,7 @@ const checksFound = (c: { model: string; prompt: string }) => c.model === 'stand
 const settles = (c: { model: string; prompt: string }) => c.model === 'standard'
   && itemsIn(c as Parameters<typeof itemsIn>[0]).length > 0;
 
-type Release = 'merged' | 'done' | 'long' | 'later' | 'closed' | 'slept' | 'woke';
+type Release = 'merged' | 'done' | 'long' | 'later' | 'recheck' | 'closed' | 'slept' | 'woke';
 interface SplitSetup {
   merging: boolean;
   failed: boolean;
@@ -82,7 +82,7 @@ async function mergeWhileOut(release: Release) {
     if (setup.failed) return;
     if (release !== 'merged') await until('the kept round to end', keptDone, 60000);
     if (release === 'long') await new Promise((r) => setTimeout(r, LAPSE + 1000));
-    if (release === 'later') await until('the later check to end', laterDone, 60000);
+    if (release === 'later' || release === 'recheck') await until('the later check to end', laterDone, 60000);
     if (release === 'closed') await p.A.backend.close();
     if (release === 'woke' || release === 'slept') {
       // Let the office's watcher observe the end before the call returns and consults the heartbeat.
@@ -91,8 +91,10 @@ async function mergeWhileOut(release: Release) {
     if (release === 'slept') setup.asleep = 3 * LAPSE;
   };
   const [a, b] = await startSplitRounds(p, release, setup);
-  const later = release === 'later'
-    ? until('the kept round to end', keptDone, 60000).then(() => p.B.backend.ai.checkAll!({ dealId: p.dealId }))
+  // a later check of everything, or of the flagged item alone (#1739)
+  const laterInput = release === 'recheck' ? { dealId: p.dealId, items: [`c${FOUND}`] } : { dealId: p.dealId };
+  const later = release === 'later' || release === 'recheck'
+    ? until('the kept round to end', keptDone, 60000).then(() => p.B.backend.ai.checkAll!(laterInput))
     : undefined;
   return { p, both: Promise.all([a, b, later]) };
 }
@@ -163,15 +165,19 @@ describe('a batch still out when its round is merged away (#795)', () => {
     }, 120000);
   }
 
-  it('once a later check has run, it does not take the place of that check\'s results', async () => {
-    const { p, both } = await mergeWhileOut('later');
-    try {
-      await both;
-      await allEnded(p, 60000);
-      const ra = await settled(p, () => true);
-      expect(ra.find((r) => r.startsWith(`c${FOUND}:`))).toBe(`c${FOUND}:satisfied`);   // as the later check left it
-    } finally { await p.close(); }
-  }, 120000);
+  const laterNames = { later: 'a later check', recheck: 'a recheck of the item' };
+  for (const release of ['later', 'recheck'] as const) {
+    const title = `once ${laterNames[release]} has run, a held batch does not replace its results`;
+    it(title, async () => {
+      const { p, both } = await mergeWhileOut(release);
+      try {
+        await both;
+        await allEnded(p, 60000);
+        const ra = await settled(p, () => true);
+        expect(ra.find((r) => r.startsWith(`c${FOUND}:`))).toBe(`c${FOUND}:satisfied`);   // as the later check left it
+      } finally { await p.close(); }
+    }, 120000);
+  }
 
   for (const release of ['closed', 'slept'] as const) it(`once the PC has ${release}, it is not written`, async () => {
     const { p, both } = await mergeWhileOut(release);

@@ -6,7 +6,6 @@ import {
   view,
   keptRound,
   resultGroups,
-  isLatestCheck,
   factsOf,
   need,
   undone,
@@ -23,6 +22,7 @@ import {
   type RoundDef,
   type Piece,
 } from '../../src/backend/rounds';
+import { isLatestCheck, recheckedSince } from '../../src/backend/checkOrder';
 import { roundOfWork } from '../../src/backend/roundsObserver';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
@@ -97,6 +97,31 @@ describe('the state of a round, from its lines', () => {
     ]);
     expect(isLatestCheck(rounds, 'A')).toBe(true);
     expect(isLatestCheck(rounds, 'B')).toBe(true);
+  });
+
+  it('a check is rechecked-since only by chosen-item rounds that began after it (#1739)', () => {
+    const later = view([L({ plan: plan('A', 'quick', [item('x')]) }), L({ plan: plan('B', 'items', [item('x')]) })]);
+    expect(recheckedSince(later, 'A')).toBe(true);
+    expect(recheckedSince(later, 'B')).toBe(false);
+    const earlier = view([L({ plan: plan('B', 'items', [item('x')]) }), L({ plan: plan('A', 'quick', [item('x')]) })]);
+    expect(recheckedSince(earlier, 'A')).toBe(false);
+    // a merged check counts from its first round
+    const merged = view([
+      L({ plan: plan('A', 'quick', [item('x')]) }), L({ plan: plan('M', 'quick', [item('y')]) }),
+      L({ plan: plan('B', 'items', [item('x')]) }), L({ merged: { round: 'M', into: 'A', extra: [] } }),
+    ]);
+    expect(recheckedSince(merged, 'A')).toBe(true);
+    // a check opened before a recheck began first, even when its plan was written after the recheck's
+    const open = (id: string) => L({ opening: { id, kind: 'quick', by: 'a' } });
+    const openedFirst = view([
+      open('A'), L({ plan: plan('B', 'items', [item('x')]) }), L({ plan: plan('A', 'quick', [item('x')]) }),
+    ]);
+    expect(recheckedSince(openedFirst, 'A')).toBe(true);
+    // a recheck opened before the check began first, even when planned after the check's plan: it is not later
+    const recheckFirst = view([
+      open('B'), open('A'), L({ plan: plan('A', 'quick', [item('x')]) }), L({ plan: plan('B', 'items', [item('x')]) }),
+    ]);
+    expect(recheckedSince(recheckFirst, 'A')).toBe(false);
   });
 
   it('a chosen finding is settled by the standard model, as in a deep check (#1739)', () => {

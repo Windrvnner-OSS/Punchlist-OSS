@@ -190,29 +190,6 @@ export function keptRound(v: View, id?: string): RoundState | undefined {
   return round;
 }
 
-/** A merged check began with its first opening, independent of the order its plans and merges arrived (#795). */
-export function isLatestCheck(view: View, roundId: string): boolean {
-  const group = resultGroups(view.lines);
-  const starts = new Map<string, number>();
-  // a recheck of chosen items replaces no check's results, unless it is the round asked about (#1739)
-  const isRecheck = (id: string, r: RoundState) => r.def.kind === 'items' && id !== roundId;
-  const rechecks = new Set([...view.rounds].filter(([id, r]) => isRecheck(id, r)).map(([id]) => id));
-  for (const [id, { n }] of view.rounds) {
-    if (rechecks.has(id)) continue;
-    const check = group(id)!;
-    starts.set(check, Math.min(starts.get(check) ?? n, n));
-  }
-  // An opening can merge before it has a plan. Only checks with a plan can replace the held batch's results.
-  for (const [id, { n, kind }] of view.openings) {
-    if (kind === 'items' && id !== roundId) continue;
-    const check = group(id)!;
-    const started = starts.get(check);
-    if (started !== undefined && n < started) starts.set(check, n);
-  }
-  const started = starts.get(group(roundId)!);
-  return started !== undefined && [...starts.values()].every((other) => other <= started);
-}
-
 /** the state of every round, from the deal's lines in order */
 export function view(lines: RLine[]): View {
   const out: View = { rounds: new Map(), openings: new Map(), wanted: [], dues: [], lines };
