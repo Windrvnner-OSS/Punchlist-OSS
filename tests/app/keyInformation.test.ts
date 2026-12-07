@@ -427,3 +427,11 @@ it('fills both header fields from a party that holds both roles', async (test) =
   expect(await f.lookup()).toMatchObject({ ok: true });
   expect(f.deal()).toMatchObject({ counterparty: 'Acme', target: 'Acme' });
 });
+
+it('keeps a new citation that is only a prefix of one already on the line', () => {
+  const line = '- Sponsor: Acme Ltd — Agreement.pdf, p. 12';
+  expect(memory.withPartyRole(line, 'Buyer', 'Agreement.pdf, p. 1'))
+    .toBe('- Sponsor / Buyer: Acme Ltd — Agreement.pdf, p. 12; Agreement.pdf, p. 1');
+  expect(memory.withPartyRole(line, 'Buyer', 'Agreement.pdf, p. 12'))
+    .toBe('- Sponsor / Buyer: Acme Ltd — Agreement.pdf, p. 12');
+});
