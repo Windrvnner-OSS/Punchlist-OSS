@@ -1,3 +1,4 @@
+import { causeOf } from './aiFailure';
 import type { Folder } from './logRepository';
 
 /** The folder operations a numbered log needs; rotation also needs `createExclusive` and `remove`. */
@@ -41,7 +42,7 @@ export function numberedLog(local: NumberedFolder, prefix: string, cap: () => nu
     try {
       return local.read(nameOf(generation));
     } catch (error) {
-      return { unreadable: error instanceof Error ? error.message : String(error) };
+      return { unreadable: causeOf(error) };
     }
   }
   const sizeOf = (generation: number) => Math.max(0, local.size(nameOf(generation)));

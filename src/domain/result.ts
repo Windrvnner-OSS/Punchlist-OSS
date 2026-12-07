@@ -83,12 +83,14 @@ export const notFound = (message: string, recordId?: string): Failure => ({ kind
 export const failureText = (error: { message: string; cause?: string }) =>
   (error.cause ? `${error.message} (${error.cause})` : error.message);
 
-export const errorText = (error: unknown) => {
+export const errorText = (error: unknown): string => {
   if (error instanceof Error) return error.message;
   const message = (error as { message?: unknown } | null)?.message;
   if (typeof message === 'string') return message;
   // a value with no text form (for example, one with no prototype) is still named, never lost
-  try { return String(error); } catch { return Object.prototype.toString.call(error); }
+  try { return String(error); } catch (formatting) {
+    return `${Object.prototype.toString.call(error)} (it could not be turned into text: ${errorText(formatting)})`;
+  }
 };
 
 /** Keep a failed read on the exception path of a workflow that already handles throws. */

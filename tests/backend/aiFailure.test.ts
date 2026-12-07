@@ -117,3 +117,8 @@ it('names an error whose inherited model setter refuses, without running the set
   const wire = Object.setPrototypeOf(new Error('HTTP 400: too long'), refusing);
   expect(causeOf(namedFailure(wire, 'fallback-model'))).toMatch(/\(real-model\): HTTP 400: too long$/);
 });
+
+it('names a thrown value that cannot be turned into text, and why', () => {
+  const stubborn = { toString() { throw new Error('formatting failed'); } };
+  expect(errorText(stubborn)).toMatch(/\[object Object\] \(it could not be turned into text: formatting failed\)$/);
+});
