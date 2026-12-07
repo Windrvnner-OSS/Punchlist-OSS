@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import manifest from '../../package.json';
@@ -16,7 +16,7 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(program, { recursive: true, force: true }));
 
-test('npm link exposes the built program as the punchlist command', () => {
+test('package.json bin names the built program as the punchlist command', () => {
   expect(manifest.bin).toEqual({ punchlist: 'dist-cli/punchlist.mjs' });
 });
 
@@ -28,5 +28,4 @@ test('the built entry starts with a Node shebang so a linked command runs it', (
 test('only the command entry carries the shebang', () => {
   const host = readFileSync(path.join(program, 'host.mjs'), 'utf8');
   expect(host.startsWith('#!')).toBe(false);
-  expect(statSync(path.join(program, 'punchlist.mjs')).isFile()).toBe(true);
 });
