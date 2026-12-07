@@ -694,7 +694,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   parts sized by `inParts`, and each call gets only the shared quiet retry. Points a reply left out are asked again as
   a part; a part that brings nothing is split down to single points. Points still without a question are counted and
   offered with `retry unresolved`.
-  Before phrasing, the model searches eligible open questions through the agent’s Q&A tool (#1961).
+  Before phrasing, the model searches the Q&A log through the agent’s Q&A tool (#1961). The pool is every question
+  not already linked and not in two versions, answered or not.
   It proposes a link only when the question clearly asks for exactly what the point lacks. Four workers search
   points, then code validates the permanent ids in point order and offers each question at most once. Deal status
   shows how many searches remain. An exhausted
