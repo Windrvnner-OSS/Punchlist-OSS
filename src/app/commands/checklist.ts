@@ -138,7 +138,7 @@ const Group = z.object({
   id: ItemId,
   section: z.string().optional().describe('The section heading to list the item under'),
   subsection: z.string().optional().describe('The subsection heading to list the item under'),
-  workstream: z.string().optional().describe('The workstream to give the item: left as it is when absent, cleared when blank'),
+  workstream: z.string().optional().describe('The workstream to give the item: unchanged if absent, cleared if blank'),
 });
 type Group = z.infer<typeof Group>;
 
@@ -171,7 +171,7 @@ export function regrouped(state: Pick<State, 'items' | 'firmList' | 'conflicts'>
     // a deal item with no workstream takes the one the list gives it; one it has is never changed
     const fills = !it.workstream && !!w.workstream;
     if (!fills && (it.section ?? '') === (w.section ?? '') && (it.subsection ?? '') === (w.subsection ?? '')) return [];
-    return [{ id: it.id, ...(w.section ? { section: w.section } : {}), ...(w.subsection ? { subsection: w.subsection } : {}), ...(fills ? { workstream: w.workstream } : {}) }];
+    return [{ id: it.id, ...itemHeadings({ ...w, workstream: fills ? w.workstream : undefined }) }];
   });
 }
 

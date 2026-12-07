@@ -61,7 +61,8 @@ describe('asking the model for workstreams', () => {
   it('leaves the items a reply missed blank, and fills the rest', () => {
     const items = [{ text: 'a' }, { text: 'b' }, { text: 'c' }];
     const plan = planWorkstreams(items);
-    const got = withWorkstreams(items, plan, answer([{ at: 0, workstream: 'Legal' }], { kind: 'failed', at: [1] }), LIST);
+    const reply = answer([{ at: 0, workstream: 'Legal' }], { kind: 'failed', at: [1] });
+    const got = withWorkstreams(items, plan, reply, LIST);
     expect(got.map((item) => item.workstream)).toEqual(['Legal', undefined, 'Other']);
   });
 

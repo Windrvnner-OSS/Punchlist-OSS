@@ -56,7 +56,8 @@ describe('matching checklist items to workstreams', () => {
     let asked = 0;
     const s = setup((c) => {
       if (!isMatch(c)) return {};
-      return ++asked === 3 ? 'not JSON at all' : { items: shown(c).map(([n]) => ({ n: `W${n}`, workstream: 'Legal' })) };
+      const answers = shown(c).map(([n]) => ({ n: `W${n}`, workstream: 'Legal' }));
+      return ++asked === 3 ? 'not JSON at all' : { items: answers };
     }, {}, options);
     const { matches, missed } = val(await s.ai.matchWorkstreams!({ items: items(2400), workstreams: WS }));
     expect(matches.length).toBeGreaterThan(0);
