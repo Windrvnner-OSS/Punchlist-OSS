@@ -1,24 +1,31 @@
 # Requirements
 
-Punchlist runs on Node.js 22 with LibreOffice on Windows x64 or Linux. macOS is unsupported. The Windows offline
-meaning worker uses the x64 [Visual C++ runtime][vc-runtime]. Use a writable local app directory and a writable shared
-Punchlist folder. The program includes the two [meaning search models](../vendor/meaning-models/README.md), about
-145 MB, so search by meaning works offline on the PC with nothing to install.
+Punchlist runs on Node.js 22 with LibreOffice, on Windows x64 or Linux. macOS is not supported.
 
-Set these values in the control file, `src/control.ts`. It describes each setting and its allowed range.
-Rebuild the program after changing settings. The settings apply to a newly started host. If a value is outside its
-range, the app stops and names the setting.
+- The Windows offline meaning worker needs the x64 [Visual C++ runtime][vc-runtime].
+- You need a writable local app directory and a writable shared Punchlist folder.
+- The program includes the two meaning search models, about 145 MB, so search by meaning works offline on the PC
+  with nothing to install.
+
+Settings live in the control file, `src/control.ts`, which describes each setting and its allowed range.
+
+- Rebuild the program after you change a setting.
+- A newly started host picks up the new settings.
+- If a value is outside its range, the app stops and names the setting.
 
 ## 1. Model service
 
-The app reaches its model service through one interface (`ModelService` in `src/backend/service.ts`), so the rest of the app works the same way whichever provider serves it. The `models.service` setting in the control file picks the provider. Every provider serves three tiers of model:
+The app talks to its model service through one interface, `ModelService` in `src/backend/service.ts`. The rest of the
+app works the same whichever provider sits behind it. The `models.service` setting picks the provider.
 
-- Fast, for sorting and search
-- Standard, for answers and drafts
-- Thorough, a fallback after Standard fails twice on automated checks and an option in chat when enabled
+Every provider serves three tiers of model:
 
-The control file sets which model serves each tier. In output, the service is called by the name in `names.service`
-("Intelligence" by default), never by a vendor's name.
+- Fast, for sorting and search.
+- Standard, for answers and drafts.
+- Thorough, a fallback after Standard fails twice on automated checks, and an option in chat when enabled.
+
+The control file sets which model serves each tier. Output never names a vendor. It calls the service by the name in
+`names.service` ("Intelligence" by default).
 
 | Provider | `models.service` | API and sign-in |
 | --- | --- | --- |
@@ -31,140 +38,157 @@ The control file sets which model serves each tier. In output, the service is ca
 | Anthropic (Claude API) | `'claude'` | Messages API, with an API key. |
 | North (Cohere) | `'north'` | North API, with a developer token or configured account sign-in. |
 
-Stand-in tests cover each route. An opt-in live smoke check covers sign-in, model discovery, file upload, a question
-about that file, and cleanup on OpenAI-compatible, Anthropic, or North. The broader live end-to-end suite uses
-Anthropic. See [Development](development.md#test-and-check).
+Tests with stand-in services cover each route. An opt-in live smoke check covers sign-in, model discovery, file
+upload, a question about that file, and cleanup. It runs on OpenAI-compatible, Anthropic, or North. The broader live
+end-to-end suite uses Anthropic. See [Development](development.md#test-and-check).
 
-The three original connectors follow these references. The other routes cite their references below.
+### Sign-in
 
-- OpenAI: the [OpenAI API reference](https://developers.openai.com/api/reference/overview). An OpenAI-compatible server follows the same API.
-- Anthropic: the [Claude API documentation](https://platform.claude.com/docs/en/api/overview).
-- North (Cohere): see the [product overview](https://cohere.com/north). The setup section below names the relevant guide pages.
+- `signIn.apiKey` turns on the key prompt.
+- `signIn.sso` turns on account authorization, for providers that offer it.
+- `punchlist login` signs in. With the key method on, it takes a key from a hidden prompt or from stdin.
+- `punchlist login --sso` picks account authorization explicitly, when it is enabled.
+- Access tokens, pasted keys, and North account state are kept in memory only.
+- The ChatGPT account sign-in is the exception. It is saved in this PC's own app folder, so a restart signs in again
+  by itself. `punchlist login --logout` removes it.
+- A refused or expired credential needs renewal or a new sign-in.
+- A permission refusal (403) fails only that call. The Bedrock section lists the 403 credential errors that sign you
+  out.
 
-`signIn.apiKey` enables the key prompt. `signIn.sso` enables account authorization for providers that offer it.
-Run `punchlist login`. When the key method is enabled, the command accepts a key through a hidden prompt or stdin.
-Use `punchlist login --sso` to choose enabled account authorization explicitly. Access tokens, pasted keys, and
-North account state are kept in memory only. The ChatGPT account sign-in is saved in this PC's own app folder, so a
-restart signs in again by itself; `punchlist login --logout` removes it. A refused or expired credential needs
-renewal or a valid sign-in.
-A permission refusal (403) fails only that call. See the Bedrock section for credential errors that also use 403.
+OAuth for a custom model gateway, Azure OpenAI, or Google Vertex AI works like this:
 
-For OAuth with a custom model gateway, Azure OpenAI, or Google Vertex AI, register a public native client for
-authorization code with PKCE (S256). Use `http://127.0.0.1` as the loopback redirect with an ephemeral port
-(`http://localhost` for Microsoft Entra). The browser returns a one-time code to the app on the same PC. The app
-keeps the token until it expires. Run `punchlist login` again when fresh authorization is needed. Bedrock uses IAM
-Identity
-Center's device authorization flow. [OAuth for native apps](https://datatracker.ietf.org/doc/html/rfc8252)
+- Register a public native client for authorization code with PKCE (S256).
+- Use `http://127.0.0.1` as the loopback redirect, with an ephemeral port. Microsoft Entra uses `http://localhost`.
+- The browser returns a one-time code to the app on the same PC.
+- The app keeps the token until it expires. Run `punchlist login` again when it needs fresh authorization.
 
-Every connector asks for at most `limits.outputTokens` output tokens per call (32,000 by default). The app sizes the
-parts of a request it can count to fit `limits.inputTokens` (180,000 by default). Where the service reports a smaller
-limit for a model (as North's model list does), the app uses that limit instead. Set both values to what the
-deployment's models allow.
+Bedrock uses the IAM Identity Center device authorization flow instead.
 
-When a reply is cut off at the length limit, the app asks again in smaller parts, or once more for a shorter reply. When
-a request is refused as too long, the app asks again with fewer documents (see "AI and models" in
-[decisions.md](decisions.md)). On every connector, one request may take up to `timings.modelCall` (10 minutes) before it
-counts as unreachable.
+### Limits and retries
+
+- Every connector asks for at most `limits.outputTokens` output tokens per call (32,000 by default).
+- The app sizes the parts of a request it can count to fit `limits.inputTokens` (180,000 by default).
+- Where the service reports a smaller limit for a model, as North's model list does, the app uses that limit.
+- Set both values to what your models allow.
+
+When a reply is cut off at the length limit, the app asks again in smaller parts, or once more for a shorter reply.
+When a request is refused as too long, it asks again with fewer tracked changes listed, then with fewer documents.
+See "AI and models" in [decisions.md](decisions.md).
+
+On every connector, one request may take up to `timings.modelCall` (10 minutes). After that it counts as unreachable.
 
 ### OpenAI (or an OpenAI-compatible server)
 
-The connector uses the OpenAI-compatible API, so it can also reach an organization's own models behind a compatible server.
+The connector speaks the OpenAI-compatible API. It can also reach an organization's own models behind a compatible
+server.
 
-- **Account:** An OpenAI organization and project, with a standard API key created on the organization's API keys page ([API overview](https://developers.openai.com/api/reference/overview)). Rate limits apply per organization and project, not per user ([Rate limits](https://developers.openai.com/api/docs/guides/rate-limits)).
-- **Sign-in:** Paste an API key at the `punchlist login` prompt. The app sends it as `Authorization: Bearer <key>`
-  ([API overview](https://developers.openai.com/api/reference/overview)). If the service refuses it with 401,
-  sign in again with `punchlist login` before retrying. A 403 fails the call without signing out.
+- **Account:** An OpenAI organization and project. Create a standard API key on the organization's API keys page.
+  Rate limits apply per organization and project, not per user.
+- **Sign-in:** Paste an API key at the `punchlist login` prompt. The app sends it as `Authorization: Bearer <key>`.
+  - A 401 means the key was refused. Sign in again with `punchlist login` before retrying.
+  - A 403 fails the call without signing out.
 - **Endpoints:** The API root comes from `models.address` (`https://api.openai.com/v1` for OpenAI).
-  - `POST /responses` by default, or `POST /chat/completions` when `models.api` is `'chat'`
-  - `GET /responses/{id}` to recover the tool calls of a stored chat response when resuming a conversation
+  - `POST /responses` by default, or `POST /chat/completions` when `models.api` is `'chat'`.
+  - `GET /responses/{id}` to recover the tool calls of a stored chat response when a conversation resumes.
   - `GET /models` to check a pasted key. If the endpoint returns 404, the app accepts the key unchecked.
-  - `POST /files` with purpose `user_data` to upload, `GET /files?purpose=user_data` to list, and `DELETE /files/{id}`
-    to remove an uploaded file ([File inputs](https://developers.openai.com/api/docs/guides/file-inputs)).
-
-  Responses chats continue by `previous_response_id`. The service stores those responses for 30 days by default
-  ([Conversation state](https://developers.openai.com/api/docs/guides/conversation-state)). Other Responses calls use
-  `store: false`. Chat Completions accepts PDFs by file ID. The app sends other documents as text in the message.
-- **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to model IDs from the
-  selected endpoint. Each tier needs an ID. For OpenAI's hosted API, see [Models](https://developers.openai.com/api/docs/models).
-- **Limits:** Files must be under 50 MB, with 50 MB total per request
-  ([File inputs](https://developers.openai.com/api/docs/guides/file-inputs)). A call carries up to `limits.docsPerCall`
-  (8) documents, so several large PDFs can exceed the request limit. The usage tier sets the request and token rates
-  and spending limits (Free, Build, Launch, and Grow cap monthly spending at $100, $500, $5,000, and $200,000)
-  ([Rate limits](https://developers.openai.com/api/docs/guides/rate-limits)).
-  The app sends `limits.outputTokens` through `max_output_tokens` or, for Chat Completions, `max_tokens`.
-  A Responses reply with status `incomplete` or a Chat Completions reply with reason `length` is treated as cut off.
-  A refusal or `content_filter` is treated as a decline.
-
-  A busy response (408, 429, or 500 and up) is retried `limits.aiRetries` times (default 2). Each retry waits for a
-  numeric `Retry-After` up to a minute or uses the default delays of one then two seconds. Reads, deletes, and
-  inference requests that do not continue a stored response use the same retry budget if the connection drops,
-  even while receiving a successful reply. Creating a file or continuing a stored response is retried after a
-  connection failure only if the request never connected. A timeout or exhausted retry budget counts as unreachable.
-- **Control file:** Set the following values.
+  - `POST /files` with purpose `user_data` to upload, `GET /files?purpose=user_data` to list, and
+    `DELETE /files/{id}` to remove an uploaded file.
+- **Conversations and files:**
+  - Responses chats continue by `previous_response_id`. The service stores those responses for 30 days by default.
+  - Other Responses calls use `store: false`.
+  - Chat Completions accepts PDFs by file ID. The app sends other documents as text in the message.
+- **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to model IDs from the selected endpoint.
+  Each tier needs an ID.
+- **Limits:**
+  - Files must be under 50 MB, with 50 MB total per request.
+  - A call carries up to `limits.docsPerCall` (8) documents, so several large PDFs can exceed the request limit.
+  - The usage tier sets the request and token rates and the spending limits. Free, Build, Launch, and Grow cap
+    monthly spending at $100, $500, $5,000, and $200,000.
+  - The app sends `limits.outputTokens` as `max_output_tokens`, or as `max_tokens` for Chat Completions.
+  - A Responses reply with status `incomplete`, or a Chat Completions reply with reason `length`, counts as cut off.
+  - A refusal or `content_filter` counts as a decline.
+- **Retries:**
+  - A busy response (408, 429, or 500 and up) is retried `limits.aiRetries` times (default 2).
+  - Each retry waits for a numeric `Retry-After` of up to a minute. Without one, it waits one second, then two.
+  - Reads, deletes, and inference requests that do not continue a stored response use the same retry budget when
+    the connection drops, even while a successful reply is arriving.
+  - Creating a file, or continuing a stored response, is retried after a connection failure only if the request
+    never connected.
+  - A timeout or a used-up retry budget counts as unreachable.
+- **Control file:**
 
 | Setting | Value |
 | --- | --- |
 | `models.service` | `'openai'` |
 | `models.address` | The API root, such as `https://api.openai.com/v1`. Required, and HTTPS only: a server on plain HTTP stops the app at startup. |
 | `models.api` | `'responses'` (the default) or `'chat'`. |
-| `models.fast`, `models.standard`, `models.thorough` | The server's names for the three models. Required. |
+| `models.fast`, `models.standard`, `models.thorough` | The server's names for the three models. The defaults are Claude models, so change them. |
 | `signIn.apiKey` | Must be on. |
 
 ### Anthropic (Claude API)
 
-- **Account:** An organization in the Claude Console, with API keys created on its API keys page. Workspaces keep keys and spending separate ([API overview](https://platform.claude.com/docs/en/api/overview)). The key must be created for a single workspace. A key that is not needs an `anthropic-workspace-id` header, which the app does not send ([API overview](https://platform.claude.com/docs/en/api/overview)).
-- **Sign-in:** Paste an API key at the `punchlist login` prompt. The SDK sends it as `Authorization: Bearer <key>`
-  with an
-  `anthropic-version` header ([API overview](https://platform.claude.com/docs/en/api/overview)). When the service
-  returns 401, calls wait for the person to sign in again. Opt-in live tests use `PUNCHLIST_AI_KEY`.
+- **Account:** An organization in the Claude Console, with API keys created on its API keys page. Workspaces keep keys
+  and spending separate.
+  - Create the key for a single workspace.
+  - A key that is not tied to one workspace needs an `anthropic-workspace-id` header. The app does not send it.
+- **Sign-in:** Paste an API key at the `punchlist login` prompt.
+  - Requests carry it as `Authorization: Bearer <key>` with an `anthropic-version` header.
+  - When the service returns 401, calls wait for the person to sign in again.
+  - Opt-in live tests use `PUNCHLIST_AI_KEY`.
 - **Endpoints:** Requests go to `https://api.anthropic.com`.
-  - `POST /v1/messages` for inference, with uploaded documents referenced by file ID
-  - `GET /v1/models` (one model) to check a pasted key
-  - `POST /v1/files` to upload, `GET /v1/files` to list, and `DELETE /v1/files/{id}` to remove an uploaded file
-    ([Files API](https://platform.claude.com/docs/en/build-with-claude/files)).
-
-  The Files API takes PDFs and plain text as documents. LibreOffice converts Word and PowerPoint files to PDF and
-  spreadsheets to text before sending. The file limit is 500 MB, with 1 TB of storage per organization. Files stay
-  until deleted and are ineligible for zero data retention.
+  - `POST /v1/messages` for inference, with uploaded documents referenced by file ID.
+  - `GET /v1/models` (one model) to check a pasted key.
+  - `POST /v1/files` to upload, `GET /v1/files` to list, and `DELETE /v1/files/{id}` to remove an uploaded file.
+- **Files:**
+  - The Files API takes PDFs and plain text as documents.
+  - LibreOffice converts Word and PowerPoint files to PDF, and spreadsheets to text, before sending.
+  - The file limit is 500 MB, with 1 TB of storage per organization.
+  - Files stay until deleted or until they expire. They are not eligible for zero data retention.
 - **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to Anthropic API model IDs.
-  Each tier uses its own model, as on every other service. Only the live tests send every tier to
-  `models.fast` (Haiku); `PUNCHLIST_LIVE_ROUTING=1` gives them the three configured tiers.
-  [Models overview](https://platform.claude.com/docs/en/models/overview)
-- **Limits:** The usage tier and model class determine request and token rates. The monthly spending cap is $500
-  for Start, $1,000 for Build, $200,000 for Scale, and unlimited for Custom. A rate-limit 429 may carry
-  `Retry-After`. Hitting the spending cap prevents calls until it resets
-  ([Rate limits](https://platform.claude.com/docs/en/api/rate-limits)). The Messages API limits requests to 128 MB
-  ([API overview](https://platform.claude.com/docs/en/api/overview)).
-  The app sends `limits.outputTokens` as `max_tokens`. A reply with `stop_reason` set to `max_tokens` or
-  `model_context_window_exceeded` is treated as cut off. A reply with `stop_reason: refusal` is treated as a decline.
-
-  A timeout counts as unreachable after one attempt. The SDK retries a dropped inference, read, or delete,
-  including a drop while receiving a successful reply. It retries a file creation after a connection failure only if
-  the request never connected. A rate limit, overload, or server error that persists after the SDK's retry budget
-  (`limits.aiRetries`, default 2) counts as unreachable, so the check continues later.
-- **Control file:** Set the following values.
+  - Each tier uses its own model, as on every other service.
+  - Only the live tests send every tier to `models.fast` (Haiku). `PUNCHLIST_LIVE_ROUTING=1` gives them the three
+    configured tiers.
+- **Limits:**
+  - The usage tier and model class set the request and token rates.
+  - The monthly spending cap is $500 for Start, $1,000 for Build, $200,000 for Scale, and unlimited for Custom.
+    Once you hit it, calls fail until it resets.
+  - A rate-limit 429 may carry `Retry-After`.
+  - The Messages API limits requests to 128 MB.
+  - The app sends `limits.outputTokens` as `max_tokens`.
+  - A reply with `stop_reason` set to `max_tokens` or `model_context_window_exceeded` counts as cut off.
+  - A reply with `stop_reason: refusal` counts as a decline.
+- **Retries:**
+  - A timeout counts as unreachable after one attempt.
+  - The SDK retries a dropped inference, read, or delete, including a drop while a successful reply is arriving.
+  - It retries a file creation after a connection failure only if the request never connected.
+  - A rate limit, overload, or server error that outlasts the SDK's retry budget (`limits.aiRetries`, default 2)
+    counts as unreachable, so the check continues later.
+- **Control file:**
 
 | Setting | Value |
 | --- | --- |
 | `models.service` | `'claude'` |
-| `models.fast`, `models.standard`, `models.thorough` | The API IDs of the fast, standard, and thorough models (see the note on tier routing under **Models**). |
+| `models.fast`, `models.standard`, `models.thorough` | The API IDs of the fast, standard, and thorough models (see **Models** above for tier routing). |
 | `signIn.apiKey` | Must be on. |
 
 ### Custom model gateway
 
-- **Account and sign-in.** For OAuth, register a public native client with the identity provider configured for
-  the gateway. Grant it the gateway's inference audience and the required scopes. The gateway accepts the resulting
-  bearer access token. For API key sign-in, use a key issued by the gateway. Both send an `Authorization: Bearer`
-  header. The OAuth token response gives the lifetime in `expires_in`.
-  [OAuth token response](https://datatracker.ietf.org/doc/html/rfc6749#section-5.1)
-  [Bearer authentication](https://datatracker.ietf.org/doc/html/rfc6750#section-2.1)
-- **Endpoints and files.** The gateway uses the OpenAI-compatible connector. It calls `/chat/completions` or `/responses`,
-  and checks a pasted key with `GET /models` where the gateway offers it. For PDF analysis the gateway must support the
-  compatible `/files` operations and accept file IDs in inference requests. Chat Completions sends plain text and converted
-  spreadsheets inline. [OpenAI API reference](https://developers.openai.com/api/reference/overview)
-  [File inputs](https://developers.openai.com/api/docs/guides/file-inputs)
-- **Models and limits.** Use the IDs exposed by the gateway and set the input and output limits to fit the deployed models
-  and gateway request limits.
+The gateway uses the OpenAI-compatible connector.
+
+- **Account and sign-in:**
+  - For OAuth, register a public native client with the identity provider configured for the gateway. Grant it the
+    gateway's inference audience and the required scopes. The gateway accepts the resulting bearer access token.
+  - For API key sign-in, use a key issued by the gateway.
+  - Both send an `Authorization: Bearer` header.
+  - The OAuth token response gives the lifetime in `expires_in`.
+- **Endpoints and files:**
+  - The app calls `/chat/completions` or `/responses`.
+  - It checks a pasted key with `GET /models`, where the gateway offers it.
+  - For PDF analysis, the gateway must support the compatible `/files` operations and accept file IDs in inference
+    requests.
+  - Chat Completions sends plain text and converted spreadsheets inline.
+- **Models and limits:** Use the IDs the gateway exposes. Set the input and output limits to fit the deployed models
+  and the gateway's request limits.
 
 | Setting | Value |
 | --- | --- |
@@ -173,69 +197,70 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 | `models.api` | `'chat'` or `'responses'`. |
 | `gateway.authorize`, `gateway.token` | HTTPS OAuth authorization and token endpoints. Required for single sign-on. |
 | `signIn.clientId`, `gateway.scope` | Public client ID and space-separated gateway access scopes. Required for single sign-on. |
-| `models.fast`, `models.standard`, `models.thorough` | Required model IDs for the three tiers. |
+| `models.fast`, `models.standard`, `models.thorough` | Model IDs for the three tiers. The defaults are Claude models, so change them. |
 | `signIn.sso`, `signIn.apiKey` | Which methods the app offers. |
 
 ### Azure OpenAI
 
-- **Account and sign-in.** Set up an Azure OpenAI resource, deploy the three model tiers, and assign the users the
-  Cognitive Services OpenAI User role. Register a public Microsoft Entra application in that tenant and configure the
-  `http://localhost` loopback redirect under Mobile and desktop applications. Entra matches that redirect across
-  ephemeral ports. The app requests
-  `https://cognitiveservices.azure.com/.default` and sends the access token as `Authorization: Bearer`. Entra access
-  tokens typically last 60 to 90 minutes. Punchlist uses the lifetime Entra returns and reauthorizes through the browser.
-  Pasted resource keys are sent in `api-key`. [Entra authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
-  [Loopback redirects](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url#localhost-exceptions)
-  [Access token lifetime](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens#token-lifetime)
-  [Azure OpenAI authentication](https://learn.microsoft.com/en-us/rest/api/aifoundry/azureopenai/responses)
-- **Endpoints and files.** The connector uses `POST /responses` and `GET /models` under `/openai/v1`. It sends PDFs inline
-  as base64 data URLs and sends text and converted spreadsheets as input text. Chat responses use Azure’s stored response
-  IDs. [Responses and PDF inputs](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses)
-  [Models API](https://learn.microsoft.com/en-us/rest/api/aifoundry/azureopenai/models)
-- **Models and limits.** Set the deployment name for each tier. For document work, use vision-capable deployments that
-  support both Responses and PDF inputs. Set the input and output limits for those deployments.
-- **Retries.** A 401 refuses the credential. A 403 denies access without clearing the sign-in. For a busy response,
-  a valid `retry-after-ms` takes precedence over `Retry-After`.
-  [Azure OpenAI errors](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/troubleshoot-errors)
+- **Account and sign-in:**
+  - Set up an Azure OpenAI resource, deploy the three model tiers, and give users the Cognitive Services OpenAI User
+    role.
+  - Register a public Microsoft Entra application in that tenant. Configure the `http://localhost` loopback redirect
+    under Mobile and desktop applications. Entra matches that redirect across ephemeral ports.
+  - The app requests `https://cognitiveservices.azure.com/.default` and sends the access token as
+    `Authorization: Bearer`.
+  - Entra access tokens typically last 60 to 90 minutes. Punchlist uses the lifetime Entra returns and
+    reauthorizes through the browser.
+  - Pasted resource keys are sent in `api-key`.
+- **Endpoints and files:**
+  - The connector uses `POST /responses` and `GET /models` under `/openai/v1`.
+  - It sends PDFs inline as base64 data URLs. Text and converted spreadsheets go as input text.
+  - Chat responses use Azure's stored response IDs.
+- **Models and limits:** Set the deployment name for each tier. For document work, use vision-capable deployments
+  that support both Responses and PDF inputs. Set the input and output limits for those deployments.
+- **Retries:**
+  - A 401 refuses the credential.
+  - A 403 denies access without clearing the sign-in.
+  - For a busy response, a valid `retry-after-ms` takes precedence over `Retry-After`.
 
 | Setting | Value |
 | --- | --- |
 | `models.service` | `'azure'` |
 | `models.address` | Required HTTPS Responses API root, such as `https://RESOURCE.openai.azure.com/openai/v1`. |
 | `azure.tenant`, `signIn.clientId` | Entra directory and public application IDs. Required for single sign-on. |
-| `models.fast`, `models.standard`, `models.thorough` | Required Azure deployment names. |
+| `models.fast`, `models.standard`, `models.thorough` | Azure deployment names for the three tiers. The defaults are Claude models, so change them. |
 | `signIn.sso`, `signIn.apiKey` | Which methods the app offers. |
 
 ### Amazon Bedrock
 
-- **Account and sign-in.** Give users an IAM Identity Center assignment in the configured AWS account and permission set,
-  and grant that role `bedrock:InvokeModel` for the chosen models. Punchlist registers a public OIDC client, opens the
-  device approval page in the browser, and polls until it receives an IAM Identity Center access token. It exchanges that
-  token for the configured account’s temporary role credentials via `GetRoleCredentials`. It signs each inference request
-  using SigV4 for `bedrock`, including the session token in `X-Amz-Security-Token`. It signs in again at the returned AWS
-  role expiration. The AWS permission set controls the role duration, one hour by default. A pasted Bedrock API key uses the
-  `Authorization: Bearer` header. [Device authorization](https://docs.aws.amazon.com/singlesignon/latest/OIDCAPIReference/API_StartDeviceAuthorization.html)
-  [Role credentials](https://docs.aws.amazon.com/singlesignon/latest/PortalAPIReference/API_GetRoleCredentials.html)
-  [Session duration](https://docs.aws.amazon.com/singlesignon/latest/userguide/howtosessionduration.html)
-  [SigV4 and inference endpoints](https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html)
-  [API keys](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html)
-
-  A Bedrock 403 signs you out only for `ExpiredToken`, `UnrecognizedClient`, `InvalidClientTokenId`,
-  `MissingAuthenticationToken`, or `IncompleteSignature` (with or without `Exception`), or
-  `InvalidSignatureException`. The error type comes from the header or structured body. `AccessDeniedException`
-  and other 403s fail only the call.
-- **Endpoints and files.** On Bedrock Runtime, `POST /model/{modelId}/invoke` sends Claude Messages with
-  `anthropic_version: bedrock-2023-05-31`. PDFs are complete base64 documents. Text and converted spreadsheets go inline.
-  Pasted keys are checked without inference at `POST /model/{modelId}/count-tokens`. Give the key permission for
-  `bedrock:CountTokens` and use an in-Region Claude model that supports it. If all inference tiers use cross-Region
-  profiles, set an in-Region `bedrock.probeModel` for key verification.
-  [InvokeModel](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html)
-  [Claude Messages](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-messages-api.html)
-  [CountTokens](https://docs.aws.amazon.com/bedrock/latest/userguide/count-tokens.html)
-  [PDF support](https://platform.claude.com/docs/en/build-with-claude/pdf-support)
-- **Models and limits.** Use Claude Messages model IDs or inference profile IDs available in the selected Region. Choose
-  PDF-capable models for document work. Bedrock caps InvokeModel request bodies at 25,000,000 bytes. Inline base64 adds
-  about one third to the PDF size, so set document and token limits for the selected models.
+- **Account and sign-in:**
+  - Give users an IAM Identity Center assignment in the configured AWS account and permission set.
+  - Grant that role `bedrock:InvokeModel` for the chosen models.
+  - Punchlist registers a public OIDC client, opens the device approval page in the browser, and polls until it
+    receives an IAM Identity Center access token.
+  - It exchanges that token for the configured account's temporary role credentials with `GetRoleCredentials`.
+  - It signs each inference request with SigV4 for `bedrock`, and puts the session token in `X-Amz-Security-Token`.
+  - It signs in again when the AWS role credentials expire. The AWS permission set controls the role duration, one
+    hour by default.
+  - A pasted Bedrock API key goes in the `Authorization: Bearer` header.
+- **403 errors:**
+  - A Bedrock 403 signs you out only for `ExpiredToken`, `UnrecognizedClient`, `InvalidClientTokenId`,
+    `MissingAuthenticationToken`, or `IncompleteSignature` (with or without `Exception`), or
+    `InvalidSignatureException`.
+  - The error type comes from the header or the structured body. A `code` field in the body counts only on a 400.
+  - `AccessDeniedException` and other 403s fail only the call.
+- **Endpoints and files:**
+  - On Bedrock Runtime, `POST /model/{modelId}/invoke` sends Claude Messages with
+    `anthropic_version: bedrock-2023-05-31`.
+  - PDFs go as complete base64 documents. Text and converted spreadsheets go inline.
+  - A pasted key is checked without inference, at `POST /model/{modelId}/count-tokens`. Give the key permission for
+    `bedrock:CountTokens`, and use an in-Region Claude model that supports it.
+  - If all inference tiers use cross-Region profiles, set an in-Region `bedrock.probeModel` for key verification.
+- **Models and limits:**
+  - Use Claude Messages model IDs, or inference profile IDs, available in the selected Region.
+  - Choose PDF-capable models for document work.
+  - The InvokeModel API reference gives a maximum body length of 25,000,000.
+  - Inline base64 adds about one third to the PDF size. Set document and token limits for the selected models.
 
 | Setting | Value |
 | --- | --- |
@@ -243,59 +268,65 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 | `models.address`, `bedrock.region` | Required HTTPS Runtime origin and signing Region, such as `https://bedrock-runtime.us-east-1.amazonaws.com` and `us-east-1`. |
 | `bedrock.ssoRegion`, `bedrock.startUrl` | IAM Identity Center Region and AWS access portal URL. Required for single sign-on. |
 | `bedrock.account`, `bedrock.role` | AWS account ID and permission set role. Required for single sign-on. |
-| `models.fast`, `models.standard`, `models.thorough` | Required Claude model or inference profile IDs. |
+| `models.fast`, `models.standard`, `models.thorough` | Claude model or inference profile IDs for the three tiers. Change them to the ones you can use. |
 | `bedrock.probeModel` | Optional in-Region Claude model for checking a pasted key. Defaults to the standard tier. |
 | `signIn.sso`, `signIn.apiKey` | Which methods the app offers. |
 
 ### Google Vertex AI
 
-- **Account and sign-in.** Enable the Vertex AI API and the Claude models in the project. Grant model prediction access to
-  the users and, when offering keys, to the service account bound to the key. Create a Google OAuth Desktop app client and
-  grant it the `cloud-platform` scope. The app sends the Google OAuth access token in `Authorization: Bearer`. The token
-  normally lasts an hour, and Punchlist reauthorizes when the returned lifetime ends. The API key method uses a
-  service-account-bound Google Cloud authorization key restricted to the Vertex AI API, sent in `x-goog-api-key`.
-  [Desktop OAuth and renewal](https://developers.google.com/identity/protocols/oauth2/native-app)
-  [Token types](https://docs.cloud.google.com/docs/authentication/token-types)
-  [Vertex authorization keys](https://docs.cloud.google.com/docs/authentication/api-keys)
-  [API key header](https://docs.cloud.google.com/docs/authentication/api-keys-use)
-- **Endpoints and files.** The app uses Claude publisher model `POST /{model}:rawPredict` with
-  `anthropic_version: vertex-2023-10-16`. PDFs are complete base64 documents. Text and converted spreadsheets go inline.
-  The app checks a pasted key with the free `POST /count-tokens:rawPredict` call. When offering keys, choose a supported
-  location and a standard model that supports token counting. If the project allowlists publisher models, allow the
-  token-count endpoint too. [Claude predictions](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/use-claude)
-  [Count tokens](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/count-tokens)
-  [PDF support](https://platform.claude.com/docs/en/build-with-claude/pdf-support)
-- **Models and limits.** Use Claude model IDs available in the project and location. Choose PDF-capable models for
-  document work. Set the input and output limits for those models and the project’s capacity.
-  [Claude quotas](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/quotas)
+- **Account and sign-in:**
+  - Enable the Vertex AI API and the Claude models in the project.
+  - Grant model prediction access to the users. When you offer keys, also grant it to the service account bound to
+    the key.
+  - Create a Google OAuth Desktop app client and grant it the `cloud-platform` scope.
+  - The app sends the Google OAuth access token in `Authorization: Bearer`. The token normally lasts an hour.
+    Punchlist reauthorizes when the returned lifetime ends.
+  - The API key method uses a service-account-bound Google Cloud authorization key restricted to the Vertex AI API.
+    It is sent in `x-goog-api-key`.
+- **Endpoints and files:**
+  - The app calls the Claude publisher model with `POST /{model}:rawPredict` and
+    `anthropic_version: vertex-2023-10-16`.
+  - PDFs go as complete base64 documents. Text and converted spreadsheets go inline.
+  - The app checks a pasted key with a `POST /count-tokens:rawPredict` call.
+  - When you offer keys, choose a supported location and a standard model that supports token counting.
+  - If the project allowlists publisher models, allow the token-count endpoint too.
+- **Models and limits:** Use Claude model IDs available in the project and location. Choose PDF-capable models for
+  document work. Set the input and output limits for those models and the project's capacity.
 
 | Setting | Value |
 | --- | --- |
 | `models.service` | `'vertex'` |
 | `models.address` | Required HTTPS publisher root. For global, use `https://aiplatform.googleapis.com/v1/projects/PROJECT/locations/global/publishers/anthropic/models`. |
 | `signIn.clientId` | Google Desktop app OAuth client ID. Required for single sign-on. |
-| `models.fast`, `models.standard`, `models.thorough` | Required Claude publisher model IDs. |
+| `models.fast`, `models.standard`, `models.thorough` | Claude publisher model IDs for the three tiers. Change them to the ones you can use. |
 | `signIn.sso`, `signIn.apiKey` | Which methods the app offers. |
 
 ### ChatGPT account
 
-- **Account:** An eligible ChatGPT plan (Go, Plus, Pro, or Business). Business workspaces enable plan usage for apps in
-  their admin settings. Calls count toward the plan's own limits. See the
-  [sign-in documentation for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source).
-- **Sign-in:** Single sign-on only: `signIn.sso` on and `signIn.apiKey` off. The host registers itself, then
-  signs in with authorization code and PKCE (S256), asking for the scopes `openid profile email offline_access
-  resource.invoke chatgpt.tokens.use.direct`, on `http://127.0.0.1:1455/auth/callback`, or another free port. It
-  checks the ID token's signature, issuer, audience, expiry and nonce, and requires that the person allowed plan usage.
-  Run `punchlist login --sso` and open the link it prints. If the loopback callback cannot reach the host, paste the
-  browser's final address into `punchlist login --callback`. Check progress with `punchlist login --status`. A refused
-  refresh token starts a new approval attempt with the same client while the host is running.
-- **Endpoints:** `POST https://api.openai.com/v1/responses` (the address is fixed in code, not a setting), sent with `store: false` and
-  `stream: true`, with the whole conversation and any documents inline in `input`. The service keeps nothing, takes
-  no native tool calls (the app calls tools in the reply text), and takes none of the sampling or length fields. A
-  reply counts only when its stream ends with the completed event.
-- **Models:** `models.fast`, `models.standard` and `models.thorough` are model slugs the account must list in
-  `GET https://api.openai.com/v1/models`. Punchlist reports a configured slug the account does not offer.
-- **Limits:** A usage limit pauses calls through the same wait as an unreachable service and keeps the sign-in.
+- **Account:** A ChatGPT Plus or Pro plan. OpenAI offers the option to use your ChatGPT plan in other apps only with
+  Plus and Pro.
+  - Calls count toward the plan's own limits.
+- **Sign-in:** Single sign-on only: `signIn.sso` on and `signIn.apiKey` off.
+  - The host registers itself, then signs in with authorization code and PKCE (S256).
+  - It asks for the scopes `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`.
+  - The callback is `http://127.0.0.1:1455/auth/callback`, or another free port.
+  - It checks the ID token's signature, issuer, audience, expiry and nonce. It requires that the person allowed plan
+    usage.
+  - Run `punchlist login --sso` and open the link it prints.
+  - If the loopback callback cannot reach the host, paste the browser's final address into
+    `punchlist login --callback`.
+  - Check progress with `punchlist login --status`.
+  - A refused refresh token starts a new approval attempt with the same client while the host is running.
+- **Endpoints:** `POST https://api.openai.com/v1/responses`. The address is fixed in code, not a setting.
+  - Requests use `store: false` and `stream: true`.
+  - Each request carries the whole conversation and any documents inline in `input`.
+  - The service keeps nothing.
+  - It takes no native tool calls, so the app calls tools in the reply text.
+  - It takes none of the sampling or length fields.
+  - A reply counts only when its stream ends with the completed event.
+- **Models:** `models.fast`, `models.standard` and `models.thorough` are model slugs. The account must list each one
+  in `GET https://api.openai.com/v1/models`. Punchlist reports a configured slug the account does not offer.
+- **Limits:** A usage limit pauses calls through the same wait as an unreachable service. The sign-in stays.
 
 | Setting | Value |
 | --- | --- |
@@ -305,42 +336,53 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 
 ### North (Cohere)
 
-The reference titles below are from Cohere's North documentation.
+- **Account:** A North instance, and a North account for each person with access to all three models the app uses.
+  - When model role-based access control (RBAC) is on, which is the default, an administrator grants access under
+    **Admin > Models**.
+- **Sign-in:**
+  - With `signIn.apiKey` enabled, paste a developer token from the instance's `/developer` page into
+    `punchlist login`.
+  - For `punchlist login --sso`, register a public OAuth client in North with redirect URI
+    `http://127.0.0.1:8765/callback`. Enable `signIn.sso` and set `signIn.clientId`.
+  - Grant the client's scopes in North. Include `offline_access` for renewal, which the app requests.
+  - North's flow is authorization code with PKCE.
+  - If loopback cannot reach the host, submit the final browser address through `punchlist login --callback`.
+- **Endpoints:** The API root is `<models.address>/api`.
+  The app uses these endpoints.
+  - `POST /v1/chat` with `stream: false`, the model name, and document IDs in `file_ids`.
+  - `POST /v1/files` to upload a file, then `GET /v1/files/{id}` until its `status` is `processed` (an `error` status fails the upload).
+  - `GET /v1/files` to list the app's files, and
+    `DELETE /v1/files/{id}` to remove one.
+  - `GET /v1/users/me` for the person's name, and to check a pasted
+    token before accepting it.
+  - `GET /v2/models` to list models.
 
-- **Account:** A North instance and a North account for each person, with access to all three models the app uses.
-  When model role-based access control (RBAC) is on, which is the default, an administrator grants access under
-  **Admin > Models**. See **Managing models and providers**.
-- **Sign-in:** With `signIn.apiKey` enabled, paste a developer token from the instance's `/developer` page into
-  `punchlist login`. For `punchlist login --sso`, register a public OAuth client in North with redirect URI
-  `http://127.0.0.1:8765/callback`, enable `signIn.sso`, and set `signIn.clientId`. Grant the client's scopes in
-  North, including `offline_access` for renewal, which the app requests. If loopback cannot reach the host, submit the
-  final browser address through `punchlist login --callback`. See **Authenticating external clients via OAuth** and
-  **About the North API** (the API root and the `/api/oauth/authorize` and `/api/oauth/token` paths).
-- **Endpoints:** The API root is `<models.address>/api`. The app uses these endpoints.
-  - `POST /v1/chat` with `stream: false`, the model name, and document IDs in `file_ids`. See **Chat**.
-  - `POST /v1/files` and `GET /v1/files/{id}` to upload a file and wait for processing, `GET /v1/files` to list the
-    app's files, and `DELETE /v1/files/{id}` to remove one. If polling the newly uploaded file fails, the app
-    attempts to delete that upload before reporting the failure.
-  - File names sent to North keep every Latin-alphabet character, as **My files** requires; only letters of other
-    alphabets become an underscore, and the app keeps the original name.
-  - `GET /v1/users/me` for the person's name, and to check a pasted token before accepting it
-  - `GET /v2/models` to list models. See **List models**.
+  If polling a newly uploaded file fails, the app tries to delete that upload before it reports the failure.
 
-  Use an endpoint that accepts the bearer token directly. See **Identity-Aware Proxy (IAP) authentication** for
-  details on deployments that require a separate IAP token header.
-- **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to API model identifiers
-  from your instance's model list. Use the `name` field from `/v2/models`.
-  Punchlist checks these identifiers when it connects. See **Managing models and providers**.
-- **Limits:** North accepts an optional `max_tokens`. The **Chat** reference gives no default or maximum.
-  The app sends `limits.outputTokens` or the model's own `max_tokens` from `/v2/models` when that is smaller.
-  A reply ending with `finish_reason: MAX_TOKENS` is treated as cut off. North's busy responses (408, 429, and 5xx)
-  are tried up to `limits.busyTries` total times (default 3). The app honors a numeric `Retry-After` or North's
-  reported wait, up to a minute. With no guidance, it waits one second, doubling after each retry up to a minute.
-  A dropped read, delete, or inference request that does not continue a stored conversation is retried up to
-  `limits.dropTries` additional times.
-  North's My files has a 100 MB total limit. See **Supported files**. The app's separate `limits.storedFiles` limit
-  counts files, so large files may reach North's limit first.
-- **Control file:** Set the following values.
+  File names sent to North keep every Latin-alphabet character. Only letters of other
+  alphabets become an underscore. The app keeps the original name.
+
+  Use an endpoint that accepts the bearer token directly.
+- **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to API model identifiers from your
+  instance's model list. Use the `name` field from `/v2/models`. Punchlist checks these identifiers when it
+  connects.
+- **Limits:**
+  - North accepts an optional `max_tokens`. North documents no default or maximum for it.
+  - The app sends `limits.outputTokens`, or the model's own `max_tokens` from `/v2/models` when that is smaller.
+    North's model list gives `max_tokens` as the model's maximum output tokens.
+  - A reply ending with `finish_reason: MAX_TOKENS` counts as cut off.
+  - North's My files has a 100MB limit across all files. A file can be up to 50 MB, subject to the organization's
+    configured limit. Administrators set total storage and file count per user.
+  - The app's separate `limits.storedFiles` limit counts files, not their size, so North's own limits may be reached
+    first.
+- **Retries:**
+  - North's busy responses (408, 429, and 5xx) are tried up to `limits.busyTries` times in all (default 3).
+    A reply marked `is_retryable` is retried the same way.
+  - The app honors a numeric `Retry-After`, or North's reported wait, up to a minute.
+  - With no guidance, it waits one second, and doubles the wait after each retry, up to a minute.
+  - A dropped read, delete, or inference request that does not continue a stored conversation is retried up to
+    `limits.dropTries` more times.
+- **Control file:**
 
 | Setting | Value |
 | --- | --- |
@@ -354,8 +396,10 @@ The reference titles below are from Cohere's North documentation.
 ### Settings for every provider
 
 The app keeps up to `limits.storedFiles` (500 by default) of its own files and removes the least recently used.
-Uploaded files live in the provider's file store. Documents sent inline are cached in the app instead.
-Other files in a provider's store are left alone.
+
+- Uploaded files live in the provider's file store.
+- Documents sent inline are cached in the app instead.
+- Other files in a provider's store are left alone.
 
 | Setting | Value |
 | --- | --- |
@@ -368,31 +412,38 @@ Other files in a provider's store are left alone.
 | `models.toolCalls` | How the chat agent calls its tools: `'inline'` (the default), `'hybrid'`, or `'native'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |
 | `limits.outputTokens` | Most tokens one reply may hold (default 32,000); not above what the models allow. |
-| `limits.inputTokens` | The most tokens one request may send, documents included (default 180,000). Must not exceed the models' context window, less the output limit. |
+| `limits.inputTokens` | The most tokens one request may send, documents included (default 180,000). Keep it below the models' context window, less the output limit. The app does not check this. |
+| `debug.failureLog` | Keep a debugging log on this PC with the error text reported by model calls (default on). Read it with `failures`. |
+| `debug.failureLogBytes` | Most the failure log holds, in UTF-8 bytes (default 20,000,000). The oldest files go first. |
+| `debug.usageLog` | Keep the token usage log on this PC (default on). Read it with `usage`. |
+| `debug.usageLogBytes` | Most the usage log holds, in bytes (default 20,000,000). The oldest files go first. |
+| `limits.fingerprintBytes` | Most the file fingerprint cache holds, in bytes (default 100,000,000). The oldest go first. |
 
 ## 2. Name and defaults
 
-Set the following in the control file:
+Set these in the control file:
 
-- **Name:** `firm.name` is the name Punchlist uses for questions you submit, responses you give, and deal memos.
-  Set it before building. The app uses `[firm name]` if you leave the default unchanged (#635).
+- **Name:** `firm.name` is the name Punchlist puts on questions you submit, responses you give, and deal memos.
+  Set it before you build. If you leave the default, the app uses `[firm name]` (#635).
 - **Workstreams** (optional): `firm.workstreams` lists the workstreams for findings and questions. The default list
-  has 14 entries. Each name may appear only once and may be up to 40 characters.
-- **Memo colors** (optional): `colors.neutral` sets the neutral hue for paper and ink, and `colors.red` sets the
-  High risk hue. Use `#rrggbb` values and rebuild after editing them.
+  has 15 entries. Each name may appear once and may be up to 40 characters.
+- **Memo colors** (optional): `colors.neutral` sets the neutral hue for paper and ink. `colors.red` sets the High
+  risk hue. Use `#rrggbb` values, and rebuild after editing them.
 
 ## 3. Build and connect
 
-1. Install Node.js 22. LibreOffice is used from the copy bundled in the install home when there is one; otherwise
+1. Install Node.js 22. LibreOffice is used from the copy bundled in the install home when there is one. Otherwise
    install LibreOffice at its standard path (on Windows `C:\Program Files\LibreOffice`) or put `soffice` on PATH.
 2. Set `firm.name` and the model configuration in `src/control.ts`.
 3. Run `npm ci`, then `npm run cli:build`.
 4. Run `npm install -g .` to put the `punchlist` command on your PATH, then `punchlist --help` to check the build.
    Without the install, `node dist-cli/punchlist.mjs` runs the same program.
-5. Run `punchlist login`. Then inspect folder discovery with `punchlist team` and connect with
-   `punchlist team --folder <absolute-path>`. First setup accepts an empty folder or creates a missing folder.
-   A replacement folder must already contain Punchlist records.
-6. Run `punchlist deals` to verify that the shared folder is readable. See [Development](development.md) for the
-   test suite and required Office components.
+5. Run `punchlist login`.
+6. Run `punchlist team` to see what folder discovery found. Connect with `punchlist team --folder <absolute-path>`.
+   - First setup accepts an empty folder, or creates a missing one.
+   - A replacement folder must already contain Punchlist records.
+7. Run `punchlist deals` to check that the shared folder is readable.
+
+See [Development](development.md) for the test suite and the Office components it needs.
 
 [vc-runtime]: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
