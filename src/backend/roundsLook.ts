@@ -4,13 +4,21 @@
 import type { PieceFacts, LookedItem } from './rounds';
 
 /**
- * Whether the sample draws from a piece's look: a pass or a gap the fast model agreed with, as the quick check always
- * did (a held or weak look is not a pass). Only the look decides, so the sample is the same on every PC and does not
- * change as results arrive.
+ * Whether a look leaves an item as an open gap: the look says gap, or the item was a recorded gap and the look could
+ * not say. Every check searches for an open gap again; it is never left to the sample.
+ */
+export function isOpenGap(look: NonNullable<PieceFacts['look']>): boolean {
+  return look.same && (look.result === 'gap' || (look.result === 'weak' && look.was === 'gap'));
+}
+
+/**
+ * Whether the sample draws from a piece's look: an ok the fast model agreed with (a held or weak look is not a pass,
+ * and an open gap is always rechecked, so it is not sampled). Only the look decides, so the sample is the same on
+ * every PC and does not change as results arrive.
  */
 export function inPool(known: PieceFacts): boolean {
   const look = known.look;
-  return !!look && look.same && look.result !== 'weak' && look.result !== 'held';
+  return !!look && look.same && look.result !== 'weak' && look.result !== 'held' && !isOpenGap(look);
 }
 
 /** what a look said, in the words of the log: nothing at all (the fast model could not be had) is a weak look */
@@ -21,7 +29,8 @@ export function lookResult(now: string | undefined): LookedItem['result'] {
 
 /**
  * Whether a look agrees with what is recorded. With a recorded ok or gap, it agrees when it says the same, and a weak
- * look leaves the record as it was. With nothing recorded at all (a new item), an ok or a gap is a pass, to be sampled.
+ * look leaves the record as it was. With nothing recorded at all (a new item), an ok is a pass, to be sampled, and a
+ * gap is a pass that is always rechecked.
  * Anything else is flagged for the standard model, and a recorded finding or unsettled result is never replaced on the
  * fast model's word alone.
  */

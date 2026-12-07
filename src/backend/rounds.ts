@@ -15,7 +15,7 @@
 import type { RoundKind } from '../domain/checkRounds';
 import { createHash } from 'node:crypto';
 import type { Source } from '../domain/model';
-import { inPool } from './roundsLook';
+import { inPool, isOpenGap } from './roundsLook';
 
 export { serves, type RoundKind } from '../domain/checkRounds';
 /**
@@ -463,8 +463,9 @@ export const unitOf = (blocks: Map<string, number>, p: Piece) =>
   isItem(p) ? `block:${p.stage ?? 'check'}:${blocks.get(p.key)}` : p.key;
 
 /**
- * Which pieces a quick check samples: of everything the fast model passed (items it agreed with, and findings it let
- * stand), the round's share of them (`RoundDef.sample`, set when it started), chosen by hash from
+ * Which pieces a quick check samples: of what the fast model passed (ok items it agreed with, and findings it let
+ * stand; an open gap is always rechecked, not sampled), the round's share of them (`RoundDef.sample`, set when it
+ * started), chosen by hash from
  * the round's id rather than at random, so every PC draws the same sample whoever did the work. The sample is
  * known once every look and every fast answer is in; null means not known yet.
  */
@@ -535,6 +536,8 @@ function itemNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known
   if (!look) return known.result ? null : 'glance';
   if (!look.same) return flaggedNeed(r, facts, known);
   if (passUnwritten(r, look, known)) return 'glance';
+  // every open gap is rechecked on every check, never left to the sample (decisions.md: the check loop)
+  if (isOpenGap(look)) return known.sample ? null : 'sample';
   const inSample = sampled(r, facts, p.key);
   if (inSample === null) return 'wait';
   return inSample && !known.sample ? 'sample' : null;

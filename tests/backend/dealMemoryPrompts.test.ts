@@ -19,6 +19,7 @@ function room(library = docs, checklist = items.slice(0, 1)) {
   }, { d1: library }, {
     checklist: () => ({ broad: checklist, product: [], sector: [] }),
     batch: 80,
+    samplePercent: 10, // a tenth of 2,000 passes: enough standard-model batches to compare their shared context
     earlier: earlierFinds('lock-up ratio', /lock-up ratio/),
     retry: { retries: 2, sleep: async () => {} },
   });

@@ -41,7 +41,7 @@ function passingLooks(round: string, pieces: Piece[], pc = 'a'): RLine {
 
 const plan = (id: string, kind: RoundDef['kind'], pieces: Piece[], more: Partial<RoundDef> = {}): RoundDef => ({
   id, kind, by: 'a', docs: 'h', docList: [], block: 2,
-  sample: { percent: 10, least: 5 }, pieces, ...more,
+  sample: { percent: 0, least: 5 }, pieces, ...more,
 });
 
 describe('the state of a round, from its lines', () => {
@@ -227,7 +227,7 @@ describe('what each piece still needs', () => {
     const R = v.rounds.get('r')!;
     const f = factsOf(v, R);
     const drawn = () => R.pieces.filter((p) => sampled(R, f, p.key)).map((p) => p.key);
-    // fifty passed: 10 percent is 5, the least
+    // fifty passed: a flat 5
     const before = drawn();
     expect(before.length).toBe(5);
     // A merge adds pieces to the same round and facts.
@@ -236,7 +236,7 @@ describe('what each piece still needs', () => {
     const F = fresh.rounds.get('r')!;
     const ff = factsOf(fresh, F);
     expect(drawn()).toEqual(F.pieces.filter((p) => sampled(F, ff, p.key)).map((p) => p.key));
-    expect(drawn()).toHaveLength(6);
+    expect(drawn()).toHaveLength(5);
     // Another round asked with these facts draws by the same rule, not by the kept draw.
     const otherLog = view([L({ plan: plan('r2', 'quick', items, { block: 60 }) }), passingLooks('r2', items)]);
     const other = otherLog.rounds.get('r2')!;
@@ -320,8 +320,8 @@ describe('a look leads every check but a deep one (#1553)', () => {
     expect(needs(kind, pieces, lines('r', [lookOf('i0', 'finding'), lookOf('i1', 'ok')]))).toEqual(['check', 'sample']);
   });
 
-  it('a first pass samples its passes: at least 5 of 40, 10 percent of 2,000, the same on every PC', () => {
-    for (const [count, drawn] of [[40, 5], [2000, 200]] as const) {
+  it('a first pass spot-checks a flat 5 of its ok passes (all of 3), the same on every PC', () => {
+    for (const [count, drawn] of [[3, 3], [40, 5], [2000, 5]] as const) {
       const pieces = fresh(count); const ok = lines('r', pieces.map((p) => lookOf(p.key.slice(5), 'ok')));
       const alone = needs('first', pieces, ok); expect(alone.filter((x) => x === 'sample').length).toBe(drawn);
       expect(alone.every((x) => x === 'sample' || x === null)).toBe(true);
@@ -329,14 +329,39 @@ describe('a look leads every check but a deep one (#1553)', () => {
     }
   });
 
-  it('a gap look is sampled like a pass; a held or weak look and a deep check are not', () => {
+  it('a gap look is always rechecked; a held or weak look and a deep check are not sampled', () => {
     const pieces = fresh(10);
     const all = lines('r', pieces.map((p, i) => lookOf(p.key.slice(5), i < 6 ? 'gap' : i < 8 ? 'held' : 'weak')));
     const out = needs('quick', pieces, all);
-    expect(out.slice(0, 6).filter((x) => x === 'sample').length).toBe(5);
+    expect(out.slice(0, 6)).toEqual(Array(6).fill('sample'));
     expect(out.slice(6)).toEqual(['check', 'check', 'check', 'check']);
     expect(needs('deep', [item('x', 'check')])).toEqual(['check']);
     expect(needs('deep', [item('x', 'check')], L({ item: 'x', result: 'ok', round: 'r' }))).toEqual([null]);
+  });
+
+  it.each(['first', 'quick', 'rest'] as const)(
+    'a %s round rechecks all 2,000 gap looks and spot-checks a flat 5 of 2,000 ok looks beside them', (kind) => {
+    const gaps = Array.from({ length: 2000 }, (_, i) => item(`g${i}`, 'glance'));
+    const oks = Array.from({ length: 2000 }, (_, i) => item(`o${i}`, 'glance'));
+    const looks = lines('r', [
+      ...gaps.map((p) => lookOf(p.key.slice(5), 'gap')), ...oks.map((p) => lookOf(p.key.slice(5), 'ok')),
+    ]);
+    const out = needs(kind, [...gaps, ...oks], looks);
+    expect(out.slice(0, 2000)).toEqual(Array(2000).fill('sample'));
+    expect(out.slice(2000).filter((x) => x === 'sample').length).toBe(5);
+  });
+
+  it('a weak look that agrees with a recorded gap is rechecked; one on a recorded ok is not', () => {
+    const pieces = [item('a', 'glance'), item('b', 'glance')];
+    const weak = (id: string, was: 'ok' | 'gap'): LookedItem =>
+      ({ item: id, result: 'weak', same: true, docs: [], was });
+    expect(needs('quick', pieces, lines('r', [weak('a', 'gap'), weak('b', 'ok')]))).toEqual(['sample', null]);
+  });
+
+  it('a gap whose recheck is in is done', () => {
+    const pieces = [item('a', 'glance')];
+    const sample = L({ sample: { round: 'r', key: 'item:a', before: 'gap', after: 'gap' } });
+    expect(needs('quick', pieces, lines('r', [lookOf('a', 'gap')]), sample)).toEqual([null]);
   });
 
   it('does not count retired look records as work', () => {
@@ -358,7 +383,7 @@ describe('a look leads every check but a deep one (#1553)', () => {
       .map((x, i) => (x === 'sample' ? i : -1))
       .filter((i) => i >= 0);
     const before = drawn();
-    expect(before.length).toBe(6);
+    expect(before.length).toBe(5);
     // a sample settled by the other PC: its line replaces the look's pass, and the item stays in the sample
     const settled = before.map((i) => L({ item: pieces[i].key.slice(5), result: 'ok', round: 'r' }, 'b'));
     expect(drawn(...settled)).toEqual(before);
