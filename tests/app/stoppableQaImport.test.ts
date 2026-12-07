@@ -30,7 +30,7 @@ async function logDeal() {
   return { ...made, dealId, hung, peer: createCatalogSession(made.store) };
 }
 
-it('ends the layout call of a hosted apply that is still preparing its confirmation when the caller stops', async () => {
+it('ends the layout call of a hosted apply still preparing its confirmation when the caller stops', async () => {
   const { store, dealId, hung, peer } = await logDeal();
   const caller = new AbortController();
   const request = { name: 'ApplyQaImport', input: { dealId }, fileGrant: 'staged' } as const;
