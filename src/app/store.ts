@@ -40,7 +40,7 @@ import { operationFailureNotices } from './operationNotice';
 import {
   keepsUnchangedReceipt, pendingAfterLostReply, pendingJournalWriter, settleUnchangedOperation,
 } from './operationJournal';
-import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
+import { admissionFailure, needsSignInToRun, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
 import type { SuggestedEntry } from '../domain/suggested';
 import { conflictOf, schemaOfKind, shownLoadedRecord } from './storeRecords';
@@ -451,7 +451,7 @@ export class Store {
     command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
     resume?: (input: I) => string | undefined,
   ): Promise<Result<CommandReceipt>> {
-    if (!opts.system && this.sessionLoadPending()) await this.waitForSessionLoad();
+    if (needsSignInToRun(command.name, opts.system) && this.sessionLoadPending()) await this.waitForSessionLoad();
     const refused = this.commandAdmission(command.name, opts);
     if (refused) return refused;
     const parsed = command.input.safeParse(rawInput);

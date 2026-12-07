@@ -103,31 +103,33 @@ describe('read-only while nobody is signed in', () => {
     expect(store.get().models.length).toBeGreaterThan(0);
     stop();
   });
-  it('a command that comes while a signed-in session is still loading waits for it instead of being refused', async () => {
-    const si = signIn(true);
+  /** an app opened with a saved sign-in whose session load is held until `release()` */
+  async function loadingStore() {
     const held = heldSession();
-    const store = makeStore(si.s, held.session); await store.boot();
-    const stop = store.watchSignIn(60_000); await tick(20);
+    const store = makeStore(signIn(true).s, held.session);
+    await store.boot();
+    const stop = store.watchSignIn(60_000);
+    await tick(20);
+    return { store, held, stop };
+  }
+  const newDeal = { name: 'CreateDeal', input: { name: 'Proseware', folders: [] } };
+
+  it('a command that comes while a signed-in session is still loading waits for it', async () => {
+    const { store, held, stop } = await loadingStore();
     expect(store.readOnly()).not.toBeNull();
     const creating = store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }, { quiet: true });
-    await tick(20); held.release();
+    await tick(20);
+    held.release();
     expect((await creating).ok).toBe(true);
     expect(store.readOnly()).toBeNull();
     stop();
   });
-  it('the public catalog also waits for a saved session\'s load, and local record keeping does not', async () => {
-    const si = signIn(true);
-    const held = heldSession();
-    const store = makeStore(si.s, held.session); await store.boot();
-    const stop = store.watchSignIn(60_000); await tick(20);
+  it('the public catalog also waits for a saved session\'s load', async () => {
+    const { store, held, stop } = await loadingStore();
     const catalog = createCatalogSession(store);
-    const creating = catalog.dispatch({ name: 'CreateDeal', input: { name: 'Proseware', folders: [] } });
-    const keeping = store.dispatch(
-      RecordIndexingProgress, { dealId: 'missing', folders: [], log: [], done: true }, { quiet: true, system: true },
-    );
-    await tick(20);
-    await keeping;
-    let settled = false; void creating.then(() => { settled = true; });
+    const creating = catalog.dispatch(newDeal);
+    let settled = false;
+    void creating.then(() => { settled = true; });
     await tick(20);
     expect(settled).toBe(false);
     held.release();
@@ -135,17 +137,52 @@ describe('read-only while nobody is signed in', () => {
     catalog.dispose();
     stop();
   });
-  it('a session load that waited for a renewal needing approval opens read-only instead of failing the start', async () => {
+  it('local record keeping does not wait for the session load, by name or as trusted host work', async () => {
+    const { store, held, stop } = await loadingStore();
+    const progress = { dealId: 'missing', folders: [], log: [], done: true };
+    const byName = store.dispatch(RecordIndexingProgress, progress, { quiet: true });
+    const trusted = store.dispatch(RecordIndexingProgress, progress, { quiet: true, system: true });
+    const early = await Promise.race([
+      Promise.all([byName, trusted]).then(() => 'done'),
+      tick(50).then(() => 'waiting'),
+    ]);
+    expect(early).toBe('done');
+    held.release();
+    stop();
+  });
+  it('a request whose connection closed during the wait does not run', async () => {
+    const { store, held, stop } = await loadingStore();
+    const made = await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }, { quiet: true, system: true });
+    expect(made.ok).toBe(true);
+    const dealId = Object.values(store.get().deals)[0].id;
+    const catalog = createCatalogSession(store);
+    const connection = new AbortController();
+    const question = { name: 'CreateQuestion', input: { dealId, text: 'Is the lease assignable?' } };
+    const asking = catalog.dispatch(question, undefined, connection.signal);
+    await tick(20);
+    connection.abort();
+    held.release();
+    await asking;
+    expect(Object.keys(store.get().questions)).toHaveLength(0);
+    catalog.dispose();
+    stop();
+  });
+  it('a session load that waited for a renewal needing approval opens read-only', async () => {
     let signed = true;
-    const svc = new StandInService();
-    svc.models = async () => { signed = false; throw new Error('Waiting for someone to sign in'); };
+    const service = new StandInService();
+    service.models = async () => {
+      signed = false;
+      throw new Error('Waiting for someone to sign in');
+    };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-ro-'));
     try {
-      const local = nodeFolder(dir);
-      const session = nodeSession({ service: svc, local, clock: () => '2026-11-17T09:00:00.000Z', signedInNow: () => signed });
+      const clock = () => '2026-11-17T09:00:00.000Z';
+      const session = nodeSession({ service, local: nodeFolder(dir), clock, signedInNow: () => signed });
       const loaded = await session.load();
       expect(loaded.ok && loaded.value).toMatchObject({ models: [], defaultModel: '' });
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
   it('without a sign-in service nothing is ever read-only', async () => {
     const opts = { latency: [0, 0] as [number, number] };

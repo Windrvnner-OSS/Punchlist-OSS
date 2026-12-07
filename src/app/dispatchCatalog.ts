@@ -1,3 +1,4 @@
+import { needsSignInToRun } from './hostAdmission';
 import { chatSignIn } from './actions/chat';
 import { samePerson } from '../domain/names';
 import { z } from 'zod';
@@ -121,7 +122,8 @@ function needsSignIn(entry: Pick<CatalogEntry, 'name' | 'kind'>, policy: { write
 function savedSessionWait(store: Store, request: CatalogRequest) {
   const entry = hostedEntry(request.name);
   const policy = hostedPolicy(request.name);
-  if (!entry || !policy || !needsSignIn(entry, policy) || !store.sessionLoadPending()) return undefined;
+  if (!entry || !policy || !needsSignIn(entry, policy) || !needsSignInToRun(entry.name)) return undefined;
+  if (!store.sessionLoadPending()) return undefined;
   return store.waitForSessionLoad();
 }
 
@@ -195,9 +197,12 @@ export function createCatalogSession(
   async function dispatch(
     request: CatalogRequest, takeIntake?: TakeIntake, connection?: AbortSignal,
   ): Promise<Result<ActionOutcome>> {
-    if (!confirmations.live() || connection?.aborted) return fail(notFound('Catalog session is no longer available'));
+    const gone = () => !confirmations.live() || connection?.aborted;
+    if (gone()) return fail(notFound('Catalog session is no longer available'));
     const loading = savedSessionWait(store, request);
+    // a connection that closed during the wait does not run its request
     if (loading) await loading;
+    if (loading && gone()) return fail(notFound('Catalog session is no longer available'));
     const parsed = parsePeerRequest(store, request, takeIntake);
     if (!parsed.ok) return checklistImportFix(request.name, parsed);
     const owned = ownedBy(confirmations, connection);
