@@ -108,10 +108,27 @@ function parseCatalogInput(
   return ok(structuredClone(parsed.data));
 }
 
+/** whether the request changes things, so the app must be signed in for it */
+function needsSignIn(entry: Pick<CatalogEntry, 'name' | 'kind'>, policy: { writeAction?: boolean }) {
+  return entry.kind === 'command' || policy.writeAction || entry.name === 'DiscardOperation';
+}
+
+/**
+ * #1739: a change that comes while a saved sign-in's session is loading waits for it; reads do not wait. Nothing is
+ * returned otherwise, so a request stays synchronous (a stop still lands in the same turn) and an unknown name is
+ * refused without touching the store.
+ */
+function savedSessionWait(store: Store, request: CatalogRequest) {
+  const entry = hostedEntry(request.name);
+  const policy = hostedPolicy(request.name);
+  if (!entry || !policy || !needsSignIn(entry, policy) || !store.sessionLoadPending()) return undefined;
+  return store.waitForSessionLoad();
+}
+
 function catalogAdmission(
   store: Store, entry: Pick<CatalogEntry, 'name' | 'kind'>, policy: { writeAction?: boolean },
 ) {
-  if (entry.kind === 'command' || policy.writeAction || entry.name === 'DiscardOperation') {
+  if (needsSignIn(entry, policy)) {
     const quiet = entry.name === 'Retry' || entry.name === 'DiscardOperation';
     const refused = store.commandAdmission(entry.name, { quiet });
     if (entry.name === 'Chat' && refused && !refused.ok && 'reason' in refused.error
@@ -179,6 +196,8 @@ export function createCatalogSession(
     request: CatalogRequest, takeIntake?: TakeIntake, connection?: AbortSignal,
   ): Promise<Result<ActionOutcome>> {
     if (!confirmations.live() || connection?.aborted) return fail(notFound('Catalog session is no longer available'));
+    const loading = savedSessionWait(store, request);
+    if (loading) await loading;
     const parsed = parsePeerRequest(store, request, takeIntake);
     if (!parsed.ok) return checklistImportFix(request.name, parsed);
     const owned = ownedBy(confirmations, connection);
