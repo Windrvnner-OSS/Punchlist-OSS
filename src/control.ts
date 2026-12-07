@@ -314,7 +314,9 @@ const SPEC = {
     ),
     failureLogBytes: count(
       20_000_000,
-      'The most the failure log holds, in UTF-8 bytes. The oldest entries go first; an entry too large alone is cut.',
+      'The most the failure log holds, in UTF-8 bytes. The log is kept in numbered files, a few at a time; a failure ' +
+      'that would take the newest past half of this, or all of them past this, starts a new file and deletes the ' +
+      'oldest. An entry too large alone is cut.',
       1_000,
     ),
   },

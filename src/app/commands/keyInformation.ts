@@ -40,7 +40,7 @@ async function readKeyInformation(services: Services, dealId: string): Promise<R
   if (result.ok) return result;
   const { error } = result;
   const message = 'cause' in error && error.cause ? `${error.message} (${error.cause})` : error.message;
-  recordFailure(services.local, { at: services.clock.now(), what: 'key information', id: dealId, cause: message });
+  recordFailure(services.failures, { at: services.clock.now(), what: 'key information', id: dealId, cause: message });
   return fail({ ...error, message });
 }
 

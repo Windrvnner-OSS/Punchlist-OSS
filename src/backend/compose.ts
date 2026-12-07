@@ -18,6 +18,7 @@ import { nodeAi, type AiOptions } from './ai';
 import { IndexedFirstPass } from './indexedFirstPass';
 import { nodeSession } from './session';
 import { usageLog } from './usageLog';
+import { failureLog } from './failureLog';
 import { nodeFolder } from './nodeFolder';
 import { StoreKeeper } from './storeKeeper';
 import { conversationLog } from './conversationLog';
@@ -26,7 +27,9 @@ import { assertControl, control } from '../control';
 import type { Converter } from './convert';
 import type { MeaningSearch } from './meaningSearch';
 import { libreOfficeSheets } from './spreadsheets';
-import type { Repository, AiService, DocumentService, Session, ConversationStore, SpreadsheetCodec, QaLogFiles } from '../ports';
+import type {
+  Repository, AiService, DocumentService, Session, ConversationStore, SpreadsheetCodec, QaLogFiles, FailureLog,
+} from '../ports';
 import { nodeQaLogs } from './qaLogs';
 
 export interface BackendOptions {
@@ -78,6 +81,8 @@ export interface Backend {
   sheets?: SpreadsheetCodec;
   /** the counterparties' Q&A logs as files */
   qaLogs: QaLogFiles;
+  /** this PC's failure log, in the local folder */
+  failures: FailureLog;
   session: Session;
   /** each person's conversations, in the synced folder */
   conversations: ConversationStore;
@@ -182,7 +187,7 @@ export function composeBackend(o: BackendOptions): Backend {
   const backend: Backend = {
     repo, ai, docs, session, conversations, installId, person: () => person, trim: () => keeper.trim(),
     ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
-    qaLogs: nodeQaLogs({ convert: o.convert }),
+    qaLogs: nodeQaLogs({ convert: o.convert }), failures: failureLog(local),
     idle: () => indexedPass.idle(),
     async drain() {
       await docs.drainIndexing();

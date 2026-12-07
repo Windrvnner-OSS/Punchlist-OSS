@@ -11,6 +11,7 @@ import type { ConversationStore } from './conversations';
 import type { RecordKind, Source, Folder, AuditEntry } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
+import type { FailureLog } from './failures';
 import type { LocalStore } from './local';
 import type { FileSystem } from './files';
 import type { UsageEntry, UsageFilter } from './usage';
@@ -19,6 +20,7 @@ import type { Seen, Transaction } from './transactions';
 import type { Loaded } from './loaded';
 export type { ConversationStore, KeptMessage } from './conversations';
 export type { QaLogFiles } from './qaLogs';
+export type { FailureLine, FailureLog } from './failures';
 export type { Delete, Seen, Transaction, Version, Write } from './transactions';
 export type { Loaded } from './loaded';
 
@@ -629,6 +631,8 @@ export interface Services {
   signin?: AiSignIn;
   /** each deal's Q&A log, the team's own file where it lives */
   qaLogs?: QaLogFiles;
+  /** this PC's failure log, in its own files; without it failures are not kept */
+  failures?: FailureLog;
   clock: Clock;
   ids: Ids;
 }
