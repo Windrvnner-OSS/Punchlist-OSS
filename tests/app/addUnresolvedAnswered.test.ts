@@ -63,7 +63,7 @@ it('links every gap to the logged question that repeats it, answered or not, at 
   expect(Object.values(store.get().questions).filter((q) => q.linkedItem)).toHaveLength(GAPS);
 }, 120_000);
 
-it('never offers a question already linked elsewhere, or in two versions', async () => {
+it('offers an unlinked question of any status, and never one linked elsewhere or in two versions', async () => {
   const { store, dealId } = await crowded();
   const byN = await fillLog(store, dealId);
   const state = store.get();
@@ -74,16 +74,19 @@ it('never offers a question already linked elsewhere, or in two versions', async
   expect(canLinkUnresolved({ ...answered, linkedFinding: 'f' as never }, false)).toBe(false);
 }, 120_000);
 
-it('refuses at the write a link to a question that was linked meanwhile', async () => {
+it('refuses a link to a question linked meanwhile, even with a valid approval, and changes nothing', async () => {
   const { store, dealId } = await crowded();
   await fillLog(store, dealId);
   const preview = val((await prepareUnresolved(store, dealId))!);
   const [first, second] = preview.links.filter(({ q }) => q.status === 'answered');
-  const point = (link: typeof first) => ({
+  const chosen = (link: typeof first) => ({
     questionId: link.q.id, linkedItem: link.point.itemId, approval: linkApproval(link).fingerprint,
   });
-  val(await store.dispatch(AddUnresolved, { dealId, add: [], link: [point(first)] }));
-  const repeat = { ...point(second), questionId: first.q.id };
-  const again = await store.dispatch(AddUnresolved, { dealId, add: [], link: [repeat] });
-  expect(again.ok).toBe(false);
+  val(await store.dispatch(AddUnresolved, { dealId, add: [], link: [chosen(first)] }));
+  // the first question is now linked: a link to it from the second gap, approved as it was shown, is refused
+  const stale = { ...chosen(first), linkedItem: second.point.itemId };
+  const refused = await store.dispatch(AddUnresolved, { dealId, add: [], link: [stale] });
+  expect(!refused.ok && refused.error).toMatchObject({ kind: 'rejected', reason: 'linkChanged' });
+  expect(store.get().questions[first.q.id].linkedItem?.id).toBe(first.point.itemId);
+  expect(store.get().questions[second.q.id].linkedItem).toBeUndefined();
 }, 120_000);

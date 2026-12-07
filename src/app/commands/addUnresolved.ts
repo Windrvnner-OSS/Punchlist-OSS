@@ -82,7 +82,7 @@ export const NewQuestion = z.object({
   workstream: z.string().default('').describe('The workstream the question belongs to'),
 });
 
-/** An open question to link, before the item or finding it is linked to. */
+/** A question in the log to link, before the item or finding it is linked to. */
 export const ChosenQuestion = z.object({
   questionId: QuestionId,
   approval: z.string().min(1).describe('A fingerprint of the link the person was shown, refused if it has changed'),
@@ -148,7 +148,6 @@ export const AddUnresolved = define({
     for (const l of input.link) {
       const q = state.questions[l.questionId];
       if (!q || q.dealId !== d.id) return fail(notFound('A question is no longer here', l.questionId));
-      if (!canLinkUnresolved(q, !!state.conflicts[q.id])) return fail(rejected(`Q${q.n} was linked or changed since`));
       before.push(q);
       upserts.push({ kind: 'question', expectedRev: q.rev, record: { ...q, ...(l.linkedFinding ? { linkedFinding: l.linkedFinding } : {}), ...(l.linkedItem ? { linkedItem: { id: l.linkedItem } } : {}), updatedAt: ctx.at } });
       audit.push({ kind: 'edited', recordId: q.id, dealId: d.id, field: l.linkedItem ? 'linkedItem' : 'linkedFinding', to: l.linkedItem ?? l.linkedFinding });
