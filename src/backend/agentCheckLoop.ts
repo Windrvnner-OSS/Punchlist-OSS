@@ -22,14 +22,18 @@ import { UNREADABLE_CALL } from './service';
 import { CHECK_KEYS, CHECK_NATIVE, CHECK_SHAPE, checkToolSpecs, findTool, inlineCheckTools, openFolderTool }
   from './agentCheckTools';
 import { pageNumber } from './agentSearch';
-import { unknownValuesReason, docsUnusable } from './recordIds';
+import { unknownValuesReason, docsUnusable, sentAs } from './recordIds';
 import type { TreeKit } from './agentTreeKit';
 
 /** a batch of checklist items: `items` are their ids, as `message` lists them */
 export type CheckQuestion = AgentQuestion & { items: string[] };
 type CheckResult = 'ok' | 'finding' | 'gap';
 /** one item as the model answered it, its places already checked against the documents it was given */
-interface CheckedItem { id: string; result: CheckResult; where: Source[]; need: string }
+interface CheckedItem {
+  id: string; result: CheckResult; where: Source[]; need: string;
+  /** each cited place's document and the party the model said it is about (party scoping, partyScope.ts) */
+  labels?: { doc: string; about: unknown }[];
+}
 export interface Checked {
   outcome: 'answered' | 'capped' | 'failed';
   items: CheckedItem[];
@@ -250,7 +254,13 @@ class CheckLoop {
         const problem = await answerProblem('', where, unplaced);
         if (problem) problems.push(`${given.id}: ${problem}`);
       }
-      items.push({ id: given.id, result: given.result as CheckResult, where, need: given.need });
+      // only the citations that found their place count, as the standard model's check counts them
+      const labels = given.where.flatMap((c, i) => {
+        if (unplaced?.includes(i + 1)) return [];
+        const sentDoc = sentAs((c as { doc?: unknown } | null)?.doc, this.attached, this.kit.where);
+        return sentDoc ? [{ doc: sentDoc.rec.name, about: (c as { about?: unknown }).about }] : [];
+      });
+      items.push({ id: given.id, result: given.result as CheckResult, where, need: given.need, labels });
     }
     if (problems.length) {
       this.itemsBeforeCorrection = items;
