@@ -603,9 +603,9 @@ offer to check in depth and what the last check left out stay as they were. It w
 leaving a `wanted` line.
 A merged check's held batch is dropped once a recheck began after that check (`recheckedSince`), so it cannot replace
 the recheck's results, even while that check is still running: its remaining results are not written, as when a later
-full check supersedes it (#795). A finding the recheck raises is set against earlier responses on its own: no other finding is
-marked and no mark owed is paid. Chosen items with nothing left to read (a deleted finding) are refused before any
-line is written.
+full check supersedes it (#795). A finding the recheck raises is set against earlier responses on its own: no
+other finding is marked and no mark owed is paid. Chosen items with nothing left to read (a deleted finding) are
+refused before any line is written.
 
 Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Two PCs that open a round of the same kind while out of sync merge them into the round with the lower id; a batch still running in the merged round writes its results for the kept round, even once that has ended, unless a later round has begun.
 

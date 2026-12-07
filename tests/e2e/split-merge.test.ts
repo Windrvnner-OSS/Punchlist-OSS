@@ -166,15 +166,18 @@ describe('a batch still out when its round is merged away (#795)', () => {
   }
 
   const laterNames = { later: 'a later check', recheck: 'a recheck of the item' };
-  for (const release of ['later', 'recheck'] as const) it(`once ${laterNames[release]} has run, a held batch does not replace its results`, async () => {
-    const { p, both } = await mergeWhileOut(release);
-    try {
-      await both;
-      await allEnded(p, 60000);
-      const ra = await settled(p, () => true);
-      expect(ra.find((r) => r.startsWith(`c${FOUND}:`))).toBe(`c${FOUND}:satisfied`);   // as the later check left it
-    } finally { await p.close(); }
-  }, 120000);
+  for (const release of ['later', 'recheck'] as const) {
+    const title = `once ${laterNames[release]} has run, a held batch does not replace its results`;
+    it(title, async () => {
+      const { p, both } = await mergeWhileOut(release);
+      try {
+        await both;
+        await allEnded(p, 60000);
+        const ra = await settled(p, () => true);
+        expect(ra.find((r) => r.startsWith(`c${FOUND}:`))).toBe(`c${FOUND}:satisfied`);   // as the later check left it
+      } finally { await p.close(); }
+    }, 120000);
+  }
 
   for (const release of ['closed', 'slept'] as const) it(`once the PC has ${release}, it is not written`, async () => {
     const { p, both } = await mergeWhileOut(release);
