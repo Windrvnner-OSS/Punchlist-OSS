@@ -53,6 +53,7 @@ import {
 } from '../domain/result';
 import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
+  FailureLog,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Finding, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
@@ -134,7 +135,7 @@ import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
-import { failure } from './aiFailure';
+import { causeOf, failure, keepFailure, namedFailure } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor,
@@ -211,6 +212,8 @@ export interface AiDocs {
   notes?(dealId: string, docId: string): Promise<Result<SpeakerNote[]>>;
 }
 export interface AiOptions {
+  /** where a failure that was met and carried on from is kept */
+  failures?: FailureLog;
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> &
     Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit'>>;
@@ -828,6 +831,10 @@ export function nodeAi(o: AiOptions) {
     return lines;
   }
 
+  /** keep a failure the work carried on from, in the failure log */
+  const keptFailure = (what: string, id: string, error: unknown) => keepFailure(o.failures, what, id, error, clock());
+  /** where a check run keeps why it carried on after an error */
+  const keptCheck = (dealId: string) => (cause: string) => keptFailure('check', dealId, cause);
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = async ({ kind, split: _split, unusable, ...input }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
@@ -845,6 +852,8 @@ export function nodeAi(o: AiOptions) {
           asked, (reported) => { use = addUse(use, reported); }, (chars) => { sentChars = chars; },
         );
         return reply;
+      } catch (error) {
+        throw namedFailure(error, asked.model);
       } finally {
         count(kind, asked, String(reply ?? ''), use, sentChars);
       }
@@ -1117,6 +1126,7 @@ export function nodeAi(o: AiOptions) {
     } catch (e) {
       if (isCutOff(e)) throw cutReply(e, keys);
       if (unreachable(e)) throw e;
+      keptFailure('json reply retry', input.kind, e);
       return null;
     }
     if (unfinished(fixed)) throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
@@ -1181,6 +1191,8 @@ export function nodeAi(o: AiOptions) {
         const r = await o.service.converse!(asked, (u) => { use = addUse(use, u); });
         reply = conversedText(r);
         return r;
+      } catch (error) {
+        throw namedFailure(error, asked.model);
       } finally {
         count(kind, asked, String(reply ?? ''), use);
       }
@@ -1229,7 +1241,11 @@ export function nodeAi(o: AiOptions) {
       if (unfinished(f.text ?? '')) throw cutReply(cutOff('The repaired reply stopped before its end', f.text), keys);   // a cut repair is never shown either
       await refuseUnusable(f, input.unusable);
       return out(f, replyOf(f, keys), f.tokens ?? r.tokens);
-    } catch (e) { if (unreachable(e)) throw e; return out(r, null); }
+    } catch (e) {
+      if (unreachable(e)) throw e;
+      keptFailure('json reply retry', input.kind, e);
+      return out(r, null);
+    }
   }
 
   // ── what a document is: asked only of documents that are read ───────────────────────────────────────────────────────
@@ -1309,8 +1325,16 @@ export function nodeAi(o: AiOptions) {
           if (o.shared) await claim(dealId, todo.map(descriptionClaim));
           await Promise.all(todo.map(async (id) => {
             let r: Review | null = null; let fileId: string | undefined;
-            try { fileId = (await o.keeper.ensure(await o.docs.wanted(dealId, [id])))[id]; } catch (e) { if (unreachable(e)) throw e; }                      // could not be sent: a failed try for this one, and no other
-            if (fileId) { try { r = await review(at.get(id)!, fileId); } catch (e) { if (unreachable(e)) throw e; } }
+            try { fileId = (await o.keeper.ensure(await o.docs.wanted(dealId, [id])))[id]; } catch (e) {
+              if (unreachable(e)) throw e;
+              keptFailure('description', id, e);   // could not be sent: a failed try for this one, and no other
+            }
+            if (fileId) {
+              try { r = await review(at.get(id)!, fileId); } catch (e) {
+                if (unreachable(e)) throw e;
+                keptFailure('description', id, e);
+              }
+            }
             if (r) o.docs.describe!(dealId, id, r); else miss(id, at.get(id));
           }));
           for (const id of group) asked.delete(key(id));
@@ -1616,7 +1640,7 @@ export function nodeAi(o: AiOptions) {
   async function findFor(dealId: string, request: string): Promise<string[]> {
     if (!o.docs.records(dealId).length) return [];                     // nothing in the data room to look through
     const model = (await models()).fast;
-    const run = { agent: checkAgent(agentKit, agentOpts), model, dealId };
+    const run = { agent: checkAgent(agentKit, agentOpts), model, dealId, kept: keptCheck(dealId) };
     return findDocuments(run, { id: 'read', text: request }, FIND_FOR);
   }
   /** a second round's agent that failed adds nothing: the first answer stands; an unreachable service still throws */
@@ -2544,8 +2568,11 @@ export function nodeAi(o: AiOptions) {
     if (!pool.length) return ok([]);
     const found = await earlierSearch.responses(dealId, text, pool, model);
     if (!found.ok) {
-      return found.error.kind === 'unreachable'
-        ? found : fail({ kind: 'failed', message: 'Earlier responses could not be searched' });
+      // Decision: a failure keeps its reason: the search's own error text rides along as the cause
+      return found.error.kind === 'unreachable' ? found : fail({
+        kind: 'failed', message: 'Earlier responses could not be searched',
+        cause: ('cause' in found.error && found.error.cause) || found.error.message,
+      });
     }
     return ok(found.value.flatMap((id) => pool.filter((q) => q.id === id)).map((q) => ({
       id: q.id,
@@ -2767,6 +2794,7 @@ export function nodeAi(o: AiOptions) {
     async dealBrief(dealId) {
       const all = await o.repo.list('finding', dealId);
       // findings that cannot be read are not an outage of the model service: the chat's catch-up goes on (#1017)
+      // kept as "failed", whatever its kind: unreadable findings are not an outage (#1017)
       if (!all.ok) return fail({ kind: 'failed', message: all.error.message });
       const open = all.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; workstream: string; status: string; body: string[] }) })).filter((f) => f.status === 'open');
       if (!open.length) return ok({ paragraphs: [] });
@@ -2876,7 +2904,11 @@ export function nodeAi(o: AiOptions) {
           const input: Ask = { kind: 'memoGroups', model: m.standard, system: JSON_ONLY, unusable, prompt };
           const reply = await askJson<{ risks?: unknown }>(input, ['risks']);
           groups = memoGroupRows(reply?.risks, ids);
-        } catch (e) { if (unreachable(e)) return failure(e, `${SERVICE} did not answer`); groups = []; }
+        } catch (e) {
+          if (unreachable(e)) return failure(e, `${SERVICE} did not answer`);
+          keptFailure('summary groups', dealId, e);
+          groups = [];
+        }
       }
       const byId = new Map(open.map((f) => [f.id, f]));
       const grouped = riskGroups(open.map((f) => ({ id: f.id, title: f.title, raisedAt: f.raisedAt ?? '' })), ratings, groups);
@@ -2899,7 +2931,10 @@ export function nodeAi(o: AiOptions) {
       const written = new Map<(typeof key)[number], RiskGroup>();
       // the write-ups go together, up to `limits.modelAtOnce` (askInOrder.ts, #1996)
       try { await askInOrder(key, writeUp, async (g, up) => { written.set(g, up); }, o.gate); }
-      catch (e) { if (unreachable(e)) return failure(e, `${SERVICE} did not answer`); }
+      catch (e) {
+        if (unreachable(e)) return failure(e, `${SERVICE} did not answer`);
+        keptFailure('summary write-ups', dealId, e);
+      }
       const risks: RiskGroup[] = grouped.map((g) => { const w = written.get(g); return { title: g.title, findings: g.findings, ...(w?.body?.length ? { body: w.body, sources: w.sources } : {}) }; });
 
       const facts = deal ? [deal.name, deal.counterparty, deal.product, deal.sector, deal.technology].filter(Boolean).join('; ') : '';
@@ -3035,7 +3070,8 @@ export function nodeAi(o: AiOptions) {
       if (stopped === undefined) return ok({ matches: found });
       // what the parts that answered gave is kept, with the items of the rest listed as missed
       if (!answered) return stoppedOn(stopped);
-      return ok({ matches: found, missed: { kind: unreachable(stopped) ? 'unreachable' : 'failed', at: missed } });
+      const kind = unreachable(stopped) ? 'unreachable' : 'failed';
+      return ok({ matches: found, missed: { kind, at: missed, cause: causeOf(stopped) } });
     },
     async readList(i) {
       // What each line of a list is, read whole in one call (#1227): the standard model, or the thorough one when
@@ -3126,7 +3162,7 @@ export function nodeAi(o: AiOptions) {
           if (!isCutOff(e)) {
             const why = unreachable(e) ? 'unreachable' : 'failed';
             stop ??= why;
-            lost.lose(mine, why);
+            lost.lose(mine, why, causeOf(e));
             return;
           }
           cut = true; const partial = listOf((e as { partial?: { pairs?: unknown } | null }).partial?.pairs).slice(0, -1); if (partial.length) answered = true; take(partial);
@@ -3161,11 +3197,13 @@ export function nodeAi(o: AiOptions) {
       const items = lost.size;
       const kind = lost.kind();
       if (items && !answered) {
-        return fail({ kind, message: kind === 'unreachable' ? `${SERVICE} could not be reached.` : UNREAD_REPLY });
+        const message = kind === 'unreachable' ? `${SERVICE} could not be reached.` : UNREAD_REPLY;
+        return fail({ kind, message, ...(lost.cause ? { cause: lost.cause } : {}) });
       }
       // parts answer in any order: the pairs come back in the order of the list, whatever it was
       out.sort((p, q) => p.a - q.a || Number(p.inAgainst) - Number(q.inAgainst) || p.b - q.b);
-      return ok({ pairs: out, ...(items ? { missed: { kind, at: lost.places() } } : {}) });
+      const cause = lost.cause ? { cause: lost.cause } : {};
+      return ok({ pairs: out, ...(items ? { missed: { kind, at: lost.places(), ...cause } } : {}) });
     },
     async issuesList(i) {
       // Two steps. The list is read from its file in one call, each point in the list's own words. Then the points
@@ -3359,7 +3397,8 @@ export function nodeAi(o: AiOptions) {
     dealId: string, f: { id: string; title: string; body: string[] }, model: string,
   ): Promise<string[]> {
     const text = `${f.title}. ${withoutMarks(f.body.join(' '))}`;
-    return findDocuments({ agent: checkAgent(agentKit, agentOpts), model, dealId }, { id: f.id, text });
+    const run = { agent: checkAgent(agentKit, agentOpts), model, dealId, kept: keptCheck(dealId) };
+    return findDocuments(run, { id: f.id, text });
   }
   /**
    * `readsFor` for a finding no arrival was named for, once for the fast and the standard look. Empty when the agent
@@ -3955,7 +3994,8 @@ export function nodeAi(o: AiOptions) {
      * gap is written with the searches that came up empty, and a weak look keeps what an earlier check recorded.
      */
     const agentRun = {
-      agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId, ...(rule ? { scope: agentScope(rule) } : {}),
+      agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId, kept: keptCheck(dealId),
+      ...(rule ? { scope: agentScope(rule) } : {}),
     };
     /** items in the batches the agent takes, `control.limits.checkBatch` at a time */
     const batches = (items: ChecklistItem[]) => {
@@ -4677,7 +4717,7 @@ export function nodeAi(o: AiOptions) {
       }
       return ok({ heard: fresh.map((q) => q.id), marked });
     } catch (e) {
-      return unreachable(e) ? failure(e, '') : fail({ kind: 'failed', message: 'The responses could not be looked at' });
+      return failure(e, 'The responses could not be looked at');
     }
   }
 
@@ -4723,6 +4763,8 @@ export function nodeAi(o: AiOptions) {
     /** the last batch failed because nobody is signed in to the model service, not because it is out of reach */
     signedOut?: boolean;
     noOwnerSince?: number;
+    /** what the last failed share said, kept for the check's refusal when this PC leaves */
+    lastCause?: string;
     left: boolean;
     /** this round was merged into another: the entry, and the epoch, this PC went on with there (#795) */
     merged?: { st: Mine; epoch: number };
@@ -5007,6 +5049,7 @@ export function nodeAi(o: AiOptions) {
    * wait counts: the request ends now rather than after two minutes more.
    */
   async function failedShare(_dealId: string, st: Mine, e?: unknown) {
+    if (e !== undefined) st.lastCause = causeOf(e);
     const now = nowMs(); st.tries++; st.signedOut = signedOutErr(e); st.failingSince ??= st.signedOut ? now - T.giveUp : now;
     st.nextTry = now - st.failingSince < T.giveUp ? Math.min(now + Math.min(T.retryFirst * 2 ** (st.tries - 1), T.retryMax), st.failingSince + T.giveUp) : now + T.retryEvery;
     // signed out with no other PC working the round: try again soon rather than after the long wait, backing off from five seconds to
@@ -5142,13 +5185,30 @@ export function nodeAi(o: AiOptions) {
     const facts = factsOf(v, L);
     return { round: L, items: L.pieces.filter((p) => isItem(p) && latest.get(itemOf(p))?.result === 'unsettled'), findings: L.pieces.filter((p) => !isItem(p) && facts.get(p.key)?.standard?.stands === null) };
   }
+  /** every item the checklist holds, as `progress` counts them: the whole list, whatever the round went over */
+  async function checklistSize(dealId: string, all: CheckLine[]): Promise<number> {
+    const { latest, done } = await outcomes(dealId, all);
+    return (await shownItems(dealId, latest, done)).length;
+  }
   /** What a person who asked is told when the round has ended. */
-  function summaryOf(dealId: string, v: View, R: RoundState): CheckSummary {
+  async function summaryOf(dealId: string, v: View, R: RoundState): Promise<CheckSummary> {
     // two PCs may both write `full` for a round: the one that counts is the same on every PC, as for any line written twice
     const t = tally(dealId, R, factsOf(v, R)); const full = (v.lines as CheckLine[]).filter((l) => l.full && l.full.round && R.ids.has(l.full.round)).reduce<CheckLine | undefined>((a, l) => (!a || (l.pc ?? '') < (a.pc ?? '') ? l : a), undefined);
     const kind = R.def.kind === 'deep' ? 'deep' : 'quick';
     const unread = full ? [] : o.docs.unread?.(dealId) ?? [];                      // what kept it from being complete, when that was a closed folder
-    return { at: full ? full.full?.done ?? full.at : null, items: t.items, findings: t.findings, toReassess: t.marks, newFindings: t.raised.length, sample: t.sample, offerDeep: !!deeper({ mode: kind, items: t.items, findings: t.findings, ...(t.sample ? { sample: t.sample } : {}) }), unchecked: t.unchecked, ...(unread.length ? { unread } : {}) };
+    const sampleArg = t.sample ? { sample: t.sample } : {};
+    return {
+      at: full ? full.full?.done ?? full.at : null,
+      checklistItems: await checklistSize(dealId, v.lines as CheckLine[]),
+      itemsInRound: t.items,
+      findingsInRound: t.findings,
+      toReassess: t.marks,
+      newFindings: t.raised.length,
+      sample: t.sample,
+      offerDeep: !!deeper({ mode: kind, items: t.items, findings: t.findings, ...sampleArg }),
+      unchecked: t.unchecked,
+      ...(unread.length ? { unread } : {}),
+    };
   }
   /** after a round ends: documents this PC has that the round did not cover get a first pass of their own; a check someone wanted whose PC has gone is started */
   function afterEnd(dealId: string, v: View, R: RoundState, ob: Observer) {
@@ -5386,7 +5446,13 @@ export function nodeAi(o: AiOptions) {
         }
         if (liveOpening(v)) { await sleep(poll); continue; }
         let b: Awaited<ReturnType<typeof begin>>;
-        try { b = await inLane(dealId, async () => begin(dealId, 'first', first ? (first = false, { x: c0.value, n: n0 }) : undefined)); } catch (e) { return unreachable(e) ? failure(e, '') : fail({ kind: 'failed', message: 'The first pass could not finish: the checklist results could not be saved' }); }
+        try {
+          // `first` is spent when the lane runs this, not before: the lane may wait its turn
+          const firstGiven = () => (first ? (first = false, { x: c0.value, n: n0 }) : undefined);
+          b = await inLane(dealId, async () => begin(dealId, 'first', firstGiven()));
+        } catch (e) {
+          return failure(e, 'The first pass could not finish: the checklist results could not be saved');
+        }
         if (b.empty) return result(undefined);
         if (b.yielded || b.busy) continue;
         const R2 = (await look(dealId)).v.rounds.get(b.round!)!;
@@ -5507,7 +5573,7 @@ export function nodeAi(o: AiOptions) {
         first = false;
         try {
           b = await inLane(dealId, async () => begin(dealId, kind, given, chosen));
-        } catch (e) { return unreachable(e) ? failure(e, '') : fail({ kind: 'failed', message: COULD_NOT }); }
+        } catch (e) { return failure(e, COULD_NOT); }
         if (b.round) { roundId = b.round; break; }
         // yielded to another PC's round of the same kind, or (with no piece at all) nothing to do: look again
         if (b.empty) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
@@ -5524,10 +5590,13 @@ export function nodeAi(o: AiOptions) {
       if (closing) return refusedClosing();
       const { v, ob } = await look(dealId); const R = v.rounds.get(id);
       if (R?.end?.kind === 'merged') { id = R.end.into; continue; }
-      if (R?.end?.kind === 'done') return ok(summaryOf(dealId, v, R));
+      if (R?.end?.kind === 'done') return ok(await summaryOf(dealId, v, R));
       if (!R || R.end?.kind === 'abandoned') { if (mark) mark.stalled = true; return fail({ kind: 'failed', message: COULD_NOT }); }
       const st = mine.get(dealId);
-      if (st?.left && st.round === id) { if (!othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: id } }); return fail({ kind: 'failed', message: COULD_NOT }); }
+      if (st?.left && st.round === id) {
+        if (!othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: id } });
+        return fail({ kind: 'failed', message: COULD_NOT, ...(st.lastCause ? { cause: st.lastCause } : {}) });
+      }
       // the model service has been out of reach for two minutes: the person is not kept waiting; the check carries on by itself, and how it ended is told then
       if (st && st.round === id && awayLong(st)) {
         keepNote(dealId, { round: id, kind });
@@ -5554,8 +5623,10 @@ export function nodeAi(o: AiOptions) {
     }
     const R = keptRound(v, id);
     if (!R?.end) return undefined;
+    // the summary is built before the note is cleared: a read that fails leaves the notice to be told on the next poll
+    const told = R.end.kind === 'done' ? { summary: await summaryOf(dealId, v, R) } : { failed: COULD_NOT };
     forget();
-    return R.end.kind === 'done' ? { summary: summaryOf(dealId, v, R) } : { failed: COULD_NOT };
+    return told;
   }
   /** another PC in a round, as the person is told of it: the person at it, that PC's device id, and whether a second PC in the check (this one included) has the same person name */
   type Someone = { who?: string; pc: string; same: boolean };

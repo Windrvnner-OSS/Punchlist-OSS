@@ -1,6 +1,6 @@
 import { control } from '../control';
 import type { Operation } from '../domain/model';
-import { fail, type Failure, type Result } from '../domain/result';
+import { errorChainText, failureText, fail, type Failure, type Result } from '../domain/result';
 import type { Command } from './command';
 import { settled } from './settled';
 import type { Store } from './store';
@@ -119,7 +119,7 @@ export class ReplyRound {
 
   private async retryWaitingReply(requestId: string, reply: WaitingReply) {
     const result = await this.hooks.attempt(reply)
-      .catch(() => fail({ kind: 'failed' as const, message: 'threw' }));
+      .catch((error) => fail({ kind: 'failed' as const, message: 'threw', cause: errorChainText(error) }));
     if (result.ok) {
       this.hooks.end(requestId);
       return 'written';
@@ -133,7 +133,7 @@ export class ReplyRound {
       return;
     }
     reply.last = result.error.kind;
-    reply.why = result.error.message;
+    reply.why = failureText(result.error);
     if (result.error.kind === 'conflict') return;
     // Start the next round with a different reply when the folder refused this one.
     this.hooks.waiting.delete(requestId);
