@@ -83,6 +83,7 @@ import {
   readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
+import { matchItems, WORKSTREAM_REPLY_TOKENS } from './workstreamMatchAi';
 import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK,
   withFewerChanges, type ChangeShare } from './limits';
@@ -3000,6 +3001,25 @@ export function nodeAi(o: AiOptions) {
       // a reply that cannot be read, or an item whose reply is cut off even alone, fails the whole review, so nothing half-asked is shown
       if (done.stopped !== undefined) return stoppedOn(done.stopped);
       return ok([...done.got].sort((a, b) => a[0] - b[0]).map(([at, r]) => ({ at, ...r })));
+    },
+    async matchWorkstreams(i) {
+      // The items go to the fast model under their headings, in parts sized like `reword`'s (parts.ts), each asked
+      // again by the shared quiet retry; a cut-off reply keeps its whole entries (workstreamMatchAi.ts). A reply that
+      // cannot be read fails the whole call, so nothing half-asked is shown.
+      let fast: string; try { fast = (await models()).fast; } catch (e) { return failure(e, UNREACHED); }
+      const size = (items: { text: string }[]) => partSize({
+        cap: control.limits.checklistBatch, out: WORKSTREAM_REPLY_TOKENS, outLimit: outLimit(fast),
+        in: tokensEach(items.map((item) => item.text)), inLimit: inLimit(fast),
+      });
+      // a reply with no list of items is asked again through the shared retry policy
+      const unusable = (text: string) => !Array.isArray(readJson(text, ['items'])?.items);
+      const ask = (prompt: string) => askJson<{ items?: unknown }>(
+        { kind: 'matchWorkstreams', split: true, model: fast, system: JSON_ONLY, prompt, unusable }, ['items']);
+      const { found, missed, answered, stopped } = await matchItems(i.items, i.workstreams, { size, ask });
+      if (stopped === undefined) return ok({ matches: found });
+      // what the parts that answered gave is kept, with the items of the rest listed as missed
+      if (!answered) return stoppedOn(stopped);
+      return ok({ matches: found, missed: { kind: unreachable(stopped) ? 'unreachable' : 'failed', at: missed } });
     },
     async readList(i) {
       // What each line of a list is, read whole in one call (#1227): the standard model, or the thorough one when

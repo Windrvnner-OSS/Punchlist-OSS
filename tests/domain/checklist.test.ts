@@ -71,3 +71,16 @@ describe('a deal\'s items from a firm list keep the list\'s own wording', () => 
     expect(itemsFor(firm, {}).map((i) => i.text)).toEqual(['  \u201CQuoted\u201D  item here\n']);
   });
 });
+
+describe('an item\'s matched workstream', () => {
+  const withWorkstream = (name: string, items: { text: string; workstream?: string }[]) =>
+    ({ ...layer('broad', name, []), items });
+  it('goes to the deal with the item, and the first list that holds the wording gives it', () => {
+    const firm = list([
+      withWorkstream('', [{ text: 'Leases are signed', workstream: 'Real Estate' }, { text: 'No match here' }]),
+      { ...layer('product', 'Loan', []), items: [{ text: 'leases are signed.', workstream: 'Legal' }] },
+    ]);
+    const got = itemsFor(firm, { product: 'Loan' });
+    expect(got.map((x) => x.workstream)).toEqual(['Real Estate', undefined]);
+  });
+});

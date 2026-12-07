@@ -183,6 +183,18 @@ export interface AiService {
    */
   reword?(input: { items: string[] }): Promise<Result<{ at: number; text: string }[]>>;
   /**
+   * Optional. Which of the firm's `workstreams` each checklist item belongs to, as a checklist is brought in. `at` is
+   * the item's place in `items`, and `workstream` a name from the list in its own spelling; an item the model could not
+   * place is left out. No model is named: this is the fast model's job.
+   */
+  matchWorkstreams?(input: {
+    items: { text: string; section?: string; subsection?: string }[]; workstreams: readonly string[];
+  }): Promise<Result<{
+    matches: { at: number; workstream: string }[];
+    /** the places of the items no reply answered, and why; the call fails when none was answered */
+    missed?: { kind: 'unreachable' | 'failed'; at: number[] };
+  }>>;
+  /**
    * Optional. What each line of a list is, as a firm's list is brought in, read whole in one call: a section or
    * subsection heading, an item, the rest of the item above it, a table's heading row, or not an item; and for a table,
    * the columns that hold the item, section and subsection. Each line is given to the model by a handle (such as

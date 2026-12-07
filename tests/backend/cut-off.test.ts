@@ -302,6 +302,19 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
     expect(out.map((x) => x.at)).toEqual(Array.from({ length: 600 }, (_, k) => k * 4));
   });
 
+  it('matching 2,400 items to workstreams finds every answer, asking again only after the last whole one', async () => {
+    const asks = (c: Call) => c.prompt.includes('Which workstream');
+    const answer = (c: Call) => [...c.prompt.matchAll(/^\[W(\d+)\] /gm)]
+      .map((m) => ({ n: `W${m[1]}`, workstream: 'Legal' }));
+    const s = setup((c: Call) => (!asks(c) ? {} : { items: answer(c) }),
+      {}, { shared: new Mem(), installId: 'pc' });
+    const cut = capped(s, 400, mode, (p) => p.includes('Which workstream'));
+    const items = Array.from({ length: 2400 }, (_, i) => ({ text: `Item ${i + 1} is in place` }));
+    const out = val(await s.ai.matchWorkstreams!({ items, workstreams: ['Legal', 'Other'] }));
+    expect(cut.n).toBeGreaterThan(0);
+    expect(out.matches.map((x) => x.at)).toEqual(Array.from({ length: 2400 }, (_, k) => k));
+  });
+
   it('the duplicate check keeps the pairs that came whole and halves the rest: every pair is found, none listed as missed', async () => {
     const s = setup((c: Call) => { if (!c.prompt.includes('ask for exactly the same thing')) return {}; const m = Number(/Items 1 to (\d+)/.exec(c.prompt)![1]); const shown = c.prompt.split('\n').filter((l) => /^\d+: /.test(l)).map((l) => +/Item (\d+)/.exec(l)![1]); const at = new Map(shown.map((g, k) => [g, k + 1]));
       return { pairs: shown.slice(0, m).filter((g) => g <= 40).map((g) => ({ a: at.get(g)!, b: at.get(g + 100)!, why: 'both ask for the same signed agreement' })).filter((p) => p.b) }; }, {}, { shared: new Mem(), installId: 'pc' });

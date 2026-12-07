@@ -27,7 +27,7 @@ type PreviewRequest = z.infer<typeof PreviewChecklistImport.input> | z.infer<typ
 type ApplyRequest = z.infer<typeof HeldApplyInput>;
 type Reviewed = Extract<Awaited<ReturnType<typeof PreviewChecklistImport.run>>, { ok: true }>['value'];
 
-function reviewErrors({ same, reword }: Reviewed['errors']) {
+function reviewErrors({ same, reword, workstream }: Reviewed['errors']) {
   const detail = (error: { kind: Failure['kind']; message: string }, flag: string) => ({
     code: error.kind,
     message: error.message,
@@ -36,6 +36,8 @@ function reviewErrors({ same, reword }: Reviewed['errors']) {
   return {
     ...(same ? { same: detail(same, '--ask-same') } : {}),
     ...(reword ? { reword: detail(reword, '--ask-reword') } : {}),
+    ...(workstream ? { workstream: { code: workstream.kind, message: workstream.message,
+      fix: 'Run the preview again.' } } : {}),
   };
 }
 
