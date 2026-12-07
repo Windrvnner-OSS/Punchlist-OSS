@@ -103,3 +103,11 @@ it('never half tags an error whose model field cannot be written, however often 
   expect(second).toBe(first);
   expect(causeOf(second)).toMatch(/\(a-model\): wire error$/);
 });
+
+it('names an error whose inherited model field cannot be written, without touching the original', () => {
+  const inherited = Object.create(Error.prototype, { model: { value: 'real-model' } });
+  const wire = Object.assign(Object.setPrototypeOf(new Error('wire error'), inherited), {});
+  const named = namedFailure(wire, 'fallback-model');
+  expect(wire).not.toHaveProperty('provider');
+  expect(causeOf(named)).toMatch(/\(real-model\): wire error$/);
+});

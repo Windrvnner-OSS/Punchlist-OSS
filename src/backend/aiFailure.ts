@@ -32,10 +32,13 @@ export function namedFailure(error: unknown, model: string): unknown {
   return tag(Object.assign(new Error(errorText(error), { cause: error }), copiedFields(error)));
 }
 
-/** whether a value's own field can be set */
+/** whether a value's field can be set: the nearest definition of it, its own or inherited, decides */
 function writable(value: object, field: string): boolean {
-  const own = Object.getOwnPropertyDescriptor(value, field);
-  return !own || (own.writable === true || own.set !== undefined);
+  for (let level: object | null = value; level; level = Object.getPrototypeOf(level)) {
+    const found = Object.getOwnPropertyDescriptor(level, field);
+    if (found) return found.writable === true || found.set !== undefined;
+  }
+  return true;
 }
 
 /** the fields of a thrown value that callers key on */
