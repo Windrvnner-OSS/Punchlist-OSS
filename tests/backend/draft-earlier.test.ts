@@ -9,6 +9,7 @@ import { control } from '../../src/control';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { expectFencedEvidence, fenced } from './fence';
 import { cutOff } from '../../src/backend/limits';
+import { MemoryFailures } from '../adapters/failures';
 
 const FA = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
 const NEW = 'Please confirm which lock-up ratio applies from financial close.';
@@ -143,6 +144,24 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     await questions(s.repo, [1, 2].map((n) => answered(n, `Which lock-up ratio applies, case ${n}?`)));
     expect((await draftOf(s)).ok).toBe(false);
     expect(s.calls.filter(isDraft).length).toBe(0);
+  });
+
+  it('keeps why each earlier-response answer was refused, with the answer and the model, and says it in the failure', async () => {
+    const failures = new MemoryFailures();
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
+      failures,
+      earlier: (c) => (c.prompt.includes('You searched Q&A')
+        ? { text: `${qid(1)} does not ask this.\n${qid(2)}` }
+        : { tool: 'search', what: 'qa', query: 'lock-up' }),
+    });
+    await deal(s.repo);
+    await questions(s.repo, [1, 2].map((n) => answered(n, `Which lock-up ratio applies, case ${n}?`)));
+    const failed = await draftOf(s);
+    const cause = expect.stringMatching(/\(.+\): The reply could not be used\. Its lines were not only/);
+    expect(failed).toMatchObject({ ok: false, error: { cause } });
+    const refused = failures.lines.filter((line) => line.what === 'rejected reply (earlier responses)');
+    expect(refused).toHaveLength(1 + control.limits.aiRetries);
+    expect(refused[0].reply).toContain('does not ask this');
   });
 
   it('asks again an answer given before any search, and fails only when every try does the same', async () => {

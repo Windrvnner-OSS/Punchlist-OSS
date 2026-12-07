@@ -1,6 +1,7 @@
 import { fail, ok } from '../domain/result';
 import { chatAgent } from './agent';
 import type { AgentKit, AgentOptions, QuestionRecord } from './agentKit';
+import { causeOf, rejectedReply } from './aiFailure';
 import { asData } from './documentData';
 import { idsNotGiven } from './recordIds';
 import { recordWordCounts } from './recordSearch';
@@ -26,12 +27,20 @@ type EarlierAnswer = {
 
 const searched = (answer: EarlierAnswer) => answer.research.steps.some((step) => step.kind === 'search' && step.done);
 
-function invalidAnswer(answer: EarlierAnswer, ids: Set<string>, gap: boolean): boolean | string {
+/** what is wrong with an answer: `said` is what the retry tells the model, `why` the same in plain words for the log */
+type Refusal = { said: boolean | string; why: string };
+
+function refusal(answer: EarlierAnswer, ids: Set<string>, gap: boolean): Refusal {
   const unknown = idsNotGiven(answer.named.filter((id) => !ids.has(id)));
-  if (unknown || !searched(answer)) return unknown || true;
-  if (gap) return answer.named.length > 1 || answer.text.trim() !== (answer.named[0] ?? 'None.');
+  if (unknown) return { said: unknown, why: 'It named a question it was not given.' };
+  if (!searched(answer)) return { said: true, why: 'It answered before searching the Q&A log.' };
+  if (gap) {
+    const wrong = answer.named.length > 1 || answer.text.trim() !== (answer.named[0] ?? 'None.');
+    return { said: wrong, why: wrong ? 'It was not one question id, or "None.", on its own.' : '' };
+  }
   const lines = answer.text.split('\n').filter((line) => line.trim() && line.trim() !== 'None.');
-  return lines.length !== answer.named.length;
+  const wrong = lines.length !== answer.named.length;
+  return { said: wrong, why: wrong ? 'Its lines were not only the ids of the questions it named.' : '' };
 }
 
 /** Limit the existing agent to the question pool, with separate rules for response reuse and gap checks. */
@@ -49,7 +58,12 @@ function earlierKit(kit: AgentKit, questions: readonly QuestionRecord[], gap: bo
   };
 }
 
-export function earlierQuestionSearch(kit: AgentKit, options: AgentOptions, retry: ReturnType<typeof retrier>) {
+/** keeps a refused answer: what it was for, the record, and the refusal as an error that names the model */
+export type KeepRefusal = (what: string, id: string, refused: Error) => void;
+
+export function earlierQuestionSearch(
+  kit: AgentKit, options: AgentOptions, retry: ReturnType<typeof retrier>, keep: KeepRefusal,
+) {
   const countsByPool = new WeakMap<readonly QuestionRecord[], ReturnType<typeof recordWordCounts>>();
   function searchKit(pool: readonly QuestionRecord[], gap: boolean) {
     const limited = earlierKit(kit, pool, gap);
@@ -68,13 +82,25 @@ export function earlierQuestionSearch(kit: AgentKit, options: AgentOptions, retr
       message: `The question: ${asData(text)}`,
     };
     const tries = reasonedTries();
-    const invalid = (answer: EarlierAnswer) => invalidAnswer(answer, ids, gap);
+    // the last refusal, kept for the failure that follows when the tries run out
+    let last: Error | undefined;
+    // each refused try is kept once, here; the failure after the last try only reads it
+    const judged = (answer: EarlierAnswer) => {
+      const { said, why } = refusal(answer, ids, gap);
+      if (said) {
+        last = rejectedReply(model, answer.text, said, why);
+        keep(gap ? 'rejected reply (gap search)' : 'rejected reply (earlier responses)', dealId, last);
+      }
+      return said;
+    };
     const found = await retry(
       () => agent.answer({ ...question, message: question.message + tries.reason }),
-      (result) => tries.failed(result.ok ? invalid(result.value) : gap && result.error.kind !== 'unreachable'),
+      (result) => tries.failed(result.ok ? judged(result.value) : gap && result.error.kind !== 'unreachable'),
     );
     if (!found.ok) return found;
-    if (invalid(found.value)) return fail({ kind: 'failed', message: 'No usable search reply' });
+    if (refusal(found.value, ids, gap).said) {
+      return fail({ kind: 'failed', message: 'No usable search reply', ...(last ? { cause: causeOf(last) } : {}) });
+    }
     return ok([...new Set(found.value.named)]);
   }
   return {

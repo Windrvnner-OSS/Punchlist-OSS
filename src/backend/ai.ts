@@ -1987,7 +1987,8 @@ export function nodeAi(o: AiOptions) {
   };
   /** the chat agent */
   const agent = chatAgent(agentKit, agentOpts);
-  const earlierSearch = earlierQuestionSearch(agentKit, agentOpts, retried);
+  const earlierSearch = earlierQuestionSearch(agentKit, agentOpts, retried,
+    (what, id, refused) => keptFailure(what, id, refused));
 
   /** A memo correction that does not fit goes to Thorough with the original request (#659). */
   async function askCorrection(input: Ask, keys: string[], shape: string) {

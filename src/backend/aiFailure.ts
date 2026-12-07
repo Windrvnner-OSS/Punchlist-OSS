@@ -67,13 +67,15 @@ export const failure = (e: unknown, what: string) => {
  * A model reply the app refused, with why: the provider and model id it came from, `reason` (what the retry tells the
  * model, such as the ids it named without being given them) and `reply`, the text refused. `reply` is a field, not
  * part of the message, so a cause, a check's `why` and the CLI output never carry a whole reply (Decision: a failure
- * keeps its reason). `said` is what the call's `Unusable` answered. A thrown copy leaves `reply` out, so the reply is
+ * keeps its reason). `said` is what the call's `Unusable` answered; `why` says in words what was wrong when `said` has no reason. A thrown copy leaves `reply` out, so the reply is
  * kept once, on the line of the try it came from.
  */
-export function rejectedReply(model: string, reply: string | undefined, said: boolean | string): Error {
+export function rejectedReply(model: string, reply: string | undefined, said: boolean | string, why = ''): Error {
   const reason = typeof said === 'string' ? said : '';
   const held = reply === undefined ? {} : { reply };
-  const error = Object.assign(new Error(`The reply could not be used.${reason}`), held, reason ? { reason } : {});
+  // `why` is plain words for a refusal the retry does not describe to the model
+  const words = reason || (why ? ` ${why}` : '');
+  const error = Object.assign(new Error(`The reply could not be used.${words}`), held, reason ? { reason } : {});
   return namedFailure(error, model) as Error;
 }
 
