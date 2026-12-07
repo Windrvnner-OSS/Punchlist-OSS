@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { type ExecFileException, execFile } from 'node:child_process';
 import { isAbsolute, join } from 'node:path/win32';
 
 export const MAX_PROTECTED_KEY_BYTES = 4 * 1024;
@@ -17,6 +17,19 @@ $outputBytes = [System.Security.Cryptography.ProtectedData]::${operation}($input
 `;
 }
 
+// #1884: Describe a failed run by exit code, signal, timeout or start failure only. The error's own message can
+// carry the subprocess's output, which may hold key material, so it is never copied.
+function runFailure(error: ExecFileException) {
+  const parts = [`Could not protect or read the local host record (PowerShell`];
+  const details: string[] = [];
+  if (typeof error.code === 'number') details.push(`exit code ${error.code}`);
+  if (typeof error.code === 'string') details.push(`start failure ${error.code}`);
+  if (error.signal) details.push(`signal ${error.signal}`);
+  if (error.killed) details.push('timed out or was stopped');
+  parts.push(details.length ? `: ${details.join(', ')})` : ')');
+  return new Error(parts.join(''));
+}
+
 export function windowsHostKey(operation: Operation, installId: string, bytes: Buffer, signal?: AbortSignal) {
   const { PSModulePath: _ignored, SystemRoot, ...environment } = process.env;
   if (!SystemRoot || !isAbsolute(SystemRoot)) throw new Error('Windows system directory is unavailable.');
@@ -31,7 +44,7 @@ export function windowsHostKey(operation: Operation, installId: string, bytes: B
       maxBuffer: Math.ceil(MAX_PROTECTED_KEY_BYTES / 3) * 4,
       windowsHide: true,
     }, (error, stdout) => {
-      if (error) return failed();
+      if (error) return reject(runFailure(error));
       const decoded = Buffer.from(stdout, 'base64');
       if (!decoded.length || decoded.length > MAX_PROTECTED_KEY_BYTES || decoded.toString('base64') !== stdout) {
         return failed();

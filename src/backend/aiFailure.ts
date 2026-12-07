@@ -1,6 +1,6 @@
 import { control, SERVICE } from '../control';
 import type { FailureLog } from '../ports/failures';
-import { errorText, fail } from '../domain/result';
+import { errorChainText, errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY } from './limits';
 
 // a search out of calls says so; signed out, it says that rather than blame the service
@@ -49,23 +49,9 @@ const copiedFields = (error: unknown) => {
   };
 };
 
-/** an error's words, then the words of each error it names as its cause */
-function chainText(error: unknown): string {
-  const words = [errorText(error)];
-  const seen = new Set<unknown>([error]);
-  let inner = (error as { cause?: unknown } | null)?.cause;
-  while (inner !== undefined && !seen.has(inner)) {
-    seen.add(inner);
-    const text = errorText(inner);
-    if (text !== words.at(-1)) words.push(text);
-    inner = (inner as { cause?: unknown } | null)?.cause;
-  }
-  return words.join(': ');
-}
-
 /** What the service said, with the provider and model id of the call when it was tagged. */
 export function causeOf(e: unknown): string {
-  const text = chainText(e);
+  const text = errorChainText(e);
   const tagged = e as { provider?: string; model?: string } | null;
   return tagged?.provider ? `${tagged.provider} (${tagged.model}): ${text}` : text;
 }

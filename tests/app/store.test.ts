@@ -331,6 +331,17 @@ describe('Store', () => {
     expect(next.ok).toBe(true);
   });
 
+  it('a command that throws keeps the whole chain of causes, not only the outer message', async () => {
+    const { store } = makeStore(); await store.boot();
+    await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] } as any);
+    const dealId = Object.keys(store.get().deals)[0];
+    const plan = () => { throw new Error('could not save', { cause: new Error('disk went away') }); };
+    const Broken = { ...CreateQuestion, name: 'BrokenChain', plan } as any;
+    const r = await store.dispatch(Broken, { dealId, text: 'Will not be saved', workstream: 'Legal' });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatchObject({ kind: 'failed', cause: 'could not save: disk went away' });
+  });
+
   it('a repository that throws mid-write is reported as unfinished with Reload, and the journal entry is marked failed', async () => {
     const kv = disk(); const real = memRepo(clock.now, kv); let n = 0; let armed = false;
     const repo: Repository = { get: (k, i) => real.get(k, i), list: (k, d) => real.list(k, d), audit: (r) => real.audit(r), watch: (f) => real.watch(f), transaction: async (tx) => { if (armed && ++n === 2) throw new Error('disk went away'); return real.transaction(tx); } };

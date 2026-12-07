@@ -93,6 +93,20 @@ export const errorText = (error: unknown): string => {
   }
 };
 
+/** An error's words, then the words of each error it names as its cause (Decision: No error is thrown away). */
+export function errorChainText(error: unknown): string {
+  const words = [errorText(error)];
+  const seen = new Set<unknown>([error]);
+  let inner = (error as { cause?: unknown } | null)?.cause;
+  while (inner !== undefined && !seen.has(inner)) {
+    seen.add(inner);
+    const text = errorText(inner);
+    if (text !== words.at(-1)) words.push(text);
+    inner = (inner as { cause?: unknown } | null)?.cause;
+  }
+  return words.join(': ');
+}
+
 /** Keep a failed read on the exception path of a workflow that already handles throws. */
 export function resultValue<T>(result: Result<T>): T {
   if (!result.ok) {
