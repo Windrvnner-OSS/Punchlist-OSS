@@ -57,17 +57,21 @@ describe('replies that cannot be used', () => {
 });
 
 describe('a reply that cannot be read says why in the failure', () => {
-  it('names the missing list when a reworded reply has no items', async () => {
+  it('names the model and why when a reworded reply has no items', async () => {
     const { result } = await reword(() => ({ other: [] }));
     expect(result.ok).toBe(false);
-    if (!result.ok) expect((result.error as { cause?: string }).cause).toContain('The reply had no "items" list.');
+    if (!result.ok) expect((result.error as { cause?: string }).cause).toMatch(/^\S+ \(.+\): .*could not be read/);
   });
 
   it('names why when a reworded reply is too long to be used', async () => {
     const long = 'word '.repeat(8000);
     const { result } = await reword(() => ({ items: [{ n: 1, text: long }] }));
     expect(result.ok).toBe(false);
-    if (!result.ok) expect((result.error as { cause?: string }).cause).toContain('The reply had no "items" list.');
+    if (!result.ok) {
+      const cause = (result.error as { cause?: string }).cause;
+      expect(cause).toMatch(/^\S+ \(.+\): /);
+      expect(cause).not.toContain('no "items" list');
+    }
   });
 });
 

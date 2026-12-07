@@ -3174,14 +3174,17 @@ export function nodeAi(o: AiOptions) {
         in: tokensEach(i.items), inLimit: inLimit(fast),
       });
       const done = await inParts(i.items, size, async (part) => {
-        let reply: { items?: unknown } | null; let cut = false;
+        let reply: { items?: unknown } | null;
+        let cut = false;
+        const why: Why = {};
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
         try {
-          reply = await askJson(rewordAsk(fast, part), ['items']);
+          reply = await askJson({ ...rewordAsk(fast, part), why }, ['items']);
         }
         catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
         if (!cut && (!reply || !Array.isArray(reply.items))) {
-          throw unreadBecause('The reply had no "items" list.');
+          // why the read gave nothing (a refusal, a repair that failed) before blaming a missing list
+          throw why.error ? unreadError(fast, why.error) : unreadBecause('The reply had no "items" list.');
         }
         const rows = listOf(reply?.items) as { n?: unknown; text?: unknown }[];
         const kept = cut ? rows.slice(0, -1) : rows;
