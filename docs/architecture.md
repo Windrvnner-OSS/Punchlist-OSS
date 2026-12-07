@@ -602,7 +602,8 @@ full-check line, leaves out the documents of its `done` line, and `leftOf` skips
 offer to check in depth and what the last check left out stay as they were. It waits behind any open round without
 leaving a `wanted` line.
 A merged check's held batch is dropped once a recheck began after that check (`recheckedSince`), so it cannot replace
-the recheck's results. A finding the recheck raises is set against earlier responses on its own: no other finding is
+the recheck's results, even while that check is still running: its remaining results are not written, as when a later
+full check supersedes it (#795). A finding the recheck raises is set against earlier responses on its own: no other finding is
 marked and no mark owed is paid. Chosen items with nothing left to read (a deleted finding) are refused before any
 line is written.
 

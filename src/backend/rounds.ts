@@ -194,7 +194,11 @@ export function keptRound(v: View, id?: string): RoundState | undefined {
  * When each merged check began: the first of its rounds' plans and its openings, by line number. `counted` says which
  * rounds and openings take part (an opening can merge before it has a plan).
  */
-function checkStarts(view: View, group: (id?: string) => string | undefined, counted: (id: string, kind: RoundKind) => boolean) {
+function checkStarts(
+  view: View,
+  group: (id?: string) => string | undefined,
+  counted: (id: string, kind: RoundKind) => boolean,
+) {
   const starts = new Map<string, number>();
   const note = (id: string, n: number) => {
     const check = group(id)!;

@@ -3301,6 +3301,8 @@ export function nodeAi(o: AiOptions) {
   const sentOf = (dealId: string, docs: DocRecord[]): Sent[] => docs.map((rec) => ({ dealId, rec }));
   /** a finding as the checks see it; `closed`: a person closed it, and documents may bring that into question */
   type Raised = { id: string; rev: number; title: string; body: string[]; sources: Source[]; closed?: true };
+  /** the stored fields of a finding that a sweep reads (#1739) */
+  type FindingData = { id: string; title: string; body?: string[]; sources?: Source[]; status?: string };
   /**
    * A re-check's reply on `sent`, listing fewer tracked changes while a refusal as too long can be met that way
    * (#1381). Undefined when a folder stopped answering since they were chosen: it is not judged on the rest.
@@ -4590,7 +4592,10 @@ export function nodeAi(o: AiOptions) {
       for (const l of await lines(dealId)) if (l.heard) { const k = `${l.heard.question}|${l.heard.said}`; const p = past.get(k) ?? { findings: new Set<string>(), against: new Set<string>() }; for (const id of l.heard.findings ?? []) p.findings.add(id); for (const id of l.heard.against ?? []) p.against.add(id); past.set(k, p); }
       const have = await o.repo.list('finding', dealId); if (!have.ok) return have;
       const wanted = (id: string) => !only || only.includes(id);
-      const findings: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => (f.status ?? 'open') === 'open').filter((f) => wanted(f.id)).map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [] }));
+      const findings: Raised[] = have.value
+        .map((l) => ({ rev: l.rev, ...(l.envelope.data as FindingData) }))
+        .filter((f) => (f.status ?? 'open') === 'open' && wanted(f.id))
+        .map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [] }));
       const todo = (q: Asked) => findings.filter((f) => !past.get(keyOf(q))?.against.has(f.id));          // the open findings this response has not been set against
       const fresh = (await answered(dealId)).filter((q) => !q.linkedFinding && typeof q.n === 'number' && todo(q).length > 0); if (!fresh.length) return ok({ heard: [], marked });
       const bearsOn = new Map<string, Asked[]>();                                // finding → the responses said to bear on it
