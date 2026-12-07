@@ -846,11 +846,13 @@ service error text passed to it verbatim, one JSON line per failure, in numbered
 PC's local folder, never in preferences.json. The usage log uses the same rotation (`src/backend/numberedLog.ts`).
 The files are limited to `debug.failureLogBytes` of UTF-8 (20 MB by default): a line that would take the newest file
 past half of that, or all of them past it, starts a new file and deletes the oldest. An oversized entry's error text
-is shortened at a code-point boundary. A model reply the app refuses (it names an id it was not given, cannot be
-read as JSON, or is empty) is kept as its own line for every try, with the reason, the provider and model id, and the
-refused reply in a `reply` field beside the cause; a line that cannot fit shortens its `reply` before its cause. The
-reply is never part of the error text, so it never reaches a check result or the retry prompt. A damaged line is listed as it is, never dropped. A file that cannot be read is named in the list, and the
-other files are still listed.
+is shortened at a code-point boundary. A damaged line is listed as it is, never dropped. A file that cannot be read
+is named in the list, and the other files are still listed.
+
+A model reply the app refuses (it names an id it was not given, cannot be read as JSON, or is empty) is kept as its own
+line for every try, with the reason, the provider and model id, and the refused reply in a `reply` field beside the
+cause. A line that cannot fit shortens its `reply` before its cause. The reply is never part of the error text, so it
+never reaches a check result or the retry prompt.
 
 ### File fingerprint cache
 

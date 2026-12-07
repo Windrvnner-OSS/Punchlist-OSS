@@ -396,11 +396,12 @@ async function ask(r: ReportRead, known: Known[]) {
     citations: (reply: Record<string, unknown>) => checkReportCitations(r, reply, known),
   };
   try {
-    return { reply: await k.ask(input, [...keys, 'advisor'], sentBack), cut: false, rows: [] as unknown[], unusable };
+    const asked = { model: input.model, unusable };
+    return { reply: await k.ask(input, [...keys, 'advisor'], sentBack), cut: false, rows: [] as unknown[], ...asked };
   } catch (e) {
     if (!isCut(e)) throw e;
     const partial = (e as { partial?: { issues?: unknown } | null }).partial;
-    return { reply: null, cut: true, rows: listOf(partial?.issues), unusable };
+    return { reply: null, cut: true, rows: listOf(partial?.issues), model: input.model, unusable };
   }
 }
 
@@ -443,7 +444,7 @@ async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>
   if (!kept.length) return;
   const prefix = JSON.stringify({ issues: kept });
   const said = await got.unusable(prefix);
-  if (said) return r.k.kept(prefix, said, r.k.models.standard);
+  if (said) return r.k.kept(prefix, said, got.model);
   await r.takeAll(kept as Record<string, unknown>[], known);
 }
 

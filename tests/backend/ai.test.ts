@@ -3331,7 +3331,8 @@ describe('documents by their permanent id (#1162)', () => {
   it('keeps the reply, the ids it named and the model of every reply it asked again about (#1665)', async () => {
     const finding = 'f_01HZX3K9Q4V7M2B5N8C1D6E0FG';
     const cite = (c: Call) => [{ doc: FA.docId, page: 3, quote: c.prompt.slice(0, 1) }];
-    const reply = (c: Call, n: number) => ({ text: n === 1 ? `See ${finding}. [1]` : 'It is 1.25x. [1]', sources: cite(c) });
+    const said = (n: number) => (n === 1 ? `See ${finding}. [1]` : 'It is 1.25x. [1]');
+    const reply = (c: Call, n: number) => ({ text: said(n), sources: cite(c) });
     const failures = new MemoryFailures();
     const s = searching(reply, 'lock-up ratio', { d1: [FA] }, { failures });
     val(await s.ai.answer(ask('What is the lock-up ratio?')));
@@ -3339,6 +3340,33 @@ describe('documents by their permanent id (#1162)', () => {
       what: 'rejected reply', reply: expect.stringContaining(finding), cause: expect.stringContaining(finding),
     })]);
     expect(failures.lines[0].cause).toMatch(/^\S+ \(.+\): The reply could not be used\./);
+  });
+
+  it('keeps each refused reply once when every try is refused, whatever the retries', async () => {
+    const finding = 'f_01HZX3K9Q4V7M2B5N8C1D6E0FG';
+    const cite = (c: Call) => [{ doc: FA.docId, page: 3, quote: c.prompt.slice(0, 1) }];
+    const reply = (c: Call) => ({ text: `See ${finding}. [1]`, sources: cite(c) });
+    const failures = new MemoryFailures();
+    const s = searching(reply, 'lock-up ratio', { d1: [FA] }, { failures });
+    await s.ai.answer(ask('What is the lock-up ratio?'));
+    // each call is tried 3 times (the first and `limits.aiRetries` = 2 more): one line each, none for the throw
+    const tries = (id: string) => failures.lines.filter((line) => line.id === id && line.reply?.includes(finding));
+    expect(tries('search')).toHaveLength(3);
+    expect(tries('answer')).toHaveLength(3);
+    expect(failures.lines).toHaveLength(6);
+  });
+
+  it('keeps a refusal in a kept conversation, which is not asked again there, with its model', async () => {
+    const failures = new MemoryFailures();
+    const cite = (n: number) => [quoted({ doc: n === 1 ? 'Credit Agreement.pdf' : FA.docId, page: 3 })];
+    const turn = (_c: Call, n: number) => (n === 1
+      ? searchFor('lock-up ratio') : { text: 'It is 1.25x. [1]', sources: cite(n - 1) });
+    const s = setup(citeAll, { d1: [FA] }, { turn, failures });
+    val(await s.ai.answer(ask('What is the lock-up ratio?')));
+    expect(failures.lines).toEqual([expect.objectContaining({
+      what: expect.stringMatching(/^rejected reply/),
+      reply: expect.stringContaining('Credit Agreement.pdf'), cause: expect.stringMatching(/ \(.+\): The reply/),
+    })]);
   });
 
   it('a chat answer citing a document by its bare file name is asked again, and the next reply is taken', async () => {

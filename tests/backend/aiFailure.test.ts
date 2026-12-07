@@ -140,7 +140,8 @@ it('keeps the reason a reply was refused, its text and the model, and never puts
 
 it('keeps the rejected reply beside the cause in the failure log', () => {
   const log = new MemoryFailures();
-  keepFailure(log, 'rejected reply', 'answer', rejectedReply('m-1', 'the whole reply', ' Names q_X.'), '2026-12-07T10:00:00Z');
+  const error = rejectedReply('m-1', 'the whole reply', ' Names q_X.');
+  keepFailure(log, 'rejected reply', 'answer', error, '2026-12-07T10:00:00Z');
   expect(log.lines).toEqual([{
     at: '2026-12-07T10:00:00Z', what: 'rejected reply', id: 'answer', reply: 'the whole reply',
     cause: expect.stringContaining('Names q_X.'),
