@@ -248,7 +248,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   belongs to, and the preview shows it. An item whose subsection, else section, names a workstream exactly, or whose
   wording and headings the list already holds with a workstream, is not asked. An item the model judged and left
   unplaced, or placed off the list, gets Other when the list has it, else stays blank. An item no reply answered
-  stays blank and the preview says so. Importing the same list again keeps a stored match and gives a deal item with
+  stays blank and the preview says so. A part that fails is asked again like every model call before it counts;
+  the matches of the parts that answered are kept and the items of the part that still failed are listed as missed.
+  Importing the same list again keeps a stored match and gives a deal item with
   no workstream the list's, with Undo; it never changes one a deal item has (#1739).
 - Decision: A reworded checklist item keeps both wordings, so importing the original wording again matches the
   stored item and adds no duplicate: a rewording taken when the list was last brought in is taken again whatever is

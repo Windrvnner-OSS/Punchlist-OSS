@@ -3011,8 +3011,10 @@ export function nodeAi(o: AiOptions) {
         cap: control.limits.checklistBatch, out: WORKSTREAM_REPLY_TOKENS, outLimit: outLimit(fast),
         in: tokensEach(items.map((item) => item.text)), inLimit: inLimit(fast),
       });
+      // a reply with no list of items is asked again through the shared retry policy
+      const unusable = (text: string) => !Array.isArray(readJson(text, ['items'])?.items);
       const ask = (prompt: string) => askJson<{ items?: unknown }>(
-        { kind: 'matchWorkstreams', split: true, model: fast, system: JSON_ONLY, prompt }, ['items']);
+        { kind: 'matchWorkstreams', split: true, model: fast, system: JSON_ONLY, prompt, unusable }, ['items']);
       const { found, missed, answered, stopped } = await matchItems(i.items, i.workstreams, { size, ask });
       if (stopped === undefined) return ok({ matches: found });
       // what the parts that answered gave is kept, with the items of the rest listed as missed

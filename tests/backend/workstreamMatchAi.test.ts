@@ -57,7 +57,7 @@ describe('matching checklist items to workstreams', () => {
     const s = setup((c) => {
       if (!isMatch(c)) return {};
       const answers = shown(c).map(([n]) => ({ n: `W${n}`, workstream: 'Legal' }));
-      return ++asked === 3 ? 'not JSON at all' : { items: answers };
+      return ++asked >= 3 ? 'not JSON at all' : { items: answers };
     }, {}, options);
     const { matches, missed } = val(await s.ai.matchWorkstreams!({ items: items(2400), workstreams: WS }));
     expect(matches.length).toBeGreaterThan(0);
@@ -66,6 +66,28 @@ describe('matching checklist items to workstreams', () => {
     expect(missed?.at.length).toBeGreaterThan(0);
     expect(missed!.at.some((at) => placed.has(at))).toBe(false);
     expect(placed.size + missed!.at.length).toBe(2400);
+  });
+
+  it('asks again, as every call does, when a reply is valid JSON without a list of items', async () => {
+    let asked = 0;
+    const s = setup((c) => {
+      if (!isMatch(c)) return {};
+      return ++asked === 1 ? { items: null } : { items: [{ n: 'W1', workstream: 'Legal' }] };
+    }, {}, options);
+    const { matches } = val(await s.ai.matchWorkstreams!({ items: items(1), workstreams: WS }));
+    expect(matches).toEqual([{ at: 0, workstream: 'Legal' }]);
+    expect(s.calls.filter(isMatch)).toHaveLength(2);
+  });
+
+  it('asks a part again after a reply that cannot be read, before any item is listed as missed', async () => {
+    let asked = 0;
+    const s = setup((c) => {
+      if (!isMatch(c)) return {};
+      return ++asked === 1 ? 'not JSON at all' : { items: [{ n: 'W1', workstream: 'Legal' }] };
+    }, {}, options);
+    const result = val(await s.ai.matchWorkstreams!({ items: items(1), workstreams: WS }));
+    expect(result).toEqual({ matches: [{ at: 0, workstream: 'Legal' }] });
+    expect(s.calls.filter(isMatch)).toHaveLength(2);
   });
 
   it('fails when no part could be read', async () => {
