@@ -75,7 +75,14 @@ async function largeDeal(made: ReturnType<typeof make>) {
 
 const refusal = (result: { ok: boolean; error?: Failure }) => (result.ok ? null : result.error);
 const SUMMARY: CheckSummary = {
-  at: '2026-11-09T16:00:00.000Z', checklistItems: 4, itemsInRound: 4, findingsInRound: 3, toReassess: 1, newFindings: 2, sample: null, offerDeep: false,
+  at: '2026-11-09T16:00:00.000Z',
+  checklistItems: 4,
+  itemsInRound: 4,
+  findingsInRound: 3,
+  toReassess: 1,
+  newFindings: 2,
+  sample: null,
+  offerDeep: false,
 };
 
 /**

@@ -3037,7 +3037,8 @@ describe('checking everything again', () => {
 
 
   it('the summary counts the whole checklist apart from the items and findings this check went over', async () => {
-    // the first pass raised one finding; its item is checked through that finding, so the round holds 11 items and 1 finding
+    // the first pass raised one finding; its item is checked through that finding,
+    // so the round holds 11 items and 1 finding
     const { s } = await start();
     const r = val(await s.ai.checkAll({ dealId: 'd1' }));
     expect(r).toMatchObject({ checklistItems: 12, itemsInRound: 11, findingsInRound: 1 });
