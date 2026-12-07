@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { fail, ok, rejected, type Result } from '../../domain/result';
 import { dealMissing, defineAction } from '../action';
 import { freshenOutcome } from '../folderWatch';
+import { waitUnlessStopped } from '../untilStopped';
 
 type Looked = 'same' | 'finished' | 'stopped' | 'gaveUp';
 
@@ -14,13 +15,17 @@ export const LookForNewDocuments = defineAction({
   description: 'Look at the folders of a deal for new, changed or removed documents. When that starts a run, it waits '
     + 'for the run to end and records its counts on the deal, as the app does by itself now and then',
   confirms: false,
+  stoppable: true,
   input: z.object({
     dealId: z.string().min(1).describe('The deal whose folders to look at'),
   }),
   run: async (store, input): Promise<Result<{ outcome: Looked }>> => {
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;
-    const outcome = await freshenOutcome(store, input.dealId);
+    // #2009: a stop ends the caller's wait; the look goes on for anyone who joined it
+    const looked = await waitUnlessStopped(freshenOutcome(store, input.dealId).then((outcome) => ok(outcome)));
+    if (!looked.ok) return looked;
+    const outcome = looked.value;
     if (outcome === 'notLooked') return fail(rejected(NOT_LOOKED));
     if (typeof outcome === 'object') return fail(outcome.failed);
     return ok({ outcome });

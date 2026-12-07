@@ -6,6 +6,7 @@ import { dealMissing, defineAction } from '../action';
 import { beginIndexing, foldersToResume } from '../indexing';
 import { settled } from '../settled';
 import type { Store } from '../store';
+import { waitUnlessStopped } from '../untilStopped';
 
 /** Indexing starts only on a deal being indexed; a ready deal finds its new documents by a look. */
 const NOT_INDEXING = 'The deal is not being indexed; new documents in a ready deal are found with LookForNewDocuments';
@@ -26,6 +27,7 @@ export const IndexDeal = defineAction({
   description: 'Start indexing the folders of a deal. When the start is refused, the app tries again by itself, '
     + 'further apart each time, as it does for a person\'s start, and the refusal is returned',
   confirms: false,
+  stoppable: true,
   input: indexDealInput,
   run: async (store: Store, input): Promise<Result<{ started: true }>> => {
     const missing = dealMissing(store, input.dealId);
@@ -33,7 +35,8 @@ export const IndexDeal = defineAction({
     const deal = store.get().deals[input.dealId];
     if (deal.stage !== 'indexing') return fail(rejected(NOT_INDEXING));
     // Resume unfinished folders, or all folders if none are pending.
-    const begun = await startRun(store, input.dealId, foldersToResume(store, deal));
+    // #2009: a stop ends the caller's wait; the start, and the run it makes, go on
+    const begun = await waitUnlessStopped(startRun(store, input.dealId, foldersToResume(store, deal)));
     if (!begun.ok) return begun;
     return dealMissing(store, input.dealId) ?? ok({ started: true as const });
   },
