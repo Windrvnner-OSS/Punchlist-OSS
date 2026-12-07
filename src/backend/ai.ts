@@ -1152,10 +1152,10 @@ export function nodeAi(o: AiOptions) {
   /** a repaired reply read as any reply is; one refused, or still not JSON, is kept as it came and gives no answer */
   async function readRepaired<T>(input: Ask, keys: string[], raw: string, fixed: string): Promise<T | null> {
     const again = await usableJson<T>(fixed, keys, input.unusable);
-    if (again.unusable) keptRejection('rejected reply', input.kind, input.model, fixed, again.unusable);
-    if (again.got || again.unusable) return again.got;
+    if (again.got) return again.got;
     keptUnread(input, raw);
-    return keptUnread(input, fixed, 'unreadable reply (after repair)');
+    if (again.unusable) keptRejection('rejected reply', input.kind, input.model, fixed, again.unusable);
+    return again.unusable ? null : keptUnread(input, fixed, 'unreadable reply (after repair)');
   }
   /** a reply that could not be read as the JSON asked for, even after repair: kept as it came, and no answer */
   function keptUnread(input: Ask, raw: string, what = 'unreadable reply'): null {

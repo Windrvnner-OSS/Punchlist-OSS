@@ -28,4 +28,16 @@ describe('replies that cannot be used', () => {
     ]);
     expect(failures[0].cause).toMatch(/^\S+ \(.+\): The reply could not be read as JSON\.$/);
   });
+
+  it('keeps the original unreadable reply too when its repair is then refused', async () => {
+    const failures = new MemoryFailures();
+    const s = setup(() => ({}), {}, { shared: new Mem(), installId: 'pc', failures });
+    const over = JSON.stringify({ items: [{ n: 1, text: 'x'.repeat(40_000) }] });
+    s.svc.complete = async (input) => (input.prompt.includes('Send it again as valid JSON') ? over : 'Prose, no JSON.');
+    await s.ai.reword!({ items: ['Item 1 is in place'] });
+    expect(failures.lines.map((line) => [line.what, line.reply === over || line.reply])).toEqual([
+      ['unreadable reply', 'Prose, no JSON.'],
+      ['rejected reply', true],
+    ]);
+  });
 });
