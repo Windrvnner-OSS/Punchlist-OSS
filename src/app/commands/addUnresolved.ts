@@ -1,8 +1,8 @@
 /**
  * "Add all unresolved to Q&A" (linking design, section 13): the questions a person kept from the preview, each linked to
- * its checklist item or finding, and the open questions they chose to link instead, written as one change with one Undo.
+ * its checklist item or finding, and the questions they chose to link instead, written as one change with one Undo.
  * Everything is read again here, just before writing: a point someone has asked about since, an item no longer a gap, a
- * question answered or linked since, an item or finding no longer on the deal, or one point asked twice in the change
+ * question linked since, an item or finding no longer on the deal, or one point asked twice in the change
  * stops the whole change, and the refusal names it.
  */
 import { z } from 'zod';
@@ -82,7 +82,7 @@ export const NewQuestion = z.object({
   workstream: z.string().default('').describe('The workstream the question belongs to'),
 });
 
-/** An open question to link, before the item or finding it is linked to. */
+/** A question in the log to link, before the item or finding it is linked to. */
 export const ChosenQuestion = z.object({
   questionId: QuestionId,
   approval: z.string().min(1).describe('A fingerprint of the link the person was shown, refused if it has changed'),
@@ -93,12 +93,12 @@ export const NOTHING_TO_ADD = 'Nothing to add';
 
 export const AddUnresolved = define({
   name: 'AddUnresolved',
-  description: 'Add questions for unresolved checklist items and findings, and link open ones to them, in one change',
+  description: 'Add questions for unresolved checklist items and findings, and link logged ones to them, in one change',
   confirms: false,
   input: z.object({
     dealId: DealId,
     add: z.array(NewQuestion.and(Link)).describe('The new questions to add, each for an item or a finding'),
-    link: z.array(ChosenQuestion.and(Link)).describe('Open questions to link to an item or a finding'),
+    link: z.array(ChosenQuestion.and(Link)).describe('Questions to link to an item or a finding'),
   }).refine((x) => x.add.length + x.link.length > 0, NOTHING_TO_ADD),
   targets: (_state, input) => [numbering(input.dealId), ...input.link.flatMap((link) => [
     link.questionId, ...(link.linkedFinding ? [link.linkedFinding] : []), ...(link.linkedItem ? [link.linkedItem] : []),
@@ -148,7 +148,6 @@ export const AddUnresolved = define({
     for (const l of input.link) {
       const q = state.questions[l.questionId];
       if (!q || q.dealId !== d.id) return fail(notFound('A question is no longer here', l.questionId));
-      if (q.status !== 'open' || q.response.trim() || q.linkedItem || q.linkedFinding) return fail(rejected(`Q${q.n} was answered or linked since`));
       before.push(q);
       upserts.push({ kind: 'question', expectedRev: q.rev, record: { ...q, ...(l.linkedFinding ? { linkedFinding: l.linkedFinding } : {}), ...(l.linkedItem ? { linkedItem: { id: l.linkedItem } } : {}), updatedAt: ctx.at } });
       audit.push({ kind: 'edited', recordId: q.id, dealId: d.id, field: l.linkedItem ? 'linkedItem' : 'linkedFinding', to: l.linkedItem ?? l.linkedFinding });

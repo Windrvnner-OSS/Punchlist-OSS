@@ -53,7 +53,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - Every question follows one path: answer it from what the firm already has, then send what can't be resolved to the counterparty. A question created in the app is submitted by the firm.
 - Changes taken from the Q&A log keep the old value and appear under Changed. `mark questions <numbers> --seen`
-  clears the mark on this PC until a later update (#1739).
+  clears the mark on this PC until a later update, which is told apart by its operation ID, never by its time (#1739).
 - `check answers` reports whether an answer addresses the question, with a reason.
 - `use drafts` marks a question Answered, or leaves it Closed. Closing the question never discards its draft.
 - A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then shows as failed, with its text kept for **Retry** (#22).
@@ -72,8 +72,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
 - Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
   documents say. When a response is drafted, a model searches the Q&A log among questions marked Answered or
-  Closed that have a response (#1571). Before writing a new gap question, the model instead searches open questions
-  (#1961). The model sees questions by
+  Closed that have a response (#1571). Before writing a new gap question, the model instead searches
+  every question in the log that is not already linked to an item or finding or in two versions, whatever its
+  status or response (#1961). The model sees questions by
   permanent ids, never their numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming
   an earlier response's id is dropped with the source only it cited (#286, #1105).
 - A typed response, or one taken from a conversation, doesn't change the status; a person marks the question Answered.
@@ -203,7 +204,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `import items` takes pasted text, a Word, RTF, OpenDocument text (`.odt`), or plain text file,
   or the exported Excel template (#1393, #118, #1739, #1896).
   The model reads every line unless the preview recognizes the template without worksheet options or the caller
-  maps the columns. Omitted lines from a model read are listed for `--bring-in`.
+  maps the columns. Omitted lines from a model read are listed for `--bring-in`,
+  numbered as the worksheet's own rows for a worksheet (#1739).
   A line brought in comes in exactly as written, its bullet or number included. The app keeps every item's wording
   as written and stores every line the model reads with its edge spaces and tabs. Here accuracy comes
   before cost: the standard model reads the whole list in one call and names each line's kind by a handle that no line's

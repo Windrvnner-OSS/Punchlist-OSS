@@ -470,7 +470,7 @@ function failure(error: unknown, gapSearch = false): Result<Answered> {
   if (code === 'cutoff') return fail({ kind: 'failed', message: TOO_LONG_REPLY, cause });
   if (code === 'toolong') return fail({ kind: 'failed', message: TOO_LONG_ASK, cause });
   if (gapSearch) {
-    return fail({ kind: 'failed', message: 'Open questions could not be searched', cause });
+    return fail({ kind: 'failed', message: 'Questions could not be searched', cause });
   }
   return fail({ kind: 'failed', message: 'The documents could not be read', cause });
 }

@@ -29,17 +29,17 @@ type Made = Awaited<ReturnType<typeof twoDeals>>;
 const search = (made: Made, input: { query: string; page?: number }, dealId = made.first) =>
   SearchDeal.run(made.store, { dealId, ...input });
 
-// This test builds two deals of 150 findings and 2,000 questions, 1.9 s of CPU on a quiet machine and 5.2 s on a loaded
-// CI runner against vitest's 5 s default (#131). Only it waits longer.
-const SERVICE_DOWN_DEADLINE_MS = 20_000;
+// Every test in the group below builds two deals of 150 findings and 2,000 questions: 1.3 to 3.5 s each on a quiet
+// machine, and 5.2 s on a loaded CI runner against vitest's 5 s default (#131). The tests in that group wait longer.
+const TWO_DEALS_DEADLINE_MS = 20_000;
 
-describe('the search deal action', () => {
-  it('is a catalog action that requires no confirmation', () => {
-    const found = CATALOG.find((entry) => entry.name === 'SearchDeal');
-    expect(found).toBe(SearchDeal);
-    expect(found).toMatchObject({ kind: 'action', confirms: false });
-  });
+it('the search deal action is a catalog action that requires no confirmation', () => {
+  const found = CATALOG.find((entry) => entry.name === 'SearchDeal');
+  expect(found).toBe(SearchDeal);
+  expect(found).toMatchObject({ kind: 'action', confirms: false });
+});
 
+describe('the search deal action', { timeout: TWO_DEALS_DEADLINE_MS }, () => {
   it('returns 150 matching findings in three disjoint pages of 50 in the Store hit order', async () => {
     const made = await twoDeals();
     const everything = allHits(made.store.get(), 'finding', made.first).map((hit) => hit.key);
@@ -185,7 +185,7 @@ describe('the search deal action', () => {
     expect((await fresh.dispatch(AddDealItems, { dealId: made.first, items })).ok).toBe(true);
     const result = await SearchDeal.run(fresh, { dealId: made.first, query: 'escrow agreement' });
     expect(result.ok && result.value.hits.some((hit) => hit.kind === 'item')).toBe(true);
-  }, SERVICE_DOWN_DEADLINE_MS);
+  });
 
   // the first search fails on the load's read and on the one retry; the second search's retry finds the service back
   it('reads the checklist again after a failed read, so a recovered service is searched', async () => {

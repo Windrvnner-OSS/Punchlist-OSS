@@ -18,15 +18,14 @@ verdict, and no criteria in your own words.
 >
 > - Deal scale: 2,000+ questions and 100+ conflicts, with realistic wording, and documents,
 >   lists and logs past every size, page and count limit in the code that no service refusal or recorded decision sets
->   (one over the limit still gets read). A few sample
->   rows or rows numbered 1..N don't count.
+>   (one over the limit still gets read). A few sample rows, or rows numbered 1..N, don't count.
 > - Lost work: anything that can discard, overwrite, or hide what a person typed or chose, or that silently drops,
 >   skips, caps, truncates, alters or marks unreadable what the app reads, or saves a failed read as "no text".
 >   Two PCs or two people changing, or deleting and changing, the same record: both versions are kept and a person
 >   chooses. A deal deleted on another PC, and a PC out of sync. Big actions, including deletes, require approval.
 > - Failure and recovery: retryable model failures and empty replies are retried quietly, up to twice by default.
 >   An unreachable service follows its own recovery path. Keep everything the person typed and adapt to a
->   cut-off reply or a request that is too long. Use the test fixtures in docs/development.md to make stand-in
+>   cut-off reply or a request that is too long. Use the stand-in services in docs/development.md to make model
 >   services fail. An error that leaves the app unusable until a restart is a crash.
 > - Errors: check every `catch` and every failed result the diff adds or touches, and grep the whole repo for the same
 >   pattern. An error is never dropped or swapped for fixed text. CLI output, errors, logs and the failure log keep
@@ -35,8 +34,8 @@ verdict, and no criteria in your own words.
 > - Tests: for a code change, each criterion has a test that fails without the change. A test the diff removes,
 >   skips, weakens, or pads with a longer timeout counts as the regression it hides.
 > - Privacy: UI screens name no vendor (the service name and AI label come from the control file), and nothing
->   names a
->   person, firm, or deployment. Never read `.env` or `~/.config/`, and run the live model tests only when asked for.
+>   names a person, firm, or deployment.
+>   Never read `.env` or `~/.config/`, and run the live model tests only when asked for.
 > - Command boundary: CLI parsing and output stay in `src/cli`; workflows run through the public catalog and Store.
 >   Confirm a script can execute each public operation without extra setup outside the documented path.
 > - Scope: name everything the diff does that the issue didn't ask for, at the top of the review.
@@ -47,7 +46,6 @@ verdict, and no criteria in your own words.
 >   documents, an import, saving, retries, approval). Check that the change uses that approach and code, and that the
 >   pull request description names the existing path it follows. When such code exists, a new or different approach,
 >   or no named path, is blocker 10.
->
 > - Command parity: a public command has a typed name, catalog policy and coverage. Check the actual argument route,
 >   response and exit status instead of relying on the registry alone.
 >

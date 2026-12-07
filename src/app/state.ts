@@ -237,7 +237,7 @@ export const versionsWord = (n: number) => (n === 2 ? 'Two versions' : `${n} ver
  */
 export function qaChanged(s: Pick<State, 'deals' | 'prefs'>, q: Question): string[] {
   const last = s.deals[q.dealId]?.qaLogs[0]?.last; const f = last?.changed?.[q.id];
-  return f && s.prefs.qaSeen[q.id] !== last!.at ? Object.keys(f) : [];
+  return f && s.prefs.qaSeen[q.id] !== last!.version ? Object.keys(f) : [];
 }
 /** the workstream a question is filtered under: its own, or "No workstream" */
 const qaWorkstream = (r: Pick<Question, 'workstream'>) =>
@@ -406,7 +406,7 @@ export function unresolvedTargets(s: UnresolvedState, dealId: string, qs = dealQ
   return [...points, ...unresolvedGaps(s, dealId, askedItems)];
 }
 
-/** The unresolved points and the open questions eligible to link to them (#1961). */
+/** The unresolved points and the questions in the log eligible to link to them (#1961). */
 export function unresolvedPoints(s: UnresolvedState, dealId: string) {
   const questions = dealQuestions(s as State, dealId);
   const points = unresolvedTargets(s, dealId, questions);

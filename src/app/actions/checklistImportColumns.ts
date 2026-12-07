@@ -33,7 +33,7 @@ export async function checklistMappedReading(store: Store, input: ColumnInput) {
     return fail(rejected('A chosen column is missing from the worksheet'));
   }
   const source = {
-    ...worksheetSource(table), mapping, rowNumbers: table.lines,
+    ...worksheetSource(table), mapping,
     columns: restoreColumns(table.columns, cols),
     rows: table.rows.map((row) => restoreColumns(row, cols)),
   };
@@ -58,5 +58,5 @@ export async function checklistTemplateOrModelReading(store: Store, input: z.inf
     const read = await readChecklistWorksheet(store, table);
     return read.ok ? ok({ reading: read.value }) : read;
   }
-  return ok({ reading: { source: { ...worksheetSource(table), mapping, rowNumbers: table.lines, template: true } } });
+  return ok({ reading: { source: { ...worksheetSource(table), mapping, template: true } } });
 }

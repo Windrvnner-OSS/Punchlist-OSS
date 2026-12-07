@@ -141,7 +141,7 @@ export const RetryUnresolved = defineAction({
 
 export const PreviewUnresolved = defineAction({
   name: 'PreviewUnresolved',
-  description: 'Phrase a question for each unresolved gap and finding, and offer open questions that cover one',
+  description: 'Phrase a question for each unresolved gap and finding, and offer logged questions that cover one',
   confirms: false,
   input: z.object({ dealId }),
   async run(store, input, _mode, connection) {

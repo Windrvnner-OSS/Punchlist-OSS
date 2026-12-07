@@ -16,6 +16,23 @@ function memoryFolder() {
   };
 }
 
+it('lists the runs of the readable files and names the file that cannot be read', async () => {
+  const folder = memoryFolder();
+  const encoded = (name: string) => `\n${JSON.stringify({ ...run(name), calls: [] })}\n`;
+  folder.files.set('usage.1.jsonl', encoded('old'));
+  folder.files.set('usage.2.jsonl', encoded('new'));
+  const read = folder.read;
+  folder.read = (name: string) => {
+    if (name === 'usage.1.jsonl') throw new Error('EBUSY: resource busy');
+    return read(name);
+  };
+  const entries = await usageLog(folder as never).read();
+  expect(entries).toEqual([
+    { line: 0, raw: '', error: 'Unreadable usage log file usage.1.jsonl: EBUSY: resource busy' },
+    expect.objectContaining({ run: 'new' }),
+  ]);
+});
+
 it('keeps a torn tail left by another process apart from the next run', async () => {
   const folder = memoryFolder();
   const log = usageLog(folder as never);

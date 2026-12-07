@@ -64,7 +64,7 @@ export interface ImportTable {
   /** Source positions, before the reader leaves out unused columns. Older kept imports may omit them. */
   cols?: number[];
   rows: string[][];
-  lines?: number[];
+  lines: number[];
   mapping: Mapping;
   /** Kept so the file can be read again when the person picks another sheet or heading row. */
   bytes: Uint8Array;

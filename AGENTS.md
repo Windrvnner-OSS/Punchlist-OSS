@@ -18,6 +18,8 @@ Start with these documents:
 - [docs/design.md](docs/design.md) describes the terminal commands and output.
 - [docs/linking-design.md](docs/linking-design.md) describes the parts, not yet built, of the design that links checklist items to findings and Q&A questions.
 - [docs/facts-design.md](docs/facts-design.md) describes the deal facts record, not yet built (#67).
+- [docs/blackline-provenance-design.md](docs/blackline-provenance-design.md) describes when a blackline is a main
+  source (built).
 - [docs/review-prompt.md](docs/review-prompt.md) is the adversarial review prompt for every pull request.
 - The repository's **Issues** tab tracks every bug and every planned feature. The planned features make up the Build list.
 
@@ -167,8 +169,8 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
   records follow the next bullet.
 - The app may update its own AI-written content when documents change, and keeps the earlier text so nothing is lost.
   A person decides anything that resolves or closes a record, and anything that changes a person's own edits or
-  reviews. Big actions, including deletes, require approval first and keep their **Undo**.
-  Deleting a deal asks twice and has no **Undo**.
+  reviews. Big actions, including deletes, require approval first and keep their `undo`.
+  Deleting a deal asks twice and has no `undo`.
 - Command output and help use en-US. Keep the user's source text verbatim. Screens name services through the control
   file; CLI output, errors and logs keep the provider's name and the model id.
 - Research prior art and follow patterns from proven products.
