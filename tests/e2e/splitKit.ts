@@ -3,7 +3,7 @@
 // be paused, each way), a stand-in model that is slow enough for the PCs to overlap, and short times for liveness.
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmp, put, pdf, pcApp, until, StandInService, type PcApp } from './kit';
+import { tmp, put, pdf, pcApp, until, untilIndexed, StandInService, type PcApp } from './kit';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { startIndexing } from '../../src/app/indexing';
 import {
@@ -195,10 +195,7 @@ async function indexPair(A: PcApp, B: PcApp, dealId: string, net: Pair['net'], o
 
 async function indexPc(pc: PcApp, dealId: string, what: string) {
   await startIndexing(pc.store, dealId, pc.store.get().deals[dealId].folders);
-  await until(what, async () => {
-    const progress = await pc.backend.docs.poll(dealId);
-    return progress.ok && progress.value.done;
-  });
+  await untilIndexed(pc, dealId, undefined, what);
 }
 
 function waitForLaptop(svc: Model, script: Script | undefined, syncDir: string, dealId: string, laptopId: string) {
