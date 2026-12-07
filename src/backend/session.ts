@@ -50,8 +50,24 @@ export function nodeSession(o: {
   let before: string | null = null;                              // when the app was last opened before this run
   /** the session of an app opened with nobody signed in: the person last seen here and no models */
   function openedSignedOut() {
-    const p = read(); let name = p.name ?? ''; if (!name) { try { name = signedIn(); } catch { name = ''; } }
-    if (before === null) { const now = clock(); before = p.lastSeen ?? now; try { o.local.write('profile.json', JSON.stringify({ ...p, lastSeen: now })); } catch { /* only the "since you were last here" date is lost */ } }
+    const profile = read();
+    let name = profile.name ?? '';
+    if (!name) {
+      try {
+        name = signedIn();
+      } catch {
+        name = '';
+      }
+    }
+    if (before === null) {
+      const now = clock();
+      before = profile.lastSeen ?? now;
+      try {
+        o.local.write('profile.json', JSON.stringify({ ...profile, lastSeen: now }));
+      } catch {
+        // only the "since you were last here" date is lost
+      }
+    }
     return ok({ user: { name, initials: initialsOf(name) }, lastSeen: before, models: [], defaultModel: '' });
   }
   return {
