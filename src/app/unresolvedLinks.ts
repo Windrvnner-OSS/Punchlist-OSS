@@ -19,7 +19,11 @@ export function isApprovedLink(link: UnresolvedLink, approved: LinkApproval | un
   return approved?.questionId === link.q.id && approved.fingerprint === linkApproval(link).fingerprint;
 }
 
+/**
+ * Whether the model may offer a question to link a gap or finding to. Any question in the log can repeat one, whatever
+ * its status or response; only a question already linked elsewhere or in two versions cannot be taken. This is the one
+ * rule, for the search, the preview, the approval and the write (#1961).
+ */
 export function canLinkUnresolved(q: Question, conflicted: boolean): boolean {
-  return q.status === 'open' && !!q.text.trim() && !q.response.trim()
-    && !q.linkedItem && !q.linkedFinding && !conflicted;
+  return !!q.text.trim() && !q.linkedItem && !q.linkedFinding && !conflicted;
 }

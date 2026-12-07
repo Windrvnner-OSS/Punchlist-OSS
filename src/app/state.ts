@@ -406,7 +406,7 @@ export function unresolvedTargets(s: UnresolvedState, dealId: string, qs = dealQ
   return [...points, ...unresolvedGaps(s, dealId, askedItems)];
 }
 
-/** The unresolved points and the open questions eligible to link to them (#1961). */
+/** The unresolved points and the questions in the log eligible to link to them (#1961). */
 export function unresolvedPoints(s: UnresolvedState, dealId: string) {
   const questions = dealQuestions(s as State, dealId);
   const points = unresolvedTargets(s, dealId, questions);
