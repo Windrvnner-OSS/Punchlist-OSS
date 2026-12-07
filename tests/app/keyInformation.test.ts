@@ -378,3 +378,16 @@ it('lists a party once across repeated lookups and roles, at deal scale', async 
   expect(lines).toHaveLength(300);
   expect(new Set(lines.map((party) => party.name.toLowerCase())).size).toBe(300);
 });
+
+it('notes another role once however many lookups repeat it', async (test) => {
+  const parties = Array.from({ length: 300 }, (_, index) => ({ role: 'Buyer', name: `Fund ${index}`, sources }));
+  let read = 0;
+  const f = await fixture(async () => ok({ sent: 1, parties, details: `Facility worded ${read++} ways.` }));
+  test.onTestFinished(() => f.session.dispose());
+  const original = parties.map(({ name }) => `- Sponsor: ${name} — a note`).join('\n');
+  expect(await f.edit({ memory: [{ topic: 'parties', text: original }] })).toMatchObject({ ok: true });
+  for (let again = 0; again < 3; again += 1) expect(await f.lookup()).toMatchObject({ ok: true });
+  const details = memory.memoryText(f.deal(), 'details');
+  expect(details.match(/Not added: Buyer: Fund 7: already listed as Sponsor/g)).toHaveLength(1);
+  expect(details.match(/Not added: Buyer/g)).toHaveLength(300);
+});

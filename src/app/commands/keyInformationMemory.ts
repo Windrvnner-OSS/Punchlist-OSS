@@ -33,13 +33,15 @@ function addParties(deal: Deal, parties: Proposal[]) {
   const original = memoryText(deal, PARTIES_TOPIC);
   const existing = memoryLines(original).map(parseParty).filter((party) => party !== undefined);
   const skipped: string[] = [];
+  const savedDetails = memoryText(deal, DETAILS_TOPIC);
   let text = original;
   let next = deal;
   for (const party of parties) {
     const listed = listedAs(party, existing);
     if (listed) {
       const note = otherRoleNote(party, listed);
-      if (note && !skipped.includes(note)) skipped.push(note);
+      // A note an earlier lookup already saved is not saved again, however the details are worded.
+      if (note && !skipped.includes(note) && !savedDetails.includes(note)) skipped.push(note);
       continue;
     }
     const reason = notAdded(party);
