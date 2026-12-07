@@ -32,5 +32,7 @@ test('a draft that fails is listed by the failures command with its cause', asyn
     questionId: added.id, outcome: 'failed', error: expect.stringContaining('could not'),
   });
   const failures = done(await pc.json('failures'));
-  expect(failures).toEqual([{ at: expect.any(String), what: 'draft', id: added.id, cause: drafted.error }]);
+  // the draft's own line, beside the lines of the replies the model service gave on the way (their text kept whole)
+  expect(failures).toContainEqual({ at: expect.any(String), what: 'draft', id: added.id, cause: drafted.error });
+  expect(failures.every((line: { cause: string }) => line.cause)).toBe(true);
 }, processTimeout * 4);
