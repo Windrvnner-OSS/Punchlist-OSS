@@ -28,6 +28,8 @@ function checksums(manifest) {
 
 function* payload(root, folder = '') {
   for (const entry of readdirSync(join(root, folder), { withFileTypes: true })) {
+    // A download in progress keeps its files in a working folder of its own (#1739).
+    if (!folder && entry.name.startsWith('.tmp-')) continue;
     const name = folder ? folder + '/' + entry.name : entry.name;
     if (entry.isDirectory()) yield* payload(root, name);
     else yield name;
