@@ -384,7 +384,9 @@ The code is in `src/backend/logRepository.ts` (files) and `src/backend/changeLog
 with a record's current versions in `changeLogHeads.ts` and the folding of drafts in `changeLogDrafts.ts`.
 The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 
-- **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files that are split per deal and capped at 1 MB each. No file is written by two PCs, so OneDrive never has to reconcile one. A line read twice counts once.
+- **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files
+  split per deal. An append that would take a nonempty file over 1 MB of UTF-8 starts a new file. No file is written
+  by two PCs, so OneDrive never has to reconcile one. A line read twice counts once.
 - **State depends on which lines are present, not on their order.** Each record is a graph of versions, and each version
   names the versions it was based on. Two current versions that differ are a clash, which is kept for a person to
   resolve; the app never picks one. A question's draft is written by the app, so it folds into a person's change rather
@@ -740,6 +742,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 A conversation belongs to one person and follows them between PCs. `src/backend/conversationLog.ts` keeps finished
 messages and suggestion facts in per-PC `talk-<install>-<n>.jsonl` files in the shared folder, with a copy on the PC.
+The next append starts a new segment if it would take a nonempty file over 1 MB of UTF-8.
 Each suggestion line records a proposal, a dismissal, or a model verdict for an answer and question ID. The log
 combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
 matches its wording. `ReadSuggestions` (`suggestions`) and `Chats` return the same kept entries with any live
@@ -796,15 +799,24 @@ meanwhile is kept; a process that stops between choosing a file and adding to it
 torn line left by a stopped process stays a line of its own; blank lines are skipped and a damaged line is numbered among the non-blank lines of its file. A read that finds a listed file deleted lists again.
 The oldest runs leave the totals once deleted.
 
-The file fingerprint cache (`hashes.json`: a table of folders, and one entry per file pointing at its folder with
-the file name, size, date and a base64url hash) is capped by
-`limits.fingerprintBytes` (100 MB by default). Over it, the oldest-learned fingerprints are left out when it is
-written, and their files are read and hashed again, and their folders indexed again, when next needed.
-
 `punchlist usage --format json` returns the full runs and totals by model, call kind and run. Use `--deal` and
 `--since` to filter. Without `--deal`, the opened deal does not narrow the log. Damaged lines are reported
 separately from the totals. Calls with no token counts are marked `unreported`. If an append fails, the run and
 its write error stay in memory until the folder runtime closes.
+
+### Failure log
+
+The local failure log is on by default (`debug.failureLog`) and is listed by `punchlist failures`. It keeps the
+service error text passed to it verbatim. The serialized log is limited to `debug.failureLogBytes` of UTF-8
+(20 MB by default).
+It removes the oldest entries first and shortens an oversized entry's error text at a code-point boundary.
+
+### File fingerprint cache
+
+The file fingerprint cache (`hashes.json`: a table of folders, and one entry per file pointing at its folder with
+the file name, size, date and a base64url hash) is capped by
+`limits.fingerprintBytes` (100 MB by default). Over it, the oldest-learned fingerprints are left out when it is
+written, and their files are read and hashed again, and their folders indexed again, when next needed.
 
 ## Tests
 

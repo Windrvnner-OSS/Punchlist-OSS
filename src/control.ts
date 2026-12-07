@@ -308,13 +308,14 @@ const SPEC = {
       1_000,
     ),
     failureLog: flag(
-      false,
-      'Keep a log of failed drafts, each with what the service itself said, so that nothing fails blind. ' +
-      'Read it with the failures command.',
+      true,
+      'Keep a debugging log on this PC with the error text reported by model calls. ' +
+      'Off stops new entries being added. Read it with the failures command.',
     ),
     failureLogBytes: count(
-      200_000,
-      'The most the failure log holds, in characters. Once it goes over, the oldest lines are trimmed.',
+      20_000_000,
+      'The most the failure log holds, in UTF-8 bytes. The oldest entries are removed first. ' +
+      'If one entry is too large on its own, its error text is shortened to fit.',
       1_000,
     ),
   },
@@ -350,7 +351,7 @@ const SPEC = {
       "The app's own stored or locally cached model files. The least recently used go first.",
       10),
     unzippedMB: count(100,
-      'Most megabytes (1,048,576 bytes) one part of a zip package (a Word, PowerPoint or Excel file) may unpack to, ' +
+      'Most mebibytes (1,048,576 bytes) one part of a zip package (a Word, PowerPoint or Excel file) may unpack to, ' +
         'and all the parts read from one Word or PowerPoint file together. A file over it is named as unread and ' +
         'read again on the next run, never saved as having no text.',
       1),

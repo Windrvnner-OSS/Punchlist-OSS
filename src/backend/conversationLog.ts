@@ -291,7 +291,7 @@ function logWriter(o: ConversationLogOptions, position: Position, log: ReturnTyp
       }));
       const text = out.map((line) => JSON.stringify(line)).join('\n') + '\n';
       const size = o.local.size(own());
-      if (size > 0 && size + text.length > limit) position.file++;
+      if (size > 0 && size + Buffer.byteLength(text) > limit) position.file++;
       // The PC copy is kept even when the shared folder refuses the write.
       const name = own();
       const refused = appendOwn(o.shared, o.local, name, text, true);

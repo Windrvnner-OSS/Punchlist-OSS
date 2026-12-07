@@ -25,6 +25,18 @@ const msg = (id: string, role: 'me' | 'ai', text: string, at: string, state: 'do
 class Refusing extends Mem { refuse = false; code = 'EACCES'; append(n: string, x: string) { if (this.refuse) throw Object.assign(new Error(this.code), { code: this.code }); super.append(n, x); } }
 
 describe('conversations in the synced folder', () => {
+  it('rotates before a multilingual message would exceed the UTF-8 segment size', async () => {
+    const local = new Tearing();
+    const shared = new Tearing();
+    const log = conversationLog({ shared, local, installId: 'pc', user: () => 'reader', clock, segmentBytes: 1_000 });
+    const first = msg('m1', 'me', 'first', clock());
+    const second = msg('m2', 'ai', '界😀'.repeat(110), clock());
+    expect((await log.save('all:c1', [first])).ok).toBe(true);
+    expect((await log.save('all:c1', [first, second])).ok).toBe(true);
+    expect(shared.list()).toEqual(['talk-pc-0.jsonl', 'talk-pc-1.jsonl']);
+    for (const file of shared.list()) expect(shared.size(file)).toBeLessThanOrEqual(1_000);
+  });
+
   it('a conversation started at the office carries on at home, and the office sees what was added', async () => {
     const shared = new Mem();
     const office = conversationLog({ shared, local: new Mem(), installId: 'office', user: () => 'adoe', clock });
