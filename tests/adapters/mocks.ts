@@ -454,6 +454,12 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const sentence = x.charAt(0).toUpperCase() + x.slice(1);
     return [{ at, text: /[.?!]$/.test(sentence) ? sentence : `${sentence}.` }];
   })),
+  // Stand-in for the fast model matching checklist items to workstreams: an item whose wording names a workstream is
+  // placed there; the real one is a model's judgment.
+  matchWorkstreams: (i) => gate(opts, 'matchWorkstreams', () => ({ matches: i.items.flatMap((item, at) => {
+    const named = i.workstreams.filter((name) => name !== 'Other').find((name) => key(item.text).includes(key(name)));
+    return named ? [{ at, workstream: named }] : [];
+  }) })),
   // Stand-in for the fast model phrasing questions for the counterparty: asks for what is needed, or about the finding
   phrase: (i) => gate(opts, 'phrase', () => i.items.map((x) => {
     const low = (t: string) => (/^[A-Z](?![A-Z])/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t).replace(/[.\s]+$/, '');

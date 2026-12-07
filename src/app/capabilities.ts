@@ -12,6 +12,7 @@ export interface Capabilities {
   readonly stop: boolean;
   readonly reword: boolean;
   readonly sameMeaning: boolean;
+  readonly matchWorkstreams: boolean;
   readonly qaLogs: boolean;
 }
 
@@ -27,6 +28,7 @@ export function capabilities(services?: OptionalServices): Capabilities {
     stop: !!services?.ai.stop,
     reword: !!services?.ai.reword,
     sameMeaning: !!services?.ai.sameMeaning,
+    matchWorkstreams: !!services?.ai.matchWorkstreams,
     qaLogs: !!services?.qaLogs,
   };
 }
