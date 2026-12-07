@@ -340,7 +340,13 @@ export interface DealProgress {
  * answer on. Only when both are zero was everything checked, and only then is `at` given; otherwise it is null and
  * the date of the last complete check stands. A backend that leaves `unchecked` out is taken to have checked everything.
  */
-export interface CheckSummary { at: string | null; items: number; findings: number; toReassess: number; newFindings: number; sample: { size: number; overturned: number } | null; offerDeep: boolean; unchecked?: { items: number; findings: number }; /** folders in the data room this PC could not open and no PC has read, as paths inside their deal folder: while there are any the check is not complete */ unread?: string[] }
+/**
+ * What a check came to. `checklistItems` is every item on the checklist. `itemsInRound` and `findingsInRound` are what
+ * this round went over: an item that already has a finding is checked through that finding, so it is not in
+ * `itemsInRound`, and findings with no item are in `findingsInRound`; a first pass or a check of what was left out goes
+ * over only some of the items. `unchecked` is the part of the round that got no usable answer.
+ */
+export interface CheckSummary { at: string | null; checklistItems: number; itemsInRound: number; findingsInRound: number; toReassess: number; newFindings: number; sample: { size: number; overturned: number } | null; offerDeep: boolean; unchecked?: { items: number; findings: number }; /** folders in the data room this PC could not open and no PC has read, as paths inside their deal folder: while there are any the check is not complete */ unread?: string[] }
 /** `at` is null until everything has been checked once. `offerDeep` is the spot check that overturned more than one in five, if the last check was a quick one and it did. */
 /**
  * Another PC working on a deal, as the person is told of it: the person signed in at it (`who`, as the model service's

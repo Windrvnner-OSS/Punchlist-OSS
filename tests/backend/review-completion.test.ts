@@ -79,7 +79,7 @@ describe('what is recorded and shown as checked', () => {
     const sources = [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }];
     await finding(bad.repo, 'f_1', 'Margin differs', { sources });
     const b = val(await bad.ai.checkAll({ dealId: 'd1' })); const b2 = val(await bad.ai.checkAll({ dealId: 'd1', deep: true }));
-    expect(b).toMatchObject({ at: null, items: 25, findings: 1, toReassess: 0, newFindings: 0, offerDeep: false, unchecked: { items: 25, findings: 1 } }); expect(b2).toMatchObject({ at: null, unchecked: { items: 25, findings: 1 } }); expect(val(await bad.ai.checked('d1')).at).toBeNull();
+    expect(b).toMatchObject({ at: null, itemsInRound: 25, findingsInRound: 1, toReassess: 0, newFindings: 0, offerDeep: false, unchecked: { items: 25, findings: 1 } }); expect(b2).toMatchObject({ at: null, unchecked: { items: 25, findings: 1 } }); expect(val(await bad.ai.checked('d1')).at).toBeNull();
   });
 
   it('documents that cannot be found on this PC are not read: no model is asked without them, nothing is recorded as satisfied against them, and an answer says so', async () => {

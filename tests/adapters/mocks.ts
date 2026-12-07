@@ -513,8 +513,8 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     // chosen items are rechecked alone: the deal's own check and its record are not touched
     if (i.items) {
       const none = { items: 0, findings: 0 };
-      const summary = { findings: 0, toReassess: 0, newFindings: 0, sample: null, offerDeep: false };
-      return { at: null, items: i.items.length, ...summary, unchecked: none };
+      const summary = { findingsInRound: 0, toReassess: 0, newFindings: 0, sample: null, offerDeep: false };
+      return { at: null, checklistItems: i.items.length, itemsInRound: i.items.length, ...summary, unchecked: none };
     }
     const want = ((globalThis as any).__check ?? {}) as { mark?: number; spot?: { size: number; overturned: number }; unchecked?: { items: number; findings: number }; unread?: string[] };
     const open = repo ? (await storedFindings(repo, i.dealId)).filter((f) => f.status === 'open') : []; let toReassess = 0;
@@ -531,11 +531,11 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const offerDeep = !!sample && sample.size > 0 && sample.overturned / sample.size > 0.2;
     // a check that could not check everything does not count as one: the date stays where it was
     // what it left out is remembered, so the page can offer to check only that; the mock's documents never change
-    if (want.unchecked && (want.unchecked.items || want.unchecked.findings)) { mockChecked.set(i.dealId, { ...(mockChecked.get(i.dealId) ?? { at: null, offerDeep: null }), left: { ...want.unchecked, at, changed: false } }); return { at: null, items: 0, findings: open.length, toReassess, newFindings: 0, sample, offerDeep, unchecked: want.unchecked, ...(want.unread?.length ? { unread: want.unread } : {}) }; }
+    if (want.unchecked && (want.unchecked.items || want.unchecked.findings)) { mockChecked.set(i.dealId, { ...(mockChecked.get(i.dealId) ?? { at: null, offerDeep: null }), left: { ...want.unchecked, at, changed: false } }); return { at: null, checklistItems: 0, itemsInRound: 0, findingsInRound: open.length, toReassess, newFindings: 0, sample, offerDeep, unchecked: want.unchecked, ...(want.unread?.length ? { unread: want.unread } : {}) }; }
     // a folder in the data room this PC could not open and no PC has read: not complete, so the date stays
-    if (want.unread?.length) return { at: null, items: 0, findings: open.length, toReassess, newFindings: 0, sample, offerDeep, unchecked: { items: 0, findings: 0 }, unread: want.unread };
+    if (want.unread?.length) return { at: null, checklistItems: 0, itemsInRound: 0, findingsInRound: open.length, toReassess, newFindings: 0, sample, offerDeep, unchecked: { items: 0, findings: 0 }, unread: want.unread };
     mockChecked.set(i.dealId, { at, offerDeep: offerDeep ? sample : null, left: null });
-    return { at, items: 0, findings: open.length, toReassess, newFindings: 0, sample, offerDeep, unchecked: { items: 0, findings: 0 } };
+    return { at, checklistItems: 0, itemsInRound: 0, findingsInRound: open.length, toReassess, newFindings: 0, sample, offerDeep, unchecked: { items: 0, findings: 0 } };
   }); },
   checked: async (dealId) => ok(mockChecked.get(dealId) ?? { at: null, offerDeep: null }),
   progress: (dealId) => settled(async () => {

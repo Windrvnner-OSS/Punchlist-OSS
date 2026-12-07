@@ -26,7 +26,7 @@ it(`Check again on ${N.toLocaleString('en-US')} items and their findings takes s
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
   const t = performance.now(); const r = val(await s.ai.checkAll({ dealId: 'd1' })); const ms = performance.now() - t;
-  expect(r).toMatchObject({ items: N - 50, findings: 50, unchecked: { items: 0, findings: 0 } });
+  expect(r).toMatchObject({ itemsInRound: N - 50, findingsInRound: 50, unchecked: { items: 0, findings: 0 } });
   // 1,950 looks and 50 findings passed: a flat 5 are spot-checked
   expect(r.sample).toEqual({ size: 5, overturned: 0 });
   expect(ms).toBeLessThan(BUDGET_MS);

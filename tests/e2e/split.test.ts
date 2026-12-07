@@ -250,7 +250,7 @@ describe('two PCs share a deal\'s checks', () => {
         const fullsBefore = logOf(p.sync.A, p.dealId).filter((l) => l.full).length;
         const asks = both ? [p.A.backend.ai.checkAll!({ dealId: p.dealId }), p.B.backend.ai.checkAll!({ dealId: p.dealId })] : [p.A.backend.ai.checkAll!({ dealId: p.dealId })];
         const rs = (await Promise.all(asks)).map((r) => val(r));
-        for (const r of rs) expect(r).toMatchObject({ at: null, items: 30, unchecked: { items: 1, findings: 0 } });
+        for (const r of rs) expect(r).toMatchObject({ at: null, itemsInRound: 30, unchecked: { items: 1, findings: 0 } });
         await allEnded(p); expect(logOf(p.sync.A, p.dealId).filter((l) => l.full).length).toBe(fullsBefore);
         const ends = [...view(logOf(p.sync.A, p.dealId)).rounds.values()].map((x) => `${x.def.kind}:${x.end?.kind}`).sort();
         expect(ends.filter((e) => e.endsWith(':done'))).toEqual(['first:done', 'quick:done']); expect(ends.filter((e) => !e.endsWith(':done')).every((e) => e === 'quick:merged')).toBe(true);   // one first pass and one check: the two asks shared it (if both opened one at once, one was merged into the other)
@@ -270,7 +270,7 @@ describe('two PCs share a deal\'s checks', () => {
       val(await p.A.store.dispatch(DeleteFinding, { dealId: p.dealId, findingId: fs2[0].id }));
       val(await p.A.store.dispatch(SetFindingStatus, { dealId: p.dealId, findingId: fs2[1].id, status: 'closed' }));
       gate!(); p.svcA.set({ finding: (n) => n === 2 || n === 7 });
-      const r = val(await ask); expect(r.findings).toBe(2);
+      const r = val(await ask); expect(r.findingsInRound).toBe(2);
       const lines = logOf(p.sync.A, p.dealId); expect(lines.some((l) => l.skipped?.key === `finding:${fs2[0].id}`)).toBe(true); expect(lines.some((l) => l.skipped?.key === `finding:${fs2[1].id}`)).toBe(false);
       expect(p.svcA.calls.some((c) => c.prompt.includes('a person has closed it') && c.prompt.includes(fs2[1].title))).toBe(true);
       expect([...view(lines).rounds.values()].every((x) => x.end?.kind === 'done')).toBe(true);
@@ -306,7 +306,7 @@ describe('two PCs share a deal\'s checks', () => {
       await until('the laptop to have done some of the deep check', () => checks(p.svcB).length >= 1);
       stuck = true; p.net.pause('ba');
       const r = val(await Promise.race([a, new Promise<never>((_, no) => setTimeout(() => no(new Error(`the check did not end. Office sees: ${state(p, 'A')}. Laptop sees: ${state(p, 'B')}`)), 25000))]));
-      expect(r).toMatchObject({ items: 100, unchecked: { items: 0, findings: 0 } }); expect(r.at).not.toBeNull();
+      expect(r).toMatchObject({ itemsInRound: 100, unchecked: { items: 0, findings: 0 } }); expect(r.at).not.toBeNull();
     } finally { await p.close(); }
   }, 60000);
 
@@ -402,7 +402,7 @@ describe('two PCs share a deal\'s checks', () => {
       const n = checks(p.svcB).length; await new Promise((r) => setTimeout(r, FAST.lapse! + 300)); expect(checks(p.svcB).length).toBeLessThanOrEqual(n + 1);   // it takes nothing over while out of touch
       p.touch.B = true; p.net.resume(); const ra = val(await a); await allEnded(p);
       expect(ra.unchecked).toEqual({ items: 0, findings: 0 });
-      const told = val(await p.B.backend.ai.checked!(p.dealId)); expect(told.ended?.summary).toMatchObject({ items: 100 }); expect(val(await p.B.backend.ai.checked!(p.dealId)).ended).toBeUndefined();   // told once
+      const told = val(await p.B.backend.ai.checked!(p.dealId)); expect(told.ended?.summary).toMatchObject({ itemsInRound: 100 }); expect(val(await p.B.backend.ai.checked!(p.dealId)).ended).toBeUndefined();   // told once
     } finally { await p.close(); }
   }, 60000);
 
@@ -422,7 +422,7 @@ describe('two PCs share a deal\'s checks', () => {
       p.touch.A = true; p.touch.B = true; p.net.resume();
       const told: { a?: unknown; b?: unknown } = {};
       await until('both to be told', async () => { told.a ??= val(await p.A.backend.ai.checked!(p.dealId)).ended; told.b ??= val(await p.B.backend.ai.checked!(p.dealId)).ended; return !!told.a && !!told.b; }, 30000);
-      expect(told.a).toEqual(told.b); expect((told.a as any).summary).toMatchObject({ items: 100, unchecked: { items: 0, findings: 0 } });
+      expect(told.a).toEqual(told.b); expect((told.a as any).summary).toMatchObject({ itemsInRound: 100, unchecked: { items: 0, findings: 0 } });
     } finally { await p.close(); }
   }, 60000);
 
@@ -490,7 +490,7 @@ describe('two PCs share a deal\'s checks', () => {
         if (away) { p.touch.B = false; p.net.pause('both'); }
         const b = p.B.backend.ai.checkAll!({ dealId: p.dealId });
         if (!away) {
-          const r = val(await b); await a; await allEnded(p); expect(r).toMatchObject({ items: 40 });
+          const r = val(await b); await a; await allEnded(p); expect(r).toMatchObject({ itemsInRound: 40 });
           const kinds = [...roundsOf(p.sync.A, p.dealId).values()].map((x) => `${x.def.kind}:${x.end?.kind}`); expect(kinds).toEqual(['first:done', 'quick:done']);
           expect(logOf(p.sync.A, p.dealId).some((l) => l.wanted)).toBe(true);
         } else {
@@ -560,7 +560,7 @@ describe('two PCs share a deal\'s checks', () => {
       off = true;
       const at = Date.now();
       const r = q.A.backend.ai.checkAll!({ dealId: q.dealId, deep: true });
-      expect(val(await r)).toMatchObject({ items: 30, unchecked: { items: 0, findings: 0 } });
+      expect(val(await r)).toMatchObject({ itemsInRound: 30, unchecked: { items: 0, findings: 0 } });
       expect(Date.now() - at).toBeGreaterThan(FAST.giveUp!);                       // the rest did outlast the wait
     } finally { await q.close(); }
   }, 90000);

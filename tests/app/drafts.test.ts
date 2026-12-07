@@ -376,7 +376,7 @@ describe('a check asked for while this PC was out of sync', () => {
     const asked: { deep?: boolean; only?: string }[] = []; let told = 0;
     const { store } = make({
       checked: async () => ok({ at: null, offerDeep: null, ...(told++ ? {} : { ended: { restart: 'deep' as const } }) }),   // told once, as the backend does
-      checkAll: async (i) => { asked.push({ deep: i.deep, ...(i.only ? { only: i.only } : {}) }); return ok({ at: '2026-11-15T10:00:00.000Z', items: 1, findings: 0, toReassess: 0, newFindings: 0, offerDeep: false } as any); },
+      checkAll: async (i) => { asked.push({ deep: i.deep, ...(i.only ? { only: i.only } : {}) }); return ok({ at: '2026-11-15T10:00:00.000Z', itemsInRound: 1, findingsInRound: 0, toReassess: 0, newFindings: 0, offerDeep: false } as any); },
     });
     await store.boot(); await store.dispatch(CreateDeal, { name: 'Datum', folders: [] }); const dealId = Object.keys(store.get().deals)[0];
     await store.refreshChecked(dealId); await sleep(10);

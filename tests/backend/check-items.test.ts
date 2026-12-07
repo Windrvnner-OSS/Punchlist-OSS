@@ -41,7 +41,7 @@ it('rechecking 3 chosen items of 2,000 judges only those 3 and changes nothing e
   const callsBefore = s.agentCalls.length;
   const askedBefore = s.calls.length;
   const result = val(await s.ai.checkAll({ dealId: 'd1', items: chosen }));
-  expect(result).toMatchObject({ items: 3, findings: 0, unchecked: { items: 0, findings: 0 } });
+  expect(result).toMatchObject({ itemsInRound: 3, findingsInRound: 0, unchecked: { items: 0, findings: 0 } });
   // only the chosen items were read, the gap among them (point 20) searched for again on unchanged documents
   const asked = [...s.agentCalls.slice(callsBefore), ...s.calls.slice(askedBefore)];
   expect(numbersIn(asked)).toEqual(new Set([7, 20, 1999]));
@@ -82,7 +82,7 @@ it('rechecking an item whose finding is open checks that finding, and no other',
   const before = s.verifyCalls.length;
   const result = val(await s.ai.checkAll({ dealId: 'd1', items: [three.id] }));
   // one piece: the item's finding, as a deep check reads it; point 9's finding is not read
-  expect(result).toMatchObject({ items: 0, findings: 1, unchecked: { items: 0, findings: 0 } });
+  expect(result).toMatchObject({ itemsInRound: 0, findingsInRound: 1, unchecked: { items: 0, findings: 0 } });
   const asked = s.verifyCalls.slice(before).map((c) => c.prompt).join('\n');
   expect(asked).toContain('point 3 about');
   expect(asked).not.toContain('point 9 about');

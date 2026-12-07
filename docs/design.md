@@ -83,6 +83,10 @@ finding. Nothing else changes: other items, the date of the last check and the o
 were. The result gives the summary and `standing`, the rows of the chosen items. An id the deal does not have is refused
 by name, and `--deep` or `--only-left` with items is refused.
 
+The check summary keeps three counts apart. `checklistItems` is every item on the checklist. `itemsInRound` and
+`findingsInRound` are what this check went over: an item that already has a finding is checked through that finding,
+so it counts under `findingsInRound`, not `itemsInRound`, and a check of only what was left out goes over only those.
+
 ## Host lifecycle
 
 `stop host` stops accepting work, waits for pending writes to be saved, and stops the local host.
