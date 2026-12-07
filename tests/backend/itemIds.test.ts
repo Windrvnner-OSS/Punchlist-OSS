@@ -3,6 +3,7 @@
 // by an id it was not shown is asked again (#1162).
 import { describe, expect, it } from 'vitest';
 import { itemId } from '../../src/domain/checklist';
+import { MemoryFailures } from '../adapters/failures';
 import { tokensOf } from '../../src/backend/limits';
 import { control } from '../../src/control';
 import {
@@ -110,6 +111,21 @@ describe('phrasing names each point by its record id (#1162)', () => {
   it('keeps a question whose words name an id the call showed', async () => {
     const { out } = await phrase((_n, c) => replyWith(c, (id) => (id === FINDING ? `Q2, as for ${permitId}` : 'Q1')));
     expect(out).toEqual(['Q1', `Q2, as for ${permitId}`]);
+  });
+
+  it('keeps a cut-off reply naming an id the call did not show, as it came, with the model', async () => {
+    const failures = new MemoryFailures();
+    const other = itemId('d1', 'An item of another list');
+    const text = JSON.stringify({ items: [{ id: other, text: 'Q1' }, { id: permitId, text: 'cut o' }] });
+    const cut = Object.assign(new Error('cut'), { code: 'cutoff', text });
+    const s = setup((c) => {
+      if (!isPhrase(c)) return {};
+      throw cut;
+    }, {}, { shared: new Mem(), installId: 'pc', failures });
+    await s.ai.phrase!({ dealId: 'd1', items: points });
+    expect(failures.lines[0]).toMatchObject({
+      what: 'rejected reply (cut off)', reply: text, cause: expect.stringContaining(other),
+    });
   });
 
   it('keeps nothing from a reply whose words name an id the call did not show, once its tries run out', async () => {

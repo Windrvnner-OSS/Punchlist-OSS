@@ -1,0 +1,31 @@
+// @vitest-environment node
+// A reply the app cannot use is kept once for every try, with the model that wrote it and the reply as it came, so
+// the failure log can say why a call failed. A reword call stands in for any call that reads JSON.
+import { describe, expect, it } from 'vitest';
+import { setup, Mem, type Call } from './reviewKit';
+import { MemoryFailures } from '../adapters/failures';
+
+const reword = async (script: (c: Call) => unknown) => {
+  const failures = new MemoryFailures();
+  const s = setup(script, {}, { shared: new Mem(), installId: 'pc', failures });
+  const result = await s.ai.reword!({ items: ['Item 1 is in place'] });
+  return { failures: failures.lines, result };
+};
+
+describe('replies that cannot be used', () => {
+  it('keeps an empty reply once for each try, and nothing more', async () => {
+    const { failures, result } = await reword(() => '');
+    expect(result.ok).toBe(false);
+    expect(failures.map((line) => line.what)).toEqual(['rejected reply', 'rejected reply', 'rejected reply']);
+    expect(failures.every((line) => line.reply === '' && /^\S+ \(.+\): /.test(line.cause))).toBe(true);
+  });
+
+  it('keeps a reply that is not JSON as it came, and what repair gave, with the model', async () => {
+    const { failures } = await reword((c) => (c.prompt.includes('Propose new wording') ? 'Sorry, I cannot.' : 'No.'));
+    expect(failures.map((line) => [line.what, line.reply])).toEqual([
+      ['unreadable reply', 'Sorry, I cannot.'],
+      ['unreadable reply (after repair)', expect.any(String)],
+    ]);
+    expect(failures[0].cause).toMatch(/^\S+ \(.+\): The reply could not be read as JSON\.$/);
+  });
+});

@@ -63,7 +63,7 @@ export function issuesListReplies(
       // A shown-ID check applies to the whole retained prefix, just as it does to a complete reply (#1162).
       const prefix = JSON.stringify({ points });
       const said = unusable(prefix);
-      if (said) kept(prefix, said, input.model);
+      if (said) kept((error as IssueCutoff).text ?? prefix, said, input.model);
       return said ? [] : points;
     }
   }

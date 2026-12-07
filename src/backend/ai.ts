@@ -974,7 +974,10 @@ export function nodeAi(o: AiOptions) {
     if (jsonEnd(raw, 'items') === 'open') cut = true;
     // a reply still naming an id it was not shown when its tries ran out brings nothing: the part fails (#1162)
     const none = new Map<number, string>();
-    if (namesUnshown(reply, cut, unusable)) return { got: none, cut: false, why: phraseWhy(false, null) };
+    const said = namesUnshown(reply, cut, unusable);
+    // a whole reply was kept by `complete`, try by try; one cut off never reached its check, so it is kept here
+    if (said && cut) keptRejection('rejected reply (cut off)', 'phrase', model, raw, said);
+    if (said) return { got: none, cut: false, why: phraseWhy(false, null) };
     const got = phraseGot(phraseEntries(reply, ids), cut);
     return { got, cut, why: got.size ? '' : phraseWhy(cut, reply) };
   }
@@ -1131,7 +1134,9 @@ export function nodeAi(o: AiOptions) {
     const read = await usableJson<T>(raw, keys, input.unusable);
     // an unusable reply was kept by `complete`, try by try; one that is not JSON is kept here, with what repair gave
     if (read.got || read.unusable) return read.got;
-    if (!fix || !String(raw ?? '').trim()) return keptUnread(input, raw);
+    // an empty reply was kept by `complete`, try by try
+    if (!String(raw ?? '').trim()) return null;
+    if (!fix) return keptUnread(input, raw);
     let fixed: string;
     try {
       fixed = await repairJson(input.model, raw, keys, shape);
@@ -1148,11 +1153,13 @@ export function nodeAi(o: AiOptions) {
   async function readRepaired<T>(input: Ask, keys: string[], raw: string, fixed: string): Promise<T | null> {
     const again = await usableJson<T>(fixed, keys, input.unusable);
     if (again.unusable) keptRejection('rejected reply', input.kind, input.model, fixed, again.unusable);
-    return again.got ?? (again.unusable ? null : keptUnread(input, raw));
+    if (again.got || again.unusable) return again.got;
+    keptUnread(input, raw);
+    return keptUnread(input, fixed, 'unreadable reply (after repair)');
   }
   /** a reply that could not be read as the JSON asked for, even after repair: kept as it came, and no answer */
-  function keptUnread(input: Ask, raw: string): null {
-    keptFailure('unreadable reply', input.kind, unreadReply(input.model, String(raw ?? '')));
+  function keptUnread(input: Ask, raw: string, what = 'unreadable reply'): null {
+    keptFailure(what, input.kind, unreadReply(input.model, String(raw ?? '')));
     return null;
   }
   /**
@@ -1194,7 +1201,8 @@ export function nodeAi(o: AiOptions) {
   async function refuseUnusable(r: Conversed, input: Pick<Talk, 'unusable' | 'model' | 'kind' | 'conversation'>) {
     const said = input.unusable ? await input.unusable(checkedText(r)) : false;
     if (!said) return;
-    // a turn inside a kept conversation is not asked again here, so its refusal is kept now; any other was kept try by try
+    // a turn inside a kept conversation is not asked again here, so its refusal is kept now; any other was kept
+    // try by try in `converse`
     if (!refusalKept.has(r)) {
       keptRejection('rejected reply (kept conversation)', input.kind, input.model, checkedText(r), said);
     }
@@ -1271,17 +1279,33 @@ export function nodeAi(o: AiOptions) {
     // an empty turn inside a conversation: failed, not answered. The chat asks it again as a new conversation (agent.ts;
     // decisions: Retries), since only a turn that begins one is asked again here
     if (!got && input.conversation && !String(r.text ?? '').trim() && !r.calls?.length) {
+      // a turn inside a kept conversation never reaches `converse`'s tries, so its empty reply is kept here
+      keptRejection('empty reply (kept conversation)', input.kind, input.model, '', true);
       throw namedFailure(new Error('The reply was empty.'), input.model);
     }
     if (got || !String(r.text ?? '').trim()) return out(r, got);
+    return sentBackOnce(input, keys, shape, r);
+  }
+  /**
+   * A turn whose reply is not the JSON asked for is sent back once in its conversation, to be sent again as valid JSON.
+   * What cannot be used after that is kept, as it came, and gives no reply.
+   */
+  async function sentBackOnce(input: Talk, keys: string[], shape: string, r: Conversed) {
+    const unread = (text: string, what: string) => keptFailure(what, input.kind, unreadReply(input.model, text));
     try {
       const f = await converse({ kind: 'fix', model: input.model, conversation: r.conversation, prompt: `Your reply cannot be read as one JSON object in this shape: ${shape}. Send it again as valid JSON, changing nothing else.`, ...(input.tools ? { tools: input.tools } : {}) });
       if (unfinished(f.text ?? '')) throw cutReply(cutOff('The repaired reply stopped before its end', f.text), keys);   // a cut repair is never shown either
       await refuseUnusable(f, { ...input, kind: 'fix', conversation: r.conversation });
-      return out(f, replyOf(f, keys), f.tokens ?? r.tokens);
+      const fixed = replyOf(f, keys);
+      if (!fixed) {
+        unread(String(r.text ?? ''), 'unreadable reply');
+        unread(String(f.text ?? ''), 'unreadable reply (after repair)');
+      }
+      return out(f, fixed, f.tokens ?? r.tokens);
     } catch (e) {
       if (unreachable(e)) throw e;
       keptFailure('json reply retry', input.kind, e);
+      unread(String(r.text ?? ''), 'unreadable reply');
       return out(r, null);
     }
   }
@@ -2460,7 +2484,7 @@ export function nodeAi(o: AiOptions) {
     if (!got.length) return null; sent = got;
     const out: NonNullable<Checked> = Object.assign(new Map<string, Seen>(), { docs: got.map((s) => s.rec.docId) });
     // a reply cut off at the length limit keeps the items that came back whole: the caller asks about the rest in smaller parts
-    let reply: { items?: unknown } | null; let cut = false;
+    let reply: { items?: unknown } | null; let cut = false; let cutText: string | undefined;
     const unusable = checkUnusable(sent, items, listedHandles);
     try {
       // a reply naming a document it was not given, or an item it was not shown, is asked again (#1162)
@@ -2470,13 +2494,23 @@ export function nodeAi(o: AiOptions) {
       };
       reply = await askJson<{ items?: unknown }>(asked, ['items'], undefined, fix && !redo);
     }
-    catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
+    catch (e) {
+      if (!isCutOff(e)) throw e;
+      cut = true;
+      cutText = (e as { text?: string }).text;
+      reply = (e as { partial?: { items?: unknown } | null }).partial ?? null;
+    }
     if (cut && !reply) return Object.assign(out, { cut: items });
     if (!reply || !reply.items || typeof reply.items !== 'object') return out;
     const all = checkRows(reply.items);
     const rows = cut ? all.slice(0, -1) : all;                                     // the last item before a cut may itself be cut short
     // Complete rows before a cut must meet the same reply checks as a whole response (#1162).
-    if (cut && unusable(JSON.stringify({ items: rows }))) return out;
+    const prefix = JSON.stringify({ items: rows });
+    const said = cut && unusable(prefix);
+    if (said) {
+      keptRejection('rejected reply (cut off)', quick ? 'glance' : 'check', model, cutText ?? prefix, said);
+      return out;
+    }
     for (const r of rows) {
       const it = items.find((x) => x.id === r?.id);
       if (!it || out.has(it.id)) continue;
@@ -4392,11 +4426,13 @@ export function nodeAi(o: AiOptions) {
     const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, unusable };
     let reply: { affected?: unknown } | null;
     let cut = false;
+    let cutText: string | undefined;
     try {
       reply = await askJson<{ affected?: unknown }>(input, ['affected']);
     } catch (e) {
       if (!isCutOff(e)) throw e;
       cut = true;
+      cutText = (e as { text?: string }).text;
       reply = (e as { partial?: { affected?: unknown } | null }).partial ?? null;
     }
     const unread = () => Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
@@ -4405,7 +4441,10 @@ export function nodeAi(o: AiOptions) {
     const whole = cut ? pairs.slice(0, -1) : pairs;
     const prefix = JSON.stringify({ affected: whole });
     const said = cut && await unusable(prefix);
-    if (said) { keptRejection('rejected reply (cut off)', 'affects', model, prefix, said); throw unread(); }
+    if (said) {
+      keptRejection('rejected reply (cut off)', 'affects', model, cutText ?? prefix, said);
+      throw unread();
+    }
     return affectedPart(part, these, whole, cut);
   }
   /** what the pairs of an affects reply say, by place in `these`; with `cut`, only the targets they name */
