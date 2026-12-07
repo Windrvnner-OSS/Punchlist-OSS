@@ -524,6 +524,14 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   Folder listings and searches show one clue block per family. Each block includes every draft's name, folder, and
   the model's reading of the version and date inside it, with file dates and properties as supporting clues. The
   model weighs these unranked clues. A read of a different draft names the person's chosen current when one exists.
+- **Parallel agent runs** (`src/backend/modelGate.ts`, `askInOrder.ts`). The check agent's runs for one round batch, and the
+  memo's risk write-ups, are asked together up to `limits.modelAtOnce`. `askInOrder` takes a permit from the PC's gate for
+  each ask (the caller does its own work, so the usage log and sign-in stores stay attributed), and places each result one
+  at a time in the original order. A run that fails starts no new run; the runs that finished are still placed and the lowest
+  failed part's error is thrown; a `place` that throws (a stale batch) throws at once. Each connector reports a busy reply
+  to the gate (`modelGate.throttled`), which halves its limit once per burst and holds new starts for the retry wait; 25 runs
+  with no busy reply raise it by one, at most once a minute. Claims, the per-deal lane and the round guard are unchanged.
+  The standard model's reads (`settleOwn`) share per-model sizing state, so they stay serial inside `place`.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
   `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool
   declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is

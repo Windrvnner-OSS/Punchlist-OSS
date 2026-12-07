@@ -486,6 +486,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   in a log kept on each PC; nothing is estimated and no price is applied. (#1739)
 - Decision: Token logging has one switch in the control file, `debug.usageLog`, on by default. Off, no run is written to
   the log. (#1739)
+- Decision: The check agent's runs and the deal memo's risk write-ups go together, up to `limits.modelAtOnce` (default 4)
+  at a time on each PC; what each run found is written in order. The standard model's reads of cited documents stay one
+  at a time. (#1996)
+- Decision: A busy reply from any model connector halves the limit once for a burst of replies and holds new runs back for
+  the wait the service named (at most a minute, else 2 seconds); after 25 runs with no busy reply the limit rises by one,
+  no more than once a minute, back up to `limits.modelAtOnce`. (#1996)
 - Decision: The usage log (`debug.usageLogBytes`, 20 MB, numbered files) and the file fingerprint cache
   (`limits.fingerprintBytes`, 100 MB) each have one global cap per PC and drop the oldest entries first; synced and
   undo records and damaged-file copies are never trimmed, and entries are stored shorter with every field kept. (#1739)
