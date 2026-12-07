@@ -45,3 +45,15 @@ it('fences the source label in a checklist retry reason', async () => {
   const prompt = checkPrompt('these documents', [item], false, new Map([[item.id, { why: why! }]]));
   expectFencedEvidence(prompt, doc, `${doc}, p. 1`);
 });
+
+it('asks for the party each cited place is about only when a scope rule is given', () => {
+  const items = [{ id: 'item', text: 'ESG policies and reporting' }];
+  const rule = 'The target is Acme Foods Ltd. A document about another party does not satisfy it.';
+  const scoped = checkPrompt('these documents', items, false, undefined, rule);
+  expect(scoped).toContain(rule);
+  expect(scoped).toContain('"about"');
+  expect(scoped).toMatch(/finding.s "sources".*"about"/);
+  const plain = checkPrompt('these documents', items, false);
+  expect(plain).not.toContain('"about"');
+  expect(checkPrompt('these documents', items, true, undefined, rule)).not.toContain('"about"');
+});
