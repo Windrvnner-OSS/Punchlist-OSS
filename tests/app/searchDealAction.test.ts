@@ -29,7 +29,7 @@ type Made = Awaited<ReturnType<typeof twoDeals>>;
 const search = (made: Made, input: { query: string; page?: number }, dealId = made.first) =>
   SearchDeal.run(made.store, { dealId, ...input });
 
-// Every test in the group below builds two deals of 150 findings and 2,000 questions: 2.3 to 3.4 s each on a quiet
+// Every test in the group below builds two deals of 150 findings and 2,000 questions: 1.3 to 3.5 s each on a quiet
 // machine, and 5.2 s on a loaded CI runner against vitest's 5 s default (#131). The tests in that group wait longer.
 const TWO_DEALS_DEADLINE_MS = 20_000;
 
