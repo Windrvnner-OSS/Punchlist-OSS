@@ -1212,7 +1212,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     const w = await b.docs.wanted('d1', [idOf(NOTES)]); await expect(b.keeper.ensure(w)).rejects.toThrow(/different converter \(stand-in\) than this PC has \(another\)/); expect(other.calls).toEqual([]);
     await indexAll(b, vdr); expect(b.docs.records('d1')[0]).toMatchObject({ pages: 3, via: 'stand-in' }); expect(other.calls).toEqual([]);        // and indexing there does not quietly redo it
     expect(val(await a.docs.page('d1', { doc: 'Notes.docx', docId: idOf(NOTES) }, 'p. 2'))).toMatchObject({ kind: 'pdf', page: 2 });
-    expect(libreOfficeConverter().id).toBe('libreoffice');
+    expect(libreOfficeConverter({ soffice }).id).toBe('libreoffice');
   });
 
   it("says every draft's date and folder without choosing a current draft", async () => {

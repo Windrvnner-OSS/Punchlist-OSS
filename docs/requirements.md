@@ -382,7 +382,8 @@ Set the following in the control file:
 
 ## 3. Build and connect
 
-1. Install Node.js 22 and LibreOffice. On Windows use the standard LibreOffice installation path.
+1. Install Node.js 22. LibreOffice is used from the copy bundled in the install home when there is one; otherwise
+   install LibreOffice at its standard path (on Windows `C:\Program Files\LibreOffice`) or put `soffice` on PATH.
 2. Set `firm.name` and the model configuration in `src/control.ts`.
 3. Run `npm ci`, then `npm run cli:build`.
 4. Run `node dist-cli/punchlist.mjs --help` to check the build. For the commands below, use that entry point or set up
