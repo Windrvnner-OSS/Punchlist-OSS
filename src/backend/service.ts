@@ -122,6 +122,8 @@ export class StandInService implements ModelService {
    */
   reports?: (input: StandInInput) => string | Promise<string>;
   private n = 0;
+  /** the conversation whose turn `converse` is handing to `complete` */
+  private turnOf?: string;
   constructor(
     public script: (input: StandInInput) => string | Promise<string> = () => '',
     public who = 'adoe',
@@ -147,7 +149,8 @@ export class StandInService implements ModelService {
     if (this.usageOf) report?.(this.usageOf(input));
     const files = (input.files ?? []).map((id) => { const f = this.files.get(id); if (!f) throw new Error(`no such file in the store: ${id}`); return { id, name: f.name, text: new TextDecoder().decode(f.bytes) }; });
     const { prompt } = withJoinedShared(input, recordPromptChars);
-    const shown = { ...input, prompt, files };
+    const shown: StandInInput = { ...input, prompt, files, ...(this.turnOf ? { conversation: this.turnOf } : {}) };
+    this.turnOf = undefined;
     if (isReportAsk(prompt)) return this.reports ? this.reports(shown) : NO_REPORTS;
     return this.script(shown);
   }
@@ -172,6 +175,7 @@ export class StandInService implements ModelService {
     const prompt = [...(input.results ?? []).map((r) => r.text), input.prompt].filter(Boolean).join('\n\n');
     const system = c.system ? { system: c.system } : {};
     const asked = { model: input.model, ...system, prompt, ...(input.files ? { files: input.files } : {}) };
+    this.turnOf = id;
     const text = await this.complete(asked, report);
     c.said.push(prompt, text);
     const tokens = Math.round([c.system ?? '', ...c.said].join('').length * this.tokensPerChar);
@@ -184,6 +188,8 @@ export class StandInService implements ModelService {
 /** what the stand-in's script is asked */
 interface StandInInput extends Omit<CompleteInput, 'files'> {
   files: { id: string; name: string; text: string }[];
+  /** the kept conversation this call is a turn of, so a script can tell runs that go together apart (parallel checks) */
+  conversation?: string;
 }
 
 /**

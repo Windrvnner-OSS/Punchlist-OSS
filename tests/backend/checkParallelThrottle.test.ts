@@ -1,0 +1,37 @@
+// @vitest-environment node
+// A busy reply from the service lowers how many of the check agent's runs go together, and the check still settles
+// every item (parallel checks, #1996). The gate itself is tested in modelGate.test.ts.
+import { expect, it } from 'vitest';
+import { modelGate } from '../../src/backend/modelGate';
+import { deal, doc, itemsIn, OK, setup, val } from './reviewKit';
+
+const MANY = Array.from({ length: 400 }, (_v, i) => ({ id: `m${i}`, text: `Lock-up point ${i}` }));
+const DOCS = { d1: [doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] })] };
+
+it('runs go together up to four, then two once the service says it is busy, and every item is settled', async () => {
+  const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), DOCS, {
+    checklist: () => ({ broad: MANY, product: [], sector: [] }),
+  });
+  let running = 0;
+  let started = 0;
+  let peakBefore = 0;
+  let peakAfter = 0;
+  const answer = s.svc.script;
+  s.svc.script = async (input) => {
+    if (!/This is turn 1 of/.test(input.prompt) || !input.system?.includes('You are checking a batch')) return answer(input);
+    const mine = ++started;
+    running++;
+    // the service says it is busy as the eighth run begins; runs that began before it drain, so count from the 30th
+    if (mine === 8) modelGate.throttled(0);
+    if (mine < 8) peakBefore = Math.max(peakBefore, running);
+    if (mine >= 30) peakAfter = Math.max(peakAfter, running);
+    await new Promise((resolve) => setTimeout(resolve, 3));
+    running--;
+    return answer(input);
+  };
+  await deal(s.repo);
+  expect(val(await s.ai.firstPass('d1')).unsettled).toEqual([]);
+  expect(peakBefore).toBe(4);
+  expect(peakAfter).toBe(2);
+  expect(val(await s.ai.checklist('d1'))).toHaveLength(MANY.length);
+});

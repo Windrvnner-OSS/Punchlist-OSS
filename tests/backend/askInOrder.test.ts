@@ -1,0 +1,117 @@
+// @vitest-environment node
+/** Parts asked together up to the gate's limit and placed one at a time, in order (parallel checks, #1996). */
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { describe, expect, it } from 'vitest';
+import { askInOrder } from '../../src/backend/askInOrder';
+import { createGate } from '../../src/backend/modelGate';
+
+/** a part's ask the test finishes by hand */
+function hand() {
+  let finish!: (value: string) => void;
+  let fail!: (error: unknown) => void;
+  const done = new Promise<string>((resolve, reject) => { finish = resolve; fail = reject; });
+  return { done, finish, fail };
+}
+const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+describe('askInOrder', () => {
+  it('asks at most the limit at once and places in order whichever finishes first', async () => {
+    const gate = createGate({ max: () => 4 });
+    const parts = Array.from({ length: 10 }, (_v, i) => i);
+    let running = 0;
+    let peak = 0;
+    const placed: number[] = [];
+    await askInOrder(parts, async (part) => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 20 - part * 2));
+      running--;
+      return `r${part}`;
+    }, async (part, result) => { placed.push(part); expect(result).toBe(`r${part}`); }, gate);
+    expect(peak).toBe(4);
+    expect(placed).toEqual(parts);
+  });
+
+  it('places one part at a time', async () => {
+    const gate = createGate({ max: () => 4 });
+    let placing = 0;
+    let peak = 0;
+    await askInOrder([1, 2, 3, 4, 5, 6], async (part) => part, async () => {
+      placing++;
+      peak = Math.max(peak, placing);
+      await tick();
+      placing--;
+    }, gate);
+    expect(peak).toBe(1);
+  });
+
+  it('asks one at a time when the limit is one', async () => {
+    const gate = createGate({ max: () => 1 });
+    let running = 0;
+    let peak = 0;
+    await askInOrder([1, 2, 3, 4], async () => {
+      running++;
+      peak = Math.max(peak, running);
+      await tick();
+      running--;
+      return 'x';
+    }, async () => undefined, gate);
+    expect(peak).toBe(1);
+  });
+
+  it('runs each ask in the caller\'s own context', async () => {
+    const gate = createGate({ max: () => 2 });
+    const store = new AsyncLocalStorage<string>();
+    const seen: (string | undefined)[] = [];
+    await Promise.all(['deal-a', 'deal-b'].map((deal) => store.run(deal, () => askInOrder([1, 2, 3], async () => {
+      await tick();
+      seen.push(store.getStore());
+      return deal;
+    }, async () => undefined, gate))));
+    expect(seen.filter((s) => s === 'deal-a')).toHaveLength(3);
+    expect(seen.filter((s) => s === 'deal-b')).toHaveLength(3);
+  });
+
+  it('after a failed ask starts none, places what finished in order, and throws the lowest failure', async () => {
+    const gate = createGate({ max: () => 3 });
+    const asks = Array.from({ length: 6 }, hand);
+    const started: number[] = [];
+    const placed: number[] = [];
+    const run = askInOrder(asks.map((_a, i) => i), (part) => { started.push(part); return asks[part].done; },
+      async (part) => { placed.push(part); }, gate);
+    const outcome = run.then(() => 'ok', (e) => (e as Error).message);
+    await tick();
+    expect(started).toEqual([0, 1, 2]);
+    asks[2].fail(new Error('second failure'));
+    asks[1].fail(new Error('first failure'));
+    asks[0].finish('a');
+    expect(await outcome).toBe('first failure');
+    expect(placed).toEqual([0]);
+    expect(started).toEqual([0, 1, 2]);
+  });
+
+  it('places a later part that finished although an earlier one failed', async () => {
+    const gate = createGate({ max: () => 3 });
+    const asks = Array.from({ length: 3 }, hand);
+    const placed: number[] = [];
+    const run = askInOrder([0, 1, 2], (part) => asks[part].done, async (part) => { placed.push(part); }, gate);
+    const outcome = run.then(() => 'ok', (e) => (e as Error).message);
+    await tick();
+    asks[2].finish('c');
+    asks[0].fail(new Error('unreachable'));
+    asks[1].finish('b');
+    expect(await outcome).toBe('unreachable');
+    expect(placed).toEqual([1, 2]);
+  });
+
+  it('stops starting asks when placing throws, throws that error, and leaves no rejection unhandled', async () => {
+    const gate = createGate({ max: () => 1 });
+    const started: number[] = [];
+    const stale = new Error('stale');
+    await expect(askInOrder([0, 1, 2, 3], async (part) => { started.push(part); return part; }, async (part) => {
+      if (part === 0) throw stale;
+    }, gate)).rejects.toBe(stale);
+    await tick();
+    expect(started.length).toBeLessThan(4);
+  });
+});

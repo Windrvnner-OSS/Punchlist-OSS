@@ -47,6 +47,8 @@ export type Call = {
   prompt: string;
   shared?: string;
   files: { id: string; name: string; text: string }[];
+  /** the kept conversation this call is a turn of: check agent runs that go together are told apart by it */
+  conversation?: string;
 };
 export const sentNames = (c: Call) => c.files.map((f) => fromStoreName(f.name)!.name).sort();
 let t = 0; export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, t++)).toISOString();
@@ -136,17 +138,24 @@ export const isAgentAsk = (c: { system?: string }) => !!c.system?.includes('You 
  * the first of them for every item as satisfied, so that the standard model, which `settle` asks next, decides.
  */
 export const agentReads = (recs: Record<string, DocRecord[]>, flags?: Flags) => {
-  let items: AskedItem[] = [];
-  let answered: unknown;
+  // runs of one check go together (parallel checks, #1996), so what each was asked is kept by its own key: its kept
+  // conversation, or, where the prompt carries the whole ask each turn, the ids it lists
+  const runs = new Map<string, { items: AskedItem[]; answered?: unknown }>();
+  let lastKey = '';
   return (c: Call) => {
+    const shown = itemsOfAgentAsk(c);
+    const key = c.conversation ?? (shown.length ? shown.map((it) => it.id).join(',') : lastKey);
+    lastKey = key;
+    const run = runs.get(key) ?? { items: [] };
+    runs.set(key, run);
     // a kept conversation sends only what is new after its first turn, so the items are kept from the first
-    if (/This is turn 1 of/.test(c.prompt)) items = itemsOfAgentAsk(c);
+    if (shown.length) run.items = shown;
     const names = Object.values(recs).flat().slice(0, 4).map((r) => roomPath(r));
     if (/This is turn 1 of/.test(c.prompt) && names.length) return { tool: 'read', docs: names };
     // asked to put its answer right, a model gives its answer again: the documents are no longer listed in the ask
-    if (answered && c.prompt.includes('Put the whole answer right')) return answered;
-    answered = citeEach(c, items, flags);
-    return answered;
+    if (run.answered && c.prompt.includes('Put the whole answer right')) return run.answered;
+    run.answered = citeEach(c, run.items, flags);
+    return run.answered;
   };
 };
 /**
@@ -165,9 +174,22 @@ export const agentFinds = (recs: Record<string, DocRecord[]>, turns: DocRecord[]
     return { items: [{ id, result: 'ok' }] };
   };
 };
+/**
+ * What a stand-in check agent keeps for each run of a check: runs go together (parallel checks, #1996), so it is kept
+ * by the run's kept conversation. Where the prompt carries the whole ask every turn, `read` finds it there.
+ */
+export function runState<T>(read: (c: Call) => T | undefined): (c: Call) => T | undefined {
+  const byConversation = new Map<string, T>();
+  return (c) => {
+    const seen = read(c);
+    if (c.conversation === undefined) return seen;
+    if (seen !== undefined) byConversation.set(c.conversation, seen);
+    return byConversation.get(c.conversation);
+  };
+}
 /** the items a check agent's first turn lists, by id */
 const itemsOfAgentAsk = (c: Call): AskedItem[] =>
-  [...c.prompt.split('\n\n').slice(1, 2)[0].matchAll(/^(\S+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
+  [...(c.prompt.split('\n\n')[1] ?? '').matchAll(/^(\S+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
 /** an item as the check agent is asked about it */
 type AskedItem = { id: string; text: string };
 /**

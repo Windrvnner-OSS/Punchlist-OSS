@@ -3,7 +3,7 @@
 // documents in deep folders, some in several drafts, with 100+ planted conflicts and five subjects with no document.
 // The stand-in agent finds each item's subject by name and the stand-in standard model judges what it cites.
 import { it, expect } from 'vitest';
-import { setup, doc, val, deal, Mem, LISTED_ID, type Call } from './reviewKit';
+import { setup, doc, val, deal, Mem, LISTED_ID, runState, type Call } from './reviewKit';
 import { dealList } from './dealList';
 import { fencedPattern } from './fence';
 import type { Finding } from '../../src/domain/model';
@@ -46,10 +46,12 @@ const planted = new Set(items.filter((it, i) => hasDoc(it.text) && i % 15 === 5)
  * standard model to settle, an item with no document is a gap
  */
 function agent() {
-  let batch: { id: string; text: string }[] = [];
+  // runs of one check go together, so each keeps its batch by its conversation
+  const batchOf = runState((c: Call) => /This is turn 1 of/.test(c.prompt)
+    ? [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] })) : undefined);
   return (c: Call) => {
     const turn = +/This is turn (\d+) of/.exec(c.prompt)![1];
-    if (turn === 1) batch = [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
+    const batch = batchOf(c)!;
     if (turn <= batch.length) {
       const subject = subjectOf(batch[turn - 1].text);
       if (turn === 1 && hasDoc(batch[0].text) && pathOf(subject).startsWith('Attachments/')) {

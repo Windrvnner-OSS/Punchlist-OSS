@@ -1,7 +1,7 @@
 /** Every AI call is asked again quietly before a failure is shown (decisions: Retries; src/backend/retry.ts). */
 import { describe, it, expect, vi } from 'vitest';
 import { retrier, curable } from '../../src/backend/retry';
-import { setup, val, deal, doc, OK, itemsIn, Mem, agentReads, type Call, nth } from './reviewKit';
+import { setup, val, deal, doc, OK, itemsIn, Mem, agentReads, runState, type Call, nth } from './reviewKit';
 import type { Checklist } from '../../src/backend/ai';
 
 const setting = vi.hoisted(() => ({ aiRetries: undefined as number | undefined }));
@@ -108,7 +108,9 @@ describe('every AI feature gets it', () => {
       const seen = new Set<string>(); const usage: { calls: { calls: number }[] }[] = [];
       // each call fails or comes back empty the first time it is asked
       const flaky = () => { if (how === 'fails') throw fail(); return ''; };
-      const stand = agentReads(docs);
+      const stand = agentReads(docs); const agentTried = new Set<string>();
+      // a turn is the run's (the first item it was asked about) and its number: a retry is a new conversation
+      const firstItem = runState((c: Call) => /^([a-z]+\d+): /m.exec(c.prompt)?.[1]);
       const script = (c: Call) => {
         if (!itemsIn(c).length) return {};
         const key = c.model + c.prompt;
@@ -121,7 +123,8 @@ describe('every AI feature gets it', () => {
         shared: new Mem(),
         installId: 'pc',
         usage: (e) => usage.push(e as never),
-        agent: (c, n) => (n % 2 ? flaky() : stand(c)),
+        // each turn fails or comes back empty the first time it is asked (runs go together, so by what it asks)
+        agent: (c) => { const key = `${firstItem(c)} ${/This is turn (\d+)/.exec(c.prompt)?.[1]}`; return agentTried.has(key) ? stand(c) : (agentTried.add(key), flaky()); },
       });
       await deal(s.repo);
       const r = val(await s.ai.firstPass('d1'));

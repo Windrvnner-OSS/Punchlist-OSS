@@ -1543,9 +1543,12 @@ const distributionRisk = {
   title: 'Distribution terms differ from the term sheet', findings: [lockUp.id, testPeriod.id],
 };
 
-async function setupMemoReplies(groups: unknown[], write: (call: Call, attempt: number) => unknown = () => ({})) {
+async function setupMemoReplies(
+  groups: unknown[], write: (call: Call, attempt: number) => unknown = () => ({}), high: string[] = [],
+) {
   let writes = 0;
   const byId = new Map(openMemoFindings.slice(0, -1).map(({ id }) => [id, 'Low']));
+  for (const id of high) byId.set(id, 'High');
   byId.set(lockUp.id, 'High');
   byId.delete(testPeriod.id);
   const standIn = setup((call) => {
@@ -1592,6 +1595,25 @@ describe('deal memo model replies', () => {
     const standIn = await setupMemoReplies([null, 4, ['an array'], { findings: [closedFinding.id, 'f_unknown'] }]);
     const memo = val(await standIn.ai.memo!('d1'));
     expect(memo.risks).toEqual(openMemoFindings.map(({ id, title }) => ({ title, findings: [id] })));
+  });
+
+  it('writes up the key risks together, up to limits.modelAtOnce, each in its own place in the memo (#1996)', async () => {
+    const eight = openMemoFindings.slice(0, 8);
+    const standIn = await setupMemoReplies([null], () => ({}), eight.map(({ id }) => id));
+    let running = 0;
+    let peak = 0;
+    const answer = standIn.svc.script;
+    standIn.svc.script = async (input) => {
+      if (!memoWrite(input)) return answer(input);
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running--;
+      return answer(input);
+    };
+    const memo = val(await standIn.ai.memo!('d1'));
+    expect(memo.risks!.filter((risk) => risk.findings.some((id) => eight.some((f) => f.id === id)))).toHaveLength(8);
+    expect(peak).toBe(4);
   });
 
   const creditWords = 'The credit agreement sets the distribution lock-up ratio at 1.25x for six months.';

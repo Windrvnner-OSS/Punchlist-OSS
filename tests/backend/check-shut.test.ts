@@ -3,13 +3,21 @@
 // a document in it, and an item whose search could only have been answered there waits, naming the folder, while the
 // rest are checked. A folder that does not answer (a drive that dropped) holds back only the items that need its file.
 import { quotedPage } from './citedReplyKit';
-import { describe, it, expect } from 'vitest';
-import { setup, doc, val, deal, Mem, OK, LISTED_ID, type Call } from './reviewKit';
+import { describe, it, expect, vi } from 'vitest';
+import { setup, doc, val, deal, Mem, OK, LISTED_ID, runState, type Call } from './reviewKit';
 import type { AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
 import type { LinkRead } from '../../src/backend/familyLinks';
 import { roomPath } from '../../src/backend/roomPath';
 import { familyLinkId } from '../../src/domain/familyLink';
+
+// The control file's `limits.modelAtOnce`: one test below needs the runs of a check to go one after another.
+const setting = vi.hoisted(() => ({ atOnce: 4 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get modelAtOnce() { return setting.atOnce; } };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 
 /** a document in "Legal", the folder this person may not open, in an open one, or on a drive that dropped */
 const at = (folder: string) => (n: number, name: string, extra: Partial<DocRecord> = {}) =>
@@ -26,10 +34,11 @@ const FOLDER = 'The folder Legal could not be opened on this PC.';
 function agentOf(want: (text: string) => string[], DOCS: DocRecord[], onAnswer?: () => void) {
   /** a wanted document by its whole path: a document is read by id or path, never by name */
   const pathOf = (name: string) => roomPath(DOCS.find((r) => r.name === name)!);
-  let items: { id: string; text: string }[] = [];
+  const itemsOf = runState((c: Call) => /This is turn 1 of/.test(c.prompt)
+    ? [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] })) : undefined);
   return (c: Call) => {
     const turn = +/This is turn (\d+) of/.exec(c.prompt)![1];
-    if (turn === 1) items = [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
+    const items = itemsOf(c)!;
     const first = (it: { text: string }) => want(it.text)[0].replace(/\.\w+$/, '');
     if (turn <= items.length) return { tool: 'find', query: first(items[turn - 1]) };
     if (turn === items.length + 1) return { tool: 'read', docs: items.flatMap((it) => want(it.text).map(pathOf)) };
@@ -142,6 +151,8 @@ describe('a check while a folder may not be opened by this person', () => {
   });
 
   it('a folder that opens again part-way through a check holds nothing back from then on', async () => {
+    // the runs go one after another here: a run that begins after the folder opened is not held by it
+    setting.atOnce = 1;
     let closedNow = true;
     const DOCS = [SHUT(1, 'PPA.pdf'), ...Array.from({ length: 5 }, (_, i) => OPEN(i + 2, `Doc${i}.pdf`))];
     const items = [
@@ -165,5 +176,6 @@ describe('a check while a folder may not be opened by this person', () => {
     const runs = s.agentCalls.filter((c) => /This is turn 1 of/.test(c.prompt))
       .map((c) => [...c.prompt.matchAll(/^(c\d+): /gm)].map((m) => m[1]).join(' '));
     expect(runs).toEqual(['c1 c2 c3 c4', 'c5 c6', 'c2']);
+    setting.atOnce = 4;
   });
 });
