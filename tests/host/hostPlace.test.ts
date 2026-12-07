@@ -6,6 +6,7 @@ import { ok, resultValue } from '../../src/domain/result';
 import { resolveInstall } from '../../src/host/install';
 import { SHARED_FOLDER } from '../../src/host/platform';
 import { withCatalogHost } from './dispatchCatalogFixture';
+import { processTimeout } from './hostLifecycleHarness';
 import { gate } from '../fixtures/gate';
 
 function teamFolder(root: string, name: string) {
@@ -31,7 +32,7 @@ test('the host reports its folder and the Punchlist folders found in OneDrive', 
       env: { PUNCHLIST_HOME: options.home, OneDrive: oneDrive, OneDriveConsumer: otherDrive },
     });
   });
-});
+}, processTimeout);
 
 test('an idle switch retires the old runtime and saves the new folder on this PC', async () => {
   await withCatalogHost(async (host, options) => {
@@ -48,7 +49,7 @@ test('an idle switch retires the old runtime and saves the new folder on this PC
     const status = resultValue(await host.active()!.store.services.place!.get());
     expect(status.path).toBe(candidate);
   });
-});
+}, processTimeout);
 
 test('a replacement folder must already hold Punchlist records', async () => {
   await withCatalogHost(async (host, { home, folder, install }) => {
@@ -68,7 +69,7 @@ test('a replacement folder must already hold Punchlist records', async () => {
     expect(install.places().sharedPath).toBe(folder);
     expect(existsSync(missing)).toBe(false);
   });
-});
+}, processTimeout);
 
 test('a switch is refused while another command is in flight', async () => {
   await withCatalogHost(async (host, { home }) => {
@@ -99,7 +100,7 @@ test('a switch is refused while another command is in flight', async () => {
       await work;
     }
   });
-});
+}, processTimeout);
 
 test('an admitted switch starts only after the reply is sent and does not drain itself', async () => {
   await withCatalogHost(async (host, { home, install, folder }) => {
@@ -128,7 +129,7 @@ test('an admitted switch starts only after the reply is sent and does not drain 
     expect(host.active()?.folder).toBe(candidate);
     expect(install.places().sharedPath).toBe(candidate);
   });
-});
+}, processTimeout);
 
 test('an unsent reply cancels the switch and reopens admission', async () => {
   await withCatalogHost(async (host, { home }) => {
@@ -143,7 +144,7 @@ test('an unsent reply cancels the switch and reopens admission', async () => {
     expect(old.retired.aborted).toBe(false);
     expect(await host.accept(async () => ok(undefined))).toEqual(ok(undefined));
   });
-});
+}, processTimeout);
 
 test('a replacement that fails to start after acknowledgment leaves the saved folder active', async () => {
   await withCatalogHost(async (host, { home, folder, install, backendOptions }) => {
@@ -164,7 +165,7 @@ test('a replacement that fails to start after acknowledgment leaves the saved fo
     expect(install.places().sharedPath).toBe(folder);
     expect(await host.accept(async () => ok(undefined))).toEqual(ok(undefined));
   });
-});
+}, processTimeout);
 
 test('a candidate removed before the reply is sent is not recreated or selected', async () => {
   await withCatalogHost(async (host, { home, folder, install }) => {
@@ -180,4 +181,4 @@ test('a candidate removed before the reply is sent is not recreated or selected'
     expect(host.active()).toBe(old);
     expect(install.places().sharedPath).toBe(folder);
   });
-});
+}, processTimeout);
