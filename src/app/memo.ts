@@ -177,6 +177,8 @@ function untilStopped<T>(work: Promise<Result<T>>, signal?: AbortSignal): Promis
   return new Promise((resolve, reject) => {
     const stop = () => resolve(fail(rejected(MEMO_STOPPED)));
     signal.addEventListener('abort', stop, { once: true });
+    // a stop that landed while the work was starting has already fired
+    if (signal.aborted) stop();
     work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
   });
 }

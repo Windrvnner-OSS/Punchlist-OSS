@@ -272,3 +272,15 @@ it('lets a write in flight finish before freeing the deal, then stops before the
   expect(writePath.mock.calls).toEqual([['/memo.pdf', pdf]]);
   expect(memo).toHaveBeenCalledTimes(1);
 });
+
+it('stops a memo whose connection closes during the first destination check', async () => {
+  const { store, dealId, checkPath } = await setup();
+  const connection = new AbortController();
+  checkPath.mockImplementationOnce(() => {
+    connection.abort();
+    return new Promise(() => undefined);
+  });
+  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal))
+    .toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
+  expect(store.get().ui.memoBusy).not.toContain(dealId);
+});
