@@ -299,14 +299,20 @@ export async function reviewChecklistPlan(store: Store, plan: ReviewPlan) {
       : missed ? { same: { kind: missed.kind, message: 'Some items could not be compared' } } : {}),
   } });
 }
-/** The items a review brings in, less the rows removed and with the rewordings taken. */
+/**
+ * The items a review brings in, less the rows removed and with the rewordings taken. A rewording a person took when the
+ * list was last brought in is taken again whatever is chosen now, so the original wording never becomes a second item;
+ * removing the row is the way to leave it out.
+ */
 export function checklistSelection(
   review: Pick<Review, 'items' | 'rewords'> | null, remove: Set<number>, useReword: Set<number>,
 ) {
-  const rewordAt = new Map((review?.rewords ?? []).map(({ at, text }) => [at, text]));
-  const items = review ? itemsToBringIn(review, remove, useReword, rewordAt) : [];
-  const taken = [...useReword].filter((at) => !remove.has(at));
-  return { items, counts: { items: items.length, reworded: taken.length, removed: remove.size } };
+  const rewords = review?.rewords ?? [];
+  const rewordAt = new Map(rewords.map(({ at, text }) => [at, text]));
+  const taken = new Set([...useReword, ...rewords.filter(({ earlier }) => earlier).map(({ at }) => at)]);
+  const items = review ? itemsToBringIn(review, remove, taken, rewordAt) : [];
+  const counted = [...taken].filter((at) => !remove.has(at));
+  return { items, counts: { items: items.length, reworded: counted.length, removed: remove.size } };
 }
 
 /** A reviewed list brought in as its target names it: the general list has no name. */

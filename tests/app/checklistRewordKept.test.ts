@@ -9,6 +9,7 @@ import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/acti
 import { bringIn } from '../../src/app/checklistImport';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { attachIntake } from '../../src/app/intakeFile';
+import { ok } from '../../src/domain/result';
 import type { ListItem } from '../../src/domain/checklist';
 import { make } from './dealKit';
 
@@ -37,7 +38,23 @@ async function dealWithRewordedItems() {
 const dealTexts = (store: Awaited<ReturnType<typeof dealWithRewordedItems>>) =>
   Object.values(store.get().items).map((item) => item.text).sort();
 
-it('imports the original wording of a reworded item again without adding a second item', async () => {
+const tenth = Array.from({ length: ITEMS / 10 }, (_, at) => at * 10);
+type Preview = Awaited<ReturnType<typeof PreviewChecklistImport.run>>;
+
+/** Brings in what the preview returned, taking no rewording of its own, and returns the deal's wordings after. */
+async function applyPreview(store: Awaited<ReturnType<typeof dealWithRewordedItems>>, preview: Preview) {
+  if (!preview.ok) throw new Error(preview.error.message);
+  expect(preview.value.rewords.map(({ at, earlier }) => ({ at, earlier })))
+    .toEqual(tenth.map((at) => ({ at, earlier: true })));
+  const applied = await ApplyChecklistImport.run(store, {
+    layer: 'broad', items: preview.value.items, rewords: preview.value.rewords,
+    useReword: [], file: '', revisions: preview.value.revisions,
+  } as never);
+  if (!applied.ok) throw new Error(applied.error.message);
+  return dealTexts(store);
+}
+
+it('imports the original wording again from a worksheet without adding a second item', async () => {
   const store = await dealWithRewordedItems();
   const before = dealTexts(store);
   expect(before).toHaveLength(ITEMS);
@@ -47,15 +64,14 @@ it('imports the original wording of a reworded item again without adding a secon
   const parsed = PreviewChecklistImport.input.parse({ ...choices, path: file });
   const bytes = new Uint8Array(fs.readFileSync(file));
   attachIntake(parsed, { name: 'again.csv', arrayBuffer: async () => bytes.buffer });
-  const preview = await PreviewChecklistImport.runParsed(store, parsed);
-  if (!preview.ok) throw new Error(preview.error.message);
-  const tenth = Array.from({ length: ITEMS / 10 }, (_, at) => at * 10);
-  expect(preview.value.rewords.map(({ at, earlier }) => ({ at, earlier })))
-    .toEqual(tenth.map((at) => ({ at, earlier: true })));
-  const applied = await ApplyChecklistImport.run(store, {
-    layer: 'broad', items: preview.value.items, rewords: preview.value.rewords,
-    useReword: tenth, file: '', revisions: preview.value.revisions,
-  } as never);
-  if (!applied.ok) throw new Error(applied.error.message);
-  expect(dealTexts(store)).toEqual(before);
+  expect(await applyPreview(store, await PreviewChecklistImport.runParsed(store, parsed))).toEqual(before);
+});
+
+it('imports the original wording again from a model-read list without adding a second item', async () => {
+  const store = await dealWithRewordedItems();
+  const before = dealTexts(store);
+  const lines = Array.from({ length: ITEMS }, (_, at) => original(at));
+  store.services.ai.readList = async () => ok({ lines: lines.map((_, at) => ({ n: at + 1, k: 'item' as const })) });
+  const preview = await PreviewChecklistImport.run(store, { ...choices, text: lines.join('\n') });
+  expect(await applyPreview(store, preview)).toEqual(before);
 });
