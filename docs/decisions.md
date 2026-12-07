@@ -62,8 +62,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Draft all asks a question again whose last draft found nothing, so new documents reopen every no-answer question.
 - A failure keeps its reason: a failed draft stores why it failed (with what the service itself said) and every draft
   command and Draft all entry shows it.
-- `debug.failureLog` (off by default) keeps each failed draft and what the service said on this PC; `debug.failureLogBytes`
-  caps it and the oldest lines are trimmed once it is over. `punchlist failures` lists them.
+- Decision: `debug.failureLog` is on by default and keeps reported service error text verbatim on this PC for
+  `punchlist failures`. The log drops the oldest entries first at `debug.failureLogBytes` (20 MB of UTF-8 by default,
+  the same byte limit as the usage log) and shortens error text at code-point boundaries if one entry cannot fit.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
 - Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
   documents say. When a response is drafted, a model searches the Q&A log among questions marked Answered or
@@ -440,7 +441,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes
   (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits and timers that only poll
   stay in the code.
-- The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MB, at least
+- The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at

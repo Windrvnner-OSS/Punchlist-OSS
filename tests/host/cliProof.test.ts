@@ -87,7 +87,7 @@ test('a checklist is read, previewed and brought in, and a check settles it', as
   expect(sum('calls')).toBeGreaterThan(0);
   expect(sum('unreported')).toBe(sum('calls'));
   expect(sum('inputTokens')).toBe(0);
-  // the failure log is off by default, so nothing is kept
+  // No draft has failed, so the failure log is empty.
   expect(done(await pc.json('failures'))).toEqual([]);
 }, processTimeout * 4);
 

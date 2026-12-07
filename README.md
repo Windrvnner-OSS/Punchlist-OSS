@@ -49,10 +49,11 @@ See [Requirements](docs/requirements.md) for supported platforms, model provider
 - `read files`, `read pages`, and `read sheets` return local source information. `families` lists draft documents
   together. `memo` writes the deal memo as a Word file and a PDF, and `export findings` writes a spreadsheet.
 - `history`, `conflicts`, and `deleted` show what changed, competing versions, and what can be restored.
-- A failed draft keeps why it failed, shown by the draft commands. With `debug.failureLog` on in the control file,
-  `failures` lists each failed draft with what the service said; `debug.failureLogBytes` caps the log.
-  `debug.usageLogBytes` caps the token usage log and `limits.fingerprintBytes` the file fingerprint cache; the oldest go
-  first.
+- A failed draft keeps why it failed, shown by the draft commands. The local debugging log (`debug.failureLog`, on
+  by default) is read with `failures` and keeps the error text reported to it verbatim. Its cap
+  (`debug.failureLogBytes`) defaults to 20 MB of UTF-8, the same byte limit as the token usage log
+  (`debug.usageLogBytes`). Both logs and the file fingerprint cache (`limits.fingerprintBytes`) remove the oldest
+  entries first.
 
 Use `punchlist <command> --help` for each command's arguments. Commands accept `--format json` for structured
 results. A write that needs approval returns a receipt for `punchlist --approve <receipt>`.

@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// The debug log is off by default; this file turns it on with a small cap to see the oldest lines trimmed.
+const debug = vi.hoisted(() => ({ failureLog: true, failureLogBytes: 900 }));
+
+// Use a small cap except when a test checks retention at the shipped size.
 vi.mock('../../src/control', async (original) => {
   const real = await original<typeof import('../../src/control')>();
-  return { ...real, control: { ...real.control, debug: { failureLog: true, failureLogBytes: 900 } } };
+  return { ...real, control: { ...real.control, debug } };
 });
 
 import { MemoryLocal } from '../adapters/local';
@@ -19,10 +21,58 @@ import { ListFailures } from '../../src/app/actions/readFailures';
 import { readFailures, recordFailure } from '../../src/app/failureLog';
 
 const entry = (n: number) => ({
-  at: `2026-12-05T10:00:${String(n).padStart(2, '0')}Z`, what: 'draft', id: `q_${n}`, cause: `HTTP 429 number ${n}`,
+  at: '2026-12-05T10:00:00Z',
+  what: 'draft',
+  id: `q_${n}`,
+  cause: `HTTP 429 number ${n}`,
+});
+
+const storedBytes = (lines: unknown) => Buffer.byteLength(JSON.stringify(lines));
+
+afterEach(() => {
+  debug.failureLog = true;
+  debug.failureLogBytes = 900;
 });
 
 describe('the failure log', () => {
+  it('does not write when explicitly switched off', () => {
+    debug.failureLog = false;
+    const local = new MemoryLocal();
+    recordFailure(local, entry(1));
+    expect(local.map.size).toBe(0);
+  });
+
+  it('keeps the newest whole entries by UTF-8 size at the 20 MB cap', () => {
+    debug.failureLogBytes = 20_000_000;
+    const local = new MemoryLocal();
+    const cause = '失敗 café 😀\n'.repeat(600);
+    const lines = Array.from({ length: 3_000 }, (_, index) => ({ ...entry(index), cause }));
+    local.write('failure-log', lines.slice(0, -1));
+    recordFailure(local, lines[lines.length - 1]);
+    const kept = readFailures(local);
+    expect(kept.length).toBeGreaterThan(1_000);
+    expect(kept.length).toBeLessThan(lines.length);
+    expect(kept).toEqual(lines.slice(-kept.length));
+    expect(storedBytes(kept)).toBeLessThanOrEqual(debug.failureLogBytes);
+    expect(storedBytes([lines[lines.length - kept.length - 1], ...kept])).toBeGreaterThan(debug.failureLogBytes);
+  });
+
+  it('keeps the longest whole-code-point prefix of a large multilingual cause', () => {
+    const prefix = '失敗 café 😀\n'.repeat(70);
+    const line = { ...entry(1), cause: prefix };
+    debug.failureLogBytes = storedBytes([line]) + 3;
+    const local = new MemoryLocal();
+    recordFailure(local, { ...line, cause: prefix + '😀'.repeat(10_000) });
+    expect(readFailures(local)).toEqual([line]);
+  });
+
+  it('keeps older failures that fit when the new line cannot fit even without its cause', () => {
+    const local = new MemoryLocal();
+    recordFailure(local, entry(1));
+    expect(recordFailure(local, { ...entry(2), id: '界'.repeat(400) }).ok).toBe(false);
+    expect(readFailures(local)).toEqual([entry(1)]);
+  });
+
   it('keeps what a failure said, newest last', () => {
     const local = new MemoryLocal();
     recordFailure(local, entry(1));
@@ -35,7 +85,7 @@ describe('the failure log', () => {
     const local = new MemoryLocal();
     for (let n = 0; n < 60; n++) recordFailure(local, entry(n));
     const kept = readFailures(local);
-    expect(JSON.stringify(kept).length).toBeLessThanOrEqual(900);
+    expect(storedBytes(kept)).toBeLessThanOrEqual(900);
     expect(kept.at(-1)?.id).toBe('q_59');
     expect(kept[0].id).not.toBe('q_0');
     expect(kept.length).toBeGreaterThan(3);
@@ -45,7 +95,7 @@ describe('the failure log', () => {
     const local = new MemoryLocal();
     recordFailure(local, { ...entry(1), cause: 'x'.repeat(20_000) });
     const kept = readFailures(local);
-    expect(JSON.stringify(kept).length).toBeLessThanOrEqual(900);
+    expect(storedBytes(kept)).toBeLessThanOrEqual(900);
     expect(kept).toHaveLength(1);
     expect(kept[0].cause.startsWith('xxx')).toBe(true);
   });
@@ -54,8 +104,8 @@ describe('the failure log', () => {
     const local = new MemoryLocal();
     recordFailure(local, { ...entry(1), cause: `HTTP 500: ${'"bad"\n'.repeat(4000)}` });
     const [kept] = readFailures(local);
-    expect(JSON.stringify([kept]).length).toBeLessThanOrEqual(900);
-    expect(JSON.stringify([kept]).length).toBeGreaterThan(800);
+    expect(storedBytes([kept])).toBeLessThanOrEqual(900);
+    expect(storedBytes([kept])).toBeGreaterThan(800);
     expect(kept.cause.startsWith('HTTP 500: "bad"')).toBe(true);
   });
 
@@ -66,9 +116,10 @@ describe('the failure log', () => {
     expect(recordFailure(local, entry(1))).toEqual({ ok: false, error: refused });
   });
 
-  it('is read by a public action, newest last', async () => {
+  it('is read by a public action even after logging is switched off', async () => {
     const local = new MemoryLocal();
     recordFailure(local, entry(1));
+    debug.failureLog = false;
     const store = { services: { local } } as never;
     expect(await ListFailures.run(store, {})).toEqual({ ok: true, value: [entry(1)] });
   });
@@ -98,7 +149,7 @@ describe('the failure log', () => {
     const { store, questionId } = await draftFailing(new MemoryLocal());
     const listed = await ListFailures.run(store, {});
     expect(listed).toMatchObject({
-      ok: true, value: [{ what: 'draft', id: questionId, cause: expect.stringContaining('HTTP 429') }],
+      ok: true, value: [{ what: 'draft', id: questionId, cause: 'The service did not answer (HTTP 429: rate limit)' }],
     });
   });
 
