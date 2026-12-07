@@ -67,7 +67,7 @@ punchlist check                                   # check the deal's documents a
 punchlist findings                                # list findings (see also: items, gaps, docs)
 punchlist import questions --preview -f QA.xlsx   # see what an import would change
 punchlist draft all                               # draft a response to every open question without one
-punchlist export questions --to QA.xlsx          # write the Q&A log to a spreadsheet
+punchlist export questions --to /data/QA.xlsx    # write the Q&A log to a spreadsheet (full path)
 ```
 
 `draft all` proposes responses. Your team approves each one.
