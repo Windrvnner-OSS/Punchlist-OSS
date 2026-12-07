@@ -130,9 +130,12 @@ const requests = new AsyncLocalStorage<SignInRequest | undefined>();
  */
 export function callSignal(timeoutMs: number): AbortSignal {
   const limit = AbortSignal.timeout(timeoutMs);
-  const stop = requests.getStore()?.signal;
+  const stop = currentStopSignal();
   return stop ? AbortSignal.any([stop, limit]) : limit;
 }
+
+/** The signal of the request the running code serves, or none for background work (#2009). */
+export const currentStopSignal = (): AbortSignal | undefined => requests.getStore()?.signal;
 
 /** Host background work does not inherit the sign-in wait of the command that starts it. */
 export const withoutSignInRequest = <T,>(run: () => T): T => requests.run(undefined, run);
