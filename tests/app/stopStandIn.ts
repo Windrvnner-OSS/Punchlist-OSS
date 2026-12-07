@@ -11,7 +11,11 @@ export function hungModel() {
       model.calls++;
       const stop = currentStopSignal();
       model.stopped = stop;
-      await new Promise<void>((done) => stop?.addEventListener('abort', () => done(), { once: true }));
+      // a stop that landed before the call started has already fired, as it has for a real signal
+      await new Promise<void>((done) => {
+        if (stop?.aborted) done();
+        stop?.addEventListener('abort', () => done(), { once: true });
+      });
       return fail({ kind: 'failed', message: String(stop?.reason?.message ?? stop?.reason) });
     },
   };
