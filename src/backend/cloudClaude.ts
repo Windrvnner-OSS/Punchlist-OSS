@@ -146,8 +146,8 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
       retries = 0;
       continue;
     }
-    if (saysTooLong(reply.status, raw)) throw tooLong(`${SERVICE} said the request is too long.`, reply.status);
-    throw Object.assign(new Error(`${SERVICE} said ${reply.status}.`), { status: reply.status });
+    if (saysTooLong(reply.status, raw)) throw tooLong(`${SERVICE} said the request is too long: ${raw}`, reply.status);
+    throw Object.assign(new Error(`${SERVICE} said ${reply.status}: ${raw}`), { status: reply.status });
   }
 }
 

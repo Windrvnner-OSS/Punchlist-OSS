@@ -324,7 +324,7 @@ describe('Store', () => {
     const Broken = { ...CreateQuestion, name: 'Broken', plan: () => { throw new Error('boom'); } } as any;
     const before = (await repo.list('question', dealId)); const opsBefore = Object.keys(store.get().ops).length;
     const r = await store.dispatch(Broken, { dealId, text: 'Will not be saved', workstream: 'Legal' });
-    expect(r.ok).toBe(false); if (!r.ok) expect(r.error.kind).toBe('failed');
+    expect(r.ok).toBe(false); if (!r.ok) expect(r.error).toMatchObject({ kind: 'failed', cause: 'boom' });
     expect(store.get().ui.toasts.map((t) => t.text)).toContain('That didn’t work. Nothing was changed.');
     expect((await repo.list('question', dealId))).toEqual(before); expect(Object.keys(store.get().ops).length).toBe(opsBefore);
     const next = await store.dispatch(CreateQuestion, { dealId, text: 'Saved after the fault', workstream: 'Legal' });   // the queue on this deal is not left stuck

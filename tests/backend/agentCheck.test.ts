@@ -68,6 +68,16 @@ describe('one batch of checklist items', () => {
     expect([...out.values()].map((r) => r.kind)).toEqual(['weak', 'weak', 'weak', 'weak']);
   });
 
+  it('keeps why a run failed on each of its 43 weak items and on the error findDocuments throws', async () => {
+    const many = Array.from({ length: 43 }, (_, k) => ({ id: `i_${String(k).padStart(24, '0')}`, text: `Item ${k}` }));
+    const cause = 'claude (claude-haiku-5-5): HTTP 400: prompt is too long';
+    const { run } = agentOf({ outcome: 'failed', docs: [], cause });
+    const out = await checkBatch(run, many);
+    expect(out.size).toBe(43);
+    for (const r of out.values()) expect(r).toEqual({ kind: 'weak', why: `The documents could not be searched. (${cause})` });
+    await expect(findDocuments(run, { id: 'read', text: 'x' })).rejects.toThrow(cause);
+  });
+
   it('calls an ok or a finding with no place that stands weak', async () => {
     const { run } = agentOf({ items: [given(ids[0], 'ok'), given(ids[1], 'finding'), given(ids[2], 'gap')] });
     const out = await checkBatch(run, items);

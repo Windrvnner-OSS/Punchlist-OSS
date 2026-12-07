@@ -159,6 +159,19 @@ test('login never prints a refused key', async () => {
   expect(refused.out.join('')).toContain('not accepted');
 });
 
+test('login never prints a refused key, not even in the cause of the failure', async () => {
+  const refused = setup({
+    stdin: 'sk-secret-789\n',
+    reply: ({ input }) => 'key' in (input as object)
+      ? fail({ kind: 'failed', message: 'Not accepted', cause: 'HTTP 401: key sk-secret-789 is not valid' })
+      : undefined,
+  });
+  expect(await refused.go('login', '--format', 'json')).toBe(1);
+  const shown = refused.out.join('') + refused.err.join('');
+  expect(shown).not.toContain('sk-secret-789');
+  expect(shown).toContain('HTTP 401: key *** is not valid');
+});
+
 test.each([
   { signedIn: false, sso: true, apiKey: 'true' },
   { signedIn: false, sso: 'true', apiKey: false },

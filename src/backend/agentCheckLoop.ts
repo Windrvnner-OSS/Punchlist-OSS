@@ -16,6 +16,7 @@ import { withFewerChanges, type ChangeShare } from './limits';
 import { control } from '../control';
 import { codeOf, type AgentKit, type AgentQuestion, type Cited, type Run, type Sent } from './agentKit';
 import { AgentRun } from './agentRun';
+import { causeOf } from './aiFailure';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
@@ -45,6 +46,8 @@ export interface Checked {
   research: Research;
   /** the documents the model was given */
   docs: string[];
+  /** why a run that `failed` did: what the service said, with its provider and model id (Decision: a failure keeps its reason) */
+  cause?: string;
 }
 type CheckLimits = { turns: number; width: number; searchPage: number; compactAt: (model: string) => number };
 type CheckOptions = Partial<Omit<CheckLimits, 'compactAt'>> & { compactAt?: number | CheckLimits['compactAt'] };
@@ -122,7 +125,7 @@ class CheckLoop {
     } catch (e) {
       if (this.itemsBeforeCorrection) return this.afterFailedCorrection('failed');
       if (codeOf(e) === 'unreachable') throw e;
-      return this.ended('failed');
+      return this.ended('failed', [], causeOf(e));
     }
   }
 
@@ -131,12 +134,13 @@ class CheckLoop {
   }
 
   /** how the run ended, with what it did; the items it answered are `items` */
-  private ended(outcome: Checked['outcome'], items: CheckedItem[] = []): Checked {
+  private ended(outcome: Checked['outcome'], items: CheckedItem[] = [], cause?: string): Checked {
     const { run, kit } = this;
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0 };
     const docs = this.attached.map((s) => s.rec.docId);
     return {
       outcome, items, trail: [...run.finds], closed: [...run.closed], unread: [...this.unread], research, docs,
+      ...(cause ? { cause } : {}),
     };
   }
 

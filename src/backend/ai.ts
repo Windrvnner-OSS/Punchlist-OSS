@@ -134,7 +134,7 @@ import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
-import { failure, namedFailure } from './aiFailure';
+import { causeOf, failure, namedFailure } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor,
@@ -3133,7 +3133,7 @@ export function nodeAi(o: AiOptions) {
           if (!isCutOff(e)) {
             const why = unreachable(e) ? 'unreachable' : 'failed';
             stop ??= why;
-            lost.lose(mine, why);
+            lost.lose(mine, why, causeOf(e));
             return;
           }
           cut = true; const partial = listOf((e as { partial?: { pairs?: unknown } | null }).partial?.pairs).slice(0, -1); if (partial.length) answered = true; take(partial);
@@ -3168,7 +3168,8 @@ export function nodeAi(o: AiOptions) {
       const items = lost.size;
       const kind = lost.kind();
       if (items && !answered) {
-        return fail({ kind, message: kind === 'unreachable' ? `${SERVICE} could not be reached.` : UNREAD_REPLY });
+        const message = kind === 'unreachable' ? `${SERVICE} could not be reached.` : UNREAD_REPLY;
+        return fail({ kind, message, ...(lost.cause ? { cause: lost.cause } : {}) });
       }
       // parts answer in any order: the pairs come back in the order of the list, whatever it was
       out.sort((p, q) => p.a - q.a || Number(p.inAgainst) - Number(q.inAgainst) || p.b - q.b);
@@ -4684,7 +4685,7 @@ export function nodeAi(o: AiOptions) {
       }
       return ok({ heard: fresh.map((q) => q.id), marked });
     } catch (e) {
-      return unreachable(e) ? failure(e, '') : fail({ kind: 'failed', message: 'The responses could not be looked at' });
+      return failure(e, 'The responses could not be looked at');
     }
   }
 
@@ -4730,6 +4731,8 @@ export function nodeAi(o: AiOptions) {
     /** the last batch failed because nobody is signed in to the model service, not because it is out of reach */
     signedOut?: boolean;
     noOwnerSince?: number;
+    /** what the last failed share said, kept for the check's refusal when this PC leaves (Decision: a failure keeps its reason) */
+    lastCause?: string;
     left: boolean;
     /** this round was merged into another: the entry, and the epoch, this PC went on with there (#795) */
     merged?: { st: Mine; epoch: number };
@@ -5014,6 +5017,7 @@ export function nodeAi(o: AiOptions) {
    * wait counts: the request ends now rather than after two minutes more.
    */
   async function failedShare(_dealId: string, st: Mine, e?: unknown) {
+    if (e !== undefined) st.lastCause = causeOf(e);
     const now = nowMs(); st.tries++; st.signedOut = signedOutErr(e); st.failingSince ??= st.signedOut ? now - T.giveUp : now;
     st.nextTry = now - st.failingSince < T.giveUp ? Math.min(now + Math.min(T.retryFirst * 2 ** (st.tries - 1), T.retryMax), st.failingSince + T.giveUp) : now + T.retryEvery;
     // signed out with no other PC working the round: try again soon rather than after the long wait, backing off from five seconds to
@@ -5393,7 +5397,7 @@ export function nodeAi(o: AiOptions) {
         }
         if (liveOpening(v)) { await sleep(poll); continue; }
         let b: Awaited<ReturnType<typeof begin>>;
-        try { b = await inLane(dealId, async () => begin(dealId, 'first', first ? (first = false, { x: c0.value, n: n0 }) : undefined)); } catch (e) { return unreachable(e) ? failure(e, '') : fail({ kind: 'failed', message: 'The first pass could not finish: the checklist results could not be saved' }); }
+        try { b = await inLane(dealId, async () => begin(dealId, 'first', first ? (first = false, { x: c0.value, n: n0 }) : undefined)); } catch (e) { return failure(e, 'The first pass could not finish: the checklist results could not be saved'); }
         if (b.empty) return result(undefined);
         if (b.yielded || b.busy) continue;
         const R2 = (await look(dealId)).v.rounds.get(b.round!)!;
@@ -5514,7 +5518,7 @@ export function nodeAi(o: AiOptions) {
         first = false;
         try {
           b = await inLane(dealId, async () => begin(dealId, kind, given, chosen));
-        } catch (e) { return unreachable(e) ? failure(e, '') : fail({ kind: 'failed', message: COULD_NOT }); }
+        } catch (e) { return failure(e, COULD_NOT); }
         if (b.round) { roundId = b.round; break; }
         // yielded to another PC's round of the same kind, or (with no piece at all) nothing to do: look again
         if (b.empty) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
@@ -5534,7 +5538,7 @@ export function nodeAi(o: AiOptions) {
       if (R?.end?.kind === 'done') return ok(summaryOf(dealId, v, R));
       if (!R || R.end?.kind === 'abandoned') { if (mark) mark.stalled = true; return fail({ kind: 'failed', message: COULD_NOT }); }
       const st = mine.get(dealId);
-      if (st?.left && st.round === id) { if (!othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: id } }); return fail({ kind: 'failed', message: COULD_NOT }); }
+      if (st?.left && st.round === id) { if (!othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: id } }); return fail({ kind: 'failed', message: COULD_NOT, ...(st.lastCause ? { cause: st.lastCause } : {}) }); }
       // the model service has been out of reach for two minutes: the person is not kept waiting; the check carries on by itself, and how it ended is told then
       if (st && st.round === id && awayLong(st)) {
         keepNote(dealId, { round: id, kind });

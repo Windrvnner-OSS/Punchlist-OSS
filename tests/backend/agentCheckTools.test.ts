@@ -201,7 +201,9 @@ describe('a check run', () => {
     const broken = (code: string) => kitWith(() => null, {
       askJson: async () => { throw Object.assign(new Error('x'), { code }); },
     }).kit;
-    expect((await agent(broken('cutoff')).check(question())).outcome).toBe('failed');
+    const failed = await agent(broken('cutoff')).check(question());
+    expect(failed.outcome).toBe('failed');
+    expect(failed.cause).toBe('x');
     await expect(agent(broken('unreachable')).check(question())).rejects.toThrow();
   });
 

@@ -344,7 +344,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
     );
     await deal(t.repo); capped(t, 300, mode);
     const b = await t.ai.answer({ dealId: 'd1', message: 'What margin applies under the credit agreement?', history: [], model: 'standard' });
-    expect(!b.ok && b.error).toEqual({ kind: 'failed', message: TOO_LONG_REPLY });
+    expect(!b.ok && b.error).toMatchObject({ kind: 'failed', message: TOO_LONG_REPLY, cause: expect.any(String) });
   });
 
   it('a draft cut off is asked for once more, shorter, and never comes back as "the documents do not answer it"', async () => {

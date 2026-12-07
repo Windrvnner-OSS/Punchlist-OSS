@@ -929,8 +929,8 @@ export class Store {
     // A model reply that meets a peer edit is planned again over the current record.
     try {
       return await this.tryReply(command, input, { keep: kept });
-    } catch {
-      return fail({ kind: 'failed', message: 'That didn’t finish. Reload to see what was saved.' });
+    } catch (error) {
+      return fail({ kind: 'failed', message: 'That didn’t finish. Reload to see what was saved.', cause: errorText(error) });
     }
   }
 
@@ -1295,7 +1295,9 @@ export class Store {
   ): Promise<Result<{ opId: string }>> {
     console.error(`command ${name} threw`, e);
     const op = opId ? this.state.ops[opId] : undefined;
-    if (!op) return this.refuse({ kind: 'failed', message: 'That didn’t work. Nothing was changed.' }, opts);
+    if (!op) return this.refuse({
+      kind: 'failed', message: 'That didn’t work. Nothing was changed.', cause: errorText(e),
+    }, opts);
     if (op.state === 'pending') await this.recordCrashedWrite(op, e, opts.keep);
     const ids = [...new Set([...targets, ...op.targets])];
     const error = { kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.' };

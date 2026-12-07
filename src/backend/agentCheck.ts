@@ -31,6 +31,8 @@ export type BatchResult =
 const ASK = 'Check each of these checklist items, each with its id, against the data room. Find the documents that '
   + 'settle each one yourself, and read a document before you cite it.';
 const FAILED = 'The documents could not be searched.';
+/** the failure's words, with the service's own text beside them when the run kept it */
+const failedWhy = (done: Checked) => (done.cause ? `${FAILED} (${done.cause})` : FAILED);
 const NO_PLACE = 'The places it named could not be opened.';
 
 /** the question for a batch: its items by id; the deal's own tools are the agent's */
@@ -63,7 +65,7 @@ export async function checkBatch(run: CheckRun, items: CheckedItemText[]): Promi
   const done = await run.agent.check(questionFor(run, items));
   const out = new Map<string, BatchResult>();
   for (const it of items) {
-    out.set(it.id, done.outcome === 'failed' ? { kind: 'weak', why: FAILED } : resultOf(done, it.id));
+    out.set(it.id, done.outcome === 'failed' ? { kind: 'weak', why: failedWhy(done) } : resultOf(done, it.id));
   }
   return out;
 }
@@ -88,7 +90,7 @@ export async function findDocuments(
 ): Promise<string[]> {
   const question = questionFor(run, [request]);
   const done = await run.agent.check({ ...question, message: `${lead}\n\n${asData(checkLine(request))}` });
-  if (done.outcome === 'failed' && !done.docs.length) throw new Error(FAILED);
+  if (done.outcome === 'failed' && !done.docs.length) throw new Error(failedWhy(done));
   // a document it chose but could not open stays among them: the read that follows then fails on it, and a document
   // that is not there is never taken for one that says nothing
   return [...done.docs, ...done.unread];
