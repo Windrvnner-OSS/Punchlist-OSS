@@ -4,6 +4,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { control } from '../../src/control';
+import { createGate } from '../../src/backend/modelGate';
 import { composeBackend, type Backend } from '../../src/backend/compose';
 import { StandInService, type ModelService } from '../../src/backend/service';
 import { Store } from '../../src/app/store';
@@ -53,7 +55,9 @@ export async function pcApp(root: string, name: string, o: {
   const backend = composeBackend({
     retry: { sleep: async () => {} }, sharedPath: dirs.shared, localPath: dirs.local, workPath: dirs.work, label: name,
     user: () => o.user ?? name, service: o.service, checklist: o.checklist ? () => o.checklist!() : undefined,
-    tuning: { width: 4, batch: o.batch ?? 10 }, timing: o.timing, inTouch: o.inTouch, now: o.now, clock: o.clock,
+    // each PC has a gate of its own: a run a test leaves unanswered must not hold a place for the next test's PCs
+    tuning: { width: 4, batch: o.batch ?? 10, gate: createGate({ max: () => control.limits.modelAtOnce }) },
+    timing: o.timing, inTouch: o.inTouch, now: o.now, clock: o.clock,
     settleMs: o.settleMs,
   });
   // These scripted services do not answer key-information reads. Hosted lookup tests use that service explicitly.

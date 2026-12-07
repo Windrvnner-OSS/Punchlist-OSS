@@ -6,6 +6,7 @@ import {
   flagIds, fixtureQuote, quoted, LOCKUP, LOCKUP_FLAG, numOf, tag, TWELVE, twelve,
   findingsWith, longFindingDetail as long, fittingFindingBody as fits, lockupChecklist as one, storedFindings,
 } from './aiKit';
+import { holdUntil } from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect } from 'vitest';
 
@@ -1543,9 +1544,12 @@ const distributionRisk = {
   title: 'Distribution terms differ from the term sheet', findings: [lockUp.id, testPeriod.id],
 };
 
-async function setupMemoReplies(groups: unknown[], write: (call: Call, attempt: number) => unknown = () => ({})) {
+async function setupMemoReplies(
+  groups: unknown[], write: (call: Call, attempt: number) => unknown = () => ({}), high: string[] = [],
+) {
   let writes = 0;
   const byId = new Map(openMemoFindings.slice(0, -1).map(({ id }) => [id, 'Low']));
+  for (const id of high) byId.set(id, 'High');
   byId.set(lockUp.id, 'High');
   byId.delete(testPeriod.id);
   const standIn = setup((call) => {
@@ -1592,6 +1596,50 @@ describe('deal memo model replies', () => {
     const standIn = await setupMemoReplies([null, 4, ['an array'], { findings: [closedFinding.id, 'f_unknown'] }]);
     const memo = val(await standIn.ai.memo!('d1'));
     expect(memo.risks).toEqual(openMemoFindings.map(({ id, title }) => ({ title, findings: [id] })));
+  });
+
+  /** the memo's risks written up at a given limit: the peak of write-ups at once, their calls and each risk's text */
+  async function memoWrittenAt(limit: number) {
+    describing.modelAtOnce = limit;
+    const probes = Array.from({ length: 8 }, (_v, k) => `f_probe${k}`);
+    const standIn = await setupMemoReplies([null], (call) => {
+      const k = Number(/Probe risk (\d)/.exec(call.prompt)?.[1]);
+      return Number.isNaN(k) ? {} : citedRiskReply(call, [`Write-up of probe risk ${k}. [1]`]);
+    }, probes);
+    for (const [k, id] of probes.entries()) {
+      await finding(standIn.repo, id, `Probe risk ${k}`, {
+        workstream: 'Legal', status: 'open', body: [`Probe risk ${k} differs. [1]`],
+        sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }],
+      });
+    }
+    let running = 0;
+    let begun = 0;
+    let peak = 0;
+    const answer = standIn.svc.script;
+    standIn.svc.script = async (input) => {
+      if (!memoWrite(input)) return answer(input);
+      running++;
+      peak = Math.max(peak, running);
+      // with room for four, the first four are held until all have begun, and the earlier risks answer last
+      if (++begun <= limit && limit > 1) await holdUntil(() => running >= limit);
+      else await new Promise((resolve) => setTimeout(resolve, 3));
+      running--;
+      return answer(input);
+    };
+    const memo = val(await standIn.ai.memo!('d1'));
+    const texts = probes.map((id) => memo.risks!.find((r) => r.findings.includes(id))!.body?.join(' '));
+    return { peak, writes: standIn.calls.filter(memoWrite).length, texts };
+  }
+
+  it('writes up the key risks together, up to limits.modelAtOnce, each write-up on its own risk (#1996)', async () => {
+    const four = await memoWrittenAt(4);
+    const one = await memoWrittenAt(1);
+    expect(four.peak).toBe(4);
+    expect(one.peak).toBe(1);
+    for (const [k, text] of four.texts.entries()) expect(text).toContain(`Write-up of probe risk ${k}.`);
+    expect(four.texts).toEqual(one.texts);
+    expect(four.writes).toBe(one.writes);
+    describing.modelAtOnce = 4;
   });
 
   const creditWords = 'The credit agreement sets the distribution lock-up ratio at 1.25x for six months.';

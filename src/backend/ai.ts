@@ -125,6 +125,8 @@ import { createListedSend } from './listedSend';
 import type {
   DealDoc, FittedAnswer, FolderFound, Looked, Unusable,
 } from './agentKit';
+import { askInOrder } from './askInOrder';
+import type { ModelGate } from './modelGate';
 import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
 import { treeKit } from './agentTreeKit';
@@ -232,6 +234,8 @@ export interface AiOptions {
   label?: string;
   /** the person at this PC, so the others can say who is doing a check with them */
   person?: () => string;
+  /** the gate on parallel model work (modelGate.ts): this PC's own; tests give each PC of a pair one of its own */
+  gate?: ModelGate;
   /** how many documents one call is given (default: control.limits.docsPerCall) */
   width?: number;
   /** most calls one search run of the chat agent makes (default: control.limits.searchCalls) */
@@ -2893,7 +2897,8 @@ export function nodeAi(o: AiOptions) {
         return { ...g, body: out.text.split(PARAGRAPH_SEAM).filter((p) => p.trim()), sources: out.sources };
       };
       const written = new Map<(typeof key)[number], RiskGroup>();
-      try { for (let k = 0; k < key.length; k += 3) await Promise.all(key.slice(k, k + 3).map(async (g) => { written.set(g, await writeUp(g)); })); }   // three at a time
+      // the write-ups go together, up to `limits.modelAtOnce` (askInOrder.ts, #1996)
+      try { await askInOrder(key, writeUp, async (g, up) => { written.set(g, up); }, o.gate); }
       catch (e) { if (unreachable(e)) return failure(e, `${SERVICE} did not answer`); }
       const risks: RiskGroup[] = grouped.map((g) => { const w = written.get(g); return { title: g.title, findings: g.findings, ...(w?.body?.length ? { body: w.body, sources: w.sources } : {}) }; });
 
@@ -4043,12 +4048,13 @@ export function nodeAi(o: AiOptions) {
       }
       if (cited.length) await settleOwn(cited, own, true);
     };
-    /** items with no documents to start from, put to the agent a few at a time, one run after another */
+    /**
+     * items with no documents to start from, put to the agent a few at a time: runs go together, up to
+     * `limits.modelAtOnce`, and what each found is placed in order (askInOrder.ts, #1996)
+     */
     const search = async (items: ChecklistItem[]) => {
       // every open gap is searched for again on every check, even on documents it was searched on before (decisions.md)
-      for (const part of batches(items)) {
-        await place(part, await checkBatch(agentRun, part));
-      }
+      await askInOrder(batches(items), (part) => checkBatch(agentRun, part), place, o.gate, true);
     };
     /**
      * The full check of some items: those with documents they were settled on start from those; the rest, and those
@@ -4155,8 +4161,8 @@ export function nodeAi(o: AiOptions) {
       }
       const searchable = open.filter((it) => !named.get(it.id)?.length);
       for (const it of open.filter((it) => named.get(it.id)?.length)) judge(it, 'held', []);
-      for (const part of batches(searchable)) {
-        const out = await checkBatch(agentRun, part);
+      // agent runs go together, up to `limits.modelAtOnce`; each is judged in order (askInOrder.ts, #1996)
+      await askInOrder(batches(searchable), (part) => checkBatch(agentRun, part), async (part, out) => {
         for (const it of part) {
           const r = out.get(it.id)!;
           if (r.kind !== 'weak') trailOf.set(it.id, r.trail);
@@ -4169,7 +4175,7 @@ export function nodeAi(o: AiOptions) {
           const cited = r.kind === 'ok' || r.kind === 'finding' ? r.where : undefined;
           judge(it, now, r.kind === 'gap' ? r.read : cited ? cited.map((x) => x.docId) : [], cited);
         }
-      }
+      }, o.gate, true);
       /** what a pass writes once its look is on the log (#1553): its result, with the places it rests on */
       return { passed, flagged, looks, write: async () => { for (const w of writes) await w(); } };
     };

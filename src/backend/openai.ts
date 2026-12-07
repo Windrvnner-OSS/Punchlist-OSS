@@ -33,6 +33,7 @@ import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits'
 import {
   busy, busyWait, credentialRefused, readTextKeepingDenial, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
 } from './requestRetry';
+import { modelGate } from './modelGate';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
 import { sleep } from './sleep';
@@ -148,6 +149,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     if (planned) return planned;
     if (busy(status)) {
       const retryAfterMs = retryDelay(response.headers, o.route === 'azure');
+      modelGate.throttled(retryAfterMs);
       return { kind: 'retry', problem: `${SERVICE} is busy (${status})`, retryAfterMs };
     }
 

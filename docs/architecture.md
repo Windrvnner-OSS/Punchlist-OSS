@@ -528,6 +528,18 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   Folder listings and searches show one clue block per family. Each block includes every draft's name, folder, and
   the model's reading of the version and date inside it, with file dates and properties as supporting clues. The
   model weighs these unranked clues. A read of a different draft names the person's chosen current when one exists.
+- **Parallel agent runs** (`src/backend/modelGate.ts`, `askInOrder.ts`). The check agent's runs for one round batch, and the
+  memo's risk write-ups, are asked together up to `limits.modelAtOnce`. `askInOrder` takes a permit from the PC's gate for
+  each ask (the caller does its own work, so the usage log and sign-in stores stay attributed), and places each result one
+  at a time in the original order. What is written is what one run at a time would have written: results are placed in order up to the first run that
+  failed, whose error is thrown, and nothing after it is placed; a failed run starts no new run; a `place` that throws (a
+  stale batch) throws at once. Each connector reports a busy reply
+  to the gate (`modelGate.throttled`), which halves its limit once per burst and holds new starts for the retry wait; 25 runs
+  with no busy reply raise it by one, at most once a minute. Claims, the per-deal lane and the round guard are unchanged.
+  The standard model's reads (`settleOwn`) share per-model sizing state, so they stay serial inside `place`.
+  The first agent run of a check is asked alone, so what it finds out (a model that takes no tool calls, a folder
+  that opens) is known to the runs that follow, as when runs go one at a time. A folder that opens while later runs
+  are already out can still leave items of a run begun before it held and searched again: a call, never an answer.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
   `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool
   declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is
