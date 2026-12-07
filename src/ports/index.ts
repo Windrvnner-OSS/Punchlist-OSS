@@ -194,7 +194,7 @@ export interface AiService {
   }): Promise<Result<{
     matches: { at: number; workstream: string }[];
     /** the places of the items no reply answered, and why; the call fails when none was answered */
-    missed?: { kind: 'unreachable' | 'failed'; at: number[] };
+    missed?: { kind: 'unreachable' | 'failed'; at: number[]; cause?: string };
   }>>;
   /**
    * Optional. What each line of a list is, as a firm's list is brought in, read whole in one call: a section or

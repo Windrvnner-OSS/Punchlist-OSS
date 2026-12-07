@@ -79,11 +79,43 @@ export const versionsOpen = (message: string, versionConflict: VersionConflict):
 export const signedOut = (message: string): Failure => ({ kind: 'rejected', message, reason: 'signedOut' });
 export const notFound = (message: string, recordId?: string): Failure => ({ kind: 'notFound', message, recordId });
 
-export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** A failure's words with what the service itself said beside them (Decision: No error is thrown away). */
+export const failureText = (error: { message: string; cause?: string }) =>
+  (error.cause ? `${error.message} (${error.cause})` : error.message);
+
+export const errorText = (error: unknown): string => {
+  if (error instanceof Error) return error.message;
+  const message = (error as { message?: unknown } | null)?.message;
+  if (typeof message === 'string') return message;
+  // a value with no text form (for example, one with no prototype) is still named, never lost
+  try { return String(error); } catch (formatting) {
+    // the failure of the formatting itself is named once more, never formatted again, so this cannot recurse
+    const why = formatting instanceof Error ? formatting.message : Object.prototype.toString.call(formatting);
+    return `${Object.prototype.toString.call(error)} (it could not be turned into text: ${why})`;
+  }
+};
+
+/** An error's words, then the words of each error it names as its cause (Decision: No error is thrown away). */
+export function errorChainText(error: unknown): string {
+  const words = [errorText(error)];
+  const seen = new Set<unknown>([error]);
+  let inner = (error as { cause?: unknown } | null)?.cause;
+  while (inner !== undefined && !seen.has(inner)) {
+    seen.add(inner);
+    const text = errorText(inner);
+    if (text !== words.at(-1)) words.push(text);
+    inner = (inner as { cause?: unknown } | null)?.cause;
+  }
+  return words.join(': ');
+}
 
 /** Keep a failed read on the exception path of a workflow that already handles throws. */
 export function resultValue<T>(result: Result<T>): T {
-  if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.kind });
+  if (!result.ok) {
+    const { message, kind } = result.error;
+    const cause = 'cause' in result.error ? result.error.cause : undefined;
+    throw Object.assign(new Error(message, cause ? { cause } : undefined), { code: kind });
+  }
   return result.value;
 }
 

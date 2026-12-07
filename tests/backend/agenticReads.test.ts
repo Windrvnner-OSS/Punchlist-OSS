@@ -6,6 +6,7 @@ import { setup, val, doc, deal, finding, agentFinds, sentNames, type Call } from
 import type { DocRecord } from '../../src/backend/documents';
 import { roomPath } from '../../src/backend/roomPath';
 import { fencedPattern } from './fence';
+import { MemoryFailures } from '../adapters/failures';
 
 const CREDIT = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
 const NOTICE = doc(2, 'Waiver letter.pdf', { summary: 'Letter about a waiver.' });
@@ -247,5 +248,25 @@ describe('the agent is told to use the latest version', () => {
     const rule = 'Use the latest version of a document unless asked for an older one.';
     expect(s.agentCalls.length).toBeGreaterThan(0);
     for (const c of s.agentCalls) expect(c.system).toContain(rule);
+  });
+});
+
+describe('a memo whose risk grouping fails for a reason that is not an outage', () => {
+  it('goes on without the groups and keeps what the service said in the failure log', async () => {
+    const recs = { d1: [CREDIT, NOTICE] };
+    const failures = new MemoryFailures();
+    const reply = (c: Call) => {
+      if (c.prompt.includes('Group them into the deal')) throw new Error('HTTP 400: grouping refused');
+      return c.prompt.includes('Rate each')
+        ? { ratings: [{ id: 'f_1', rating: 'High' }] } : { paragraphs: ['A solar project.'] };
+    };
+    const s = setup(reply, recs, { agent: agentFinds(recs, [[CREDIT]]), failures });
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', 'Lock-up differs', { status: 'open' });
+    await finding(s.repo, 'f_2', 'Cure period differs', { status: 'open' });
+    expect((await s.ai.memo!('d1')).ok).toBe(true);
+    expect(failures.lines).toEqual([expect.objectContaining({
+      what: 'summary groups', id: 'd1', cause: expect.stringContaining('HTTP 400: grouping refused'),
+    })]);
   });
 });

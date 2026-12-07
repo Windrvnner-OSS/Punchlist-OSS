@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { define } from '../command';
 import { Question, QuestionId, DealId, Source, wordingHash , localYmd, Finding } from '../../domain/model';
 import { setResponse, setQuestionStatus, isDraftStale } from '../../domain/transitions';
-import { ok, fail, notFound, rejected } from '../../domain/result';
+import { failureText, ok, fail, notFound, rejected } from '../../domain/result';
 import { changedElsewhere } from '../changedElsewhere';
 import { DRAFT_ENDED, endedError } from '../draftEnded';
 import { recordFailure } from '../failureLog';
@@ -44,10 +44,6 @@ function liveQuestion(state: any, input: { dealId: string; questionId: string })
   if (!q || q.dealId !== input.dealId) return null;
   return q;
 }
-
-/** A failure's words with what the service itself said, so that a failed draft says why. */
-const failureText = (error: { message: string; cause?: string }) =>
-  (error.cause ? `${error.message} (${error.cause})` : error.message);
 
 /** Draft from Documents is offered, and RequestDraft accepts, only an open question with text. */
 export const canRequestDraft = (q: Question) => q.status === 'open' && !!q.text.trim();

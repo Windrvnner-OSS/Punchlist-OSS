@@ -33,19 +33,35 @@ function killTree(pid: number | undefined): void {
 /** run a program and wait; when it overruns, it and everything it started are stopped */
 function run(cmd: string, args: string[], timeoutMs: number): Promise<void> {
   return new Promise((done, failed) => {
-    const child = spawn(cmd, args, { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
+    // what the program says on its error stream goes to a file, so a child it leaves running cannot hold this open,
+    // and is shown if it fails (Decision: No error is thrown away)
+    const errors = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-')), 'stderr.txt');
+    const errorFd = fs.openSync(errors, 'w');
+    const said = () => {
+      try { return fs.readFileSync(errors, 'utf8').trim(); } catch { return ''; } finally {
+        fs.rmSync(path.dirname(errors), { recursive: true, force: true });   // `force` ignores a folder already gone
+      }
+    };
+    const child = spawn(cmd, args, {
+      stdio: ['ignore', 'ignore', errorFd], windowsHide: true, detached: process.platform !== 'win32',
+    });
+    fs.closeSync(errorFd);
     const stop = setTimeout(() => {
       killTree(child.pid);
-      failed(new Error('it took too long'));
+      const text = said();
+      failed(new Error(text ? `it took too long: ${text}` : 'it took too long'));
     }, timeoutMs);
     child.on('error', (error) => {
       clearTimeout(stop);
+      said();
       failed(error);
     });
-    child.on('exit', (code) => {
+    child.on('exit', (code, signal) => {
       clearTimeout(stop);
-      if (code === 0) done();
-      else failed(new Error(`exit ${code}`));
+      const text = said();
+      if (code === 0) return done();
+      const how = signal ? `stopped by ${signal}` : `exit ${code}`;
+      failed(new Error(text ? `${how}: ${text}` : how));
     });
   });
 }
@@ -220,8 +236,12 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
     const lib = path.join(user(), 'basic', 'Standard');
     const list = path.join(lib, 'script.xlb');
     // first use: LibreOffice makes its settings folder
-    if (!fs.existsSync(list)) await start('--terminate_after_init').catch(() => undefined);
-    if (!fs.existsSync(list)) throw new Error('LibreOffice did not start');
+    let startError: unknown;
+    if (!fs.existsSync(list)) await start('--terminate_after_init').catch((error: unknown) => { startError = error; });
+    if (!fs.existsSync(list)) {
+      // why it did not start is kept (Decision: No error is thrown away)
+      throw new Error('LibreOffice did not start', startError === undefined ? undefined : { cause: startError });
+    }
     installMacro(lib, list);
   }
   return { start, one, user, ready };

@@ -114,3 +114,13 @@ describe('the failure log in its own numbered files', () => {
     expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('The disk is full') } });
   });
 });
+
+it('keeps the whole cause of a log file that cannot be read', () => {
+  const folder = {
+    list: () => ['failures.1.jsonl'], size: () => 10, append: () => {}, write: () => {}, remove: () => {},
+    createExclusive: () => true,
+    read: () => { throw new Error('read failed', { cause: new Error('disk I/O error') }); },
+  };
+  const lines = failureLog(folder as never).read();
+  expect(JSON.stringify(lines)).toContain('read failed: disk I/O error');
+});

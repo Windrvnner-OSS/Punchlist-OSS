@@ -27,9 +27,13 @@ verdict, and no criteria in your own words.
 >   An unreachable service follows its own recovery path. Keep everything the person typed and adapt to a
 >   cut-off reply or a request that is too long. Use the stand-in services in docs/development.md to make model
 >   services fail. An error that leaves the app unusable until a restart is a crash.
+> - Errors: check every `catch` and every failed result the diff adds or touches, and grep the whole repo for the same
+>   pattern. An error is never dropped or swapped for fixed text. CLI output, errors, logs and the failure log keep
+>   the provider's name, the model id and the provider's exact error text. Only UI screens may show a tidier, simpler
+>   message in its place, and the real error is still kept.
 > - Tests: for a code change, each criterion has a test that fails without the change. A test the diff removes,
 >   skips, weakens, or pads with a longer timeout counts as the regression it hides.
-> - Privacy: command output names no vendor (the service name and AI label come from the control file), and nothing
+> - Privacy: UI screens name no vendor (the service name and AI label come from the control file), and nothing
 >   names a person, firm, or deployment.
 >   Never read `.env` or `~/.config/`, and run the live model tests only when asked for.
 > - Command boundary: CLI parsing and output stay in `src/cli`; workflows run through the public catalog and Store.
@@ -86,6 +90,9 @@ verdict, and no criteria in your own words.
 >     that uses a new or different approach instead of the existing approach and code, or whose pull
 >     request description does not name the existing path it follows.
 > 11. A public command without its typed name, policy and coverage.
+> 12. A caught error that is dropped or replaced with fixed text, or CLI output, an error or a log that loses the
+>     provider's name, the model id or the provider's exact error text. Only a UI screen may show a tidier message,
+>     and it still keeps the real error.
 >
 > Anything else is minor. Fix a small problem right away wherever you find it, in this pull request or a small
 > follow-up pull request, without a review round of its own. Never dismiss one as pre-existing or out of scope.

@@ -63,7 +63,7 @@ import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
 import type { Services } from '../ports';
 import type { Loaded, CheckSummary } from '../ports';
-import { ok, fail, errorText, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
+import { ok, fail, errorText, errorChainText, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
 import {
   Operation, type AuditEntry, Question, CURRENT_SCHEMA, CLASH_KINDS,
   memberId, type RecordKind, type Folder,
@@ -929,8 +929,10 @@ export class Store {
     // A model reply that meets a peer edit is planned again over the current record.
     try {
       return await this.tryReply(command, input, { keep: kept });
-    } catch {
-      return fail({ kind: 'failed', message: 'That didn’t finish. Reload to see what was saved.' });
+    } catch (error) {
+      return fail({
+        kind: 'failed', message: 'That didn’t finish. Reload to see what was saved.', cause: errorChainText(error),
+      });
     }
   }
 
@@ -1295,10 +1297,14 @@ export class Store {
   ): Promise<Result<{ opId: string }>> {
     console.error(`command ${name} threw`, e);
     const op = opId ? this.state.ops[opId] : undefined;
-    if (!op) return this.refuse({ kind: 'failed', message: 'That didn’t work. Nothing was changed.' }, opts);
+    if (!op) return this.refuse({
+      kind: 'failed', message: 'That didn’t work. Nothing was changed.', cause: errorChainText(e),
+    }, opts);
     if (op.state === 'pending') await this.recordCrashedWrite(op, e, opts.keep);
     const ids = [...new Set([...targets, ...op.targets])];
-    const error = { kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.' };
+    const error = {
+      kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.', cause: errorChainText(e),
+    };
     if (!opts.quiet && !opts.quietRefusal?.(error)) {
       this.toast('That didn’t finish ·', 'warn', this.noticeIntents.create('Reload', 'local', async () => {
         await this.reloadCrashedTargets(ids);
@@ -1318,7 +1324,7 @@ export class Store {
   private async recordCrashedWrite(operation: Operation, error: unknown, kept?: boolean) {
     const failed: Operation = {
       ...operation, state: 'failed', settledAt: this.services.clock.now(),
-      error: errorText(error),
+      error: errorChainText(error),
     };
     let current = failed;
     if (kept) await this.replaceUnwrittenReply(failed);

@@ -96,3 +96,11 @@ test('a number keeps naming its deal when deals are added or removed, and is nev
   saveOpenedDeal(home, 'b');
   expect(stableNumbers(home, [row('b')])).toMatchObject({ ok: true, value: [{ id: 'b', number: 2 }] });
 });
+
+test('a damaged state file says what was wrong with it', () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'punchlist-state-'));
+  writeFileSync(path.join(home, 'cli.json'), '{"deal": ');
+  const result = openedDeal(home);
+  const message = expect.stringMatching(/is damaged \(.*JSON.*\); run/);
+  expect(result).toMatchObject({ ok: false, error: { message } });
+});
