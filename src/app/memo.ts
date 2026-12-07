@@ -119,22 +119,22 @@ async function checkDestinations(
   return ok(undefined);
 }
 
-async function saveMemo(
+/**
+ * Check the destinations, generate the files (or reuse the retained bytes) and keep them for a retry. This is the part
+ * that can hang on a service, so it is the part a stop cuts short (#2009).
+ */
+async function prepareMemo(
   store: Store, dealId: string, base: string, signal?: AbortSignal,
-): Promise<Result<MemoOutput>> {
-  const { fs, sheets, ai } = store.services;
-  if (!fs.checkPath || !fs.writePath || !sheets.document || !ai.memo) {
-    return fail(rejected('The deal memo cannot be made here'));
-  }
+): Promise<Result<PendingMemo>> {
   const pending = pendingMemos(store);
   const previous = pending.get(dealId)?.base === base ? pending.get(dealId) : undefined;
   const saved = previous?.saved ?? [];
-  const checked = await checkDestinations(fs.checkPath, base, saved, signal);
+  const checked = await checkDestinations(store.services.fs.checkPath!, base, saved, signal);
   if (!checked.ok) return checked;
   if (!previous) pending.delete(dealId);
   const bytes = previous ? ok(previous.bytes) : await generateMemo(store, dealId, signal);
   if (!bytes.ok) return bytes;
-  // a stopped run leaves the retry record to the run that replaced it (#2009)
+  // a run stopped meanwhile leaves the retry record alone: the next run may already own it
   if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   if (!store.get().deals[dealId]) {
     pending.delete(dealId);
@@ -142,9 +142,24 @@ async function saveMemo(
   }
   const kept = previous ?? { base, bytes: bytes.value, saved };
   pending.set(dealId, kept);
-  const written = await writeMissing(store, kept, signal);
-  // only the run that holds the record clears it: a stopped run's replacement may have taken it over (#2009)
-  if (written.ok && pending.get(dealId) === kept) pending.delete(dealId);
+  return ok(kept);
+}
+
+/**
+ * A write in flight always finishes before the deal is freed, so no later run starts alongside it. A stop
+ * ends the run before its next file, and the bytes stay kept for a retry.
+ */
+async function saveMemo(
+  store: Store, dealId: string, base: string, signal?: AbortSignal,
+): Promise<Result<MemoOutput>> {
+  const { fs, sheets, ai } = store.services;
+  if (!fs.checkPath || !fs.writePath || !sheets.document || !ai.memo) {
+    return fail(rejected('The deal memo cannot be made here'));
+  }
+  const kept = await untilStopped(prepareMemo(store, dealId, base, signal), signal);
+  if (!kept.ok) return kept;
+  const written = await writeMissing(store, kept.value, signal);
+  if (written.ok) pendingMemos(store).delete(dealId);
   return written;
 }
 
@@ -153,7 +168,7 @@ export const MEMO_STOPPED = 'The deal memo stopped';
 /**
  * Settles with a stopped failure as soon as `signal` aborts, whether or not `work` ever settles (#2009). The model and
  * document calls take no signal, so the abandoned run cannot be cancelled; it checks the same signal before it touches
- * the retry record or a file, and so does nothing once stopped.
+ * the retry record, and so does nothing once stopped.
  */
 function untilStopped<T>(work: Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>> {
   if (!signal) return work;

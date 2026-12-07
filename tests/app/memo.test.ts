@@ -249,23 +249,24 @@ it('does not ask the model once stopped while the deal was still loading', async
   expect(memo).not.toHaveBeenCalled();
 });
 
-it('keeps the replacing run retry record when a stopped run finishes its write later', async () => {
+it('lets a write in flight finish before freeing the deal, then stops before the next file', async () => {
   const { store, dealId, memo, writePath, pdf } = await setup();
   const slow = deferred<ReturnType<typeof ok<{ path: string }>>>();
-  writePath.mockImplementationOnce(async (path: string) => ok({ path }));
   writePath.mockImplementationOnce(() => slow.promise);
   const connection = new AbortController();
-  const stopped = MakeDealMemo.run(store, { dealId, to: '/old.pdf' }, 'hosted', connection.signal);
-  await vi.waitFor(() => expect(writePath).toHaveBeenCalledTimes(2));
+  const input = { dealId, to: '/memo.pdf' };
+  const first = MakeDealMemo.run(store, input, 'hosted', connection.signal);
+  await vi.waitFor(() => expect(writePath).toHaveBeenCalledTimes(1));
   connection.abort();
-  await stopped;
-  writePath.mockImplementationOnce(async (path: string) => ok({ path }));
-  writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
-  await MakeDealMemo.run(store, { dealId, to: '/new.pdf' });
-  slow.resolve(ok({ path: '/old.docx' }));
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  // the deal stays busy while the write is in flight, so a new run cannot start alongside it
+  expect(await MakeDealMemo.run(store, input)).toMatchObject({ error: { message: MEMO_RUNNING } });
+  slow.resolve(ok({ path: '/memo.docx' }));
+  expect(await first).toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
+  expect(writePath).toHaveBeenCalledTimes(1);
+  expect(store.get().ui.memoBusy).not.toContain(dealId);
   writePath.mockClear();
-  expect(await MakeDealMemo.run(store, { dealId, to: '/new.pdf' })).toMatchObject({ ok: true });
-  expect(writePath.mock.calls).toEqual([['/new.pdf', pdf]]);
-  expect(memo).toHaveBeenCalledTimes(2);
+  // the retained bytes finish the job with no new model work
+  expect(await MakeDealMemo.run(store, input)).toMatchObject({ ok: true });
+  expect(writePath.mock.calls).toEqual([['/memo.pdf', pdf]]);
+  expect(memo).toHaveBeenCalledTimes(1);
 });
