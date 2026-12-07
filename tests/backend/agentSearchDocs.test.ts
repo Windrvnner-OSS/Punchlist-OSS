@@ -295,3 +295,19 @@ describe('a turn whose reply cannot be read', () => {
       }
     }, 60_000);
 });
+
+describe('a repair the service refuses in a kept conversation', () => {
+  it('gives the service text as the cause', async () => {
+    const svc = new StandInService(async (c) => {
+      const { prompt } = c as Call;
+      if (prompt.includes('Send it again as valid JSON')) throw new Error('HTTP 400: provider rejected the repair');
+      return isTurn(c as Call) ? 'Sorry, I cannot help with that.' : '{}';
+    });
+    const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
+    const docs = { attachedRoom: () => 'Attachments', records: () => ROOM, wanted: async () => [] };
+    const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8 });
+    const result = await ai.answer(ask('Hello'));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect((result.error as { cause?: string }).cause).toContain('HTTP 400: provider rejected');
+  }, 60_000);
+});
