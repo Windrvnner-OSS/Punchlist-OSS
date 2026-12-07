@@ -33,75 +33,91 @@ interface Permit {
   returned: boolean;
 }
 
-export function createGate(o: { max: () => number; now?: () => number }): ModelGate {
-  const now = o.now ?? (() => Date.now());
-  const waiting: (() => void)[] = [];
-  let running = 0;
-  let current = Infinity;
-  let epoch = 0;
+class Gate implements ModelGate {
+  private readonly now: () => number;
+  private readonly waiting: (() => void)[] = [];
+  private running = 0;
+  private current = Infinity;
+  private epoch = 0;
   /** runs begun before the latest cut and not yet back: replies from them are the same burst */
-  let burstRuns = 0;
-  let busyReplies = 0;
-  let clean = 0;
-  let changedAt = -Infinity;
-  let pausedUntil = 0;
-  let wake: ReturnType<typeof setTimeout> | undefined;
+  private burstRuns = 0;
+  private busyReplies = 0;
+  private clean = 0;
+  private changedAt = -Infinity;
+  private pausedUntil = 0;
+  private wake: ReturnType<typeof setTimeout> | undefined;
 
-  const limit = () => Math.max(1, Math.min(o.max(), current));
+  constructor(private readonly max: () => number, now?: () => number) {
+    this.now = now ?? (() => Date.now());
+  }
 
-  function wakeAfterPause() {
-    if (wake || !waiting.length) return;
-    wake = setTimeout(() => { wake = undefined; start(); }, Math.max(0, pausedUntil - now()));
+  limit(): number {
+    return Math.max(1, Math.min(this.max(), this.current));
+  }
+
+  acquire(): Promise<() => void> {
+    return new Promise((resolve) => {
+      this.waiting.push(() => {
+        const permit: Permit = { epoch: this.epoch, busyAtStart: this.busyReplies, returned: false };
+        resolve(() => this.permitBack(permit));
+      });
+      this.start();
+    });
+  }
+
+  throttled(retryAfterMs?: number): void {
+    this.busyReplies++;
+    this.clean = 0;
+    const wait = Math.min(retryAfterMs ?? DEFAULT_PAUSE_MS, RETRY_AFTER_MAX_MS);
+    this.pausedUntil = Math.max(this.pausedUntil, this.now() + wait);
+    if (this.burstRuns > 0) return;
+    this.current = Math.max(1, Math.floor(this.limit() / 2));
+    this.changedAt = this.now();
+    this.epoch++;
+    this.burstRuns = this.running;
   }
 
   /** start waiting runs while there are slots and no pause */
-  function start() {
-    while (waiting.length && running < limit()) {
-      if (now() < pausedUntil) { wakeAfterPause(); return; }
-      running++;
-      waiting.shift()!();
+  private start(): void {
+    while (this.waiting.length && this.running < this.limit()) {
+      if (this.now() < this.pausedUntil) {
+        this.wakeAfterPause();
+        return;
+      }
+      this.running++;
+      this.waiting.shift()!();
     }
   }
 
-  function permitBack(permit: Permit) {
+  private wakeAfterPause(): void {
+    if (this.wake) return;
+    this.wake = setTimeout(() => {
+      this.wake = undefined;
+      this.start();
+    }, Math.max(0, this.pausedUntil - this.now()));
+  }
+
+  private permitBack(permit: Permit): void {
     if (permit.returned) return;
     permit.returned = true;
-    running--;
-    if (permit.epoch < epoch) burstRuns--;
-    if (permit.busyAtStart === busyReplies) clean++;
-    else clean = 0;
-    if (clean >= CLEAN_TO_RISE && limit() < o.max() && now() - changedAt >= RISE_EVERY_MS) {
-      current = limit() + 1;
-      changedAt = now();
-      clean = 0;
-    }
-    start();
+    this.running--;
+    if (permit.epoch < this.epoch) this.burstRuns--;
+    this.clean = permit.busyAtStart === this.busyReplies ? this.clean + 1 : 0;
+    this.riseIfClean();
+    this.start();
   }
 
-  return {
-    limit,
-    acquire() {
-      return new Promise((resolve) => {
-        waiting.push(() => {
-          const permit: Permit = { epoch, busyAtStart: busyReplies, returned: false };
-          resolve(() => permitBack(permit));
-        });
-        start();
-      });
-    },
-    throttled(retryAfterMs) {
-      busyReplies++;
-      clean = 0;
-      const wait = Math.min(retryAfterMs ?? DEFAULT_PAUSE_MS, RETRY_AFTER_MAX_MS);
-      pausedUntil = Math.max(pausedUntil, now() + wait);
-      if (burstRuns > 0) return;
-      current = Math.max(1, Math.floor(limit() / 2));
-      changedAt = now();
-      epoch++;
-      burstRuns = running;
-    },
-  };
+  /** after enough clean runs, and a minute since the limit last changed, one more may run at once */
+  private riseIfClean(): void {
+    if (this.clean < CLEAN_TO_RISE || this.limit() >= this.max()) return;
+    if (this.now() - this.changedAt < RISE_EVERY_MS) return;
+    this.current = this.limit() + 1;
+    this.changedAt = this.now();
+    this.clean = 0;
+  }
 }
+
+export const createGate = (o: { max: () => number; now?: () => number }): ModelGate => new Gate(o.max, o.now);
 
 /** the one gate of this PC: the connectors report busy replies to it, and parallel model work waits on it */
 export const modelGate: ModelGate = createGate({ max: () => control.limits.modelAtOnce });
