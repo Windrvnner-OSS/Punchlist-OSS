@@ -24,6 +24,7 @@ const Wanted = z.object({
   text: z.string().describe('The item\'s wording'),
   section: z.string().optional().describe('The section heading it goes under'),
   subsection: z.string().optional().describe('The subsection heading it goes under'),
+  workstream: z.string().optional().describe('The workstream the import matched it to'),
   from: z.array(ItemFrom).min(1).describe('The firm lists the item came from'),
 });
 type Wanted = z.infer<typeof Wanted>;
@@ -37,7 +38,7 @@ export function addItems(state: Pick<State, 'items'>, dealId: string, wanted: Wa
   for (const w of wanted) {
     const text = w.text; if (!key(text)) continue;
     const id = itemId(dealId, text); if (seen.has(id) || state.items[id]) continue; seen.add(id);
-    const rec = Item.parse({ id, dealId, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, text, normV: 1, from: w.from, ...(w.section ? { section: w.section } : {}), ...(w.subsection ? { subsection: w.subsection } : {}), off: false });
+    const rec = Item.parse({ id, dealId, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, text, normV: 1, from: w.from, ...(w.section ? { section: w.section } : {}), ...(w.subsection ? { subsection: w.subsection } : {}), ...(w.workstream ? { workstream: w.workstream } : {}), off: false });
     upserts.push({ kind: 'item', record: rec, expectedRev: null }); ids.push(id);
   }
   return { upserts, ids };

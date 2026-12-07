@@ -60,6 +60,7 @@ export const ListItem = z.object({
   text: z.string().min(1).describe('The item\'s wording'),
   section: z.string().optional().describe('The section heading it is under'),
   subsection: z.string().optional().describe('The subsection heading it is under'),
+  workstream: z.string().optional().describe('The firm workstream the model matched it to, when the import matched one'),
   was: z.string().optional().describe('The file\'s own wording, when a person took a suggested rewording'),
 }).loose();
 export type ListItem = z.infer<typeof ListItem>;
@@ -147,6 +148,8 @@ export const Item = z.object({
   section: z.string().optional(),
   /** the subsection heading under its section, when its list had one */
   subsection: z.string().optional(),
+  /** the workstream the import matched it to, from the firm's list (docs/decisions.md, workstreams) */
+  workstream: z.string().optional(),
   /** true while a person has turned it off for this deal */
   off: z.boolean().default(false),
   /** true while it is off because a swap turned it off, not a person: only these come back on when the list is picked again */
@@ -167,12 +170,17 @@ export function findList<T extends FirmLayerList>(
   return firm?.lists.find((l) => l.layer === layer && (layer === 'broad' || namesMatch(l.name, name)));
 }
 
+/** An item a deal should hold, with the headings and matched workstream its list gives it */
+export type ItemWanted = {
+  text: string; section?: string; subsection?: string; workstream?: string; from: ItemFrom[];
+};
+
 /**
  * What the firm's list says a deal should hold: each item of each of its layers, in layer order, once. An item in two
  * layers names both in `from`.
  */
-export function itemsFor(firm: FirmList | null | undefined, d: { product?: string; sector?: string; technology?: string }): { text: string; section?: string; subsection?: string; from: ItemFrom[] }[] {
-  const out = new Map<string, { text: string; section?: string; subsection?: string; from: ItemFrom[] }>();
+export function itemsFor(firm: FirmList | null | undefined, d: { product?: string; sector?: string; technology?: string }): ItemWanted[] {
+  const out = new Map<string, ItemWanted>();
   for (const { layer, value } of dealLayers(d)) {
     const list = findList(firm, layer, value); if (!list) continue;
     for (const it of list.items) {
@@ -181,7 +189,7 @@ export function itemsFor(firm: FirmList | null | undefined, d: { product?: strin
       if (had) {
         if (!had.from.some((f) => f.layer === layer && namesMatch(f.value, list.name))) had.from.push(from);
       }
-      else out.set(k, { text, ...(it.section ? { section: it.section } : {}), ...(it.subsection ? { subsection: it.subsection } : {}), from: [from] });
+      else out.set(k, { text, ...(it.section ? { section: it.section } : {}), ...(it.subsection ? { subsection: it.subsection } : {}), ...(it.workstream ? { workstream: it.workstream } : {}), from: [from] });
     }
   }
   return [...out.values()];
