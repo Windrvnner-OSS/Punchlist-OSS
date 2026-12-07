@@ -23,10 +23,10 @@ describe('checking only what the latest check left out', () => {
 
   it('says what was left out; checks only those; and, leaving nothing out, moves the date as a complete check', async () => {
     const { s, r } = await leftThree();
-    expect(r).toMatchObject({ at: null, unchecked: { items: 3, findings: 0 } });
+    expect(r).toMatchObject({ at: null, checklistItems: 10, unchecked: { items: 3, findings: 0 } });
     const before = val(await s.ai.checked('d1')); expect(before.left).toMatchObject({ items: 3, findings: 0, changed: false }); const stood = before.at;                // the first pass's date stands
     const m = s.calls.length; const rest = val(await s.ai.checkAll({ dealId: 'd1', only: 'left' }));
-    expect(rest).toMatchObject({ itemsInRound: 3, findingsInRound: 0, unchecked: { items: 0, findings: 0 } }); expect(rest.at).not.toBeNull(); expect(rest.at! > stood!).toBe(true);
+    expect(rest).toMatchObject({ checklistItems: 10, itemsInRound: 3, findingsInRound: 0, unchecked: { items: 0, findings: 0 } }); expect(rest.at).not.toBeNull(); expect(rest.at! > stood!).toBe(true);
     expect(s.calls.slice(m).flatMap(checked).sort()).toEqual(['Checklist point 1 about the credit agreement', 'Checklist point 2 about the credit agreement', 'Checklist point 3 about the credit agreement']);
     const after = val(await s.ai.checked('d1')); expect(after.left).toBeNull(); expect(after.at).toBe(rest.at);
     // nothing left out now: asking again is refused, and costs nothing

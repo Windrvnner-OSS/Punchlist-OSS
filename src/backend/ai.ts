@@ -5153,7 +5153,19 @@ export function nodeAi(o: AiOptions) {
     const t = tally(dealId, R, factsOf(v, R)); const full = (v.lines as CheckLine[]).filter((l) => l.full && l.full.round && R.ids.has(l.full.round)).reduce<CheckLine | undefined>((a, l) => (!a || (l.pc ?? '') < (a.pc ?? '') ? l : a), undefined);
     const kind = R.def.kind === 'deep' ? 'deep' : 'quick';
     const unread = full ? [] : o.docs.unread?.(dealId) ?? [];                      // what kept it from being complete, when that was a closed folder
-    return { at: full ? full.full?.done ?? full.at : null, checklistItems: await checklistSize(dealId, v.lines as CheckLine[]), itemsInRound: t.items, findingsInRound: t.findings, toReassess: t.marks, newFindings: t.raised.length, sample: t.sample, offerDeep: !!deeper({ mode: kind, items: t.items, findings: t.findings, ...(t.sample ? { sample: t.sample } : {}) }), unchecked: t.unchecked, ...(unread.length ? { unread } : {}) };
+    const sampleArg = t.sample ? { sample: t.sample } : {};
+    return {
+      at: full ? full.full?.done ?? full.at : null,
+      checklistItems: await checklistSize(dealId, v.lines as CheckLine[]),
+      itemsInRound: t.items,
+      findingsInRound: t.findings,
+      toReassess: t.marks,
+      newFindings: t.raised.length,
+      sample: t.sample,
+      offerDeep: !!deeper({ mode: kind, items: t.items, findings: t.findings, ...sampleArg }),
+      unchecked: t.unchecked,
+      ...(unread.length ? { unread } : {}),
+    };
   }
   /** after a round ends: documents this PC has that the round did not cover get a first pass of their own; a check someone wanted whose PC has gone is started */
   function afterEnd(dealId: string, v: View, R: RoundState, ob: Observer) {
@@ -5559,8 +5571,10 @@ export function nodeAi(o: AiOptions) {
     }
     const R = keptRound(v, id);
     if (!R?.end) return undefined;
+    // the summary is built before the note is cleared: a read that fails leaves the notice to be told on the next poll
+    const told = R.end.kind === 'done' ? { summary: await summaryOf(dealId, v, R) } : { failed: COULD_NOT };
     forget();
-    return R.end.kind === 'done' ? { summary: await summaryOf(dealId, v, R) } : { failed: COULD_NOT };
+    return told;
   }
   /** another PC in a round, as the person is told of it: the person at it, that PC's device id, and whether a second PC in the check (this one included) has the same person name */
   type Someone = { who?: string; pc: string; same: boolean };
