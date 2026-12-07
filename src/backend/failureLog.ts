@@ -61,8 +61,12 @@ export function failureLog(local: NumberedFolder): FailureLog {
     },
     read() {
       // Each file is split on its own, so a torn last line of one file never joins the first of the next.
-      return files.read().flatMap(({ name, text }) =>
-        text.split('\n').flatMap((raw, index) => (raw === '' ? [] : [readLine(raw, name, index)])));
+      return files.read().flatMap(({ name, text, unreadable }) => {
+        if (unreadable !== undefined) {
+          return [{ at: '', what: 'unreadable failure log file', id: name, cause: unreadable }];
+        }
+        return text.split('\n').flatMap((raw, index) => (raw === '' ? [] : [readLine(raw, name, index)]));
+      });
     },
   };
 }

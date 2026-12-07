@@ -80,6 +80,21 @@ describe('the failure log in its own numbered files', () => {
     expect(failureLog(folder as never).read()[1]).toMatchObject({ id: 'failures.1.jsonl:4', cause: 'not json' });
   });
 
+  it('lists the readable files and names the one that cannot be read', () => {
+    const folder = memoryFolder();
+    folder.files.set('failures.1.jsonl', `\n${JSON.stringify(entry(1))}\n`);
+    folder.files.set('failures.2.jsonl', `\n${JSON.stringify(entry(2))}\n`);
+    const read = folder.read;
+    folder.read = (name: string) => {
+      if (name === 'failures.1.jsonl') throw Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' });
+      return read(name);
+    };
+    expect(failureLog(folder as never).read()).toEqual([
+      { at: '', what: 'unreadable failure log file', id: 'failures.1.jsonl', cause: 'EBUSY: resource busy' },
+      entry(2),
+    ]);
+  });
+
   it('reports a write the folder refuses', () => {
     const folder = memoryFolder();
     folder.append = () => { throw new Error('The disk is full'); };

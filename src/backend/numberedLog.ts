@@ -5,7 +5,8 @@ export type NumberedFolder = Pick<Folder, 'append' | 'read' | 'list' | 'size'>
   & Partial<Pick<Folder, 'remove'>> & { createExclusive?(name: string): void };
 
 /** One file's text, with the label a damaged line in it is reported under (empty for the newest file). */
-export interface NumberedText { name: string; text: string; where: string }
+// `unreadable` is why the file could not be read; the other files are still returned.
+export interface NumberedText { name: string; text: string; where: string; unreadable?: string }
 
 /** Where a line goes, and what to do once it has been added. */
 interface Placement { target: string; afterAdding?: () => void }
@@ -21,6 +22,9 @@ interface Placement { target: string; afterAdding?: () => void }
  * file anyone is still choosing to add to (the previous one, dropped only for a line that large, is the exception),
  * and a line that cannot be added deletes nothing. Nothing is rewritten. A folder that cannot create exclusively or
  * remove keeps one growing file.
+ *
+ * One host runs per install (a second one finds the first's pipe taken, `src/host/connect.ts`), and every add in it is
+ * synchronous, so no two processes add to these logs at once; the rotation takes no lock.
  */
 export function numberedLog(local: NumberedFolder, prefix: string, cap: () => number) {
   const generationFile = new RegExp(`^${prefix}\\.(\\d+)\\.jsonl$`);
@@ -31,6 +35,14 @@ export function numberedLog(local: NumberedFolder, prefix: string, cap: () => nu
       return match ? [Number(match[1])] : [];
     });
     return numbers.sort((first, second) => first - second);
+  }
+  /** A file's text, null when it is gone, or why it cannot be read: one file never hides the others. */
+  function readOne(generation: number): string | null | { unreadable: string } {
+    try {
+      return local.read(nameOf(generation));
+    } catch (error) {
+      return { unreadable: error instanceof Error ? error.message : String(error) };
+    }
   }
   const sizeOf = (generation: number) => Math.max(0, local.size(nameOf(generation)));
   function placementFor(run: string): Placement {
@@ -71,13 +83,15 @@ export function numberedLog(local: NumberedFolder, prefix: string, cap: () => nu
     read(): NumberedText[] {
       for (let attempt = 0; ; attempt++) {
         const generations = generationsOf();
-        const texts = generations.map((generation) => local.read(nameOf(generation)));
+        const texts = generations.map((generation) => readOne(generation));
         if (texts.includes(null) && attempt < 3) continue;
-        return generations.map((generation, index) => ({
-          name: nameOf(generation),
-          text: texts[index] ?? '',
-          where: index < generations.length - 1 ? ` (${nameOf(generation)})` : '',
-        }));
+        return generations.map((generation, index) => {
+          const read = texts[index];
+          const where = index < generations.length - 1 ? ` (${nameOf(generation)})` : '';
+          const name = nameOf(generation);
+          if (typeof read === 'object' && read) return { name, text: '', where, unreadable: read.unreadable };
+          return { name, text: read ?? '', where };
+        });
       }
     },
   };

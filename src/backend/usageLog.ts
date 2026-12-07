@@ -60,7 +60,9 @@ export function usageLog(local: NumberedFolder) {
     },
     async read(filter?: UsageFilter): Promise<UsageEntry[]> {
       // Each file is split on its own, so a torn last line of one file never joins the first of the next.
-      const entries = files.read().flatMap(({ text, where }) => entriesOf(text, where));
+      const entries = files.read().flatMap(({ name, text, where, unreadable }) =>
+        unreadable === undefined ? entriesOf(text, where)
+          : [{ line: 0, raw: '', error: `Unreadable usage log file ${name}: ${unreadable}` }]);
       return entries.filter((entry) => 'error' in entry || matchesUsage(entry, filter));
     },
   };
