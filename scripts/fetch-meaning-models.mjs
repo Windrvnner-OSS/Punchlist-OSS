@@ -2,7 +2,7 @@
 // The release link is only where the files are downloaded from; SHA256SUMS is what pins their content.
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { bundledFiles, checkMeaningModels } from './check-meaning-models.mjs';
 
@@ -10,6 +10,7 @@ export const releaseUrl =
   'https://github.com/Windrvnner-OSS/Punchlist-OSS/releases/download/Meaning-Models-1/meaning-models.zip';
 const downloadLimitMs = 10 * 60 * 1000;
 const workingPrefix = '.tmp-';
+const trackedFiles = ['README.md', 'SHA256SUMS'];
 const modelFolders = ['medium', 'small'];
 
 /** Downloads the release zip and checks that all of it arrived. */
@@ -36,8 +37,12 @@ function extract(zip, into) {
   }
 }
 
-/** Replaces only the model folders, so the tracked README and checksums beside them stay. */
+/** Replaces the model folders and drops stray files, so the tracked README and checksums beside them stay. */
 function swapIn(staged, dir) {
+  for (const entry of readdirSync(dir)) {
+    const kept = modelFolders.includes(entry) || trackedFiles.includes(entry) || entry === basename(staged);
+    if (!kept) rmSync(join(dir, entry), { recursive: true, force: true });
+  }
   for (const folder of modelFolders) {
     rmSync(join(dir, folder), { recursive: true, force: true });
     renameSync(join(staged, folder), join(dir, folder));

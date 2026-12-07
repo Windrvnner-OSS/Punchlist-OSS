@@ -130,3 +130,15 @@ it('clears a working folder left behind by an interrupted run', async () => {
   expect(calls.count).toBe(0);
   expect(leftovers(dir)).toEqual([]);
 });
+
+it('removes a stray file at the top of the cache so later builds can reuse it', async () => {
+  const { zip, sums } = payload();
+  const { dir, manifest } = workspace(sums);
+  writeFileSync(join(dir, 'extra.bin'), 'stray');
+  await ensureMeaningModels(dir, { fetchZip: counting(zip).fetchZip, manifest });
+  expect(existsSync(join(dir, 'extra.bin'))).toBe(false);
+  expect(readFileSync(join(dir, 'README.md'), 'utf8')).toBe('tracked readme');
+  const { calls, fetchZip } = counting(zip);
+  await ensureMeaningModels(dir, { fetchZip, manifest });
+  expect(calls.count).toBe(0);
+});
