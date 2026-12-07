@@ -24,10 +24,12 @@ const shortFailure = (e: unknown, what: string) => {
 export function namedFailure(error: unknown, model: string): unknown {
   const held = (typeof error === 'object' && error !== null ? error : {}) as { provider?: string; model?: string };
   if (held.provider !== undefined) return error;
-  const carrier = typeof error === 'object' && error !== null && Object.isExtensible(error)
-    ? error as { model?: string }
-    : Object.assign(new Error(errorText(error), { cause: error }), copiedFields(error));
-  return Object.assign(carrier, { provider: control.models.service, model: carrier.model ?? model });
+  const tag = (carrier: { model?: string }) =>
+    Object.assign(carrier, { provider: control.models.service, model: carrier.model ?? model });
+  try {
+    if (typeof error === 'object' && error !== null && Object.isExtensible(error)) return tag(error);
+  } catch { /* a field that cannot be written: the error is kept inside one that can carry the tag */ }
+  return tag(Object.assign(new Error(errorText(error), { cause: error }), copiedFields(error)));
 }
 
 /** the fields of a thrown value that callers key on */
@@ -43,8 +45,10 @@ const copiedFields = (error: unknown) => {
 /** an error's words, then the words of each error it names as its cause */
 function chainText(error: unknown): string {
   const words = [errorText(error)];
+  const seen = new Set<unknown>([error]);
   let inner = (error as { cause?: unknown } | null)?.cause;
-  for (let depth = 0; inner !== undefined && depth < 8; depth++) {
+  while (inner !== undefined && !seen.has(inner)) {
+    seen.add(inner);
     const text = errorText(inner);
     if (text !== words.at(-1)) words.push(text);
     inner = (inner as { cause?: unknown } | null)?.cause;

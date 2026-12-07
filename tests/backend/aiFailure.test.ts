@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { failure, keepFailure, namedFailure } from '../../src/backend/aiFailure';
+import { causeOf, failure, keepFailure, namedFailure } from '../../src/backend/aiFailure';
 import { MemoryFailures } from '../adapters/failures';
 import { errorText, fail, resultValue } from '../../src/domain/result';
 
@@ -83,4 +83,13 @@ it('says on stderr why the failure log could not be written, beside what failed'
 it('carries the cause a result holds through the exception a workflow reads it as', () => {
   expect(() => resultValue(fail({ kind: 'failed', message: 'Read failed', cause: 'claude (fast): disk diagnostic' })))
     .toThrow(expect.objectContaining({ cause: 'claude (fast): disk diagnostic' }));
+});
+
+it('names an error whose model field cannot be written, and keeps a cause chain of any length', () => {
+  const fixed = new Error('wire error');
+  Object.defineProperty(fixed, 'model', { value: 'provider-model' });
+  expect(namedFailure(fixed, 'a-model')).toMatchObject({ model: 'provider-model', provider: expect.any(String) });
+  let chain: Error = new Error('provider root');
+  for (let link = 0; link < 10; link++) chain = new Error(`wrapper ${link}`, { cause: chain });
+  expect(causeOf(namedFailure(chain, 'fast-model'))).toMatch(/wrapper 0: provider root$/);
 });

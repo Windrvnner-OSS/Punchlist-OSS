@@ -3,7 +3,6 @@ import aws4 from 'aws4';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type Anthropic from '@anthropic-ai/sdk';
 import { SERVICE, control } from '../control';
-import { errorText } from '../domain/result';
 import { causeOf } from './aiFailure';
 import { claudeService } from './claude';
 import { documentText } from './documentData';
@@ -159,7 +158,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
       continue;
     }
     // a Bedrock error type header stands for a body that was not read
-    const unread = trouble === undefined ? '' : `(its text could not be read: ${errorText(trouble)})`;
+    const unread = trouble === undefined ? '' : `(its text could not be read: ${causeOf(trouble)})`;
     const said = withoutSecrets(raw || (reply.headers.get('x-amzn-errortype') ?? '') || unread, secrets);
     if (saysTooLong(reply.status, raw)) throw tooLong(`${SERVICE} said the request is too long: ${said}`, reply.status);
     throw Object.assign(new Error(`${SERVICE} said ${reply.status}: ${said}`), { status: reply.status });
@@ -175,13 +174,17 @@ function secretsOf(credential: Credential): string[] {
 
 /** What a service said, with the credential removed in case the service echoed the request back. */
 const withoutSecrets = (text: string, secrets: string[]) =>
-  secrets.reduce((shown, secret) => shown.split(secret).join('***'), text);
+  [...secrets].sort((a, b) => b.length - a.length).reduce((shown, secret) => shown.split(secret).join('***'), text);
 
 /** A busy reply's text for the error, without waiting longer than a model call may take for a body that stalls. */
 async function busyText(reply: Response): Promise<string> {
   const limit = AbortSignal.timeout(control.timings.modelCall);   // its timer never keeps the process open
   const stalled = new Promise<string>((resolve) => limit.addEventListener('abort', () => resolve(''), { once: true }));
-  try { return await Promise.race([reply.text(), stalled]); } catch { return ''; } finally {
+  try {
+    return await Promise.race([reply.text(), stalled]);
+  } catch (error) {
+    return `(its text could not be read: ${causeOf(error)})`;
+  } finally {
     void reply.body?.cancel().catch(() => undefined);
   }
 }

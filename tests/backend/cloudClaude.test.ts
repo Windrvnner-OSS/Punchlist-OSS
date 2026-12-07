@@ -263,4 +263,27 @@ describe('the cloud Claude connector keeps what went wrong (Decision: No error i
     const said = await failsWith(async () => new Response(broken, { status: 403 }));
     expect(said).toContain('its text could not be read: stream reset mid-body');
   });
+
+  it('masks a whole credential value even when it contains another value of the role', async () => {
+    const role = { accessKeyId: 'AKID', secretAccessKey: 'SECRET', sessionToken: 'SESSION-AKID-SECRET' };
+    const key = tokenHolder({ token: JSON.stringify(role), details: { kind: 'sso' }, waitMs: 100 });
+    const service = cloudClaudeService({
+      route, address: 'https://cloud.example/models', key, models: MODELS, retryMs: 1,
+      fetch: async () => Response.json({ message: 'echo SESSION-AKID-SECRET' }, { status: 400 }),
+    });
+    const said = await service.complete({ model: 'fast', prompt: 'q' }).then(() => '', (e: Error) => causeText(e));
+    expect(said).toContain('echo ***');
+    expect(said).not.toMatch(/SESSION|AKID|SECRET/);
+  });
+
+  it('keeps the whole cause chain of a refusal body and of a busy body that fail to read', async () => {
+    const broken = () => new ReadableStream({
+      start: (controller) => controller.error(new TypeError('body broke', { cause: new Error('read ECONNRESET') })),
+    });
+    const refusal = await failsWith(async () => new Response(broken(), { status: 403 }));
+    expect(refusal).toContain('body broke: read ECONNRESET');
+    const busyReply = () => new Response(broken(), { status: 429, headers: { 'retry-after': '0' } });
+    const busyBody = await failsWith(async () => busyReply());
+    expect(busyBody).toContain('body broke: read ECONNRESET');
+  });
 });
