@@ -235,4 +235,32 @@ describe('the cloud Claude connector keeps what went wrong (Decision: No error i
     }));
     expect(said).toContain('HTTP 429: Too many requests for this key');
   });
+
+  it('removes every value of a signed-in role, such as its session token, from what a service echoes', async () => {
+    const role = { accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'a-secret-key', sessionToken: 'a-session-token' };
+    const key = tokenHolder({ token: JSON.stringify(role), details: { kind: 'sso' }, waitMs: 100 });
+    const echo = { message: 'denied x-amz-security-token a-session-token for AKIDEXAMPLE' };
+    const service = cloudClaudeService({
+      route, address: 'https://cloud.example/models', key, models: MODELS, retryMs: 1,
+      fetch: async () => Response.json(echo, { status: 400 }),
+    });
+    const said = await service.complete({ model: 'fast', prompt: 'q' }).then(() => '', (e: Error) => causeText(e));
+    expect(said).toContain('denied x-amz-security-token *** for ***');
+    expect(said).not.toMatch(/a-session-token|AKIDEXAMPLE/);
+  });
+
+  it('keeps the transport error of the last dropped attempt, through its own cause', async () => {
+    const reset = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+    const dropped = () => new TypeError('fetch failed', { cause: reset });
+    let attempts = 0;
+    const said = await failsWith(async () => { attempts++; throw dropped(); });
+    expect(attempts).toBeGreaterThan(0);
+    expect(said).toContain('fetch failed: read ECONNRESET');
+  });
+
+  it('says why the text of a refusal could not be read', async () => {
+    const broken = new ReadableStream({ start: (controller) => controller.error(new Error('stream reset mid-body')) });
+    const said = await failsWith(async () => new Response(broken, { status: 403 }));
+    expect(said).toContain('its text could not be read: stream reset mid-body');
+  });
 });

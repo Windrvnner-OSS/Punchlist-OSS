@@ -3,6 +3,8 @@ import aws4 from 'aws4';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type Anthropic from '@anthropic-ai/sdk';
 import { SERVICE, control } from '../control';
+import { errorText } from '../domain/result';
+import { causeOf } from './aiFailure';
 import { claudeService } from './claude';
 import { documentText } from './documentData';
 import type { Converter } from './convert';
@@ -100,34 +102,41 @@ function authHeaders(route: Route, url: URL, body: string, credential: Credentia
 /** Read one response before the request loop decides whether to retry or renew credentials. */
 async function readReply(
   go: typeof fetch, url: URL, headers: Headers, body: string, count: boolean, provider: Route['provider'],
+  secrets: string[],
 ) {
   const signal = AbortSignal.timeout(control.timings.modelCall);
   let reply: Response | undefined;
   let raw = '';
+  let trouble: unknown;
   try {
     reply = await go(url, { method: 'POST', headers, body, redirect: 'error', signal });
-    if (!busy(reply.status)) raw = await readCloudText(reply, provider);
+    if (!busy(reply.status)) ({ text: raw, error: trouble } = await readCloudText(reply, provider));
   } catch (error) {
     const mayReplay = !reply || (reply.ok && !count);
     if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
       throw Object.assign(
-        unreachable(`${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`), { cause: error },
+        unreachable(`${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`),
+        { cause: new Error(withoutSecrets(causeOf(error), secrets)) },
       );
     }
     reply = undefined;
+    trouble = error;
   }
-  return { reply, raw };
+  return { reply, raw, trouble };
 }
 
-async function readCloudText(reply: Response, provider: Route['provider']): Promise<string> {
-  if (!credentialRefused(reply.status) && !permissionDenied(reply.status)) return reply.text();
+/** A response's text, and the error that stopped the optional text of a refusal from being read. */
+async function readCloudText(
+  reply: Response, provider: Route['provider'],
+): Promise<{ text: string; error?: unknown }> {
+  if (!credentialRefused(reply.status) && !permissionDenied(reply.status)) return { text: await reply.text() };
   // A Bedrock error type header takes precedence over the optional body (#1886, #1900).
   if (provider === 'bedrock' && reply.headers.has('x-amzn-errortype')) {
     void reply.body?.cancel().catch(() => undefined);
-    return '';
+    return { text: '' };
   }
-  // Keep the received status when the optional details cannot be read (#1886).
-  return reply.text().catch(() => '');
+  // Keep the received status when the optional details cannot be read (#1886), and say why they could not.
+  return reply.text().then((text) => ({ text }), (error: unknown) => ({ text: '', error }));
 }
 
 async function request<T>(o: CloudClaudeOptions, model: string, payload: object, count = false): Promise<T> {
@@ -136,9 +145,10 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
   for (let retries = 0; ; ) {
     const credential = await credentialFrom(o.key);
     const headers = authHeaders(o.route, url, body, credential);
-    const { reply, raw } = await readReply(go, url, headers, body, count, o.route.provider);
+    const secrets = secretsOf(credential);
+    const { reply, raw, trouble } = await readReply(go, url, headers, body, count, o.route.provider, secrets);
     if (!reply || busy(reply.status)) {
-      await waitForService(reply, retries, o.retryMs ?? REQUEST_RETRY_FIRST_MS, credential.token);
+      await waitForService(reply, retries, o.retryMs ?? REQUEST_RETRY_FIRST_MS, { secrets, trouble });
       retries++;
       continue;
     }
@@ -149,23 +159,46 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
       continue;
     }
     // a Bedrock error type header stands for a body that was not read
-    const said = withoutToken(raw || (reply.headers.get('x-amzn-errortype') ?? ''), credential.token);
+    const unread = trouble === undefined ? '' : `(its text could not be read: ${errorText(trouble)})`;
+    const said = withoutSecrets(raw || (reply.headers.get('x-amzn-errortype') ?? '') || unread, secrets);
     if (saysTooLong(reply.status, raw)) throw tooLong(`${SERVICE} said the request is too long: ${said}`, reply.status);
     throw Object.assign(new Error(`${SERVICE} said ${reply.status}: ${said}`), { status: reply.status });
   }
 }
 
-/** What a service said, with the sign-in token removed in case the service echoed the request back. */
-const withoutToken = (text: string, token: string) => (token ? text.split(token).join('***') : text);
+/** The secrets of a credential: its token and, for a signed-in role, each of the role's own values. */
+function secretsOf(credential: Credential): string[] {
+  let parts: unknown[] = [];
+  try { parts = Object.values(JSON.parse(credential.token) as object); } catch { /* an API key is not JSON */ }
+  return [credential.token, ...parts.filter((part): part is string => typeof part === 'string')].filter(Boolean);
+}
 
-async function waitForService(reply: Response | undefined, retries: number, retryMs: number, token: string) {
+/** What a service said, with the credential removed in case the service echoed the request back. */
+const withoutSecrets = (text: string, secrets: string[]) =>
+  secrets.reduce((shown, secret) => shown.split(secret).join('***'), text);
+
+/** A busy reply's text for the error, without waiting longer than a model call may take for a body that stalls. */
+async function busyText(reply: Response): Promise<string> {
+  const limit = AbortSignal.timeout(control.timings.modelCall);   // its timer never keeps the process open
+  const stalled = new Promise<string>((resolve) => limit.addEventListener('abort', () => resolve(''), { once: true }));
+  try { return await Promise.race([reply.text(), stalled]); } catch { return ''; } finally {
+    void reply.body?.cancel().catch(() => undefined);
+  }
+}
+
+interface Trouble { secrets: string[]; trouble: unknown }
+
+async function waitForService(
+  reply: Response | undefined, retries: number, retryMs: number, { secrets, trouble }: Trouble,
+) {
   const delay = reply?.headers.get('retry-after');
   if (reply) modelGate.throttled(retryAfterMs(delay));
   if (retries >= control.limits.aiRetries) {
-    // the last answer's own words are kept as the cause (Decision: No error is thrown away)
-    const said = reply ? await reply.text().catch(() => '') : '';
-    const cause = reply ? new Error(`HTTP ${reply.status}: ${withoutToken(said, token)}`) : undefined;
-    throw Object.assign(unreachable(`${SERVICE} could not be reached.`), cause ? { cause } : {});
+    // the last answer's own words, or the transport error, are kept as the cause (Decision: No error is thrown away)
+    const said = reply ? await busyText(reply) : '';
+    const dropped = trouble === undefined ? undefined : new Error(withoutSecrets(causeOf(trouble), secrets));
+    const cause = reply ? new Error(`HTTP ${reply.status}: ${withoutSecrets(said, secrets)}`) : dropped;
+    throw Object.assign(unreachable(`${SERVICE} could not be reached.`), cause === undefined ? {} : { cause });
   }
   void reply?.body?.cancel().catch(() => undefined);
   await sleep(busyWait(retries, retryMs, retryAfterMs(delay)));

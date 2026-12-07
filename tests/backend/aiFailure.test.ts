@@ -1,7 +1,7 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { failure, keepFailure, namedFailure } from '../../src/backend/aiFailure';
 import { MemoryFailures } from '../adapters/failures';
-import { errorText } from '../../src/domain/result';
+import { errorText, fail, resultValue } from '../../src/domain/result';
 
 it('keeps what the service said beside an unreachable failure and a failed one', () => {
   const unreachable = Object.assign(new Error('HTTP 529: overloaded'), { code: 'unreachable' });
@@ -58,4 +58,29 @@ it('keeps a failure the work carried on from, with its provider and model id', (
   expect(log.lines[0]).toMatchObject({
     what: 'summary groups', id: 'd_1', cause: expect.stringMatching(/\(m-1\): HTTP 400: bad$/),
   });
+});
+
+it('names a frozen error that carries only a model, and follows a cause through each link', () => {
+  const nested = new Error('outer', { cause: new Error('inner', { cause: 'root' }) });
+  const frozen = Object.freeze(Object.assign(nested, { model: 'its-own' }));
+  const named = namedFailure(frozen, 'a-model');
+  expect(named).toMatchObject({ model: 'its-own', provider: expect.any(String) });
+  const cause = expect.stringMatching(/\(its-own\): outer: inner: root$/);
+  expect(failure(named, 'Failed')).toMatchObject({ error: { cause } });
+});
+
+it('says on stderr why the failure log could not be written, beside what failed', () => {
+  const written: string[] = [];
+  const spy = vi.spyOn(console, 'error').mockImplementation((...parts) => { written.push(parts.join(' ')); });
+  const refused = fail({ kind: 'failed', message: 'Log write failed', cause: 'EIO: log diagnostic' });
+  const refusing = { record: () => refused, read: () => [] };
+  keepFailure(refusing as never, 'draft', 'q_1', new Error('HTTP 500'), '2026-12-07T10:00:00Z');
+  spy.mockRestore();
+  expect(written.join('\n')).toContain('Log write failed / EIO: log diagnostic');
+  expect(written.join('\n')).toContain('HTTP 500');
+});
+
+it('carries the cause a result holds through the exception a workflow reads it as', () => {
+  expect(() => resultValue(fail({ kind: 'failed', message: 'Read failed', cause: 'claude (fast): disk diagnostic' })))
+    .toThrow(expect.objectContaining({ cause: 'claude (fast): disk diagnostic' }));
 });

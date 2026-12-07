@@ -17,31 +17,44 @@ const shortFailure = (e: unknown, what: string) => {
 };
 
 /**
- * A failed model call, tagged with the provider and the model id it went to (Decision: a failure keeps its reason).
- * The first tag stays. A thrown value that is not an object is returned as it is.
+ * A failed model call, tagged with the provider and the model id it went to (Decision: No error is thrown away).
+ * The first tag stays. An error that cannot carry the tag, or a thrown value that is not an error, is kept inside
+ * one that can, with its `code`, `status` and `model` copied so callers keep reading them.
  */
 export function namedFailure(error: unknown, model: string): unknown {
-  const tagged = error as { provider?: string; model?: string } | null;
-  if (tagged && typeof tagged === 'object' && (tagged.provider !== undefined || tagged.model !== undefined)) {
-    return error;
-  }
-  // an error that cannot carry the tag, or a thrown value that is not one, is kept inside one that can
-  const carrier = typeof error === 'object' && error !== null && Object.isExtensible(error) ? error
-    : Object.assign(new Error(errorText(error), { cause: error }), pick(error));
-  return Object.assign(carrier, { provider: control.models.service, model });
+  const held = (typeof error === 'object' && error !== null ? error : {}) as { provider?: string; model?: string };
+  if (held.provider !== undefined) return error;
+  const carrier = typeof error === 'object' && error !== null && Object.isExtensible(error)
+    ? error as { model?: string }
+    : Object.assign(new Error(errorText(error), { cause: error }), copiedFields(error));
+  return Object.assign(carrier, { provider: control.models.service, model: carrier.model ?? model });
 }
 
-/** the `code` and `status` of a thrown value, which callers key on */
-const pick = (error: unknown) => {
-  const { code, status } = (error ?? {}) as { code?: string; status?: number };
-  return { ...(code !== undefined ? { code } : {}), ...(status !== undefined ? { status } : {}) };
+/** the fields of a thrown value that callers key on */
+const copiedFields = (error: unknown) => {
+  const { code, status, model } = (error ?? {}) as { code?: string; status?: number; model?: string };
+  return {
+    ...(code !== undefined ? { code } : {}),
+    ...(status !== undefined ? { status } : {}),
+    ...(model !== undefined ? { model } : {}),
+  };
 };
+
+/** an error's words, then the words of each error it names as its cause */
+function chainText(error: unknown): string {
+  const words = [errorText(error)];
+  let inner = (error as { cause?: unknown } | null)?.cause;
+  for (let depth = 0; inner !== undefined && depth < 8; depth++) {
+    const text = errorText(inner);
+    if (text !== words.at(-1)) words.push(text);
+    inner = (inner as { cause?: unknown } | null)?.cause;
+  }
+  return words.join(': ');
+}
 
 /** What the service said, with the provider and model id of the call when it was tagged. */
 export function causeOf(e: unknown): string {
-  const inner = (e as { cause?: unknown } | null)?.cause;
-  const own = errorText(e);
-  const text = inner === undefined || errorText(inner) === own ? own : `${own}: ${errorText(inner)}`;
+  const text = chainText(e);
   const tagged = e as { provider?: string; model?: string } | null;
   return tagged?.provider ? `${tagged.provider} (${tagged.model}): ${text}` : text;
 }
@@ -60,5 +73,8 @@ export const failure = (e: unknown, what: string) => {
 export function keepFailure(log: FailureLog | undefined, what: string, id: string, error: unknown, at: string): void {
   if (!control.debug.failureLog || !log) return;
   const kept = log.record({ at, what, id, cause: causeOf(error) });
-  if (!kept.ok) console.error(`failure log not written (${kept.error.message}):`, what, id, causeOf(error));
+  if (!kept.ok) {
+    const why = 'cause' in kept.error && kept.error.cause ? ` / ${kept.error.cause}` : '';
+    console.error(`failure log not written (${kept.error.message}${why}):`, what, id, causeOf(error));
+  }
 }
