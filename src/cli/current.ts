@@ -2,7 +2,7 @@ import { chmodSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { dealsMatchingReference } from '../app/dealReference';
 import { nodeFolder } from '../backend/nodeFolder';
-import { fail, invalid, notFound, ok, type Result } from '../domain/result';
+import { errorText, fail, invalid, notFound, ok, type Result } from '../domain/result';
 import type { Page } from '../domain/page';
 import type { DealLabel } from './output';
 import { numberDeals } from './dealLedger';
@@ -45,7 +45,8 @@ export function resolveDealArg(
   return ok({ id: arg, label: known ? { number: known.number, name: known.name, id: known.id } : null });
 }
 
-const damaged = () => fail(invalid(`${STATE_FILE} is damaged; run \`punchlist open <deal>\` to replace it`));
+const damaged = (error: unknown) =>
+  fail(invalid(`${STATE_FILE} is damaged (${errorText(error)}); run \`punchlist open <deal>\` to replace it`));
 
 interface State { deal?: string }
 
@@ -54,13 +55,13 @@ function readState(home: string): Result<State> {
   try {
     text = readFileSync(path.join(home, STATE_FILE), 'utf8');
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? ok({}) : damaged();
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? ok({}) : damaged(error);
   }
   try {
     const { deal } = JSON.parse(text) as { deal?: unknown };
-    return deal === undefined || typeof deal === 'string' ? ok({ deal }) : damaged();
-  } catch {
-    return damaged();
+    return deal === undefined || typeof deal === 'string' ? ok({ deal }) : damaged('the saved deal is not text');
+  } catch (error) {
+    return damaged(error);
   }
 }
 

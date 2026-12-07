@@ -11,7 +11,7 @@
  */
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { withJoinedShared, type ModelService, type ReportUse } from './service';
-import type { SignInToken } from './signInToken';
+import { callSignal, type SignInToken } from './signInToken';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
@@ -74,9 +74,9 @@ const replyDropped = (error: unknown) => error instanceof TypeError && error.mes
 
 function requestRetries(timeoutMs: number): Middleware {
   return async (request, next, { options }) => {
-    const deadline = AbortSignal.timeout(timeoutMs);
-    const signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
     const method = request.method ?? 'GET';
+    const deadline = callSignal(timeoutMs, method);
+    const signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
     const inference = method === 'POST' && options?.path === '/v1/messages';
     const readInsideAttempt = inference || method === 'GET' || method === 'DELETE';
     try {

@@ -78,6 +78,20 @@ it.each(['bedrock', 'vertex'] as const)('keeps the %s sign-in when a model is fo
   expect(key.signedIn()).toBe(true);
 });
 
+it('keeps what the service said with the status of a refused request', async () => {
+  const key = tokenHolder({ token: 'fixture-key', waitMs: 0 });
+  const fetcher: typeof fetch = async () => Response.json(
+    { message: 'The model is not enabled in this region' }, { status: 400 },
+  );
+  const service = cloudClaudeService({
+    route: { provider: 'bedrock', region: 'us-west-2' }, address: 'https://cloud.example', key, models: MODELS,
+    fetch: fetcher,
+  });
+  await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toThrow(
+    /said 400: .*The model is not enabled in this region/,
+  );
+});
+
 it.each(['bedrock', 'vertex'] as const)('uses the %s SSO wire auth and reads model usage', async (provider) => {
   const role = { accessKeyId: 'fixture-role', secretAccessKey: 'fixture-secret', sessionToken: 'fixture-session' };
   const token = provider === 'bedrock' ? JSON.stringify(role) : 'fixture-access';
@@ -184,4 +198,114 @@ it('keeps the Bedrock credential for a NotAuthorized permission response on 401'
   });
   await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ status: 401 });
   expect(key.signedIn()).toBe(true);
+});
+
+describe('the cloud Claude connector keeps what went wrong (Decision: No error is thrown away)', () => {
+  const route = { provider: 'bedrock', region: 'us-east-1' } as const;
+  const serviceOver = (fetch: typeof globalThis.fetch) => cloudClaudeService({
+    route, address: 'https://cloud.example/models', key: tokenHolder({ waitMs: 100, token: 'a-secret-token' }),
+    models: MODELS, fetch, retryMs: 1,
+  });
+  const failsWith = (fetch: typeof globalThis.fetch) =>
+    serviceOver(fetch).complete({ model: 'fast', prompt: 'q' }).then(() => '', (error: Error) => causeText(error));
+  const causeText = (error: Error) => `${error.message} | ${String((error as { cause?: unknown }).cause)}`;
+
+  it('removes the sign-in token from a body that echoes the request back', async () => {
+    const echo = { message: 'bad Authorization a-secret-token' };
+    const said = await failsWith(async () => Response.json(echo, { status: 400 }));
+    expect(said).toContain('bad Authorization ***');
+    expect(said).not.toContain('a-secret-token');
+  });
+
+  it('keeps the transport error of a request that never got an answer', async () => {
+    const said = await failsWith(async () => { throw new TypeError('connect ECONNREFUSED 10.1.2.3:443'); });
+    expect(said).toContain('ECONNREFUSED 10.1.2.3:443');
+  });
+
+  it('keeps the Bedrock error type of a refusal whose body was not read', async () => {
+    const said = await failsWith(async () => new Response('{}', {
+      status: 403, headers: { 'x-amzn-errortype': 'ThrottlingAccessDenied' },
+    }));
+    expect(said).toContain('ThrottlingAccessDenied');
+  });
+
+  it('keeps the words of the last busy answer once the retries run out', async () => {
+    const said = await failsWith(async () => new Response('Too many requests for this key', {
+      status: 429, headers: { 'retry-after': '0' },
+    }));
+    expect(said).toContain('HTTP 429: Too many requests for this key');
+  });
+
+  it('removes every value of a signed-in role, such as its session token, from what a service echoes', async () => {
+    const role = { accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'a-secret-key', sessionToken: 'a-session-token' };
+    const key = tokenHolder({ token: JSON.stringify(role), details: { kind: 'sso' }, waitMs: 100 });
+    const echo = { message: 'denied x-amz-security-token a-session-token for AKIDEXAMPLE' };
+    const service = cloudClaudeService({
+      route, address: 'https://cloud.example/models', key, models: MODELS, retryMs: 1,
+      fetch: async () => Response.json(echo, { status: 400 }),
+    });
+    const said = await service.complete({ model: 'fast', prompt: 'q' }).then(() => '', (e: Error) => causeText(e));
+    expect(said).toContain('denied x-amz-security-token *** for ***');
+    expect(said).not.toMatch(/a-session-token|AKIDEXAMPLE/);
+  });
+
+  it('keeps the transport error of the last dropped attempt, through its own cause', async () => {
+    const reset = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+    const dropped = () => new TypeError('fetch failed', { cause: reset });
+    let attempts = 0;
+    const said = await failsWith(async () => { attempts++; throw dropped(); });
+    expect(attempts).toBeGreaterThan(0);
+    expect(said).toContain('fetch failed: read ECONNRESET');
+  });
+
+  it('says why the text of a refusal could not be read', async () => {
+    const broken = new ReadableStream({ start: (controller) => controller.error(new Error('stream reset mid-body')) });
+    const said = await failsWith(async () => new Response(broken, { status: 403 }));
+    expect(said).toContain('its text could not be read: stream reset mid-body');
+  });
+
+  it('masks a whole credential value even when it contains another value of the role', async () => {
+    const role = { accessKeyId: 'AKID', secretAccessKey: 'SECRET', sessionToken: 'SESSION-AKID-SECRET' };
+    const key = tokenHolder({ token: JSON.stringify(role), details: { kind: 'sso' }, waitMs: 100 });
+    const service = cloudClaudeService({
+      route, address: 'https://cloud.example/models', key, models: MODELS, retryMs: 1,
+      fetch: async () => Response.json({ message: 'echo SESSION-AKID-SECRET' }, { status: 400 }),
+    });
+    const said = await service.complete({ model: 'fast', prompt: 'q' }).then(() => '', (e: Error) => causeText(e));
+    expect(said).toContain('echo ***');
+    expect(said).not.toMatch(/SESSION|AKID|SECRET/);
+  });
+
+  it('keeps the whole cause chain of a refusal body and of a busy body that fail to read', async () => {
+    const broken = () => new ReadableStream({
+      start: (controller) => controller.error(new TypeError('body broke', { cause: new Error('read ECONNRESET') })),
+    });
+    const refusal = await failsWith(async () => new Response(broken(), { status: 403 }));
+    expect(refusal).toContain('body broke: read ECONNRESET');
+    const busyReply = () => new Response(broken(), { status: 429, headers: { 'retry-after': '0' } });
+    const busyBody = await failsWith(async () => busyReply());
+    expect(busyBody).toContain('body broke: read ECONNRESET');
+  });
+
+  it('masks credential values that overlap, so no part of one is left showing', async () => {
+    const role = { accessKeyId: 'abc', secretAccessKey: 'bcdef', sessionToken: 'def' };
+    const key = tokenHolder({ token: JSON.stringify(role), details: { kind: 'sso' }, waitMs: 100 });
+    const service = cloudClaudeService({
+      route, address: 'https://cloud.example/models', key, models: MODELS, retryMs: 1,
+      fetch: async () => Response.json({ message: 'echo abcdef and xabc' }, { status: 400 }),
+    });
+    const said = await service.complete({ model: 'fast', prompt: 'q' }).then(() => '', (e: Error) => causeText(e));
+    expect(said).toContain('echo *** and x***');
+  });
+
+  it('keeps the status and code when the cause of a body-read failure has no text form', async () => {
+    const stream = () => new ReadableStream({
+      start: (controller) => controller.error(new Error('body read failed', { cause: Object.create(null) })),
+    });
+    const reply = () => new Response(stream(), { status: 429, headers: { 'retry-after': '0' } });
+    const service = serviceOver(async () => reply());
+    const failed = await service.complete({ model: 'fast', prompt: 'q' }).catch((e: Error) => e);
+    expect(failed).toMatchObject({ code: 'unreachable' });
+    expect(causeText(failed as Error)).toContain('body read failed');
+  });
 });

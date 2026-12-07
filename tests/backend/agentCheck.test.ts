@@ -68,6 +68,32 @@ describe('one batch of checklist items', () => {
     expect([...out.values()].map((r) => r.kind)).toEqual(['weak', 'weak', 'weak', 'weak']);
   });
 
+  it('keeps why a run failed on each of its 43 weak items and on the error findDocuments throws', async () => {
+    const many = Array.from({ length: 43 }, (_, k) => ({ id: `i_${String(k).padStart(24, '0')}`, text: `Item ${k}` }));
+    const cause = 'claude (claude-haiku-5-5): HTTP 400: prompt is too long';
+    const { run } = agentOf({ outcome: 'failed', docs: [], cause });
+    const out = await checkBatch(run, many);
+    expect(out.size).toBe(43);
+    const why = `The documents could not be searched. (${cause})`;
+    for (const r of out.values()) expect(r).toEqual({ kind: 'weak', why });
+    await expect(findDocuments(run, { id: 'read', text: 'x' })).rejects.toThrow(cause);
+  });
+
+  it('hands on why a run carried on after an error, when it still gave answers', async () => {
+    const kept: string[] = [];
+    const { run } = agentOf({ items: [given(ids[0], 'ok', [place('doc_1')])], cause: 'claude (m): HTTP 500' });
+    await checkBatch({ ...run, kept: (cause) => kept.push(cause) }, items);
+    expect(kept).toEqual(['claude (m): HTTP 500']);
+  });
+
+  it('hands on why a search that failed after reading some documents still gives them', async () => {
+    const kept: string[] = [];
+    const { run } = agentOf({ outcome: 'failed', docs: ['doc_1'], cause: 'claude (m): HTTP 500' });
+    expect(await findDocuments({ ...run, kept: (cause) => kept.push(cause) }, { id: 'read', text: 'x' }))
+      .toEqual(['doc_1']);
+    expect(kept).toEqual(['claude (m): HTTP 500']);
+  });
+
   it('calls an ok or a finding with no place that stands weak', async () => {
     const { run } = agentOf({ items: [given(ids[0], 'ok'), given(ids[1], 'finding'), given(ids[2], 'gap')] });
     const out = await checkBatch(run, items);

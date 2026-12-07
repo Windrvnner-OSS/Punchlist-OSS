@@ -68,7 +68,7 @@ test('a checklist is read, previewed and brought in, and a check settles it', as
   expect(done(await pc.json('items', '--deal', '1')).items).toHaveLength(3);
 
   const checked = done(await pc.json('check', '--deal', '1'));
-  expect(checked).toMatchObject({ items: 3, newFindings: 1 });
+  expect(checked).toMatchObject({ itemsInRound: 3, newFindings: 1 });
   const standing = done(await pc.json('items', '--standing', '--deal', '1'));
   expect(standing.items.map((item: { standing: string }) => item.standing).sort()).toEqual(['finding', 'gap',
     'satisfied']);

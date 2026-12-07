@@ -9,7 +9,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 ## Command-line interface
 
 - Decision: the old GUI is removed; the CLI is the app. (#1735)
-- Command text uses en-US. The configured service name and model-content label are provider-neutral.
+- Command text uses en-US. Screens show the configured service name and model-content label. CLI output, errors and
+  logs keep the provider name and model id.
 
 ## Deals and search
 
@@ -62,6 +63,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Draft all asks a question again whose last draft found nothing, so new documents reopen every no-answer question.
 - A failure keeps its reason: a failed draft stores why it failed (with what the service itself said) and every draft
   command and Draft all entry shows it.
+- Decision: No error is thrown away. Only UI screens, never the CLI, may show a tidier, simpler message in its place.
 - Decision: `debug.failureLog` is on by default and keeps reported service error text verbatim on this PC for
   `punchlist failures`. The log drops the oldest entries first at `debug.failureLogBytes` (20 MB of UTF-8 by default,
   the same byte limit as the usage log) and shortens error text at code-point boundaries if one entry cannot fit.
@@ -753,3 +755,5 @@ These decisions are built and wait to be confirmed:
   for its length (#1147).
 - A text or CSV file is decoded by its byte-order mark (UTF-8 or UTF-16); with none, as UTF-8, else Windows-1252.
   A plain-text list (.txt, .text, .md) is read the same way (#382).
+- The check summary reports the checklist's size (`checklistItems`) apart from the items and findings the round went
+  over (`itemsInRound`, `findingsInRound`); an item that has a finding is checked through that finding.

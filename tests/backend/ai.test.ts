@@ -3035,6 +3035,15 @@ describe('checking everything again', () => {
     return { s, f1: first.written[0], n: s.calls.length };
   };
 
+
+  it('the summary counts the whole checklist apart from the items and findings this check went over', async () => {
+    // the first pass raised one finding; its item is checked through that finding,
+    // so the round holds 11 items and 1 finding
+    const { s } = await start();
+    const r = val(await s.ai.checkAll({ dealId: 'd1' }));
+    expect(r).toMatchObject({ checklistItems: 12, itemsInRound: 11, findingsInRound: 1 });
+    expect(r).not.toHaveProperty('items');
+  });
   it('the fast model goes over everything, the standard model confirms what it flags and checks a sample of what it passed', async () => {
     // on the second look the fast model doubts point 5; the standard model does not; in the sample the standard model finds the first point it was given has no document behind it
     const lowest = (c: Call) => Math.min(...itemsIn(c).map((it) => numOf(it.text)));
@@ -3046,7 +3055,15 @@ describe('checking everything again', () => {
     expect(after.slice(0, 2)).toEqual([['fast', '2,3,4,5,6,7,8,9,10,11,12'], ['standard', '5']]); expect(after.length).toBe(4); expect(after[2][0]).toBe('standard');
     const drawn = after[2][1].split(',').map(Number); expect(drawn).not.toContain(5); expect(after[3]).toEqual(['standard', String(Math.min(...drawn))]); expect(drawn.length + (s.verifyCalls.length - 1)).toBe(5);   // the item the sample disagrees with is searched for by the agent, whose documents are read once more
     expect(s.verifyCalls[0].model).toBe('fast'); expect(s.verifyCalls.slice(1).map((c) => c.model)).toEqual(drawn.length === 5 ? [] : ['standard']);   // the one finding: the fast model says it stands; if it was drawn, the standard model looks too
-    expect(r).toMatchObject({ items: 11, findings: 1, toReassess: 0, newFindings: 0, sample: { size: 5, overturned: 1 }, offerDeep: false });           // one in five overturned is not more than one in five
+    // one in five overturned is not more than one in five
+    expect(r).toMatchObject({
+      itemsInRound: 11,
+      findingsInRound: 1,
+      toReassess: 0,
+      newFindings: 0,
+      sample: { size: 5, overturned: 1 },
+      offerDeep: false,
+    });
     expect(val(await s.ai.gaps('d1'))).toEqual([{ title: `Point ${Math.min(...drawn)} of the finance documents is in order` }]);                       // where they disagree the standard model's answer stands
     expect(val(await s.ai.checked('d1'))).toEqual({ at: r.at, offerDeep: null, left: null }); expect((await findingData(s.repo, f1)).updated ?? false).toBe(false);
   });
@@ -3132,7 +3149,8 @@ describe('checking everything again', () => {
     const t0 = Date.now(); const d = await down.s.ai.checkAll({ dealId: 'd1' }); expect(!d.ok && d.error).toEqual({ kind: 'rejected', message: 'Intelligence can’t be reached. The check resumes once Intelligence is back.' }); expect(Date.now() - t0).toBeGreaterThanOrEqual(300);
     expect(val(await down.s.ai.checked('d1')).checking).toMatchObject({ away: true });
     down.s.svc.script = was; const end = Date.now() + 5000; let told: unknown; while (Date.now() < end && !told) { await new Promise((r) => setTimeout(r, 50)); told = val(await down.s.ai.checked('d1')).ended; }
-    expect(told).toMatchObject({ summary: { items: 11, unchecked: { items: 0, findings: 0 } } }); (down.s.ai as any).close();
+    expect(told).toMatchObject({ summary: { itemsInRound: 11, unchecked: { items: 0, findings: 0 } } });
+    (down.s.ai as any).close();
   }, 20000);
 });
 

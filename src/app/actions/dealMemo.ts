@@ -11,5 +11,5 @@ export const MakeDealMemo = defineAction({
     to: z.string().min(1)
       .describe('The full destination path ending in .docx or .pdf; both files are written under that name'),
   }),
-  run: (store, { dealId, ...destination }) => makeMemo(store, dealId, destination),
+  run: (store, { dealId, ...destination }, _mode, connection) => makeMemo(store, dealId, destination, connection),
 });

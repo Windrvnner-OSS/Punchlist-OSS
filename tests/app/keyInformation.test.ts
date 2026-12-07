@@ -462,3 +462,11 @@ it('keeps a whole new citation even when a name holds the citation delimiter', (
   expect(memory.withPartyRole(repeated, 'Buyer', 'A.pdf, p. 1; B.pdf, p. 2'))
     .toBe('- Sponsor / Buyer: Acme Ltd — A.pdf, p. 1; B.pdf, p. 2');
 });
+
+it('keeps what the service said when a key information lookup fails', async (test) => {
+  const cause = 'claude (m): HTTP 400: prompt is too long';
+  const f = await fixture(async () => fail({ kind: 'failed', message: 'The documents could not be read', cause }));
+  test.onTestFinished(() => f.session.dispose());
+  const message = expect.stringContaining(cause);
+  expect(await f.lookup()).toMatchObject({ ok: false, error: { message, cause } });
+});

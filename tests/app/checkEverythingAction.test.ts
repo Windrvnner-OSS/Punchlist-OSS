@@ -75,7 +75,14 @@ async function largeDeal(made: ReturnType<typeof make>) {
 
 const refusal = (result: { ok: boolean; error?: Failure }) => (result.ok ? null : result.error);
 const SUMMARY: CheckSummary = {
-  at: '2026-11-09T16:00:00.000Z', items: 4, findings: 3, toReassess: 1, newFindings: 2, sample: null, offerDeep: false,
+  at: '2026-11-09T16:00:00.000Z',
+  checklistItems: 4,
+  itemsInRound: 4,
+  findingsInRound: 3,
+  toReassess: 1,
+  newFindings: 2,
+  sample: null,
+  offerDeep: false,
 };
 
 /**
@@ -89,7 +96,17 @@ function countingCheck(made: { store: Store }, seen: unknown[] = []) {
     const checklist = await made.store.services.ai.checklist!(input.dealId);
     const open = dealFindings(made.store.get(), input.dealId).filter((finding) => finding.status === 'open');
     const items = checklist.ok ? checklist.value.length : -1;
-    return { ok: true, value: { ...SUMMARY, items, findings: open.length, toReassess: open.length, newFindings: 0 } };
+    return {
+      ok: true,
+      value: {
+        ...SUMMARY,
+        checklistItems: items,
+        itemsInRound: items,
+        findingsInRound: open.length,
+        toReassess: open.length,
+        newFindings: 0,
+      },
+    };
   };
 }
 
@@ -114,7 +131,11 @@ describe('the check everything action', () => {
     const result = await CheckEverything.run(made.store, { dealId });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value).toMatchObject({ items: rows.ok ? rows.value.length : -1, findings: open, toReassess: open });
+    expect(result.value).toMatchObject({
+      itemsInRound: rows.ok ? rows.value.length : -1,
+      findingsInRound: open,
+      toReassess: open,
+    });
     expect(result.value.newFindings).toBe(0);
     expect(typeof result.value.at).toBe('string');
     expect(made.store.get().checks[dealId].busy).toBeUndefined();
@@ -126,7 +147,7 @@ describe('the check everything action', () => {
     const open = dealFindings(made.store.get(), dealId).filter((finding) => finding.status === 'open').length;
     (globalThis as any).__check = { mark: MARKED };
     const result = await CheckEverything.run(made.store, { dealId });
-    expect(result.ok && result.value).toMatchObject({ findings: open, toReassess: MARKED, newFindings: 0 });
+    expect(result.ok && result.value).toMatchObject({ findingsInRound: open, toReassess: MARKED, newFindings: 0 });
   });
 
   it('rechecks chosen items only: returns their rows and leaves the last check of the deal alone', async () => {
@@ -142,7 +163,7 @@ describe('the check everything action', () => {
     const again = await CheckEverything.run(made.store, { dealId, items: chosen });
     expect(refusal(again)).toMatchObject({ kind: 'rejected', message: CHECK_RUNNING });
     const result = await running;
-    expect(result.ok && result.value).toMatchObject({ items: 2, findings: 0 });
+    expect(result.ok && result.value).toMatchObject({ itemsInRound: 2, findingsInRound: 0 });
     expect(result.ok && result.value).toMatchObject({ standing: chosen.map((id) => ({ id })) });
     const after = made.store.get().checks[dealId];
     expect(after.busy).toBeUndefined();
