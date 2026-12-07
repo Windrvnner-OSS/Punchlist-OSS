@@ -148,6 +148,8 @@ const REPLIES: Reply[] = [
     return { paragraphs: [id ? `One finding matters most: {the lock-up differs|${id}}.` : 'Nothing is open.'] };
   }],
   [has('Identify the deal\'s key information from these documents.'), readKeyInformation],
+  // a question that carries the refusal marker is answered with something that is no answer, so its draft fails
+  [has('PROOF-REFUSE'), () => 'The service cannot answer that.'],
   // a draft first looks through the Q&A log for earlier responses; the proof's log has none to offer
   [systemHas('looking through a deal\'s Q&A log'), (c) => (c.prompt.includes('You searched Q&A')
     ? { text: 'None.' } : { tool: 'search', what: 'qa', query: 'earlier' })],
