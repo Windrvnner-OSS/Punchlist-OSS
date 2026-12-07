@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { closeWithin, saveSharedFolder } from '../../src/host/folderKeeper';
-import { findSoffice, inTouchWith, machineIdentity, placesFor, syncedFolders, teamFolders } from '../../src/host/platform';
+import { inTouchWith, machineIdentity, placesFor, syncedFolders, teamFolders } from '../../src/host/platform';
+import { resolveInstall } from '../../src/host/install';
 import { processTimeout } from './hostLifecycleHarness';
 
 const roots: string[] = [];
@@ -74,13 +75,18 @@ it('is in touch only while the shared folder is there and OneDrive runs, and ask
   expect(inTouchWith(path.join(shared, 'gone'), 'linux')()).toBe(false);
 }, processTimeout);
 
-it('finds an installed executable in platform order, or reports none', () => {
-  const linux = new Set(['/usr/bin/soffice', '/usr/local/bin/soffice']);
-  expect(findSoffice('linux', (name) => linux.has(name))).toBe('/usr/bin/soffice');
-  linux.delete('/usr/bin/soffice');
-  expect(findSoffice('linux', (name) => linux.has(name))).toBe('/usr/local/bin/soffice');
-
-  const installed = 'C:\\Program Files\\LibreOffice\\program\\soffice.exe';
-  expect(findSoffice('win32', (name) => name === installed)).toBe(installed);
-  expect(findSoffice('win32', () => false)).toBeNull();
+it('finds LibreOffice for an install: bundled in its home first, then installed, then on PATH', () => {
+  const home = '/data/Punchlist';
+  const bundled = '/data/Punchlist/runtime/libreoffice/program/soffice';
+  const present = new Set(['/usr/bin/soffice', bundled, '/opt/tools/soffice']);
+  const exists = (name: string) => present.has(name);
+  const env = { PUNCHLIST_HOME: home, PATH: '/opt/tools' };
+  const install = () => resolveInstall({ appData: '/data', env, platform: 'linux', exists });
+  expect(install().soffice()).toBe(bundled);
+  present.delete(bundled);
+  expect(install().soffice()).toBe('/usr/bin/soffice');
+  present.delete('/usr/bin/soffice');
+  expect(install().soffice()).toBe('/opt/tools/soffice');
+  present.clear();
+  expect(install().soffice()).toBeNull();
 });

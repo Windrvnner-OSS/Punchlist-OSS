@@ -101,10 +101,9 @@ describe('every AI feature gets it', () => {
   it('a first pass of 2,100 items whose every call fails once, or comes back empty once, settles every item, and the usage log counts each try', async () => {
     const clean = setup((c) => (itemsIn(c).length ? reply(c) : {}), docs, { checklist: () => big, shared: new Mem(), installId: 'pc' }); await deal(clean.repo);
     const expected = val(await clean.ai.firstPass('d1')); expect(expected.unsettled).toEqual([]);
-    // every item really goes to the check agent; the standard model settles the sample of the passes:
-    // 10 percent of 2,100
+    // every item really goes to the check agent; the standard model settles the spot check of the passes: a flat 5
     expect(clean.agentCalls.length).toBeGreaterThan(100);
-    expect(clean.calls.flatMap((c) => itemsIn(c)).length).toBe(210);
+    expect(clean.calls.flatMap((c) => itemsIn(c)).length).toBe(5);
     for (const how of ['fails', 'empty'] as const) {
       const seen = new Set<string>(); const usage: { calls: { calls: number }[] }[] = [];
       // each call fails or comes back empty the first time it is asked

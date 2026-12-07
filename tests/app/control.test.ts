@@ -115,14 +115,14 @@ describe('the control file', () => {
     }
   });
 
-  it('ships the sample at 10 percent of the passes, at least 5, whole numbers (#1553)', () => {
-    expect([control.limits.samplePercent, control.limits.sampleLeast]).toEqual([10, 5]);
-    for (const value of [1, 50, 100]) {
+  it('ships the sample at 0 percent of the passes, at least 5, whole numbers (#1553)', () => {
+    expect([control.limits.samplePercent, control.limits.sampleLeast]).toEqual([0, 5]);
+    for (const value of [0, 1, 50, 100]) {
       expect(checkControl(edited((c) => { c.limits.samplePercent = value; }))).toEqual([]);
     }
-    for (const value of [0, 101, 2.5]) {
+    for (const value of [-1, 101, 2.5]) {
       expect(checkControl(edited((c) => { c.limits.samplePercent = value; })))
-        .toEqual(['limits.samplePercent must be a whole number from 1 to 100.']);
+        .toEqual(['limits.samplePercent must be a whole number from 0 to 100.']);
     }
     for (const value of [1, 500]) {
       expect(checkControl(edited((c) => { c.limits.sampleLeast = value; }))).toEqual([]);

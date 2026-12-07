@@ -45,7 +45,7 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
       await request(o, o.probeModel || o.models.standard, { messages: [{ role: 'user', content: 'Hello' }] }, true);
     },
   };
-  return claudeService({ key: o.key, models: o.models, routing: true, transport });
+  return claudeService({ key: o.key, models: o.models, transport });
 }
 
 function documentPart(file: InlineDocument):

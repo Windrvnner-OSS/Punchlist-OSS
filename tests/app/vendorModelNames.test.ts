@@ -33,7 +33,7 @@ describe('vendor names in command paths and in the shown model list', () => {
   });
 
   it('uses tier labels for known models and for a custom identifier', async () => {
-    const routed = claudeService({ key: 'test', who: 'Tester', routing: true });
+    const routed = claudeService({ key: 'test', who: 'Tester' });
     expect(await shownModels(routed)).toEqual([
       { id: CLAUDE_MODELS.fast, name: 'Fast' },
       { id: CLAUDE_MODELS.standard, name: 'Standard' },
@@ -44,7 +44,11 @@ describe('vendor names in command paths and in the shown model list', () => {
       key: 'test', who: 'Tester',
       models: { ...CLAUDE_MODELS, fast: 'claude-custom' },
     });
-    expect(await shownModels(custom)).toEqual([{ id: 'claude-custom', name: 'Fast' }]);
+    expect(await shownModels(custom)).toEqual([
+      { id: 'claude-custom', name: 'Fast' },
+      { id: CLAUDE_MODELS.standard, name: 'Standard' },
+      { id: CLAUDE_MODELS.thorough, name: 'Thorough' },
+    ]);
   });
 
   it('uses the first enabled tier for a shared provider identifier', async () => {

@@ -261,7 +261,9 @@ A lifecycle connection may send only `host.stop`. The method works in setup mode
 It acknowledges first, then drains work and completes after releasing the endpoint. A second stop during the drain
 is a no-op.
 
-`src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. `team` uses the configured
+`src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. LibreOffice is found by
+`findSoffice` in `src/backend/soffice.ts`, the one search the host launch uses, and the converter is given the path it
+finds: the bundled copy, then the installed locations, then PATH. `team` uses the configured
 shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
 authoritative until its admitted work drains. The host sends the folder switch reply before retiring that runtime,
 and restores the previous folder on a refused switch.
@@ -407,7 +409,8 @@ Some things are left out on purpose: a coordinator, edit leases, host handover, 
 
 ## Documents and indexing
 
-The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordIndex.ts`, `families.ts`, `blacklines.ts`,
+The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.ts`, `officeMacro.ts`,
+`officeText.ts`, `wordIndex.ts`, `families.ts`, `blacklines.ts`,
 `shortNames.ts`, and `storeKeeper.ts`.
 
 - **Linked data room files are read in place.** The backend shares document records in per-PC
@@ -586,11 +589,18 @@ can settle a flagged item from the log alone. The round plan starts
 items at `glance` for a first pass, quick check, or check of what was left out, and at `check` for a deep check.
 A new item the look passes is written as a result; a finding or a look that could not tell is flagged, and the standard
 model settles it on the documents from the look, with any named arrivals, once every look in the round is in.
-The standard model also settles a sample of the passes again: a share of them (a tenth, at least five, as shipped, by
-the `limits.samplePercent` and `limits.sampleLeast` values in the control file, written into the round's plan so every
-PC draws with the ones it started with), drawn by hash of the round id and the item so every PC draws the same, and a
+Every item the look leaves as an open gap is searched for again by the check agent on every check, even when the
+documents have not changed. The standard model also settles a spot check of the ok passes again: as shipped a flat five (`limits.samplePercent`
+0 and `limits.sampleLeast` 5 in the control file, written into the round's plan so every PC draws with the ones it
+started with), drawn by hash of the round id and the item so every PC draws the same, and a
 sampled item's later line replaces its pass.
 A deep check skips the look and has the standard model judge every item.
+A recheck of chosen items is a round of its own kind, `items`: its pieces are the chosen items at `check` (an item
+with a finding contributes that finding), so it skips the look and the spot check as a deep check does. It is never the
+check of everything: it serves no request and no round serves it, it never merges with another round, it writes no
+full-check line, leaves out the documents of its `done` line, and `leftOf` skips it, so the last check, its date, the
+offer to check in depth and what the last check left out stay as they were. It waits behind any open round without
+leaving a `wanted` line.
 
 Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Two PCs that open a round of the same kind while out of sync merge them into the round with the lower id; a batch still running in the merged round writes its results for the kept round, even once that has ended, unless a later round has begun.
 

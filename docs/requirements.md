@@ -126,8 +126,9 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   spreadsheets to text before sending. The file limit is 500 MB, with 1 TB of storage per organization. Files stay
   until deleted and are ineligible for zero data retention.
 - **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to Anthropic API model IDs.
-  By default all tiers use `models.fast` (Haiku). To use three separately configured tiers on a run, launch
-  with `PUNCHLIST_LIVE_ROUTING=1`. [Models overview](https://platform.claude.com/docs/en/models/overview)
+  Each tier uses its own model, as on every other service. Only the live tests send every tier to
+  `models.fast` (Haiku); `PUNCHLIST_LIVE_ROUTING=1` gives them the three configured tiers.
+  [Models overview](https://platform.claude.com/docs/en/models/overview)
 - **Limits:** The usage tier and model class determine request and token rates. The monthly spending cap is $500
   for Start, $1,000 for Build, $200,000 for Scale, and unlimited for Custom. A rate-limit 429 may carry
   `Retry-After`. Hitting the spending cap prevents calls until it resets
@@ -381,7 +382,8 @@ Set the following in the control file:
 
 ## 3. Build and connect
 
-1. Install Node.js 22 and LibreOffice. On Windows use the standard LibreOffice installation path.
+1. Install Node.js 22. LibreOffice is used from the copy bundled in the install home when there is one; otherwise
+   install LibreOffice at its standard path (on Windows `C:\Program Files\LibreOffice`) or put `soffice` on PATH.
 2. Set `firm.name` and the model configuration in `src/control.ts`.
 3. Run `npm ci`, then `npm run cli:build`.
 4. Run `node dist-cli/punchlist.mjs --help` to check the build. For the commands below, use that entry point or set up

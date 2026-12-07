@@ -233,7 +233,14 @@ export interface AiService {
    * This check does not rewrite a finding: one that may no longer stand is marked (`updated`, with `updatedWhy`) for a
    * person to reassess. New findings and marks reach the app through `watch`, as the first pass's do.
    */
-  checkAll?(input: { dealId: string; deep?: boolean; /** only what the latest check left out, while the documents are the ones it checked */ only?: 'left' }): Promise<Result<CheckSummary>>;
+  checkAll?(input: {
+    dealId: string;
+    deep?: boolean;
+    /** only what the latest check left out, while the documents are the ones it checked */
+    only?: 'left';
+    /** only these checklist items, judged again as a deep check judges them; nothing else changes */
+    items?: string[];
+  }): Promise<Result<CheckSummary>>;
   /** Optional. When everything on the deal was last checked, and whether that check's sample suggests the deep one. Read-only and cheap: no model call. */
   checked?(dealId: string): Promise<Result<CheckState>>;
   /**
