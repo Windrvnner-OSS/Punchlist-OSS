@@ -686,13 +686,13 @@ decisions. Beyond it, these rules apply:
 - Decision: The parties topic records every party and its role as structured Markdown. It is the first part of the
   always-loaded deal context and is included in full in check and draft prompts (#1739).
 - Decision: A check item that names no party concerns the target. A document about another party does not satisfy an
-  item about the target.
+  item about the target (#1739).
 - Decision: A check shows both its stages the deal's parties and this scope rule. The model labels the party each cited
   place is about. Code decides the item's subject (the one party its words name, else the target). An "ok" whose cited
   places are all about another party than the subject becomes a gap whose reason names those documents and their
-  parties. A place with no label from the parties list is asked again.
+  parties. A place the model gave no label at all is asked again; a label of none, or off the list, stands (#1739).
 - Decision: With the deal parties known, a new item's "ok" from the fast first look is settled by the standard model
-  instead of passing on a sample.
+  instead of passing on a sample (#1739).
 - Decision: When a deal is first ingested, the app looks up its key information like a checklist item (it searches
   for the sponsor, the parties and the deal details) and fills the deal parties file from what it finds (#1739).
 - Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the

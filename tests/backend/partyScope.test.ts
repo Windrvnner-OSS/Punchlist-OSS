@@ -30,6 +30,13 @@ describe('itemSubject', () => {
     expect(itemSubject(PARTIES, buyerItem)).toBe('Halberd Capital Partners');
     expect(itemSubject(PARTIES, 'HALBERD capital partners fund terms')).toBe('Halberd Capital Partners');
   });
+  it('matches whole words only: buyers is not the buyer, Sunday is not a party called Sun', () => {
+    const parties = '- Target: Acme Corp\n- Buyer: Zed Capital\n- Adviser: Sun';
+    expect(itemSubject(parties, 'List of key buyers and customers')).toBe('Acme Corp');
+    expect(itemSubject(parties, 'Sunday trading hours policy')).toBe('Acme Corp');
+    expect(itemSubject(parties, 'Targeted capex plan')).toBe('Acme Corp');
+    expect(itemSubject(parties, 'The buyer’s funding')).toBe('Zed Capital');
+  });
   it('is not decided when an item names several parties', () => {
     expect(itemSubject(PARTIES, 'Contracts between the buyer and the seller')).toBeUndefined();
   });
@@ -70,14 +77,17 @@ describe('outOfScopeNeed', () => {
 });
 
 describe('labelProblem', () => {
-  it('asks again for a place with no label from the list', () => {
-    const places = [{ doc: 'a.pdf', about: 'Aurora Eggs Ltd' }, { doc: 'b.pdf', about: 'an analyst' }];
-    const why = labelProblem(PARTIES, places);
+  it('asks again for a place the model gave no label at all', () => {
+    const places = [{ doc: 'a.pdf', about: 'Aurora Eggs Ltd' }, { doc: 'b.pdf', about: undefined }];
+    const why = labelProblem(places);
     expect(why).toContain('"about"');
     expect(why).toContain('b.pdf');
   });
-  it('accepts labels from the list, one or several', () => {
-    const places = [{ doc: 'a.pdf', about: 'aurora eggs ltd' }, { doc: 'b.pdf', about: ['Halberd Capital Partners'] }];
-    expect(labelProblem(PARTIES, places)).toBeUndefined();
+  it('accepts labels from the list, an empty list, or a name off the list (a market study about none of them)', () => {
+    const places = [
+      { doc: 'a.pdf', about: 'aurora eggs ltd' }, { doc: 'b.pdf', about: ['Halberd Capital Partners'] },
+      { doc: 'c.pdf', about: [] }, { doc: 'd.pdf', about: 'an analyst' },
+    ];
+    expect(labelProblem(places)).toBeUndefined();
   });
 });

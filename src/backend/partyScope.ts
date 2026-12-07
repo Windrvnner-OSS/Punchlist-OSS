@@ -16,6 +16,12 @@ function partiesOf(parties: string): Party[] {
   return memoryLines(parties).flatMap((line) => parseParty(line) ?? []);
 }
 
+/** whether `text` has `phrase` as whole words: "buyers" does not hold "buyer" */
+function hasWord(text: string, phrase: string): boolean {
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'u').test(text);
+}
+
 const targetOf = (list: Party[]) => list.find((p) => namesMatch(p.role, TARGET_ROLE));
 
 /** the rule both check stages are told; absent when no party is the target */
@@ -32,7 +38,7 @@ export function itemSubject(parties: string, itemText: string): string | undefin
   const target = targetOf(list);
   if (!target) return undefined;
   const words = comparisonKey(itemText);
-  const named = list.filter((p) => [p.role, p.name].some((x) => words.includes(comparisonKey(x.trim()))));
+  const named = list.filter((p) => [p.role, p.name].some((x) => hasWord(words, comparisonKey(x.trim()))));
   const subjects = new Set(named.map((p) => comparisonKey(p.name.trim())));
   if (subjects.size > 1) return undefined;
   return (named[0] ?? target).name.trim();
@@ -71,11 +77,13 @@ export function outOfScopeNeed(parties: string, itemText: string, others: OtherP
     + `The documents read were about other parties: ${read}`;
 }
 
-/** why an "ok" cannot be used yet: a cited place the model did not label with a party from the list */
-export function labelProblem(parties: string, places: Place[]): string | undefined {
-  const list = partiesOf(parties);
-  const unlabelled = places.filter((place) => !labelled(list, place.about).length).map((place) => place.doc);
+/**
+ * Why an "ok" cannot be used yet: a cited place with no "about" at all. An empty list, or a name off the parties list,
+ * says the document is about none of the parties (a market study), and stands.
+ */
+export function labelProblem(places: Place[]): string | undefined {
+  const unlabelled = places.filter((place) => typeof place.about !== 'string' && !Array.isArray(place.about));
   if (!unlabelled.length) return undefined;
-  return 'Each place in "where" needs "about": the parties from the Deal parties list that its document is about. '
-    + `Missing or not on the list for: ${unlabelled.join(', ')}.`;
+  return 'Each place in "where" needs "about": the parties from the Deal parties list that its document is about, '
+    + `or [] when it is about none of them. Missing for: ${unlabelled.map((place) => place.doc).join(', ')}.`;
 }

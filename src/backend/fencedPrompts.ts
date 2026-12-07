@@ -44,7 +44,7 @@ export function checkPrompt(
     + 'Add "need": a few words describing the documents that would settle it.';
   // party scoping: with the deal's scope rule, each place also says which party its document is about
   const scoped = scope && !quick;
-  const about = scoped ? ', "about": ["a party from the Deal parties list"]' : '';
+  const about = scoped ? ', "about": ["a party from the Deal parties list, or none"]' : '';
   const okShape = quick ? '' : `, "where": [{"doc": "its id", "page": 12, "quote": "…"${about}}]`;
   const shape = `Reply as JSON: {"items": [{"id": "its id", "result": "ok"${okShape}}, `
     + '{"id": "its id", "result": "finding", "title": "…", "workstream": "…", "body": ["…"], "sources": [...]}, '

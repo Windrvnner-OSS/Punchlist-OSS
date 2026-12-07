@@ -2383,7 +2383,7 @@ export function nodeAi(o: AiOptions) {
       const s = sentAs(c?.doc ?? c?.document, sent, where);
       return s ? [{ doc: s.rec.name, about: (c as { about?: unknown }).about }] : [];
     });
-    const why = labelProblem(scope.parties, places);
+    const why = labelProblem(places);
     const reason = 'Its places were not labelled with the party their document is about.';
     if (why) return { kind: 'weak', why, said: { where: cited }, reason };
     const others = outOfScope(scope.parties, it.text, places);
