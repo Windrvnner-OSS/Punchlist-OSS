@@ -35,30 +35,32 @@ it('uses a fixed deadline when there is no progress callback', async () => {
   ]);
 });
 
-/** a PC whose indexing progress answers from a script, one answer per look */
+/** a PC whose indexing progress answers from a script, one answer per look; the last answer repeats */
 const pcAnswering = (answers: unknown[]) => ({
-  backend: { docs: { poll: async () => answers.shift() } },
+  backend: { docs: { poll: async () => (answers.length > 1 ? answers.shift() : answers[0]) } },
 }) as unknown as PcApp;
 
+const running = { ok: true, value: { done: false } };
+const finished = { ok: true, value: { done: true } };
+const stopped = (why?: string) => ({ ok: true, value: { done: false, stopped: true, why } });
+
 it('waits for indexing until the deal reports done', async () => {
-  const pc = pcAnswering([
-    { ok: true, value: { done: false } },
-    { ok: true, value: { done: false } },
-    { ok: true, value: { done: true } },
-  ]);
+  const pc = pcAnswering([running, running, finished]);
   await expect(untilIndexed(pc, 'deal', 5000)).resolves.toBeUndefined();
 });
 
-it('fails at once with the reason when the indexing run has stopped', async () => {
-  const stopped = { ok: true, value: { done: false, stopped: true, why: 'The data room stopped answering.' } };
-  const pc = pcAnswering([stopped]);
-  const start = Date.now();
+it('fails with the reason when the indexing run stays stopped', async () => {
+  const pc = pcAnswering([stopped('The data room stopped answering.')]);
   const failure = 'the indexing run stopped: The data room stopped answering.';
   await expect(untilIndexed(pc, 'deal', 5000)).rejects.toThrow(failure);
-  expect(Date.now() - start).toBeLessThan(1000);
 });
 
-it('names a missing reason when the indexing run has stopped without one', async () => {
-  const pc = pcAnswering([{ ok: true, value: { done: false, stopped: true } }]);
+it('names a missing reason when the indexing run stopped without one', async () => {
+  const pc = pcAnswering([stopped()]);
   await expect(untilIndexed(pc, 'deal', 5000)).rejects.toThrow('the indexing run stopped: no reason given');
+});
+
+it('does not fail on one look that shows a stop between two runs', async () => {
+  const pc = pcAnswering([stopped(), running, finished]);
+  await expect(untilIndexed(pc, 'deal', 5000)).resolves.toBeUndefined();
 });

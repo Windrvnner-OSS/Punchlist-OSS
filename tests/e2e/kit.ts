@@ -89,13 +89,16 @@ export async function until(
 }
 
 /**
- * Wait until the deal's indexing run has ended. A run that stopped early never finishes, so it fails at once with
- * its reason instead of waiting out the window.
+ * Wait until the deal's indexing run has ended. A run that stopped early never finishes, so it fails with its reason
+ * instead of waiting out the window. A stop must show on two looks in a row: between one run ending and a queued run
+ * starting, one look can briefly show a stop that is not final.
  */
 export async function untilIndexed(pc: PcApp, dealId: string, ms?: number) {
+  let stoppedLooks = 0;
   await until('indexing to finish', async () => {
     const progress = await pc.backend.docs.poll(dealId);
-    if (progress.ok && progress.value.stopped) {
+    stoppedLooks = progress.ok && progress.value.stopped ? stoppedLooks + 1 : 0;
+    if (progress.ok && stoppedLooks >= 2) {
       throw new Error(`the indexing run stopped: ${progress.value.why ?? 'no reason given'}`);
     }
     return progress.ok && progress.value.done;

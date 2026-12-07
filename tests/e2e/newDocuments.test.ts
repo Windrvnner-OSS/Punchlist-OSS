@@ -4,7 +4,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmp, put, pdf, pcApp, newDeal, until, StandInService } from './kit';
+import { tmp, put, pdf, pcApp, newDeal, until, untilIndexed, StandInService } from './kit';
 import { logOf } from './splitKit';
 import {
   isAgentAsk, agentWalks, isDescribeAsk, isAffectsAsk, itemsIn, escapeRegExp,
@@ -209,10 +209,7 @@ describe('documents added to a data room after it was indexed', () => {
     expect(itemIds).toHaveLength(2);
     put(vdr, '01 Finance/Model audit report.pdf', pdf('the financial model has been audited', 4));
     await A.backend.docs.freshen!(dealId, { quietUntil: Date.now() + 60_000 });                                // a look for a check, and then the window closes
-    await until('the new indexing pass to finish', async () => {
-      const progress = await A.backend.docs.poll(dealId);
-      return progress.ok && progress.value.done;
-    });
+    await untilIndexed(A, dealId);
     expect(has(A, dealId, 'Model audit report.pdf')).toBe(true);
     expect(JSON.parse(fs.readFileSync(path.join(A.dirs.local, 'owed.json'), 'utf8'))).toContain(dealId);
     await A.backend.close();
