@@ -7,7 +7,9 @@ import {
 import { tableRowsAsWritten } from '../../domain/listRead';
 import { LIST_HAS_NO_ITEMS } from '../commands/checklist';
 import { checklistReviewPlan, reviewChecklistPlan } from '../checklistImport';
-import { ChecklistReviewReading, omittedChecklistLines, tieChecklistReading } from '../checklistReadingData';
+import {
+  ChecklistReviewReading, omittedChecklistLines, shownChecklistLine, tieChecklistReading,
+} from '../checklistReadingData';
 import {
   checklistDestination, checklistDestinationRefusal, checklistReviewRevisions, checklistReviewTarget,
 } from '../checklistReview';
@@ -17,7 +19,7 @@ import { fail, ok, rejected } from '../../domain/result';
 const { layer, name } = FirmLayerList.shape;
 export const ChecklistDestinationInput = z.object({ layer, name: name.optional() });
 export const BringInLines = z.array(z.number().int().positive()).optional()
-  .describe('One-based omitted source lines to include');
+  .describe('The omitted source lines to include, as the preview numbers them: a worksheet\'s own rows');
 
 type MappedSource = Extract<z.infer<typeof ChecklistReviewReading>, { source: { mapping: unknown } }>['source'];
 
@@ -44,15 +46,18 @@ function prepareMappedColumns(source: MappedSource, item: number) {
 function reviewItems(reading: z.infer<typeof ChecklistReviewReading>, bringIn: Set<number>) {
   if (!('reads' in reading)) return reviewColumns(reading.source, bringIn);
 
+  const { source } = reading;
   const base = tieChecklistReading(reading);
-  const allowed = new Set(base.left);
-  if ([...bringIn].some((line) => !allowed.has(line))) {
+  // `bringIn` names the lines the preview showed: a worksheet's rows, which are positions in the read
+  const positions = new Map(base.left.map((position) => [shownChecklistLine(source, position), position]));
+  if ([...bringIn].some((line) => !positions.has(line))) {
     return fail(rejected('A selected line is not an omitted source line'));
   }
-  const tied = bringIn.size ? tieChecklistReading(reading, bringIn) : base;
+  const chosen = new Set([...bringIn].map((line) => positions.get(line)!));
+  const tied = bringIn.size ? tieChecklistReading(reading, chosen) : base;
   const { items } = checklistItemsAsRead(false, null, { item: null, section: null }, tied)!;
-  const omissions = omittedChecklistLines(base).map((row) => ({ ...row, included: bringIn.has(row.line) }));
-  return ok({ items, left: omittedChecklistLines(tied), omissions, skipped: 0 });
+  const omissions = omittedChecklistLines(base, source).map((row) => ({ ...row, included: bringIn.has(row.line) }));
+  return ok({ items, left: omittedChecklistLines(tied, source), omissions, skipped: 0 });
 }
 
 export const ReviewChecklistImport = defineAction({

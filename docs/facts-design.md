@@ -344,13 +344,12 @@ is opened. Nothing is written into the chat.
   finding, person, gone), so the badge is separate from it.
 - **A change's id** is its round and item. The marker is cleared by opening the item.
 - **"Opened" is kept per PC.** The marker reuses what the app does for a changed Q&A cell: `prefs.qaSeen` maps a
-  question to the update it was last opened after, lives in the PC's local store, and clears when the question is
-  opened. The fact badge adds a map of the same shape (the item to the change last opened), in the same prefs. A new
-  worse change has a new id, so it counts again after a clear, and changes older than the item's latest are forgotten as
-  `markQaLogSeen` forgets them. A second PC shows the badge until the item is opened on it too, as a changed Q&A cell
-  does.
-  Keeping it with the person across PCs would need a synced record of its own, with its own two-version rule, for a view
-  convenience; it can be added later without changing anything above.
+  question to the operation ID of the update it was last opened after, lives in the PC's local store, and clears when
+  the question is opened. The fact badge adds a map of the same shape (the item to the change last opened), in the
+  same prefs. A new worse change has a new id, so it counts again after a clear, and changes older than the item's
+  latest are forgotten as `markQaLogSeen` forgets them. A second PC shows the badge until the item is opened on it
+  too, as a changed Q&A cell does. Keeping it with the person across PCs would need a synced record of its own, with
+  its own two-version rule, for a view convenience; it can be added later without changing anything above.
 - **Where the code lives.** The selector that finds the unseen worse changes, the counts for each place, and the
   function that clears one are in `src/app` (`state.ts` and a workflow function). The command reports or clears the
   mark.

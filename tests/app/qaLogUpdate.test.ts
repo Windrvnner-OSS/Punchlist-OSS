@@ -320,17 +320,19 @@ it('retains current seen marks and prunes older and missing ones when a change i
   const { store, dealId, questions } = await fixture(QUESTIONS.length);
   const [first, current, stale, unopened] = questions;
   const log = logOf(store, dealId)!;
-  const last = log.last!;
+  const { version: earlier, ...last } = log.last!;
   const at = store.services.clock.now();
   const changed: Record<string, Record<string, string>> = {
     [first.id]: { response: '' }, [unopened.id]: { status: 'Open' },
   };
   expect(await store.dispatch(RecordQaLogExport, { dealId, name: log.name, last: { ...last, at, changed } },
     { quiet: true })).toMatchObject({ ok: true });
-  store.setPrefs({ qaSeen: { [current.id]: at, [stale.id]: last.at, removed: at } });
+  const version = logOf(store, dealId)!.last!.version;
+  expect(version).not.toBe(earlier);
+  store.setPrefs({ qaSeen: { [current.id]: version, [stale.id]: earlier, removed: version } });
   expect(qaChanged(store.get(), first)).toEqual(['response']);
   markQaLogSeen(store, first.id);
-  const seen = { [current.id]: at, [first.id]: at };
+  const seen = { [current.id]: version, [first.id]: version };
   expect(store.get().prefs.qaSeen).toEqual(seen);
   expect(store.services.local.read('prefs')).toMatchObject({ qaSeen: seen });
   expect(qaChanged(store.get(), first)).toEqual([]);

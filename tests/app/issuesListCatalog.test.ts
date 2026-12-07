@@ -167,3 +167,62 @@ it('refuses an import whose destination disappeared while the command was queued
     transactions.mockRestore();
   }
 });
+
+const IN_TWO_VERSIONS = 100;
+
+/** 500 points, the first 100 each joining its own finding; another PC changed all 100 findings: 100 real conflicts. */
+async function conflictedDeal() {
+  const app = await listDeal();
+  const { store, repo, dealId, finding } = app;
+  for (let at = 1; at < IN_TWO_VERSIONS; at++) {
+    const input = { dealId, title: `Existing finding ${at}`, body: [`Existing finding ${at}`], workstream: 'Legal' };
+    val(await store.dispatch(CreateFinding, input, { quiet: true }));
+  }
+  const joined = dealFindings(store.get(), dealId).filter(({ title }) => title.startsWith('Existing finding'));
+  expect(joined).toHaveLength(IN_TWO_VERSIONS);
+  for (const target of joined) {
+    expect(repo.peer.edit('finding', target.id, { ...target, title: 'Peer version' }, ELSEWHERE)).toBe('conflict');
+  }
+  await store.refreshSync();
+  expect(Object.keys(store.get().conflicts).length).toBeGreaterThanOrEqual(IN_TWO_VERSIONS);
+  const rows = points.map((point, at) => at < IN_TWO_VERSIONS ? { ...point, same: { finding: joined[at].id } } : point);
+  store.services.ai.issuesList = vi.fn(async () => ok({ points: rows }));
+  return { ...app, finding, joined, rows };
+}
+
+it('says how many points wait on a finding in two versions while the rest import', async () => {
+  const { dispatch, store, dealId } = await conflictedDeal();
+  const before = dealFindings(store.get(), dealId).length;
+  const applied = val(await dispatch('ApplyIssuesList', { path }));
+  if (applied.kind !== 'action') throw new Error('Expected an apply result');
+  expect(applied.data).toMatchObject({
+    created: 500 - IN_TWO_VERSIONS, waiting: IN_TWO_VERSIONS,
+    message: '100 points wait on a finding in two versions',
+  });
+  expect(dealFindings(store.get(), dealId)).toHaveLength(before + 500 - IN_TWO_VERSIONS);
+});
+
+it('says so when one point waits on a finding in two versions and nothing imports', async () => {
+  const { store, dealId, joined, dispatch, repo } = await conflictedDeal();
+  store.services.ai.issuesList = vi.fn(async () => ok({ points: [{ ...points[0], same: { finding: joined[0].id } }] }));
+  const before = await repo.list('finding', dealId);
+  const applied = val(await dispatch('ApplyIssuesList', { path }));
+  if (applied.kind !== 'action') throw new Error('Expected an apply result');
+  expect(applied.data).toMatchObject({
+    created: 0, joined: 0, waiting: 1, message: '1 point waits on a finding in two versions',
+  });
+  expect(await repo.list('finding', dealId)).toEqual(before);
+});
+
+it('says so when all 100 points wait on findings in two versions and nothing imports', async () => {
+  const { store, dealId, joined, dispatch, repo } = await conflictedDeal();
+  const rows = joined.map((target, at) => ({ ...points[at], same: { finding: target.id } }));
+  store.services.ai.issuesList = vi.fn(async () => ok({ points: rows }));
+  const before = await repo.list('finding', dealId);
+  const applied = val(await dispatch('ApplyIssuesList', { path }));
+  if (applied.kind !== 'action') throw new Error('Expected an apply result');
+  expect(applied.data).toMatchObject({
+    created: 0, joined: 0, waiting: IN_TWO_VERSIONS, message: '100 points wait on a finding in two versions',
+  });
+  expect(await repo.list('finding', dealId)).toEqual(before);
+});

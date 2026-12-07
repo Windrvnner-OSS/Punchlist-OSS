@@ -237,7 +237,7 @@ export const versionsWord = (n: number) => (n === 2 ? 'Two versions' : `${n} ver
  */
 export function qaChanged(s: Pick<State, 'deals' | 'prefs'>, q: Question): string[] {
   const last = s.deals[q.dealId]?.qaLogs[0]?.last; const f = last?.changed?.[q.id];
-  return f && s.prefs.qaSeen[q.id] !== last!.at ? Object.keys(f) : [];
+  return f && s.prefs.qaSeen[q.id] !== last!.version ? Object.keys(f) : [];
 }
 /** the workstream a question is filtered under: its own, or "No workstream" */
 const qaWorkstream = (r: Pick<Question, 'workstream'>) =>
