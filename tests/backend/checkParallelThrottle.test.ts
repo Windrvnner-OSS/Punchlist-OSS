@@ -26,8 +26,10 @@ it('runs go together up to four, then two once the service says it is busy, and 
     if (mine === 8) modelGate.throttled(0);
     if (mine < 8) peakBefore = Math.max(peakBefore, running);
     if (mine >= 30) peakAfter = Math.max(peakAfter, running);
-    // the first four are held until all four have begun; later ones only take a moment
-    if (mine <= 4) await holdUntil(() => running >= 4);
+    // The first run goes before the rest start, so it is not held. The next four are held until all four have begun
+    // (counting begun runs, not running ones: a run that is not held can end before a held one looks again, and the
+    // hold would then wait out its whole two seconds). Later runs only take a moment.
+    if (mine >= 2 && mine <= 5) await holdUntil(() => started >= 5);
     else await new Promise((resolve) => setTimeout(resolve, 3));
     running--;
     return answer(input);
