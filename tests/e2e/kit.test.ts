@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { StandInService, newDeal, pcApp, pdf, put, tmp, until, untilIndexed, type PcApp } from './kit';
 
@@ -69,7 +70,7 @@ it('does not fail on one look that shows a stop before the run is seen again', a
 
 it('fails within seconds, not the window, when a real indexing run loses the data room', async () => {
   const root = tmp();
-  const vdr = `${root}/vdr`;
+  const vdr = path.join(root, 'vdr');
   for (let i = 0; i < 8; i++) put(vdr, `f${i}.pdf`, pdf(`doc ${i}`));
   const pc = await pcApp(root, 'Office', { service: new StandInService(() => '', '') });
   const realStream = fs.createReadStream;
