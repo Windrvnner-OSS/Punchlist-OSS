@@ -70,8 +70,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
 - Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
   documents say. When a response is drafted, a model searches the Q&A log among questions marked Answered or
-  Closed that have a response (#1571). Before writing a new gap question, the model instead searches open questions
-  (#1961). The model sees questions by
+  Closed that have a response (#1571). Before writing a new gap question, the model instead searches every question in the log
+  that is not already linked to an item or finding, whatever its status or response (#1961). The model sees questions by
   permanent ids, never their numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming
   an earlier response's id is dropped with the source only it cited (#286, #1105).
 - A typed response, or one taken from a conversation, doesn't change the status; a person marks the question Answered.

@@ -7,7 +7,7 @@ import { changedSinceShown } from '../../src/app/addUnresolved';
 import { NOTHING_TO_ADD } from '../../src/app/commands/addUnresolved';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
-import { CreateQuestion, DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
+import { CreateQuestion, DeleteQuestion, EditQuestionField } from '../../src/app/commands/questions';
 import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions, unresolvedTargets } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
@@ -122,7 +122,9 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     const { store, dealId } = await unresolvedDeal();
     const preview = await previewOf(store, dealId);
     const linked = preview.links[0];
-    await store.dispatch(SetResponse, { dealId, questionId: linked.questionId, response: 'Renewed in March.' });
+    await store.dispatch(EditQuestionField, {
+      dealId, questionId: linked.questionId, field: 'text', value: 'Has the certificate been renewed?',
+    });
     const before = operations(store);
     const moved = await ApplyUnresolved.run(store, { dealId, ...preview });
     expect(refusal(moved)).toEqual(changedSinceShown(1));
