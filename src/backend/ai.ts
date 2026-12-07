@@ -5135,6 +5135,10 @@ export function nodeAi(o: AiOptions) {
       .map((f) => ({ f, also: [] }));
     return { items: hit.items, revisit: [...seenItems, ...unsaidItems], look: [...named, ...unsaid] };
   }
+  /** the refusal when a check has no piece to run; a recheck names the chosen items instead (#1739) */
+  const nothingToCheckMessage = (kind: string): string => kind === 'items'
+    ? 'The chosen items have nothing left to check again'
+    : 'There is nothing to check yet: this deal has no checklist items and no open findings';
   /** why chosen items cannot be rechecked, or undefined when each is on the checklist (#1739) */
   const unchosen = (x: Ctx, chosen: string[]): string | undefined => {
     if (!chosen.length) return 'Name at least one checklist item to check again';
@@ -5434,8 +5438,7 @@ export function nodeAi(o: AiOptions) {
       if (!x.recs.length) return fail({ kind: 'rejected', message: 'No documents have been indexed for this deal yet' });
       const nothing = !x.list.filter((it) => !x.owned(it)).length && !x.findings.length;
       if (kind !== 'items' && nothing) {
-        const message = 'There is nothing to check yet: this deal has no checklist items and no open findings';
-        return fail({ kind: 'rejected', message });
+        return fail({ kind: 'rejected', message: nothingToCheckMessage(kind) });
       }
       const unknown = kind === 'items' ? unchosen(x, chosen ?? []) : undefined;
       if (unknown) return fail({ kind: 'rejected', message: unknown });
@@ -5473,7 +5476,7 @@ export function nodeAi(o: AiOptions) {
         } catch (e) { return unreachable(e) ? failure(e, '') : fail({ kind: 'failed', message: COULD_NOT }); }
         if (b.round) { roundId = b.round; break; }
         // yielded to another PC's round of the same kind, or (with no piece at all) nothing to do: look again
-        if (b.empty) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
+        if (b.empty) return fail({ kind: 'rejected', message: nothingToCheckMessage(kind) });
       }
       if (closing) return refusedClosing();
       const st = mine.get(dealId)!; try { await inLane(dealId, () => share(dealId, roundId!)); } catch (e) { await failedShare(dealId, st, e); }

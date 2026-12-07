@@ -155,6 +155,9 @@ it('a recheck that raises a finding hears responses about that finding only', as
   expect(val(await s.ai.checklist('d1')).find((r) => r.id === three.id)!.result).toBe('finding');
   expect((await stored(s.repo, 'f_other')) === before).toBe(true);
   expect(s.affectCalls.every((c) => !c.prompt.includes('Unrelated finding'))).toBe(true);
+  // the response sweep ran for the raised finding, and its ask never names the unrelated one
+  expect(s.hearCalls.length).toBeGreaterThan(0);
+  expect(s.hearCalls.every((c) => !c.prompt.includes('Unrelated finding'))).toBe(true);
 }, 120_000);
 
 it('a recheck with nothing left to check says so and writes nothing', async () => {

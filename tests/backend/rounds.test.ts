@@ -112,6 +112,17 @@ describe('the state of a round, from its lines', () => {
       L({ plan: plan('B', 'items', [item('x')]) }), L({ merged: { round: 'M', into: 'A', extra: [] } }),
     ]);
     expect(recheckedSince(merged, 'A')).toBe(true);
+    // a check opened before a recheck began first, even when its plan was written after the recheck's
+    const open = (id: string) => L({ opening: { id, kind: 'quick', by: 'a' } });
+    const openedFirst = view([
+      open('A'), L({ plan: plan('B', 'items', [item('x')]) }), L({ plan: plan('A', 'quick', [item('x')]) }),
+    ]);
+    expect(recheckedSince(openedFirst, 'A')).toBe(true);
+    // a recheck opened before the check began first, even when planned after the check's plan: it is not later
+    const recheckFirst = view([
+      open('B'), open('A'), L({ plan: plan('A', 'quick', [item('x')]) }), L({ plan: plan('B', 'items', [item('x')]) }),
+    ]);
+    expect(recheckedSince(recheckFirst, 'A')).toBe(false);
   });
 
   it('a chosen finding is settled by the standard model, as in a deep check (#1739)', () => {
