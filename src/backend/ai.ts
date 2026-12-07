@@ -134,7 +134,7 @@ import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
-import { failure } from './aiFailure';
+import { failure, namedFailure } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor,
@@ -845,6 +845,8 @@ export function nodeAi(o: AiOptions) {
           asked, (reported) => { use = addUse(use, reported); }, (chars) => { sentChars = chars; },
         );
         return reply;
+      } catch (error) {
+        throw namedFailure(error, asked.model);
       } finally {
         count(kind, asked, String(reply ?? ''), use, sentChars);
       }
@@ -1181,6 +1183,8 @@ export function nodeAi(o: AiOptions) {
         const r = await o.service.converse!(asked, (u) => { use = addUse(use, u); });
         reply = conversedText(r);
         return r;
+      } catch (error) {
+        throw namedFailure(error, asked.model);
       } finally {
         count(kind, asked, String(reply ?? ''), use);
       }
@@ -2544,8 +2548,11 @@ export function nodeAi(o: AiOptions) {
     if (!pool.length) return ok([]);
     const found = await earlierSearch.responses(dealId, text, pool, model);
     if (!found.ok) {
-      return found.error.kind === 'unreachable'
-        ? found : fail({ kind: 'failed', message: 'Earlier responses could not be searched' });
+      // Decision: a failure keeps its reason: the search's own error text rides along as the cause
+      return found.error.kind === 'unreachable' ? found : fail({
+        kind: 'failed', message: 'Earlier responses could not be searched',
+        cause: ('cause' in found.error && found.error.cause) || found.error.message,
+      });
     }
     return ok(found.value.flatMap((id) => pool.filter((q) => q.id === id)).map((q) => ({
       id: q.id,

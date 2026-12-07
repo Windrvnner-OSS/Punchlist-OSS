@@ -1,4 +1,4 @@
-import { SERVICE } from '../control';
+import { control, SERVICE } from '../control';
 import { errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY } from './limits';
 
@@ -15,9 +15,27 @@ const shortFailure = (e: unknown, what: string) => {
   return { kind: 'failed' as const, message };
 };
 
+/**
+ * A failed model call, tagged with the provider and the model id it went to (Decision: a failure keeps its reason).
+ * The first tag stays. A thrown value that is not an object is returned as it is.
+ */
+export function namedFailure(error: unknown, model: string): unknown {
+  if (typeof error !== 'object' || error === null) return error;
+  const tagged = error as { provider?: string; model?: string };
+  if (tagged.provider === undefined) Object.assign(error, { provider: control.models.service, model });
+  return error;
+}
+
+/** What the service said, with the provider and model id of the call when it was tagged. */
+export function causeOf(e: unknown): string {
+  const text = errorText(e);
+  const tagged = e as { provider?: string; model?: string } | null;
+  return tagged?.provider ? `${tagged.provider} (${tagged.model}): ${text}` : text;
+}
+
 /** The short failure above, with what the service itself said kept beside it: a failure is never blind. */
 export const failure = (e: unknown, what: string) => {
   const short = shortFailure(e, what);
-  const cause = errorText(e);
+  const cause = causeOf(e);
   return fail<never>(cause === short.message ? short : { ...short, cause });
 };

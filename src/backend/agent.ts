@@ -55,7 +55,8 @@
  */
 import { answerProblem } from './quoteCheck';
 import { asData } from './documentData';
-import { ok, fail, errorText, type Result } from '../domain/result';
+import { ok, fail, type Result } from '../domain/result';
+import { causeOf } from './aiFailure';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
@@ -462,13 +463,14 @@ function offerOf(offer: unknown, numbers: ReadonlyMap<string, number>): unknown 
 
 /** what the person is told when an answer failed */
 function failure(error: unknown, gapSearch = false): Result<Answered> {
-  if (error instanceof UnreadQaLog) return fail({ kind: 'failed', message: 'The Q&A log could not be read' });
+  const cause = causeOf(error);
+  if (error instanceof UnreadQaLog) return fail({ kind: 'failed', message: 'The Q&A log could not be read', cause });
   const code = codeOf(error);
-  if (code === 'unreachable') return fail({ kind: 'unreachable', message: `${SERVICE} could not be reached.` });
-  if (code === 'cutoff') return fail({ kind: 'failed', message: TOO_LONG_REPLY });
-  if (code === 'toolong') return fail({ kind: 'failed', message: TOO_LONG_ASK });
+  if (code === 'unreachable') return fail({ kind: 'unreachable', message: `${SERVICE} could not be reached.`, cause });
+  if (code === 'cutoff') return fail({ kind: 'failed', message: TOO_LONG_REPLY, cause });
+  if (code === 'toolong') return fail({ kind: 'failed', message: TOO_LONG_ASK, cause });
   if (gapSearch) {
-    return fail({ kind: 'failed', message: 'Open questions could not be searched', cause: errorText(error) });
+    return fail({ kind: 'failed', message: 'Open questions could not be searched', cause });
   }
-  return fail({ kind: 'failed', message: 'The documents could not be read' });
+  return fail({ kind: 'failed', message: 'The documents could not be read', cause });
 }

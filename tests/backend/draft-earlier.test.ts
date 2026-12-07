@@ -265,6 +265,15 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
       expect(s.calls.filter(isDraft).length).toBe(0);
     });
 
+    it('keeps the service\u2019s own words, the provider and the model id on a failed search (Decision: a failure keeps its reason)', async () => {
+      const { r } = await drafted(() => { throw new Error('HTTP 400: prompt is too long for this model'); });
+      expect(r.ok).toBe(false);
+      const cause = !r.ok && 'cause' in r.error ? String(r.error.cause) : '';
+      expect(cause).toContain('HTTP 400: prompt is too long for this model');
+      expect(cause).toContain(control.models.service);
+      expect(cause).toMatch(/\([\w.:-]+\):/);
+    });
+
     it('says which question it named that is not among those searched, when it asks again (#1665)', async () => {
       let searches = 0;
       const earlier = (c: Call) => {
