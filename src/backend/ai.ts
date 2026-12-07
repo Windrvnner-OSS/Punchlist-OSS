@@ -3603,6 +3603,8 @@ export function nodeAi(o: AiOptions) {
     const { deal, list } = context.value;
     const { about } = deal;
     const shared = sharedParties(deal.parties);
+    /** the scope rule with the parties list, so the agent can map a role an item names to a name (#1739) */
+    const agentScope = (rule: string) => `${rule}\n\n${shared?.trim() ?? ''}`.trim();
     const rule = scopeRule(deal.parties);
     const scope = rule ? { rule, parties: deal.parties } : undefined;
     const recs = o.docs.records(dealId);
@@ -3962,7 +3964,7 @@ export function nodeAi(o: AiOptions) {
      * gap is written with the searches that came up empty, and a weak look keeps what an earlier check recorded.
      */
     const agentRun = {
-      agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId, ...(rule ? { scope: rule } : {}),
+      agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId, ...(rule ? { scope: agentScope(rule) } : {}),
     };
     /** items in the batches the agent takes, `control.limits.checkBatch` at a time */
     const batches = (items: ChecklistItem[]) => {
