@@ -38,6 +38,16 @@ describe('asking the model for workstreams', () => {
     expect(plan.ask).toEqual([2]);
   });
 
+  it('asks about a row whose wording is held twice when only the other row has a match', () => {
+    const current = [
+      { text: 'Provide certificates', section: 'Corporate', workstream: 'Legal' },
+      { text: 'Provide certificates', section: 'Project Land' },
+    ];
+    const plan = planWorkstreams([{ text: 'Provide certificates', section: 'Project Land' }], current);
+    expect([...plan.kept]).toEqual([]);
+    expect(plan.ask).toEqual([0]);
+  });
+
   it('prefers a current wording over the earlier wording another item was reworded from', () => {
     const current = [
       { text: 'Provide the lease', workstream: 'Real Estate' },

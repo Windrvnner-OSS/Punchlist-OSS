@@ -28,15 +28,15 @@ const groupKey = ({ text, section, subsection }: Pick<ListItem, 'text' | 'sectio
  * when only one row has it. The wording an item was reworded from finds it only when no current wording is that.
  */
 function earlierWorkstreams(current: Held[]) {
-  const withWorkstream = current.filter((item) => item.workstream);
   const byGroup = new Map<string, string>();
   const byText = new Map<string, string | null>();
-  for (const item of withWorkstream) {
-    byGroup.set(groupKey(item), item.workstream!);
-    byText.set(key(item.text), byText.has(key(item.text)) ? null : item.workstream!);
+  for (const item of current) {
+    if (item.workstream) byGroup.set(groupKey(item), item.workstream);
+    // a wording held by two rows is not told apart by its text alone, whether or not both rows have a match
+    byText.set(key(item.text), byText.has(key(item.text)) ? null : item.workstream ?? null);
   }
-  for (const item of withWorkstream) {
-    if (item.was && !byText.has(key(item.was))) byText.set(key(item.was), item.workstream!);
+  for (const item of current) {
+    if (item.workstream && item.was && !byText.has(key(item.was))) byText.set(key(item.was), item.workstream);
   }
   return (item: ListItem) => byGroup.get(groupKey(item)) ?? byText.get(key(item.text)) ?? undefined;
 }
