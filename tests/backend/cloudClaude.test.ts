@@ -199,3 +199,40 @@ it('keeps the Bedrock credential for a NotAuthorized permission response on 401'
   await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ status: 401 });
   expect(key.signedIn()).toBe(true);
 });
+
+describe('the cloud Claude connector keeps what went wrong (Decision: No error is thrown away)', () => {
+  const route = { provider: 'bedrock', region: 'us-east-1' } as const;
+  const serviceOver = (fetch: typeof globalThis.fetch) => cloudClaudeService({
+    route, address: 'https://cloud.example/models', key: tokenHolder({ waitMs: 100, token: 'a-secret-token' }),
+    models: MODELS, fetch, retryMs: 1,
+  });
+  const failsWith = (fetch: typeof globalThis.fetch) =>
+    serviceOver(fetch).complete({ model: 'fast', prompt: 'q' }).then(() => '', (error: Error) => causeText(error));
+  const causeText = (error: Error) => `${error.message} | ${String((error as { cause?: unknown }).cause)}`;
+
+  it('removes the sign-in token from a body that echoes the request back', async () => {
+    const echo = { message: 'bad Authorization a-secret-token' };
+    const said = await failsWith(async () => Response.json(echo, { status: 400 }));
+    expect(said).toContain('bad Authorization ***');
+    expect(said).not.toContain('a-secret-token');
+  });
+
+  it('keeps the transport error of a request that never got an answer', async () => {
+    const said = await failsWith(async () => { throw new TypeError('connect ECONNREFUSED 10.1.2.3:443'); });
+    expect(said).toContain('ECONNREFUSED 10.1.2.3:443');
+  });
+
+  it('keeps the Bedrock error type of a refusal whose body was not read', async () => {
+    const said = await failsWith(async () => new Response('{}', {
+      status: 403, headers: { 'x-amzn-errortype': 'ThrottlingAccessDenied' },
+    }));
+    expect(said).toContain('ThrottlingAccessDenied');
+  });
+
+  it('keeps the words of the last busy answer once the retries run out', async () => {
+    const said = await failsWith(async () => new Response('Too many requests for this key', {
+      status: 429, headers: { 'retry-after': '0' },
+    }));
+    expect(said).toContain('HTTP 429: Too many requests for this key');
+  });
+});

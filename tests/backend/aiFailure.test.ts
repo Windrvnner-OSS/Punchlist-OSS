@@ -21,18 +21,29 @@ it('names the provider and model id beside what the service said', () => {
   });
 });
 
-it('keeps the first provider and model that named an error, and leaves a thrown string as text', () => {
+it('keeps the first provider and model that named an error, and wraps a thrown string so it can be named', () => {
   const once = namedFailure(new Error('x'), 'first-model');
   expect(namedFailure(once, 'second-model')).toBe(once);
-  expect(namedFailure('plain text', 'a-model')).toBe('plain text');
+  const wrapped = namedFailure('plain text', 'a-model');
+  const cause = expect.stringMatching(/\(a-model\): plain text$/);
+  expect(failure(wrapped, 'Failed')).toMatchObject({ error: { cause } });
 });
 
-it('leaves a frozen error, or one that already names a model, as it is', () => {
-  const frozen = Object.freeze(new Error('HTTP 500'));
-  expect(namedFailure(frozen, 'a-model')).toBe(frozen);
-  const named = Object.assign(new Error('x'), { model: 'its-own' });
-  expect(namedFailure(named, 'a-model')).toMatchObject({ model: 'its-own' });
-  expect(named).not.toHaveProperty('provider');
+it('names a frozen error, and a call that already names its model keeps it', () => {
+  const frozen = Object.freeze(Object.assign(new Error('HTTP 500'), { code: 'unreachable' }));
+  const named = namedFailure(frozen, 'a-model');
+  expect(named).not.toBe(frozen);
+  expect(named).toMatchObject({ code: 'unreachable', provider: expect.any(String), model: 'a-model' });
+  expect(failure(named, 'Failed')).toMatchObject({
+    error: { kind: 'unreachable', cause: expect.stringContaining('HTTP 500') },
+  });
+  const own = Object.assign(new Error('x'), { model: 'its-own' });
+  expect(namedFailure(own, 'a-model')).toBe(own);
+});
+
+it('keeps the cause an error carries beside its own words', () => {
+  const error = new Error('could not be reached', { cause: new Error('ECONNRESET at 10.0.0.1') });
+  expect(failure(error, 'Failed')).toMatchObject({ error: { cause: 'could not be reached: ECONNRESET at 10.0.0.1' } });
 });
 
 it('reads the message of a thrown object that is not an Error', () => {

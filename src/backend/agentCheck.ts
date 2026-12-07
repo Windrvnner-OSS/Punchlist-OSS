@@ -21,6 +21,8 @@ interface CheckRun {
   dealId: string;
   /** the deal's party scope rule (partyScope.ts), put in the message the agent is asked */
   scope?: string;
+  /** keeps why a run carried on after an error, such as a correction that failed after items were answered */
+  kept?: (cause: string) => void;
 }
 type Trail = { q: string; n: number }[];
 export type BatchResult =
@@ -64,6 +66,7 @@ function resultOf(done: Checked, id: string): BatchResult {
 export async function checkBatch(run: CheckRun, items: CheckedItemText[]): Promise<Map<string, BatchResult>> {
   const done = await run.agent.check(questionFor(run, items));
   const out = new Map<string, BatchResult>();
+  if (done.cause && done.outcome !== 'failed') run.kept?.(done.cause);
   for (const it of items) {
     out.set(it.id, done.outcome === 'failed' ? { kind: 'weak', why: failedWhy(done) } : resultOf(done, it.id));
   }
@@ -91,6 +94,7 @@ export async function findDocuments(
   const question = questionFor(run, [request]);
   const done = await run.agent.check({ ...question, message: `${lead}\n\n${asData(checkLine(request))}` });
   if (done.outcome === 'failed' && !done.docs.length) throw new Error(failedWhy(done));
+  if (done.cause) run.kept?.(done.cause);
   // a document it chose but could not open stays among them: the read that follows then fails on it, and a document
   // that is not there is never taken for one that says nothing
   return [...done.docs, ...done.unread];

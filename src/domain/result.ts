@@ -79,6 +79,10 @@ export const versionsOpen = (message: string, versionConflict: VersionConflict):
 export const signedOut = (message: string): Failure => ({ kind: 'rejected', message, reason: 'signedOut' });
 export const notFound = (message: string, recordId?: string): Failure => ({ kind: 'notFound', message, recordId });
 
+/** A failure's words with what the service itself said beside them (Decision: No error is thrown away). */
+export const failureText = (error: { message: string; cause?: string }) =>
+  (error.cause ? `${error.message} (${error.cause})` : error.message);
+
 export const errorText = (error: unknown) => {
   if (error instanceof Error) return error.message;
   const message = (error as { message?: unknown } | null)?.message;
@@ -87,7 +91,11 @@ export const errorText = (error: unknown) => {
 
 /** Keep a failed read on the exception path of a workflow that already handles throws. */
 export function resultValue<T>(result: Result<T>): T {
-  if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.kind });
+  if (!result.ok) {
+    const { message, kind } = result.error;
+    const cause = 'cause' in result.error ? result.error.cause : undefined;
+    throw Object.assign(new Error(message, cause ? { cause } : undefined), { code: kind });
+  }
   return result.value;
 }
 

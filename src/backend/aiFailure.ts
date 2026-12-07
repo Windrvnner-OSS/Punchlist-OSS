@@ -21,17 +21,27 @@ const shortFailure = (e: unknown, what: string) => {
  * The first tag stays. A thrown value that is not an object is returned as it is.
  */
 export function namedFailure(error: unknown, model: string): unknown {
-  if (typeof error !== 'object' || error === null || !Object.isExtensible(error)) return error;
-  const tagged = error as { provider?: string; model?: string };
-  if (tagged.provider === undefined && tagged.model === undefined) {
-    Object.assign(error, { provider: control.models.service, model });
+  const tagged = error as { provider?: string; model?: string } | null;
+  if (tagged && typeof tagged === 'object' && (tagged.provider !== undefined || tagged.model !== undefined)) {
+    return error;
   }
-  return error;
+  // an error that cannot carry the tag, or a thrown value that is not one, is kept inside one that can
+  const carrier = typeof error === 'object' && error !== null && Object.isExtensible(error) ? error
+    : Object.assign(new Error(errorText(error), { cause: error }), pick(error));
+  return Object.assign(carrier, { provider: control.models.service, model });
 }
+
+/** the `code` and `status` of a thrown value, which callers key on */
+const pick = (error: unknown) => {
+  const { code, status } = (error ?? {}) as { code?: string; status?: number };
+  return { ...(code !== undefined ? { code } : {}), ...(status !== undefined ? { status } : {}) };
+};
 
 /** What the service said, with the provider and model id of the call when it was tagged. */
 export function causeOf(e: unknown): string {
-  const text = errorText(e);
+  const inner = (e as { cause?: unknown } | null)?.cause;
+  const own = errorText(e);
+  const text = inner === undefined || errorText(inner) === own ? own : `${own}: ${errorText(inner)}`;
   const tagged = e as { provider?: string; model?: string } | null;
   return tagged?.provider ? `${tagged.provider} (${tagged.model}): ${text}` : text;
 }
@@ -49,5 +59,6 @@ export const failure = (e: unknown, what: string) => {
  */
 export function keepFailure(log: FailureLog | undefined, what: string, id: string, error: unknown, at: string): void {
   if (!control.debug.failureLog || !log) return;
-  log.record({ at, what, id, cause: causeOf(error) });
+  const kept = log.record({ at, what, id, cause: causeOf(error) });
+  if (!kept.ok) console.error(`failure log not written (${kept.error.message}):`, what, id, causeOf(error));
 }

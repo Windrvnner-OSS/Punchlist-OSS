@@ -833,6 +833,8 @@ export function nodeAi(o: AiOptions) {
 
   /** keep a failure the work carried on from, in the failure log */
   const keptFailure = (what: string, id: string, error: unknown) => keepFailure(o.failures, what, id, error, clock());
+  /** where a check run keeps why it carried on after an error */
+  const keptCheck = (dealId: string) => (cause: string) => keptFailure('check', dealId, cause);
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = async ({ kind, split: _split, unusable, ...input }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
@@ -1124,6 +1126,7 @@ export function nodeAi(o: AiOptions) {
     } catch (e) {
       if (isCutOff(e)) throw cutReply(e, keys);
       if (unreachable(e)) throw e;
+      keptFailure('json reply retry', input.kind, e);
       return null;
     }
     if (unfinished(fixed)) throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
@@ -1238,7 +1241,11 @@ export function nodeAi(o: AiOptions) {
       if (unfinished(f.text ?? '')) throw cutReply(cutOff('The repaired reply stopped before its end', f.text), keys);   // a cut repair is never shown either
       await refuseUnusable(f, input.unusable);
       return out(f, replyOf(f, keys), f.tokens ?? r.tokens);
-    } catch (e) { if (unreachable(e)) throw e; return out(r, null); }
+    } catch (e) {
+      if (unreachable(e)) throw e;
+      keptFailure('json reply retry', input.kind, e);
+      return out(r, null);
+    }
   }
 
   // ── what a document is: asked only of documents that are read ───────────────────────────────────────────────────────
@@ -1633,7 +1640,7 @@ export function nodeAi(o: AiOptions) {
   async function findFor(dealId: string, request: string): Promise<string[]> {
     if (!o.docs.records(dealId).length) return [];                     // nothing in the data room to look through
     const model = (await models()).fast;
-    const run = { agent: checkAgent(agentKit, agentOpts), model, dealId };
+    const run = { agent: checkAgent(agentKit, agentOpts), model, dealId, kept: keptCheck(dealId) };
     return findDocuments(run, { id: 'read', text: request }, FIND_FOR);
   }
   /** a second round's agent that failed adds nothing: the first answer stands; an unreachable service still throws */
@@ -3063,7 +3070,8 @@ export function nodeAi(o: AiOptions) {
       if (stopped === undefined) return ok({ matches: found });
       // what the parts that answered gave is kept, with the items of the rest listed as missed
       if (!answered) return stoppedOn(stopped);
-      return ok({ matches: found, missed: { kind: unreachable(stopped) ? 'unreachable' : 'failed', at: missed } });
+      const kind = unreachable(stopped) ? 'unreachable' : 'failed';
+      return ok({ matches: found, missed: { kind, at: missed, cause: causeOf(stopped) } });
     },
     async readList(i) {
       // What each line of a list is, read whole in one call (#1227): the standard model, or the thorough one when
@@ -3194,7 +3202,8 @@ export function nodeAi(o: AiOptions) {
       }
       // parts answer in any order: the pairs come back in the order of the list, whatever it was
       out.sort((p, q) => p.a - q.a || Number(p.inAgainst) - Number(q.inAgainst) || p.b - q.b);
-      return ok({ pairs: out, ...(items ? { missed: { kind, at: lost.places() } } : {}) });
+      const cause = lost.cause ? { cause: lost.cause } : {};
+      return ok({ pairs: out, ...(items ? { missed: { kind, at: lost.places(), ...cause } } : {}) });
     },
     async issuesList(i) {
       // Two steps. The list is read from its file in one call, each point in the list's own words. Then the points
@@ -3388,7 +3397,8 @@ export function nodeAi(o: AiOptions) {
     dealId: string, f: { id: string; title: string; body: string[] }, model: string,
   ): Promise<string[]> {
     const text = `${f.title}. ${withoutMarks(f.body.join(' '))}`;
-    return findDocuments({ agent: checkAgent(agentKit, agentOpts), model, dealId }, { id: f.id, text });
+    const run = { agent: checkAgent(agentKit, agentOpts), model, dealId, kept: keptCheck(dealId) };
+    return findDocuments(run, { id: f.id, text });
   }
   /**
    * `readsFor` for a finding no arrival was named for, once for the fast and the standard look. Empty when the agent
@@ -3984,7 +3994,8 @@ export function nodeAi(o: AiOptions) {
      * gap is written with the searches that came up empty, and a weak look keeps what an earlier check recorded.
      */
     const agentRun = {
-      agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId, ...(rule ? { scope: agentScope(rule) } : {}),
+      agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId, kept: keptCheck(dealId),
+      ...(rule ? { scope: agentScope(rule) } : {}),
     };
     /** items in the batches the agent takes, `control.limits.checkBatch` at a time */
     const batches = (items: ChecklistItem[]) => {

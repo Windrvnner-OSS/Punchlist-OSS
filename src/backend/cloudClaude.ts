@@ -110,7 +110,9 @@ async function readReply(
   } catch (error) {
     const mayReplay = !reply || (reply.ok && !count);
     if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
-      throw unreachable(`${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`);
+      throw Object.assign(
+        unreachable(`${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`), { cause: error },
+      );
     }
     reply = undefined;
   }
@@ -136,7 +138,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     const headers = authHeaders(o.route, url, body, credential);
     const { reply, raw } = await readReply(go, url, headers, body, count, o.route.provider);
     if (!reply || busy(reply.status)) {
-      await waitForService(reply, retries, o.retryMs ?? REQUEST_RETRY_FIRST_MS);
+      await waitForService(reply, retries, o.retryMs ?? REQUEST_RETRY_FIRST_MS, credential.token);
       retries++;
       continue;
     }
@@ -146,16 +148,26 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
       retries = 0;
       continue;
     }
-    if (saysTooLong(reply.status, raw)) throw tooLong(`${SERVICE} said the request is too long: ${raw}`, reply.status);
-    throw Object.assign(new Error(`${SERVICE} said ${reply.status}: ${raw}`), { status: reply.status });
+    // a Bedrock error type header stands for a body that was not read
+    const said = withoutToken(raw || (reply.headers.get('x-amzn-errortype') ?? ''), credential.token);
+    if (saysTooLong(reply.status, raw)) throw tooLong(`${SERVICE} said the request is too long: ${said}`, reply.status);
+    throw Object.assign(new Error(`${SERVICE} said ${reply.status}: ${said}`), { status: reply.status });
   }
 }
 
-async function waitForService(reply: Response | undefined, retries: number, retryMs: number) {
+/** What a service said, with the sign-in token removed in case the service echoed the request back. */
+const withoutToken = (text: string, token: string) => (token ? text.split(token).join('***') : text);
+
+async function waitForService(reply: Response | undefined, retries: number, retryMs: number, token: string) {
   const delay = reply?.headers.get('retry-after');
   if (reply) modelGate.throttled(retryAfterMs(delay));
+  if (retries >= control.limits.aiRetries) {
+    // the last answer's own words are kept as the cause (Decision: No error is thrown away)
+    const said = reply ? await reply.text().catch(() => '') : '';
+    const cause = reply ? new Error(`HTTP ${reply.status}: ${withoutToken(said, token)}`) : undefined;
+    throw Object.assign(unreachable(`${SERVICE} could not be reached.`), cause ? { cause } : {});
+  }
   void reply?.body?.cancel().catch(() => undefined);
-  if (retries >= control.limits.aiRetries) throw unreachable(`${SERVICE} could not be reached.`);
   await sleep(busyWait(retries, retryMs, retryAfterMs(delay)));
 }
 

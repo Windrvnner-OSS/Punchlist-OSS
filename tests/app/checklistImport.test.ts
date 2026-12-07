@@ -33,7 +33,8 @@ it('ties out and installs a pasted portfolio checklist even when some comparison
       { at: 2, text: 'Provide the current net yield estimate' },
       { at: 2_376, text: 'Provide alternative wording for the repeated request' },
     ]);
-    store.services.ai.sameMeaning = async () => ok({ pairs: [], missed: { kind: 'unreachable', at: [3] } });
+    const missed = { kind: 'unreachable' as const, at: [3], cause: 'claude (m): ECONNRESET' };
+    store.services.ai.sameMeaning = async () => ok({ pairs: [], missed });
     const reviewed = resultValue(await PreviewChecklistImport.run(store, { layer: 'broad', text: lines.join('\n') }));
     expect(readList.mock.calls.map(([request]) => request.thorough)).toEqual([undefined, true]);
     expect(reviewed.items).toHaveLength(2_377);
@@ -42,6 +43,7 @@ it('ties out and installs a pasted portfolio checklist even when some comparison
     expect(reviewed.duplicates).toEqual([{ a: 0, b: 2_376, inAgainst: false, why: 'Worded the same' }]);
     expect(reviewed.rewords.map(({ at }) => at)).toEqual([1, 2]);
     expect(reviewed.missed).toEqual([3]);
+    expect(reviewed.errors.same).toMatchObject({ kind: 'unreachable', cause: 'claude (m): ECONNRESET' });
     resultValue(await ApplyChecklistImport.run(store, { ...reviewed, remove: [2_376], useReword: [1, 2] }));
     const saved = store.get().firmList[listId('broad', '')];
     expect(saved.items.slice(1, 3).map(({ was }) => was)).toEqual(questions.slice(1, 3).map(norm));

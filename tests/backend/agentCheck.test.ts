@@ -79,6 +79,21 @@ describe('one batch of checklist items', () => {
     await expect(findDocuments(run, { id: 'read', text: 'x' })).rejects.toThrow(cause);
   });
 
+  it('hands on why a run carried on after an error, when it still gave answers', async () => {
+    const kept: string[] = [];
+    const { run } = agentOf({ items: [given(ids[0], 'ok', [place('doc_1')])], cause: 'claude (m): HTTP 500' });
+    await checkBatch({ ...run, kept: (cause) => kept.push(cause) }, items);
+    expect(kept).toEqual(['claude (m): HTTP 500']);
+  });
+
+  it('hands on why a search that failed after reading some documents still gives them', async () => {
+    const kept: string[] = [];
+    const { run } = agentOf({ outcome: 'failed', docs: ['doc_1'], cause: 'claude (m): HTTP 500' });
+    expect(await findDocuments({ ...run, kept: (cause) => kept.push(cause) }, { id: 'read', text: 'x' }))
+      .toEqual(['doc_1']);
+    expect(kept).toEqual(['claude (m): HTTP 500']);
+  });
+
   it('calls an ok or a finding with no place that stands weak', async () => {
     const { run } = agentOf({ items: [given(ids[0], 'ok'), given(ids[1], 'finding'), given(ids[2], 'gap')] });
     const out = await checkBatch(run, items);

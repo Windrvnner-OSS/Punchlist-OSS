@@ -126,14 +126,13 @@ class CheckLoop {
       }
       return this.ended('capped');
     } catch (e) {
-      if (this.itemsBeforeCorrection) return this.afterFailedCorrection('failed');
-      if (codeOf(e) === 'unreachable') throw e;
-      return this.ended('failed', [], causeOf(e));
+      if (codeOf(e) === 'unreachable' && !this.itemsBeforeCorrection) throw e;
+      return this.afterFailedCorrection('failed', causeOf(e));
     }
   }
 
   private afterFailedCorrection(outcome: 'failed' | 'capped', cause?: string): Checked {
-    if (this.itemsBeforeCorrection) return this.ended('answered', this.itemsBeforeCorrection);
+    if (this.itemsBeforeCorrection) return this.ended('answered', this.itemsBeforeCorrection, cause);
     return this.ended(outcome, [], cause);
   }
 

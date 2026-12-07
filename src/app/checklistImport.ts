@@ -134,7 +134,7 @@ export interface Review {
   rewords: Rewording[];
   pairs: Pair[];
   asked: { reword: Asked; same: Asked; workstream: Asked };
-  sameMissed?: { kind: 'unreachable' | 'failed'; at: number[] };
+  sameMissed?: { kind: 'unreachable' | 'failed'; at: number[]; cause?: string };
   /** rows offered no rewording: a later copy of the same wording, or one worded as in the general list */
   noReword?: number[];
 }
@@ -294,11 +294,15 @@ export async function reviewChecklistPlan(store: Store, plan: ReviewPlan) {
     ...(rewordReply?.ok === false ? { reword: rewordReply.error } : {}),
     ...(workstreamReply?.ok === false ? { workstream: workstreamReply.error } : {}),
     ...(workstreamReply?.ok && workstreamReply.value.missed
-      ? { workstream: { kind: workstreamReply.value.missed.kind, message: 'Some items could not be matched' } } : {}),
+      ? { workstream: missedFailure(workstreamReply.value.missed, 'Some items could not be matched') } : {}),
     ...(sameReply?.ok === false ? { same: sameReply.error }
-      : missed ? { same: { kind: missed.kind, message: 'Some items could not be compared' } } : {}),
+      : missed ? { same: missedFailure(missed, 'Some items could not be compared') } : {}),
   } });
 }
+/** The failure for items no reply answered, with what the service said (Decision: No error is thrown away). */
+const missedFailure = (missed: { kind: 'unreachable' | 'failed'; cause?: string }, message: string): Failure =>
+  ({ kind: missed.kind, message, ...(missed.cause ? { cause: missed.cause } : {}) });
+
 /**
  * The items a review brings in, less the rows removed and with the rewordings taken. A rewording a person took when the
  * list was last brought in is taken again whatever is chosen now, so the original wording never becomes a second item;
