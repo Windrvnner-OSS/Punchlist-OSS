@@ -10,12 +10,14 @@ Install Node.js 22 and LibreOffice. Set the firm name and model settings in `src
 ```sh
 npm ci
 npm run cli:build
-node dist-cli/punchlist.mjs --help
+npm install -g .
+punchlist --help
 ```
 
-The examples below use `punchlist` as shorthand for `node dist-cli/punchlist.mjs`. Run it from the checkout, or give
-your shell an alias or wrapper that calls Node with the absolute entry path. See [Requirements](docs/requirements.md)
-for supported platforms, model providers, and offline meaning search setup.
+`npm install -g .` puts the `punchlist` command on your PATH. It links to this checkout, so keep the checkout in
+place and run `npm run cli:build` again after changes. `npm link` does the same for development. Without
+either, run `node dist-cli/punchlist.mjs` in its place.
+See [Requirements](docs/requirements.md) for supported platforms, model providers, and offline meaning search setup.
 
 1. Give the team read and write access to the same Punchlist folder. For OneDrive, add the shared folder to
    **My files** on each PC and wait for the shortcut to sync. The data room can stay in its existing folders.

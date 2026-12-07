@@ -10,8 +10,12 @@ The full gate first proves a workbook can be converted and then requires LibreOf
 ```sh
 npm ci
 npm run cli:build
-node dist-cli/punchlist.mjs --help
+npm link
+punchlist --help
 ```
+
+`npm link` exposes `punchlist` through the `bin` entry in `package.json`. The build gives `punchlist.mjs` a Node
+shebang. Without the link, `node dist-cli/punchlist.mjs --help` runs the same file.
 
 The build writes `punchlist.mjs`, `host.mjs`, and the local meaning worker into `dist-cli/`. The program starts its
 own host for the current install when needed. The shipped build uses the configured model service. Test builds

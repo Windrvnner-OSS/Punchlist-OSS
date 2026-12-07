@@ -387,8 +387,8 @@ Set the following in the control file:
    install LibreOffice at its standard path (on Windows `C:\Program Files\LibreOffice`) or put `soffice` on PATH.
 2. Set `firm.name` and the model configuration in `src/control.ts`.
 3. Run `npm ci`, then `npm run cli:build`.
-4. Run `node dist-cli/punchlist.mjs --help` to check the build. For the commands below, use that entry point or set up
-   a `punchlist` alias or wrapper that calls Node with the entry path.
+4. Run `npm install -g .` to put the `punchlist` command on your PATH, then `punchlist --help` to check the build.
+   Without the install, `node dist-cli/punchlist.mjs` runs the same program.
 5. Run `punchlist login`. Then inspect folder discovery with `punchlist team` and connect with
    `punchlist team --folder <absolute-path>`. First setup accepts an empty folder or creates a missing folder.
    A replacement folder must already contain Punchlist records.
