@@ -20,6 +20,13 @@ export function sleepUnlessStopped(ms: number, ref = true): Promise<void> {
   });
 }
 
+/**
+ * The wait before a retry. A stop ends it, except for a cleanup DELETE: that still goes out after a stop, with its full
+ * waits, so a stopped upload is removed (#2009). A test can inject its own wait.
+ */
+export const retryWaitFor = (method?: string, injected?: (ms: number) => Promise<void>) =>
+  injected ?? (method === 'DELETE' ? sleep : sleepUnlessStopped);
+
 /** Wait on the global clock without holding the process open when ref is false. */
 export function sleep(ms: number, ref = true): Promise<void> {
   return new Promise<void>((resolve) => {
