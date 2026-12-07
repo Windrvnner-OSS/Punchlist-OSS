@@ -1,12 +1,12 @@
-# Offline meaning search models
+# Meaning search models
 
-Punchlist uses two supported q8 CPU models. Download `meaning-models.zip` from the pinned
-[GitHub release][release-asset].
+Punchlist searches by meaning on the PC with two bundled models. `npm run cli:build` downloads them once from the
+pinned [release][release-asset], checks every file against `SHA256SUMS`, and copies them into
+`dist-cli/meaning-models/` beside the program. A later build reuses the files kept here after checking them again. The
+build fails if a file is missing or does not match. `npm run models:verify` checks this folder on its own.
 
-Extract the archive into this directory so `medium/` and `small/` are directly under `vendor/meaning-models/`.
-Each has `config.json`, `tokenizer.json`, `tokenizer_config.json`, `onnx/model_quantized.onnx`, and `LICENSE`.
-Run `npm run models:verify` before using the files. The worker reads this directory relative to the built program,
-not the directory from which it is invoked. It does not download the payload.
+Each model folder has `config.json`, `tokenizer.json`, `tokenizer_config.json`, `onnx/model_quantized.onnx`, and
+`LICENSE`. The licenses ship with the models.
 
 - `medium/` uses the q8 ONNX export and tokenizer files from [Xenova/e5-base-v2][medium-export],
   based on [intfloat/e5-base-v2](https://huggingface.co/intfloat/e5-base-v2)
@@ -15,9 +15,9 @@ not the directory from which it is invoked. It does not download the payload.
   [Snowflake/snowflake-arctic-embed-s][small-export]
   ([Apache-2.0 license](https://github.com/Snowflake-Labs/arctic-embed/blob/main/LICENSE)).
 
-`SHA256SUMS` pins the eight runtime files by content. Include the full applicable license and copyright notices
-as `LICENSE` in each model folder, including applicable upstream NOTICE text. These files travel with the models
-on deployment. Only this README and the checksum manifest are kept in Git.
+`SHA256SUMS` pins the eight runtime files by content, so the release link is only where they are downloaded from.
+Each model folder must also carry its `LICENSE`.
+Only this README and `SHA256SUMS` are kept in Git.
 
 [small-export]: https://huggingface.co/Snowflake/snowflake-arctic-embed-s/tree/d3c1d2d433dd0fdc8e9ca01331a5f225639e798f
 

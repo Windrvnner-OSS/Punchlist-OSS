@@ -2,7 +2,8 @@
 
 Punchlist runs on Node.js 22 with LibreOffice on Windows x64 or Linux. macOS is unsupported. The Windows offline
 meaning worker uses the x64 [Visual C++ runtime][vc-runtime]. Use a writable local app directory and a writable shared
-Punchlist folder. The optional [meaning search models](../vendor/meaning-models/README.md) are staged separately.
+Punchlist folder. The program includes the two [meaning search models](../vendor/meaning-models/README.md), about
+145 MB, so search by meaning works offline on the PC with nothing to install.
 
 Set these values in the control file, `src/control.ts`. It describes each setting and its allowed range.
 Rebuild the program after changing settings. The settings apply to a newly started host. If a value is outside its

@@ -597,7 +597,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   tests fail rather than skip. A plain test run still skips them without LibreOffice (#85).
 - The required GitHub checks (`check`, `cli-windows` and `pr-body-attribution`) and an adversarial review gate merging.
   The local `npm run check:all` is optional (#710, #718).
-- The optional offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
+- Decision: the built program includes both meaning search models and their licenses. The build downloads them once,
+  verifies them against checksums, and fails if they are missing or wrong (#1739).
+- Offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
   on Arm are outside the supported and tested target (#1823).
 - Set organization name, model provider and shared settings in `src/control.ts` before building the program.
 
