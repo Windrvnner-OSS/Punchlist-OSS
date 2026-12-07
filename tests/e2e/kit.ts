@@ -88,16 +88,30 @@ export async function until(
   throw new Error(`timed out waiting for: ${what}`);
 }
 
+/**
+ * Wait until the deal's indexing run has ended. A run that stopped early never finishes, so it fails with its reason
+ * instead of waiting out the window. A stop must show on two looks in a row: between one run ending and a queued run
+ * starting, one look can briefly show a stop that is not final.
+ */
+export async function untilIndexed(pc: PcApp, dealId: string, ms?: number) {
+  let stoppedLooks = 0;
+  await until('indexing to finish', async () => {
+    const progress = await pc.backend.docs.poll(dealId);
+    stoppedLooks = progress.ok && progress.value.stopped ? stoppedLooks + 1 : 0;
+    if (progress.ok && stoppedLooks >= 2) {
+      throw new Error(`the indexing run stopped: ${progress.value.why ?? 'no reason given'}`);
+    }
+    return progress.ok && progress.value.done;
+  }, ms);
+}
+
 /** create a deal with one data-room folder on this PC and index it, as the New deal dialog does; resolves when its first pass has ended */
 export async function newDeal(pc: PcApp, name: string, vdr: string, indexingTimeout?: number) {
   const r = await pc.store.dispatch(CreateDeal, { name, folders: [{ path: vdr, label: 'Data room', files: 0, size: '' }] });
   if (!r.ok) throw new Error(r.error.message);
   const id = Object.values(pc.store.get().deals).find((d) => d.name === `Project ${name}` || d.name === name)!.id;
   await startIndexing(pc.store, id, pc.store.get().deals[id].folders);
-  await until('indexing to finish', async () => {
-    const progress = await pc.backend.docs.poll(id);
-    return progress.ok && progress.value.done;
-  }, indexingTimeout);
+  await untilIndexed(pc, id, indexingTimeout);
   await pc.backend.idle();
   return id;
 }
