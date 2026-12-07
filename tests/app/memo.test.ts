@@ -228,3 +228,44 @@ it('stops a memo whose destination check never settles, and leaves the retry rec
   expect(store.get().ui.memoBusy).not.toContain(dealId);
   expect(memo).not.toHaveBeenCalled();
 });
+
+it('does not ask the model once stopped while the deal was still loading', async () => {
+  const { store, dealId, memo } = await setup();
+  const loading = deferred<void>();
+  const entered = deferred<void>();
+  const load = store.loadDeal.bind(store);
+  vi.spyOn(store, 'loadDeal').mockImplementation(async (...args) => {
+    entered.resolve();
+    await loading.promise;
+    return load(...args);
+  });
+  const connection = new AbortController();
+  const first = MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal);
+  await entered.promise;
+  connection.abort();
+  expect(await first).toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
+  loading.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(memo).not.toHaveBeenCalled();
+});
+
+it('keeps the replacing run retry record when a stopped run finishes its write later', async () => {
+  const { store, dealId, memo, writePath, pdf } = await setup();
+  const slow = deferred<ReturnType<typeof ok<{ path: string }>>>();
+  writePath.mockImplementationOnce(async (path: string) => ok({ path }));
+  writePath.mockImplementationOnce(() => slow.promise);
+  const connection = new AbortController();
+  const stopped = MakeDealMemo.run(store, { dealId, to: '/old.pdf' }, 'hosted', connection.signal);
+  await vi.waitFor(() => expect(writePath).toHaveBeenCalledTimes(2));
+  connection.abort();
+  await stopped;
+  writePath.mockImplementationOnce(async (path: string) => ok({ path }));
+  writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
+  await MakeDealMemo.run(store, { dealId, to: '/new.pdf' });
+  slow.resolve(ok({ path: '/old.docx' }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  writePath.mockClear();
+  expect(await MakeDealMemo.run(store, { dealId, to: '/new.pdf' })).toMatchObject({ ok: true });
+  expect(writePath.mock.calls).toEqual([['/new.pdf', pdf]]);
+  expect(memo).toHaveBeenCalledTimes(2);
+});

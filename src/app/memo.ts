@@ -30,12 +30,14 @@ export function memoItems(s: State, dealId: string): MemoItem[] | null {
 }
 
 /** Load the memo's records and checklist before asking for its summary (#1618). */
-async function memoSummary(store: Store, dealId: string) {
+async function memoSummary(store: Store, dealId: string, signal?: AbortSignal) {
   await Promise.all([store.loadDeal(dealId, { gaps: false }), store.refreshChecklist(dealId)]);
   const reading = store.get();
   if (reading.dealLoad[dealId] !== 'loaded') return fail({ kind: 'unreachable', message: DEAL_LOAD_FAILED });
   const checklistFailure = reading.checklistFailures[dealId];
   if (checklistFailure) return fail({ kind: 'failed', message: checklistFailure });
+  // a run stopped while the deal loaded must not start a model request (#2009)
+  if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   return settled(() => store.services.ai.memo!(dealId));
 }
 
@@ -60,7 +62,7 @@ function pendingMemos(store: Store) {
 }
 
 async function generateMemo(store: Store, dealId: string, signal?: AbortSignal): Promise<Result<MemoBytes>> {
-  const got = await memoSummary(store, dealId);
+  const got = await memoSummary(store, dealId, signal);
   if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   if (!got.ok) return got;
   const state = store.get();
@@ -141,7 +143,8 @@ async function saveMemo(
   const kept = previous ?? { base, bytes: bytes.value, saved };
   pending.set(dealId, kept);
   const written = await writeMissing(store, kept, signal);
-  if (written.ok) pending.delete(dealId);
+  // only the run that holds the record clears it: a stopped run's replacement may have taken it over (#2009)
+  if (written.ok && pending.get(dealId) === kept) pending.delete(dealId);
   return written;
 }
 
