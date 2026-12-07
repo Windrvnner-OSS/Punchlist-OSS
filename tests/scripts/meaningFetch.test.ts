@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { zipSync } from 'fflate';
@@ -125,6 +127,8 @@ it('clears a working folder left behind by an interrupted run', async () => {
   await ensureMeaningModels(dir, { fetchZip: counting(zip).fetchZip, manifest });
   mkdirSync(join(dir, '.tmp-abandoned'));
   writeFileSync(join(dir, '.tmp-abandoned', 'half.bin'), 'half');
+  const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  utimesSync(join(dir, '.tmp-abandoned'), twoHoursAgo, twoHoursAgo);
   const { calls, fetchZip } = counting(zip);
   await ensureMeaningModels(dir, { fetchZip, manifest });
   expect(calls.count).toBe(0);
@@ -141,4 +145,29 @@ it('removes a stray file at the top of the cache so later builds can reuse it', 
   const { calls, fetchZip } = counting(zip);
   await ensureMeaningModels(dir, { fetchZip, manifest });
   expect(calls.count).toBe(0);
+});
+
+it('leaves the working folder of a run that is still going alone', async () => {
+  const { zip, sums } = payload();
+  const { dir, manifest } = workspace(sums);
+  mkdirSync(join(dir, '.tmp-other-run'));
+  writeFileSync(join(dir, '.tmp-other-run', 'half.bin'), 'half');
+  writeFileSync(join(dir, 'extra.bin'), 'stray');
+  await ensureMeaningModels(dir, { fetchZip: counting(zip).fetchZip, manifest });
+  expect(readFileSync(join(dir, '.tmp-other-run', 'half.bin'), 'utf8')).toBe('half');
+  expect(existsSync(join(dir, 'extra.bin'))).toBe(false);
+  rmSync(join(dir, '.tmp-other-run'), { recursive: true });
+  await expect(checkMeaningModels(dir, { manifest })).resolves.toBeUndefined();
+});
+
+it('finishes cleanly when another run installs the models while this one downloads', async () => {
+  const { zip, sums } = payload();
+  const { dir, manifest } = workspace(sums);
+  const otherRun = async () => {
+    await ensureMeaningModels(dir, { fetchZip: async () => zip, manifest });
+    return zip;
+  };
+  await ensureMeaningModels(dir, { fetchZip: otherRun, manifest });
+  await expect(checkMeaningModels(dir, { manifest })).resolves.toBeUndefined();
+  expect(leftovers(dir)).toEqual([]);
 });

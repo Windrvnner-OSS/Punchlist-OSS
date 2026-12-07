@@ -1,7 +1,7 @@
 // Fetches the pinned meaning search models once, verifies them, and keeps them in vendor/meaning-models/.
 // The release link is only where the files are downloaded from; SHA256SUMS is what pins their content.
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { bundledFiles, checkMeaningModels } from './check-meaning-models.mjs';
@@ -37,23 +37,68 @@ function extract(zip, into) {
   }
 }
 
-/** Replaces the model folders and drops stray files, so the tracked README and checksums beside them stay. */
-function swapIn(staged, dir) {
+/** Another run's working folder is left alone unless it is old enough to have been abandoned (#1739). */
+const abandonedAfterMs = 60 * 60 * 1000;
+
+const isWorkingFolder = (entry) => entry.startsWith(workingPrefix);
+
+/** Drops files that do not belong in the cache. Every run's working folder is kept. */
+function dropStrayFiles(dir) {
   for (const entry of readdirSync(dir)) {
-    const kept = modelFolders.includes(entry) || trackedFiles.includes(entry) || entry === basename(staged);
+    const kept = modelFolders.includes(entry) || trackedFiles.includes(entry) || isWorkingFolder(entry);
     if (!kept) rmSync(join(dir, entry), { recursive: true, force: true });
-  }
-  for (const folder of modelFolders) {
-    rmSync(join(dir, folder), { recursive: true, force: true });
-    renameSync(join(staged, folder), join(dir, folder));
   }
 }
 
-/** A run that was interrupted can leave its working folder behind. */
-function clearWorkingFolders(dir) {
+/** Moves the current model folders aside (listed in `aside`), then the verified ones in. */
+function installModels(staged, dir, asideId, aside) {
+  for (const folder of modelFolders) {
+    const target = join(dir, folder);
+    if (existsSync(target)) {
+      const kept = join(dir, `${workingPrefix}old-${asideId}-${folder}`);
+      renameSync(target, kept);
+      aside.push({ kept, target });
+    }
+    renameSync(join(staged, folder), target);
+  }
+}
+
+/** Puts back the folders that were moved aside, so a failed install leaves the cache as it was. */
+function restoreAside(aside) {
+  for (const { kept, target } of aside) {
+    rmSync(target, { recursive: true, force: true });
+    renameSync(kept, target);
+  }
+}
+
+/**
+ * Replaces the model folders. If another run installed its own first and this one cannot, the cache is accepted
+ * when it verifies; otherwise the old folders come back and the failure is raised (#1739).
+ */
+async function swapIn(staged, dir, options) {
+  dropStrayFiles(dir);
+  const asideId = basename(staged).slice(workingPrefix.length);
+  const aside = [];
+  try {
+    installModels(staged, dir, asideId, aside);
+  } catch (failure) {
+    try {
+      await checkMeaningModels(dir, options);
+    } catch {
+      restoreAside(aside);
+      throw failure;
+    }
+  }
+  for (const { kept } of aside) rmSync(kept, { recursive: true, force: true });
+}
+
+/** A run that was interrupted can leave its working folder behind; a run still going keeps its own. */
+function clearAbandonedFolders(dir) {
   if (!existsSync(dir)) return;
   for (const entry of readdirSync(dir)) {
-    if (entry.startsWith(workingPrefix)) rmSync(join(dir, entry), { recursive: true, force: true });
+    const folder = join(dir, entry);
+    const abandoned = Date.now() - statSync(folder).mtimeMs > abandonedAfterMs;
+    if (isWorkingFolder(entry) && abandoned) rmSync(folder, { recursive: true, force: true });
   }
 }
 
@@ -64,7 +109,7 @@ function clearWorkingFolders(dir) {
  * @param {{ fetchZip?: () => Promise<Uint8Array>, manifest?: string | URL }} options
  */
 export async function ensureMeaningModels(dir, { fetchZip = downloadZip, manifest } = {}) {
-  clearWorkingFolders(dir);
+  clearAbandonedFolders(dir);
   const options = manifest ? { manifest } : undefined;
   try {
     await checkMeaningModels(dir, options);
@@ -78,7 +123,7 @@ export async function ensureMeaningModels(dir, { fetchZip = downloadZip, manifes
   try {
     extract(zip, staged);
     await checkMeaningModels(staged, options);
-    swapIn(staged, dir);
+    await swapIn(staged, dir, options);
   } finally {
     rmSync(staged, { recursive: true, force: true });
   }
