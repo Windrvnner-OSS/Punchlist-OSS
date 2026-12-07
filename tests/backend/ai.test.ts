@@ -1598,9 +1598,18 @@ describe('deal memo model replies', () => {
     expect(memo.risks).toEqual(openMemoFindings.map(({ id, title }) => ({ title, findings: [id] })));
   });
 
-  it('writes up the key risks together, up to limits.modelAtOnce, each in its own place in the memo (#1996)', async () => {
-    const eight = openMemoFindings.slice(0, 8);
-    const standIn = await setupMemoReplies([null], () => ({}), eight.map(({ id }) => id));
+  it('writes up the key risks together, up to limits.modelAtOnce, each write-up on its own risk (#1996)', async () => {
+    const probes = Array.from({ length: 8 }, (_v, k) => `f_probe${k}`);
+    const standIn = await setupMemoReplies([null], (call) => {
+      const k = Number(/Probe risk (\d)/.exec(call.prompt)?.[1]);
+      return Number.isNaN(k) ? {} : citedRiskReply(call, [`Write-up of probe risk ${k}. [1]`]);
+    }, probes);
+    for (const [k, id] of probes.entries()) {
+      await finding(standIn.repo, id, `Probe risk ${k}`, {
+        workstream: 'Legal', status: 'open', body: [`Probe risk ${k} differs. [1]`],
+        sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }],
+      });
+    }
     let running = 0;
     let begun = 0;
     let peak = 0;
@@ -1609,14 +1618,19 @@ describe('deal memo model replies', () => {
       if (!memoWrite(input)) return answer(input);
       running++;
       peak = Math.max(peak, running);
-      // the first four are held until all four have begun
+      // the first four are held until all four have begun, and the earlier risks answer last
       if (++begun <= 4) await holdUntil(() => running >= 4);
+      else await new Promise((resolve) => setTimeout(resolve, 3));
       running--;
       return answer(input);
     };
     const memo = val(await standIn.ai.memo!('d1'));
-    expect(memo.risks!.filter((risk) => risk.findings.some((id) => eight.some((f) => f.id === id)))).toHaveLength(8);
     expect(peak).toBe(4);
+    for (const [k, id] of probes.entries()) {
+      const risk = memo.risks!.find((r) => r.findings.includes(id))!;
+      expect(risk.body?.join(' ')).toContain(`Write-up of probe risk ${k}.`);
+    }
+    expect(standIn.calls.filter(memoWrite).length).toBeGreaterThanOrEqual(probes.length);
   });
 
   const creditWords = 'The credit agreement sets the distribution lock-up ratio at 1.25x for six months.';

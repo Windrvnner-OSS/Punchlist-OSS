@@ -72,7 +72,7 @@ describe('askInOrder', () => {
     expect(seen.filter((s) => s === 'deal-b')).toHaveLength(3);
   });
 
-  it('after a failed ask starts none, places what finished in order, and throws the lowest failure', async () => {
+  it('after a failed ask starts none, places what came before it in order, and throws the lowest failure', async () => {
     const gate = createGate({ max: () => 3 });
     const asks = Array.from({ length: 6 }, hand);
     const started: number[] = [];
@@ -90,7 +90,7 @@ describe('askInOrder', () => {
     expect(started).toEqual([0, 1, 2]);
   });
 
-  it('places a later part that finished although an earlier one failed', async () => {
+  it('places nothing after a failed part, as asking one at a time would not have asked them', async () => {
     const gate = createGate({ max: () => 3 });
     const asks = Array.from({ length: 3 }, hand);
     const placed: number[] = [];
@@ -98,10 +98,10 @@ describe('askInOrder', () => {
     const outcome = run.then(() => 'ok', (e) => (e as Error).message);
     await tick();
     asks[2].finish('c');
-    asks[0].fail(new Error('unreachable'));
     asks[1].finish('b');
+    asks[0].fail(new Error('unreachable'));
     expect(await outcome).toBe('unreachable');
-    expect(placed).toEqual([1, 2]);
+    expect(placed).toEqual([]);
   });
 
   it('stops starting asks when placing throws, throws that error, and leaves no rejection unhandled', async () => {

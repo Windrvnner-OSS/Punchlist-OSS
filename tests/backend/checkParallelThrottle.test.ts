@@ -18,7 +18,8 @@ it('runs go together up to four, then two once the service says it is busy, and 
   let peakAfter = 0;
   const answer = s.svc.script;
   s.svc.script = async (input) => {
-    if (!/This is turn 1 of/.test(input.prompt) || !input.system?.includes('You are checking a batch')) return answer(input);
+    const firstTurn = /This is turn 1 of/.test(input.prompt) && input.system?.includes('You are checking a batch');
+    if (!firstTurn) return answer(input);
     const mine = ++started;
     running++;
     // the service says it is busy as the eighth run begins; runs that began before it drain, so count from the 30th

@@ -56,7 +56,8 @@ describe('a busy reply is reported to the gate', () => {
     const throttled = vi.spyOn(modelGate, 'throttled');
     const server = fakeServer({ replies: [{ status: 429 }, { status: 503 }, { text: 'fine' }] });
     const service = openAiService({
-      base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: server.fetch, api, maxRetries: 2, retryMs: 1,
+      base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: server.fetch, api, maxRetries: 2,
+      retryMs: 1,
     });
     expect(await service.complete({ model: 'fast', prompt: 'q' })).toBeTruthy();
     expect(throttled).toHaveBeenCalledTimes(2);
@@ -65,7 +66,8 @@ describe('a busy reply is reported to the gate', () => {
   it('by the North connector', async () => {
     const throttled = vi.spyOn(modelGate, 'throttled');
     let asked = 0;
-    const fetch = (async () => (asked++ < 2 ? json({ detail: 'busy' }, 503) : json({ ok: true }))) as typeof globalThis.fetch;
+    const fetch = (async () => (asked++ < 2 ? json({ detail: 'busy' }, 503) : json({ ok: true }))) as
+      typeof globalThis.fetch;
     const service = northService({
       address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS, fetch,
       sleep: () => new Promise<void>((resolve) => setTimeout(resolve, 1)), pollMs: 1,
@@ -73,5 +75,39 @@ describe('a busy reply is reported to the gate', () => {
     await service.checkSignIn!();
     expect(asked).toBe(3);
     expect(throttled).toHaveBeenCalledTimes(2);
+  });
+
+  it('not for a connection that could not be made, which is retried without a busy reply', async () => {
+    const throttled = vi.spyOn(modelGate, 'throttled');
+    const server = fakeServer({ replies: [{ text: 'fine' }] });
+    let refused = false;
+    const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (!refused) {
+        refused = true;
+        throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+      }
+      return server.fetch(url, init);
+    }) as typeof globalThis.fetch;
+    const service = openAiService({
+      base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch, maxRetries: 2, retryMs: 1,
+    });
+    expect(await service.complete({ model: 'fast', prompt: 'q' })).toBeTruthy();
+    expect(refused).toBe(true);
+    expect(throttled).not.toHaveBeenCalled();
+  });
+
+  it('not for a North reply that asks to be tried again but is not a busy status', async () => {
+    const throttled = vi.spyOn(modelGate, 'throttled');
+    let asked = 0;
+    const fetch = (async () => (asked++ < 1
+      ? json({ error_code: 'transient', is_retryable: true, message: 'try again' }, 400) : json({ ok: true }))
+    ) as typeof globalThis.fetch;
+    const service = northService({
+      address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS, fetch,
+      sleep: () => new Promise<void>((resolve) => setTimeout(resolve, 1)), pollMs: 1,
+    });
+    await service.checkSignIn!();
+    expect(asked).toBe(2);
+    expect(throttled).not.toHaveBeenCalled();
   });
 });

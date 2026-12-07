@@ -113,7 +113,6 @@ export function openAiService(o: OpenAiOptions): ModelService {
           if (typeof o.key !== 'string') o.key.refused(token);
           break;
         case 'retry':
-          modelGate.throttled(attempt.retryAfterMs);
           if (tries >= maxRetries) throw away(attempt.problem);
           await wait(tries, attempt.retryAfterMs);
           break;
@@ -150,6 +149,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     if (planned) return planned;
     if (busy(status)) {
       const retryAfterMs = retryDelay(response.headers, o.route === 'azure');
+      modelGate.throttled(retryAfterMs);
       return { kind: 'retry', problem: `${SERVICE} is busy (${status})`, retryAfterMs };
     }
 

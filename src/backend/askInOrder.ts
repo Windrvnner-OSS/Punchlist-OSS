@@ -3,9 +3,10 @@
  * (parallel checks, #1996). The ask is read-only model work; `place` writes what came back and may itself call the
  * model, so it takes no permit and runs on its own, one part after another.
  *
- * A part that fails starts no new ask. Every ask that finished is still placed, in order, since it was paid for; then
- * the lowest failed part's error is thrown. A `place` that throws (a stale batch, say) also starts no new ask, and its
- * error is thrown at once; asks still out finish unseen, and their results are dropped.
+ * What is written is what asking one part at a time would have written: parts are placed in order up to the first one
+ * that failed, whose error is thrown, and nothing after it is placed. A failed ask also starts no new ask. A `place`
+ * that throws (a stale batch, say) starts no new ask either, and its error is thrown at once; asks still out finish
+ * unseen, and their results are dropped.
  */
 import { modelGate, type ModelGate } from './modelGate';
 
@@ -22,21 +23,22 @@ export async function askInOrder<P, R>(
   // come, first served), and given back as the ask ends. An ask never rejects: its failure is an outcome.
   const runs = parts.map(async (part): Promise<Outcome<R>> => {
     const release = await gate.acquire();
+    let ran = false;
     try {
       if (stopped) return { kind: 'skipped' };
+      ran = true;
       return { kind: 'done', value: await ask(part) };
     } catch (error) {
       stopped = true;
       return { kind: 'failed', error };
     } finally {
-      release();
+      release(ran);
     }
   });
-  let failure: { error: unknown } | undefined;
   for (let at = 0; at < parts.length; at++) {
     const outcome = await runs[at];
-    if (outcome.kind === 'failed') failure ??= { error: outcome.error };
-    if (outcome.kind !== 'done') continue;
+    if (outcome.kind === 'failed') throw outcome.error;
+    if (outcome.kind === 'skipped') continue;
     try {
       await place(parts[at], outcome.value);
     } catch (error) {
@@ -44,5 +46,4 @@ export async function askInOrder<P, R>(
       throw error;
     }
   }
-  if (failure) throw failure.error;
 }

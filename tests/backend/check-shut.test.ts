@@ -178,4 +178,33 @@ describe('a check while a folder may not be opened by this person', () => {
     expect(runs).toEqual(['c1 c2 c3 c4', 'c5 c6', 'c2']);
     setting.atOnce = 4;
   });
+
+  it('a folder that opens as runs go together holds back the run begun before it, searched again', async () => {
+    // the two runs begin together, before the folder opens, so the second is held by it, and its held items are
+    // searched again after: an extra call, never a different answer
+    setting.atOnce = 4;
+    let closedNow = true;
+    const DOCS = [SHUT(1, 'PPA.pdf'), ...Array.from({ length: 5 }, (_, i) => OPEN(i + 2, `Doc${i}.pdf`))];
+    const items = [
+      'Doc0 is signed', 'PPA term is 20 years', 'Doc1 is signed', 'Doc2 is signed', 'PPA tariff is fixed',
+      'Doc3 is signed',
+    ];
+    const s = kit(DOCS, items, named, {
+      readable: (r) => r.rel.startsWith('Open/') || !closedNow,
+      closed: (r) => closedNow && r.rel.startsWith('Legal/'),
+      onAnswer: () => { closedNow = false; },
+    });
+    await deal(s.repo);
+    // the first four items are one run; the folder opens as the check agent first answers them, so the next run is
+    // not held. PPA term (c2) was held by that first run: a held gap is flagged, so the check searches it again,
+    // now in the open folder, and it is satisfied; nothing else is searched twice
+    val(await s.ai.firstPass('d1'));
+    expect(await results(s)).toEqual([
+      ['c1', 'satisfied'], ['c2', 'satisfied'], ['c3', 'satisfied'], ['c4', 'satisfied'], ['c5', 'satisfied'],
+      ['c6', 'satisfied'],
+    ]);
+    const runs = s.agentCalls.filter((c) => /This is turn 1 of/.test(c.prompt))
+      .map((c) => [...c.prompt.matchAll(/^(c\d+): /gm)].map((m) => m[1]).join(' '));
+    expect(runs).toEqual(['c1 c2 c3 c4', 'c5 c6', 'c2 c5']);
+  });
 });

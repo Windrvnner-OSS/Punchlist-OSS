@@ -527,11 +527,15 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 - **Parallel agent runs** (`src/backend/modelGate.ts`, `askInOrder.ts`). The check agent's runs for one round batch, and the
   memo's risk write-ups, are asked together up to `limits.modelAtOnce`. `askInOrder` takes a permit from the PC's gate for
   each ask (the caller does its own work, so the usage log and sign-in stores stay attributed), and places each result one
-  at a time in the original order. A run that fails starts no new run; the runs that finished are still placed and the lowest
-  failed part's error is thrown; a `place` that throws (a stale batch) throws at once. Each connector reports a busy reply
+  at a time in the original order. What is written is what one run at a time would have written: results are placed in order up to the first run that
+  failed, whose error is thrown, and nothing after it is placed; a failed run starts no new run; a `place` that throws (a
+  stale batch) throws at once. Each connector reports a busy reply
   to the gate (`modelGate.throttled`), which halves its limit once per burst and holds new starts for the retry wait; 25 runs
   with no busy reply raise it by one, at most once a minute. Claims, the per-deal lane and the round guard are unchanged.
   The standard model's reads (`settleOwn`) share per-model sizing state, so they stay serial inside `place`.
+  Two differences from one at a time, both in the number of calls and never in an answer: runs begun together all see a
+  folder as it was when they began, so a folder that opens mid-check can leave items of a later run held and searched
+  again; and a service that rejects tool calls is found out once by each run begun together, not once by the check.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
   `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool
   declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is

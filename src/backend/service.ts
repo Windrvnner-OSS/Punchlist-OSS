@@ -188,7 +188,7 @@ export class StandInService implements ModelService {
 /** what the stand-in's script is asked */
 interface StandInInput extends Omit<CompleteInput, 'files'> {
   files: { id: string; name: string; text: string }[];
-  /** the kept conversation this call is a turn of, so a script can tell runs that go together apart (parallel checks) */
+  /** the kept conversation this call is a turn of, so a script can tell runs that go together apart */
   conversation?: string;
 }
 

@@ -124,7 +124,12 @@ describe('every AI feature gets it', () => {
         installId: 'pc',
         usage: (e) => usage.push(e as never),
         // each turn fails or comes back empty the first time it is asked (runs go together, so by what it asks)
-        agent: (c) => { const key = `${firstItem(c)} ${/This is turn (\d+)/.exec(c.prompt)?.[1]}`; return agentTried.has(key) ? stand(c) : (agentTried.add(key), flaky()); },
+        agent: (c) => {
+          const key = `${firstItem(c)} ${/This is turn (\d+)/.exec(c.prompt)?.[1]}`;
+          if (agentTried.has(key)) return stand(c);
+          agentTried.add(key);
+          return flaky();
+        },
       });
       await deal(s.repo);
       const r = val(await s.ai.firstPass('d1'));

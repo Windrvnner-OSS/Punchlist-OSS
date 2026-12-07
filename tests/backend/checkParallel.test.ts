@@ -26,9 +26,19 @@ async function check(atOnce: number, o: { failRun?: number } = {}) {
   let running = 0;
   let peak = 0;
   let runs = 0;
+  let standardRunning = 0;
+  let standardPeak = 0;
   const answer = s.svc.script;
   s.svc.script = async (input) => {
-    if (!input.system?.includes(AGENT_ASK) || !/This is turn 1 of/.test(input.prompt)) return answer(input);
+    if (!input.system?.includes(AGENT_ASK)) {
+      // the standard model's reads of the documents a run cited stay one at a time
+      standardRunning++;
+      standardPeak = Math.max(standardPeak, standardRunning);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      standardRunning--;
+      return answer(input);
+    }
+    if (!/This is turn 1 of/.test(input.prompt)) return answer(input);
     const mine = ++runs;
     running++;
     peak = Math.max(peak, running);
@@ -48,7 +58,7 @@ async function check(atOnce: number, o: { failRun?: number } = {}) {
     const second = await s.ai.firstPass('d1');
     return { second, asked: runs - before };
   };
-  return { s, first, peak: () => peak, again, total: () => runs };
+  return { s, first, peak: () => peak, standardPeak: () => standardPeak, again, total: () => runs };
 }
 
 const settled = async (s: Awaited<ReturnType<typeof check>>['s']) =>
@@ -63,10 +73,14 @@ describe('the check agent\'s runs at deal scale', () => {
     const alone = await check(1);
     expect(alone.peak()).toBe(1);
     expect(await settled(together.s)).toEqual(await settled(alone.s));
+    // the same calls are made, and the standard model's reads still go one at a time
+    expect(together.s.agentCalls.length).toBe(alone.s.agentCalls.length);
+    expect(together.s.calls.length).toBe(alone.s.calls.length);
+    expect(together.standardPeak()).toBe(1);
     expect((await settled(together.s)).length).toBe(MANY.length);
   }, 120_000);
 
-  it('keep the batches that finished when a run could not be asked, so the next check does not ask them again', async () => {
+  it('keep the batches that finished when a run could not be asked, so the next check skips them', async () => {
     const down = await check(4, { failRun: 300 });
     expect(down.first.ok).toBe(false);
     const askedBefore = down.total();

@@ -186,7 +186,7 @@ export function runState<T>(read: (c: Call) => T | undefined): (c: Call) => T | 
     return byConversation.get(c.conversation);
   };
 }
-/** which run of a check a turn belongs to: its kept conversation, else the ids its prompt lists, else the turn before */
+/** which run of a check a turn is of: its kept conversation, else the ids its prompt lists, else the turn before */
 export function runKeyOf(): (c: Call) => string {
   let last = '';
   return (c) => {
@@ -375,7 +375,7 @@ export const namedUngiven = (...ids: string[]) => new RegExp(
 /** what a reply that names an id it was not given is told (#1665) */
 export const NOT_GIVEN = /which you were not given/;
 
-/** waits until `ready` says so, or `ms` have passed: a stand-in holds its reply until the other runs have begun (parallel checks, #1996) */
+/** waits until `ready`, or `ms`: a stand-in holds its reply until the other runs that go together have begun */
 export async function holdUntil(ready: () => boolean, ms = 2_000): Promise<void> {
   const until = Date.now() + ms;
   while (!ready() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 2));

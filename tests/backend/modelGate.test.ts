@@ -125,6 +125,24 @@ describe('createGate', () => {
     expect(gate.limit()).toBe(1);
   });
 
+  it('does not count a slot given back without asking anything as a clean run', async () => {
+    const gate = createGate({ max: () => 4 });
+    gate.throttled();
+    await vi.advanceTimersByTimeAsync(2 * SECOND + MINUTE);
+    for (let i = 0; i < 40; i++) (await gate.acquire())(false);
+    expect(gate.limit()).toBe(2);
+  });
+
+  it('takes busy replies one after another, while the pause runs, as one burst', async () => {
+    const gate = createGate({ max: () => 4 });
+    gate.throttled(2 * SECOND);
+    gate.throttled(2 * SECOND);
+    expect(gate.limit()).toBe(2);
+    await vi.advanceTimersByTimeAsync(3 * SECOND);
+    gate.throttled(2 * SECOND);
+    expect(gate.limit()).toBe(1);
+  });
+
   it('follows the maximum when the setting changes', async () => {
     let max = 4;
     const gate = createGate({ max: () => max });

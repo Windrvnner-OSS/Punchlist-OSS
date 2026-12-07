@@ -231,9 +231,9 @@ export interface AiOptions {
   label?: string;
   /** the person at this PC, so the others can say who is doing a check with them */
   person?: () => string;
-  /** how many documents one call is given (default: control.limits.docsPerCall) */
   /** the gate on parallel model work (modelGate.ts): this PC's own; tests give each PC of a pair one of its own */
   gate?: ModelGate;
+  /** how many documents one call is given (default: control.limits.docsPerCall) */
   width?: number;
   /** most calls one search run of the chat agent makes (default: control.limits.searchCalls) */
   searchCalls?: number;

@@ -17,8 +17,11 @@ const CLEAN_TO_RISE = 25;
 const RISE_EVERY_MS = 60_000;
 
 export interface ModelGate {
-  /** waits for a slot; the answer gives it back (once, however often it is called) */
-  acquire(): Promise<() => void>;
+  /**
+   * waits for a slot; the answer gives it back (once, however often it is called). `ran` false says the slot was
+   * given back without asking anything, which is not a clean run.
+   */
+  acquire(): Promise<(ran?: boolean) => void>;
   /** the service said it is busy; `retryAfterMs` is the wait it named, if any */
   throttled(retryAfterMs?: number): void;
   /** how many may run at once now */
@@ -55,11 +58,11 @@ class Gate implements ModelGate {
     return Math.max(1, Math.min(this.max(), this.current));
   }
 
-  acquire(): Promise<() => void> {
+  acquire(): Promise<(ran?: boolean) => void> {
     return new Promise((resolve) => {
       this.waiting.push(() => {
         const permit: Permit = { epoch: this.epoch, busyAtStart: this.busyReplies, returned: false };
-        resolve(() => this.permitBack(permit));
+        resolve((ran = true) => this.permitBack(permit, ran));
       });
       this.start();
     });
@@ -68,9 +71,11 @@ class Gate implements ModelGate {
   throttled(retryAfterMs?: number): void {
     this.busyReplies++;
     this.clean = 0;
+    // a reply while a pause is still running, or from a run begun before the last cut, is the same burst
+    const sameBurst = this.burstRuns > 0 || this.now() < this.pausedUntil;
     const wait = Math.min(retryAfterMs ?? DEFAULT_PAUSE_MS, RETRY_AFTER_MAX_MS);
     this.pausedUntil = Math.max(this.pausedUntil, this.now() + wait);
-    if (this.burstRuns > 0) return;
+    if (sameBurst) return;
     this.current = Math.max(1, Math.floor(this.limit() / 2));
     this.changedAt = this.now();
     this.epoch++;
@@ -97,12 +102,12 @@ class Gate implements ModelGate {
     }, Math.max(0, this.pausedUntil - this.now()));
   }
 
-  private permitBack(permit: Permit): void {
+  private permitBack(permit: Permit, ran: boolean): void {
     if (permit.returned) return;
     permit.returned = true;
     this.running--;
     if (permit.epoch < this.epoch) this.burstRuns--;
-    this.clean = permit.busyAtStart === this.busyReplies ? this.clean + 1 : 0;
+    if (ran) this.clean = permit.busyAtStart === this.busyReplies ? this.clean + 1 : 0;
     this.riseIfClean();
     this.start();
   }
