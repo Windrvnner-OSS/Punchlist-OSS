@@ -111,3 +111,17 @@ describe('labelProblem', () => {
     expect(labelProblem(places)).toBeUndefined();
   });
 });
+
+describe('a party that holds several roles on one line', () => {
+  const parties = '- Sponsor / Target: Bluefin Marine Ltd\n- Sponsor / Buyer: Orchid Holdings — a note';
+
+  it('is the target through any of its roles', () => {
+    expect(scopeRule(parties)).toContain('The target is Bluefin Marine Ltd.');
+  });
+
+  it('is recognised by each of its roles in an item', () => {
+    expect(itemSubjects(parties, 'The buyer’s constitutional documents')).toBeUndefined();
+    expect(itemSubjects(parties, 'The sponsor’s constitutional documents')).toBeUndefined();
+    expect(itemSubjects(parties, 'Insurance cover')).toEqual(['Bluefin Marine Ltd']);
+  });
+});

@@ -347,18 +347,29 @@ it.for([true, false])('shows the reason when apply retries run out (can save sta
   });
 });
 
-it('lists a party once when a lookup names it under a different role, and notes the other role', async (test) => {
+const lineOf = (f: { deal: () => Parameters<typeof memory.memoryText>[0] }) => memory.memoryText(f.deal(), 'parties');
+
+it('keeps every role of a party on its one line and cites the new role', async (test) => {
   const parties = [{ role: 'Buyer', name: 'ASTER fund', sources }, { role: 'Sponsor', name: 'Aster Fund', sources }];
   const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
   test.onTestFinished(() => f.session.dispose());
-  const original = '- Sponsor: Áster Fund — Agreement.pdf, p. 2';
-  expect(await f.edit({ memory: [{ topic: 'parties', text: original }] })).toMatchObject({ ok: true });
+  expect(await f.edit({ memory: [{ topic: 'parties', text: '- Sponsor: Áster Fund — Facility.pdf, p. 1' }] }))
+    .toMatchObject({ ok: true });
   expect(await f.lookup()).toMatchObject({ ok: true });
-  expect(memory.memoryText(f.deal(), 'parties')).toBe(original);
-  expect(memory.memoryText(f.deal(), 'details')).toContain('Not added: Buyer: ASTER fund: already listed as Sponsor');
+  expect(lineOf(f)).toBe('- Sponsor / Buyer: Áster Fund — Facility.pdf, p. 1; Agreement.pdf, p. 12');
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(lineOf(f)).toBe('- Sponsor / Buyer: Áster Fund — Facility.pdf, p. 1; Agreement.pdf, p. 12');
 });
 
-it('lists a party once across repeated lookups and roles, at deal scale', async (test) => {
+it('gives a new party named under several roles in one reply a single line', async (test) => {
+  const parties = ['Seller', 'Sponsor', 'seller'].map((role) => ({ role, name: 'Rowan Holdings', sources }));
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(lineOf(f)).toBe('- Seller / Sponsor: Rowan Holdings — Agreement.pdf, p. 12');
+});
+
+it('lists 300 parties once each over repeated lookups with varying roles', async (test) => {
   const roles = ['Seller', 'Sponsor', 'Guarantor'];
   const names = Array.from({ length: 300 }, (_, index) => `Party ${index} Holdings`);
   const proposals = (round: number) => names.flatMap((name, index) => roles.map((_role, roleIndex) => ({
@@ -369,48 +380,42 @@ it('lists a party once across repeated lookups and roles, at deal scale', async 
   let round = 0;
   const f = await fixture(async () => ok({ sent: 1, parties: proposals(round++), details: '' }));
   test.onTestFinished(() => f.session.dispose());
-  for (let again = 0; again < 3; again += 1) {
-    expect(await f.lookup()).toMatchObject({ ok: true });
-  }
-  const lines = memory.memoryLines(memory.memoryText(f.deal(), 'parties'))
-    .map(memory.parseParty)
-    .filter((party) => party !== undefined);
+  for (let again = 0; again < 3; again += 1) expect(await f.lookup()).toMatchObject({ ok: true });
+  const lines = memory.memoryLines(lineOf(f)).map(memory.parseParty).filter((party) => party !== undefined);
   expect(lines).toHaveLength(300);
   expect(new Set(lines.map((party) => party.name.toLowerCase())).size).toBe(300);
+  expect(lines.every((party) => memory.partyRoles(party.role).length === 3)).toBe(true);
 });
 
-it('notes another role once however many lookups repeat it', async (test) => {
-  const parties = Array.from({ length: 300 }, (_, index) => ({ role: 'Buyer', name: `Fund ${index}`, sources }));
-  let read = 0;
-  const f = await fixture(async () => ok({ sent: 1, parties, details: `Facility worded ${read++} ways.` }));
-  test.onTestFinished(() => f.session.dispose());
-  const original = parties.map(({ name }) => `- Sponsor: ${name} — a note`).join('\n');
-  expect(await f.edit({ memory: [{ topic: 'parties', text: original }] })).toMatchObject({ ok: true });
-  for (let again = 0; again < 3; again += 1) expect(await f.lookup()).toMatchObject({ ok: true });
-  const details = memory.memoryText(f.deal(), 'details');
-  expect(details.match(/Not added: Buyer: Fund 7: already listed as Sponsor/g)).toHaveLength(1);
-  expect(details.match(/Not added: Buyer/g)).toHaveLength(300);
-});
-
-it('still adds the Target role a listed party lacks, since scoping reads it', async (test) => {
+it('fills the target field from a Target role added to a listed party', async (test) => {
   const parties = [{ role: 'Target', name: 'Acme Ltd', sources }];
   const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
   test.onTestFinished(() => f.session.dispose());
-  const original = '- Borrower: Acme Ltd — Facility.pdf, p. 1';
-  expect(await f.edit({ memory: [{ topic: 'parties', text: original }] })).toMatchObject({ ok: true });
+  expect(await f.edit({ memory: [{ topic: 'parties', text: '- Borrower: Acme Ltd — Facility.pdf, p. 1' }] }))
+    .toMatchObject({ ok: true });
   expect(await f.lookup()).toMatchObject({ ok: true });
-  expect(memory.memoryText(f.deal(), 'parties')).toBe(`${original}\n- Target: Acme Ltd — Agreement.pdf, p. 12`);
   expect(f.deal().target).toBe('Acme Ltd');
-  expect(await f.lookup()).toMatchObject({ ok: true });
-  expect(memory.memoryText(f.deal(), 'parties').match(/^- Target: Acme Ltd/gm)).toHaveLength(1);
+  expect(lineOf(f)).toBe('- Borrower / Target: Acme Ltd — Facility.pdf, p. 1; Agreement.pdf, p. 12');
 });
 
-it('keeps the citations of the other role it notes', async (test) => {
-  const parties = [{ role: 'Buyer', name: 'Aster Fund', sources }];
+it('adds a role to a hand-written line whose role holds a dash, and ignores empty roles', async (test) => {
+  const parties = [{ role: 'Buyer / ', name: 'Acme', sources }];
   const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
   test.onTestFinished(() => f.session.dispose());
-  const original = '- Sponsor: Aster Fund — Facility.pdf, p. 1';
-  expect(await f.edit({ memory: [{ topic: 'parties', text: original }] })).toMatchObject({ ok: true });
+  expect(await f.edit({ memory: [{ topic: 'parties', text: '- Lead — co: Acme' }] })).toMatchObject({ ok: true });
   expect(await f.lookup()).toMatchObject({ ok: true });
-  expect(memory.memoryText(f.deal(), 'details')).toContain('already listed as Sponsor (Agreement.pdf, p. 12)');
+  expect(lineOf(f)).toBe('- Lead — co / Buyer: Acme — Agreement.pdf, p. 12');
+  expect(memory.partyRoles('Sponsor / ')).toEqual(['Sponsor']);
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(lineOf(f)).toBe('- Lead — co / Buyer: Acme — Agreement.pdf, p. 12');
+});
+
+it('does not refill a cleared target when the added role is not Target', async (test) => {
+  const parties = [{ role: 'Target / Buyer', name: 'Acme', sources }];
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  const cleared = { memory: [{ topic: 'parties', text: '- Target: Acme' }], target: '' };
+  expect(await f.edit(cleared)).toMatchObject({ ok: true });
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(f.deal().target).toBe('');
 });

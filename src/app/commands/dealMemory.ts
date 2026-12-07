@@ -1,7 +1,7 @@
 /** Party and deal-memory commands: a topic is edited as text, party lines addressed by number (#1739). */
 import { z } from 'zod';
 import {
-  appendMemoryLine, isPartyBullet, memoryLines, memoryText, PARTIES_TOPIC, partyFormatProblem,
+  appendMemoryLine, isPartyBullet, memoryLines, memoryText, PARTIES_TOPIC, partyFormatProblem, partyRoles,
 } from '../../domain/dealMemory';
 import { DealId, type Deal } from '../../domain/model';
 import { namesMatch } from '../../domain/names';
@@ -32,8 +32,9 @@ type PartyFields = Partial<Pick<Deal, 'counterparty' | 'target'>>;
 
 /** A party named Counterparty or Target fills that field while it is empty (#1739). */
 export function headerFill(deal: Deal, { role, name }: Party): PartyFields {
-  if (deal.counterparty === '' && namesMatch(role, 'Counterparty')) return { counterparty: name };
-  if (deal.target === '' && namesMatch(role, 'Target')) return { target: name };
+  const holds = (wanted: string) => partyRoles(role).some((one) => namesMatch(one, wanted));
+  if (deal.counterparty === '' && holds('Counterparty')) return { counterparty: name };
+  if (deal.target === '' && holds('Target')) return { target: name };
   return {};
 }
 

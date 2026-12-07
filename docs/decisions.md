@@ -719,9 +719,9 @@ decisions. Beyond it, these rules apply:
   no label is sent to the standard model (#1739).
 - Decision: When a deal is first ingested, the app looks up its key information like a checklist item (it searches
   for the sponsor, the parties and the deal details) and fills the deal parties file from what it finds (#1739).
-- Decision: The key-information lookup identifies a party by its name alone (capitals and accents ignored, spaces
-  count). A party already listed is never added again; a different role the lookup gives it goes to the details with
-  its citations, except Target and Counterparty, which are added when the party lacks them (#1739).
+- Decision: A party is one line in the parties topic, found by its name (capitals and accents ignored, spaces count).
+  All its roles are on that line, written "Sponsor / Buyer"; the check reads each role. A role the key-information
+  lookup finds for a listed party joins its line with the source and nothing written is removed (#1739).
 - Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the
   check, so the person sees one flow. The CLI keeps them as separate commands (#1739).
 
