@@ -24,6 +24,15 @@ describe('matching checklist items to workstreams', () => {
     for (const name of WS) expect(prompt).toContain(name);
   });
 
+  it('marks an item with no heading that follows one with a heading', async () => {
+    const s = setup((c) => (isMatch(c) ? { items: [] } : {}), {}, options);
+    await s.ai.matchWorkstreams!({
+      items: [{ text: 'First', section: 'Project Land' }, { text: 'Second' }], workstreams: WS,
+    });
+    const prompt = s.calls.find(isMatch)!.prompt;
+    expect(prompt).toMatch(/Under "Project Land":\n\[W1\] First\nUnder no heading:\n\[W2\] Second/);
+  });
+
   it('maps an answer back to its place in the list\'s spelling, dropping names that are not on it', async () => {
     const s = setup((c) => (isMatch(c) ? { items: [
       { n: 'W2', workstream: 'real estate' }, { n: 'W1', workstream: 'Legal' }, { n: 'W3', workstream: 'Astrology' },

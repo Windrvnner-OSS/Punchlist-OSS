@@ -23,12 +23,13 @@ const headingOf = ({ section, subsection }: WorkstreamItem): string =>
 /** The items grouped as they come under their headings: a heading line each time it changes, then its items. */
 function shownItems(part: WorkstreamItem[]): string {
   const lines: string[] = [];
-  let heading: string | null = null;
+  let heading = '';
   part.forEach((item, at) => {
     const own = headingOf(item);
     if (own !== heading) {
       heading = own;
-      if (own) lines.push(`Under "${own}":`);
+      // an item with no heading after one with a heading is marked, so it is not read as under the earlier heading
+      lines.push(own ? `Under "${own}":` : 'Under no heading:');
     }
     lines.push(`[${handleOf(at + 1)}] ${foldWhitespace(item.text)}`);
   });
