@@ -15,6 +15,7 @@ import { val } from '../backend/reviewKit';
 import { deferred } from '../fixtures/deferred';
 import { deal, make } from './importKit';
 import { runNoticeAction } from './runNoticeAction';
+import { hungModel, inRequest } from './stopStandIn';
 
 function checkSuggestion(store: Store, conversation: string, questionId: string, answerId: string) {
   return createCatalogSession(store).dispatch({
@@ -290,4 +291,30 @@ it.each(['edit', 'close', 'replace'] as const)('drops the result if the inputs c
   await check;
   const saved = val(await localConversations(store.services.local).loadSuggested());
   expect(saved[conversation]).toEqual([proposal(questionId)]);
+});
+
+it('ends a check whose model call never answers when the caller stops, frees the pair and checks again', async () => {
+  const { store, addresses, conversation, answerId, questionId } = await setup();
+  const hung = hungModel();
+  addresses.mockImplementation(hung.call as never);
+  const caller = new AbortController();
+  const stopped = inRequest(caller, () => CheckSuggestion.run(store, { conversation, answerId, questionId }));
+  await vi.waitFor(() => expect(hung.calls).toBe(1));
+  caller.abort(new Error('The connection closed'));
+  const result = await stopped;
+  expect(result).toMatchObject({ ok: false, error: { message: 'The connection closed' } });
+  // a stop frees the pair; it is not a failed check, which the window would show
+  expect(store.get().activity.suggestionChecks).toEqual({});
+  addresses.mockResolvedValue(ok(verdict));
+  val(await CheckSuggestion.run(store, { conversation, answerId, questionId }));
+  expect(store.get().suggested[conversation]).toEqual([{ ...proposal(questionId), verdict }]);
+});
+
+it('still marks a check failed when the model call ends on its own time limit, not on a stop', async () => {
+  const { store, addresses, conversation, answerId, questionId } = await setup();
+  addresses.mockResolvedValue(fail({ kind: 'failed', message: 'The operation was aborted due to timeout' }));
+  const caller = new AbortController();
+  const result = await inRequest(caller, () => CheckSuggestion.run(store, { conversation, answerId, questionId }));
+  expect(result).toMatchObject({ ok: false, error: { message: 'The operation was aborted due to timeout' } });
+  expect(Object.values(store.get().activity.suggestionChecks)).toEqual(['failed']);
 });

@@ -1,3 +1,4 @@
+import { currentStopSignal } from '../../backend/signInToken';
 import { samePerson } from '../../domain/names';
 import { z } from 'zod';
 import { fail, notFound, ok, rejected, signedOut } from '../../domain/result';
@@ -15,6 +16,7 @@ export const CheckSuggestion = defineAction({
   name: 'CheckSuggestion',
   description: 'Check whether a saved answer addresses an open question and keep the verdict with the conversation',
   confirms: false,
+  stoppable: true,
   input: z.strictObject({
     conversation: z.string().min(1).describe('The key of the deal or finding conversation'),
     answerId: z.string().min(1).describe('The id of the finished answer'),
@@ -55,6 +57,9 @@ type CheckBasis = {
   text: string;
 };
 
+/** #2009: A stop frees the pair; only a check that failed on its own is marked failed, which the window shows. */
+const endedState = (failed: boolean) => (failed && !currentStopSignal()?.aborted ? 'failed' : null);
+
 async function runCheck(store: Store, { conversation, dealId, person, message, questionId, text }: CheckBasis) {
   const answerId = message.id;
   const answer = answerText(message);
@@ -87,6 +92,6 @@ async function runCheck(store: Store, { conversation, dealId, person, message, q
     // #1120: The conversation notice retries the save, even when the model returned the same verdict.
     return kept.ok ? checked : { ...kept, suggestionSavePending: true as const };
   } finally {
-    setSuggestionCheck(store, conversation, answerId, questionId, failed ? 'failed' : null);
+    setSuggestionCheck(store, conversation, answerId, questionId, endedState(failed));
   }
 }
