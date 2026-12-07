@@ -74,6 +74,12 @@ describe('the failure log in its own numbered files', () => {
     ]);
   });
 
+  it('numbers a damaged line by its place in its file, counting the blank framing lines', () => {
+    const folder = memoryFolder();
+    folder.files.set('failures.1.jsonl', `\n${JSON.stringify(entry(1))}\n\nnot json\n`);
+    expect(failureLog(folder as never).read()[1]).toMatchObject({ id: 'failures.1.jsonl:4', cause: 'not json' });
+  });
+
   it('reports a write the folder refuses', () => {
     const folder = memoryFolder();
     folder.append = () => { throw new Error('The disk is full'); };

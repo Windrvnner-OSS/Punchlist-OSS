@@ -187,8 +187,7 @@ export function composeBackend(o: BackendOptions): Backend {
   const backend: Backend = {
     repo, ai, docs, session, conversations, installId, person: () => person, trim: () => keeper.trim(),
     ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
-    qaLogs: nodeQaLogs({ convert: o.convert }),
-    failures: failureLog(local),
+    qaLogs: nodeQaLogs({ convert: o.convert }), failures: failureLog(local),
     idle: () => indexedPass.idle(),
     async drain() {
       await docs.drainIndexing();
