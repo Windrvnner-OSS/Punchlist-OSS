@@ -1,8 +1,8 @@
 // Fetches the pinned meaning search models once, verifies them, and keeps them in vendor/meaning-models/.
 // The release link is only where the files are downloaded from; SHA256SUMS is what pins their content.
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { bundledFiles, checkMeaningModels } from './check-meaning-models.mjs';
 
@@ -37,23 +37,48 @@ function extract(zip, into) {
   }
 }
 
-/** Replaces the model folders and drops stray files, so the tracked README and checksums beside them stay. */
-function swapIn(staged, dir) {
+/** Another run's working folder is left alone unless it is old enough to have been abandoned (decisions.md). */
+const abandonedAfterMs = 60 * 60 * 1000;
+
+const isWorkingFolder = (entry) => entry.startsWith(workingPrefix);
+
+/** Drops files that do not belong in the cache. Every run's working folder is kept. */
+function dropStrayFiles(dir) {
   for (const entry of readdirSync(dir)) {
-    const kept = modelFolders.includes(entry) || trackedFiles.includes(entry) || entry === basename(staged);
+    const kept = modelFolders.includes(entry) || trackedFiles.includes(entry) || isWorkingFolder(entry);
     if (!kept) rmSync(join(dir, entry), { recursive: true, force: true });
-  }
-  for (const folder of modelFolders) {
-    rmSync(join(dir, folder), { recursive: true, force: true });
-    renameSync(join(staged, folder), join(dir, folder));
   }
 }
 
-/** A run that was interrupted can leave its working folder behind. */
-function clearWorkingFolders(dir) {
+/**
+ * Replaces the model folders. A reader can see a folder missing for an instant, and a build that meets that retries by
+ * downloading again. If another run installs its own folders first and this one cannot, the cache is accepted when it
+ * verifies; otherwise the failure is raised and the next build fetches again (#1739).
+ */
+async function swapIn(staged, dir, options) {
+  dropStrayFiles(dir);
+  try {
+    for (const folder of modelFolders) {
+      rmSync(join(dir, folder), { recursive: true, force: true });
+      renameSync(join(staged, folder), join(dir, folder));
+    }
+  } catch (failure) {
+    await checkMeaningModels(dir, options).catch(() => {
+      throw failure;
+    });
+  }
+}
+
+/** A run that was interrupted can leave its working folder behind; a run still going keeps its own. */
+function clearAbandonedFolders(dir) {
   if (!existsSync(dir)) return;
   for (const entry of readdirSync(dir)) {
-    if (entry.startsWith(workingPrefix)) rmSync(join(dir, entry), { recursive: true, force: true });
+    if (!isWorkingFolder(entry)) continue;
+    const folder = join(dir, entry);
+    const modified = statSync(folder, { throwIfNoEntry: false })?.mtimeMs;
+    if (modified !== undefined && Date.now() - modified > abandonedAfterMs) {
+      rmSync(folder, { recursive: true, force: true });
+    }
   }
 }
 
@@ -64,7 +89,7 @@ function clearWorkingFolders(dir) {
  * @param {{ fetchZip?: () => Promise<Uint8Array>, manifest?: string | URL }} options
  */
 export async function ensureMeaningModels(dir, { fetchZip = downloadZip, manifest } = {}) {
-  clearWorkingFolders(dir);
+  clearAbandonedFolders(dir);
   const options = manifest ? { manifest } : undefined;
   try {
     await checkMeaningModels(dir, options);
@@ -78,7 +103,7 @@ export async function ensureMeaningModels(dir, { fetchZip = downloadZip, manifes
   try {
     extract(zip, staged);
     await checkMeaningModels(staged, options);
-    swapIn(staged, dir);
+    await swapIn(staged, dir, options);
   } finally {
     rmSync(staged, { recursive: true, force: true });
   }

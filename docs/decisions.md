@@ -611,6 +611,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The local `npm run check:all` is optional (#710, #718).
 - Decision: the built program includes both meaning search models and their licenses. The build downloads them once,
   verifies them against checksums, and fails if they are missing or wrong (#1739).
+  Builds that share the download folder leave each other's working folders alone, except one older than an hour,
+  which counts as abandoned.
 - Offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
   on Arm are outside the supported and tested target (#1823).
 - Set organization name, model provider and shared settings in `src/control.ts` before building the program.
