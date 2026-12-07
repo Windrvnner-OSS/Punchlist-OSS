@@ -70,3 +70,17 @@ describe('a reply that cannot be read says why in the failure', () => {
     if (!result.ok) expect((result.error as { cause?: string }).cause).toContain('The reply had no "items" list.');
   });
 });
+
+describe('a reply that needed repair', () => {
+  it('is kept as it came even when the repair worked', async () => {
+    const failures = new MemoryFailures();
+    const s = setup(() => ({}), {}, { shared: new Mem(), installId: 'pc', failures });
+    const repaired = JSON.stringify({ items: [{ n: 1, text: 'Item 1 is complete' }] });
+    s.svc.complete = async (input) => (input.prompt.includes('Send it again as valid JSON') ? repaired : 'Prose only.');
+    const result = await s.ai.reword!({ items: ['Item 1 is in place'] });
+    expect(result.ok).toBe(true);
+    expect(failures.lines.map((line) => [line.what, line.reply])).toEqual([
+      ['unreadable reply (repaired)', 'Prose only.'],
+    ]);
+  });
+});

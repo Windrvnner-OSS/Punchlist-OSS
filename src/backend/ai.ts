@@ -1192,7 +1192,10 @@ export function nodeAi(o: AiOptions) {
     input: Ask, keys: string[], raw: string, fixed: string, why: Why,
   ): Promise<T | null> {
     const again = await usableJson<T>(fixed, keys, input.unusable);
-    if (again.got) return again.got;
+    if (again.got) {
+      keptUnread(input, raw, undefined, 'unreadable reply (repaired)');   // the first reply, though the repair worked
+      return again.got;
+    }
     keptUnread(input, raw);
     if (!again.unusable) return keptUnread(input, fixed, why, 'unreadable reply (after repair)');
     keptRejection('rejected reply', input.kind, input.model, fixed, again.unusable);
@@ -1359,6 +1362,7 @@ export function nodeAi(o: AiOptions) {
       }
       await refuseUnusable(f, { ...input, kind: 'fix', conversation: r.conversation });
       const fixed = replyOf(f, keys);
+      if (fixed) unread(String(r.text ?? ''), 'unreadable reply (repaired)');   // the first reply, though the repair worked
       if (!fixed) {
         unread(String(r.text ?? ''), 'unreadable reply');
         return out(f, null, f.tokens ?? r.tokens, unread(String(f.text ?? ''), 'unreadable reply (after repair)'));
