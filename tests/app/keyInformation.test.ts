@@ -451,3 +451,14 @@ it('records a refusal for an unsourced new role of a listed party, but not for a
   expect(details).toContain('Not added: Target: Acme Ltd: No verified source was found.');
   expect(details).not.toContain('Not added: sponsor');
 });
+
+it('keeps a whole new citation even when a name holds the citation delimiter', () => {
+  const line = '- Sponsor: Acme Ltd — Corporate; Facility.pdf, p. 1';
+  expect(memory.withPartyRole(line, 'Buyer', 'Corporate; Purchase.pdf, p. 2'))
+    .toBe('- Sponsor / Buyer: Acme Ltd — Corporate; Facility.pdf, p. 1; Corporate; Purchase.pdf, p. 2');
+  const repeated = '- Sponsor: Acme Ltd — A.pdf, p. 1; B.pdf, p. 2';
+  expect(memory.withPartyRole(repeated, 'Buyer', 'B.pdf, p. 2'))
+    .toBe('- Sponsor / Buyer: Acme Ltd — A.pdf, p. 1; B.pdf, p. 2');
+  expect(memory.withPartyRole(repeated, 'Buyer', 'A.pdf, p. 1; B.pdf, p. 2'))
+    .toBe('- Sponsor / Buyer: Acme Ltd — A.pdf, p. 1; B.pdf, p. 2');
+});

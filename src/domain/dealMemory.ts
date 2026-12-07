@@ -63,7 +63,7 @@ export function withPartyRole(line: string, role: string, source: string): strin
   const withRole = line.slice(0, colon) + ROLES_JOINER + role + line.slice(colon);
   const noteAt = withRole.indexOf(NOTE_SEPARATOR, colon + ROLES_JOINER.length + role.length + ROLE_SEPARATOR.length);
   if (noteAt < 0) return `${withRole}${NOTE_SEPARATOR}${source}`;
-  const cited = withRole.slice(noteAt + NOTE_SEPARATOR.length).split('; ');
-  const fresh = source.split('; ').filter((one) => !cited.includes(one));
-  return fresh.length ? `${withRole}; ${fresh.join('; ')}` : withRole;
+  // Only a whole repeat of the proposal's references is skipped, so a "; " inside a name never splits one (#1739).
+  const note = `; ${withRole.slice(noteAt + NOTE_SEPARATOR.length)};`;
+  return note.includes(`; ${source};`) ? withRole : `${withRole}; ${source}`;
 }
