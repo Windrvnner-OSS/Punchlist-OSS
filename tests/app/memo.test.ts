@@ -258,8 +258,10 @@ it('lets a write in flight finish before freeing the deal, then stops before the
   const first = MakeDealMemo.run(store, input, 'hosted', connection.signal);
   await vi.waitFor(() => expect(writePath).toHaveBeenCalledTimes(1));
   connection.abort();
+  await new Promise((resolve) => setTimeout(resolve, 20));
   // the deal stays busy while the write is in flight, so a new run cannot start alongside it
   expect(await MakeDealMemo.run(store, input)).toMatchObject({ error: { message: MEMO_RUNNING } });
+  expect(writePath).toHaveBeenCalledTimes(1);
   slow.resolve(ok({ path: '/memo.docx' }));
   expect(await first).toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
   expect(writePath).toHaveBeenCalledTimes(1);

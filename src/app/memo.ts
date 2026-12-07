@@ -131,6 +131,8 @@ async function prepareMemo(
   const saved = previous?.saved ?? [];
   const checked = await checkDestinations(store.services.fs.checkPath!, base, saved, signal);
   if (!checked.ok) return checked;
+  // checked again here: a stop can land between the last check and this continuation
+  if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   if (!previous) pending.delete(dealId);
   const bytes = previous ? ok(previous.bytes) : await generateMemo(store, dealId, signal);
   if (!bytes.ok) return bytes;
@@ -190,7 +192,7 @@ export async function makeMemo(
   pressed.add(dealId);
   store.activity((activity) => ({ memoBusy: [...activity.memoBusy, dealId] }));
   try {
-    return await untilStopped(saveMemo(store, dealId, base, signal), signal);
+    return await saveMemo(store, dealId, base, signal);
   } catch (error) {
     return fail({ kind: 'failed', message: errorText(error) });
   } finally {
