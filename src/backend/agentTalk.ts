@@ -43,20 +43,26 @@ type Message = { prompt: string; results?: { id: string; text: string }[]; files
  * One turn put to the model, the way every agent loop asks it: in the kept conversation where the service keeps one,
  * else asked afresh, in full.
  */
-export function askTurn(
+export async function askTurn(
   kit: AgentKit, question: AgentQuestion, conversation: KeptConversation, turn: Turn,
 ): Promise<Record<string, unknown> | null> {
+  conversation.unreadWhy = undefined;
   if (kit.talk) return conversation.ask(turn);
+  const why: { error?: Error } = {};
   const ask = {
     kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files: turn.files,
-    unusable: turn.unusable,
+    unusable: turn.unusable, why,
   };
-  return kit.askJson(ask, turn.keys, turn.shape);
+  const reply = await kit.askJson(ask, turn.keys, turn.shape);
+  conversation.unreadWhy = reply ? undefined : why.error;
+  return reply;
 }
 
 export class KeptConversation {
   /** the service's conversation: carried on unless it is full or the person changed model */
   private id: string | undefined;
+  /** why the last turn asked afresh gave no reply, when the model's reply was refused or not JSON */
+  unreadWhy: Error | undefined;
   /** how many tokens the conversation holds */
   private tokens: number;
   /** the store's file with the transcript of the last compaction */

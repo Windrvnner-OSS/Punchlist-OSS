@@ -1149,12 +1149,15 @@ export function nodeAi(o: AiOptions) {
 
   async function askJson<T = Record<string, unknown>>(input: Ask, keys: string[], shape?: string, fix = true): Promise<T | null> {
     const why: Why = input.why ?? {};
+    why.error = undefined;   // a reason is for this read only: one asked again does not keep the last one's
     const reply = await readAsked<T>(input, keys, shape, fix, why);
     if (reply || !input.strict) return reply;
-    // a caller that cannot go on without a reply is thrown the reason there is none (Decision: a failure keeps its reason)
+    // a caller that cannot go on without a reply is thrown why there is none (Decision: a failure keeps its reason)
     throw unreadError(input.model, why.error);
   }
-  async function readAsked<T>(input: Ask, keys: string[], shape: string | undefined, fix: boolean, why: Why): Promise<T | null> {
+  async function readAsked<T>(
+    input: Ask, keys: string[], shape: string | undefined, fix: boolean, why: Why,
+  ): Promise<T | null> {
     const raw = await whole(input, keys);
     const read = await usableJson<T>(raw, keys, input.unusable);
     // an unusable reply was kept by `complete`, try by try; one that is not JSON is kept here, with what repair gave
@@ -3096,7 +3099,8 @@ export function nodeAi(o: AiOptions) {
       } catch (e) { return failure(e, UNREACHED); }
       const verdict = verdictOf(reply);
       if (!verdict) {
-        return unusableFailure(refusal.error ?? unusedReply('addresses', model, reply, '"verdict" was not "yes", "partly" or "no".'));
+        const notAVerdict = '"verdict" was not "yes", "partly" or "no".';
+        return unusableFailure(refusal.error ?? unusedReply('addresses', model, reply, notAVerdict));
       }
       // the card shows the line as the model wrote it
       return ok({ verdict, why: prose(reply!.why)[0] ?? '' });
@@ -3216,7 +3220,7 @@ export function nodeAi(o: AiOptions) {
           const prompt = listReadPrompt(i.lines, span);
           const ask: Ask = { kind: 'readList', split: true, model, system: JSON_ONLY, prompt, strict: true };
           const reply = await askJson(ask, ['lines']);
-          return reply ? listReply(reply, i.lines, span) : null;
+          return listReply(reply!, i.lines, span);   // strict: no reply throws above, with why
         });
         return done.read ? ok(done.read) : stoppedOn(done.stopped);
       } catch (e) { return failure(e, UNREAD_REPLY); }

@@ -230,7 +230,7 @@ class Answering {
     // a turn refused as too long lists fewer tracked changes, while it lists any (#1381)
     const reply = await withFewerChanges((share) => this.reply(turnNumber, last, share));
     if (!reply) {
-      return this.answerBeforeCorrection?.finish() ?? notRead('The reply could not be read as a turn.');
+      return this.answerBeforeCorrection?.finish() ?? notRead(this.unreadCause());
     }
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
     if (this.answerBeforeCorrection && (tool || !prose(reply.text).join('').trim())) {
@@ -256,6 +256,12 @@ class Answering {
     const turn = this.turnOf(turnNumber, last, files, listing);
     this.turnNow = turn;
     return askTurn(kit, question, this.conversation, turn);
+  }
+
+  /** why the last turn gave no reply, as the cause of the failure that says so */
+  private unreadCause(): string {
+    const why = this.conversation.unreadWhy;
+    return why ? causeOf(why) : 'The model gave no reply to the turn.';
   }
 
   /** the pieces of this turn's prompt */

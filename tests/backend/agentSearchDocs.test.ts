@@ -278,3 +278,18 @@ it('keeps draft families and secondary presentation within the scored segment', 
   expect(rank.mock.calls[0][2]).toHaveLength(result.items.length);
   expect(ids.indexOf(clean[1].docId)).toBe(8);
 });
+
+describe('a turn whose reply cannot be read', () => {
+  it('fails with the reason from the model call, not fixed text alone', async () => {
+    const svc = new StandInService(async (c) => (isTurn(c as Call) ? 'Sorry, I cannot help with that.' : '{}'));
+    (svc as { converse?: unknown }).converse = undefined;
+    const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
+    const docs = { attachedRoom: () => 'Attachments', records: () => ROOM, wanted: async () => [] };
+    const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8 });
+    const result = await ai.answer(ask('Hello'));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect((result.error as { cause?: string }).cause).toMatch(/\): The reply could not be read as JSON/);
+    }
+  }, 60_000);
+});

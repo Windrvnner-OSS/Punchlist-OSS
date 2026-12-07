@@ -43,6 +43,8 @@ export interface FittedAnswer {
 export type Unusable = (text: string) => boolean | string | Promise<boolean | string>;
 export type Ask = {
   kind: string; model: string; system?: string; prompt: string; files?: string[]; unusable?: Unusable;
+  /** where a read that gave no reply puts why, as an error with the model that gave it */
+  why?: { error?: Error };
 };
 /** one turn of a kept conversation, as `talk` takes it */
 export type TalkAsk = Ask & {

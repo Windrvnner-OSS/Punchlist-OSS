@@ -99,7 +99,7 @@ export function keepFailure(log: FailureLog | undefined, what: string, id: strin
   }
 }
 
-/** The failure of a reply that could not be used, with `reason` kept as its cause (Decision: a failure keeps its reason). */
+/** The failure of a reply that could not be used, with `reason` as its cause (Decision: a failure keeps its reason). */
 export const notRead = (reason: string) => fail<never>({ kind: 'failed', message: UNREAD_REPLY, cause: reason });
 
 /** The error of a reply that could not be used, saying `unread` as the callers that translate it expect, and why. */
