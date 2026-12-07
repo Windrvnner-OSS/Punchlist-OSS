@@ -127,7 +127,6 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const signal = callSignal(o.timeoutMs ?? control.timings.modelCall);
     let response: Response | undefined;
     try {
-      signal.throwIfAborted();   // a stopped request sends nothing more (#2009)
       response = await go(`${base}${path}`, { ...init, signal, ...(o.route ? { redirect: 'error' } : {}) });
       return await readAttempt(response, skipBody, path === '/responses', signal, report);
     } catch (e) {

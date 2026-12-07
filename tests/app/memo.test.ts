@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import { MEMO_RUNNING, MEMO_STOPPED } from '../../src/app/memo';
+import { callSignal } from '../../src/backend/signInToken';
 import { fail, ok } from '../../src/domain/result';
 import { deferred } from '../fixtures/deferred';
 import { emptyDeal, make } from './dealKit';
@@ -283,4 +284,20 @@ it('stops a memo whose connection closes during the first destination check', as
   expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal))
     .toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
   expect(store.get().ui.memoBusy).not.toContain(dealId);
+});
+
+it('hands the stop to the model calls it makes, so a call in flight ends with the memo', async () => {
+  const { store, dealId, memo } = await setup();
+  let modelCall: AbortSignal | undefined;
+  memo.mockImplementationOnce(() => {
+    modelCall = callSignal(60_000);
+    return new Promise(() => undefined);
+  });
+  const connection = new AbortController();
+  const first = MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal);
+  await vi.waitFor(() => expect(modelCall).toBeDefined());
+  expect(modelCall?.aborted).toBe(false);
+  connection.abort();
+  await first;
+  expect(modelCall?.aborted).toBe(true);
 });

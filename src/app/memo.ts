@@ -8,6 +8,7 @@ import { memoContent, type MemoItem, type Rating } from '../domain/memo';
 import { memoDocument } from '../domain/memoDoc';
 import { localYmd } from '../domain/model';
 import { AI_LABEL, control } from '../control';
+import { withStopSignal } from '../backend/signInToken';
 import { errorText, invalid, notFound, ok, fail, rejected, type Result } from '../domain/result';
 
 /**
@@ -194,7 +195,7 @@ export async function makeMemo(
   pressed.add(dealId);
   store.activity((activity) => ({ memoBusy: [...activity.memoBusy, dealId] }));
   try {
-    return await saveMemo(store, dealId, base, signal);
+    return await withStopSignal(signal, () => saveMemo(store, dealId, base, signal));
   } catch (error) {
     return fail({ kind: 'failed', message: errorText(error) });
   } finally {

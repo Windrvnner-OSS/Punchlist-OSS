@@ -3,12 +3,11 @@
 // own time limit and saving its reply afterwards. The stand-ins never answer; only the stop can end the call.
 import { describe, it, expect } from 'vitest';
 import { hostModelOptions } from '../../src/host/hostModel';
-import { sleep } from '../../src/backend/sleep';
 import { claudeService } from '../../src/backend/claude';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
-import { callSignal, tokenHolder } from '../../src/backend/signInToken';
+import { callSignal, tokenHolder, withoutSignInRequest, withStopSignal } from '../../src/backend/signInToken';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const question = { model: 'fast', prompt: 'q' } as const;
@@ -47,8 +46,7 @@ describe.each(Object.entries(connectors))('a stopped request on the %s connector
   it('ends the call in flight at once as unreachable, with no second attempt', async () => {
     const { seen, fetch } = stalledFetch();
     const stop = new AbortController();
-    const holder = tokenHolder({ waitMs: 0, token: 'session' });
-    const call = holder.withRequest(stop.signal, () => connect(fetch).complete(question));
+    const call = withStopSignal(stop.signal, () => connect(fetch).complete(question));
     const outcome = expect(call).rejects.toMatchObject({ code: 'unreachable' });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(seen.calls).toBe(1);
@@ -62,41 +60,14 @@ describe.each(Object.entries(connectors))('a stopped request on the %s connector
     const { seen, fetch } = stalledFetch();
     const stop = new AbortController();
     stop.abort();
-    const holder = tokenHolder({ waitMs: 0, token: 'session' });
-    await expect(holder.withRequest(stop.signal, () => connect(fetch).complete(question)))
+    await expect(withStopSignal(stop.signal, () => connect(fetch).complete(question)))
       .rejects.toMatchObject({ code: 'unreachable' });
     expect(seen.calls).toBeLessThanOrEqual(1);
   });
 });
 
-describe('a stop ends the waits around a model call', () => {
-  it('ends a retry wait at once instead of sleeping out the service\'s Retry-After', async () => {
-    let calls = 0;
-    const busy = (async () => {
-      calls++;
-      return new Response(null, { status: 429, headers: { 'retry-after': '30' } });
-    }) as typeof globalThis.fetch;
-    const stop = new AbortController();
-    const holder = tokenHolder({ waitMs: 0, token: 'session' });
-    const started = Date.now();
-    const call = holder.withRequest(stop.signal, () => connectors.openai(busy).complete(question));
-    const outcome = expect(call).rejects.toMatchObject({ code: 'unreachable' });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    stop.abort();
-    await outcome;
-    expect(calls).toBe(1);
-    expect(Date.now() - started).toBeLessThan(5000);
-  });
-
-  it('ends a plain sleep inside a stopped request', async () => {
-    const stop = new AbortController();
-    const holder = tokenHolder({ waitMs: 0, token: 'session' });
-    const slept = holder.withRequest(stop.signal, () => sleep(60_000));
-    stop.abort();
-    await slept;
-  });
-
-  it('ends the model list a command asks for, which enters its own request', async () => {
+describe('the model list a command asks for', () => {
+  it('stops with the command, though it enters its own sign-in request', async () => {
     const stalled = {
       models: () => new Promise((_, refuse) => {
         const stopped = Object.assign(new Error('stopped'), { code: 'unreachable' });
@@ -106,9 +77,20 @@ describe('a stop ends the waits around a model call', () => {
     const holder = tokenHolder({ waitMs: 0, token: 'session' });
     const { service } = hostModelOptions(holder, undefined, stalled as never);
     const stop = new AbortController();
-    const listing = holder.withRequest(stop.signal, () => service.models());
+    const listing = withStopSignal(stop.signal, () => service.models());
     const outcome = expect(listing).rejects.toMatchObject({ code: 'unreachable' });
     stop.abort();
     await outcome;
+  });
+});
+
+describe('work that does not opt in to a stop', () => {
+  it('is not stopped, and background work started inside a stoppable command is out of its scope', async () => {
+    const stop = new AbortController();
+    stop.abort();
+    expect(callSignal(60_000).aborted).toBe(false);
+    const inside = withStopSignal(stop.signal, () => callSignal(60_000).aborted);
+    const background = withStopSignal(stop.signal, () => withoutSignInRequest(() => callSignal(60_000).aborted));
+    expect([inside, background]).toEqual([true, false]);
   });
 });

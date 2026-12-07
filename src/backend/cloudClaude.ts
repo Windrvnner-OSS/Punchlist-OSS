@@ -105,7 +105,6 @@ async function readReply(
   let reply: Response | undefined;
   let raw = '';
   try {
-    signal.throwIfAborted();   // a stopped request sends nothing more (#2009)
     reply = await go(url, { method: 'POST', headers, body, redirect: 'error', signal });
     if (!busy(reply.status)) raw = await readCloudText(reply, provider);
   } catch (error) {
