@@ -36,7 +36,7 @@ import {
 import { modelGate } from './modelGate';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
-import { sleepUnlessStopped } from './sleep';
+import { sleep, sleepUnlessStopped } from './sleep';
 
 interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
@@ -114,7 +114,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
           break;
         case 'retry':
           if (tries >= maxRetries) throw away(attempt.problem);
-          await wait(tries, attempt.retryAfterMs);
+          await wait(tries, attempt.retryAfterMs, init.method);
           break;
       }
     }
@@ -158,9 +158,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const text = skip ? '' : await readTextKeepingDenial(response);
     return { kind: 'reply', reply: { ok, status, text } };
   }
-  const wait = (tries: number, after?: number) => {
+  // a retry wait ends with a stop, but a cleanup DELETE still goes out after it, with its waits (#2009)
+  const wait = (tries: number, after?: number, method?: string) => {
     const delay = busyWait(tries, o.retryMs ?? REQUEST_RETRY_FIRST_MS, after);
-    return sleepUnlessStopped(delay);
+    return method === 'DELETE' ? sleep(delay) : sleepUnlessStopped(delay);
   };
   /** the body of a response that should have succeeded; an error that says what the server said otherwise */
   function parseReply<T>(r: Reply, upload = false): T {

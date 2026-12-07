@@ -31,7 +31,7 @@ const connectors = {
   claude: (fetch: typeof globalThis.fetch) => claudeService({ key: 'k', fetch }),
   north: (fetch: typeof globalThis.fetch) => northService({
     address: 'https://north.example.com', token: tokenHolder({ waitMs: 2000, token: 'good-token' }), models: MODELS,
-    fetch, sleep: async () => {},
+    fetch,
   }),
   openai: (fetch: typeof globalThis.fetch) => openAiService({
     base: 'https://models.example/v1', key: 'k1', models: MODELS, fetch, maxRetries: 1, retryMs: 1,
@@ -106,6 +106,21 @@ describe('what must still happen after a stop', () => {
     stop.abort();
     await withStopSignal(stop.signal, () => connectors[name](fetch).remove('file_1'));
     expect(sent).toEqual([{ method: 'DELETE', aborted: false }]);
+  });
+
+  it.each(['north', 'openai'] as const)('%s waits out a throttled cleanup after a stop, then removes', async (name) => {
+    const times: number[] = [];
+    const fetch = (async () => {
+      times.push(Date.now());
+      return times.length === 1
+        ? new Response(null, { status: 429, headers: { 'retry-after': '1' } })
+        : Response.json({ deleted: true });
+    }) as typeof globalThis.fetch;
+    const stop = new AbortController();
+    stop.abort();
+    await withStopSignal(stop.signal, () => connectors[name](fetch).remove('file_1'));
+    expect(times).toHaveLength(2);
+    expect(times[1] - times[0]).toBeGreaterThanOrEqual(900);
   });
 
   it.each(['openai', 'bedrock'] as const)(

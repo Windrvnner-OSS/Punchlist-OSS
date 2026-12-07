@@ -36,7 +36,7 @@ import {
 } from './requestRetry';
 import { modelGate } from './modelGate';
 import { doubled } from './retry';
-import { sleepUnlessStopped } from './sleep';
+import { sleep, sleepUnlessStopped } from './sleep';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 
@@ -155,7 +155,10 @@ type NorthService = ModelService & {
 export function northService(o: NorthOptions): NorthService {
   const base = `${o.address.replace(/\/+$/, '')}/api`;
   const fetch = o.fetch ?? globalThis.fetch;
-  const waitFor = o.sleep ?? sleepUnlessStopped;
+  // a retry wait ends with a stop, but a cleanup DELETE still goes out after it, with its waits (#2009)
+  const cleanupWait = o.sleep ?? sleep;
+  const retryWait = o.sleep ?? sleepUnlessStopped;
+  const waitFor = (ms: number, method = 'POST') => (method === 'DELETE' ? cleanupWait : retryWait)(ms);
   const tiers = o.models;
   const pick = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? tiers[m] : m);
   /**
@@ -185,7 +188,7 @@ export function northService(o: NorthOptions): NorthService {
         if (reply && error instanceof SyntaxError) throw error;
         if (retriesDrop(error, init, inference, reply !== undefined)
           && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
-          await waitFor(doubled(REQUEST_RETRY_FIRST_MS, dropped - 1));
+          await waitFor(doubled(REQUEST_RETRY_FIRST_MS, dropped - 1), method);
           continue;
         }
         throw unreachable((error as Error).message);
@@ -198,7 +201,8 @@ export function northService(o: NorthOptions): NorthService {
       const e = await failure(reply, init.signal);
       if (busy(reply.status)) modelGate.throttled(e.retryAfterMs);
       if (e.retryable && ++busyRetries < (o.busyTries ?? control.limits.busyTries)) {
-        await waitFor(Math.min(busyWait(busyRetries - 1, REQUEST_RETRY_FIRST_MS, e.retryAfterMs), RETRY_AFTER_MAX_MS));
+        const wait = busyWait(busyRetries - 1, REQUEST_RETRY_FIRST_MS, e.retryAfterMs);
+        await waitFor(Math.min(wait, RETRY_AFTER_MAX_MS), method);
         continue;
       }
       if (e.retryable) throw Object.assign(e, { code: 'unreachable' });
