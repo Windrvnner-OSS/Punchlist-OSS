@@ -72,6 +72,36 @@ describe('askInOrder', () => {
     expect(seen.filter((s) => s === 'deal-b')).toHaveLength(3);
   });
 
+  it('at a limit of one asks and places alternately, as parts handled one at a time', async () => {
+    const gate = createGate({ max: () => 1 });
+    const steps: string[] = [];
+    await askInOrder([0, 1, 2], async (part) => { steps.push(`ask${part}`); return part; },
+      async (part) => { steps.push(`place${part}`); }, gate);
+    expect(steps).toEqual(['ask0', 'place0', 'ask1', 'place1', 'ask2', 'place2']);
+  });
+
+  it('waits for asks still out before throwing a failure, and gives every permit back', async () => {
+    const gate = createGate({ max: () => 2 });
+    const slow = hand();
+    let slowEnded = false;
+    const run = askInOrder([0, 1], async (part) => {
+      if (part === 0) throw new Error('boom');
+      const value = await slow.done;
+      slowEnded = true;
+      return value;
+    }, async () => {}, gate);
+    const outcome = run.then(() => 'resolved', (error: Error) => error.message);
+    await tick();
+    expect(slowEnded).toBe(false);
+    slow.finish('late');
+    expect(await outcome).toBe('boom');
+    expect(slowEnded).toBe(true);
+    const again = await gate.acquire();
+    const other = await gate.acquire();
+    again(true);
+    other(true);
+  });
+
   it('after a failed ask starts none, places what came before it in order, and throws the lowest failure', async () => {
     const gate = createGate({ max: () => 3 });
     const asks = Array.from({ length: 6 }, hand);

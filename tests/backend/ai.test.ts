@@ -1598,7 +1598,9 @@ describe('deal memo model replies', () => {
     expect(memo.risks).toEqual(openMemoFindings.map(({ id, title }) => ({ title, findings: [id] })));
   });
 
-  it('writes up the key risks together, up to limits.modelAtOnce, each write-up on its own risk (#1996)', async () => {
+  /** the memo's risks written up at a given limit: the peak of write-ups at once, their calls and each risk's text */
+  async function memoWrittenAt(limit: number) {
+    describing.modelAtOnce = limit;
     const probes = Array.from({ length: 8 }, (_v, k) => `f_probe${k}`);
     const standIn = await setupMemoReplies([null], (call) => {
       const k = Number(/Probe risk (\d)/.exec(call.prompt)?.[1]);
@@ -1618,19 +1620,26 @@ describe('deal memo model replies', () => {
       if (!memoWrite(input)) return answer(input);
       running++;
       peak = Math.max(peak, running);
-      // the first four are held until all four have begun, and the earlier risks answer last
-      if (++begun <= 4) await holdUntil(() => running >= 4);
+      // with room for four, the first four are held until all have begun, and the earlier risks answer last
+      if (++begun <= limit && limit > 1) await holdUntil(() => running >= limit);
       else await new Promise((resolve) => setTimeout(resolve, 3));
       running--;
       return answer(input);
     };
     const memo = val(await standIn.ai.memo!('d1'));
-    expect(peak).toBe(4);
-    for (const [k, id] of probes.entries()) {
-      const risk = memo.risks!.find((r) => r.findings.includes(id))!;
-      expect(risk.body?.join(' ')).toContain(`Write-up of probe risk ${k}.`);
-    }
-    expect(standIn.calls.filter(memoWrite).length).toBeGreaterThanOrEqual(probes.length);
+    const texts = probes.map((id) => memo.risks!.find((r) => r.findings.includes(id))!.body?.join(' '));
+    return { peak, writes: standIn.calls.filter(memoWrite).length, texts };
+  }
+
+  it('writes up the key risks together, up to limits.modelAtOnce, each write-up on its own risk (#1996)', async () => {
+    const four = await memoWrittenAt(4);
+    const one = await memoWrittenAt(1);
+    expect(four.peak).toBe(4);
+    expect(one.peak).toBe(1);
+    for (const [k, text] of four.texts.entries()) expect(text).toContain(`Write-up of probe risk ${k}.`);
+    expect(four.texts).toEqual(one.texts);
+    expect(four.writes).toBe(one.writes);
+    describing.modelAtOnce = 4;
   });
 
   const creditWords = 'The credit agreement sets the distribution lock-up ratio at 1.25x for six months.';

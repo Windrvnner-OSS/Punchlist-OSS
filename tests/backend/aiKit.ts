@@ -14,7 +14,7 @@ import { paths as roomPaths } from './fixtures/relecloudRoom';
 import { agentReads, isAgentAsk, itemsIn, LISTED_ID, OK, type Flags } from './reviewKit';
 
 const describing = vi.hoisted(() => ({
-  tries: 3, rest: 60_000, atOnce: 4, heard: 50, arrivals: 100,
+  tries: 3, rest: 60_000, atOnce: 4, modelAtOnce: 4, heard: 50, arrivals: 100,
   builtInSynonyms: true,
   riskWords: 200, summaryWords: 170, riskTitleWords: 12, whyWords: 20, historyTurns: 6,
 }));
@@ -25,6 +25,7 @@ vi.mock('../../src/control', async (original) => {
     ...actual.control.limits,
     get describeTries() { return describing.tries; },
     get describeAtOnce() { return describing.atOnce; },
+    get modelAtOnce() { return describing.modelAtOnce; },
     get heardBatch() { return describing.heard; },
     get arrivals() { return describing.arrivals; },
     get whyWords() { return describing.whyWords; },

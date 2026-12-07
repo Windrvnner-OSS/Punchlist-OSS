@@ -176,7 +176,12 @@ export class StandInService implements ModelService {
     const system = c.system ? { system: c.system } : {};
     const asked = { model: input.model, ...system, prompt, ...(input.files ? { files: input.files } : {}) };
     this.turnOf = id;
-    const text = await this.complete(asked, report);
+    let text: string;
+    try {
+      text = await this.complete(asked, report);
+    } finally {
+      this.turnOf = undefined;
+    }
     c.said.push(prompt, text);
     const tokens = Math.round([c.system ?? '', ...c.said].join('').length * this.tokensPerChar);
     // the script answers in text: with tools, a reply naming one ({"tool": …}) is that tool called, and an answer ({"text": …}) is "answer" called
