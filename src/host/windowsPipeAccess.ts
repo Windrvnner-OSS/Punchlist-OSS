@@ -28,12 +28,34 @@ try {
 }
 `;
 
+const RESTRICT_TIMEOUT_MS = 15_000;
+const FAILED = 'Restricting the local pipe to the current user';
+
+/**
+ * The reason PowerShell failed, which the bare "Command failed" message of a child process leaves out: a deadline kill,
+ * the exit code with what it printed, or the original message when it never started. The original error is the cause.
+ */
+export function pipeRestrictionFailure(error: unknown, timeoutMs: number): Error {
+  const failure = error as { killed?: boolean; code?: unknown; stderr?: unknown; message?: string };
+  const printed = typeof failure.stderr === 'string' ? failure.stderr.trim() : '';
+  const reason = failure.killed
+    ? `timed out after ${timeoutMs / 1000} s`
+    : typeof failure.code === 'number'
+      ? `failed (exit code ${failure.code})${printed ? `: ${printed}` : ''}`
+      : `failed: ${failure.message ?? String(error)}`;
+  return new Error(`${FAILED} ${reason}`, { cause: error });
+}
+
 export async function restrictPipeToCurrentUser(endpoint: string): Promise<void> {
   // A parent shell can leave a module path that Windows PowerShell cannot load its own types from.
   const { PSModulePath: _ignored, ...environment } = process.env;
-  await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', RESTRICT_SCRIPT], {
-    env: { ...environment, PUNCHLIST_PIPE_NAME: basename(endpoint) },
-    timeout: 15_000,
-    windowsHide: true,
-  });
+  try {
+    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', RESTRICT_SCRIPT], {
+      env: { ...environment, PUNCHLIST_PIPE_NAME: basename(endpoint) },
+      timeout: RESTRICT_TIMEOUT_MS,
+      windowsHide: true,
+    });
+  } catch (error) {
+    throw pipeRestrictionFailure(error, RESTRICT_TIMEOUT_MS);
+  }
 }
