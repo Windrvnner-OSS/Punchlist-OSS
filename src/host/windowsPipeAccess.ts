@@ -36,13 +36,16 @@ const FAILED = 'Restricting the local pipe to the current user';
  * the exit code with what it printed, or the original message when it never started. The original error is the cause.
  */
 export function pipeRestrictionFailure(error: unknown, timeoutMs: number): Error {
-  const failure = error as { killed?: boolean; code?: unknown; stderr?: unknown; message?: string };
+  const failure = error as { killed?: boolean; code?: unknown; signal?: string; stderr?: unknown; message?: string };
   const printed = typeof failure.stderr === 'string' ? failure.stderr.trim() : '';
-  const reason = failure.killed
-    ? `timed out after ${timeoutMs / 1000} s`
-    : typeof failure.code === 'number'
-      ? `failed (exit code ${failure.code})${printed ? `: ${printed}` : ''}`
-      : `failed: ${failure.message ?? String(error)}`;
+  // Node kills a child at its deadline with `killed` set and no exit code; any other signal came from outside
+  const atDeadline = failure.killed && failure.code == null;
+  let reason = `failed: ${failure.message ?? String(error)}`;
+  if (atDeadline) reason = `timed out after ${timeoutMs / 1000} s`;
+  else if (failure.signal) reason = `failed: stopped by ${failure.signal}`;
+  else if (typeof failure.code === 'number') {
+    reason = `failed (exit code ${failure.code})${printed ? `: ${printed}` : ''}`;
+  }
   return new Error(`${FAILED} ${reason}`, { cause: error });
 }
 
