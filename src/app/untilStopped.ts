@@ -1,8 +1,8 @@
+import { currentStopSignal } from '../backend/signInToken';
 import { errorText, fail, type Result } from '../domain/result';
 
 /** The failure a stopped command returns: it keeps the real reason the signal aborted with (#2009). */
-export const stoppedFailure = (signal: AbortSignal): Result<never> =>
-  fail({ kind: 'failed', message: errorText(signal.reason) });
+export const stoppedFailure = (reason: unknown): Result<never> => fail({ kind: 'failed', message: errorText(reason) });
 
 /**
  * Settles with `stopped(reason)` as soon as `signal` aborts, whether or not `work` ever settles (#2009). A caller of a
@@ -19,3 +19,7 @@ export function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefine
     work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
   });
 }
+
+/** A caller's wait on shared work, ended with a stopped failure when the request it runs in is stopped (#2009). */
+export const waitUnlessStopped = <T,>(work: Promise<Result<T>>): Promise<Result<T>> =>
+  untilStopped(work, currentStopSignal(), stoppedFailure);

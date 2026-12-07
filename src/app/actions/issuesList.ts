@@ -10,7 +10,9 @@ import {
 } from '../issuesList';
 import { fail, ok, rejected } from '../../domain/result';
 import { intakeSource, selectedIntake } from '../intakeFile';
+import { withoutStopSignal } from '../../backend/signInToken';
 import { settled } from '../settled';
+import { waitUnlessStopped } from '../untilStopped';
 import { dealFindings } from '../state';
 import type { Store } from '../store';
 import { hasWords, ImportPath, isPosition, NOT_IN_PREVIEW, recordedUndo } from './importParts';
@@ -135,6 +137,7 @@ export const PreviewIssuesList = defineAction({
   name: 'PreviewIssuesList',
   description: 'Preview without attaching the file, for example import issues --preview -f "C:/Deal/Issues.pdf"',
   confirms: false,
+  stoppable: true,
   input: z.union(sourceInputs),
   output: previewOutput,
   async run(store, input) {
@@ -168,15 +171,30 @@ async function applyList(store: Store, dealId: string, list: ReadIssuesList, sep
   });
 }
 
+/**
+ * #2009: The attachment is shared with the next apply, so it never takes the stop of the caller that started it. A
+ * failed attachment is dropped here, whichever caller is still waiting, so the next apply attaches again.
+ */
+type Retained = NonNullable<ReturnType<typeof previews.get>>;
+
+function sharedAttachment(store: Store, dealId: string, preview: Retained, file: IssuesPreview['file']) {
+  if (preview.extra.attachment) return preview.extra.attachment;
+  const attachment: ReturnType<Store['services']['docs']['attach']> = withoutStopSignal(
+    () => settled(() => store.services.docs.attach(dealId, file)),
+  ).then((result) => {
+    if (!result.ok && preview.extra.attachment === attachment) preview.extra.attachment = undefined;
+    return result;
+  });
+  preview.extra.attachment = attachment;
+  return attachment;
+}
+
 /** #1739: Reuse the exact file the preview read, including a consumed file grant. */
 async function attachPreview(store: Store, dealId: string, doc: ReadIssuesList['doc']) {
   const preview = previews.get(store, dealId);
-  const read = await preview?.pending;
+  const read = preview && await waitUnlessStopped(preview.pending);
   if (preview && read?.ok && read.value.doc.docId === doc.docId && read.value.doc.doc === doc.doc) {
-    const attached = preview.extra.attachment ??= settled(() => store.services.docs.attach(dealId, read.value.file));
-    const result = await attached;
-    if (!result.ok && preview.extra.attachment === attached) preview.extra.attachment = undefined;
-    return result;
+    return waitUnlessStopped(sharedAttachment(store, dealId, preview, read.value.file));
   }
   const places = await settled(() => store.services.docs.places(dealId, doc.docId));
   return places.ok && places.value.some((place) => !place.gone) ? ok(doc)
@@ -188,6 +206,7 @@ export const ApplyIssuesList = defineAction({
   name: 'ApplyIssuesList',
   description: 'Import an issues list, for example import issues -f "C:/Deal/Issues.pdf"',
   confirms: false,
+  stoppable: true,
   input: z.union([...sourceInputs, ApplyInput.strict()]),
   output: applyOutput,
   async run(store, input) {
