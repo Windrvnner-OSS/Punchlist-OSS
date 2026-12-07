@@ -3105,8 +3105,9 @@ export function nodeAi(o: AiOptions) {
       const wrong = '"verdict" is not "yes", "partly" or "no"';
       let reply: { verdict?: unknown; why?: unknown } | null;
       const refusal: Why = {};
-      const model = (await models()).standard;
+      let model: string;
       try {
+        model = (await models()).standard;
         const ask = { kind: 'addresses', model, system: JSON_ONLY, prompt, why: refusal } as const;
         reply = await askSentBack(ask, keys, (r) => !!verdictOf(r), wrong);
       } catch (e) { return failure(e, UNREACHED); }
