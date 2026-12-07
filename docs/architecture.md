@@ -294,6 +294,12 @@ When a request begins waiting, the host sends a `waitingForSignIn` frame with it
 one stderr notice while the request is pending. The shared-check wait cap still applies, and the connection's
 abort signal ends the wait.
 
+The same abort signal ends a stopped command's model calls. Each connector takes its call's signal from
+`callSignal` (`src/backend/signInToken.ts`): the call's time limit, ended early when the request it serves
+disconnects or the host shuts down. Background work runs outside the request and is not stopped. `MakeDealMemo` also
+passes the signal to the memo, which frees the deal at once, writes no further file after a stop, and lets a write
+already in flight finish first.
+
 For a ChatGPT or configured North account, `login --sso` starts a pending authorization and returns its link. A newer
 browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host saves the ChatGPT
 session (`local/account-session.json` in this PC's app folder, outside the shared folder) and renews it from the
