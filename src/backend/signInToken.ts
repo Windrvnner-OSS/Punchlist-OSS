@@ -155,6 +155,16 @@ export function runStoppable<T>(run: () => T, connection?: AbortSignal): T {
 export const withoutStopSignal = <T,>(run: () => T): T => stopScope.run(undefined, run);
 
 /**
+ * Runs `run` so that its model calls also end when the host stops (`host`), on top of any stop it inherits. Work that
+ * outlives a request (an effect, a round, an index job) ends with the host, never with that request alone (#2009).
+ */
+export function withHostStop<T>(host: AbortSignal | undefined, run: () => T): T {
+  if (!host) return run();
+  const current = currentStopSignal();
+  return withStopSignal(current ? AbortSignal.any([current, host]) : host, run);
+}
+
+/**
  * A model call's time limit, ended early when the command it serves is stopped (see `withStopSignal`). A DELETE is
  * cleanup of what the command stored, so it still goes out after a stop; skipped, it would leave the file behind.
  */

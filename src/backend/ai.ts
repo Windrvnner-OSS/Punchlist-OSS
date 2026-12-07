@@ -39,7 +39,7 @@
  */
 import { checklistWorkstream, workstreamOf } from '../domain/workstreams';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
-import { sleep as wait } from './sleep';
+import { sleep as wait, sleepUnlessStopped } from './sleep';
 import { personWrote } from '../domain/pastedQuestions';
 import { withoutDraftCredits } from './draftReply';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
@@ -58,7 +58,10 @@ import type {
 import { WORKSTREAMS, CHECK_REASON, type Finding, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import type { ToolMode } from './agent';
-import { trackBackground, withoutSignInRequest, withoutStopSignal, withSignInCap } from './signInToken';
+import {
+  trackBackground, withHostStop, withoutSignInRequest, withoutStopSignal, withSignInCap,
+} from './signInToken';
+import { stoppedNow } from './stopped';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder, usageWhenOn } from './usageRecorder';
@@ -269,6 +272,8 @@ export interface AiOptions {
   now?: () => number;
   /** how a failed or empty AI call is asked again (src/backend/retry.ts); the control file's values unless set, tests give short waits */
   retry?: RetryOptions;
+  /** aborted when the host stops: rounds start nothing more and their calls and waits end (#2009) */
+  stopping?: AbortSignal;
 }
 /**
  * The times two or more PCs share a deal's checks by. `lapse`: a PC seen doing nothing for this long has gone, and a PC
@@ -4772,6 +4777,8 @@ export function nodeAi(o: AiOptions) {
   const mine = new Map<string, Mine>();
   /** set once this backend closes */
   let closing = false;
+  /** the backend closes, or the host is stopping it: no round work starts and no wait goes on (#2009) */
+  const halted = () => closing || !!o.stopping?.aborted;
   /** this PC's own heartbeat, to tell a sleep from a long wait on the model: when it last beat, and last woke */
   const awake = { beat: nowMs(), woke: Number.NEGATIVE_INFINITY };
   /** a beat; a gap longer than a lapse since the last one was a sleep */
@@ -4785,7 +4792,8 @@ export function nodeAi(o: AiOptions) {
   (heart as { unref?: () => void }).unref?.();
   const preparing = new Set<string>();                                           // openings this PC is preparing now
   const background = new Set<Promise<unknown>>();
-  const later = (go: () => Promise<unknown>) => trackBackground(background, go);
+  // #2009: background work ends with the host
+  const later = (go: () => Promise<unknown>) => trackBackground(background, () => withHostStop(o.stopping, go));
   const observers = new Map<string, Observer>();
   const observerOf = (dealId: string) => {
     let ob = observers.get(dealId);
@@ -4963,7 +4971,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** this PC in round R; `merged`: the round it was in has just been merged into R, which `R.ids` may not show yet */
   async function join(dealId: string, R: RoundState, merged = false) {
-    if (closing) return;
+    if (halted()) return;
     const st = mine.get(dealId);
     if (st && st.round === R.def.id && !st.left) { if (st.rejoin) await renew(dealId, R); return; }
     if (st?.timer) clearInterval(st.timer);
@@ -4998,7 +5006,7 @@ export function nodeAi(o: AiOptions) {
     // Reopen when a merge changes the pieces. A background run then rereads both the deal and checklist.
     let x: Ctx | undefined;
     let xFor = -1;
-    while (!closing) {
+    while (!halted()) {
       // Account for a wake before reading the batch's view of the round (#823).
       const takenAt = beat();
       const { v, ob, touch } = await look(dealId); const R = v.rounds.get(roundId); if (!R || R.end) return 'ended';
@@ -5028,7 +5036,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** The PC's share of a round; what it returns when the share failed because nobody is signed in or out of reach. */
   async function shareOrRefuse(dealId: string, roundId: string) {
-    if (closing) return refusedClosing();
+    if (halted()) return refusedClosing();
     const st = mine.get(dealId)!;
     try {
       await inLane(dealId, () => share(dealId, roundId));
@@ -5038,7 +5046,7 @@ export function nodeAi(o: AiOptions) {
       if (e instanceof UnreadCheckRecords) return fail(e.refusal);
       if (unreachable(e)) return failure(e, '');
     }
-    return closing ? refusedClosing() : undefined;
+    return halted() ? refusedClosing() : undefined;
   }
   /**
    * A share that failed (most often, the model service cannot be reached). For the first two minutes it is tried again
@@ -5075,16 +5083,16 @@ export function nodeAi(o: AiOptions) {
     if (st.running) return st.running;
     // A queued watcher may run while a foreground request is waiting. Read its own context (#1739).
     const operation = kind === 'first' ? 'firstPass' : 'checkAll';
-    // #2009: the shared round serves every caller and the watcher, so it never takes a caller's stop
+    // #2009: the shared round serves every caller and the watcher, so it never takes a caller's stop, only the host's
     const round = () => inLane(dealId, () => logged(operation, dealId, () => share(dealId, st.round, false)));
-    const go = withoutStopSignal(round)
+    const go = withoutStopSignal(() => withHostStop(o.stopping, round))
       .then(() => serviceAnswered(st), (e) => failedShare(dealId, st, e));
     st.running = go.finally(() => { st.running = null; });
     return st.running;
   }
   /** The watcher: every few seconds, outside the lane. */
   async function tick(dealId: string) {
-    const st = mine.get(dealId); if (!st || st.ticking) return; st.ticking = true;
+    const st = mine.get(dealId); if (!st || st.ticking || halted()) return; st.ticking = true;
     try {
       const { v, ob, touch } = await look(dealId); const R = v.rounds.get(st.round); if (!R) return;
       if (R.end?.kind === 'merged') {
@@ -5339,7 +5347,7 @@ export function nodeAi(o: AiOptions) {
       const c0 = given ? ok(given.x) : await open(dealId); if (c0.ok) { const x = c0.value; given = { x, n: seen.get(dealId) ?? 0 };
         const quiet = !x.fresh.length && !x.list.some((it) => { const w = x.why(it); return w === 'new' || w === 'gone'; }) && !(x.first && x.list.some(x.stale)) && !x.reworded().length && !x.findings.some((f) => f.sources.some((src) => src.docId && !x.current.has(src.docId))) && !owedOf(await lines(dealId)).length;
         if (quiet) return { empty: true }; } }
-    if (closing) throw STALE;
+    if (halted()) throw STALE;
     const id = `r_${ulid()}_${me}`; preparing.add(id);                 // with this PC's id, so two PCs never open rounds of the same id
     await say(dealId, { opening: { id, kind, by: me, ...whoAmI() } });
     const timer = setInterval(() => void say(dealId, { opening: { id, kind, by: me, ...whoAmI() } }).catch(() => undefined), T.renew); (timer as { unref?: () => void }).unref?.();
@@ -5349,7 +5357,7 @@ export function nodeAi(o: AiOptions) {
       const pieces = await prepare(dealId, kind, x, marked, chosen);
       const { v, ob } = await look(dealId);
       // An opening can outlive close while its model call is in flight (#1609).
-      if (closing) throw STALE;
+      if (halted()) throw STALE;
       const rival = rivalOf(dealId, v, ob, kind, id, known);
       if (rival) { await say(dealId, { merged: { round: id, into: rival, extra: [] } }); return { yielded: rival, mine: pieces.length > 0 }; }
       if (!pieces.length && !marked.length) { await say(dealId, { done: { items: x.list.map((it) => it.id), docs: x.here, opening: id } }); return { empty: true }; }
@@ -5424,7 +5432,7 @@ export function nodeAi(o: AiOptions) {
         return withEarlier(outcome, before);
       };
       return withCheckContext(dealId, c0.value, async () => { for (;;) {
-        if (closing) return refusedClosing();
+        if (halted()) return refusedClosing();
         // A round nobody else is working is taken over, whoever started it, when this PC holds its documents: the same
         // rule as the look over deals (`holds`), so a round this PC took over in the background, or is running
         // itself, is not written off here
@@ -5476,7 +5484,7 @@ export function nodeAi(o: AiOptions) {
   /** deals this PC has indexed: a first pass runs once a deal's folders are indexed, so these are the deals it has run for */
   const indexed = new Set<string>();
   async function looseEnds() {
-    if (looking || outTooLong()) return; looking = true;
+    if (looking || outTooLong() || halted()) return; looking = true;
     try {
       for (const dealId of await dealIds()) {
         // once a run of the app, each deal's reports are swept
@@ -5524,6 +5532,9 @@ export function nodeAi(o: AiOptions) {
     dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items?: string[], restarts = 0,
   ): Promise<Result<CheckSummary>> {
     const mark = { stalled: false }; const r = await checkOnce(dealId, kind, mark, items);
+    // #2009: a stopped request ends with its stop's reason, and is not asked again
+    const stopped = r.ok ? undefined : stoppedNow();
+    if (stopped) return stopped;
     // a round that stalled under a check the person is still waiting on carries on by itself, as the first pass does, rather than
     // ending "could not finish" for the person to press again, by the same rule as the first pass; twice at most, so a check that cannot finish ends
     // it is asked again as it was asked: "the rest" stays the rest, and is refused as usual if the documents have changed since
@@ -5552,7 +5563,8 @@ export function nodeAi(o: AiOptions) {
       return withCheckContext(dealId, x, async () => {
       let want: string | undefined; let roundId: string | undefined; let first = true;
       for (;;) {
-        if (closing) return refusedClosing();
+        const ended = stoppedNow() ?? (halted() ? refusedClosing() : undefined);
+        if (ended) return ended;
         if (want && outTooLong()) { waitingOn.delete(dealId); keepNote(dealId, { wanted: want, kind }); return fail({ kind: 'rejected', message: NOT_STARTED }); }
         const { v, ob } = await look(dealId); await buryDead(dealId, v, ob, (R) => serves(R.def.kind, kind) && holds(dealId, R));   // a left round that does what was asked is finished, not paid for again
         const R = openRounds(v).find((r) => !r.end);
@@ -5566,7 +5578,7 @@ export function nodeAi(o: AiOptions) {
             want = `w_${ulid()}_${me}`;
             await say(dealId, { wanted: { id: want, kind, by: me, ...whoAmI() } });
           }
-          await sleep(poll);
+          await sleepUnlessStopped(poll, false);
           continue;
         }
         let b: Awaited<ReturnType<typeof begin>>;
@@ -5580,8 +5592,9 @@ export function nodeAi(o: AiOptions) {
         // yielded to another PC's round of the same kind, or (with no piece at all) nothing to do: look again
         if (b.empty) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
       }
-      if (closing) return refusedClosing();
-      const st = mine.get(dealId)!; try { await inLane(dealId, () => share(dealId, roundId!)); } catch (e) { await failedShare(dealId, st, e); }
+      if (halted()) return refusedClosing();
+      const st = mine.get(dealId)!;
+      try { await inLane(dealId, () => share(dealId, roundId!)); } catch (e) { await shareStopped(dealId, st, e); }
       return waitEnd(dealId, roundId!, kind, mark);
       });
     });
@@ -5589,7 +5602,8 @@ export function nodeAi(o: AiOptions) {
   async function waitEnd(dealId: string, roundId: string, kind: RoundKind, mark?: { stalled: boolean }): Promise<Result<CheckSummary>> {
     let id = roundId;
     for (;;) {
-      if (closing) return refusedClosing();
+      const ended = stoppedNow() ?? (halted() ? refusedClosing() : undefined);
+      if (ended) return ended;
       const { v, ob } = await look(dealId); const R = v.rounds.get(id);
       if (R?.end?.kind === 'merged') { id = R.end.into; continue; }
       if (R?.end?.kind === 'done') return ok(await summaryOf(dealId, v, R));
@@ -5606,8 +5620,15 @@ export function nodeAi(o: AiOptions) {
       }
       if (outTooLong() && othersIn(dealId, R, ob)) { keepNote(dealId, { round: id, kind }); return fail({ kind: 'rejected', message: NOT_SYNCING }); }
       if (!st || st.round !== id) await join(dealId, R);
-      await sleep(poll);
+      await sleepUnlessStopped(poll, false);
     }
+  }
+  /**
+   * #2009: a foreground share that its request's stop ended is no outage: this PC's claims are already let go, and the
+   * round's watcher takes the share up on its next look, with no retry wait. Any other failure is a failed share.
+   */
+  async function shareStopped(dealId: string, st: Mine, e: unknown) {
+    if (!stoppedNow()) await failedShare(dealId, st, e);
   }
   /** How a request that ended out of touch came out, once this PC is back in touch; told once. */
   async function endedNote(dealId: string): Promise<CheckState['ended']> {
@@ -5652,7 +5673,7 @@ export function nodeAi(o: AiOptions) {
     // a first pass is also when a deal's reports are swept, so a deal already checked, or a sweep that never
     // finished, is taken up
     firstPass: async (dealId: string) => {
-      const result = await settled(() => pass(dealId));
+      const result = await settled(() => withHostStop(o.stopping, () => pass(dealId)));
       if (result.ok) reportsSoon(dealId);
       return result;
     },
@@ -5666,7 +5687,8 @@ export function nodeAi(o: AiOptions) {
     answer: asRun('answer', service.answer), draft: asRun('draft', service.draft), reassess: asRun('reassess', service.reassess), dealBrief: asRun('dealBrief', service.dealBrief), memo: asRun('memo', service.memo!), layout: asRun('layout', service.layout!), issuesList: asRun('issuesList', service.issuesList!),
     // the first pass and the check are rounds, shared by the PCs on the deal (see `pass` and `request`); hearing responses is claimed, so no two PCs hear the same responses
     firstPass: entries.firstPass,
-    checkAll: (input: Parameters<typeof extras.checkAll>[0]) => settled(() => extras.checkAll(input)),
+    checkAll: (input: Parameters<typeof extras.checkAll>[0]) =>
+      settled(() => withHostStop(o.stopping, () => extras.checkAll(input))),
     responses: entries.responses,
     /** wait until nothing this PC started in the background is still running (for tests and an orderly close) */
     async settled() { for (;;) { const run = [...background, ...[...mine.values()].map((m) => m.running).filter(Boolean)]; if (!run.length) return; await Promise.allSettled(run); } },

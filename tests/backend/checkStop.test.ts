@@ -1,0 +1,113 @@
+// @vitest-environment node
+// #2009: a check of everything stops with the request that waits on it. The request ends at once with the stop's
+// reason; its batch in flight ends and lets go of only this PC's claims; what was written stays; the round itself goes
+// on, by this PC's watcher and by any other PC in it. A backend that is stopping ends its rounds' calls and waits.
+import { afterEach, expect, it, vi } from 'vitest';
+import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
+import { checkLines, deal, doc, itemsIn, Mem, OK, setup, val, type Call } from './reviewKit';
+
+const ITEMS = 120;
+const items = Array.from({ length: ITEMS }, (_, i) => ({ id: `c${i + 1}`, text: `Checklist point ${i + 1} on the loan` }));
+const timing = { watch: 20, renew: 20, lapse: 1000 };
+const opened: { close(): Promise<void> }[] = [];
+afterEach(async () => { await Promise.all(opened.splice(0).map((ai) => ai.close())); });
+
+/** A model whose calls answer at once until `hold` is set; a held call ends only when its stop aborts. */
+function heldModel() {
+  const state = { hold: false, held: 0 };
+  const wrap = (answer: (c: Call) => string | Promise<string>) => async (c: Call) => {
+    if (!state.hold) return answer(c);
+    state.held++;
+    const stop = currentStopSignal();
+    await new Promise<void>((done) => {
+      if (stop?.aborted) done();
+      stop?.addEventListener('abort', () => done(), { once: true });
+      // a call outside any stop is let go once the hold is lifted, as a slow reply that comes in
+      const lifted = setInterval(() => { if (!state.hold) { clearInterval(lifted); done(); } }, 5);
+    });
+    if (stop?.aborted) throw Object.assign(new Error(String(stop.reason?.message)), { code: 'unreachable' });
+    return answer(c);
+  };
+  return { state, wrap };
+}
+
+async function room(installId: string, shared: Mem, extra: object = {}) {
+  const recs = { d1: [doc(1, 'Credit Agreement.pdf')] };
+  const reply = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) });
+  const s = setup(reply, recs, {
+    shared, installId, timing, batch: 10, checklist: () => ({ broad: items, product: [], sector: [] }), ...extra,
+  });
+  opened.push(s.ai);
+  const model = heldModel();
+  s.svc.script = model.wrap(s.svc.script);
+  return { ...s, model };
+}
+
+const lines = (shared: Mem) => checkLines(shared);
+const resultsBy = (shared: Mem, pc: string) => lines(shared).filter((l) => l.item && l.result && l.pc === pc).length;
+
+it(`a stopped check of ${ITEMS} items ends at once, lets go of its claims and the round goes on`, async () => {
+  const shared = new Mem();
+  const a = await room('office', shared);
+  await deal(a.repo);
+  val(await a.ai.firstPass('d1'));
+  const before = resultsBy(shared, 'office');
+  const stop = new AbortController();
+  let afterTwo = 0;
+  const answer = a.svc.script;
+  a.svc.script = async (c) => { if (++afterTwo === 3) a.model.state.hold = true; return answer(c); };
+  const check = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await vi.waitFor(() => expect(a.model.state.held).toBe(1));
+  const written = resultsBy(shared, 'office');
+  const claimed = lines(shared).filter((l) => l.claim).flatMap((l) => l.claim.keys);
+  stop.abort(new Error('The caller went away'));
+  const r = await check;
+  expect(r).toEqual({ ok: false, error: { kind: 'failed', message: 'The caller went away' } });
+  // what the two answered batches wrote stays; the held batch let go of its claim; nobody left or wrote it off
+  expect(written).toBeGreaterThan(before);
+  expect(resultsBy(shared, 'office')).toBe(written);
+  const log = lines(shared);
+  const released = log.filter((l) => l.release).flatMap((l) => l.release.keys);
+  expect(released).toEqual(expect.arrayContaining(claimed));
+  expect(log.some((l) => l.left || l.abandoned)).toBe(false);
+  // the round carries on in the background, outside the stopped request, and gets to its end
+  a.model.state.hold = false;
+  await vi.waitFor(() => expect(lines(shared).some((l) => l.done?.round)).toBe(true), { timeout: 5000 });
+});
+
+it('a second PC in the round still gets its result when the first PC\'s request stops', async () => {
+  const shared = new Mem();
+  const a = await room('office', shared);
+  const b = await room('home', shared, { repo: a.repo });
+  await deal(a.repo);
+  val(await a.ai.firstPass('d1'));
+  const stop = new AbortController();
+  a.model.state.hold = true;
+  const first = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await vi.waitFor(() => expect(a.model.state.held).toBeGreaterThan(0));
+  const second = b.ai.checkAll({ dealId: 'd1', deep: true });
+  stop.abort(new Error('The caller went away'));
+  expect((await first).ok).toBe(false);
+  a.model.state.hold = false;
+  const outcome = await second;
+  const summary = val(outcome);
+  expect(summary.itemsInRound).toBe(ITEMS);
+});
+
+it('a backend that is stopping ends a round\'s calls and waits, and starts no new round', async () => {
+  const shared = new Mem();
+  const stopping = new AbortController();
+  const a = await room('office', shared, { stopping: stopping.signal });
+  await deal(a.repo);
+  val(await a.ai.firstPass('d1'));
+  a.model.state.hold = true;
+  const check = a.ai.checkAll({ dealId: 'd1', deep: true });
+  await vi.waitFor(() => expect(a.model.state.held).toBeGreaterThan(0));
+  stopping.abort(new Error('The host is stopping'));
+  expect((await check).ok).toBe(false);
+  await a.ai.settled();
+  expect((await a.ai.checkAll({ dealId: 'd1', deep: true })).ok).toBe(false);
+  // the batch in flight let go of its claim; no result was written for it
+  const log = lines(shared);
+  expect(log.filter((l) => l.release).length).toBe(log.filter((l) => l.claim).length);
+});
