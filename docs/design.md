@@ -1,55 +1,81 @@
 # Command-line design
 
-`punchlist` is the public interface. `punchlist --version` prints the installed CLI version.
-`punchlist --help` lists the commands, and `punchlist <command> --help` explains
-its arguments and flags. The same command names, inputs, and defaults work from a terminal or a script.
+The command line is the app today. A graphical interface is in development.
+
+`punchlist` is the public interface.
+
+- `punchlist --version` prints the installed CLI version.
+- `punchlist --help` lists the commands.
+- `punchlist <command> --help` explains one command's arguments and flags.
+
+A terminal and a script use the same command names, inputs and defaults.
 
 ## Names and results
 
-- Each public catalog entry is reachable through one typed name in `src/app/typedNames.ts`. Names have at most two
-  words, and a noun usually works in its singular or plural form.
-- Use plain en-US text and the generic service name from the control file. List real actions, required fields and
-  refusals in command help. Keep document and record wording verbatim in results.
-- `open` remembers a deal for later invocations. `--deal` selects one only for the current command. Numbered deals
-  never silently point at different records. Where a name is ambiguous, return the matches and their identifiers.
-- Paginated reads name how much is available and accept `--page`. `--format json` writes the structured result,
-  including permanent identifiers and revisions where the command returns them. Scripts use those rather than
-  matching text output.
-- Exit status `0` means success, `1` a refusal or failure, `2` invalid usage, and `3` approval is required.
-- Without a selected deal, `conflicts` lists firm checklist conflicts. With a deal, it includes that
-  deal's conflicts as well.
+- Each public catalog entry has one typed name in `src/app/typedNames.ts`. A name has at most two words. A noun
+  usually works in its singular or plural form.
+- Output is plain en-US text. It uses the generic service name from the control file.
+- Command help lists the real actions, required fields and refusals.
+- Results keep document and record wording verbatim.
+- `open` remembers a deal for later invocations. `--deal` selects a deal for the current command only.
+- A numbered deal never silently points at a different record. If a name is ambiguous, the command returns the
+  matches and their identifiers.
+- A paginated read says how much is available and accepts `--page`.
+- `--format json` writes the structured result. It includes permanent identifiers and revisions where the command
+  returns them. Scripts should use those, not match text output.
+- Exit status: `0` success, `1` refusal or failure, `2` invalid usage, `3` approval required.
+- `conflicts` without a selected deal lists firm checklist conflicts. With a deal, it lists that deal's conflicts
+  too.
 - Finding reads and `items --standing` show linked questions in `asked`, with their IDs, numbers and statuses.
-  Checklist standing also includes each item's section and subsection when the item has those headings.
+  Checklist standing also shows each item's section and subsection when it has them.
 
 ## Writes and approval
 
-Question references in writes accept the number shown by `questions` or the permanent ID. If a number matches
-more than one question, use the permanent ID. A command sends submitted arguments or file contents to the host.
-A write can pass `--base <rev>` to notice if a record, including a deal, changed after it was read.
-For `edit findings`, give only the fields to change. The CLI reads the finding and fills in the other fields.
-Its `--base <JSON>` takes a snapshot with `title`, `workstream`, and `body` instead of a revision.
-The host keeps changes to untouched fields and refuses conflicting changes to the same field.
-Actions that need approval first describe what would change and return a receipt.
-A separate `--approve <receipt>` call sends approval. Deal deletion also requires typing the deal name exactly.
-An approval is not permission to write over changes made after the preview.
+Question references in a write take the number shown by `questions` or the permanent ID. If a number matches more
+than one question, use the permanent ID.
 
-Successful writes that can be reversed return an operation identifier for `undo`. Use `status` to inspect pending
-work and `retry` or `discard` with its operation identifier. Records and operations are saved before success is
-returned. `add deals`, `add questions`, and `add findings` also return the new record's permanent `id`.
-`add questions` returns its assigned `number`.
+The CLI sends the arguments or file contents you submit to the host.
 
-Unsent text is kept on this PC: `keep text <target> <text>` saves it, `texts` reads every kept text in full with
-whether its record changed since, and `discard texts <target>` returns what it removes. `status` lists notices with
-their numbers and actions. `dismiss notices <number>` clears a notice, including a kept one, and `run notices
-<intent id>` runs the action it offers, once. `status` also lists each firm checklist list with who brought it in,
-when, and how many versions it has.
+`--base <rev>` makes a write notice if a record, including a deal, changed after you read it.
+
+`edit findings` takes only the fields to change. The CLI reads the finding and fills in the rest. Its
+`--base <JSON>` takes a snapshot with `title`, `workstream` and `body` instead of a revision. The host keeps
+changes to untouched fields and refuses conflicting changes to the same field.
+
+An action that needs approval first describes what would change and returns a receipt. A separate
+`--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval
+does not allow overwriting changes made after the preview.
+
+A write that can be reversed returns an operation identifier for `undo`. `status` shows pending work. `retry` and
+`discard` take its operation identifier.
+
+Records and operations are saved before a command reports success. `add deals`, `add questions` and `add findings`
+also return the new record's permanent `id`. `add questions` returns its assigned `number`.
+
+### Kept text and notices
+
+Text you have not sent stays on this PC.
+
+- `keep text <target> <text>` saves it.
+- `texts` reads every kept text in full and says whether its record changed since.
+- `discard texts <target>` removes it and returns what it removed.
+
+`status` lists notices with their numbers and actions.
+
+- `dismiss notices <number>` clears a notice, including a kept one.
+- `run notices <intent id>` runs the action a notice offers, once.
+
+`status` also lists each firm checklist list with who brought it in, when, and how many versions it has.
 
 ## Deal memory
 
-`memory` reads every topic in the selected deal, and `memory <topic>` reads just that topic. Text output numbers
-all lines, including non-bullet lines, without numbering the empty line after a final line break. JSON output
-keeps the original Markdown. Both formats show the deal revision (`rev`). `deals <deal>` includes the full
-memory array.
+`memory` reads every topic in the selected deal. `memory <topic>` reads one topic.
+
+- Text output numbers every line, including non-bullet lines. It does not number the empty line after a final line
+  break.
+- JSON output keeps the original Markdown.
+- Both formats show the deal revision (`rev`).
+- `deals <deal>` includes the full memory array.
 
 ```sh
 punchlist edit memory parties --text "# Deal parties"
@@ -59,23 +85,36 @@ punchlist edit parties 2 --role Target --name "North-West Holdings" --note "Acqu
 punchlist remove parties 2
 ```
 
-`remove parties` asks for approval first and prints a receipt, which `--approve <receipt>` accepts; Undo restores the party.
-`edit memory` replaces a topic in full. Party commands write one `- Role: Name` bullet, with an optional ` — note`.
-Only a bullet line can be edited or removed by number. A role cannot contain `: `, and a name cannot contain
-` — ` or end in ` —`, since those strings can be read as the start of the name or note. Adding or editing a party
-with the Counterparty or Target role fills the corresponding deal field only if it is the empty string.
-Role matching ignores case, accents,
-and edge spaces, but keeps inner spaces significant. Pass the revision from your last read as `--base <rev>`
-when writing. If the deal has changed, the write is refused. Read the topic again before retrying. Each write
-and its field fill can be undone together.
+`edit memory` replaces a topic in full.
 
-`look up` searches the selected deal's documents for its sponsor, parties, and deal details. The lookup also starts
-automatically when a new deal's documents are indexed. The first automatic check starts after the lookup ends.
-The lookup appends new parties with verified sources to `parties`. It appends deal information and reasons for
-citation or format refusals to `details`, keeping existing text and skipping identical sections. If no documents
-were read, it says so and writes nothing.
-When the lookup changes memory, use `undo <undoOpId>` to take back both topic changes together. Run `look up` again
-to retry a failure shown in `status` for the selected deal. Run `check` separately to recheck the checklist.
+Party commands write one `- Role: Name` bullet, with an optional ` — note`.
+
+- Only a bullet line can be edited or removed by number.
+- A role cannot contain `: `.
+- A name cannot contain ` — ` or end in ` —`. Those strings could be read as the start of the name or note.
+- Adding or editing a party with the Counterparty or Target role fills the matching deal field, but only if that
+  field is the empty string.
+- Role matching ignores case, accents and edge spaces. Inner spaces count.
+
+`remove parties` asks for approval first and prints a receipt. Accept it with `--approve <receipt>`. `undo`
+restores the party. Each write and its field fill can be undone together.
+
+When you write, pass the revision from your last read as `--base <rev>`. If the deal has changed, the write is
+refused. Read the topic again before you retry.
+
+### Look up
+
+`look up` searches the selected deal's documents for its sponsor, parties and deal details.
+
+- It also starts by itself when a new deal's documents are indexed. The first automatic check starts after the
+  lookup ends.
+- It appends new parties with verified sources to `parties`.
+- It appends deal information, and the reasons for citation or format refusals, to `details`. Existing text stays.
+  Identical sections are skipped.
+- If no documents were read, it says so and writes nothing.
+- When it changes memory, `undo <undoOpId>` takes back both topic changes together.
+- To retry a failure shown in `status` for the selected deal, run `look up` again.
+- `look up` does not recheck the checklist. Run `check` for that.
 
 `check` checks the whole deal. `check <item>...` checks only the checklist items named by id (see `items`), again and
 in full, the way `check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
@@ -85,33 +124,47 @@ by name, and `--deep` or `--only-left` with items is refused.
 
 ## Host lifecycle
 
-`stop host` stops accepting work, waits for pending writes to be saved, and stops the local host.
-The next command that needs a host starts one. Add `--restart` to start the current build immediately or use
-the compatible replacement if another caller already started one. Both forms report a no-op if no host is running
-or if a stop is already in progress. A host with a different catalog wire version can still be stopped if it
-supports the lifecycle request.
+`stop host` stops accepting work, waits for pending writes to be saved, then stops the local host. The next command
+that needs a host starts one.
 
-`add unresolved` shows new questions, proposed links with their fingerprints, and any points still needing Retry.
-One confirmation applies the whole batch. Use `--preview` to see the same lists without starting an apply.
-`retry unresolved` takes the keys in `out` and searches again. When retrying before applying, send the preview’s
-`points` and `links` so the retry preserves them. When retrying after applying, pass an empty points list and only
-the failed keys.
+- `stop host --restart` starts the current build right away. If another caller already started a compatible
+  replacement, it uses that one.
+- Both forms report a no-op if no host is running or a stop is already in progress.
+- A host with a different catalog wire version can still be stopped, if it supports the lifecycle request.
+
+### Unresolved points
+
+`add unresolved` shows new questions, proposed links with their fingerprints, and any points that still need
+`retry unresolved`. One confirmation applies the whole batch. `--preview` shows the same lists without starting an
+apply.
+
+`retry unresolved` takes the keys in `out` and searches again.
+
+- Retrying before an apply: send the preview's `points` and `links`, so the retry keeps them.
+- Retrying after an apply: pass an empty points list and only the failed keys.
 
 ## Sign-in and files
 
-`login` reads a key through hidden input or stdin, never from an argument. A provider that uses account
-authorization can be selected with `login --sso`. For ChatGPT and configured North accounts, open the returned link
-and use `login --callback` to enter the final browser address if loopback cannot reach the host. The link and the
-address work once, within 10 minutes, and only on the host that issued the link; if that host stopped, run
-`login --sso` again. Keys and callback URLs never appear in command results. `login --logout` signs out and removes a
-saved ChatGPT account sign-in.
+`login` reads a key through hidden input or stdin, never from an argument.
 
-If a command pauses because its credential was refused or expired, it prints one line on stderr. Run `punchlist login`
-in another terminal to let the command continue, or press Ctrl-C to stop waiting. `login --status` reports `waiting`
-while requests wait for new credentials. A failed renewal releases the pending command with a signed-out failure.
-Commands started while signed out do not wait.
+- `login --sso` selects account authorization, for providers that use it.
+- For ChatGPT and configured North accounts, open the link it returns. If loopback cannot reach the host, enter the
+  final browser address with `login --callback`.
+- The link and the address work once, within 10 minutes, and only on the host that issued the link. If that host
+  stopped, run `login --sso` again.
+- Keys and callback URLs never appear in command results.
+- `login --logout` signs out and removes a saved ChatGPT account sign-in.
 
-A path passed to the CLI for file intake is read by the caller. The host consumes a one-use file grant before
-applying the operation. File-producing commands accept paths explicitly, and source reads can return paths, file
-URLs, page
-counts, or native spreadsheet coordinates and formatting.
+If a command pauses because its credential was refused or expired, it prints one line on stderr.
+
+- Run `punchlist login` in another terminal and the command continues.
+- Press Ctrl-C to stop waiting.
+- `login --status` reports `waiting` while requests wait for new credentials.
+- If renewal fails, the pending command ends with a signed-out failure.
+- A command started while signed out does not wait.
+
+For file intake, the caller reads the path you pass to the CLI. The host consumes a one-use file grant before it
+applies the operation.
+
+Commands that produce files take paths explicitly. Source reads can return paths, file URLs, page counts, or native
+spreadsheet coordinates and formatting.
