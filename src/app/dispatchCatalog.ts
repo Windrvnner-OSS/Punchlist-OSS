@@ -295,10 +295,12 @@ async function retryOperation(
 }
 
 /**
- * #2009: Guarded workflows whose approved run makes model calls. They run under the stop scope of the request that
- * runs them (the confirming one, or the first when nothing needs approval), once, here, not in each workflow.
+ * #2009: Guarded workflows that make model calls, in the approved run (draft all) or in preparing the receipt (the
+ * Q&A import reads the file's layout). The run goes under the stop scope of the request that runs it (the confirming
+ * one, or the first when nothing needs approval), and the preparation under the request that prepares it, once, here,
+ * not in each workflow.
  */
-const stoppableWorkflows = new Set(['DraftAll', 'ApplyQaImport', 'ApplyUnresolved']);
+const stoppableWorkflows = new Set(['DraftAll', 'ApplyQaImport']);
 
 async function guardHostedRequest(
   store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry,
@@ -319,7 +321,8 @@ async function guardHostedRequest(
   if (entry.name === 'DraftAll') return previewDraftBatch(store, (input as { dealId: string }).dealId, receipts);
   const handler = guardedWorkflows.get(entry.name);
   if (!handler) return fail(notFound('Catalog entry not found', entry.name));
-  const prepared = await handler(store, input, submissionId, base === undefined ? undefined : { base });
+  const prepare = () => handler(store, input, submissionId, base === undefined ? undefined : { base });
+  const prepared = await (stoppable ? runStoppable(prepare) : prepare());
   if (!prepared.ok) return prepared;
   if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
   if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
