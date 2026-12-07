@@ -26,7 +26,9 @@ async function firstPass(answer: (c: Call) => object, list: typeof ESG, parties:
   const s = setup(answer, { d1: [BUYER, TARGET] }, { checklist: () => list });
   await deal(s.repo);
   if (parties !== null) await withParties(s.repo, parties);
-  return { result: val(await s.ai.firstPass('d1')), calls: s.calls };
+  const result = val(await s.ai.firstPass('d1'));
+  const need = val(await s.ai.checklist('d1')).map((row) => row.need ?? '').join('\n');
+  return { result, calls: s.calls, need };
 }
 
 async function withParties(repo: Parameters<typeof deal>[0], text: string) {
@@ -38,8 +40,9 @@ async function withParties(repo: Parameters<typeof deal>[0], text: string) {
 describe('party scoping in the check', () => {
   it('leaves an item a gap when the only document cited is about another party, naming it', async () => {
     const buyerOnly = okOn((c) => [{ doc: tag(c, BUYER), about: HALBERD }]);
-    const { result, calls } = await firstPass(buyerOnly, ESG);
+    const { result, calls, need } = await firstPass(buyerOnly, ESG);
     expect(result.gaps).toEqual([{ title: 'ESG policies and reporting' }]);
+    expect(need).toContain(`halberd_esg_investing_framework.pdf (${HALBERD})`);
     const check = calls.find((c) => c.prompt.includes('Add "where"'))!;
     expect(check.prompt).toContain('A document about another party does not satisfy an item about the target.');
     expect(check.prompt).toContain('"about"');
@@ -53,6 +56,20 @@ describe('party scoping in the check', () => {
   it('keeps an item that names the buyer satisfied by the buyer’s document', async () => {
     const buyerOnly = okOn((c) => [{ doc: tag(c, BUYER), about: HALBERD }]);
     expect((await firstPass(buyerOnly, BUYER_ITEM)).result.gaps).toEqual([]);
+  });
+
+  it('ignores a citation that cannot be placed: a target document on a page it lacks does not count', async () => {
+    const missingPage = (c: Call) => ({
+      items: itemsIn(c).map((it) => ({
+        id: it.tag,
+        result: 'ok',
+        where: [
+          { doc: tag(c, BUYER), page: 2, quote: 'Words from the document.', about: HALBERD },
+          { doc: tag(c, TARGET), page: 9999, quote: 'Words from the document.', about: AURORA },
+        ],
+      })),
+    });
+    expect((await firstPass(missingPage, ESG)).result.gaps).toEqual([{ title: 'ESG policies and reporting' }]);
   });
 
   it('asks again when a cited place has no party label, and uses the corrected reply', async () => {

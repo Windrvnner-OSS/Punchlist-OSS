@@ -19,7 +19,7 @@ function partiesOf(parties: string): Party[] {
 /** whether `text` has `phrase` as whole words: "buyers" does not hold "buyer" */
 function hasWord(text: string, phrase: string): boolean {
   const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'u').test(text);
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escaped}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(text);
 }
 
 const targetOf = (list: Party[]) => list.find((p) => namesMatch(p.role, TARGET_ROLE));
@@ -78,11 +78,13 @@ export function outOfScopeNeed(parties: string, itemText: string, others: OtherP
 }
 
 /**
- * Why an "ok" cannot be used yet: a cited place with no "about" at all. An empty list, or a name off the parties list,
- * says the document is about none of the parties (a market study), and stands.
+ * Why an "ok" cannot be used yet: a cited place whose "about" is missing or not names. An empty list, or a name
+ * off the parties list, says the document is about none of the parties (a market study), and stands.
  */
 export function labelProblem(places: Place[]): string | undefined {
-  const unlabelled = places.filter((place) => typeof place.about !== 'string' && !Array.isArray(place.about));
+  const names = (about: unknown) => typeof about === 'string'
+    || (Array.isArray(about) && about.every((x) => typeof x === 'string'));
+  const unlabelled = places.filter((place) => !names(place.about));
   if (!unlabelled.length) return undefined;
   return 'Each place in "where" needs "about": the parties from the Deal parties list that its document is about, '
     + `or [] when it is about none of them. Missing for: ${unlabelled.map((place) => place.doc).join(', ')}.`;

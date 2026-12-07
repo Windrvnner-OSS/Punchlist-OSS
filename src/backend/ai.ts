@@ -2377,9 +2377,12 @@ export function nodeAi(o: AiOptions) {
    * item about the target.
    */
   function scopeSeen(
-    it: ChecklistItem, cited: Cited[], sent: Sent[], scope: NonNullable<CheckHow['scope']>,
+    it: ChecklistItem, cited: Cited[], unplaced: number[] | undefined, sent: Sent[],
+    scope: NonNullable<CheckHow['scope']>,
   ): Seen | undefined {
-    const places = (listOf(cited) as Cited[]).flatMap((c) => {
+    // only places that were found in their documents count: `fit` left the others out of the saved evidence
+    const places = (listOf(cited) as Cited[]).flatMap((c, i) => {
+      if (unplaced?.includes(i + 1)) return [];
       const s = sentAs(c?.doc ?? c?.document, sent, where);
       return s ? [{ doc: s.rec.name, about: (c as { about?: unknown }).about }] : [];
     });
@@ -2430,9 +2433,9 @@ export function nodeAi(o: AiOptions) {
       if (!it || out.has(it.id)) continue;
       const result = word(r.result);
       if (result === 'ok') {
-        const scoped = !quick && scope && scopeSeen(it, r.where as Cited[], sent, scope);
-        if (scoped) { out.set(it.id, scoped); continue; }
         const { sources: where, unplaced } = await fitConfirmed('', r.where as Cited[], sent, false);
+        const scoped = !quick && scope && scopeSeen(it, r.where as Cited[], unplaced, sent, scope);
+        if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline's pages are the model's reading of a change: alone they never settle an item
         if (!quick && where.length && where.every((x) => x.reading)) {
           const need = `a document of this deal that shows it, not only a blackline: ${it.text}`;

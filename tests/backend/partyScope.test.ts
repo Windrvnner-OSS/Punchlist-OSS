@@ -37,6 +37,9 @@ describe('itemSubject', () => {
     expect(itemSubject(parties, 'Targeted capex plan')).toBe('Acme Corp');
     expect(itemSubject(parties, 'The buyer’s funding')).toBe('Zed Capital');
   });
+  it('keeps a word whole when its script uses combining marks', () => {
+    expect(itemSubject('- Target: Acme\n- Buyer: का', 'काका ESG')).toBe('Acme');
+  });
   it('is not decided when an item names several parties', () => {
     expect(itemSubject(PARTIES, 'Contracts between the buyer and the seller')).toBeUndefined();
   });
@@ -82,6 +85,10 @@ describe('labelProblem', () => {
     const why = labelProblem(places);
     expect(why).toContain('"about"');
     expect(why).toContain('b.pdf');
+  });
+  it('asks again for a malformed label: an array that holds anything but names', () => {
+    expect(labelProblem([{ doc: 'a.pdf', about: [null] }])).toContain('a.pdf');
+    expect(labelProblem([{ doc: 'a.pdf', about: [{ party: 'Buyer' }] }])).toContain('a.pdf');
   });
   it('accepts labels from the list, an empty list, or a name off the list (a market study about none of them)', () => {
     const places = [
