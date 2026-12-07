@@ -132,7 +132,17 @@ describe('the check everything action', () => {
     const at = '2026-11-09T16:00:00.000Z';
     const sample = { size: 10, overturned: 2 };
     const unchecked = { items: 3, findings: 1 };
-    const summary = { at, sample, unchecked, offerDeep: true, checklistItems: 20, itemsInRound: 20, findingsInRound: 12, toReassess: 2, newFindings: 0 };
+    const summary = {
+      at,
+      sample,
+      unchecked,
+      offerDeep: true,
+      checklistItems: 20,
+      itemsInRound: 20,
+      findingsInRound: 12,
+      toReassess: 2,
+      newFindings: 0,
+    };
     const made = make({ ai: { checkAll: async () => ok(summary) } });
     const { store } = made;
     const dealId = await emptyDeal(made);

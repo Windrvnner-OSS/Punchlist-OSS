@@ -531,11 +531,27 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const offerDeep = !!sample && sample.size > 0 && sample.overturned / sample.size > 0.2;
     // a check that could not check everything does not count as one: the date stays where it was
     // what it left out is remembered, so the page can offer to check only that; the mock's documents never change
-    if (want.unchecked && (want.unchecked.items || want.unchecked.findings)) { mockChecked.set(i.dealId, { ...(mockChecked.get(i.dealId) ?? { at: null, offerDeep: null }), left: { ...want.unchecked, at, changed: false } }); return { at: null, checklistItems: 0, itemsInRound: 0, findingsInRound: open.length, toReassess, newFindings: 0, sample, offerDeep, unchecked: want.unchecked, ...(want.unread?.length ? { unread: want.unread } : {}) }; }
+    const counts = {
+      checklistItems: 0,
+      itemsInRound: 0,
+      findingsInRound: open.length,
+      toReassess,
+      newFindings: 0,
+      sample,
+      offerDeep,
+    };
+    if (want.unchecked && (want.unchecked.items || want.unchecked.findings)) {
+      const left = { ...want.unchecked, at, changed: false };
+      mockChecked.set(i.dealId, { ...(mockChecked.get(i.dealId) ?? { at: null, offerDeep: null }), left });
+      const unread = want.unread?.length ? { unread: want.unread } : {};
+      return { at: null, ...counts, unchecked: want.unchecked, ...unread };
+    }
     // a folder in the data room this PC could not open and no PC has read: not complete, so the date stays
-    if (want.unread?.length) return { at: null, checklistItems: 0, itemsInRound: 0, findingsInRound: open.length, toReassess, newFindings: 0, sample, offerDeep, unchecked: { items: 0, findings: 0 }, unread: want.unread };
+    if (want.unread?.length) {
+      return { at: null, ...counts, unchecked: { items: 0, findings: 0 }, unread: want.unread };
+    }
     mockChecked.set(i.dealId, { at, offerDeep: offerDeep ? sample : null, left: null });
-    return { at, checklistItems: 0, itemsInRound: 0, findingsInRound: open.length, toReassess, newFindings: 0, sample, offerDeep, unchecked: { items: 0, findings: 0 } };
+    return { at, ...counts, unchecked: { items: 0, findings: 0 } };
   }); },
   checked: async (dealId) => ok(mockChecked.get(dealId) ?? { at: null, offerDeep: null }),
   progress: (dealId) => settled(async () => {

@@ -41,7 +41,12 @@ it('rechecking 3 chosen items of 2,000 judges only those 3 and changes nothing e
   const callsBefore = s.agentCalls.length;
   const askedBefore = s.calls.length;
   const result = val(await s.ai.checkAll({ dealId: 'd1', items: chosen }));
-  expect(result).toMatchObject({ checklistItems: 2000, itemsInRound: 3, findingsInRound: 0, unchecked: { items: 0, findings: 0 } });
+  expect(result).toMatchObject({
+    checklistItems: 2000,
+    itemsInRound: 3,
+    findingsInRound: 0,
+    unchecked: { items: 0, findings: 0 },
+  });
   // only the chosen items were read, the gap among them (point 20) searched for again on unchanged documents
   const asked = [...s.agentCalls.slice(callsBefore), ...s.calls.slice(askedBefore)];
   expect(numbersIn(asked)).toEqual(new Set([7, 20, 1999]));

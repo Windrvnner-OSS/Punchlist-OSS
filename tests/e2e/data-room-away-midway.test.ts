@@ -18,7 +18,9 @@ describe('a data room that cannot be reached for a while', () => {
     expect(recs(A, dealId).length).toBe(N_DOCS); expect(saidLeft(A)).toBe(false);
     back(vdr); replies = NaN;
     const rest = val(await A.backend.ai.checkAll!({ dealId, only: 'left' })); await A.backend.idle();   // "Check the N left out"
-    expect(rest.itemsInRound).toBe(left); expect(rest.at).not.toBeNull(); expect(rest.unchecked).toEqual({ items: 0, findings: 0 });
+    expect(rest.itemsInRound).toBe(left);
+    expect(rest.at).not.toBeNull();
+    expect(rest.unchecked).toEqual({ items: 0, findings: 0 });
     expect(await tally(A, dealId)).toEqual({ satisfied: N_ITEMS });
     await A.backend.close();
   }, 600000);

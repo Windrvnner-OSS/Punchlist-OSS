@@ -89,7 +89,17 @@ function countingCheck(made: { store: Store }, seen: unknown[] = []) {
     const checklist = await made.store.services.ai.checklist!(input.dealId);
     const open = dealFindings(made.store.get(), input.dealId).filter((finding) => finding.status === 'open');
     const items = checklist.ok ? checklist.value.length : -1;
-    return { ok: true, value: { ...SUMMARY, checklistItems: items, itemsInRound: items, findingsInRound: open.length, toReassess: open.length, newFindings: 0 } };
+    return {
+      ok: true,
+      value: {
+        ...SUMMARY,
+        checklistItems: items,
+        itemsInRound: items,
+        findingsInRound: open.length,
+        toReassess: open.length,
+        newFindings: 0,
+      },
+    };
   };
 }
 
@@ -114,7 +124,11 @@ describe('the check everything action', () => {
     const result = await CheckEverything.run(made.store, { dealId });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value).toMatchObject({ itemsInRound: rows.ok ? rows.value.length : -1, findingsInRound: open, toReassess: open });
+    expect(result.value).toMatchObject({
+      itemsInRound: rows.ok ? rows.value.length : -1,
+      findingsInRound: open,
+      toReassess: open,
+    });
     expect(result.value.newFindings).toBe(0);
     expect(typeof result.value.at).toBe('string');
     expect(made.store.get().checks[dealId].busy).toBeUndefined();

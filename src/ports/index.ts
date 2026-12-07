@@ -356,7 +356,10 @@ export interface CheckSummary {
   sample: { size: number; overturned: number } | null;
   offerDeep: boolean;
   unchecked?: { items: number; findings: number };
-  /** folders in the data room this PC could not open and no PC has read, as paths inside their deal folder: while there are any the check is not complete */
+  /**
+   * folders in the data room this PC could not open and no PC has read, as paths inside their deal folder:
+   * while there are any the check is not complete
+   */
   unread?: string[];
 }
 /** `at` is null until everything has been checked once. `offerDeep` is the spot check that overturned more than one in five, if the last check was a quick one and it did. */
