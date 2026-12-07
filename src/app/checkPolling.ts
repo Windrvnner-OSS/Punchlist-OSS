@@ -1,5 +1,6 @@
 import { serves, type RoundKind } from '../domain/checkRounds';
 import type { CheckState } from '../ports';
+import { withoutStopSignal } from '../backend/signInToken';
 import type { Store } from './store';
 
 type ManualKind = Exclude<RoundKind, 'first'>;
@@ -67,6 +68,7 @@ export class CheckPolling {
     }
     const kind = wanted.values().next().value!;
     wanted.delete(kind);
-    store.track(store.checkEverything(dealId, kind === 'deep', kind === 'rest'));
+    // #2009: a round started from a finished check's poll must outlive the request that polled
+    store.track(withoutStopSignal(() => store.checkEverything(dealId, kind === 'deep', kind === 'rest')));
   }
 }

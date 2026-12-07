@@ -1,0 +1,94 @@
+// @vitest-environment node
+// #2009: work a stoppable request starts that must outlive it (an index run, a folder look, an automatic lookup, a
+// check round it triggered) runs with no stop scope, so a caller stop leaves it running.
+import { expect, it, vi } from 'vitest';
+import { CheckPolling } from '../../src/app/checkPolling';
+import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
+import { freshenOutcome } from '../../src/app/folderWatch';
+import { indexCommittedFolders, watchIndexing } from '../../src/app/indexing';
+import { startAutomaticKeyInformation } from '../../src/app/actions/lookUpKeyInformation';
+import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
+import { ok } from '../../src/domain/result';
+import { make } from './dealKit';
+
+const folder = { path: 'C:/Deals/Proseware', label: 'Data room', files: 120, size: '1 MB' };
+const progress = { folders: [{ ...folder, indexed: 120, reviewed: 0 }], log: [], done: true };
+const docList = Array.from({ length: 120 }, (_, index) => ({
+  docId: `doc_${index}`, name: `Room document ${index}.pdf`, folder: '', pages: 1,
+}));
+
+/** Runs `start` as a stoppable request whose caller has already gone, and hands back what the work saw. */
+function underStoppedCaller(start: () => unknown) {
+  const caller = new AbortController();
+  caller.abort(new Error('The connection closed'));
+  withStopSignal(caller.signal, start);
+}
+
+async function readyDeal(overrides: Parameters<typeof make>[0]) {
+  const made = make({ docs: { list: async () => ok(docList), poll: async () => ok(progress) }, ...overrides });
+  await made.store.boot();
+  const created = await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [folder] });
+  if (!created.ok || !created.value.created?.id) throw new Error('Could not create deal');
+  return { ...made, dealId: created.value.created.id };
+}
+
+/** A deal whose indexing has finished, with no automatic lookup started for it. */
+async function indexedDeal(overrides: Parameters<typeof make>[0]) {
+  const made = await readyDeal(overrides);
+  await made.store.dispatch(RecordIndexingProgress, { dealId: made.dealId, ...progress });
+  expect(made.store.get().deals[made.dealId].stage).toBe('ready');
+  return made;
+}
+
+it('leaves an index watcher a caller started running after the caller stops', async () => {
+  const seen: unknown[] = [];
+  const poll = async () => { seen.push(currentStopSignal()); return ok(progress); };
+  const { store, dealId } = await readyDeal({ docs: { poll } });
+  underStoppedCaller(() => watchIndexing(store, dealId));
+  await vi.waitFor(() => expect(store.get().deals[dealId].stage).toBe('ready'));
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.every((signal) => signal === undefined)).toBe(true);
+});
+
+it('starts indexing a caller committed with no stop scope', async () => {
+  const seen: unknown[] = [];
+  const index = async () => { seen.push(currentStopSignal()); return ok(undefined); };
+  const { store, dealId } = await readyDeal({ docs: { index } });
+  underStoppedCaller(() => indexCommittedFolders(store, dealId, [folder.path]));
+  await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+  expect(seen).toEqual([undefined]);
+});
+
+it('runs the automatic key-information lookup with no stop scope', async () => {
+  const seen: unknown[] = [];
+  const keyInformation = async () => {
+    seen.push(currentStopSignal());
+    return ok({ sent: 1, parties: [], details: '' });
+  };
+  const { store, dealId } = await indexedDeal({ ai: { keyInformation } });
+  underStoppedCaller(() => startAutomaticKeyInformation(store, dealId));
+  await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+  expect(seen).toEqual([undefined]);
+});
+
+it('runs a folder look a caller started with no stop scope', async () => {
+  const seen: unknown[] = [];
+  const freshen = async () => { seen.push(currentStopSignal()); return ok('same' as const); };
+  const { store, dealId } = await indexedDeal({ docs: { freshen } });
+  underStoppedCaller(() => void freshenOutcome(store, dealId));
+  await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+  expect(seen.every((signal) => signal === undefined)).toBe(true);
+});
+
+it('starts the check round that a finished check triggers with no stop scope', async () => {
+  const seen: unknown[] = [];
+  const { store, dealId } = await indexedDeal({});
+  vi.spyOn(store, 'checkEverything').mockImplementation(async () => {
+    seen.push(currentStopSignal());
+    return ok(undefined) as never;
+  });
+  const polling = new CheckPolling();
+  underStoppedCaller(() => polling.restart(store, dealId, 'deep', undefined));
+  await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+  expect(seen).toEqual([undefined]);
+});
