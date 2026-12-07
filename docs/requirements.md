@@ -350,7 +350,8 @@ The gateway uses the OpenAI-compatible connector.
 - **Endpoints:** The API root is `<models.address>/api`.
   The app uses these endpoints.
   - `POST /v1/chat` with `stream: false`, the model name, and document IDs in `file_ids`.
-  - `POST /v1/files` to upload a file, then `GET /v1/files/{id}` until its `status` is `processed` (an `error` status fails the upload).
+  - `POST /v1/files` to upload a file, then `GET /v1/files/{id}` until its `status` is `processed` (an `error` status
+    fails the upload).
   - `GET /v1/files` to list the app's files, and
     `DELETE /v1/files/{id}` to remove one.
   - `GET /v1/users/me` for the person's name, and to check a pasted

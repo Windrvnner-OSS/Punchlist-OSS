@@ -186,7 +186,7 @@ shard prints the last snapshot from its own gate folder, before the process and 
 
 ### Search relevance
 
-The search relevance suite ranks 2,100 labelled questions against 1,000 documents and 12,000 pages. It reports where
+The search relevance suite ranks 2,000 labelled questions against 1,000 documents and 12,000 pages. It reports where
 the correct document ranks for each question class. Run it in isolation if other tests slow it down.
 
 The manual Windows `meaning-models` job:

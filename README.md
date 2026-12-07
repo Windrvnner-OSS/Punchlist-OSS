@@ -46,7 +46,7 @@ punchlist --help
 
    Run `punchlist deals` to find the deal's number, then `punchlist open <number>` to select it. Relative folder
    paths start from the directory you run the command in.
-4. **See the results.** Run `punchlist index` to start indexing the deal folder. `punchlist status` shows progress.
+4. **See the results.** Indexing starts when the deal is created. `punchlist status` shows progress.
    When the first check finishes, `punchlist findings` lists what it found.
 
 ### Where to keep the folders
@@ -66,11 +66,11 @@ punchlist status                                  # indexing, last check, findin
 punchlist check                                   # check the deal's documents against the checklist again
 punchlist findings                                # list findings (see also: items, gaps, docs)
 punchlist import questions --preview -f QA.xlsx   # see what an import would change
-punchlist draft questions                         # draft responses to open questions
-punchlist export questions                        # write the Q&A log to a spreadsheet
+punchlist draft all                               # draft a response to every open question without one
+punchlist export questions --to QA.xlsx          # write the Q&A log to a spreadsheet
 ```
 
-`draft questions` proposes responses. Your team approves each one.
+`draft all` proposes responses. Your team approves each one.
 
 More commands:
 
@@ -79,10 +79,10 @@ More commands:
 - `read files`, `read pages` and `read sheets` show the source behind a citation.
 - `memo` writes the deal memo as a Word file and a PDF.
 - `conflicts` lists records that two PCs edited differently. Punchlist keeps both versions until you choose one.
-- `failures` lists failed drafts with the error text the model provider reported.
+- `failures` lists the failed model calls kept on this PC, with the error text the provider reported.
 
-Run `punchlist <command> --help` for any command. Add `--format json` for structured output. Commands that
-delete or replace data, such as `remove parties`, print a receipt first and change nothing. To go ahead, run
+Run `punchlist <command> --help` for any command. Add `--format json` for structured output. Big actions,
+such as `remove parties`, print a receipt first and change nothing. To go ahead, run
 `punchlist --approve <receipt>` with the receipt it printed.
 
 Punchlist reads your data room folders in place. It keeps a search index on your PC.

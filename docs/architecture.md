@@ -49,21 +49,27 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
 
 ## The Store and commands
 
-Everything that changes a record is a command (`src/app/command.ts`, `src/app/commands/`). `COMMANDS` (`src/app/commands/all.ts`) is the one list of commands. Every command must be in it. The Store fills its own lookup from it (and adds `undo`), because it finds follow-up commands and retries by name, and passes the lookup to each plan as `PlanCtx.commands`, which is how `undo` finds the inverse command. A test builds a Store from the list by default. A command has:
+Everything that changes a record is a command (`src/app/command.ts`, `src/app/commands/`). `COMMANDS`
+(`src/app/commands/all.ts`) is the one list of commands. Every command must be in it. The Store fills its own lookup
+from it (and adds `undo`), because it finds follow-up commands and retries by name, and passes the lookup to each plan
+as `PlanCtx.commands`, which is how `undo` finds the inverse command. A test builds a Store from the list by default.
+A command has:
 
 - A one-line `description` of what it does for a person
 - An input schema in which every field, nested ones included, has a `.describe(...)`; `inputSchemaOf` (`src/app/commandSchema.ts`) generates its JSON Schema
 - `confirms` says whether the hosted command needs approval before it can write, with the conditions in the entry's
   documentation. A confirmation can name affected records and include an impact report.
 - A `targets` function that names the records it writes
-- A pure `plan` function that returns either a rejection or the result: the writes, the history entries, an inverse command for `undo`, a message, and an optional effect
+- A pure `plan` function that returns either a rejection or the result: the writes, the history entries, an inverse
+  command for `undo`, a message, and an optional effect
 
 `Store.dispatch` (`src/app/store.ts`) handles a command in this order:
 
 1. It validates the input.
 2. It waits behind any earlier operation on the same records.
 3. It plans against the current state, and refuses writes to records that are in two versions or that come from a newer build.
-4. It records the operation as pending in the journal: the undo journal kept on each PC, which holds operations for `undo` and for recovering interrupted work.
+4. It records the operation as pending in the journal: the undo journal kept on each PC, which holds operations for
+   `undo` and for recovering interrupted work.
 5. It commits the writes in one repository transaction. A plan can also list records it only read (`expects`); the transaction is refused if one has changed since.
 6. It settles the journal entry.
 7. Only then does it apply the result to the state.
@@ -329,7 +335,8 @@ The last chunk issues a one-use grant. Disconnect or runtime retirement drops pa
 with a `path`, consume the grant after input validation, even if the action then fails. The host does not read paths
 from these requests (#1739). For `ask -f`, the caller stages each file and calls `AttachChatFile` once per file,
 then passes all returned
-`{ doc, docId }` pairs to one `Chat` request. Chat files live in the deal or, with no deal, in the signed-in person's own
+`{ doc, docId }` pairs to one `Chat` request. Chat files live in the deal or, with no deal, in the signed-in person's
+own
 files. `Chat` checks the references before saving the turn and keeps them in history and for retry.
 
 `PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
@@ -366,7 +373,8 @@ host exit can be retried with `ask --retry` after its conversation is restored.
 A stale response replacement returns the record ID, intended text, confirmed base, and the current value compared
 by UseAsResponse or AcceptDraft. A planning guard, or the commit-time edit and delete guards, that refuses competing
 versions returns the record ID and the alternatives it saw, including stored data, deletion snapshots, draft history,
-and version markers. The alternatives retain their stored values while the alternatives that `conflicts` returns use parsed records for display.
+and version markers. `conflicts` shows each alternative as a parsed record, while the stored alternatives keep their
+original values.
 Revision-only failures keep their existing fields. Planning refusals create no pending operation. Commit refusals
 leave the target and its audit history untouched and offer no `undo`. The Store marks the pending operation as failed.
 If that write fails and the journal has no terminal state, the Store keeps the operation interrupted for `retry` or
@@ -393,7 +401,9 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   than clashing with it (`DraftFold` in `src/backend/changeLogDrafts.ts`). Any field that two PCs can write differently
   for the same content (a timestamp, who made the change, or the model's workstream choice) must be listed as a
   bookkeeping field in `src/domain/versions.ts`. Otherwise, records with derived IDs clash when they should not.
-- **Clashes stay local to one record.** A line built on a version that hasn't arrived yet is held back until that version arrives, without pausing the rest of the deal. A held line more than a day old is let go and returned by `conflicts` as a choice (`letGoStuck`).
+- **Clashes stay local to one record.** A line built on a version that hasn't arrived yet is held back until that
+  version arrives, without pausing the rest of the deal. A held line more than a day old is let go and returned by
+  `conflicts` as a choice (`letGoStuck`).
 - **Nothing is thrown away.** Every distinct version that is not kept becomes an entry that `deleted` lists
   (`src/app/commands/keptVersions.ts`). Undo of a choice restores the deletion snapshots it displaced. While a
   conflict is open, `deleted` hides only entries or copies whose snapshots match a competing version. When a deal
@@ -421,7 +431,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
 
 - **Linked data room files are read in place.** The backend shares document records in per-PC
   `docs-<install>-<deal>.jsonl` files. Files attached directly to a deal can be copied into the shared folder under
-  `attachments/`. Files attached to a chat with no deal are kept with that person's conversations. Each indexed file keeps its
+  `attachments/`. Files attached to a chat with no deal are kept with that person's conversations. Each indexed file
+  keeps its
   nonzero timestamps per place and PC, and the journal keeps the original Office property parts or PDF metadata (#1800).
 - **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
 - **Everything with pages becomes a PDF.** LibreOffice uses a separate profile and shows tracked changes as markup.
@@ -654,12 +665,22 @@ A deal's checklist is made up of its own item records, linked to the findings an
   An apply refusal leaves the preview available on the same peer.
   While General has multiple versions, the duplicate check uses the same common items as checklist additions.
 - **A deal's items** (kind `item`) are only ever added, never removed. An item's ID is `i_` derived from the deal and its wording's `key()` (`norm()`, with case folded and any trailing period removed), so the same wording added on two PCs is one item. The wording, `from` (the list and its `rev`), and the section are bookkeeping fields. Turned off (`off`) is the only field a person sets, and a write of bookkeeping fields alone folds into a concurrent change of `off` (#19).
-- **Items are added** when a deal is created; when a deal gets a new structure, sector, or technology (in the same change); by a bring-in; and by `add items` when the master checklist's lists hold items the deal lacks (`items --offered`). The offer exists only for a loaded deal that is not marked Closed and not in two versions, and only while this PC's copy of each list the items name is at least as new as the `rev` they name (`offeredItems`). Picking another list swaps lists: items that only the old list held are turned off and marked `offBySwap`, and they are turned back on when a list that holds them returns.
-- **Order:** Items are ordered by layer (general, structure, sector, technology), then in the order of the master checklist's lists for that layer (`orderItems`).
+- **Items are added** when a deal is created; when a deal gets a new structure, sector, or technology (in the same
+  change); by a bring-in; and by `add items` when the master checklist's lists hold items the deal lacks (`items
+  --offered`). The offer exists only for a loaded deal that is not marked Closed and not in two versions, and only
+  while this PC's copy of each list the items name is at least as new as the `rev` they name (`offeredItems`). Picking
+  another list swaps lists: items that only the old list held are turned off and marked `offBySwap`, and they are
+  turned back on when a list that holds them returns.
+- **Order:** Items are ordered by layer (general, structure, sector, technology), then in the order of the master
+  checklist's lists for that layer (`orderItems`).
 - **`items --standing`** reads its rows, filter counts, each gap's searches and each turned-off item's findings
   from `src/app/checklistView.ts`.
 - **The checks** read a deal's items that are turned on, in this order. A deal with no items is checked against the checklist the backend was given.
-- **Links:** A question records the item it was asked for (`linkedItem`), which is set when a question is asked from an item (`AskOrigin` of kind `checklist`, with an item id) and by `add unresolved`. A finding raised by a check records its item (`itemId`). A check matches a problem to a finding by its item, never by its title, and a reworded item is a new item. A finding names its item by that ID or, failing that, by the check line that names it (`findingItem` in `src/app/state.ts`).
+- **Links:** A question records the item it was asked for (`linkedItem`), which is set when a question is asked from
+  an item (`AskOrigin` of kind `checklist`, with an item id) and by `add unresolved`. A finding raised by a check
+  records its item (`itemId`). A check matches a problem to a finding by its item, never by its title, and a reworded
+  item is a new item. A finding names its item by that ID or, failing that, by the check line that names it
+  (`findingItem` in `src/app/state.ts`).
 - **An item's standing** (`state.ts`) is worked out as follows. Items that are turned off are left out of the counts.
   - An open finding on the item makes it `finding`.
   - If a person closed that finding, the item is `person`.
@@ -677,7 +698,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   It proposes a link only when the question clearly asks for exactly what the point lacks. Four workers search
   points, then code validates the permanent ids in point order and offers each question at most once. Deal status
   shows how many searches remain. An exhausted
-  search goes to `retry unresolved`, not to phrasing. Preview writes nothing, and one confirmation approves the whole apply.
+  search goes to `retry unresolved`, not to phrasing. Preview writes nothing, and one confirmation approves the whole
+  apply.
   The apply rechecks each link against the exact point and question shown (#88).
 
   The agent combines keyword and local meaning rankings for Q&A and findings. The existing worker indexes question
