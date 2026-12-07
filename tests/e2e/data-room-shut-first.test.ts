@@ -21,6 +21,10 @@ describe('a folder in the data room closed from the first indexing', () => {
     // The same 150 s window as this deal's first indexing: reading 120 documents on a loaded runner takes over 18 s.
     await until('the folder to be read', async () => {
       const progress = await A.backend.docs.poll(dealId);
+      // A run that ended early (stopped, not done) never finishes: report it at once instead of waiting it out.
+      if (progress.ok && progress.value.stopped) {
+        throw new Error(`the read stopped: ${progress.value.why ?? 'no reason given'}`);
+      }
       return progress.ok && progress.value.done;
     }, 150_000);
     await A.backend.idle();
