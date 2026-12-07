@@ -29,17 +29,17 @@ type Made = Awaited<ReturnType<typeof twoDeals>>;
 const search = (made: Made, input: { query: string; page?: number }, dealId = made.first) =>
   SearchDeal.run(made.store, { dealId, ...input });
 
-// Every test here builds two deals of 150 findings and 2,000 questions: 2.3 to 3.4 s of CPU each on a quiet machine, and
-// 5.2 s on a loaded CI runner against vitest's 5 s default (#131). The tests in this group wait longer.
+// Every test in the group below builds two deals of 150 findings and 2,000 questions: 2.3 to 3.4 s each on a quiet
+// machine, and 5.2 s on a loaded CI runner against vitest's 5 s default (#131). The tests in that group wait longer.
 const TWO_DEALS_DEADLINE_MS = 20_000;
 
-describe('the search deal action', { timeout: TWO_DEALS_DEADLINE_MS }, () => {
-  it('is a catalog action that requires no confirmation', () => {
-    const found = CATALOG.find((entry) => entry.name === 'SearchDeal');
-    expect(found).toBe(SearchDeal);
-    expect(found).toMatchObject({ kind: 'action', confirms: false });
-  });
+it('the search deal action is a catalog action that requires no confirmation', () => {
+  const found = CATALOG.find((entry) => entry.name === 'SearchDeal');
+  expect(found).toBe(SearchDeal);
+  expect(found).toMatchObject({ kind: 'action', confirms: false });
+});
 
+describe('the search deal action', { timeout: TWO_DEALS_DEADLINE_MS }, () => {
   it('returns 150 matching findings in three disjoint pages of 50 in the Store hit order', async () => {
     const made = await twoDeals();
     const everything = allHits(made.store.get(), 'finding', made.first).map((hit) => hit.key);
