@@ -21,12 +21,18 @@ export async function askInOrder<P, R>(
   ask: (part: P) => Promise<R>,
   place: (part: P, result: R) => Promise<void>,
   gate: ModelGate = modelGate,
+  firstAlone = false,
 ): Promise<void> {
   let stopped = false;
+  // With `firstAlone`, no other ask begins until the first has ended, so what a first ask finds out about the model
+  // (that it takes no tool calls, say) is known to the rest, as when parts are handled one at a time (#1996).
+  let firstEnded!: () => void;
+  const firstOver = new Promise<void>((resolve) => { firstEnded = resolve; });
   // The permit is taken by each ask in the caller's own context, in the order of the parts (the gate starts them first
   // come, first served), and given back once the part is placed, skipped or failed. An ask never rejects: its failure
   // is an outcome.
-  const runs = parts.map(async (part): Promise<Outcome<R>> => {
+  const runs = parts.map(async (part, at): Promise<Outcome<R>> => {
+    if (firstAlone && at > 0) await firstOver;
     const release = await gate.acquire();
     if (stopped) {
       release(false);
@@ -38,6 +44,8 @@ export async function askInOrder<P, R>(
       stopped = true;
       release(true);
       return { kind: 'failed', error };
+    } finally {
+      if (at === 0) firstEnded();
     }
   });
   try {

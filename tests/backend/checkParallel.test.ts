@@ -17,12 +17,22 @@ const DOCS = { d1: [doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agr
 const AGENT_ASK = 'You are checking a batch of due-diligence';
 
 /** a check of MANY with every agent call held for a moment, so runs that go together overlap; the busiest it got */
-async function check(atOnce: number, o: { failRun?: number } = {}) {
+async function check(atOnce: number, o: { failRun?: number; noTools?: boolean } = {}) {
   const down = { run: o.failRun };
   setting.atOnce = atOnce;
   const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), DOCS, {
     checklist: () => ({ broad: MANY, product: [], sector: [] }),
+    ...(o.noTools ? { toolCalls: 'native' as const } : {}),
   });
+  let refused = 0;
+  if (o.noTools) {
+    s.svc.noTools = true;
+    const converse = s.svc.converse.bind(s.svc);
+    s.svc.converse = async (input, report) => {
+      if (input.tools) refused++;
+      return converse(input, report);
+    };
+  }
   let running = 0;
   let peak = 0;
   let runs = 0;
@@ -58,7 +68,7 @@ async function check(atOnce: number, o: { failRun?: number } = {}) {
     const second = await s.ai.firstPass('d1');
     return { second, asked: runs - before };
   };
-  return { s, first, peak: () => peak, standardPeak: () => standardPeak, again, total: () => runs };
+  return { s, first, refused: () => refused, peak: () => peak, standardPeak: () => standardPeak, again, total: () => runs };
 }
 
 const settled = async (s: Awaited<ReturnType<typeof check>>['s']) =>
@@ -66,6 +76,15 @@ const settled = async (s: Awaited<ReturnType<typeof check>>['s']) =>
     .sort(([a], [b]) => a.localeCompare(b));
 
 describe('the check agent\'s runs at deal scale', () => {
+  it('find out once that the model takes no tool calls, as one at a time would', async () => {
+    const together = await check(4, { noTools: true });
+    expect(val(together.first).unsettled).toEqual([]);
+    const alone = await check(1, { noTools: true });
+    expect(alone.refused()).toBeGreaterThan(0);
+    expect(together.refused()).toBe(alone.refused());
+    expect(together.s.agentCalls.length).toBe(alone.s.agentCalls.length);
+  }, 120_000);
+
   it('go together up to the setting, and write the same results as one at a time', async () => {
     const together = await check(4);
     expect(val(together.first).unsettled).toEqual([]);

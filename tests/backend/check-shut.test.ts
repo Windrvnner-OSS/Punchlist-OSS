@@ -179,9 +179,9 @@ describe('a check while a folder may not be opened by this person', () => {
     setting.atOnce = 4;
   });
 
-  it('a folder that opens as runs go together holds back the run begun before it, searched again', async () => {
-    // the two runs begin together, before the folder opens, so the second is held by it, and its held items are
-    // searched again after: an extra call, never a different answer
+  it('a folder that opens during the first run holds back none of the runs that go together after it', async () => {
+    // the first run is asked alone, so the folder it opens is open for the runs that follow: the same runs as one at
+    // a time (#1996)
     setting.atOnce = 4;
     let closedNow = true;
     const DOCS = [SHUT(1, 'PPA.pdf'), ...Array.from({ length: 5 }, (_, i) => OPEN(i + 2, `Doc${i}.pdf`))];
@@ -205,6 +205,6 @@ describe('a check while a folder may not be opened by this person', () => {
     ]);
     const runs = s.agentCalls.filter((c) => /This is turn 1 of/.test(c.prompt))
       .map((c) => [...c.prompt.matchAll(/^(c\d+): /gm)].map((m) => m[1]).join(' '));
-    expect(runs).toEqual(['c1 c2 c3 c4', 'c5 c6', 'c2 c5']);
+    expect(runs).toEqual(['c1 c2 c3 c4', 'c5 c6', 'c2']);
   });
 });

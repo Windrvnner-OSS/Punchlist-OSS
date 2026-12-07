@@ -533,9 +533,9 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   to the gate (`modelGate.throttled`), which halves its limit once per burst and holds new starts for the retry wait; 25 runs
   with no busy reply raise it by one, at most once a minute. Claims, the per-deal lane and the round guard are unchanged.
   The standard model's reads (`settleOwn`) share per-model sizing state, so they stay serial inside `place`.
-  Two differences from one at a time, both in the number of calls and never in an answer: runs begun together all see a
-  folder as it was when they began, so a folder that opens mid-check can leave items of a later run held and searched
-  again; and a service that rejects tool calls is found out once by each run begun together, not once by the check.
+  The first agent run of a check is asked alone, so what it finds out (a model that takes no tool calls, a folder
+  that opens) is known to the runs that follow, as when runs go one at a time. A folder that opens while later runs
+  are already out can still leave items of a run begun before it held and searched again: a call, never an answer.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
   `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool
   declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is

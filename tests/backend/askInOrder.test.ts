@@ -102,6 +102,34 @@ describe('askInOrder', () => {
     other(true);
   });
 
+  it('with the first alone, asks the first part before any other begins, then the rest together', async () => {
+    const gate = createGate({ max: () => 4 });
+    const begun: number[] = [];
+    let firstEnded = false;
+    let beforeFirstEnded = 0;
+    await askInOrder([0, 1, 2, 3, 4, 5], async (part) => {
+      begun.push(part);
+      if (part === 0) {
+        await tick();
+        firstEnded = true;
+      } else if (!firstEnded) beforeFirstEnded++;
+      return part;
+    }, async () => {}, gate, true);
+    expect(beforeFirstEnded).toBe(0);
+    expect(begun).toHaveLength(6);
+  });
+
+  it('with the first alone, a failed first part starts no other', async () => {
+    const gate = createGate({ max: () => 4 });
+    const begun: number[] = [];
+    const run = askInOrder([0, 1, 2], async (part) => {
+      begun.push(part);
+      throw new Error('first');
+    }, async () => {}, gate, true);
+    await expect(run).rejects.toThrow('first');
+    expect(begun).toEqual([0]);
+  });
+
   it('after a failed ask starts none, places what came before it in order, and throws the lowest failure', async () => {
     const gate = createGate({ max: () => 3 });
     const asks = Array.from({ length: 6 }, hand);

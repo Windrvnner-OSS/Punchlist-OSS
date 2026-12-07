@@ -4015,7 +4015,7 @@ export function nodeAi(o: AiOptions) {
      */
     const search = async (items: ChecklistItem[]) => {
       // every open gap is searched for again on every check, even on documents it was searched on before (decisions.md)
-      await askInOrder(batches(items), (part) => checkBatch(agentRun, part), place, o.gate);
+      await askInOrder(batches(items), (part) => checkBatch(agentRun, part), place, o.gate, true);
     };
     /**
      * The full check of some items: those with documents they were settled on start from those; the rest, and those
@@ -4124,7 +4124,7 @@ export function nodeAi(o: AiOptions) {
           const cited = r.kind === 'ok' || r.kind === 'finding' ? r.where : undefined;
           judge(it, now, r.kind === 'gap' ? r.read : cited ? cited.map((x) => x.docId) : [], cited);
         }
-      }, o.gate);
+      }, o.gate, true);
       /** what a pass writes once its look is on the log (#1553): its result, with the places it rests on */
       return { passed, flagged, looks, write: async () => { for (const w of writes) await w(); } };
     };
