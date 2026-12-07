@@ -24,22 +24,20 @@ const shortFailure = (e: unknown, what: string) => {
 export function namedFailure(error: unknown, model: string): unknown {
   const held = (typeof error === 'object' && error !== null ? error : {}) as { provider?: string; model?: string };
   if (held.provider !== undefined) return error;
-  const tag = (carrier: { model?: string }) =>
-    Object.assign(carrier, { provider: control.models.service, model: carrier.model ?? model });
-  // an error with a field that cannot be written is kept inside one that can carry the tag, never half tagged
-  if (typeof error === 'object' && error !== null && Object.isExtensible(error) && writable(error, 'provider')
-    && writable(error, 'model')) return tag(error);
+  // the tag is defined on the error itself, so an inherited field or setter cannot refuse it or run
+  const tag = (carrier: { model?: string }) => Object.defineProperties(carrier, {
+    provider: { value: control.models.service, writable: true, configurable: true, enumerable: true },
+    model: { value: carrier.model ?? model, writable: true, configurable: true, enumerable: true },
+  });
+  // an error that cannot take the tag is kept inside one that can, never half tagged
+  if (typeof error === 'object' && error !== null && Object.isExtensible(error)
+    && definable(error, 'provider') && definable(error, 'model')) return tag(error);
   return tag(Object.assign(new Error(errorText(error), { cause: error }), copiedFields(error)));
 }
 
-/** whether a value's field can be set: the nearest definition of it, its own or inherited, decides */
-function writable(value: object, field: string): boolean {
-  for (let level: object | null = value; level; level = Object.getPrototypeOf(level)) {
-    const found = Object.getOwnPropertyDescriptor(level, field);
-    if (found) return found.writable === true || found.set !== undefined;
-  }
-  return true;
-}
+/** whether a field can be defined on the value itself: it is absent there, or its own definition can be replaced */
+const definable = (value: object, field: string) =>
+  Object.getOwnPropertyDescriptor(value, field)?.configurable !== false;
 
 /** the fields of a thrown value that callers key on */
 const copiedFields = (error: unknown) => {
