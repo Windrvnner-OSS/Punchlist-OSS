@@ -4,7 +4,9 @@
  * The list itself is one operation; each deal it adds items to is one more, since each deal's records are kept apart.
  * Undo restores the list first, then unchanged deal operations, and names any deal operations left in place.
  */
+import { currentStopSignal } from '../backend/signInToken';
 import { settled } from './settled';
+import { stoppedFailure } from './untilStopped';
 import type { Store } from './store';
 import {
   BringInList, AddDealItems, RegroupDealItems, dealsForBringIn, missingItems, regrouped, LIST_CHANGED_SINCE_REVIEW,
@@ -281,12 +283,23 @@ async function requestChecklistReview(store: Store, plan: ReviewPlan) {
 
 type ReviewPlan = ReturnType<typeof checklistReviewPlan>;
 
+/**
+ * #2009: A stop ends each model call with its own failure, which the review would report as partial errors. A review
+ * with a failed reply that a stop caused is stopped, not kept.
+ */
+function stoppedReview(replies: readonly ({ ok: boolean } | null)[]) {
+  const stop = currentStopSignal();
+  return stop?.aborted && replies.some((reply) => reply?.ok === false) ? stoppedFailure(stop.reason) : undefined;
+}
+
 export async function reviewChecklistPlan(store: Store, plan: ReviewPlan) {
   const { options, needsCall } = plan;
   const replies = needsCall
     ? await settled(async () => ok(await requestChecklistReview(store, plan)))
     : ok([null, null, null] as const);
   if (!replies.ok) return replies;
+  const stopped = stoppedReview(replies.value);
+  if (stopped) return stopped;
   const [rewordReply, sameReply, workstreamReply] = replies.value;
   const reviewed = makeReview({ ...plan, ...options, rewordReply, sameReply, workstreamReply });
   const missed = reviewed.review.sameMissed;
