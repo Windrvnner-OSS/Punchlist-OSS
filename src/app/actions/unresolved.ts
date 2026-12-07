@@ -120,8 +120,9 @@ export const RetryUnresolved = defineAction({
   name: 'RetryUnresolved',
   description: 'Search and phrase only the failed points, preserving the earlier offers and their approvals',
   confirms: false,
+  stoppable: true,
   input: RetryInput,
-  async run(store, input, _mode, connection) {
+  async run(store, input) {
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
     // the points are checked against the checklist's gaps, so it is read first, as the apply does
@@ -130,7 +131,7 @@ export const RetryUnresolved = defineAction({
     if (!current.ok) return current;
     const links = input.links ?? [];
     const taken = new Set(links.map((link) => link.questionId));
-    const retried = await reportUnresolvedProgress(store, input.dealId, connection,
+    const retried = await reportUnresolvedProgress(store, input.dealId,
       (progress) => retryUnresolved(store, input.dealId, current.value.out, taken, progress));
     if (!retried.ok) return retried;
     const preview = retried.value({ points: current.value.sent, links: [], out: current.value.out });
@@ -143,13 +144,13 @@ export const PreviewUnresolved = defineAction({
   name: 'PreviewUnresolved',
   description: 'Phrase a question for each unresolved gap and finding, and offer logged questions that cover one',
   confirms: false,
+  stoppable: true,
   input: z.object({ dealId }),
-  async run(store, input, _mode, connection) {
+  async run(store, input) {
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
-    const prepared = await reportUnresolvedProgress(store, input.dealId, connection,
+    const prepared = await reportUnresolvedProgress(store, input.dealId,
       (progress) => prepareUnresolved(store, input.dealId, progress));
-    if (!prepared) return fail(rejected('The unresolved search stopped'));
     if (!prepared.ok) return prepared;
     return ok(plainPreview(prepared.value));
   },

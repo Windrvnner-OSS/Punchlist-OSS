@@ -2,11 +2,12 @@ import { fail } from '../domain/result';
 import type { Question } from '../domain/model';
 import { recordFailure } from './failureLog';
 import { settled } from './settled';
+import { stoppedNow } from './untilStopped';
 import type { Unresolved } from './state';
 import type { Store } from './store';
 import type { UnresolvedLink } from './unresolvedLinks';
 
-export type SearchProgress = { count: (remaining: number) => void; signal: AbortSignal };
+export type SearchProgress = { count: (remaining: number) => void };
 const WORKERS = 4;
 
 /** Search in parallel, then allocate offers in point order, regardless of reply order (#1961). */
@@ -20,7 +21,7 @@ export async function searchUnresolved(
   let remaining = points.length;
   progress?.count(remaining);
   const worker = async () => {
-    while (!progress?.signal.aborted && next < points.length) {
+    while (!stoppedNow() && next < points.length) {
       const index = next++;
       names[index] = await searchedQuestion(store, dealId, points[index], questions, byId);
       progress?.count(--remaining);
@@ -54,6 +55,8 @@ async function searchedQuestion(
     ? await settled(() => search({ dealId, point: text, questions }))
     : fail({ kind: 'failed', message: 'Questions can’t be searched here' });
   if (result.ok && (result.value === null || byId.has(result.value))) return result.value;
+  // #2009: a search a stop ended is not a provider failure, and its point goes back out to be tried again
+  if (stoppedNow()) return;
   const cause = result.ok ? 'The search named a question outside the eligible pool'
     : ('cause' in result.error && result.error.cause) || result.error.message;
   const id = point.itemId ?? point.findingId ?? point.key;

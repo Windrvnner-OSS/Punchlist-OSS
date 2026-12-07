@@ -23,3 +23,9 @@ export function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefine
 /** A caller's wait on shared work, ended with a stopped failure when the request it runs in is stopped (#2009). */
 export const waitUnlessStopped = <T,>(work: Promise<Result<T>>): Promise<Result<T>> =>
   untilStopped(work, currentStopSignal(), stoppedFailure);
+
+/** The stopped failure when the request this code serves has been stopped, else nothing (#2009). */
+export function stoppedNow(): Result<never> | undefined {
+  const stop = currentStopSignal();
+  return stop?.aborted ? stoppedFailure(stop.reason) : undefined;
+}
