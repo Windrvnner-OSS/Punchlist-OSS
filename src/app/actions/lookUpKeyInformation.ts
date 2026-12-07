@@ -37,7 +37,7 @@ async function runLookup(store: Store, dealId: string, automatic: boolean): Prom
       return;
     }
     if (!outcome.ok) {
-      ended = fail({ kind: 'failed', message: outcome.error.message });
+      ended = fail({ kind: 'failed', ...outcome.error });
       return;
     }
     if (outcome.value.sent) clearKeyInformationWriteFailure(store.services.local, dealId);

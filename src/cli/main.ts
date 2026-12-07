@@ -289,7 +289,12 @@ async function submitSignInSecret({ deps, client, report, row }: Context, callba
   const input = callback ? { callback: secret.value } : { key: secret.value };
   const result = await client.dispatch({ name: row.entries[0], input });
   if (result.ok) return report.show(row.name, null, result);
-  const scrubbed = { ...result.error, message: result.error.message.split(secret.value).join('***') };
+  const hide = (text: string) => text.split(secret.value).join('***');
+  const scrubbed = {
+    ...result.error,
+    message: hide(result.error.message),
+    ...('cause' in result.error && result.error.cause ? { cause: hide(result.error.cause) } : {}),
+  };
   return report.show(row.name, null, fail(scrubbed));
 }
 

@@ -42,6 +42,7 @@ function failureMessage(error: Failure): string {
 
 function failureBody(error: Failure, fix?: string) {
   const body: Record<string, unknown> = { code: error.kind, message: failureMessage(error), fix: fix ?? fixFor(error) };
+  if ('cause' in error && error.cause) body.cause = error.cause;
   if ('reason' in error && error.reason) body.reason = error.reason;
   if ('matches' in error && error.matches) body.matches = error.matches;
   if ('meaningIndex' in error && error.meaningIndex) body.meaningIndex = error.meaningIndex;
@@ -140,8 +141,10 @@ export function render(
   }
   const head = deal ? [singleLineDisplayText(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];
   if (!outcome.ok) {
-    const body = failureBody(outcome.error, fix) as { message: string; fix: string };
-    const lines = [body.message, body.fix].map(singleLineDisplayText);
+    const body = failureBody(outcome.error, fix) as { message: string; fix: string; cause?: string };
+    // Decision: a failure keeps its reason: the service's own words, with the provider and model id, are shown
+    const cause = body.cause ? [`Cause: ${body.cause}`] : [];
+    const lines = [body.message, ...cause, body.fix].map(singleLineDisplayText);
     return { text: [...head, ...lines].join('\n'), code };
   }
   return { text: [...head, ...commandText(command, outcome.value, undoable)].join('\n'), code };

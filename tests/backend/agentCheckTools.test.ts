@@ -193,7 +193,9 @@ describe('a check run', () => {
   });
 
   it('ends “failed” for an empty reply and for an answer with no items', async () => {
-    expect((await agent(kitWith(() => null).kit).check(question())).outcome).toBe('failed');
+    const empty = await agent(kitWith(() => null).kit).check(question());
+    expect(empty.outcome).toBe('failed');
+    expect(empty.cause).toContain('no reply could be read');
     expect((await agent(kitWith(() => answerOf()).kit).check(question())).outcome).toBe('failed');
   });
 
@@ -201,7 +203,9 @@ describe('a check run', () => {
     const broken = (code: string) => kitWith(() => null, {
       askJson: async () => { throw Object.assign(new Error('x'), { code }); },
     }).kit;
-    expect((await agent(broken('cutoff')).check(question())).outcome).toBe('failed');
+    const failed = await agent(broken('cutoff')).check(question());
+    expect(failed.outcome).toBe('failed');
+    expect(failed.cause).toBe('x');
     await expect(agent(broken('unreachable')).check(question())).rejects.toThrow();
   });
 
