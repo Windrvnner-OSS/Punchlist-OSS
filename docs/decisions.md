@@ -700,8 +700,8 @@ decisions. Beyond it, these rules apply:
 - Decision: A check item that names no party concerns the target. A document about another party does not satisfy an
   item about the target (#1739).
 - Decision: A check shows both its stages the deal's parties and this scope rule. The model labels the party each cited
-  place is about. Code decides the item's subject (the one party its words name, else the target). An "ok" whose cited
-  places are all about another party than the subject becomes a gap whose reason names those documents and their
+  place is about. Code decides whose documents count: every target, and nothing is enforced for an item that mentions
+  another party. An "ok" whose cited places are all about another party than those becomes a gap whose reason names those documents and their
   parties; the same holds for a finding raised only from such documents. A place the model gave no label at all is
   asked again; a label of none, or off the list, stands (#1739).
 - Decision: With the deal parties known, a new item's "ok" from the fast first look is settled by the standard model

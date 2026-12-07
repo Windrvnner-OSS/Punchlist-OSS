@@ -22,33 +22,37 @@ function hasWord(text: string, phrase: string): boolean {
   return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escaped}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(text);
 }
 
-const targetOf = (list: Party[]) => list.find((p) => namesMatch(p.role, TARGET_ROLE));
+const targetsOf = (list: Party[]) => list.filter((p) => namesMatch(p.role, TARGET_ROLE));
+const joinNames = (list: Party[]) => list.map((p) => p.name.trim()).join(' and ');
 
 /** the rule both check stages are told; absent when no party is the target */
 export function scopeRule(parties: string): string | undefined {
-  const target = targetOf(partiesOf(parties));
-  if (!target) return undefined;
-  return `The target is ${target.name.trim()}. A checklist item that names no party is about the target. `
+  const targets = targetsOf(partiesOf(parties));
+  if (!targets.length) return undefined;
+  return `The target is ${joinNames(targets)}. A checklist item that names no party is about the target. `
     + 'A document about another party does not satisfy an item about the target.';
 }
 
-/** the party an item is about: the one its words name (by role or name), else the target; none when it names several */
-export function itemSubject(parties: string, itemText: string): string | undefined {
+/**
+ * The parties whose documents count for an item: every target, unless the item names any other party (by role or
+ * name), when it is not enforced (undefined) because a mention does not say whose evidence it needs.
+ */
+export function itemSubjects(parties: string, itemText: string): string[] | undefined {
   const list = partiesOf(parties);
-  const target = targetOf(list);
-  if (!target) return undefined;
+  const targets = targetsOf(list);
+  if (!targets.length) return undefined;
   const words = comparisonKey(itemText);
-  const named = list.filter((p) => [p.role, p.name].some((x) => hasWord(words, comparisonKey(x.trim()))));
-  const subjects = new Set(named.map((p) => comparisonKey(p.name.trim())));
-  if (subjects.size > 1) return undefined;
-  return (named[0] ?? target).name.trim();
+  const names = (p: Party) => [p.role, p.name].some((x) => hasWord(words, comparisonKey(x.trim())));
+  if (list.some((p) => !targets.includes(p) && names(p))) return undefined;
+  return targets.map((p) => p.name.trim());
 }
 
-/** the listed parties a place is about, from the model's label (a name or several); other labels drop out */
+/** the listed parties a place is about, from the model's label; none when any name is off the list (it stands) */
 function labeled(list: Party[], about: unknown): string[] {
   const said = Array.isArray(about) ? about : [about];
   const names = said.flatMap((x) => (typeof x === 'string' ? [x] : []));
-  return names.flatMap((n) => list.find((p) => namesMatch(p.name, n))?.name.trim() ?? []);
+  const found = names.map((n) => list.find((p) => namesMatch(p.name, n))?.name.trim());
+  return found.every((name) => name !== undefined) ? (found as string[]) : [];
 }
 
 /**
@@ -56,14 +60,14 @@ function labeled(list: Party[], about: unknown): string[] {
  * A place about the subject, one about several parties including it, or one labeled with a name off the list stands.
  */
 export function outOfScope(parties: string, itemText: string, places: Place[]): OtherParty[] | undefined {
-  const subject = itemSubject(parties, itemText);
-  if (!subject || !places.length) return undefined;
+  const subjects = itemSubjects(parties, itemText);
+  if (!subjects || !places.length) return undefined;
   const list = partiesOf(parties);
   const found: OtherParty[] = [];
   for (const place of places) {
     const parties = labeled(list, place.about);
-    const other = parties.find((p) => !namesMatch(p, subject));
-    if (!other || parties.some((p) => namesMatch(p, subject))) return undefined;
+    const other = parties.find((p) => !subjects.some((s) => namesMatch(p, s)));
+    if (!other || parties.some((p) => subjects.some((s) => namesMatch(p, s)))) return undefined;
     found.push({ doc: place.doc, party: other });
   }
   return found;
@@ -71,7 +75,7 @@ export function outOfScope(parties: string, itemText: string, places: Place[]): 
 
 /** the gap's "need": what would settle the item, and the documents read that were about other parties */
 export function outOfScopeNeed(parties: string, itemText: string, others: OtherParty[]): string {
-  const subject = itemSubject(parties, itemText) ?? '';
+  const subject = (itemSubjects(parties, itemText) ?? []).join(' or ');
   const read = others.map((o) => `${o.doc} (${o.party})`).join(', ');
   return `a document of this deal about ${subject} that shows it: ${itemText}. `
     + `The documents read were about other parties: ${read}`;

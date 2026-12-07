@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { itemSubject, labelProblem, outOfScope, outOfScopeNeed, scopeRule } from '../../src/backend/partyScope';
+import { itemSubjects, labelProblem, outOfScope, outOfScopeNeed, scopeRule } from '../../src/backend/partyScope';
 
 /** made-up deals with different parties, roles and topics: nothing here depends on one deal */
 const DEALS = [
@@ -26,16 +26,27 @@ describe.each(DEALS)('party scope on a deal for $target', (d) => {
   });
 
   it('takes the target as the subject of an item that names no party', () => {
-    expect(itemSubject(parties, d.plain)).toBe(d.target);
+    expect(itemSubjects(parties, d.plain)).toEqual([d.target]);
   });
 
-  it('takes the party an item names by role or by name, ignoring capitals and accents', () => {
-    expect(itemSubject(parties, roleItem)).toBe(d.other);
-    expect(itemSubject(parties, `${d.other.toUpperCase()} terms`)).toBe(d.other);
+  it('does not enforce an item that mentions another party by role or name, ignoring capitals and accents', () => {
+    expect(itemSubjects(parties, roleItem)).toBeUndefined();
+    expect(itemSubjects(parties, `${d.other.toUpperCase()} terms`)).toBeUndefined();
+  });
+
+  it('counts documents about any target when there are several', () => {
+    const two = `${parties}\n- Target: Second Target Ltd`;
+    expect(itemSubjects(two, d.plain)).toEqual([d.target, 'Second Target Ltd']);
+    expect(outOfScope(two, d.plain, places('Second Target Ltd'))).toBeUndefined();
+    expect(outOfScope(two, d.plain, places(d.other))).toHaveLength(1);
+  });
+
+  it('keeps a place that also carries a label off the list', () => {
+    expect(outOfScope(parties, d.plain, places([d.other, 'Unlisted Company']))).toBeUndefined();
   });
 
   it('decides nothing when an item names several parties', () => {
-    expect(itemSubject(parties, `Contracts between the ${d.role.toLowerCase()} and the ${d.thirdRole.toLowerCase()}`))
+    expect(itemSubjects(parties, `Contracts between the ${d.role.toLowerCase()} and the ${d.thirdRole.toLowerCase()}`))
       .toBeUndefined();
   });
 
@@ -51,9 +62,9 @@ describe.each(DEALS)('party scope on a deal for $target', (d) => {
     expect(outOfScope(parties, d.plain, places(d.other, []))).toBeUndefined();
   });
 
-  it('lets an item about another party be satisfied by that party’s documents', () => {
+  it('leaves an item that mentions another party alone, whichever documents it cites', () => {
     expect(outOfScope(parties, roleItem, places(d.other))).toBeUndefined();
-    expect(outOfScope(parties, roleItem, places(d.target))).toEqual([{ doc: 'd0.pdf', party: d.target }]);
+    expect(outOfScope(parties, roleItem, places(d.target))).toBeUndefined();
   });
 
   it('does nothing without a target, without places or with an undecided subject', () => {
@@ -74,13 +85,13 @@ describe.each(DEALS)('party scope on a deal for $target', (d) => {
 describe('item words', () => {
   const parties = '- Target: Test Co\n- Buyer: Zed Capital\n- Adviser: Sun';
   it('match whole words only: buyers is not the buyer, Sunday is not a party called Sun', () => {
-    expect(itemSubject(parties, 'List of key buyers and customers')).toBe('Test Co');
-    expect(itemSubject(parties, 'Sunday trading hours policy')).toBe('Test Co');
-    expect(itemSubject(parties, 'Targeted capex plan')).toBe('Test Co');
-    expect(itemSubject(parties, 'The buyer’s funding')).toBe('Zed Capital');
+    expect(itemSubjects(parties, 'List of key buyers and customers')).toEqual(['Test Co']);
+    expect(itemSubjects(parties, 'Sunday trading hours policy')).toEqual(['Test Co']);
+    expect(itemSubjects(parties, 'Targeted capex plan')).toEqual(['Test Co']);
+    expect(itemSubjects(parties, 'The buyer’s funding')).toBeUndefined();
   });
   it('keep a word whole when its script uses combining marks', () => {
-    expect(itemSubject('- Target: Test Co\n- Buyer: का', 'काका audit')).toBe('Test Co');
+    expect(itemSubjects('- Target: Test Co\n- Buyer: का', 'काका audit')).toEqual(['Test Co']);
   });
 });
 
