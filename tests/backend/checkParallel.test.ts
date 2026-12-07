@@ -2,7 +2,7 @@
 // The check agent's runs go together, up to limits.modelAtOnce, and what each found is written in order: the same
 // results as one run at a time, written even when a later run could not be asked (parallel checks, #1996).
 import { describe, expect, it, vi } from 'vitest';
-import { deal, doc, itemsIn, OK, setup, val } from './reviewKit';
+import { deal, doc, holdUntil, itemsIn, OK, setup, val } from './reviewKit';
 
 const setting = vi.hoisted(() => ({ atOnce: 4 }));
 vi.mock('../../src/control', async (original) => {
@@ -32,7 +32,9 @@ async function check(atOnce: number, o: { failRun?: number } = {}) {
     const mine = ++runs;
     running++;
     peak = Math.max(peak, running);
-    await new Promise((resolve) => setTimeout(resolve, 2));
+    // the first runs, as many as may go together, are held until they have all begun
+    if (mine <= atOnce) await holdUntil(() => running >= atOnce);
+    else await new Promise((resolve) => setTimeout(resolve, 2));
     running--;
     if (down.run === mine) throw Object.assign(new Error('service away'), { code: 'unreachable' });
     return answer(input);

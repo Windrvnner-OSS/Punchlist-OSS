@@ -6,6 +6,7 @@ import {
   flagIds, fixtureQuote, quoted, LOCKUP, LOCKUP_FLAG, numOf, tag, TWELVE, twelve,
   findingsWith, longFindingDetail as long, fittingFindingBody as fits, lockupChecklist as one, storedFindings,
 } from './aiKit';
+import { holdUntil } from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect } from 'vitest';
 
@@ -1601,13 +1602,15 @@ describe('deal memo model replies', () => {
     const eight = openMemoFindings.slice(0, 8);
     const standIn = await setupMemoReplies([null], () => ({}), eight.map(({ id }) => id));
     let running = 0;
+    let begun = 0;
     let peak = 0;
     const answer = standIn.svc.script;
     standIn.svc.script = async (input) => {
       if (!memoWrite(input)) return answer(input);
       running++;
       peak = Math.max(peak, running);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      // the first four are held until all four have begun
+      if (++begun <= 4) await holdUntil(() => running >= 4);
       running--;
       return answer(input);
     };

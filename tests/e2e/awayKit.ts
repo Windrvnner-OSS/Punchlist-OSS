@@ -15,6 +15,7 @@ import {
   OK,
   type Call,
   nth,
+  runState,
 } from '../backend/reviewKit';
 
 export const N_ITEMS = 2000, N_DOCS = 120;
@@ -25,10 +26,14 @@ const pathOf = (n: number) => `vdr/Legal ${'ABCDEFGHIJKL'[n % 12]}/Agreement ${n
 const agreementOf = (n: number) => (n < N_DOCS ? n : 0);
 /** a stand-in check agent: it searches for each item's agreement, reads them all and cites each item's own */
 function agentFinds() {
-  let items: { id: string; n: number }[] = [];
+  // runs of one check go together (parallel checks, #1996), so each keeps the items it was asked about
+  const itemsOf = runState((c: Call) => {
+    const listed = [...c.prompt.matchAll(/^(\S+): Agreement number (\d+)/gm)].map((m) => ({ id: m[1], n: +m[2] }));
+    return listed.length ? listed : undefined;
+  });
   return (c: Call) => {
     const turn = +(/This is turn (\d+) of/.exec(c.prompt)?.[1] ?? 1);
-    if (turn === 1) items = [...c.prompt.matchAll(/^(\S+): Agreement number (\d+)/gm)].map((m) => ({ id: m[1], n: +m[2] }));
+    const items = itemsOf(c)!;
     if (turn <= items.length) return { tool: 'find', query: `Agreement ${agreementOf(items[turn - 1].n)}` };
     if (turn === items.length + 1) return { tool: 'read', docs: items.map((it) => pathOf(agreementOf(it.n))) };
     const opened = new Map([...c.prompt.matchAll(new RegExp(`^(${LISTED_ID}): (?:.*/)?(Agreement \\d+\\.pdf)`, 'gm'))]

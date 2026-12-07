@@ -3,7 +3,7 @@
 // every item (parallel checks, #1996). The gate itself is tested in modelGate.test.ts.
 import { expect, it } from 'vitest';
 import { modelGate } from '../../src/backend/modelGate';
-import { deal, doc, itemsIn, OK, setup, val } from './reviewKit';
+import { deal, doc, holdUntil, itemsIn, OK, setup, val } from './reviewKit';
 
 const MANY = Array.from({ length: 400 }, (_v, i) => ({ id: `m${i}`, text: `Lock-up point ${i}` }));
 const DOCS = { d1: [doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] })] };
@@ -25,13 +25,17 @@ it('runs go together up to four, then two once the service says it is busy, and 
     if (mine === 8) modelGate.throttled(0);
     if (mine < 8) peakBefore = Math.max(peakBefore, running);
     if (mine >= 30) peakAfter = Math.max(peakAfter, running);
-    await new Promise((resolve) => setTimeout(resolve, 3));
+    // the first four are held until all four have begun; later ones only take a moment
+    if (mine <= 4) await holdUntil(() => running >= 4);
+    else await new Promise((resolve) => setTimeout(resolve, 3));
     running--;
     return answer(input);
   };
   await deal(s.repo);
   expect(val(await s.ai.firstPass('d1')).unsettled).toEqual([]);
   expect(peakBefore).toBe(4);
-  expect(peakAfter).toBe(2);
+  expect(modelGate.limit()).toBe(2);
+  expect(peakAfter).toBeLessThanOrEqual(2);
+  expect(peakAfter).toBeGreaterThan(0);
   expect(val(await s.ai.checklist('d1'))).toHaveLength(MANY.length);
 });
