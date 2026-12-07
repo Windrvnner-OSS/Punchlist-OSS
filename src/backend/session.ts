@@ -48,19 +48,23 @@ export function nodeSession(o: {
     }
   };
   let before: string | null = null;                              // when the app was last opened before this run
+  /** the session of an app opened with nobody signed in: the person last seen here and no models */
+  function openedSignedOut() {
+    const p = read(); let name = p.name ?? ''; if (!name) { try { name = signedIn(); } catch { name = ''; } }
+    if (before === null) { const now = clock(); before = p.lastSeen ?? now; try { o.local.write('profile.json', JSON.stringify({ ...p, lastSeen: now })); } catch { /* only the "since you were last here" date is lost */ } }
+    return ok({ user: { name, initials: initialsOf(name) }, lastSeen: before, models: [], defaultModel: '' });
+  }
   return {
     async load() {
       // nobody signed in: the app opens read-only (decisions: "Intelligence sign-in") as the person last seen here, with no
       // models until someone signs in and the host reloads the session
-      if (o.signedInNow && !o.signedInNow()) {
-        const p = read(); let name = p.name ?? ''; if (!name) { try { name = signedIn(); } catch { name = ''; } }
-        if (before === null) { const now = clock(); before = p.lastSeen ?? now; try { o.local.write('profile.json', JSON.stringify({ ...p, lastSeen: now })); } catch { /* only the "since you were last here" date is lost */ } }
-        return ok({ user: { name, initials: initialsOf(name) }, lastSeen: before, models: [], defaultModel: '' });
-      }
+      if (o.signedInNow && !o.signedInNow()) return openedSignedOut();
       let offered: Awaited<ReturnType<ModelService['models']>>;
       try {
         offered = await capped(o.service.models());
       } catch {
+        // a saved sign-in whose renewal needed a new approval ended the wait: the app opens signed out, read-only (#1739)
+        if (o.signedInNow && !o.signedInNow()) return openedSignedOut();
         if (!o.signedOut?.()) return fail({ kind: 'unreachable', message: `${SERVICE} could not be reached.` });
         return fail(signedOut('Nobody is signed in. Run punchlist login.'));
       }

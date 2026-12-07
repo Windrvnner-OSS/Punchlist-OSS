@@ -135,6 +135,18 @@ describe('read-only while nobody is signed in', () => {
     catalog.dispose();
     stop();
   });
+  it('a session load that waited for a renewal needing approval opens read-only instead of failing the start', async () => {
+    let signed = true;
+    const svc = new StandInService();
+    svc.models = async () => { signed = false; throw new Error('Waiting for someone to sign in'); };
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-ro-'));
+    try {
+      const local = nodeFolder(dir);
+      const session = nodeSession({ service: svc, local, clock: () => '2026-11-17T09:00:00.000Z', signedInNow: () => signed });
+      const loaded = await session.load();
+      expect(loaded.ok && loaded.value).toMatchObject({ models: [], defaultModel: '' });
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
   it('without a sign-in service nothing is ever read-only', async () => {
     const opts = { latency: [0, 0] as [number, number] };
     const store = new Store({
