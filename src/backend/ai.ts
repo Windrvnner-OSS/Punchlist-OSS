@@ -1372,8 +1372,10 @@ export function nodeAi(o: AiOptions) {
       if (unreachable(e)) throw e;
       keptFailure('json reply retry', input.kind, e);
       const original = unread(String(r.text ?? ''), 'unreadable reply');
-      // what the repair call itself said is the cause, as the provider said it
-      return out(r, null, r.tokens, e instanceof Error ? namedFailure(e, input.model) as Error : original);
+      // what the repair call itself said is the cause, as the provider said it; a refusal of the repaired reply is
+      // not that, and what it names is not shown (#1105)
+      const said = e instanceof Error && !(e as { reason?: unknown }).reason;
+      return out(r, null, r.tokens, said ? namedFailure(e, input.model) as Error : original);
     }
   }
 
