@@ -4,13 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { deal, doc, setup, tag, val, type Call } from './aiKit';
 import { itemsIn } from './reviewKit';
 
-const PARTIES = '- Target: Aurora Eggs Ltd\n- Seller: McKenna family\n- Buyer: Halberd Capital Partners';
-const BUYER = doc(91, 'halberd_esg_investing_framework.pdf', { summary: 'The buyer’s ESG framework.' });
-const TARGET = doc(92, 'aurora_sustainability_report.pdf', { summary: 'The target’s sustainability report.' });
+const PARTIES = '- Target: Acme Foods Ltd\n- Seller: founding family\n- Buyer: Northgate Capital Partners';
+const BUYER = doc(91, 'buyer_esg_framework.pdf', { summary: 'The buyer’s ESG framework.' });
+const TARGET = doc(92, 'target_sustainability_report.pdf', { summary: 'The target’s sustainability report.' });
 const ESG = { broad: [{ id: 'e1', text: 'ESG policies and reporting' }], product: [], sector: [] };
 const BUYER_ITEM = { broad: [{ id: 'e2', text: 'The buyer’s ESG investing requirements' }], product: [], sector: [] };
-const HALBERD = 'Halberd Capital Partners';
-const AURORA = 'Aurora Eggs Ltd';
+const HALBERD = 'Northgate Capital Partners';
+const AURORA = 'Acme Foods Ltd';
 
 /** a standard-model reply of "ok", each cited document with the party the model says it is about */
 const okOn = (cites: (c: Call) => { doc: string; about?: unknown }[]) => (c: Call) => ({
@@ -42,7 +42,7 @@ describe('party scoping in the check', () => {
     const buyerOnly = okOn((c) => [{ doc: tag(c, BUYER), about: HALBERD }]);
     const { result, calls, need } = await firstPass(buyerOnly, ESG);
     expect(result.gaps).toEqual([{ title: 'ESG policies and reporting' }]);
-    expect(need).toContain(`halberd_esg_investing_framework.pdf (${HALBERD})`);
+    expect(need).toContain(`buyer_esg_framework.pdf (${HALBERD})`);
     const check = calls.find((c) => c.prompt.includes('Add "where"'))!;
     expect(check.prompt).toContain('A document about another party does not satisfy an item about the target.');
     expect(check.prompt).toContain('"about"');

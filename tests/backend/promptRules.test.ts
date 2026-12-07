@@ -48,7 +48,7 @@ it('fences the source label in a checklist retry reason', async () => {
 
 it('asks for the party each cited place is about only when a scope rule is given', () => {
   const items = [{ id: 'item', text: 'ESG policies and reporting' }];
-  const rule = 'The target is Aurora Eggs Ltd. A document about another party does not satisfy it.';
+  const rule = 'The target is Acme Foods Ltd. A document about another party does not satisfy it.';
   const scoped = checkPrompt('these documents', items, false, undefined, rule);
   expect(scoped).toContain(rule);
   expect(scoped).toContain('"about"');
