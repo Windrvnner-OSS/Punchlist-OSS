@@ -123,8 +123,31 @@ interface SignInRequest {
 
 const requests = new AsyncLocalStorage<SignInRequest | undefined>();
 
+const stopScope = new AsyncLocalStorage<AbortSignal | undefined>();
+
+/**
+ * Runs `run` so that every model call inside it ends when `signal` aborts (#2009). A command opts in where it knows
+ * its whole chain is foreground work that is safe to stop; the host does not stop every request's calls, because
+ * background work a request starts would otherwise inherit the stop and lose its work.
+ */
+export const withStopSignal = <T,>(signal: AbortSignal | undefined, run: () => T): T => stopScope.run(signal, run);
+
+/** The signal that stops the model calls running here, or none (#2009). */
+export const currentStopSignal = (): AbortSignal | undefined => stopScope.getStore();
+
+/**
+ * A model call's time limit, ended early when the command it serves is stopped (see `withStopSignal`). A DELETE is
+ * cleanup of what the command stored, so it still goes out after a stop; skipped, it would leave the file behind.
+ */
+export function callSignal(timeoutMs: number, method = 'POST'): AbortSignal {
+  const limit = AbortSignal.timeout(timeoutMs);
+  const stop = currentStopSignal();
+  return stop && method !== 'DELETE' ? AbortSignal.any([stop, limit]) : limit;
+}
+
 /** Host background work does not inherit the sign-in wait of the command that starts it. */
-export const withoutSignInRequest = <T,>(run: () => T): T => requests.run(undefined, run);
+export const withoutSignInRequest = <T,>(run: () => T): T =>
+  requests.run(undefined, () => stopScope.run(undefined, run));
 
 /** Starts background work outside any sign-in wait and keeps it in `pending` until it settles. */
 export function trackBackground(pending: Set<Promise<unknown>>, go: () => Promise<unknown>) {

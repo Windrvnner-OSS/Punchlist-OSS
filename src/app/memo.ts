@@ -8,6 +8,7 @@ import { memoContent, type MemoItem, type Rating } from '../domain/memo';
 import { memoDocument } from '../domain/memoDoc';
 import { localYmd } from '../domain/model';
 import { AI_LABEL, control } from '../control';
+import { withStopSignal } from '../backend/signInToken';
 import { errorText, invalid, notFound, ok, fail, rejected, type Result } from '../domain/result';
 
 /**
@@ -30,12 +31,14 @@ export function memoItems(s: State, dealId: string): MemoItem[] | null {
 }
 
 /** Load the memo's records and checklist before asking for its summary (#1618). */
-async function memoSummary(store: Store, dealId: string) {
+async function memoSummary(store: Store, dealId: string, signal?: AbortSignal) {
   await Promise.all([store.loadDeal(dealId, { gaps: false }), store.refreshChecklist(dealId)]);
   const reading = store.get();
   if (reading.dealLoad[dealId] !== 'loaded') return fail({ kind: 'unreachable', message: DEAL_LOAD_FAILED });
   const checklistFailure = reading.checklistFailures[dealId];
   if (checklistFailure) return fail({ kind: 'failed', message: checklistFailure });
+  // a run stopped while the deal loaded must not start a model request (#2009)
+  if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   return settled(() => store.services.ai.memo!(dealId));
 }
 
@@ -59,8 +62,9 @@ function pendingMemos(store: Store) {
   return pending;
 }
 
-async function generateMemo(store: Store, dealId: string): Promise<Result<MemoBytes>> {
-  const got = await memoSummary(store, dealId);
+async function generateMemo(store: Store, dealId: string, signal?: AbortSignal): Promise<Result<MemoBytes>> {
+  const got = await memoSummary(store, dealId, signal);
+  if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   if (!got.ok) return got;
   const state = store.get();
   const deal = state.deals[dealId];
@@ -77,6 +81,7 @@ async function generateMemo(store: Store, dealId: string): Promise<Result<MemoBy
     ...(got.value.risks ? { groups: got.value.risks } : {}),
   });
   const made = await settled(() => store.services.sheets.document!(memoDocument(content, AI_LABEL)));
+  if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   return made.ok ? ok({ docx: made.value.docx, pdf: made.value.pdf }) : made;
 }
 
@@ -84,10 +89,13 @@ async function generateMemo(store: Store, dealId: string): Promise<Result<MemoBy
 const memoFiles = (base: string): MemoFile[] => FORMATS.map((format) => ({ path: `${base}.${format}`, format }));
 
 /** Write the files not yet saved, Word first, stopping at the first failure and naming what was already saved. */
-async function writeMissing(store: Store, pending: PendingMemo): Promise<Result<MemoOutput>> {
+async function writeMissing(
+  store: Store, pending: PendingMemo, signal?: AbortSignal,
+): Promise<Result<MemoOutput>> {
   const write = store.services.fs.writePath!;
   for (const file of memoFiles(pending.base)) {
     if (pending.saved.some((done) => done.format === file.format)) continue;
+    if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
     const written = await settled(() => write(file.path, pending.bytes[file.format]));
     if (!written.ok) {
       const kept = pending.saved.map((done) => done.path).join(', ');
@@ -99,34 +107,87 @@ async function writeMissing(store: Store, pending: PendingMemo): Promise<Result<
   return ok({ files: pending.saved });
 }
 
-async function saveMemo(store: Store, dealId: string, base: string): Promise<Result<MemoOutput>> {
-  const { fs, sheets, ai } = store.services;
-  if (!fs.checkPath || !fs.writePath || !sheets.document || !ai.memo) {
-    return fail(rejected('The deal memo cannot be made here'));
+/** Check the files not yet saved can be written; a run stopped meanwhile stops here, before it touches any record. */
+async function checkDestinations(
+  check: (path: string) => Promise<Result<void>>, base: string, saved: MemoFile[], signal?: AbortSignal,
+): Promise<Result<void>> {
+  for (const file of memoFiles(base)) {
+    if (saved.some((done) => done.format === file.format)) continue;
+    const checked = await settled(() => check(file.path));
+    if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
+    if (!checked.ok) return checked;
   }
+  return ok(undefined);
+}
+
+/**
+ * Check the destinations, generate the files (or reuse the retained bytes) and keep them for a retry. This is the part
+ * that can hang on a service, so it is the part a stop cuts short (#2009).
+ */
+async function prepareMemo(
+  store: Store, dealId: string, base: string, signal?: AbortSignal,
+): Promise<Result<PendingMemo>> {
   const pending = pendingMemos(store);
   const previous = pending.get(dealId)?.base === base ? pending.get(dealId) : undefined;
   const saved = previous?.saved ?? [];
-  for (const file of memoFiles(base)) {
-    if (saved.some((done) => done.format === file.format)) continue;
-    const checked = await settled(() => fs.checkPath!(file.path));
-    if (!checked.ok) return checked;
-  }
+  const checked = await checkDestinations(store.services.fs.checkPath!, base, saved, signal);
+  if (!checked.ok) return checked;
+  // checked again here: a stop can land between the last check and this continuation
+  if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   if (!previous) pending.delete(dealId);
-  const bytes = previous ? ok(previous.bytes) : await generateMemo(store, dealId);
+  const bytes = previous ? ok(previous.bytes) : await generateMemo(store, dealId, signal);
   if (!bytes.ok) return bytes;
+  // a run stopped meanwhile leaves the retry record alone: the next run may already own it
+  if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   if (!store.get().deals[dealId]) {
     pending.delete(dealId);
     return fail(notFound('Deal not found'));
   }
   const kept = previous ?? { base, bytes: bytes.value, saved };
   pending.set(dealId, kept);
-  const written = await writeMissing(store, kept);
-  if (written.ok) pending.delete(dealId);
+  return ok(kept);
+}
+
+/**
+ * A write in flight always finishes before the deal is freed, so no later run starts alongside it. A stop
+ * ends the run before its next file, and the bytes stay kept for a retry.
+ */
+async function saveMemo(
+  store: Store, dealId: string, base: string, signal?: AbortSignal,
+): Promise<Result<MemoOutput>> {
+  const { fs, sheets, ai } = store.services;
+  if (!fs.checkPath || !fs.writePath || !sheets.document || !ai.memo) {
+    return fail(rejected('The deal memo cannot be made here'));
+  }
+  const kept = await untilStopped(prepareMemo(store, dealId, base, signal), signal);
+  if (!kept.ok) return kept;
+  const written = await writeMissing(store, kept.value, signal);
+  if (written.ok) pendingMemos(store).delete(dealId);
   return written;
 }
 
-export async function makeMemo(store: Store, dealId: string, input: MemoDestination): Promise<Result<MemoOutput>> {
+export const MEMO_STOPPED = 'The deal memo stopped';
+
+/**
+ * Settles with a stopped failure as soon as `signal` aborts, whether or not `work` ever settles (#2009). The model and
+ * document calls take no signal, so the abandoned run cannot be cancelled; it checks the same signal before it touches
+ * the retry record, and so does nothing once stopped.
+ */
+function untilStopped<T>(work: Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>> {
+  if (!signal) return work;
+  return new Promise((resolve, reject) => {
+    const stop = () => resolve(fail(rejected(MEMO_STOPPED)));
+    signal.addEventListener('abort', stop, { once: true });
+    // a stop that landed while the work was starting has already fired
+    if (signal.aborted) stop();
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+export async function makeMemo(
+  store: Store, dealId: string, input: MemoDestination, signal?: AbortSignal,
+): Promise<Result<MemoOutput>> {
+  if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   if (pressed.has(dealId)) return fail(rejected(MEMO_RUNNING));
   if (!store.get().deals[dealId]) return fail(notFound('Deal not found'));
   const base = input.to.replace(/\.(docx|pdf)$/i, '');
@@ -134,7 +195,7 @@ export async function makeMemo(store: Store, dealId: string, input: MemoDestinat
   pressed.add(dealId);
   store.activity((activity) => ({ memoBusy: [...activity.memoBusy, dealId] }));
   try {
-    return await saveMemo(store, dealId, base);
+    return await withStopSignal(signal, () => saveMemo(store, dealId, base, signal));
   } catch (error) {
     return fail({ kind: 'failed', message: errorText(error) });
   } finally {

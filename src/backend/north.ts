@@ -27,7 +27,7 @@
 import {
   toolCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService, type ReportUse,
 } from './service';
-import type { SignInToken } from './signInToken';
+import { callSignal, type SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import {
@@ -36,7 +36,7 @@ import {
 } from './requestRetry';
 import { modelGate } from './modelGate';
 import { doubled } from './retry';
-import { sleep } from './sleep';
+import { retryWaitFor } from './sleep';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 
@@ -87,7 +87,7 @@ function requestInit(
   o: NorthOptions, token: string, method: string, json: boolean, body?: BodyInit,
 ) {
   const type: Record<string, string> = json && body ? { 'Content-Type': 'application/json' } : {};
-  const signal = AbortSignal.timeout(o.timeoutMs ?? control.timings.modelCall);
+  const signal = callSignal(o.timeoutMs ?? control.timings.modelCall, method);
   return { method, signal, headers: { Authorization: `Bearer ${token}`, ...type }, body };
 }
 /** how long an upload may wait for North to process it (`timings.processWait`) */
@@ -135,6 +135,10 @@ function retriesDrop(
   return mayReplay && !signal.aborted && retryDroppedRequest(error, method, inference);
 }
 
+/** The wait before the next try at a busy service: its own Retry-After, doubled per try, within the cap. */
+const busyPause = (retries: number, retryAfterMs?: number) =>
+  Math.min(busyWait(retries - 1, REQUEST_RETRY_FIRST_MS, retryAfterMs), RETRY_AFTER_MAX_MS);
+
 /** wait for a new upload to be processed, and take it back off North when it never is (#1739) */
 async function processedOrRemoved(
   uploaded: UploadedFile, name: string, wait: number, poll: () => Promise<UploadedFile>, remove: () => Promise<void>,
@@ -155,7 +159,7 @@ type NorthService = ModelService & {
 export function northService(o: NorthOptions): NorthService {
   const base = `${o.address.replace(/\/+$/, '')}/api`;
   const fetch = o.fetch ?? globalThis.fetch;
-  const waitFor = o.sleep ?? sleep;
+  const waitFor = (ms: number, method?: string) => retryWaitFor(method, o.sleep)(ms);
   const tiers = o.models;
   const pick = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? tiers[m] : m);
   /**
@@ -185,7 +189,7 @@ export function northService(o: NorthOptions): NorthService {
         if (reply && error instanceof SyntaxError) throw error;
         if (retriesDrop(error, init, inference, reply !== undefined)
           && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
-          await waitFor(doubled(REQUEST_RETRY_FIRST_MS, dropped - 1));
+          await waitFor(doubled(REQUEST_RETRY_FIRST_MS, dropped - 1), method);
           continue;
         }
         throw unreachable((error as Error).message);
@@ -198,7 +202,7 @@ export function northService(o: NorthOptions): NorthService {
       const e = await failure(reply, init.signal);
       if (busy(reply.status)) modelGate.throttled(e.retryAfterMs);
       if (e.retryable && ++busyRetries < (o.busyTries ?? control.limits.busyTries)) {
-        await waitFor(Math.min(busyWait(busyRetries - 1, REQUEST_RETRY_FIRST_MS, e.retryAfterMs), RETRY_AFTER_MAX_MS));
+        await waitFor(busyPause(busyRetries, e.retryAfterMs), method);
         continue;
       }
       if (e.retryable) throw Object.assign(e, { code: 'unreachable' });

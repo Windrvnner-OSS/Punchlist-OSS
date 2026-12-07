@@ -13,7 +13,7 @@ import {
   busy, busyWait, credentialRefused, permissionDenied, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
 } from './requestRetry';
 import { modelGate } from './modelGate';
-import { credentialFrom, type Credential, type SignInToken } from './signInToken';
+import { callSignal, credentialFrom, currentStopSignal, type Credential, type SignInToken } from './signInToken';
 
 type Route = { provider: 'bedrock'; region: string } | { provider: 'vertex' };
 
@@ -103,7 +103,7 @@ async function readReply(
   go: typeof fetch, url: URL, headers: Headers, body: string, count: boolean, provider: Route['provider'],
   secrets: string[],
 ) {
-  const signal = AbortSignal.timeout(control.timings.modelCall);
+  const signal = callSignal(control.timings.modelCall);
   let reply: Response | undefined;
   let raw = '';
   let trouble: unknown;
@@ -222,7 +222,9 @@ async function waitForService(
     throw Object.assign(unreachable(`${SERVICE} could not be reached.`), cause === undefined ? {} : { cause });
   }
   void reply?.body?.cancel().catch(() => undefined);
-  await sleep(busyWait(retries, retryMs, retryAfterMs(delay)));
+  // a stop ends the wait; the attempt after it is refused as stopped (#2009)
+  await sleep(busyWait(retries, retryMs, retryAfterMs(delay)), undefined, { signal: currentStopSignal() })
+    .catch(() => undefined);
 }
 
 /** Bedrock error types can carry a namespace before the code or a suffix after it. */

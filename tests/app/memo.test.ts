@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { DeleteDeal } from '../../src/app/commands/deals';
-import { MEMO_RUNNING } from '../../src/app/memo';
+import { MEMO_RUNNING, MEMO_STOPPED } from '../../src/app/memo';
+import { callSignal } from '../../src/backend/signInToken';
 import { fail, ok } from '../../src/domain/result';
 import { deferred } from '../fixtures/deferred';
 import { emptyDeal, make } from './dealKit';
@@ -153,4 +154,150 @@ it('refuses the stand-in without a document converter', async () => {
   expect(await MakeDealMemo.run(store, { dealId, to: '/memo.docx' }))
     .toMatchObject({ ok: false, error: { message: 'The deal memo cannot be made here' } });
   expect(memo).not.toHaveBeenCalled();
+});
+
+// #2009: an interrupt reaches the run as the connection's signal; a run that never settles must not hold the guard.
+it('stops a memo whose model call never settles when the connection closes, and frees the deal', async () => {
+  const { store, dealId, memo, summary } = await setup();
+  const entered = deferred<void>();
+  memo.mockImplementationOnce(() => {
+    entered.resolve();
+    return new Promise(() => undefined);
+  });
+  const connection = new AbortController();
+  const first = MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal);
+  await entered.promise;
+  connection.abort();
+  expect(await first).toMatchObject({ ok: false, error: { kind: 'rejected', message: MEMO_STOPPED } });
+  expect(store.get().ui.memoBusy).not.toContain(dealId);
+  memo.mockImplementationOnce(async () => ok(summary));
+  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' })).toMatchObject({ ok: true });
+});
+
+it('writes nothing for a memo stopped while its model call was still running', async () => {
+  const { store, dealId, memo, summary, document, writePath } = await setup();
+  const response = deferred<ReturnType<typeof ok<typeof summary>>>();
+  memo.mockImplementationOnce(() => response.promise);
+  const connection = new AbortController();
+  const first = MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal);
+  await vi.waitFor(() => expect(memo).toHaveBeenCalled());
+  connection.abort();
+  await first;
+  response.resolve(ok(summary));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(document).not.toHaveBeenCalled();
+  expect(writePath).not.toHaveBeenCalled();
+});
+
+it('does not start a memo for a connection that already closed', async () => {
+  const { store, dealId, memo } = await setup();
+  const connection = new AbortController();
+  connection.abort();
+  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal))
+    .toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
+  expect(memo).not.toHaveBeenCalled();
+});
+
+it('does not let a stopped run touch the retry record of the run that replaced it', async () => {
+  const { store, dealId, memo, summary, writePath } = await setup();
+  const late = deferred<ReturnType<typeof ok<typeof summary>>>();
+  memo.mockImplementationOnce(() => late.promise);
+  const connection = new AbortController();
+  const stopped = MakeDealMemo.run(store, { dealId, to: '/old.pdf' }, 'hosted', connection.signal);
+  await vi.waitFor(() => expect(memo).toHaveBeenCalled());
+  connection.abort();
+  await stopped;
+  writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
+  await MakeDealMemo.run(store, { dealId, to: '/new.pdf' });
+  late.resolve(ok(summary));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  writePath.mockClear();
+  // the new run's retained bytes survive: the retry writes without asking the model again
+  expect(await MakeDealMemo.run(store, { dealId, to: '/new.pdf' })).toMatchObject({ ok: true });
+  expect(memo).toHaveBeenCalledTimes(2);
+  expect(writePath).toHaveBeenCalledTimes(2);
+});
+
+it('stops a memo whose destination check never settles, and leaves the retry record alone', async () => {
+  const { store, dealId, memo, checkPath } = await setup();
+  checkPath.mockImplementationOnce(() => new Promise(() => undefined));
+  const connection = new AbortController();
+  const first = MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal);
+  await vi.waitFor(() => expect(checkPath).toHaveBeenCalled());
+  connection.abort();
+  expect(await first).toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
+  expect(store.get().ui.memoBusy).not.toContain(dealId);
+  expect(memo).not.toHaveBeenCalled();
+});
+
+it('does not ask the model once stopped while the deal was still loading', async () => {
+  const { store, dealId, memo } = await setup();
+  const loading = deferred<void>();
+  const entered = deferred<void>();
+  const load = store.loadDeal.bind(store);
+  vi.spyOn(store, 'loadDeal').mockImplementation(async (...args) => {
+    entered.resolve();
+    await loading.promise;
+    return load(...args);
+  });
+  const connection = new AbortController();
+  const first = MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal);
+  await entered.promise;
+  connection.abort();
+  expect(await first).toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
+  loading.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(memo).not.toHaveBeenCalled();
+});
+
+it('lets a write in flight finish before freeing the deal, then stops before the next file', async () => {
+  const { store, dealId, memo, writePath, pdf } = await setup();
+  const slow = deferred<ReturnType<typeof ok<{ path: string }>>>();
+  writePath.mockImplementationOnce(() => slow.promise);
+  const connection = new AbortController();
+  const input = { dealId, to: '/memo.pdf' };
+  const first = MakeDealMemo.run(store, input, 'hosted', connection.signal);
+  await vi.waitFor(() => expect(writePath).toHaveBeenCalledTimes(1));
+  connection.abort();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  // the deal stays busy while the write is in flight, so a new run cannot start alongside it
+  expect(await MakeDealMemo.run(store, input)).toMatchObject({ error: { message: MEMO_RUNNING } });
+  expect(writePath).toHaveBeenCalledTimes(1);
+  slow.resolve(ok({ path: '/memo.docx' }));
+  expect(await first).toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
+  expect(writePath).toHaveBeenCalledTimes(1);
+  expect(store.get().ui.memoBusy).not.toContain(dealId);
+  writePath.mockClear();
+  // the retained bytes finish the job with no new model work
+  expect(await MakeDealMemo.run(store, input)).toMatchObject({ ok: true });
+  expect(writePath.mock.calls).toEqual([['/memo.pdf', pdf]]);
+  expect(memo).toHaveBeenCalledTimes(1);
+});
+
+it('stops a memo whose connection closes during the first destination check', async () => {
+  const { store, dealId, checkPath } = await setup();
+  const connection = new AbortController();
+  checkPath.mockImplementationOnce(() => {
+    connection.abort();
+    return new Promise(() => undefined);
+  });
+  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal))
+    .toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
+  expect(store.get().ui.memoBusy).not.toContain(dealId);
+});
+
+it('hands the stop to the model calls it makes, so a call in flight ends with the memo', async () => {
+  const { store, dealId, memo } = await setup();
+  let modelCall: AbortSignal | undefined;
+  memo.mockImplementationOnce(() => {
+    modelCall = callSignal(60_000);
+    return new Promise(() => undefined);
+  });
+  const connection = new AbortController();
+  const first = MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal);
+  await vi.waitFor(() => expect(modelCall).toBeDefined());
+  expect(modelCall?.aborted).toBe(false);
+  connection.abort();
+  await first;
+  expect(modelCall?.aborted).toBe(true);
 });

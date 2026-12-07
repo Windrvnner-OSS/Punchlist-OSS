@@ -1,5 +1,5 @@
 import { StandInService, type ModelService } from '../backend/service';
-import type { SignInToken, TokenHolder } from '../backend/signInToken';
+import { currentStopSignal, type SignInToken, type TokenHolder } from '../backend/signInToken';
 import type { Converter } from '../backend/convert';
 import { modelService } from '../backend/model';
 
@@ -47,9 +47,11 @@ export function hostService(holder: SignInToken, convert?: Converter, real = rea
  */
 function listingInRequest(holder: TokenHolder, service: ModelService): ModelService {
   const never = new AbortController().signal;
+  // a listing a command asks for stops with that command; the session load, outside any command, never stops
+  const signal = () => currentStopSignal() ?? never;
   const wrapped = Object.create(service) as ModelService;
-  wrapped.models = () => holder.withRequest(never, () => service.models());
-  wrapped.whoami = () => holder.withRequest(never, () => service.whoami());
+  wrapped.models = () => holder.withRequest(signal(), () => service.models());
+  wrapped.whoami = () => holder.withRequest(signal(), () => service.whoami());
   return wrapped;
 }
 
