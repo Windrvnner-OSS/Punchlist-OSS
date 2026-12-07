@@ -16,6 +16,7 @@ const aiOffered = {
   stop: true,
   reword: true,
   sameMeaning: true,
+  matchWorkstreams: true,
 };
 const demoOffered = { ...aiOffered, qaLogs: false };
 const optionalPorts = ['qaLogs'] as const;
@@ -39,7 +40,7 @@ it.each(aiMethods)('turns only %s off when its method is absent', (method) => {
   expect(capabilities({ ai })).toEqual({ ...demoOffered, [method]: false });
 });
 
-it.each(['layout', 'reword', 'sameMeaning'] as const)('publishes %s when installed after boot', async (method) => {
+it.each(['layout', 'reword', 'sameMeaning', 'matchWorkstreams'] as const)('publishes %s when installed after boot', async (method) => {
   const { store } = make();
   const service = store.services.ai[method];
   delete store.services.ai[method];

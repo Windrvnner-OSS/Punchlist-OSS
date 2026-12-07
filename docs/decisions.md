@@ -244,6 +244,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   When General has two versions, duplicate checks use only the items both versions hold (#56, #1739).
 - Decision: A worksheet preview accepts `--sheet`, `--header-row`, and `--columns`. Repeat checks and wording
   suggestions can be disabled with `--ask-same false` and `--ask-reword false` (#1739).
+- Decision: Bringing in a checklist asks the model, in the import review on every path, which workstream each item
+  belongs to. An item whose subsection, else section, names a workstream exactly, or whose wording the list already
+  holds with a workstream, is not asked. An item the model leaves unplaced, or places off the list, gets Other when the
+  list has it, else stays blank. A question's or finding's workstream is a person's value, else that heading, else
+  the item's matched workstream. Importing the same list again keeps a stored match. A model service without the
+  call leaves items blank (#1739).
+- Decision: A reworded checklist item keeps both wordings, so importing the original wording again matches the
+  stored item and adds no duplicate (#1739).
+- Decision: A default checklist's sections use the workstream names.
 - `add unresolved` keeps a chosen link with its exact question and point, and writes it only if both are unchanged
   at commit (#88).
 - Decision: before a gap question is created, the model searches the Q&A questions and checks whether one already asks it.

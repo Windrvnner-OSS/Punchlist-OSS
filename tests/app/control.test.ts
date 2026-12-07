@@ -249,7 +249,7 @@ describe('the control file', () => {
   });
 
   it("takes the firm's workstreams as short one-line names, each once, never the list's own \"No workstream\"", () => {
-    expect(control.firm.workstreams).toContain('Structure'); expect(control.firm.workstreams).toHaveLength(14);
+    expect(control.firm.workstreams).toContain('Structure'); expect(control.firm.workstreams).toHaveLength(15);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Legal', 'legal']; }))).toEqual(["firm.workstreams lists 'legal' twice."]);
     expect(checkControl(edited((c) => { c.firm.workstreams = []; }))).toEqual(['firm.workstreams must list 1 to 40 entries.']);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Legal', 'No Workstream']; }))[0]).toMatch(/must not list 'No Workstream'/);

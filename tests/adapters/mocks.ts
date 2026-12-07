@@ -457,7 +457,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   // Stand-in for the fast model matching checklist items to workstreams: an item whose wording names a workstream is
   // placed there; the real one is a model's judgment.
   matchWorkstreams: (i) => gate(opts, 'matchWorkstreams', () => i.items.flatMap((item, at) => {
-    const named = i.workstreams.find((name) => key(item.text).includes(key(name)));
+    const named = i.workstreams.filter((name) => name !== 'Other').find((name) => key(item.text).includes(key(name)));
     return named ? [{ at, workstream: named }] : [];
   })),
   // Stand-in for the fast model phrasing questions for the counterparty: asks for what is needed, or about the finding

@@ -73,7 +73,7 @@ it('includes selected source lines as written and applies both model toggles', a
   const { dispatch, unchanged } = await previewFixture();
   const input = { layer: 'broad', text, bringIn: [2], askSame: false, askReword: false };
   expect(previewData(await dispatch(input))).toMatchObject({
-    items: { total: 4, items: expect.arrayContaining([{ at: 1, text: 'For counsel only' }]) },
+    items: { total: 4, items: expect.arrayContaining([{ at: 1, text: 'For counsel only', workstream: 'Other' }]) },
     left: { total: 0 },
     omissions: { total: 1, items: [{ line: 2, text: 'For counsel only', included: true }] },
     duplicates: { total: 0 }, rewords: { total: 0 }, asked: { same: 'off', reword: 'off' },
@@ -172,7 +172,7 @@ it('pages one reviewed copy of all 2,376 items and keeps the handle on its peer'
     expect(next.preview).toBe(first.preview);
     actual.push(...next.items.items);
   }
-  expect(actual).toEqual(items.map((text, at) => ({ at, text })));
+  expect(actual).toEqual(items.map((text, at) => ({ at, text, workstream: 'Other' })));
   expect(read).toHaveBeenCalledTimes(1);
   const other = createCatalogSession(store);
   expect(await other.dispatch({ name: 'PreviewChecklistImport', input: { previewHandle: first.preview, page: 2 } }))
