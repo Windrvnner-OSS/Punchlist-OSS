@@ -33,6 +33,7 @@ import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits'
 import {
   busy, busyWait, credentialRefused, readTextKeepingDenial, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
 } from './requestRetry';
+import { modelGate } from './modelGate';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
 import { sleep } from './sleep';
@@ -112,6 +113,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
           if (typeof o.key !== 'string') o.key.refused(token);
           break;
         case 'retry':
+          modelGate.throttled(attempt.retryAfterMs);
           if (tries >= maxRetries) throw away(attempt.problem);
           await wait(tries, attempt.retryAfterMs);
           break;

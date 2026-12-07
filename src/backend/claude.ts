@@ -15,7 +15,8 @@ import type { SignInToken } from './signInToken';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
-import { busy, requestAborted, retryDroppedRequest } from './requestRetry';
+import { modelGate } from './modelGate';
+import { busy, requestAborted, retryAfterMs, retryDroppedRequest } from './requestRetry';
 import { storable } from './modelDocuments';
 
 /** the current Claude models for the three tiers (the control file can pass others in `models`) */
@@ -81,6 +82,7 @@ function requestRetries(timeoutMs: number): Middleware {
     try {
       return await untilAbort(signal, async () => {
         const response = await next({ ...request, signal });
+        if (busy(response.status)) modelGate.throttled(retryAfterMs(response.headers.get('retry-after')));
         if (response.ok && response.body && readInsideAttempt) return finishRead(response);
         return response;
       });

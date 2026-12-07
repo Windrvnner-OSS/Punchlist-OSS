@@ -422,6 +422,8 @@ const SPEC = {
     sameAtOnce: count(4, 'Parts of the duplicate check, or of a list of points compared with the findings, asked at '
       + 'the same time.', 1),
     folderAtOnce: count(3, 'Batches of a folder review the chat agent reads at the same time.', 1),
+    modelAtOnce: count(4, 'Check agent runs, and memo write-ups, asked at the same time. The app lowers this by half '
+      + 'when the service says it is busy and raises it again by one after a run of calls it answers.', 1),
     checklistBatch: count(120, 'Most checklist items sent in one call when a list is brought in, reworded, merged or '
       + 'phrased; fewer when the output limit is small, and halved after a cut-off.', 10),
     sameBatch: count(3000, 'Most items asked about in one call of the duplicate check; a list this long or shorter is '

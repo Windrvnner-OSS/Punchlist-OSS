@@ -34,6 +34,7 @@ import {
   busy, busyWait, credentialRefused, permissionDenied, REQUEST_RETRY_FIRST_MS, requestAborted, RETRY_AFTER_MAX_MS,
   retryAfterMs, retryDroppedRequest,
 } from './requestRetry';
+import { modelGate } from './modelGate';
 import { doubled } from './retry';
 import { sleep } from './sleep';
 import type { Converter } from './convert';
@@ -195,6 +196,7 @@ export function northService(o: NorthOptions): NorthService {
         continue;
       }
       const e = await failure(reply, init.signal);
+      if (e.retryable) modelGate.throttled(e.retryAfterMs);
       if (e.retryable && ++busyRetries < (o.busyTries ?? control.limits.busyTries)) {
         await waitFor(Math.min(busyWait(busyRetries - 1, REQUEST_RETRY_FIRST_MS, e.retryAfterMs), RETRY_AFTER_MAX_MS));
         continue;

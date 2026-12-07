@@ -11,6 +11,7 @@ import { saysTooLong, tooLong } from './limits';
 import {
   busy, busyWait, credentialRefused, permissionDenied, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
 } from './requestRetry';
+import { modelGate } from './modelGate';
 import { credentialFrom, type Credential, type SignInToken } from './signInToken';
 
 type Route = { provider: 'bedrock'; region: string } | { provider: 'vertex' };
@@ -152,6 +153,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
 
 async function waitForService(reply: Response | undefined, retries: number, retryMs: number) {
   const delay = reply?.headers.get('retry-after');
+  if (reply) modelGate.throttled(retryAfterMs(delay));
   void reply?.body?.cancel().catch(() => undefined);
   if (retries >= control.limits.aiRetries) throw unreachable(`${SERVICE} could not be reached.`);
   await sleep(busyWait(retries, retryMs, retryAfterMs(delay)));
