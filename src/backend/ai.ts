@@ -3221,7 +3221,8 @@ export function nodeAi(o: AiOptions) {
       // a reply with no list of items is asked again through the shared retry policy
       const unusable = (text: string) => !Array.isArray(readJson(text, ['items'])?.items);
       const ask = (prompt: string) => askJson<{ items?: unknown }>(
-        { kind: 'matchWorkstreams', split: true, model: fast, system: JSON_ONLY, prompt, unusable }, ['items']);
+        { kind: 'matchWorkstreams', split: true, model: fast, system: JSON_ONLY, prompt, unusable, strict: true },
+        ['items']);
       const { found, missed, answered, stopped } = await matchItems(i.items, i.workstreams, { size, ask });
       if (stopped === undefined) return ok({ matches: found });
       // what the parts that answered gave is kept, with the items of the rest listed as missed
@@ -4507,7 +4508,7 @@ export function nodeAi(o: AiOptions) {
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
     const text = affectsPrompt(dealId, part, findings, items);
-    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, unusable };
+    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, unusable, strict: true };
     let reply: { affected?: unknown } | null;
     let cut = false;
     let cutText: string | undefined;
@@ -4837,7 +4838,7 @@ export function nodeAi(o: AiOptions) {
     const findings = listed.map((f) => f.id);
     const unusable = (text: string) =>
       unshownPairsReason(text, [...questions, ...findings], affectedIn(text), findings, questions);
-    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable };
+    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable, strict: true };
     return askJson<{ affected?: unknown }>(input, ['affected']);
   }
   /**

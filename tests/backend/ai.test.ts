@@ -3023,7 +3023,9 @@ describe('when something changes', () => {
     expect(val(await mute.ai.responses('d1')).heard).toEqual([]);
     // a reply that cannot be read, or a service that cannot be reached: nothing is recorded, and the next call asks again
     let n = 0; const bad = setup(() => ({}), undefined, { hears: () => (++n === 1 ? 'I cannot say' : { affected: [] }) }); await deal(bad.repo); await finding(bad.repo, 'f_1', 'Lock-up differs'); val(await question(bad.repo, 'q_12', q12));
-    const first = await bad.ai.responses('d1'); expect(!first.ok && first.error).toEqual({ kind: 'failed', message: 'The responses could not be looked at' }); expect(val(await bad.ai.responses('d1')).heard).toEqual(['q_12']); expect(bad.hearCalls.length).toBe(2);
+    const first = await bad.ai.responses('d1'); expect(!first.ok && first.error).toMatchObject({
+      kind: 'failed', message: 'The responses could not be looked at', cause: expect.stringMatching(/^\S+ \(.+\): /),
+    }); expect(val(await bad.ai.responses('d1')).heard).toEqual(['q_12']); expect(bad.hearCalls.length).toBe(2);
     const off = setup(() => ({}), undefined, { hears: () => { throw Object.assign(new Error('offline'), { code: 'unreachable' }); } }); await deal(off.repo); await finding(off.repo, 'f_1', 'Lock-up differs'); val(await question(off.repo, 'q_12', q12));
     const down = await off.ai.responses('d1'); expect(!down.ok && down.error.kind).toBe('unreachable');
     // two asks at once on one deal: the second waits, and finds nothing left to look at
