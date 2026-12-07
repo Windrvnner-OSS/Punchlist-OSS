@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { causeOf, failure, keepFailure, namedFailure } from '../../src/backend/aiFailure';
+import { causeOf, failure, keepFailure, namedFailure, rejectedReply } from '../../src/backend/aiFailure';
 import { MemoryFailures } from '../adapters/failures';
 import { errorText, fail, resultValue } from '../../src/domain/result';
 
@@ -126,4 +126,25 @@ it('names a thrown value that cannot be turned into text, and why', () => {
 it('names a value whose formatting keeps throwing itself, without overflowing the stack', () => {
   const loop: { toString(): never } = { toString() { throw loop; } };
   expect(errorText(loop)).toMatch(/\[object Object\] \(it could not be turned into text: \[object Object\]\)$/);
+});
+
+it('keeps the reason a reply was refused, its text and the model, and never puts the text in the cause', () => {
+  const reason = ' It named ids it was not given: q_X.';
+  const error = rejectedReply('m-1', '{"text":"See q_X"}', reason);
+  expect(error).toMatchObject({ reason, reply: '{"text":"See q_X"}', model: 'm-1' });
+  expect(causeOf(error)).toMatch(/\(m-1\): The reply could not be used\.\s*It named ids it was not given: q_X\.$/);
+  expect(causeOf(error)).not.toContain('See q_X"');
+  expect(rejectedReply('m-1', 'x', true)).not.toHaveProperty('reason');
+  expect(causeOf(rejectedReply('m-1', 'x', true))).toMatch(/\(m-1\): The reply could not be used\.$/);
+});
+
+it('keeps the rejected reply beside the cause in the failure log', () => {
+  const log = new MemoryFailures();
+  keepFailure(log, 'rejected reply', 'answer', rejectedReply('m-1', 'the whole reply', ' Names q_X.'), '2026-12-07T10:00:00Z');
+  expect(log.lines).toEqual([{
+    at: '2026-12-07T10:00:00Z', what: 'rejected reply', id: 'answer', reply: 'the whole reply',
+    cause: expect.stringContaining('Names q_X.'),
+  }]);
+  keepFailure(log, 'draft', 'q_1', new Error('plain'), '2026-12-07T10:00:00Z');
+  expect(log.lines[1]).not.toHaveProperty('reply');
 });

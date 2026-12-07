@@ -135,7 +135,7 @@ import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
-import { causeOf, failure, keepFailure, namedFailure } from './aiFailure';
+import { causeOf, failure, keepFailure, namedFailure, rejectedReply } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
@@ -835,6 +835,12 @@ export function nodeAi(o: AiOptions) {
   /** keep a failure the work carried on from, in the failure log */
   const keptFailure = (what: string, id: string, error: unknown) => keepFailure(o.failures, what, id, error, clock());
   /** where a check run keeps why it carried on after an error */
+  /**
+   * Keep a model reply the app could not use, once for each try, with why, the reply, and the provider and model id
+   * (Decision: a failure keeps its reason). `said` is what the call's `Unusable` answered, `true` for an empty reply.
+   */
+  const keptRejection = (what: string, kind: string, model: string, reply: string, said: boolean | string) =>
+    keptFailure(what, kind, rejectedReply(model, reply, said));
   const keptCheck = (dealId: string) => (cause: string) => keptFailure('check', dealId, cause);
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = async ({ kind, split: _split, unusable, ...input }: Ask): Promise<string> => {
@@ -860,10 +866,11 @@ export function nodeAi(o: AiOptions) {
       }
     }, async (r) => {
       const text = String(r ?? '');
-      if (!text.trim()) return tries.failed(true);
       // one that stops before its end is left to the cut-off handling (`whole`): its last citation may be cut (#1162)
-      const said = unfinished(text) ? false : await unusableSaid(unusable, text);
-      return tries.failed(said, unusable ? text : undefined);
+      const said = !text.trim() || (unfinished(text) ? false : await unusableSaid(unusable, text));
+      const refused = tries.failed(!text.trim() || said, unusable ? text : undefined);
+      if (refused) keptRejection('rejected reply', kind, input.model, text, said);
+      return refused;
     });
   };
   /**
@@ -1169,11 +1176,12 @@ export function nodeAi(o: AiOptions) {
    */
   const checkedText = (r: Conversed) => (r.calls?.length ? JSON.stringify(r.calls) : r.text);
   /** a turn its caller still cannot use fails as an empty one in a conversation does, to be asked again (#1105) */
-  async function refuseUnusable(r: Conversed, unusable?: Unusable): Promise<void> {
+  async function refuseUnusable(r: Conversed, unusable: Unusable | undefined, model: string): Promise<void> {
     const said = unusable ? await unusable(checkedText(r)) : false;
     if (!said) return;
-    // a reason that names ids goes on to the new conversation the turn is asked again in (agentTalk.ts; #1665)
-    throw Object.assign(new Error('The reply could not be used.'), typeof said === 'string' ? { reason: said } : {});
+    // a reason that names ids goes on to the new conversation the turn is asked again in (agentTalk.ts; #1665); the
+    // error names the provider and model id and holds the refused reply, which the failure log keeps
+    throw rejectedReply(model, checkedText(r), said);
   }
   // Only a turn that begins a conversation is asked again, and as a new one: in a kept conversation the failed or empty turn
   // may already be part of it (North keeps it), and asking there again would send the turn, and its documents, twice, or an
@@ -1200,8 +1208,13 @@ export function nodeAi(o: AiOptions) {
     };
     if (input.results?.length || input.conversation) return once();
     const failed = async (r: Conversed) => {
-      if (!String(r.text ?? '').trim() && !r.calls?.length) return tries.failed(true);
-      return tries.failed(await unusableSaid(unusable, checkedText(r)));
+      const empty = !String(r.text ?? '').trim() && !r.calls?.length;
+      const said = empty || await unusableSaid(unusable, checkedText(r));
+      const refused = tries.failed(said);
+      // which turn of which kind of conversation the reply came from is part of why it was refused
+      const where = input.conversation ? 'kept conversation' : 'new conversation';
+      if (refused) keptRejection(`rejected reply (${where})`, kind, input.model, checkedText(r), said);
+      return refused;
     };
     return retried(once, failed, tried);
   };
@@ -1231,16 +1244,16 @@ export function nodeAi(o: AiOptions) {
       if (shorter) throw cutReply(cutOff('The reply stopped before its end', r.text), keys);
     }
     if (input.results?.length) doubted.delete(`${input.model}\nhybrid`);   // the model took tool results: an earlier passing 500 is forgotten
-    await refuseUnusable(r, input.unusable);
+    await refuseUnusable(r, input.unusable, input.model);
     const got = replyOf(r, keys);
     // an empty turn inside a conversation: failed, not answered. The chat asks it again as a new conversation (agent.ts;
     // decisions: Retries), since only a turn that begins one is asked again here
-    if (!got && input.conversation && !String(r.text ?? '').trim() && !r.calls?.length) throw new Error('The reply was empty.');
+    if (!got && input.conversation && !String(r.text ?? '').trim() && !r.calls?.length) throw namedFailure(new Error('The reply was empty.'), input.model);
     if (got || !String(r.text ?? '').trim()) return out(r, got);
     try {
       const f = await converse({ kind: 'fix', model: input.model, conversation: r.conversation, prompt: `Your reply cannot be read as one JSON object in this shape: ${shape}. Send it again as valid JSON, changing nothing else.`, ...(input.tools ? { tools: input.tools } : {}) });
       if (unfinished(f.text ?? '')) throw cutReply(cutOff('The repaired reply stopped before its end', f.text), keys);   // a cut repair is never shown either
-      await refuseUnusable(f, input.unusable);
+      await refuseUnusable(f, input.unusable, input.model);
       return out(f, replyOf(f, keys), f.tokens ?? r.tokens);
     } catch (e) {
       if (unreachable(e)) throw e;

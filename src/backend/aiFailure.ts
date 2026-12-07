@@ -64,12 +64,25 @@ export const failure = (e: unknown, what: string) => {
 };
 
 /**
+ * A model reply the app refused, with why: the provider and model id it came from, `reason` (what the retry tells the
+ * model, such as the ids it named without being given them) and `reply`, the text refused. `reply` is a field, not
+ * part of the message, so a cause, a check's `why` and the CLI output never carry a whole reply (Decision: a failure
+ * keeps its reason). `said` is what the call's `Unusable` answered.
+ */
+export function rejectedReply(model: string, reply: string, said: boolean | string): Error {
+  const reason = typeof said === 'string' ? said : '';
+  const error = Object.assign(new Error(`The reply could not be used.${reason}`), { reply }, reason ? { reason } : {});
+  return namedFailure(error, model) as Error;
+}
+
+/**
  * Keep a failure that was met and carried on from, so it is never lost (Decision: a failure keeps its reason). Does
  * nothing when the failure log is off; a log that cannot be written never turns the failure into another one.
  */
 export function keepFailure(log: FailureLog | undefined, what: string, id: string, error: unknown, at: string): void {
   if (!control.debug.failureLog || !log) return;
-  const kept = log.record({ at, what, id, cause: causeOf(error) });
+  const reply = (error as { reply?: unknown } | null)?.reply;
+  const kept = log.record({ at, what, id, cause: causeOf(error), ...(typeof reply === 'string' ? { reply } : {}) });
   if (!kept.ok) {
     const why = 'cause' in kept.error && kept.error.cause ? ` / ${kept.error.cause}` : '';
     console.error(`failure log not written (${kept.error.message}${why}):`, what, id, causeOf(error));

@@ -9,6 +9,8 @@ export interface FailureLine {
   id: string;
   /** the failure's words, with what the service said */
   cause: string;
+  /** the model's reply when the app could not use it, exactly as it came */
+  reply?: string;
 }
 
 /** This PC's failure log, kept in its own files outside the preferences. */

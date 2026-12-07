@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { MemoryFailures } from '../adapters/failures';
 import { expectFencedEvidence, fenced, fencedPattern } from './fence';
 import {
   ask, bare, BARE, clock, deal, describing, doc, FA, IM, isFirstTurn, isTurn, Mem, MINUTES, MODEL, OTHER,
@@ -3325,6 +3326,19 @@ describe('documents by their permanent id (#1162)', () => {
     const reads = s.calls.filter((c) => c.prompt.includes('Documents:'));
     expect(reads.length).toBe(2);
     expectAskedAgainNaming(reads[0].prompt, reads[1].prompt, finding);
+  });
+
+  it('keeps the reply, the ids it named and the model of every reply it asked again about (#1665)', async () => {
+    const finding = 'f_01HZX3K9Q4V7M2B5N8C1D6E0FG';
+    const cite = (c: Call) => [{ doc: FA.docId, page: 3, quote: c.prompt.slice(0, 1) }];
+    const reply = (c: Call, n: number) => ({ text: n === 1 ? `See ${finding}. [1]` : 'It is 1.25x. [1]', sources: cite(c) });
+    const failures = new MemoryFailures();
+    const s = searching(reply, 'lock-up ratio', { d1: [FA] }, { failures });
+    val(await s.ai.answer(ask('What is the lock-up ratio?')));
+    expect(failures.lines).toEqual([expect.objectContaining({
+      what: 'rejected reply', reply: expect.stringContaining(finding), cause: expect.stringContaining(finding),
+    })]);
+    expect(failures.lines[0].cause).toMatch(/^\S+ \(.+\): The reply could not be used\./);
   });
 
   it('a chat answer citing a document by its bare file name is asked again, and the next reply is taken', async () => {
