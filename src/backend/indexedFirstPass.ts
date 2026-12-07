@@ -1,5 +1,6 @@
 import type { nodeAi } from './ai';
 import type { Folder } from './folder';
+import { withoutStopSignal } from './signInToken';
 
 type FirstPassAi = Pick<ReturnType<typeof nodeAi>, 'checkAll' | 'firstPass' | 'settled'>;
 type OwedPass = { checking: boolean; timer: ReturnType<typeof setTimeout>; ready?: Promise<unknown> };
@@ -61,7 +62,8 @@ export class IndexedFirstPass {
 
   private firstPass(dealId: string, ready?: Promise<unknown>) {
     const run = () => this.ai().firstPass(dealId);
-    const promise = ready ? ready.then(run) : run();
+    // #2009: a pass runs after the check that owed it, and never takes that check's stop
+    const promise = withoutStopSignal(() => (ready ? ready.then(run) : run()));
     this.running.add(promise);
     void promise.finally(() => this.running.delete(promise));
   }

@@ -58,7 +58,7 @@ import type {
 import { WORKSTREAMS, CHECK_REASON, type Finding, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import type { ToolMode } from './agent';
-import { trackBackground, withoutSignInRequest, withSignInCap } from './signInToken';
+import { trackBackground, withoutSignInRequest, withoutStopSignal, withSignInCap } from './signInToken';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder, usageWhenOn } from './usageRecorder';
@@ -5075,7 +5075,9 @@ export function nodeAi(o: AiOptions) {
     if (st.running) return st.running;
     // A queued watcher may run while a foreground request is waiting. Read its own context (#1739).
     const operation = kind === 'first' ? 'firstPass' : 'checkAll';
-    const go = inLane(dealId, () => logged(operation, dealId, () => share(dealId, st.round, false)))
+    // #2009: the shared round serves every caller and the watcher, so it never takes a caller's stop
+    const round = () => inLane(dealId, () => logged(operation, dealId, () => share(dealId, st.round, false)));
+    const go = withoutStopSignal(round)
       .then(() => serviceAnswered(st), (e) => failedShare(dealId, st, e));
     st.running = go.finally(() => { st.running = null; });
     return st.running;
