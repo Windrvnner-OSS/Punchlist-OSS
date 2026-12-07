@@ -26,10 +26,16 @@ export function namedFailure(error: unknown, model: string): unknown {
   if (held.provider !== undefined) return error;
   const tag = (carrier: { model?: string }) =>
     Object.assign(carrier, { provider: control.models.service, model: carrier.model ?? model });
-  try {
-    if (typeof error === 'object' && error !== null && Object.isExtensible(error)) return tag(error);
-  } catch { /* a field that cannot be written: the error is kept inside one that can carry the tag */ }
+  // an error with a field that cannot be written is kept inside one that can carry the tag, never half tagged
+  if (typeof error === 'object' && error !== null && Object.isExtensible(error) && writable(error, 'provider')
+    && writable(error, 'model')) return tag(error);
   return tag(Object.assign(new Error(errorText(error), { cause: error }), copiedFields(error)));
+}
+
+/** whether a value's own field can be set */
+function writable(value: object, field: string): boolean {
+  const own = Object.getOwnPropertyDescriptor(value, field);
+  return !own || (own.writable === true || own.set !== undefined);
 }
 
 /** the fields of a thrown value that callers key on */

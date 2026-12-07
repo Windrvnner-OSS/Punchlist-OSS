@@ -86,7 +86,9 @@ export const failureText = (error: { message: string; cause?: string }) =>
 export const errorText = (error: unknown) => {
   if (error instanceof Error) return error.message;
   const message = (error as { message?: unknown } | null)?.message;
-  return typeof message === 'string' ? message : String(error);
+  if (typeof message === 'string') return message;
+  // a value with no text form (for example, one with no prototype) is still named, never lost
+  try { return String(error); } catch { return Object.prototype.toString.call(error); }
 };
 
 /** Keep a failed read on the exception path of a workflow that already handles throws. */

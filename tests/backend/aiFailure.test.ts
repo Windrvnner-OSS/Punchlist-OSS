@@ -93,3 +93,13 @@ it('names an error whose model field cannot be written, and keeps a cause chain 
   for (let link = 0; link < 10; link++) chain = new Error(`wrapper ${link}`, { cause: chain });
   expect(causeOf(namedFailure(chain, 'fast-model'))).toMatch(/wrapper 0: provider root$/);
 });
+
+it('never half tags an error whose model field cannot be written, however often it is named', () => {
+  const fixed = new Error('wire error');
+  Object.defineProperty(fixed, 'model', { value: undefined });
+  const first = namedFailure(fixed, 'a-model');
+  const second = namedFailure(first, 'b-model');
+  expect(fixed).not.toHaveProperty('provider');
+  expect(second).toBe(first);
+  expect(causeOf(second)).toMatch(/\(a-model\): wire error$/);
+});

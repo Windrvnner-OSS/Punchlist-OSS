@@ -286,4 +286,26 @@ describe('the cloud Claude connector keeps what went wrong (Decision: No error i
     const busyBody = await failsWith(async () => busyReply());
     expect(busyBody).toContain('body broke: read ECONNRESET');
   });
+
+  it('masks credential values that overlap, so no part of one is left showing', async () => {
+    const role = { accessKeyId: 'abc', secretAccessKey: 'bcdef', sessionToken: 'def' };
+    const key = tokenHolder({ token: JSON.stringify(role), details: { kind: 'sso' }, waitMs: 100 });
+    const service = cloudClaudeService({
+      route, address: 'https://cloud.example/models', key, models: MODELS, retryMs: 1,
+      fetch: async () => Response.json({ message: 'echo abcdef and xabc' }, { status: 400 }),
+    });
+    const said = await service.complete({ model: 'fast', prompt: 'q' }).then(() => '', (e: Error) => causeText(e));
+    expect(said).toContain('echo *** and x***');
+  });
+
+  it('keeps the status and code when the cause of a body-read failure has no text form', async () => {
+    const stream = () => new ReadableStream({
+      start: (controller) => controller.error(new Error('body read failed', { cause: Object.create(null) })),
+    });
+    const reply = () => new Response(stream(), { status: 429, headers: { 'retry-after': '0' } });
+    const service = serviceOver(async () => reply());
+    const failed = await service.complete({ model: 'fast', prompt: 'q' }).catch((e: Error) => e);
+    expect(failed).toMatchObject({ code: 'unreachable' });
+    expect(causeText(failed as Error)).toContain('body read failed');
+  });
 });
