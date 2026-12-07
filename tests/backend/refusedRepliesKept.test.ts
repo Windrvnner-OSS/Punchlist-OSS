@@ -40,4 +40,18 @@ describe('replies that cannot be used', () => {
       ['rejected reply', true],
     ]);
   });
+
+  it('keeps the original unreadable reply when the repair call itself fails', async () => {
+    const failures = new MemoryFailures();
+    const s = setup(() => ({}), {}, { shared: new Mem(), installId: 'pc', failures });
+    s.svc.complete = async (input) => {
+      if (input.prompt.includes('Send it again as valid JSON')) throw new Error('HTTP 400: refused');
+      return 'Prose, no JSON.';
+    };
+    await s.ai.reword!({ items: ['Item 1 is in place'] });
+    expect(failures.lines.map((line) => [line.what, line.reply])).toEqual([
+      ['unreadable reply', 'Prose, no JSON.'],
+      ['json reply retry', undefined],
+    ]);
+  });
 });

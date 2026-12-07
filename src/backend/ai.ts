@@ -1141,8 +1141,9 @@ export function nodeAi(o: AiOptions) {
     try {
       fixed = await repairJson(input.model, raw, keys, shape);
     } catch (e) {
-      if (isCutOff(e)) throw cutReply(e, keys);
       if (unreachable(e)) throw e;
+      keptUnread(input, raw);   // the reply that needed repair, whatever became of the repair
+      if (isCutOff(e)) throw cutReply(e, keys);
       keptFailure('json reply retry', input.kind, e);
       return null;
     }
@@ -1293,8 +1294,18 @@ export function nodeAi(o: AiOptions) {
   async function sentBackOnce(input: Talk, keys: string[], shape: string, r: Conversed) {
     const unread = (text: string, what: string) => keptFailure(what, input.kind, unreadReply(input.model, text));
     try {
-      const f = await converse({ kind: 'fix', model: input.model, conversation: r.conversation, prompt: `Your reply cannot be read as one JSON object in this shape: ${shape}. Send it again as valid JSON, changing nothing else.`, ...(input.tools ? { tools: input.tools } : {}) });
-      if (unfinished(f.text ?? '')) throw cutReply(cutOff('The repaired reply stopped before its end', f.text), keys);   // a cut repair is never shown either
+      const f = await converse({
+        kind: 'fix',
+        model: input.model,
+        conversation: r.conversation,
+        prompt: `Your reply cannot be read as one JSON object in this shape: ${shape}. `
+          + 'Send it again as valid JSON, changing nothing else.',
+        ...(input.tools ? { tools: input.tools } : {}),
+      });
+      // a cut repair is never shown either
+      if (unfinished(f.text ?? '')) {
+        throw cutReply(cutOff('The repaired reply stopped before its end', f.text), keys);
+      }
       await refuseUnusable(f, { ...input, kind: 'fix', conversation: r.conversation });
       const fixed = replyOf(f, keys);
       if (!fixed) {
