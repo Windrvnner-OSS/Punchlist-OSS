@@ -752,3 +752,5 @@ These decisions are built and wait to be confirmed:
   for its length (#1147).
 - A text or CSV file is decoded by its byte-order mark (UTF-8 or UTF-16); with none, as UTF-8, else Windows-1252.
   A plain-text list (.txt, .text, .md) is read the same way (#382).
+- The check summary reports the checklist's size (`checklistItems`) apart from the items and findings the round went
+  over (`itemsInRound`, `findingsInRound`); an item that has a finding is checked through that finding.

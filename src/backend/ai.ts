@@ -5185,13 +5185,30 @@ export function nodeAi(o: AiOptions) {
     const facts = factsOf(v, L);
     return { round: L, items: L.pieces.filter((p) => isItem(p) && latest.get(itemOf(p))?.result === 'unsettled'), findings: L.pieces.filter((p) => !isItem(p) && facts.get(p.key)?.standard?.stands === null) };
   }
+  /** every item the checklist holds, as `progress` counts them: the whole list, whatever the round went over */
+  async function checklistSize(dealId: string, all: CheckLine[]): Promise<number> {
+    const { latest, done } = await outcomes(dealId, all);
+    return (await shownItems(dealId, latest, done)).length;
+  }
   /** What a person who asked is told when the round has ended. */
-  function summaryOf(dealId: string, v: View, R: RoundState): CheckSummary {
+  async function summaryOf(dealId: string, v: View, R: RoundState): Promise<CheckSummary> {
     // two PCs may both write `full` for a round: the one that counts is the same on every PC, as for any line written twice
     const t = tally(dealId, R, factsOf(v, R)); const full = (v.lines as CheckLine[]).filter((l) => l.full && l.full.round && R.ids.has(l.full.round)).reduce<CheckLine | undefined>((a, l) => (!a || (l.pc ?? '') < (a.pc ?? '') ? l : a), undefined);
     const kind = R.def.kind === 'deep' ? 'deep' : 'quick';
     const unread = full ? [] : o.docs.unread?.(dealId) ?? [];                      // what kept it from being complete, when that was a closed folder
-    return { at: full ? full.full?.done ?? full.at : null, items: t.items, findings: t.findings, toReassess: t.marks, newFindings: t.raised.length, sample: t.sample, offerDeep: !!deeper({ mode: kind, items: t.items, findings: t.findings, ...(t.sample ? { sample: t.sample } : {}) }), unchecked: t.unchecked, ...(unread.length ? { unread } : {}) };
+    const sampleArg = t.sample ? { sample: t.sample } : {};
+    return {
+      at: full ? full.full?.done ?? full.at : null,
+      checklistItems: await checklistSize(dealId, v.lines as CheckLine[]),
+      itemsInRound: t.items,
+      findingsInRound: t.findings,
+      toReassess: t.marks,
+      newFindings: t.raised.length,
+      sample: t.sample,
+      offerDeep: !!deeper({ mode: kind, items: t.items, findings: t.findings, ...sampleArg }),
+      unchecked: t.unchecked,
+      ...(unread.length ? { unread } : {}),
+    };
   }
   /** after a round ends: documents this PC has that the round did not cover get a first pass of their own; a check someone wanted whose PC has gone is started */
   function afterEnd(dealId: string, v: View, R: RoundState, ob: Observer) {
@@ -5573,7 +5590,7 @@ export function nodeAi(o: AiOptions) {
       if (closing) return refusedClosing();
       const { v, ob } = await look(dealId); const R = v.rounds.get(id);
       if (R?.end?.kind === 'merged') { id = R.end.into; continue; }
-      if (R?.end?.kind === 'done') return ok(summaryOf(dealId, v, R));
+      if (R?.end?.kind === 'done') return ok(await summaryOf(dealId, v, R));
       if (!R || R.end?.kind === 'abandoned') { if (mark) mark.stalled = true; return fail({ kind: 'failed', message: COULD_NOT }); }
       const st = mine.get(dealId);
       if (st?.left && st.round === id) {
@@ -5606,8 +5623,10 @@ export function nodeAi(o: AiOptions) {
     }
     const R = keptRound(v, id);
     if (!R?.end) return undefined;
+    // the summary is built before the note is cleared: a read that fails leaves the notice to be told on the next poll
+    const told = R.end.kind === 'done' ? { summary: await summaryOf(dealId, v, R) } : { failed: COULD_NOT };
     forget();
-    return R.end.kind === 'done' ? { summary: summaryOf(dealId, v, R) } : { failed: COULD_NOT };
+    return told;
   }
   /** another PC in a round, as the person is told of it: the person at it, that PC's device id, and whether a second PC in the check (this one included) has the same person name */
   type Someone = { who?: string; pc: string; same: boolean };
