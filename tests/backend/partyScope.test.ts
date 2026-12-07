@@ -6,10 +6,10 @@ import { itemSubjects, labelProblem, outOfScope, outOfScopeNeed, scopeRule } fro
 const DEALS = [
   { target: 'Bluefin Marine Ltd', other: 'Orchid Holdings', role: 'Buyer', third: 'Reyes family', thirdRole: 'Seller',
     plain: 'Insurance cover and claims history' },
-  { target: 'Kestrel Freight GmbH', other: 'Quayside Lending', role: 'Lender', third: 'Marlow Advisers', thirdRole: 'Sponsor',
-    plain: 'Customer contracts and termination rights' },
-  { target: 'Pinewood Retail Inc', other: 'Ridgeline Funds', role: 'Sponsor', third: 'Tallow Ledger & Co Co', thirdRole: 'Adviser',
-    plain: 'Property lease schedule' },
+  { target: 'Kestrel Freight GmbH', other: 'Quayside Lending', role: 'Lender', third: 'Marlow Advisers',
+    thirdRole: 'Sponsor', plain: 'Customer contracts and termination rights' },
+  { target: 'Pinewood Retail Inc', other: 'Ridgeline Funds', role: 'Sponsor', third: 'Tallow & Co',
+    thirdRole: 'Adviser', plain: 'Property lease schedule' },
 ];
 
 describe.each(DEALS)('party scope on a deal for $target', (d) => {

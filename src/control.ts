@@ -371,8 +371,8 @@ const SPEC = {
       10,
     ),
     glanceReplyTokens: count(
-      20,
-      'The same for the fast model\'s quick look at one checklist item.',
+      60,
+      'The same for the fast model\'s quick look at one checklist item (the documents it rests on and the party each is about).',
       5,
     ),
     rewordReplyTokens: count(80, 'The same for one item\'s new wording on import.', 10),

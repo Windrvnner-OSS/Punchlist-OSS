@@ -4,8 +4,9 @@
  * deals, with different parties, roles, file names and checklist topics, so nothing depends on one sample deal.
  */
 import { describe, expect, it } from 'vitest';
+import type { DocRecord } from '../../src/backend/documents';
 import { deal, doc, setup, tag, val, type Call } from './aiKit';
-import { itemsIn } from './reviewKit';
+import { agentReads, itemsIn } from './reviewKit';
 
 type Scenario = {
   name: string; parties: string; target: string; other: string; otherRole: string;
@@ -26,7 +27,7 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'a sell-side deal', target: 'Pinewood Retail Inc', other: 'Ridgeline Funds', otherRole: 'sponsor',
-    parties: '- Target: Pinewood Retail Inc\n- Sponsor: Ridgeline Funds\n- Adviser: Tallow Ledger & Co Co',
+    parties: '- Target: Pinewood Retail Inc\n- Sponsor: Ridgeline Funds\n- Adviser: Tallow & Co',
     otherFile: 'summit_fund_terms.pdf', targetFile: 'pinewood_lease_schedule.pdf',
     topic: 'Property lease schedule', otherTopic: 'The sponsor’s reporting requirements',
   },
@@ -126,14 +127,52 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
     expect(calls.every((c) => !c.prompt.includes('"about"'))).toBe(true);
   });
 
-  it('settles every new item’s first-look "ok" in the standard model, not a sample of five', async () => {
+  describe('the first look of new items, by the fast model', () => {
     const many = {
       broad: Array.from({ length: 12 }, (_, i) => ({ id: `m${i}`, text: `${sc.topic}, point ${i + 1}` })),
       product: [],
       sector: [],
     };
-    const otherOnly = okOn((c) => [{ doc: tag(c, OTHER), about: sc.other }]);
-    expect((await firstPass(otherOnly, many)).result.gaps).toHaveLength(12);
+    /** the stand-in agent cites only these documents for every item, each labeled as `label` says */
+    const agentCiting = (keep: DocRecord[], label: (d: DocRecord) => unknown) => {
+      const usual = agentReads({ d1: [OTHER, TARGET] });
+      const handles = new Map<string, DocRecord>();
+      return (c: Call) => {
+        // the documents are listed in the turn that reads them; later turns refer to them by id only
+        for (const d of keep) if (tag(c, d) !== 'doc_?') handles.set(tag(c, d), d);
+        const reply = usual(c) as { items?: { where: { doc: string }[] }[] };
+        if (!reply.items) return reply;
+        for (const item of reply.items) {
+          item.where = item.where.filter((w) => handles.has(w.doc));
+          item.where = item.where.map((w) => ({ ...w, about: label(handles.get(w.doc)!) }));
+        }
+        return reply;
+      };
+    };
+    /** the standard model labels what it cites too; the checklist rows say where each item ended */
+    async function newItems(agent: (c: Call) => unknown, cites: DocRecord) {
+      const answer = okOn((c) => [{ doc: tag(c, cites), about: cites === OTHER ? sc.other : sc.target }]);
+      const s = setup(answer, { d1: [OTHER, TARGET] }, { checklist: () => many, agent });
+      await deal(s.repo);
+      await withParties(s.repo, sc.parties);
+      val(await s.ai.firstPass('d1'));
+      return val(await s.ai.checklist('d1')).map((row) => row.result);
+    }
+
+    it('turns every "ok" on another party’s document into a gap, not only a sample of five', async () => {
+      const results = await newItems(agentCiting([OTHER], () => sc.other), OTHER);
+      expect(results).toEqual(Array(12).fill('gap'));
+    });
+
+    it('keeps an "ok" on the target’s own document', async () => {
+      const results = await newItems(agentCiting([TARGET], () => sc.target), TARGET);
+      expect(results).toEqual(Array(12).fill('satisfied'));
+    });
+
+    it('hands an item whose documents carry no label to the standard model, which scopes it', async () => {
+      const results = await newItems(agentCiting([OTHER], () => undefined), OTHER);
+      expect(results).toEqual(Array(12).fill('gap'));
+    });
   });
 
   describe('a finding raised on an item', () => {

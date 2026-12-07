@@ -34,8 +34,11 @@ const LATEST_VERSION = 'Use the latest version of a document unless asked to loo
 export function checkPrompt(
   listing: string, items: CheckPromptItem[], quick: boolean, redo?: Redo, scope?: string,
 ) {
-  const where = quick ? '' : ' Add "where": the places that show it, each naming a document you were given, '
+  // party scoping: the quick look names the documents it relied on, each with the party it is about (#1739)
+  const named = ' Name the documents it rests on in "where", each by its id with "about".';
+  const places = ' Add "where": the places that show it, each naming a document you were given, '
     + 'by its id, and its page (or sheet and cell for a spreadsheet), with a short "quote" of the words there.';
+  const where = quick ? (scope ? named : '') : places;
   const finding = '"finding" when they do not, or they differ between documents. Write it up: a one-line "title", '
     + `a "workstream" (one of ${WORKSTREAMS.join(' | ')}, or "" when unsure), `
     + 'a "body" of one or two paragraphs with [n] markers, and "sources" citing each place that shows it '
@@ -44,8 +47,10 @@ export function checkPrompt(
     + 'Add "need": a few words describing the documents that would settle it.';
   // party scoping: with the deal's scope rule, each place also says which party its document is about
   const scoped = scope && !quick;
-  const about = scoped ? ', "about": ["party names from the Deal parties list; [] if none"]' : '';
-  const okShape = quick ? '' : `, "where": [{"doc": "its id", "page": 12, "quote": "…"${about}}]`;
+  const about = scope ? ', "about": ["party names from the Deal parties list; [] if none"]' : '';
+  const okShape = quick
+    ? (scope ? `, "where": [{"doc": "its id"${about}}]` : '')
+    : `, "where": [{"doc": "its id", "page": 12, "quote": "…"${about}}]`;
   const shape = `Reply as JSON: {"items": [{"id": "its id", "result": "ok"${okShape}}, `
     + '{"id": "its id", "result": "finding", "title": "…", "workstream": "…", "body": ["…"], "sources": [...]}, '
     + '{"id": "its id", "result": "more", "need": "…"}]}';
@@ -54,6 +59,7 @@ export function checkPrompt(
     + `${asked}\n\n`
     + `${LATEST_VERSION}\n\n`
     + `Give each item one "result":\n"ok" when the documents satisfy it.${where}\n${finding}\n${more}\n${shape}`
+    + (quick && scope ? `\n\n${scope}` : '')
     + (scoped ? `\n\n${scope} Each entry of a finding's "sources" also carries "about", as a "where" place does.` : '')
     + secondLook(items, redo);
 }

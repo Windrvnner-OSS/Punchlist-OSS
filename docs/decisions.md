@@ -704,8 +704,9 @@ decisions. Beyond it, these rules apply:
   another party. An "ok" whose cited places are all about another party than those becomes a gap whose reason names those documents and their
   parties; the same holds for a finding raised only from such documents. A place the model gave no label at all is
   asked again; a label of none, or off the list, stands (#1739).
-- Decision: With the deal parties known, a new item's "ok" from the fast first look is settled by the standard model
-  instead of passing on a sample (#1739).
+- Decision: With the deal parties known, the fast look and the check agent name the documents an "ok" rests on, each
+  with the party it is about, so the party check runs on every item and not only on the sampled ones. An "ok" with
+  no label is sent to the standard model (#1739).
 - Decision: When a deal is first ingested, the app looks up its key information like a checklist item (it searches
   for the sponsor, the parties and the deal details) and fills the deal parties file from what it finds (#1739).
 - Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the

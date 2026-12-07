@@ -149,7 +149,7 @@ import {
 import { retrier, type RetryOptions } from './retry';
 import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
-import { labelProblem, outOfScope, outOfScopeNeed, scopeRule } from './partyScope';
+import { labelProblem, outOfScope, outOfScopeNeed, scopeRule, type Place } from './partyScope';
 import {
   addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPrompt,
@@ -2377,19 +2377,33 @@ export function nodeAi(o: AiOptions) {
    * another party than the item's is a gap that names those documents, so another party's document never
    * satisfies an item about the target.
    */
-  function scopeSeen(
-    it: ChecklistItem, cited: Cited[], unplaced: number[] | undefined, sent: Sent[],
-    scope: NonNullable<CheckHow['scope']>,
-  ): Seen | undefined {
-    // only places that were found in their documents count: `fit` left the others out of the saved evidence
-    const places = (listOf(cited) as Cited[]).flatMap((c, i) => {
+  /** the cited places that map to a document sent, with the party label the model gave each (party scoping) */
+  function labelsOf(cited: Cited[], sent: Sent[], unplaced?: number[]) {
+    return (listOf(cited) as Cited[]).flatMap((c, i) => {
       if (unplaced?.includes(i + 1)) return [];
       const s = sentAs(c?.doc ?? c?.document, sent, where);
       return s ? [{ doc: s.rec.name, about: (c as { about?: unknown }).about }] : [];
     });
+  }
+  function scopeSeen(
+    it: ChecklistItem, cited: Cited[], unplaced: number[] | undefined, sent: Sent[],
+    scope: NonNullable<CheckHow['scope']>, quick = false,
+  ): Seen | undefined {
+    // only places that were found in their documents count: `fit` left the others out of the saved evidence
+    return scopeVerdict(it, labelsOf(cited, sent, unplaced), scope, quick);
+  }
+  /** the verdict on an "ok" from its places' labels: asked again, a gap naming the documents, or nothing to say */
+  function scopeVerdict(
+    it: ChecklistItem, places: Place[], scope: NonNullable<CheckHow['scope']>, needsPlaces = false,
+  ): Seen | undefined {
+    // a quick look names documents, not places: one that names none cannot be told apart, so the item is flagged
+    if (needsPlaces && !places.length) {
+      const reason = 'Its look named no document it rests on.';
+      return { kind: 'weak', why: 'Name the documents it rests on in "where".', said: { where: [] }, reason };
+    }
     const why = labelProblem(places);
     const reason = 'Its places were not labeled with the party their document is about.';
-    if (why) return { kind: 'weak', why, said: { where: cited }, reason };
+    if (why) return { kind: 'weak', why, said: { where: places }, reason };
     const others = outOfScope(scope.parties, it.text, places);
     if (others) return { kind: 'none', need: outOfScopeNeed(scope.parties, it.text, others) };
   }
@@ -2435,7 +2449,7 @@ export function nodeAi(o: AiOptions) {
       const result = word(r.result);
       if (result === 'ok') {
         const { sources: where, unplaced } = await fitConfirmed('', r.where as Cited[], sent, false);
-        const scoped = !quick && scope && scopeSeen(it, r.where as Cited[], unplaced, sent, scope);
+        const scoped = scope && scopeSeen(it, r.where as Cited[], quick ? undefined : unplaced, sent, scope, quick);
         if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline's pages are the model's reading of a change: alone they never settle an item
         if (!quick && where.length && where.every((x) => x.reading)) {
@@ -3603,6 +3617,10 @@ export function nodeAi(o: AiOptions) {
     const { deal, list } = context.value;
     const { about } = deal;
     const shared = sharedParties(deal.parties);
+    /** the scope rule for the check agent, with the parties list and the label it adds to each place (#1739) */
+    const agentScope = (rule: string) => `${rule}\n\n${shared?.trim() ?? ''}\n\nEach entry of an answer's "where" `
+      + 'also carries "about": the names from the Deal parties list that its document is about, or [] when it is '
+      + 'about none of them.';
     const rule = scopeRule(deal.parties);
     const scope = rule ? { rule, parties: deal.parties } : undefined;
     const recs = o.docs.records(dealId);
@@ -3962,7 +3980,7 @@ export function nodeAi(o: AiOptions) {
      * gap is written with the searches that came up empty, and a weak look keeps what an earlier check recorded.
      */
     const agentRun = {
-      agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId, ...(rule ? { scope: rule } : {}),
+      agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId, ...(rule ? { scope: agentScope(rule) } : {}),
     };
     /** items in the batches the agent takes, `control.limits.checkBatch` at a time */
     const batches = (items: ChecklistItem[]) => {
@@ -4130,9 +4148,7 @@ export function nodeAi(o: AiOptions) {
         const l = prior.get(it.id);
         const base = baselineOf(it);
         const result = lookResult(missingArrival(it, new Set(docs)) ? 'held' : now);
-        // party scoping: a new item's "ok" has no party labels, so the standard model settles it, not a sample
-        const unscoped = !!scope && result === 'ok' && base?.result !== 'ok';
-        const same = (!wide.has(it.id) || result !== 'weak') && !unscoped && lookSame(base?.result, !l?.result, result);
+        const same = (!wide.has(it.id) || result !== 'weak') && lookSame(base?.result, !l?.result, result);
         (same ? passed : flagged).push(it);
         const was = base ? { was: base.result } : {};
         looks.push({ item: it.id, result, same, docs, ...(where ? { where } : {}), ...was });
@@ -4167,7 +4183,10 @@ export function nodeAi(o: AiOptions) {
           const r = out.get(it.id)!;
           if (r.kind !== 'weak') trailOf.set(it.id, r.trail);
           if (r.kind === 'gap' && r.need) needOf.set(it.id, r.need);
-          const now = r.kind === 'gap' ? (r.closed || r.unread ? 'held' : 'none') : r.kind;
+          // party scoping: an "ok" resting on another party's documents is a gap, an unlabeled one is flagged
+          const scoped = scope && r.kind === 'ok' ? scopeVerdict(it, r.labels ?? [], scope, true) : undefined;
+          if (scoped?.kind === 'none') needOf.set(it.id, scoped.need);
+          const now = scoped ? scoped.kind : r.kind === 'gap' ? (r.closed || r.unread ? 'held' : 'none') : r.kind;
           const cited = r.kind === 'ok' || r.kind === 'finding' ? r.where : undefined;
           judge(it, now, r.kind === 'gap' ? r.read : cited ? cited.map((x) => x.docId) : [], cited);
         }
