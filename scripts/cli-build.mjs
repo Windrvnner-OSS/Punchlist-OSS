@@ -62,15 +62,16 @@ export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn,
   const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn)] : [])];
   const define = { __REAL_MODEL__: String(realModel) };
   const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins };
-  const entry = (ssr, file, emptyOutDir) => build({
+  const entry = (ssr, file, emptyOutDir, banner) => build({
     ...common,
     define: { ...define, __APP_VERSION__: JSON.stringify(manifest.version) },
     build: {
       outDir, emptyOutDir, target: 'node22', minify: false, sourcemap: true, ssr,
-      rollupOptions: { external, output: { format: 'es', entryFileNames: file } },
+      rollupOptions: { external, output: { format: 'es', entryFileNames: file, banner } },
     },
   });
-  await entry('src/cli/bin.ts', 'punchlist.mjs', true);
+  // The shebang lets the `punchlist` command that package.json `bin` links run this file directly.
+  await entry('src/cli/bin.ts', 'punchlist.mjs', true, '#!/usr/bin/env node');
   await buildHost(outDir, { define, plugins, sourcemap: true, external });
   await entry('src/host/meaningWorkerEntry.ts', 'meaning-worker.mjs', false);
   // After the last entry: the first one empties the folder.
