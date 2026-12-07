@@ -14,7 +14,8 @@ npm install -g .
 punchlist --help
 ```
 
-`npm install -g .` puts the `punchlist` command on your PATH. During development, `npm link` links the checkout
+`npm install -g .` puts the `punchlist` command on your PATH. It links to this checkout, so keep the checkout in
+place and run `npm run cli:build` again after changes. During development, `npm link` links the checkout
 instead, so a rebuild takes effect at once. Without either, run `node dist-cli/punchlist.mjs` in its place.
 See [Requirements](docs/requirements.md) for supported platforms, model providers, and offline meaning search setup.
 
