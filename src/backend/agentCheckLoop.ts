@@ -112,23 +112,26 @@ class CheckLoop {
   async work(): Promise<Checked> {
     try {
       for (let turnNumber = 1; turnNumber <= this.limits.turns; turnNumber++) {
-        const reply = await withFewerChanges((share) => this.reply(turnNumber, share));
-        if (!reply) return this.afterFailedCorrection('failed', NO_USABLE_REPLY);
-        if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');
-        const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
-        if (!tool) {
-          const answer = await this.answered(reply, this.isLast(turnNumber));
-          if (answer) return answer;
-          continue;
-        }
-        if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
-        this.run.addToolResult(this.usedTool(tool, reply));
+        const done = await this.takeTurn(turnNumber);
+        if (done) return done;
       }
       return this.ended('capped');
     } catch (e) {
       if (codeOf(e) === 'unreachable' && !this.itemsBeforeCorrection) throw e;
       return this.afterFailedCorrection('failed', causeOf(e));
     }
+  }
+
+  /** one turn: how the run ends, or null when it goes on to the next turn */
+  private async takeTurn(turnNumber: number): Promise<Checked | null> {
+    const reply = await withFewerChanges((share) => this.reply(turnNumber, share));
+    if (!reply) return this.afterFailedCorrection('failed', NO_USABLE_REPLY);
+    if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');
+    const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
+    if (!tool) return this.answered(reply, this.isLast(turnNumber));
+    if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
+    this.run.addToolResult(this.usedTool(tool, reply));
+    return null;
   }
 
   private afterFailedCorrection(outcome: 'failed' | 'capped', cause?: string): Checked {
