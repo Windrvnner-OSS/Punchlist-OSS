@@ -41,11 +41,13 @@ it.each(['medium/onnx/model_quantized.onnx', 'small/tokenizer.json', 'medium/con
   },
 );
 
-it.each(['medium/tokenizer_config.json', 'small/extra.onnx', 'medium/LICENSE'])('rejects changed or extra %s', async (file) => {
-  const root = stage();
-  writeFileSync(join(root, file), 'different');
-  await expect(verify(root)).rejects.toThrow(file);
-});
+it.each(['medium/tokenizer_config.json', 'small/extra.onnx', 'medium/LICENSE'])(
+  'rejects changed or extra %s', async (file) => {
+    const root = stage();
+    writeFileSync(join(root, file), 'different');
+    await expect(verify(root)).rejects.toThrow(file);
+  },
+);
 
 it('skips staged inference only when neither bundle has been staged', async () => {
   const root = stage();
