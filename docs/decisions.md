@@ -67,6 +67,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `debug.failureLog` is on by default and keeps reported service error text verbatim on this PC for
   `punchlist failures`. The log drops the oldest entries first at `debug.failureLogBytes` (20 MB of UTF-8 by default,
   the same byte limit as the usage log) and shortens error text at code-point boundaries if one entry cannot fit.
+- Decision: A model reply the app refuses keeps, for every try, its reason, the provider and model id, and the refused
+  reply in the failure log. The reply stays out of the error text.
 - Decision: The failure log is kept in its own log file, not in preferences.json. It uses numbered files in this PC's
   local folder, rotated like the usage log.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
