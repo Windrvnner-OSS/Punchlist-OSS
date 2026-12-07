@@ -33,9 +33,10 @@ type PartyFields = Partial<Pick<Deal, 'counterparty' | 'target'>>;
 /** A party named Counterparty or Target fills that field while it is empty (#1739). */
 export function headerFill(deal: Deal, { role, name }: Party): PartyFields {
   const holds = (wanted: string) => partyRoles(role).some((one) => namesMatch(one, wanted));
-  if (deal.counterparty === '' && holds('Counterparty')) return { counterparty: name };
-  if (deal.target === '' && holds('Target')) return { target: name };
-  return {};
+  const fields: PartyFields = {};
+  if (deal.counterparty === '' && holds('Counterparty')) fields.counterparty = name;
+  if (deal.target === '' && holds('Target')) fields.target = name;
+  return fields;
 }
 
 export function replaceTopic(old: Deal['memory'], topic: string, text: string): Deal['memory'] {

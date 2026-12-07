@@ -419,3 +419,11 @@ it('does not refill a cleared target when the added role is not Target', async (
   expect(await f.lookup()).toMatchObject({ ok: true });
   expect(f.deal().target).toBe('');
 });
+
+it('fills both header fields from a party that holds both roles', async (test) => {
+  const parties = [{ role: 'Counterparty / Target', name: 'Acme', sources }];
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(f.deal()).toMatchObject({ counterparty: 'Acme', target: 'Acme' });
+});
