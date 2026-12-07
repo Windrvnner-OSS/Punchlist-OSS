@@ -254,7 +254,9 @@ class CheckLoop {
         const problem = await answerProblem('', where, unplaced);
         if (problem) problems.push(`${given.id}: ${problem}`);
       }
-      const labels = given.where.flatMap((c) => {
+      // only the citations that found their place count, as the standard model's check counts them
+      const labels = given.where.flatMap((c, i) => {
+        if (unplaced?.includes(i + 1)) return [];
         const sentDoc = sentAs((c as { doc?: unknown } | null)?.doc, this.attached, this.kit.where);
         return sentDoc ? [{ doc: sentDoc.rec.name, about: (c as { about?: unknown }).about }] : [];
       });

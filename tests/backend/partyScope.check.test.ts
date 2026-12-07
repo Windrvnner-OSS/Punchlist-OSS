@@ -164,6 +164,18 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
       expect(results).toEqual(Array(12).fill('gap'));
     });
 
+    it('ignores a label on a citation whose page does not exist', async () => {
+      const usual = agentCiting([OTHER, TARGET], (d) => (d === OTHER ? sc.other : sc.target));
+      const agent = (c: Call) => {
+        const reply = usual(c) as { items?: { where: { doc: string; page: number; about: unknown }[] }[] };
+        for (const item of reply.items ?? []) {
+          for (const w of item.where) if (w.about === sc.target) w.page = 999;
+        }
+        return reply;
+      };
+      expect(await newItems(agent, OTHER)).toEqual(Array(12).fill('gap'));
+    });
+
     it('keeps an "ok" on the target’s own document', async () => {
       const results = await newItems(agentCiting([TARGET], () => sc.target), TARGET);
       expect(results).toEqual(Array(12).fill('satisfied'));
