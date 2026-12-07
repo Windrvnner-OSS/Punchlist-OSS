@@ -42,6 +42,8 @@ export interface FolderRuntime {
   backend: Backend;
   store: Store;
   retired: AbortSignal;
+  /** aborted first thing when the runtime closes: requests and background work on it end (#2009) */
+  stopping: AbortSignal;
   ready(): Promise<Result<void>>;
   accept<T>(work: () => Promise<T>): Promise<T>;
   close(): Promise<void>;
@@ -69,7 +71,7 @@ function indexedKeyInformation(store: Store, dealId: string) {
 export function createFolderRuntime(
   folder: string, backend: Backend, services: Services, time: Time = realTime,
 ): FolderRuntime {
-  const store = new Store({ ...services }, undefined, { time: watcherTime(time) });
+  const store = new Store({ ...services }, undefined, { time: watcherTime(time), stopping: backend.stopping });
   // A first pass recovered from the last host is handed off before the Store has loaded: it waits for the boot, so the
   // lookup due for its deal is known (#1739).
   let booted!: () => void;
@@ -109,6 +111,8 @@ export function createFolderRuntime(
   }
 
   async function teardown() {
+    // #2009: the stop fires before any wait below, so long work in flight ends instead of holding the close
+    backend.stop();
     store.retainHeartbeat();
     try {
       await readiness?.catch(() => undefined);
@@ -134,7 +138,7 @@ export function createFolderRuntime(
   }
 
   return {
-    folder, backend, store, accept, retired: retirement.signal,
+    folder, backend, store, accept, retired: retirement.signal, stopping: backend.stopping,
     ready: () => readiness ??= boot(),
     close: () => closing ??= teardown(),
   };

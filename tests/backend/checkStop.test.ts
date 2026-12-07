@@ -7,7 +7,9 @@ import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken
 import { checkLines, deal, doc, itemsIn, Mem, OK, setup, val, type Call } from './reviewKit';
 
 const ITEMS = 120;
-const items = Array.from({ length: ITEMS }, (_, i) => ({ id: `c${i + 1}`, text: `Checklist point ${i + 1} on the loan` }));
+const items = Array.from({ length: ITEMS }, (_, i) => ({
+  id: `c${i + 1}`, text: `Checklist point ${i + 1} on the loan`,
+}));
 const timing = { watch: 20, renew: 20, lapse: 1000 };
 const opened: { close(): Promise<void> }[] = [];
 afterEach(async () => { await Promise.all(opened.splice(0).map((ai) => ai.close())); });

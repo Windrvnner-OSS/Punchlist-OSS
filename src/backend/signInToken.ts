@@ -135,7 +135,10 @@ export const withStopSignal = <T,>(signal: AbortSignal | undefined, run: () => T
 /** The signal that stops the model calls running here, or none (#2009). */
 export const currentStopSignal = (): AbortSignal | undefined => stopScope.getStore();
 
-/** The signal of the request this code serves: its caller's connection joined with the host closing, or none (#2009). */
+/**
+ * The signal of the request this code serves: its caller's connection joined with the host closing (`stop host`) and
+ * its runtime closing (a folder switch), or none (#2009).
+ */
 export const currentRequestSignal = (): AbortSignal | undefined => requests.getStore()?.signal;
 
 /**
@@ -159,8 +162,8 @@ export const withoutStopSignal = <T,>(run: () => T): T => stopScope.run(undefine
  * outlives a request (an effect, a round, an index job) ends with the host, never with that request alone (#2009).
  */
 export function withHostStop<T>(host: AbortSignal | undefined, run: () => T): T {
-  if (!host) return run();
   const current = currentStopSignal();
+  if (!host || current === host) return run();
   return withStopSignal(current ? AbortSignal.any([current, host]) : host, run);
 }
 

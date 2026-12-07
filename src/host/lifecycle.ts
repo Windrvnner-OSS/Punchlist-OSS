@@ -56,13 +56,16 @@ async function openOrSetup(
   return failedWith('Could not start the Punchlist host', reason);
 }
 
-/** Runs a command's work inside its caller's sign-in wait, which host shutdown also releases (#1739). */
+/**
+ * Runs a command's work inside its caller's sign-in wait, which host shutdown also releases (#1739), as does the
+ * runtime closing on a folder switch (#2009).
+ */
 function scopedAccept(
   accept: RunningHost['accept'], holder: TokenHolder | undefined, closing: AbortSignal,
 ): RunningHost['accept'] {
   return (run, signal, onPause) => accept((runtime) => {
     if (!signal || !holder) return run(runtime);
-    return holder.withRequest(AbortSignal.any([signal, closing]), () => run(runtime), onPause);
+    return holder.withRequest(AbortSignal.any([signal, closing, runtime.stopping]), () => run(runtime), onPause);
   }, signal);
 }
 
