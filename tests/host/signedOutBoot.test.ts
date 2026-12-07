@@ -94,3 +94,24 @@ test('a write is refused before sign-in and while the session reloads, then goes
   expect(await waitFor(() => store.get().models.length > 0 && store.readOnly() === null)).toBe(true);
   expect((await create()).ok).toBe(true);
 }, processTimeout);
+
+test('a saved sign-in being renewed counts as signed in for the session load, so it waits for the renewal', () => {
+  const holder = tokenHolder({ waitMs: 0 });
+  const options = hostModelOptions(holder, undefined, new StandInService());
+  expect(options.signedInNow()).toBe(false);
+  holder.expectRenewal(true);
+  expect(options.signedInNow()).toBe(true);
+});
+
+test('listing models for the session waits for a saved sign-in\'s renewal instead of failing as signed out', async () => {
+  const holder = tokenHolder({ waitMs: 0 });
+  holder.expectRenewal(true);
+  const service = new StandInService(() => '', 'Test user');
+  const models = service.models.bind(service);
+  service.models = async () => { await holder.get(); return models(); };
+  const listing = hostModelOptions(holder, undefined, service).service.models();
+  const early = await Promise.race([listing.then(() => 'listed'), new Promise((r) => setTimeout(() => r('waiting'), 30))]);
+  expect(early).toBe('waiting');
+  holder.set('renewed', { kind: 'apiKey', renewed: true });
+  expect((await listing).models.length).toBeGreaterThan(0);
+});

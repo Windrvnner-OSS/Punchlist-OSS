@@ -44,6 +44,8 @@ export interface Credential {
   readonly token: string;
   readonly kind: 'sso' | 'apiKey';
   readonly expiresAt?: number;
+  /** this credential renews the sign-in already held, so it is not a new sign-in and keeps the revision */
+  readonly renewed?: boolean;
 }
 
 export interface SignInToken {
@@ -70,6 +72,8 @@ export interface TokenHolder extends SignInToken {
   clear(): void;
   /** whether a token is held that has not expired */
   signedIn(): boolean;
+  /** whether the token is not usable now but its renewal is expected, so the person is still signed in */
+  renewing(): boolean;
   /** counts each sign-in or sign-out, so a replaced key can be told from the one before */
   revision(): number;
   /** the sign-in gave up (single sign-on refused every token) with nothing else coming: waiting calls fail as unreachable, and so do new ones until `set` or `tryAgain` */
@@ -180,7 +184,7 @@ function credentialSlot({ now = Date.now, token, details }: TokenHolderOptions) 
       return true;
     },
     replace(token: string, details?: Omit<Credential, 'token'>) {
-      revision++;
+      if (!details?.renewed) revision++;
       expired = false;
       held = { kind: 'apiKey', ...details, token: token.trim() };
       return !!held.token;
@@ -239,7 +243,8 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
   const signedIn = () => !!slot.usable();
   let renewalExpected = false;
   // A request that arrives after the access token ran out waits for its renewal rather than failing signed out.
-  const admitted = () => signedIn() || (renewalExpected && slot.lost());
+  const renewing = () => renewalExpected && !signedIn();
+  const admitted = () => signedIn() || renewing();
   const scope = requestScope(admitted, waits.generation);
   let asked = false;
 
@@ -255,7 +260,7 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
     const current = slot.usable();
     if (current) return current;
     const expired = slot.dropExpired();
-    if (expired && request) request.recovering = true;
+    if ((expired || renewing()) && request) request.recovering = true;
     ask();
     const replacement = slot.usable();
     if (replacement) return replacement;
@@ -290,6 +295,7 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
       waits.retry();
     },
     signedIn,
+    renewing,
     revision: slot.revision,
     waiting: waits.waiting,
     expectRenewal(on) { renewalExpected = on; },

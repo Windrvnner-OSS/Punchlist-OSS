@@ -40,7 +40,7 @@ import { operationFailureNotices } from './operationNotice';
 import {
   keepsUnchangedReceipt, pendingAfterLostReply, pendingJournalWriter, settleUnchangedOperation,
 } from './operationJournal';
-import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
+import { admissionFailure, needsSignInToRun, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
 import type { SuggestedEntry } from '../domain/suggested';
 import { conflictOf, schemaOfKind, shownLoadedRecord } from './storeRecords';
@@ -451,6 +451,7 @@ export class Store {
     command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
     resume?: (input: I) => string | undefined,
   ): Promise<Result<CommandReceipt>> {
+    if (needsSignInToRun(command.name, opts.system) && this.sessionLoadPending()) await this.waitForSessionLoad();
     const refused = this.commandAdmission(command.name, opts);
     if (refused) return refused;
     const parsed = command.input.safeParse(rawInput);
@@ -2154,6 +2155,7 @@ export class Store {
       if (!was || was.out !== next.out || was.sso !== next.sso || was.apiKey !== next.apiKey) {
         this.set({ ...this.state, signin: next });
       }
+      if (next.out) this.sawSignedOut = true;
       if (!next.out) this.reloadAfterSignIn(r.value.revision);
     } catch { /* looked at again on the next round */ }
   }
@@ -2240,6 +2242,21 @@ export class Store {
     if (changedPerson) this.conversationThreads.startRestore();
     return true;
   }
+  /**
+   * A command that comes while a signed-in session is still loading (a start with a saved sign-in, a renewal) waits
+   * for the load, like a request waits for a renewal, rather than being refused as read-only (#1739). Once the app
+   * has seen the sign-in out, a new sign-in stays read-only until its session has loaded, and signed out is refused
+   * at once.
+   */
+  async waitForSessionLoad() {
+    while (this.sessionLoadPending()) await this.reloading;
+  }
+  /** a saved sign-in's first session load is under way; a caller checks this to stay synchronous when it is not */
+  sessionLoadPending() {
+    return !!this.reloading && this.loadedRevision === undefined && !this.sawSignedOut && !this.state.signin?.out;
+  }
+  /** the sign-in has been seen out since the app opened, so a later sign-in is a new one, not a saved one resuming */
+  private sawSignedOut = false;
   /** why nothing can be changed just now, if it cannot: nobody is signed in to Intelligence */
   readOnly(): string | null {
     if (this.state.signin?.out || this.state.signin?.stale) return `Sign in to ${SERVICE} to make changes`;

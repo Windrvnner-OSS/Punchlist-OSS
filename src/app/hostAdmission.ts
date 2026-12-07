@@ -8,9 +8,14 @@ const SIGNED_OUT_OK = new Set([
   'RecordIndexingProgress', 'RecordQaLogExport', 'KeepQaLog', 'MoveQaLogFolder', 'SetQaLogFolder',
 ]);
 
+/** whether a command needs the sign-in to run: trusted host work and local record keeping do not */
+export function needsSignInToRun(name: string, system?: boolean) {
+  return !system && !SIGNED_OUT_OK.has(name);
+}
+
 /** #1739: Catalog admission and Store execution use the same read-only guard. */
 export function admissionFailure(readOnly: string | null, name: string, system?: boolean): Failure | undefined {
-  if (readOnly && !system && !SIGNED_OUT_OK.has(name)) {
+  if (readOnly && needsSignInToRun(name, system)) {
     return signedOut(readOnly);
   }
 }
