@@ -114,3 +114,16 @@ describe('finding the documents a request is answered from', () => {
     expect(await findDocuments(some.run, request)).toEqual(['doc_1', 'doc_9']);
   });
 });
+
+describe('the deal’s scope rule', () => {
+  it('goes to the check agent with the question', async () => {
+    const { run, asked } = agentOf({});
+    await checkBatch({ ...run, scope: 'The target is Aurora Eggs Ltd.' }, items);
+    expect(asked[0].about).toBe('The target is Aurora Eggs Ltd.');
+  });
+  it('is empty without one', async () => {
+    const { run, asked } = agentOf({});
+    await checkBatch(run, items);
+    expect(asked[0].about).toBe('');
+  });
+});

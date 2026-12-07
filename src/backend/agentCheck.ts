@@ -19,6 +19,8 @@ interface CheckRun {
   agent: { check(question: CheckQuestion): Promise<Checked> };
   model: string;
   dealId: string;
+  /** the deal's party scope rule (partyScope.ts), told to the agent with the question */
+  scope?: string;
 }
 type Trail = { q: string; n: number }[];
 export type BatchResult =
@@ -37,7 +39,7 @@ const questionFor = (run: CheckRun, items: CheckedItemText[]): CheckQuestion => 
   withDeal: false,
   model: run.model,
   message: `${ASK}\n\n${asData(items.map(checkLine).join('\n'))}`,
-  about: '',
+  about: run.scope ?? '',
   history: '',
   must: {},
   items: items.map((it) => it.id),
