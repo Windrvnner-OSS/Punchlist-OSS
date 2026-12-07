@@ -1,6 +1,6 @@
 // @vitest-environment node
 // #2009: work a stoppable request starts that must outlive it (an index run, a folder look, an automatic lookup, a
-// check round it triggered) runs with no stop scope, so a caller stop leaves it running.
+// check round it triggered) runs under the host's stop only, so a caller stop leaves it running and the host's ends it.
 import { expect, it, vi } from 'vitest';
 import { CheckPolling } from '../../src/app/checkPolling';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
@@ -24,8 +24,12 @@ function underStoppedCaller(start: () => unknown) {
   withStopSignal(caller.signal, start);
 }
 
+/** The host's stop, which the detached work runs under, and which has not fired. */
+const host = new AbortController();
+
 async function readyDeal(overrides: Parameters<typeof make>[0]) {
-  const made = make({ docs: { list: async () => ok(docList), poll: async () => ok(progress) }, ...overrides });
+  const docs = { list: async () => ok(docList), poll: async () => ok(progress) };
+  const made = make({ docs, stopping: host.signal, ...overrides });
   await made.store.boot();
   const created = await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [folder] });
   if (!created.ok || !created.value.created?.id) throw new Error('Could not create deal');
@@ -47,19 +51,19 @@ it('leaves an index watcher a caller started running after the caller stops', as
   underStoppedCaller(() => watchIndexing(store, dealId));
   await vi.waitFor(() => expect(store.get().deals[dealId].stage).toBe('ready'));
   expect(seen.length).toBeGreaterThan(0);
-  expect(seen.every((signal) => signal === undefined)).toBe(true);
+  expect(seen.every((signal) => signal === host.signal)).toBe(true);
 });
 
-it('starts indexing a caller committed with no stop scope', async () => {
+it('starts indexing a caller committed under the host\'s stop only', async () => {
   const seen: unknown[] = [];
   const index = async () => { seen.push(currentStopSignal()); return ok(undefined); };
   const { store, dealId } = await readyDeal({ docs: { index } });
   underStoppedCaller(() => indexCommittedFolders(store, dealId, [folder.path]));
   await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
-  expect(seen).toEqual([undefined]);
+  expect(seen).toEqual([host.signal]);
 });
 
-it('runs the automatic key-information lookup with no stop scope', async () => {
+it('runs the automatic key-information lookup under the host\'s stop only', async () => {
   const seen: unknown[] = [];
   const keyInformation = async () => {
     seen.push(currentStopSignal());
@@ -68,19 +72,19 @@ it('runs the automatic key-information lookup with no stop scope', async () => {
   const { store, dealId } = await indexedDeal({ ai: { keyInformation } });
   underStoppedCaller(() => startAutomaticKeyInformation(store, dealId));
   await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
-  expect(seen).toEqual([undefined]);
+  expect(seen).toEqual([host.signal]);
 });
 
-it('runs a folder look a caller started with no stop scope', async () => {
+it('runs a folder look a caller started under the host\'s stop only', async () => {
   const seen: unknown[] = [];
   const freshen = async () => { seen.push(currentStopSignal()); return ok('same' as const); };
   const { store, dealId } = await indexedDeal({ docs: { freshen } });
   underStoppedCaller(() => void freshenOutcome(store, dealId));
   await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
-  expect(seen.every((signal) => signal === undefined)).toBe(true);
+  expect(seen.every((signal) => signal === host.signal)).toBe(true);
 });
 
-it('starts the check round that a finished check triggers with no stop scope', async () => {
+it('starts the check round that a finished check triggers under the host\'s stop only', async () => {
   const seen: unknown[] = [];
   const { store, dealId } = await indexedDeal({});
   vi.spyOn(store, 'checkEverything').mockImplementation(async () => {
@@ -90,5 +94,5 @@ it('starts the check round that a finished check triggers with no stop scope', a
   const polling = new CheckPolling();
   underStoppedCaller(() => polling.restart(store, dealId, 'deep', undefined));
   await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
-  expect(seen).toEqual([undefined]);
+  expect(seen).toEqual([host.signal]);
 });

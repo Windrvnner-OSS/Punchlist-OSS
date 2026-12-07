@@ -7,7 +7,6 @@ import { indexGeneration, startCommittedIndexing } from './indexStarts';
 import { startAutomaticKeyInformation } from './actions/lookUpKeyInformation';
 import { noticeEffect } from './noticeIntents';
 import { settled } from './settled';
-import { withoutStopSignal } from '../backend/signInToken';
 import type { Store } from './store';
 import type { Result } from '../domain/result';
 import { RecordIndexingProgress } from './commands/deals';
@@ -93,7 +92,7 @@ export function indexCommittedFolders(store: Store, dealId: string, paths: strin
     return folder ? [folder] : [];
   });
   // #2009: an index run outlives the request that committed the folders
-  if (requested.length) void withoutStopSignal(() => startIndexing(store, dealId, requested));
+  if (requested.length) void store.detached(() => startIndexing(store, dealId, requested));
 }
 
 /**
@@ -181,8 +180,8 @@ function indexingWatch(store: Store, dealId: string, opts: IndexingOptions): Ind
   const { active } = watchers(store);
   const before = active.get(dealId);
   if (before) return before;
-  // #2009: the watcher is shared and long-lived, so it never takes the stop of the request that started it
-  const run = store.track(withoutStopSignal(() => followIndexing(store, dealId, opts)).finally(() => {
+  // #2009: the watcher is shared and long-lived: it never takes its starter's stop, only the host's
+  const run = store.track(store.detached(() => followIndexing(store, dealId, opts)).finally(() => {
     releaseIndexedFirstPass(store, dealId);
     active.delete(dealId);
   }));

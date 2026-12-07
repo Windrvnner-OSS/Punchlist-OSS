@@ -86,6 +86,7 @@ import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
 import { unsavedDraftWhy } from './commands/drafts';
 import { stoppedNow } from '../backend/stopped';
+import { withHostStop, withStopSignal } from '../backend/signInToken';
 
 type Listener = (s: State) => void;
 
@@ -274,12 +275,22 @@ export class Store {
   readonly now = () => this.time.now();
 
   private readonly auditHistory: AuditHistory;
+  /** aborted when the host stops: the work that outlives a request ends with it (#2009) */
+  readonly stopping?: AbortSignal;
+  /**
+   * #2009: runs work a request starts that must outlive it (an index run, a folder look, a lookup, a check round):
+   * it never takes the request's stop, only the host's.
+   */
+  detached<T>(run: () => T): T {
+    return withStopSignal(this.stopping, run);
+  }
   constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
-    options: { time?: Time } = {}) {
+    options: { time?: Time; stopping?: AbortSignal } = {}) {
     this.auditHistory = new AuditHistory(services.repo, () => this.state.audit, (audit) => {
       this.set({ ...this.state, audit });
     });
     this.time = options.time ?? realTime;
+    this.stopping = options.stopping;
     this.lifetime = new StoreLifetime(this.time);
     this.state = initialState(capabilities(services));
     this.startup = new StoreBoot({
@@ -878,9 +889,10 @@ export class Store {
     this.liveRequests.add(opId);
     // run as live work, so another Store of this PC that opens the deal meanwhile sees this one is still at it
     let waits = false;
-    const pending = this.live(async () => {
+    // #2009: an effect keeps any stop it inherits and also ends when the host stops
+    const pending = withHostStop(this.stopping, () => this.live(async () => {
       waits = await this.runEffect(effect, opId, onEffect).catch(() => false);
-    }).finally(() => {
+    })).finally(() => {
       this.effects.delete(opId);
       if (!waits) {
         this.liveRequests.delete(opId);
