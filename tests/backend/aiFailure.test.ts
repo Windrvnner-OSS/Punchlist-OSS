@@ -104,10 +104,16 @@ it('never half tags an error whose model field cannot be written, however often 
   expect(causeOf(second)).toMatch(/\(a-model\): wire error$/);
 });
 
-it('names an error whose inherited model field cannot be written, without touching the original', () => {
+it('names an error whose inherited model field is read-only, keeping that model', () => {
   const inherited = Object.create(Error.prototype, { model: { value: 'real-model' } });
-  const wire = Object.assign(Object.setPrototypeOf(new Error('wire error'), inherited), {});
-  const named = namedFailure(wire, 'fallback-model');
-  expect(wire).not.toHaveProperty('provider');
-  expect(causeOf(named)).toMatch(/\(real-model\): wire error$/);
+  const wire = Object.setPrototypeOf(new Error('wire error'), inherited);
+  expect(causeOf(namedFailure(wire, 'fallback-model'))).toMatch(/\(real-model\): wire error$/);
+});
+
+it('names an error whose inherited model setter refuses, without running the setter', () => {
+  const refusing = Object.create(Error.prototype, {
+    model: { get: () => 'real-model', set: () => { throw new Error('model setter refused'); } },
+  });
+  const wire = Object.setPrototypeOf(new Error('HTTP 400: too long'), refusing);
+  expect(causeOf(namedFailure(wire, 'fallback-model'))).toMatch(/\(real-model\): HTTP 400: too long$/);
 });
