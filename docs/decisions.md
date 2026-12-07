@@ -167,9 +167,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Title, workstream, and detail stay editable; a finding has no next step. The fast model fills in the
   workstream from the firm's list only, or leaves it blank.
 - The workstreams are Technical, Legal, Commercial, Financial, Structure, Insurance, Tax, Regulatory & Permits, Real Estate, HR & Benefits, IT & Cyber, Antitrust & FDI, Compliance, Environmental & Social, and Other, the catch-all for a checklist item that fits none of the others. A firm can set its own in `firm.workstreams`, and a record keeps a workstream that was taken off the list.
-- Decision: workstreams come from the checklist at least partially: a gap's or blank finding's workstream is the
-  firm-list workstream whose name matches its item's subsection, else section, else blank, and never overrides
-  a person's value.
+- Decision: workstreams come from the checklist: a gap's or blank finding's workstream is the firm-list workstream
+  whose name matches its item's subsection, else section, else the workstream the checklist import matched to the
+  item, else blank, and never overrides a person's value.
 - `import issues` imports a file (PDF, Word, or email) or supplied text into Findings. `--preview` pages every point
   and its destination without attaching the source. A point joins a finding it repeats or becomes its own finding.
   Points on findings in two versions wait while the rest import (#1229, #1739).
@@ -177,7 +177,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   list (#410, #1739).
 - A finding read returns the checklist item that raised it and questions about the finding or item. `add questions`
   links to both while the finding is open and its item is on (#2). It uses the finding's workstream, or the
-  checklist heading match when the model left the workstream blank (#1960).
+  item's workstream (heading match, else the import's match) when the model left the workstream blank (#1960).
 - A file attached on a finding goes with the next message only.
 - Decision: A sent file offers **Add to Sources** only in a live finding's chat while it is not among its sources
   (#1739).
@@ -240,18 +240,19 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
 - Each list in the master checklist is its own shared record. Bringing a list in adds its items to every deal that uses it and is not marked Closed. A deal's items are append-only; swapping a list asks first when items would be turned off.
 - Decision: `--remove` and `--use-reword` take positions from the held checklist preview. A rewording previously
-  accepted for the same list is offered again. Apply refuses if the list or General wording used for a removal changed.
+  accepted for the same list is taken again. Apply refuses if the list or General wording used for a removal changed.
   When General has two versions, duplicate checks use only the items both versions hold (#56, #1739).
 - Decision: A worksheet preview accepts `--sheet`, `--header-row`, and `--columns`. Repeat checks and wording
   suggestions can be disabled with `--ask-same false` and `--ask-reword false` (#1739).
 - Decision: Bringing in a checklist asks the model, in the import review on every path, which workstream each item
-  belongs to. An item whose subsection, else section, names a workstream exactly, or whose wording the list already
-  holds with a workstream, is not asked. An item the model leaves unplaced, or places off the list, gets Other when the
-  list has it, else stays blank. A question's or finding's workstream is a person's value, else that heading, else
-  the item's matched workstream. Importing the same list again keeps a stored match. A model service without the
-  call leaves items blank (#1739).
+  belongs to, and the preview shows it. An item whose subsection, else section, names a workstream exactly, or whose
+  wording and headings the list already holds with a workstream, is not asked. An item the model judged and left
+  unplaced, or placed off the list, gets Other when the list has it, else stays blank. An item no reply answered
+  stays blank and the preview says so. Importing the same list again keeps a stored match and gives a deal item with
+  no workstream the list's, with Undo; it never changes one a deal item has (#1739).
 - Decision: A reworded checklist item keeps both wordings, so importing the original wording again matches the
-  stored item and adds no duplicate (#1739).
+  stored item and adds no duplicate: a rewording taken when the list was last brought in is taken again whatever is
+  chosen now (#1739).
 - Decision: A default checklist's sections use the workstream names.
 - `add unresolved` keeps a chosen link with its exact question and point, and writes it only if both are unchanged
   at commit (#88).

@@ -14,7 +14,7 @@ const fs_ = [
   F('Construction contingency is below the advisor’s estimate', 'Financial', 'Contingency is 4.0% of EPC. [1] The advisor gives 6–8%. [2]', [['Sources and uses.pdf', 'p. 1'], ['Technical advisor report.pdf', 'p. 41']]),
   F('Delay-in-start-up cover sized at 12 months', 'Insurance', 'Cover is 12 months. [1]', [['Insurance report.pdf', 'p. 9']]),
   F('Notice address for the agent differs between drafts & <versions>', 'Legal', 'Two addresses. [1]', [['Credit agreement (draft 3).pdf', 'p. 150']]),
-  F('Phase I site assessment older than 180 days', 'Environmental & Social', 'Old. [1]', [['Phase I.pdf', 'p. 1']], { status: 'closed', closedAt: '2026-11-06T10:00:00.000Z' }),
+  F('Phase I site assessment older than 180 days', 'Environmental & social', 'Old. [1]', [['Phase I.pdf', 'p. 1']], { status: 'closed', closedAt: '2026-11-06T10:00:00.000Z' }),
 ];
 const R: Rating[] = ['High', 'High', 'High', 'Medium', 'Medium', 'Medium', 'Low', 'Low'];
 const ratings = Object.fromEntries(fs_.slice(0, 8).map((f, i) => [f.id, R[i]]));

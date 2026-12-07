@@ -138,6 +138,7 @@ const Group = z.object({
   id: ItemId,
   section: z.string().optional().describe('The section heading to list the item under'),
   subsection: z.string().optional().describe('The subsection heading to list the item under'),
+  workstream: z.string().optional().describe('The workstream to give the item: left as it is when absent, cleared when blank'),
 });
 type Group = z.infer<typeof Group>;
 
@@ -165,8 +166,12 @@ export function usableFirm(state: Pick<State, 'firmList' | 'conflicts'>, any = f
  */
 export function regrouped(state: Pick<State, 'items' | 'firmList' | 'conflicts'>, deal: { id: string; product?: string; sector?: string; technology?: string }): Group[] {
   return itemsFor(firmOf(Object.values(state.firmList).filter((l) => !state.conflicts[l.id])), deal).flatMap((w) => {
-    const it = state.items[itemId(deal.id, w.text)]; if (!it || (it.section ?? '') === (w.section ?? '') && (it.subsection ?? '') === (w.subsection ?? '')) return [];
-    return [{ id: it.id, ...(w.section ? { section: w.section } : {}), ...(w.subsection ? { subsection: w.subsection } : {}) }];
+    const it = state.items[itemId(deal.id, w.text)];
+    if (!it) return [];
+    // a deal item with no workstream takes the one the list gives it; one it has is never changed
+    const fills = !it.workstream && !!w.workstream;
+    if (!fills && (it.section ?? '') === (w.section ?? '') && (it.subsection ?? '') === (w.subsection ?? '')) return [];
+    return [{ id: it.id, ...(w.section ? { section: w.section } : {}), ...(w.subsection ? { subsection: w.subsection } : {}), ...(fills ? { workstream: w.workstream } : {}) }];
   });
 }
 
@@ -184,9 +189,11 @@ export const RegroupDealItems = define({
     const upserts: Upsert[] = []; const was: Group[] = [];
     for (const g of input.groups) {
       const it = state.items[g.id]; if (!it) return fail(notFound('That checklist item is not here any more', g.id));
-      const { section: _s, subsection: _ss, ...rest } = it;
-      upserts.push({ kind: 'item', record: { ...rest, ...(g.section ? { section: g.section } : {}), ...(g.subsection ? { subsection: g.subsection } : {}), updatedAt: ctx.at }, expectedRev: it.rev });
-      was.push({ id: it.id, ...(it.section ? { section: it.section } : {}), ...(it.subsection ? { subsection: it.subsection } : {}) });
+      const { section: _s, subsection: _ss, workstream: _w, ...rest } = it;
+      const workstream = g.workstream === undefined ? it.workstream : g.workstream;
+      const record = { ...rest, ...itemHeadings({ ...g, workstream }), updatedAt: ctx.at };
+      upserts.push({ kind: 'item', record, expectedRev: it.rev });
+      was.push({ id: it.id, ...itemHeadings(it), workstream: it.workstream ?? '' });
     }
     return ok({
       dealId: input.dealId, upserts, audit: [],

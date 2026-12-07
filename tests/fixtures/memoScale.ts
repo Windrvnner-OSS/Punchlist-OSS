@@ -27,8 +27,8 @@ const rows: Record<string, Row> = {
   contingency: ['Construction contingency is below the advisor’s estimate', 'Financial', 'Medium', 15, 'Contingency is 4.0% of EPC. [1] The advisor gives 6–8%. [2]', [src('Sources and uses.pdf', 'p. 1'), src('Technical advisor report.pdf', 'p. 71')]],
   flip: ['Tax equity flip date differs between the model and the term sheet', 'Tax', 'Medium', 16, 'The model assumes the flip in year 6. [1] The tax equity term sheet targets year 8. [2]', [src('Financial model v14.xlsx', 'TaxEquity!C12'), src('Tax equity term sheet.pdf', 'p. 2')]],
   adder: ['Domestic content adder is assumed without a supporting analysis', 'Tax', 'Medium', 18, 'The model adds 10 points of ITC for domestic content. [1] The tax advisor’s memo does not cover domestic content. [2]', [src('Financial model v14.xlsx', 'TaxEquity!C20'), src('Tax advisor memo.pdf', 'p. 3')]],
-  title: ['Title commitment lists exceptions over 40 acres of the site', 'Real Estate', 'Medium', 19, 'Schedule B lists 14 exceptions, including a pipeline easement across 40 acres. [1]', [src('Title commitment.pdf', 'p. 9')]],
-  options: ['Two lease options expire before financial close', 'Real Estate', 'Medium', 20, 'Two option agreements expire on December 31, 2026. [1]', [src('Lease option schedule.xlsx', 'Options!B7')]],
+  title: ['Title commitment lists exceptions over 40 acres of the site', 'Real estate', 'Medium', 19, 'Schedule B lists 14 exceptions, including a pipeline easement across 40 acres. [1]', [src('Title commitment.pdf', 'p. 9')]],
+  options: ['Two lease options expire before financial close', 'Real estate', 'Medium', 20, 'Two option agreements expire on December 31, 2026. [1]', [src('Lease option schedule.xlsx', 'Options!B7')]],
   eagle: ['Eagle take permit application is pending', 'Permitting', 'Medium', 21, 'The application was filed in July and is under review. [1]', [src('Permit matrix.xlsx', 'Federal!C9')]],
   cup: ['Conditional use permit is still open to appeal', 'Permitting', 'Medium', 22, 'The county granted the permit on October 28, 2026, with a 30-day appeal window. [1]', [src('Conditional use permit.pdf', 'p. 2')]],
   dsu: ['Delay-in-start-up cover is shorter than the critical path delay', 'Insurance', 'Medium', 23, 'Cover is 12 months. [1] The advisor’s critical path shows an 18-month exposure for a main transformer failure. [2]', [src('Insurance report.pdf', 'p. 9'), src('Technical advisor report.pdf', 'p. 66')]],
@@ -38,24 +38,24 @@ const rows: Record<string, Row> = {
   swap: ['Swap notional profile does not follow the debt amortization', 'Financial', 'Medium', 27, 'The hedging term sheet amortizes the notional straight-line. [1] The debt is sculpted. [2]', [src('Hedging term sheet.pdf', 'p. 2'), src('Financial model v14.xlsx', 'Debt!D10')]],
   notice: ['Notice address for the agent differs between drafts', 'Legal', 'Low', 28, 'Draft 3 gives a different address for the agent than draft 2. [1]', [src('Credit agreement (draft 3).pdf', 'p. 150')]],
   kyc: ['Sponsor KYC documents are more than a year old', 'KYC', 'Low', 29, 'The certificate of good standing is dated August 2025. [1]', [src('Sponsor KYC pack.pdf', 'p. 4')]],
-  esa: ['Phase I site assessment is older than 180 days', 'Environmental & Social', 'Low', 30, 'The Phase I is dated March 2026. [1]', [src('Phase I ESA.pdf', 'p. 1')]],
-  cultural: ['Cultural resources survey covers 92% of the site', 'Environmental & Social', 'Low', 31, 'The survey excludes 38 acres in the north array. [1]', [src('Cultural resources survey.pdf', 'p. 6')]],
+  esa: ['Phase I site assessment is older than 180 days', 'Environmental & social', 'Low', 30, 'The Phase I is dated March 2026. [1]', [src('Phase I ESA.pdf', 'p. 1')]],
+  cultural: ['Cultural resources survey covers 92% of the site', 'Environmental & social', 'Low', 31, 'The survey excludes 38 acres in the north array. [1]', [src('Cultural resources survey.pdf', 'p. 6')]],
   aro: ['Asset retirement obligation is not booked', 'Accounting', 'Low', 32, 'The opening balance sheet has no asset retirement obligation. [1]', [src('Financial model v14.xlsx', 'BS!C40')]],
   broker: ['Insurance broker’s letter is unsigned', 'Insurance', 'Low', 33, 'The broker’s letter of undertaking is an unsigned draft. [1]', [src('Broker letter (draft).pdf', 'p. 1')]],
   version: ['Model version on the cover differs from its file name', 'Financial', 'Low', 34, 'The model’s cover sheet says version 13, while the file in the data room is named version 14. [1]', [src('Financial model v14.xlsx', 'Cover!B2')]],
-  wetland: ['Wetland delineation awaits confirmation by the Corps of Engineers', 'Environmental & Social', 'Low', 35, 'The delineation report was submitted for a jurisdictional determination. [1]', [src('Wetland delineation.pdf', 'p. 2')]],
+  wetland: ['Wetland delineation awaits confirmation by the Corps of Engineers', 'Environmental & social', 'Low', 35, 'The delineation report was submitted for a jurisdictional determination. [1]', [src('Wetland delineation.pdf', 'p. 2')]],
   orgchart: ['Structure chart leaves out one project company', 'Legal', 'Low', 36, 'The chart does not show Southridge Storage LLC, a party to the battery supply agreement. [1]', [src('Structure chart.pdf', 'p. 1'), src('Battery supply agreement.pdf', 'p. 1')]],
   spares: ['Spare parts list is a draft', 'Operations', 'Low', 37, 'The spare parts schedule is marked draft. [1]', [src('O&M agreement.pdf', 'p. 70')]],
   pilot: ['Property tax agreement is a draft', 'Tax', 'Low', 38, 'The payment in lieu of taxes agreement is unsigned. [1]', [src('PILOT agreement (draft).pdf', 'p. 1')]],
   fire: ['Fire code review for the battery is pending', 'Permitting', 'Low', 39, 'The fire marshal’s review of the battery yard is listed as pending. [1]', [src('Permit matrix.xlsx', 'Local!C14')]],
-  bond: ['Decommissioning bond amounts differ between the county and the leases', 'Real Estate', 'Low', 40, 'The county requires $4 million. [1] The leases require $3 million. [2]', [src('Conditional use permit.pdf', 'p. 11'), src('Ground lease (form).pdf', 'p. 19')]],
+  bond: ['Decommissioning bond amounts differ between the county and the leases', 'Real estate', 'Low', 40, 'The county requires $4 million. [1] The leases require $3 million. [2]', [src('Conditional use permit.pdf', 'p. 11'), src('Ground lease (form).pdf', 'p. 19')]],
   cba: ['Community benefit agreement is unsigned', 'Regulatory', 'Low', 41, 'Only a term sheet for the community benefit agreement is in the data room. [1]', [src('Community benefit term sheet.pdf', 'p. 1')]],
   scada: ['SCADA cybersecurity standard is not specified', 'Technical', 'Low', 42, 'The EPC specification names no cybersecurity standard for SCADA. [1]', [src('EPC contract.pdf', 'p. 210')]],
   mbr: ['Market-based rate authority application is not filed', 'Regulatory', 'Low', 43, 'The regulatory memo lists the application as to be filed. [1]', [src('Regulatory memo.pdf', 'p. 5')]],
 };
 const day = (n: number) => `2026-10-${String(n % 31 || 1).padStart(2, '0')}T10:00:00.000Z`;
 const F: Record<string, Finding> = Object.fromEntries(Object.entries(rows).map(([key, [title, workstream, , d, body, sources]]) => [key, Finding.parse({ id: `f_01HZZZZZZZZZZZZZZZZZZZZ${k++}`, dealId: D, rev: 1, createdAt: day(d), updatedAt: day(d), title, workstream, raisedAt: day(d), origin: 'ai', body: [body], sources })]));
-const closedF = ['Construction budget omits the switchyard', 'Survey does not match the legal description', 'Lender’s engineer scope letter missing'].map((title, i) => Finding.parse({ id: `f_01HZZZZZZZZZZZZZZZZZZZZ${k++}`, dealId: D, rev: 1, createdAt: day(2), updatedAt: day(2), title, workstream: ['Construction', 'Real Estate', 'Technical'][i], raisedAt: day(2), origin: 'ai', body: ['Closed.'], status: 'closed', closedAt: `2026-11-${String(4 + i * 4).padStart(2, '0')}T10:00:00.000Z` }));
+const closedF = ['Construction budget omits the switchyard', 'Survey does not match the legal description', 'Lender’s engineer scope letter missing'].map((title, i) => Finding.parse({ id: `f_01HZZZZZZZZZZZZZZZZZZZZ${k++}`, dealId: D, rev: 1, createdAt: day(2), updatedAt: day(2), title, workstream: ['Construction', 'Real estate', 'Technical'][i], raisedAt: day(2), origin: 'ai', body: ['Closed.'], status: 'closed', closedAt: `2026-11-${String(4 + i * 4).padStart(2, '0')}T10:00:00.000Z` }));
 const ratings = Object.fromEntries(Object.entries(rows).map(([key, r]) => [F[key].id, r[2]]));
 
 // questions: 140, some linked to findings with responses
@@ -74,7 +74,7 @@ const linked: [number, string, Partial<Question>][] = [
   [64, 'adder', { received: '2026-10-20' }],
   [70, 'merchant', { received: '2026-10-22' }],
 ];
-const WS = ['Technical', 'Commercial', 'Legal', 'Financial', 'Insurance', 'Environmental & Social', 'Permitting', 'Interconnection', 'Construction', 'Tax', 'Real Estate', 'Operations', 'Regulatory', 'Accounting', 'KYC'];
+const WS = ['Technical', 'Commercial', 'Legal', 'Financial', 'Insurance', 'Environmental & social', 'Permitting', 'Interconnection', 'Construction', 'Tax', 'Real estate', 'Operations', 'Regulatory', 'Accounting', 'KYC'];
 const qs = Array.from({ length: 140 }, (_, i) => {
   const n = i + 1; const l = linked.find((x) => x[0] === n);
   const base = { id: `q_01HZZZZZZZZZZZZZZZZZZZZ${String(n).padStart(3, '0')}`, dealId: D, rev: 1, createdAt: '2026-10-01T10:00:00.000Z', updatedAt: '2026-10-01T10:00:00.000Z', n, text: `Question ${n}`, workstream: l ? F[l[1]].workstream : WS[i % WS.length] };

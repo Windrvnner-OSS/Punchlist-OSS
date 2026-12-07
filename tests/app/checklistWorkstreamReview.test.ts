@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
+import {
+  ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport,
+} from '../../src/app/actions/checklistImport';
 import { attachIntake } from '../../src/app/intakeFile';
 import { ok } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
@@ -92,4 +94,41 @@ it('keeps an earlier match when the same list is brought in again, and the deal 
   const again = await previewFile(store, 'two.csv', rows.slice(0, 30));
   expect(again.items.map((item) => item.workstream)).toEqual(first.items.map((item) => item.workstream));
   expect(changed).not.toHaveBeenCalled();
+});
+
+const workstreamsOnDeal = (store: Awaited<ReturnType<typeof appWithModel>>) =>
+  Object.values(store.get().items).map((item) => [item.text, item.workstream]);
+
+it('fills the deal items imported while matching was unavailable, and undo takes the matches back', async () => {
+  const store = await appWithModel();
+  delete store.services.ai.matchWorkstreams;
+  const first = await previewFile(store, 'one.csv', rows.slice(0, 30));
+  const input = (preview: typeof first) => ({
+    layer: 'broad', items: preview.items, rewords: [], useReword: [], file: '', revisions: preview.revisions,
+  }) as never;
+  expect((await ApplyChecklistImport.run(store, input(first))).ok).toBe(true);
+  expect(workstreamsOnDeal(store).every(([, workstream]) => workstream === undefined)).toBe(true);
+  store.services.ai.matchWorkstreams = stand();
+  const again = await previewFile(store, 'two.csv', rows.slice(0, 30));
+  const applied = await ApplyChecklistImport.run(store, input(again));
+  if (!applied.ok) throw new Error(applied.error.message);
+  expect(workstreamsOnDeal(store)).toContainEqual(['Lease 0 is signed', 'Real Estate']);
+  expect(workstreamsOnDeal(store)).toContainEqual(['Item 1 is in place', 'Other']);
+  const undone = await UndoChecklistImport.run(store, { handle: applied.value.handle });
+  expect(undone.ok).toBe(true);
+  expect(workstreamsOnDeal(store).every(([, workstream]) => workstream === undefined)).toBe(true);
+});
+
+it('never changes a match a deal item already has', async () => {
+  const store = await appWithModel(stand());
+  const first = await previewFile(store, 'one.csv', rows.slice(0, 30));
+  const apply = (preview: typeof first, items: typeof first.items) => ApplyChecklistImport.run(store, {
+    layer: 'broad', items, rewords: [], useReword: [], file: '', revisions: preview.revisions,
+  } as never);
+  await apply(first, first.items);
+  const second = await previewFile(store, 'two.csv', rows.slice(0, 30));
+  const other = second.items.map((item) => ({ ...item, workstream: 'Legal' }));
+  expect((await apply(second, other)).ok).toBe(true);
+  expect(workstreamsOnDeal(store)).toContainEqual(['Lease 0 is signed', 'Real Estate']);
+  expect(workstreamsOnDeal(store)).toContainEqual(['Item 1 is in place', 'Other']);
 });
