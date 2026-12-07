@@ -1,0 +1,69 @@
+// @vitest-environment node
+// #2009: a check of everything stops with its caller. The deal's check is free at once, it is not recorded as a failed
+// check (it did not fail), and the next check runs. A stop during the folder look before the check ends the wait only.
+import { expect, it } from 'vitest';
+import { CheckEverything } from '../../src/app/actions/checkEverything';
+import { ok, type Result } from '../../src/domain/result';
+import type { CheckSummary } from '../../src/ports';
+import { largeDeal, make } from './dealKit';
+import { hungModel, inRequest } from './stopStandIn';
+
+const summary: CheckSummary = {
+  at: '2026-11-09T16:00:00.000Z', checklistItems: 120, itemsInRound: 120, findingsInRound: 150, toReassess: 0,
+  newFindings: 0, sample: null, offerDeep: false, unchecked: { items: 0, findings: 0 },
+};
+const working = async (): Promise<Result<CheckSummary>> => ok(summary);
+
+async function checkedDeal() {
+  const made = make();
+  const dealId = await largeDeal(made);
+  return { ...made, dealId };
+}
+
+it('a check stopped mid-call frees the deal, records no failed check, and the next check runs', async () => {
+  const { store, dealId } = await checkedDeal();
+  const hung = hungModel();
+  store.services.ai.checkAll = hung.call as never;
+  const caller = new AbortController();
+  const check = inRequest(caller, () => CheckEverything.run(store, { dealId, deep: true }));
+  await expect.poll(() => hung.calls).toBe(1);
+  expect(store.get().checks[dealId]?.busy).toBe('deep');
+  caller.abort(new Error('The connection closed'));
+  expect(await check).toEqual({ ok: false, error: { kind: 'failed', message: 'The connection closed' } });
+  expect(store.get().checks[dealId]?.busy).toBeUndefined();
+  expect(store.get().checks[dealId]?.failedAt ?? null).toBeNull();
+  store.services.ai.checkAll = working;
+  expect(await inRequest(new AbortController(), () => CheckEverything.run(store, { dealId }))).toEqual(ok(summary));
+});
+
+it('a recheck of chosen items stopped mid-call frees the deal', async () => {
+  const { store, dealId } = await checkedDeal();
+  const hung = hungModel();
+  store.services.ai.checkAll = hung.call as never;
+  const caller = new AbortController();
+  const check = inRequest(caller, () => CheckEverything.run(store, { dealId, items: ['c1', 'c2'] }));
+  await expect.poll(() => hung.calls).toBe(1);
+  caller.abort(new Error('The connection closed'));
+  expect((await check).ok).toBe(false);
+  expect(store.get().checks[dealId]?.busy).toBeUndefined();
+});
+
+it('a stop during the folder look before the check ends the wait, and the look goes on', async () => {
+  const { store, dealId } = await checkedDeal();
+  let lookEnded = false;
+  let endLook = () => {};
+  store.services.docs.freshen = (() => new Promise((done) => {
+    endLook = () => { lookEnded = true; done(ok('same')); };
+  })) as never;
+  const hung = hungModel();
+  store.services.ai.checkAll = hung.call as never;
+  const caller = new AbortController();
+  const check = inRequest(caller, () => CheckEverything.run(store, { dealId }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  caller.abort(new Error('The connection closed'));
+  expect((await check).ok).toBe(false);
+  expect(hung.calls).toBe(0);
+  expect(store.get().checks[dealId]?.busy).toBeUndefined();
+  endLook();
+  expect(lookEnded).toBe(true);
+});

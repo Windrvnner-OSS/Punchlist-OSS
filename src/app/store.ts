@@ -85,6 +85,7 @@ import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
 import { unsavedDraftWhy } from './commands/drafts';
+import { stoppedNow } from '../backend/stopped';
 
 type Listener = (s: State) => void;
 
@@ -1961,7 +1962,18 @@ export class Store {
    */
   async checkEverything(dealId: string, deep = false, onlyLeft = false) {
     const run = runCheck(this, { dealId, deep, onlyLeft });
-    if (run.ok) this.checkEnded(dealId, await run.value);
+    if (!run.ok) return;
+    const result = await run.value;
+    if (!result.ok && stoppedNow()) this.checkStopped(dealId);
+    else this.checkEnded(dealId, result);
+  }
+  /**
+   * #2009: a check whose request (or the host) stopped did not fail: the deal is free again, its last check record
+   * stands, and the round goes on by itself. `items`: a recheck of chosen items, which the poller never followed.
+   */
+  checkStopped(dealId: string, items = false) {
+    this.endItemsCheck(dealId);
+    if (!items) this.checkPolling.finished(this, dealId, false);
   }
   /** The Store shows the deal's check as running; the check says so before it starts. */
   markCheckRunning(dealId: string, busy: 'quick' | 'deep', onlyLeft = false) {
