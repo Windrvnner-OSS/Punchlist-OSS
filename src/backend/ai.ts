@@ -149,6 +149,7 @@ import {
 import { retrier, type RetryOptions } from './retry';
 import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
+import { labelProblem, outOfScope, outOfScopeNeed, scopeRule } from './partyScope';
 import {
   addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPrompt,
@@ -2371,6 +2372,28 @@ export function nodeAi(o: AiOptions) {
     items: ChecklistItem[], sent: Sent[], options: Omit<CheckHow, 'share'>,
   ) => withFewerChanges((share) => check(items, sent, { ...options, share }));
   /**
+   * Party scoping (docs/decisions.md, "Deal memory"): the model labels the party each cited place is about and code
+   * decides. A place with no label from the deal's parties is a reply to ask again; an "ok" whose places are all about
+   * another party than the item's is a gap that names those documents, so a buyer's document never satisfies an
+   * item about the target.
+   */
+  function scopeSeen(
+    it: ChecklistItem, cited: Cited[], unplaced: number[] | undefined, sent: Sent[],
+    scope: NonNullable<CheckHow['scope']>,
+  ): Seen | undefined {
+    // only places that were found in their documents count: `fit` left the others out of the saved evidence
+    const places = (listOf(cited) as Cited[]).flatMap((c, i) => {
+      if (unplaced?.includes(i + 1)) return [];
+      const s = sentAs(c?.doc ?? c?.document, sent, where);
+      return s ? [{ doc: s.rec.name, about: (c as { about?: unknown }).about }] : [];
+    });
+    const why = labelProblem(places);
+    const reason = 'Its places were not labeled with the party their document is about.';
+    if (why) return { kind: 'weak', why, said: { where: cited }, reason };
+    const others = outOfScope(scope.parties, it.text, places);
+    if (others) return { kind: 'none', need: outOfScopeNeed(scope.parties, it.text, others) };
+  }
+  /**
    * Ask one model about some checklist items against some documents. If a folder becomes unavailable and documents
    * are missing, return weak results for all items. Otherwise return null if no documents reached the store.
    * Once the check proceeds to the model, the map carries the stored document IDs in `docs`. An unreadable reply
@@ -2381,7 +2404,7 @@ export function nodeAi(o: AiOptions) {
    * The caller says whether this is the fast model's quick look (#43).
    */
   async function check(
-    items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix, shared }: CheckHow,
+    items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix, shared, scope }: CheckHow,
   ): Promise<Checked> {
     const { files, listing, got, listedHandles } = await sendForDeals(sent, false, share);
     // the folder of one of them stopped answering since they were chosen: the items are not settled on the rest
@@ -2395,7 +2418,7 @@ export function nodeAi(o: AiOptions) {
       // a reply naming a document it was not given, or an item it was not shown, is asked again (#1162)
       const asked: Ask = {
         kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files,
-        prompt: checkPrompt(listing, items, quick, redo), unusable, ...(shared ? { shared } : {}),
+        prompt: checkPrompt(listing, items, quick, redo, scope?.rule), unusable, ...(shared ? { shared } : {}),
       };
       reply = await askJson<{ items?: unknown }>(asked, ['items'], undefined, fix && !redo);
     }
@@ -2412,6 +2435,8 @@ export function nodeAi(o: AiOptions) {
       const result = word(r.result);
       if (result === 'ok') {
         const { sources: where, unplaced } = await fitConfirmed('', r.where as Cited[], sent, false);
+        const scoped = !quick && scope && scopeSeen(it, r.where as Cited[], unplaced, sent, scope);
+        if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline's pages are the model's reading of a change: alone they never settle an item
         if (!quick && where.length && where.every((x) => x.reading)) {
           const need = `a document of this deal that shows it, not only a blackline: ${it.text}`;
@@ -2431,6 +2456,8 @@ export function nodeAi(o: AiOptions) {
       else if (result === 'finding') {
         const title = typeof r.title === 'string' ? r.title : ''; const paras = prose(r.body);
         const fitted = await fitConfirmed(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, false, true);
+        const scoped = !quick && scope && scopeSeen(it, r.sources as Cited[], fitted.unplaced, sent, scope);
+        if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline not shown to be against this deal's own draft never raises a
         // finding by itself
         if (fitted.sources.length && !fitted.sources.some((x) => mainIn(sent, x))) {
@@ -3576,6 +3603,8 @@ export function nodeAi(o: AiOptions) {
     const { deal, list } = context.value;
     const { about } = deal;
     const shared = sharedParties(deal.parties);
+    const rule = scopeRule(deal.parties);
+    const scope = rule ? { rule, parties: deal.parties } : undefined;
     const recs = o.docs.records(dealId);
     const [have, tombs] = [await o.repo.list('finding', dealId), await o.repo.list('tombstone', dealId)]; if (!have.ok) return have; if (!tombs.ok) return tombs;
     let m: Awaited<ReturnType<typeof models>>; let latest: Map<string, CheckLine>; let done: string[] | undefined; let known: string[] | undefined;
@@ -3745,7 +3774,7 @@ export function nodeAi(o: AiOptions) {
           for (;;) {
             try {
               const seen = await checkHandful(part, sentOf(dealId, using), {
-                model, quick, redo, fix, shared,
+                model, quick, redo, fix, shared, scope,
               });
               if (seen?.docs) rememberSentDocs(part, seen.docs, track);
               return { got: new Map(part.flatMap((it, k) => (seen?.has(it.id) ? [[k, seen.get(it.id)!] as const] : []))), ...(seen?.cut ? { cut: seen.cut.map((it) => part.indexOf(it)) } : {}) };
@@ -3932,7 +3961,9 @@ export function nodeAi(o: AiOptions) {
      * and reads, and answers each item. What it cites goes to the standard model (`settle`) as the check always did; a
      * gap is written with the searches that came up empty, and a weak look keeps what an earlier check recorded.
      */
-    const agentRun = { agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId };
+    const agentRun = {
+      agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId, ...(rule ? { scope: rule } : {}),
+    };
     /** items in the batches the agent takes, `control.limits.checkBatch` at a time */
     const batches = (items: ChecklistItem[]) => {
       const size = control.limits.checkBatch;
@@ -4099,7 +4130,9 @@ export function nodeAi(o: AiOptions) {
         const l = prior.get(it.id);
         const base = baselineOf(it);
         const result = lookResult(missingArrival(it, new Set(docs)) ? 'held' : now);
-        const same = (!wide.has(it.id) || result !== 'weak') && lookSame(base?.result, !l?.result, result);
+        // party scoping: a new item's "ok" has no party labels, so the standard model settles it, not a sample
+        const unscoped = !!scope && result === 'ok' && base?.result !== 'ok';
+        const same = (!wide.has(it.id) || result !== 'weak') && !unscoped && lookSame(base?.result, !l?.result, result);
         (same ? passed : flagged).push(it);
         const was = base ? { was: base.result } : {};
         looks.push({ item: it.id, result, same, docs, ...(where ? { where } : {}), ...was });

@@ -35,6 +35,8 @@ export type CheckHow = {
   model: string;
   share: ChangeShare;
   shared?: string;
+  /** party scoping (partyScope.ts): the rule the check is told, and the deal's parties file the code decides by */
+  scope?: { rule: string; parties: string };
   quick: boolean;
   redo?: Map<string, { why: string; said?: unknown }>;
   fix: boolean;
