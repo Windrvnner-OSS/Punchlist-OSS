@@ -540,7 +540,10 @@ describe('the duplicate check on a list of deal size', () => {
       const asked = s.calls.filter(isSame);
       expect(asked.map((c) => [asking(c), lines(c).length])).toEqual([[3000, 6200], [3000, 3200], [200, 200]]);    // all three begun at once
       expect(out.pairs.map((p) => [p.a, p.b])).toEqual([[3500, 6100]]);
-      expect(out.missed).toEqual({ kind: error.message === 'down' ? 'unreachable' : 'failed', at: range(0, 3000) });
+      expect(out.missed).toEqual({
+        kind: error.message === 'down' ? 'unreachable' : 'failed', at: range(0, 3000),
+        cause: expect.stringContaining(error.message),
+      });
     }
     const none = setup((c) => { if (isSame(c)) throw Object.assign(new Error('down'), { code: 'unreachable' }); return {}; }, {}, { shared: new Mem(), installId: 'pc' });
     const r = await none.ai.sameMeaning!({ items: list, against: [] });

@@ -147,6 +147,7 @@ export function composeBackend(o: BackendOptions): Backend {
     local, () => ai, (dealId) => backend.beforeIndexedFirstPass?.(dealId),
     (dealId) => backend.runningKeyInformation?.(dealId),
   );
+  const failures = failureLog(local);
   const docs = nodeDocuments({
     index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
     meaning, settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),
@@ -154,7 +155,7 @@ export function composeBackend(o: BackendOptions): Backend {
     onIndexed: (dealId, how) => indexedPass.indexed(dealId, how),
   });
   ai = nodeAi({
-    service: o.service, linksNow, meaning,
+    failures, service: o.service, linksNow, meaning,
     docs: {
       records: docs.records, goneRecords: docs.goneRecords, attachedRoom: docs.attachedRoom,
       wanted: docs.wanted, wantedPreview: docs.wantedPreview, away: docs.away, shut: docs.shut,
@@ -187,7 +188,7 @@ export function composeBackend(o: BackendOptions): Backend {
   const backend: Backend = {
     repo, ai, docs, session, conversations, installId, person: () => person, trim: () => keeper.trim(),
     ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
-    qaLogs: nodeQaLogs({ convert: o.convert }), failures: failureLog(local),
+    qaLogs: nodeQaLogs({ convert: o.convert }), failures,
     idle: () => indexedPass.idle(),
     async drain() {
       await docs.drainIndexing();

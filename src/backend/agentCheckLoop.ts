@@ -16,6 +16,7 @@ import { withFewerChanges, type ChangeShare } from './limits';
 import { control } from '../control';
 import { codeOf, type AgentKit, type AgentQuestion, type Cited, type Run, type Sent } from './agentKit';
 import { AgentRun } from './agentRun';
+import { causeOf } from './aiFailure';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
@@ -45,9 +46,14 @@ export interface Checked {
   research: Research;
   /** the documents the model was given */
   docs: string[];
+  /** why a run that `failed` did: what the service said, with its provider and model id */
+  cause?: string;
 }
 type CheckLimits = { turns: number; width: number; searchPage: number; compactAt: (model: string) => number };
 type CheckOptions = Partial<Omit<CheckLimits, 'compactAt'>> & { compactAt?: number | CheckLimits['compactAt'] };
+
+/** the cause of a run whose replies could not be read, though the service answered */
+const NO_USABLE_REPLY = 'The service answered, but no reply could be read as JSON after the retries';
 
 const RESULTS: readonly string[] = ['ok', 'finding', 'gap'];
 
@@ -106,37 +112,41 @@ class CheckLoop {
   async work(): Promise<Checked> {
     try {
       for (let turnNumber = 1; turnNumber <= this.limits.turns; turnNumber++) {
-        const reply = await withFewerChanges((share) => this.reply(turnNumber, share));
-        if (!reply) return this.afterFailedCorrection('failed');
-        if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');
-        const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
-        if (!tool) {
-          const answer = await this.answered(reply, this.isLast(turnNumber));
-          if (answer) return answer;
-          continue;
-        }
-        if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
-        this.run.addToolResult(this.usedTool(tool, reply));
+        const done = await this.takeTurn(turnNumber);
+        if (done) return done;
       }
       return this.ended('capped');
     } catch (e) {
-      if (this.itemsBeforeCorrection) return this.afterFailedCorrection('failed');
-      if (codeOf(e) === 'unreachable') throw e;
-      return this.ended('failed');
+      if (codeOf(e) === 'unreachable' && !this.itemsBeforeCorrection) throw e;
+      return this.afterFailedCorrection('failed', causeOf(e));
     }
   }
 
-  private afterFailedCorrection(outcome: 'failed' | 'capped'): Checked {
-    return this.itemsBeforeCorrection ? this.ended('answered', this.itemsBeforeCorrection) : this.ended(outcome);
+  /** one turn: how the run ends, or null when it goes on to the next turn */
+  private async takeTurn(turnNumber: number): Promise<Checked | null> {
+    const reply = await withFewerChanges((share) => this.reply(turnNumber, share));
+    if (!reply) return this.afterFailedCorrection('failed', NO_USABLE_REPLY);
+    if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');
+    const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
+    if (!tool) return this.answered(reply, this.isLast(turnNumber));
+    if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
+    this.run.addToolResult(this.usedTool(tool, reply));
+    return null;
+  }
+
+  private afterFailedCorrection(outcome: 'failed' | 'capped', cause?: string): Checked {
+    if (this.itemsBeforeCorrection) return this.ended('answered', this.itemsBeforeCorrection, cause);
+    return this.ended(outcome, [], cause);
   }
 
   /** how the run ended, with what it did; the items it answered are `items` */
-  private ended(outcome: Checked['outcome'], items: CheckedItem[] = []): Checked {
+  private ended(outcome: Checked['outcome'], items: CheckedItem[] = [], cause?: string): Checked {
     const { run, kit } = this;
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0 };
     const docs = this.attached.map((s) => s.rec.docId);
     return {
       outcome, items, trail: [...run.finds], closed: [...run.closed], unread: [...this.unread], research, docs,
+      ...(cause ? { cause } : {}),
     };
   }
 

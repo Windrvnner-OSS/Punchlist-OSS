@@ -158,3 +158,15 @@ test('text pages print unread import cells as whole lines', () => {
   const text = render('import questions', deal, ok({ kind: 'action' as const, data }), 'text').text;
   expect(text.split('\n')).toContain('Row 42 Status: Answered');
 });
+
+test('a failure shows its cause, in JSON and in text, and none when it has none', () => {
+  const cause = 'claude (claude-haiku-5-5): HTTP 400: prompt is too long';
+  const failed = fail({ kind: 'failed', message: 'The documents could not be read', cause });
+  expect(json(failed).error).toMatchObject({ code: 'failed', message: 'The documents could not be read', cause });
+  const lines = render('draft', deal, failed, 'text').text.split('\n');
+  expect(lines).toContain(`Cause: ${cause}`);
+  expect(lines.indexOf(`Cause: ${cause}`)).toBe(lines.indexOf('The documents could not be read') + 1);
+  const plain = fail({ kind: 'failed', message: 'It failed' });
+  expect(json(plain).error).not.toHaveProperty('cause');
+  expect(render('draft', deal, plain, 'text').text).not.toContain('Cause:');
+});

@@ -3,10 +3,11 @@ import type { Duplex } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import { libreOfficeConverter } from '../backend/convert';
+import { startupFailure } from './startupFailure';
 import { validateKey } from '../backend/keyCheck';
 import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
-import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
+import { failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
 import { fileSession, type SessionStore } from './chatgptSession';
 import { takeTurn } from './oauth';
@@ -128,8 +129,7 @@ function bindBootstrap(shutdown: () => Promise<void>) {
 }
 
 function reportFailure(error: unknown) {
-  const message = errorText(error);
-  const code = (error as NodeJS.ErrnoException).code;
+  const { code, message } = startupFailure(error);
   process.exitCode = 1;
   if (process.connected) {
     process.send?.({ kind: 'startupFailed', code, message }, () => {
