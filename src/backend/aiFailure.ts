@@ -1,7 +1,7 @@
 import { control, SERVICE } from '../control';
 import type { FailureLog } from '../ports/failures';
 import { errorChainText, errorText, fail } from '../domain/result';
-import { TOO_LONG_ASK, TOO_LONG_REPLY } from './limits';
+import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
 
 // a search out of calls says so; signed out, it says that rather than blame the service
 const shortFailure = (e: unknown, what: string) => {
@@ -80,8 +80,9 @@ export function rejectedReply(model: string, reply: string | undefined, said: bo
 }
 
 /** A reply that is not the JSON asked for, even after repair: tagged with the model, holding the text as it came. */
-export function unreadReply(model: string, reply: string): Error {
-  return namedFailure(Object.assign(new Error('The reply could not be read as JSON.'), { reply }), model) as Error;
+export function unreadReply(model: string, reply?: string): Error {
+  const held = reply === undefined ? {} : { reply };
+  return namedFailure(Object.assign(new Error('The reply could not be read as JSON.'), held), model) as Error;
 }
 
 /**
@@ -97,3 +98,10 @@ export function keepFailure(log: FailureLog | undefined, what: string, id: strin
     console.error(`failure log not written (${kept.error.message}${why}):`, what, id, causeOf(error));
   }
 }
+
+/** The failure of a reply that could not be used, with `reason` kept as its cause (Decision: a failure keeps its reason). */
+export const notRead = (reason: string) => fail<never>({ kind: 'failed', message: UNREAD_REPLY, cause: reason });
+
+/** The error of a reply that could not be used, saying `unread` as the callers that translate it expect, and why. */
+export const unreadBecause = (reason: string): Error =>
+  Object.assign(new Error(UNREAD_REPLY, { cause: new Error(reason) }), { code: 'unread' });

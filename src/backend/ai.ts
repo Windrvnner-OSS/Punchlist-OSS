@@ -135,7 +135,9 @@ import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
-import { causeOf, failure, keepFailure, namedFailure, rejectedReply, unreadReply } from './aiFailure';
+import {
+  causeOf, failure, keepFailure, namedFailure, notRead, rejectedReply, unreadBecause, unreadReply,
+} from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
@@ -335,7 +337,7 @@ const jsonEnd = (raw: string, key: string): 'closed' | 'open' | 'none' => {
 const UNMOORED = 'The documents it was settled on are no longer in this deal.';
 /** A run in parts that stopped: a reply that could not be read says so, anything else is a failed call. */
 const stoppedOn = (stopped: unknown) => (stopped as { code?: string }).code === 'unread'
-  ? fail<never>({ kind: 'failed', message: UNREAD_REPLY })
+  ? fail<never>({ kind: 'failed', message: UNREAD_REPLY, cause: causeOf(stopped) })
   : failure(stopped, UNREACHED);
 /** sent after a prompt whose reply was cut off at the length limit, to ask for the whole reply again in less room */
 const SHORTER = 'Your reply to this was cut off at the length limit. Send the whole reply again in the same form, about half as long: keep what matters most and say less about the rest.';
@@ -779,7 +781,11 @@ export function nodeAi(o: AiOptions) {
   const { count, logged } = costs;
   /** a call: what it is for (`kind`, for the usage log), and with `split`, a caller that asks about less when a reply is cut off rather than for a shorter reply */
   // `unusable`: a reply its caller cannot use however it reads, asked again as an empty one is (#1105)
-  type Ask = Parameters<ModelService['complete']>[0] & { kind: string; split?: boolean; unusable?: Unusable };
+  /** the error that says why a read gave no reply: a caller that passes one in `Ask.why` reads it when it gets null */
+  type Why = { error?: Error };
+  /** `strict`: a read that gives no reply throws, saying why, instead of returning null */
+  type Ask = Parameters<ModelService['complete']>[0]
+    & { kind: string; split?: boolean; unusable?: Unusable; strict?: boolean; why?: Why };
   /** the most tokens one reply from this model may hold, and one call to it may send, as the service says (limits.ts) */
   const outLimit = (model: string) => o.service.outputLimit?.(model) ?? control.limits.outputTokens;
   const inLimit = (model: string) => o.service.inputLimit?.(model) ?? control.limits.inputTokens;
@@ -840,6 +846,18 @@ export function nodeAi(o: AiOptions) {
    */
   const keptRejection = (what: string, kind: string, model: string, reply: string, said: boolean | string) =>
     keptFailure(what, kind, rejectedReply(model, reply, said));
+  /**
+   * A reply that was read but has nothing the app can use, such as no paragraphs or a text over the target: kept as it
+   * came with why (Decision: a failure keeps its reason). Returns the error that says so.
+   */
+  const unusedReply = (kind: string, model: string, reply: unknown, why: string): Error => {
+    const refused = rejectedReply(model, typeof reply === 'string' ? reply : JSON.stringify(reply ?? null), true, why);
+    keptFailure('rejected reply', kind, refused);
+    return refused;
+  };
+  /** the failure of a reply that could not be used, with why when it is known */
+  const unusableFailure = (refused: Error | undefined) =>
+    fail<never>({ kind: 'failed', message: UNREAD_REPLY, ...(refused ? { cause: causeOf(refused) } : {}) });
   /** where a check run keeps why it carried on after an error */
   const keptCheck = (dealId: string) => (cause: string) => keptFailure('check', dealId, cause);
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
@@ -1116,7 +1134,7 @@ export function nodeAi(o: AiOptions) {
       const given = (v: unknown) => (typeof v === 'string' ? v : '');
       return ok(reply.map((p) => ({ n: given(p?.n), text: given(p?.text) })).filter((p) => p.text.trim()));
     } catch (e) {
-      if ((e as { code?: string })?.code === 'unread') return fail({ kind: 'failed', message: UNREAD_REPLY });
+      if ((e as { code?: string })?.code === 'unread') return unusableFailure(e as Error);
       return failure(e, 'The file could not be read');
     }
   }
@@ -1130,38 +1148,56 @@ export function nodeAi(o: AiOptions) {
     complete({ kind: 'fix', model, system: JSON_ONLY, prompt: jsonRepairPrompt(raw, keys, shape) });
 
   async function askJson<T = Record<string, unknown>>(input: Ask, keys: string[], shape?: string, fix = true): Promise<T | null> {
+    const why: Why = input.why ?? {};
+    const reply = await readAsked<T>(input, keys, shape, fix, why);
+    if (reply || !input.strict) return reply;
+    // a caller that cannot go on without a reply is thrown the reason there is none (Decision: a failure keeps its reason)
+    throw unreadError(input.model, why.error);
+  }
+  async function readAsked<T>(input: Ask, keys: string[], shape: string | undefined, fix: boolean, why: Why): Promise<T | null> {
     const raw = await whole(input, keys);
     const read = await usableJson<T>(raw, keys, input.unusable);
     // an unusable reply was kept by `complete`, try by try; one that is not JSON is kept here, with what repair gave
-    if (read.got || read.unusable) return read.got;
+    if (read.got) return read.got;
+    if (read.unusable) return unread(why, rejectedReply(input.model, undefined, read.unusable));
     // an empty reply was kept by `complete`, try by try
-    if (!String(raw ?? '').trim()) return null;
-    if (!fix) return keptUnread(input, raw);
+    if (!String(raw ?? '').trim()) return unread(why, rejectedReply(input.model, undefined, true, 'It was empty.'));
+    if (!fix) return keptUnread(input, raw, why);
     let fixed: string;
     try {
       fixed = await repairJson(input.model, raw, keys, shape);
     } catch (e) {
       if (unreachable(e)) throw e;
-      keptUnread(input, raw);   // the reply that needed repair, whatever became of the repair
+      keptUnread(input, raw, why);   // the reply that needed repair, whatever became of the repair
       if (isCutOff(e)) throw cutReply(e, keys);
       keptFailure('json reply retry', input.kind, e);
-      return null;
+      return unread(why, e as Error);
     }
     if (unfinished(fixed)) throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
-    return readRepaired<T>(input, keys, raw, fixed);
+    return readRepaired<T>(input, keys, raw, fixed, why);
   }
+  /** the error of a read that gave no reply: it says `unread` as the callers that translate it expect, and why */
+  const unreadError = (model: string, cause?: Error) =>
+    namedFailure(Object.assign(new Error(UNREAD_REPLY, { cause }), { code: 'unread' }), model);
+  const unread = (why: Why, error: Error): null => {
+    why.error = error;
+    return null;
+  };
   /** a repaired reply read as any reply is; one refused, or still not JSON, is kept as it came and gives no answer */
-  async function readRepaired<T>(input: Ask, keys: string[], raw: string, fixed: string): Promise<T | null> {
+  async function readRepaired<T>(
+    input: Ask, keys: string[], raw: string, fixed: string, why: Why,
+  ): Promise<T | null> {
     const again = await usableJson<T>(fixed, keys, input.unusable);
     if (again.got) return again.got;
     keptUnread(input, raw);
-    if (again.unusable) keptRejection('rejected reply', input.kind, input.model, fixed, again.unusable);
-    return again.unusable ? null : keptUnread(input, fixed, 'unreadable reply (after repair)');
+    if (!again.unusable) return keptUnread(input, fixed, why, 'unreadable reply (after repair)');
+    keptRejection('rejected reply', input.kind, input.model, fixed, again.unusable);
+    return unread(why, rejectedReply(input.model, undefined, again.unusable));
   }
   /** a reply that could not be read as the JSON asked for, even after repair: kept as it came, and no answer */
-  function keptUnread(input: Ask, raw: string, what = 'unreadable reply'): null {
+  function keptUnread(input: Ask, raw: string, why?: Why, what = 'unreadable reply'): null {
     keptFailure(what, input.kind, unreadReply(input.model, String(raw ?? '')));
-    return null;
+    return why ? unread(why, unreadReply(input.model)) : null;
   }
   /**
    * A reply cut off at the output limit, whether the service said so or its JSON stops partway (limits.ts, decisions:
@@ -2071,7 +2107,7 @@ export function nodeAi(o: AiOptions) {
   /** what an answer's read asks with, and the model it is on */
   type ReadAsking = {
     kind: string; ask: string; shape: string; keys: string[]; deals: string[]; again?: ReadAgain; shared?: string;
-    shown?: string[]; using: string; canRetry: boolean;
+    shown?: string[]; using: string; canRetry: boolean; why: Why;
   };
   function readRound(sent: Sent[], round: number, asking: ReadAsking) {
     const readOnce = () => readRoundOnce(sent, round, asking);
@@ -2123,7 +2159,7 @@ export function nodeAi(o: AiOptions) {
   ): Promise<Record<string, unknown> | null> {
     const { kind, again, keys, shape, shared } = asking;
     const input = { kind, model: asking.using, system: readSystem(kind, RULES, ADVISOR_RULE), files, prompt, unusable,
-      ...(shared ? { shared } : {}) };
+      why: asking.why, ...(shared ? { shared } : {}) };
     if (kind === 'search') {
       const fitted = (reply: Record<string, unknown>) =>
         fitConfirmed(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, asking.deals.length > 1);
@@ -2225,7 +2261,7 @@ export function nodeAi(o: AiOptions) {
     const shown = again?.shown ?? idsOfPage(page, ask);
     const asking: ReadAsking = {
       kind, ask, shape, keys, deals, again, shown, shared, using: model,
-      canRetry: !!again?.cited || readCanRetry(model, again),
+      canRetry: !!again?.cited || readCanRetry(model, again), why: {},
     };
     for (let round = 1; ; round++) {
       let reply: Record<string, unknown> | null;
@@ -2240,7 +2276,7 @@ export function nodeAi(o: AiOptions) {
         if (isTooLong(e) && sent.length === 1 && pool) { const bad = sent[0]; pool = pool.filter((x) => x !== bad); if (pool.length) { sent.splice(0, sent.length, ...pool); round--; continue; } }
         return failure(e, 'The documents could not be read');
       }
-      if (!reply) return fail({ kind: 'failed', message: UNREAD_REPLY });
+      if (!reply) return unusableFailure(asking.why.error);
       const need = prose(reply.need);
       if (round > 1 || !need.length || page) return ok({ reply, sent });
       // The second round stays within `width` documents too, however many deals are asked about. Priority: what the
@@ -2309,7 +2345,7 @@ export function nodeAi(o: AiOptions) {
         ? parasOf(fromDocs.value.reply)
         : await withoutDocuments();
       // the memo opens with its one-page summary: one that is empty fails the memo (#1065)
-      if (!summary.length) return fail({ kind: 'failed', message: UNREAD_REPLY });
+      if (!summary.length) return notRead('The summary reply had no paragraphs.');
       return ok(summary);
     } catch (e) {
       return failure(e, 'The summary could not be written');
@@ -2716,14 +2752,15 @@ export function nodeAi(o: AiOptions) {
     const prompt = `No document in the data room was found to bear on this.\n\n${ask}\n\nReply as JSON: ${shape}`;
     try {
       const keys = ['status', 'text', 'reused'];
-      const input = { kind: 'draft', model, system: PRIOR_RULES, prompt, unusable: again.unusable,
+      const why: Why = {};
+      const input = { kind: 'draft', model, system: PRIOR_RULES, prompt, unusable: again.unusable, why,
         ...(shared ? { shared } : {}) };
       let reply = await askJson(input, keys, shape);
       if (reply && !(await again.usable(reply))) {
         const correction = await readCorrection(prompt, reply, again);
         reply = await askJson({ ...input, prompt: correction }, keys, shape, false);
       }
-      return reply ? ok({ reply, sent: [] }) : fail({ kind: 'failed', message: UNREAD_REPLY });
+      return reply ? ok({ reply, sent: [] }) : unusableFailure(why.error);
     } catch (error) {
       return failure(error, `${SERVICE} did not answer`);
     }
@@ -2813,7 +2850,9 @@ export function nodeAi(o: AiOptions) {
       const r = await readDraft(i.dealId, i.questionText, earlier, m, context.value?.parties ?? '');
       if (!r.ok) return r;
       // sent back once and then to the thorough model; a response still over the target is never kept, cut or whole
-      if (overTarget(prose(r.value.reply.text))) return fail({ kind: 'failed', message: UNREAD_REPLY });
+      if (overTarget(prose(r.value.reply.text))) {
+        return notRead('The drafted response was over its length target, even after being asked again.');
+      }
       const { reply, sent } = r.value;
       const out = await fitConfirmed(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, false);
       // in the order the model named them; a reply escalated past its retry may still name one never shown: not reused
@@ -2909,7 +2948,7 @@ export function nodeAi(o: AiOptions) {
         if (!paragraphs.length) paragraphs = parasOf(await brief(m.standard, firstTry ? putRight : prompt));
         if (!paragraphs.length) paragraphs = parasOf(await brief(m.thorough, prompt));
       } catch (e) { return failure(e, 'The summary could not be written'); }
-      if (!paragraphs.length) return fail({ kind: 'failed', message: UNREAD_REPLY });
+      if (!paragraphs.length) return notRead('The summary reply had no paragraphs, even after being asked again.');
       briefs.set(dealId, { key, paragraphs }); if (briefs.size > 100) briefs = new Map([...briefs].slice(-50));
       return ok({ paragraphs });
     },
@@ -3049,12 +3088,16 @@ export function nodeAi(o: AiOptions) {
       const keys = ['verdict', 'why'];
       const wrong = '"verdict" is not "yes", "partly" or "no"';
       let reply: { verdict?: unknown; why?: unknown } | null;
+      const refusal: Why = {};
+      const model = (await models()).standard;
       try {
-        const ask = { kind: 'addresses', model: (await models()).standard, system: JSON_ONLY, prompt } as const;
+        const ask = { kind: 'addresses', model, system: JSON_ONLY, prompt, why: refusal } as const;
         reply = await askSentBack(ask, keys, (r) => !!verdictOf(r), wrong);
       } catch (e) { return failure(e, UNREACHED); }
       const verdict = verdictOf(reply);
-      if (!verdict) return fail({ kind: 'failed', message: UNREAD_REPLY });
+      if (!verdict) {
+        return unusableFailure(refusal.error ?? unusedReply('addresses', model, reply, '"verdict" was not "yes", "partly" or "no".'));
+      }
       // the card shows the line as the model wrote it
       return ok({ verdict, why: prose(reply!.why)[0] ?? '' });
     },
@@ -3085,9 +3128,8 @@ export function nodeAi(o: AiOptions) {
           const prompt = suggestPrompt(i.answer, part);
           const unusable = (text: string) => unshownIdsReason(text, ids) || !namesOneShown(text, ids);
           const reply = await askJson<{ question?: unknown }>(
-            { kind: 'suggestQuestion', model, system: JSON_ONLY, prompt, unusable }, ['question'],
-          );
-          if (!reply) throw new Error(UNREAD_REPLY);
+            { kind: 'suggestQuestion', model, system: JSON_ONLY, prompt, unusable, strict: true }, ['question'],
+          ) as { question?: unknown };
           const named = namedId(String(reply.question ?? ''), ids);
           return { got: new Map(named === null ? [] : [[0, named]]) };
         });
@@ -3113,7 +3155,7 @@ export function nodeAi(o: AiOptions) {
         }
         catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
         if (!cut && (!reply || !Array.isArray(reply.items))) {
-          throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
+          throw unreadBecause('The reply had no "items" list.');
         }
         const rows = listOf(reply?.items) as { n?: unknown; text?: unknown }[];
         const kept = cut ? rows.slice(0, -1) : rows;
@@ -3124,7 +3166,7 @@ export function nodeAi(o: AiOptions) {
           const n = int(x?.n);
           const text = typeof x?.text === 'string' ? x.text : '';
           // a whole entry of a cut-off reply is checked as any reply is (`unusable` does not see a cut-off one)
-          if (overTarget(text)) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
+          if (overTarget(text)) throw unreadBecause('A reworded item was over its length target.');
           if (n === null || n < 1 || n > part.length) continue;
           if (n <= last) inOrder = false;
           last = Math.max(last, n);
@@ -3172,7 +3214,7 @@ export function nodeAi(o: AiOptions) {
       try {
         const done = await readListInParts(i.lines, async (span) => {
           const prompt = listReadPrompt(i.lines, span);
-          const ask: Ask = { kind: 'readList', split: true, model, system: JSON_ONLY, prompt };
+          const ask: Ask = { kind: 'readList', split: true, model, system: JSON_ONLY, prompt, strict: true };
           const reply = await askJson(ask, ['lines']);
           return reply ? listReply(reply, i.lines, span) : null;
         });
@@ -3394,7 +3436,8 @@ export function nodeAi(o: AiOptions) {
       const parts = inBatches(range(0, points.length), control.limits.issuesBatch);
       try {
         if (!await allAsked(control.limits.sameAtOnce, parts, (part) => ask(part, 3))) {
-          return fail({ kind: 'failed', message: UNREAD_REPLY });
+          const left = 'Points of the list were left out of the replies, even when asked about a few at a time.';
+          return fail({ kind: 'failed', message: UNREAD_REPLY, cause: left });
         }
       } catch (e) { return failure(e, UNREAD_REPLY); }
       // A "same" named from opening words or titles may be the wrong one: two points can open
@@ -4447,15 +4490,14 @@ export function nodeAi(o: AiOptions) {
       cutText = (e as { text?: string }).text;
       reply = (e as { partial?: { affected?: unknown } | null }).partial ?? null;
     }
-    const unread = () => Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
-    if (!reply || !('affected' in reply)) throw unread();
+    if (!reply || !('affected' in reply)) throw unreadBecause('The reply had no "affected" list.');
     const pairs = strings(reply.affected);
     const whole = cut ? pairs.slice(0, -1) : pairs;
     const prefix = JSON.stringify({ affected: whole });
     const said = cut && await unusable(prefix);
     if (said) {
       keptRejection('rejected reply (cut off)', 'affects', model, cutText ?? prefix, said);
-      throw unread();
+      throw unreadBecause('The part of the reply that came back before it was cut off could not be used.');
     }
     return affectedPart(part, these, whole, cut);
   }

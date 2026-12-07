@@ -571,7 +571,9 @@ describe('answers', () => {
     const unmarked = setup(() => ({ text: 'Nothing found on tax.', sources: [] }), { d1: [SIDE, MINUTES] }); expect(val(await unmarked.ai.answer(ask('What is the tax position?'))).text).toBe('Nothing found on tax.'); expect([unmarked.calls.length, unmarked.turns.length]).toEqual([0, 1]);   // nothing matches: no document is read, and the main session says so
     const garbled = setup(() => 'I am sorry, I cannot');
     const g = await garbled.ai.answer(ask('lock-up'));
-    expect(!g.ok && g.error).toEqual({ kind: 'failed', message: `${SERVICE}’s reply could not be read` });
+    expect(!g.ok && g.error).toEqual({
+      kind: 'failed', message: `${SERVICE}’s reply could not be read`, cause: expect.stringMatching(/JSON|reply/),
+    });
     const down = setup(() => { const e: any = new Error('ECONNREFUSED'); e.code = 'unreachable'; throw e; }); const d = await down.ai.answer(ask('lock-up')); expect(!d.ok && d.error.kind).toBe('unreachable');
     const broke = setup(() => { throw new Error('500'); }); const b = await broke.ai.answer(ask('lock-up')); expect(!b.ok && b.error.kind).toBe('failed');
   });
@@ -1379,7 +1381,9 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     }
     const never = setup(() => 'no'); await deal(never.repo); await finding(never.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
     const r = await never.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
-    expect(!r.ok && r.error).toEqual({ kind: 'failed', message: `${SERVICE}’s reply could not be read` });
+    expect(!r.ok && r.error).toEqual({
+      kind: 'failed', message: `${SERVICE}’s reply could not be read`, cause: expect.stringMatching(/JSON|reply/),
+    });
     expect(never.calls.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);
     const down = setup(() => { const e: any = new Error('ECONNREFUSED'); e.code = 'unreachable'; throw e; }); await deal(down.repo); await finding(down.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
     const d = await down.ai.reassess({ dealId: 'd1', findingId: 'f_1' }); expect(!d.ok && d.error.kind).toBe('unreachable'); expect(down.calls.length).toBe(1);        // a service that is down is not a reason to try a dearer model

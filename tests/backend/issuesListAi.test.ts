@@ -392,7 +392,9 @@ describe('confirming issues-list matches when findings were shown by title', () 
     'uses $tries attempts for an unusable confirmation reply when retries are set to $retries',
     async ({ retries, tries, reply }) => {
       const { r, s, confirms } = await withPairs(() => reply, retries);
-      expect(r).toEqual({ ok: false, error: { kind: 'failed', message: UNREAD_REPLY } });
+      expect(r).toEqual({
+        ok: false, error: { kind: 'failed', message: UNREAD_REPLY, cause: expect.stringContaining('"same" list') },
+      });
       expect(confirms).toHaveLength(tries);
       expect(s.fixCalls).toEqual([]);
     },

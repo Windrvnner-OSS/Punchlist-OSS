@@ -56,12 +56,12 @@
 import { answerProblem } from './quoteCheck';
 import { asData } from './documentData';
 import { ok, fail, type Result } from '../domain/result';
-import { causeOf } from './aiFailure';
+import { causeOf, notRead } from './aiFailure';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
 import { strings, prose, list as listOf } from './lenient';
-import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY, withFewerChanges, type ChangeShare } from './limits';
+import { TOO_LONG_ASK, TOO_LONG_REPLY, withFewerChanges, type ChangeShare } from './limits';
 import { control, SERVICE } from '../control';
 import { keepsPlaces, type Fitted } from '../domain/cite';
 import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
@@ -203,7 +203,7 @@ class Answering {
         const answered = await this.turn(turnNumber);
         if (answered) return answered;
       }
-      return fail({ kind: 'failed', message: UNREAD_REPLY });      // not reached: the last turn always ends above
+      return notRead('The conversation ended without an answer.');      // not reached: the last turn always ends above
     } catch (e) {
       return this.answerBeforeCorrection?.finish() ?? failure(e, this.kit.gapSearch);
     }
@@ -230,7 +230,7 @@ class Answering {
     // a turn refused as too long lists fewer tracked changes, while it lists any (#1381)
     const reply = await withFewerChanges((share) => this.reply(turnNumber, last, share));
     if (!reply) {
-      return this.answerBeforeCorrection?.finish() ?? fail({ kind: 'failed', message: UNREAD_REPLY });
+      return this.answerBeforeCorrection?.finish() ?? notRead('The reply could not be read as a turn.');
     }
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
     if (this.answerBeforeCorrection && (tool || !prose(reply.text).join('').trim())) {
@@ -392,7 +392,7 @@ class Answering {
     const said = prose(reply.text).join('\n\n') || (last ? notes || run.notes : '');
     const numbers = await run.questionNumbers([said, draftedQuestion(reply.offer) ?? '']);
     const text = questionsForIds(said, numbers);
-    if (!text) return fail({ kind: 'failed', message: UNREAD_REPLY });
+    if (!text) return notRead('The answer had no text.');
     const fitted = await kit.fit(text, reply.sources as Cited[], run.opened, question.withDeal);
     const finish = () => this.finishAnswer(fitted, said, reply.offer, numbers, notes);
     const places = { paragraphs: prose(fitted.text.split(/\n\s*\n/)), sources: fitted.sources };

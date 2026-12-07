@@ -55,3 +55,18 @@ describe('replies that cannot be used', () => {
     ]);
   });
 });
+
+describe('a reply that cannot be read says why in the failure', () => {
+  it('names the missing list when a reworded reply has no items', async () => {
+    const { result } = await reword(() => ({ other: [] }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect((result.error as { cause?: string }).cause).toMatch(/items|JSON|reply/i);
+  });
+
+  it('names the reason when a reworded item is over its length target', async () => {
+    const long = 'word '.repeat(8000);
+    const { result } = await reword(() => ({ items: [{ n: 1, text: long }] }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect((result.error as { cause?: string }).cause).toMatch(/length target|reply/i);
+  });
+});

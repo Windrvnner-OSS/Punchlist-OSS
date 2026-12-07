@@ -1,5 +1,8 @@
-import { expect, it, vi } from 'vitest';
-import { causeOf, failure, keepFailure, namedFailure, rejectedReply } from '../../src/backend/aiFailure';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  causeOf, failure, keepFailure, namedFailure, notRead, rejectedReply, unreadBecause,
+} from '../../src/backend/aiFailure';
+import { UNREAD_REPLY } from '../../src/backend/limits';
 import { MemoryFailures } from '../adapters/failures';
 import { errorText, fail, resultValue } from '../../src/domain/result';
 
@@ -148,4 +151,19 @@ it('keeps the rejected reply beside the cause in the failure log', () => {
   }]);
   keepFailure(log, 'draft', 'q_1', new Error('plain'), '2026-12-07T10:00:00Z');
   expect(log.lines[1]).not.toHaveProperty('reply');
+});
+
+describe('notRead and unreadBecause', () => {
+  it('keeps the reason as the cause of the failure', () => {
+    const failed = notRead('The reply had no paragraphs.');
+    expect(failed).toEqual({
+      ok: false, error: { kind: 'failed', message: UNREAD_REPLY, cause: 'The reply had no paragraphs.' },
+    });
+  });
+
+  it('keeps the reason in the chain of an unread error', () => {
+    const error = unreadBecause('The reply had no "items" list.');
+    expect((error as { code?: string }).code).toBe('unread');
+    expect(causeOf(error)).toContain('The reply had no "items" list.');
+  });
 });
