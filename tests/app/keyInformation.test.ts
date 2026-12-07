@@ -347,6 +347,122 @@ it.for([true, false])('shows the reason when apply retries run out (can save sta
   });
 });
 
+const lineOf = (f: { deal: () => Parameters<typeof memory.memoryText>[0] }) => memory.memoryText(f.deal(), 'parties');
+
+it('keeps every role of a party on its one line and cites the new role', async (test) => {
+  const parties = [{ role: 'Buyer', name: 'ASTER fund', sources }, { role: 'Sponsor', name: 'Aster Fund', sources }];
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  expect(await f.edit({ memory: [{ topic: 'parties', text: '- Sponsor: Áster Fund — Facility.pdf, p. 1' }] }))
+    .toMatchObject({ ok: true });
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(lineOf(f)).toBe('- Sponsor / Buyer: Áster Fund — Facility.pdf, p. 1; Agreement.pdf, p. 12');
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(lineOf(f)).toBe('- Sponsor / Buyer: Áster Fund — Facility.pdf, p. 1; Agreement.pdf, p. 12');
+});
+
+it('gives a new party named under several roles in one reply a single line', async (test) => {
+  const parties = ['Seller', 'Sponsor', 'seller'].map((role) => ({ role, name: 'Rowan Holdings', sources }));
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(lineOf(f)).toBe('- Seller / Sponsor: Rowan Holdings — Agreement.pdf, p. 12');
+});
+
+it('lists 300 parties once each over repeated lookups with varying roles', async (test) => {
+  const roles = ['Seller', 'Sponsor', 'Guarantor'];
+  const names = Array.from({ length: 300 }, (_, index) => `Party ${index} Holdings`);
+  const proposals = (round: number) => names.flatMap((name, index) => roles.map((_role, roleIndex) => ({
+    role: roles[(roleIndex + round) % roles.length],
+    name: index % 2 ? name.toUpperCase() : name,
+    sources,
+  })));
+  let round = 0;
+  const f = await fixture(async () => ok({ sent: 1, parties: proposals(round++), details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  for (let again = 0; again < 3; again += 1) expect(await f.lookup()).toMatchObject({ ok: true });
+  const lines = memory.memoryLines(lineOf(f)).map(memory.parseParty).filter((party) => party !== undefined);
+  expect(lines).toHaveLength(300);
+  expect(new Set(lines.map((party) => party.name.toLowerCase())).size).toBe(300);
+  expect(lines.every((party) => memory.partyRoles(party.role).length === 3)).toBe(true);
+});
+
+it('fills the target field from a Target role added to a listed party', async (test) => {
+  const parties = [{ role: 'Target', name: 'Acme Ltd', sources }];
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  expect(await f.edit({ memory: [{ topic: 'parties', text: '- Borrower: Acme Ltd — Facility.pdf, p. 1' }] }))
+    .toMatchObject({ ok: true });
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(f.deal().target).toBe('Acme Ltd');
+  expect(lineOf(f)).toBe('- Borrower / Target: Acme Ltd — Facility.pdf, p. 1; Agreement.pdf, p. 12');
+});
+
+it('adds a role to a hand-written line whose role holds a dash, and ignores empty roles', async (test) => {
+  const parties = [{ role: 'Buyer / ', name: 'Acme', sources }];
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  expect(await f.edit({ memory: [{ topic: 'parties', text: '- Lead — co: Acme' }] })).toMatchObject({ ok: true });
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(lineOf(f)).toBe('- Lead — co / Buyer: Acme — Agreement.pdf, p. 12');
+  expect(memory.partyRoles('Sponsor / ')).toEqual(['Sponsor']);
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(lineOf(f)).toBe('- Lead — co / Buyer: Acme — Agreement.pdf, p. 12');
+});
+
+it('does not refill a cleared target when the added role is not Target', async (test) => {
+  const parties = [{ role: 'Target / Buyer', name: 'Acme', sources }];
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  const cleared = { memory: [{ topic: 'parties', text: '- Target: Acme' }], target: '' };
+  expect(await f.edit(cleared)).toMatchObject({ ok: true });
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(f.deal().target).toBe('');
+});
+
+it('fills both header fields from a party that holds both roles', async (test) => {
+  const parties = [{ role: 'Counterparty / Target', name: 'Acme', sources }];
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(f.deal()).toMatchObject({ counterparty: 'Acme', target: 'Acme' });
+});
+
+it('keeps a new citation that is only a prefix of one already on the line', () => {
+  const line = '- Sponsor: Acme Ltd — Agreement.pdf, p. 12';
+  expect(memory.withPartyRole(line, 'Buyer', 'Agreement.pdf, p. 1'))
+    .toBe('- Sponsor / Buyer: Acme Ltd — Agreement.pdf, p. 12; Agreement.pdf, p. 1');
+  expect(memory.withPartyRole(line, 'Buyer', 'Agreement.pdf, p. 12'))
+    .toBe('- Sponsor / Buyer: Acme Ltd — Agreement.pdf, p. 12');
+});
+
+it('records a refusal for an unsourced new role of a listed party, but not for a role it already has', async (test) => {
+  const parties = [
+    { role: 'Target', name: 'Acme Ltd', sources: [], reason: 'No verified source was found.' },
+    { role: 'sponsor', name: 'Acme Ltd', sources: [], reason: 'No verified source was found.' },
+  ];
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  const original = '- Sponsor: Acme Ltd';
+  expect(await f.edit({ memory: [{ topic: 'parties', text: original }] })).toMatchObject({ ok: true });
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(lineOf(f)).toBe(original);
+  const details = memory.memoryText(f.deal(), 'details');
+  expect(details).toContain('Not added: Target: Acme Ltd: No verified source was found.');
+  expect(details).not.toContain('Not added: sponsor');
+});
+
+it('keeps a whole new citation even when a name holds the citation delimiter', () => {
+  const line = '- Sponsor: Acme Ltd — Corporate; Facility.pdf, p. 1';
+  expect(memory.withPartyRole(line, 'Buyer', 'Corporate; Purchase.pdf, p. 2'))
+    .toBe('- Sponsor / Buyer: Acme Ltd — Corporate; Facility.pdf, p. 1; Corporate; Purchase.pdf, p. 2');
+  const repeated = '- Sponsor: Acme Ltd — A.pdf, p. 1; B.pdf, p. 2';
+  expect(memory.withPartyRole(repeated, 'Buyer', 'B.pdf, p. 2'))
+    .toBe('- Sponsor / Buyer: Acme Ltd — A.pdf, p. 1; B.pdf, p. 2');
+  expect(memory.withPartyRole(repeated, 'Buyer', 'A.pdf, p. 1; B.pdf, p. 2'))
+    .toBe('- Sponsor / Buyer: Acme Ltd — A.pdf, p. 1; B.pdf, p. 2');
+});
+
 it('keeps what the service said when a key information lookup fails', async (test) => {
   const cause = 'claude (m): HTTP 400: prompt is too long';
   const f = await fixture(async () => fail({ kind: 'failed', message: 'The documents could not be read', cause }));

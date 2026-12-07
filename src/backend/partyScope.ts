@@ -1,5 +1,5 @@
 import { comparisonKey, namesMatch } from '../domain/names';
-import { memoryLines, parseParty } from '../domain/dealMemory';
+import { memoryLines, parseParty, partyRoles } from '../domain/dealMemory';
 
 /**
  * Whose evidence satisfies a checklist item (party scoping): a document about another party never settles an item about
@@ -22,7 +22,8 @@ function hasWord(text: string, phrase: string): boolean {
   return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escaped}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(text);
 }
 
-const targetsOf = (list: Party[]) => list.filter((p) => namesMatch(p.role, TARGET_ROLE));
+const targetsOf = (list: Party[]) =>
+  list.filter((p) => partyRoles(p.role).some((role) => namesMatch(role, TARGET_ROLE)));
 const joinNames = (list: Party[]) => list.map((p) => p.name.trim()).join(' and ');
 
 /** the rule both check stages are told; absent when no party is the target */
@@ -42,7 +43,7 @@ export function itemSubjects(parties: string, itemText: string): string[] | unde
   const targets = targetsOf(list);
   if (!targets.length) return undefined;
   const words = comparisonKey(itemText);
-  const names = (p: Party) => [p.role, p.name].some((x) => hasWord(words, comparisonKey(x.trim())));
+  const names = (p: Party) => [...partyRoles(p.role), p.name].some((x) => hasWord(words, comparisonKey(x.trim())));
   if (list.some((p) => !targets.includes(p) && names(p))) return undefined;
   return targets.map((p) => p.name.trim());
 }
