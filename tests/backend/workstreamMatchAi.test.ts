@@ -29,20 +29,45 @@ describe('matching checklist items to workstreams', () => {
       { n: 'W2', workstream: 'real estate' }, { n: 'W1', workstream: 'Legal' }, { n: 'W3', workstream: 'Astrology' },
       { n: 'W99', workstream: 'Legal' }, { n: 'x', workstream: 'Legal' },
     ] } : {}), {}, options);
-    const out = val(await s.ai.matchWorkstreams!({ items: items(3), workstreams: WS }));
-    expect(out).toEqual([{ at: 0, workstream: 'Legal' }, { at: 1, workstream: 'Real Estate' }]);
+    const { matches } = val(await s.ai.matchWorkstreams!({ items: items(3), workstreams: WS }));
+    expect(matches).toEqual([{ at: 0, workstream: 'Legal' }, { at: 1, workstream: 'Real Estate' }]);
+  });
+
+  it('leaves an item unresolved when its handle is answered twice with different names', async () => {
+    const s = setup((c) => (isMatch(c) ? { items: [
+      { n: 'W1', workstream: 'Legal' }, { n: 'W1', workstream: 'Real Estate' }, { n: 'W2', workstream: 'Legal' },
+      { n: 'W2', workstream: 'legal' },
+    ] } : {}), {}, options);
+    const { matches } = val(await s.ai.matchWorkstreams!({ items: items(2), workstreams: WS }));
+    expect(matches).toEqual([{ at: 1, workstream: 'Legal' }]);
   });
 
   it('asks 2,400 items in parts and gives every answer its place in the whole list', async () => {
     const s = setup((c) => (isMatch(c) ? { items: shown(c).map(([n]) => ({ n: `W${n}`, workstream: 'Legal' })) } : {}),
       {}, options);
-    const out = val(await s.ai.matchWorkstreams!({ items: items(2400), workstreams: WS }));
-    expect(out).toHaveLength(2400);
-    expect(out.map((row) => row.at)).toEqual(Array.from({ length: 2400 }, (_, at) => at));
+    const { matches, missed } = val(await s.ai.matchWorkstreams!({ items: items(2400), workstreams: WS }));
+    expect(matches).toHaveLength(2400);
+    expect(matches.map((row) => row.at)).toEqual(Array.from({ length: 2400 }, (_, at) => at));
+    expect(missed).toBeUndefined();
     expect(s.calls.filter(isMatch).length).toBeGreaterThan(1);
   });
 
-  it('fails whole when a reply cannot be read, so nothing half-asked is shown', async () => {
+  it('keeps the matches of the parts that answered and lists the items of the part that failed', async () => {
+    let asked = 0;
+    const s = setup((c) => {
+      if (!isMatch(c)) return {};
+      return ++asked === 3 ? 'not JSON at all' : { items: shown(c).map(([n]) => ({ n: `W${n}`, workstream: 'Legal' })) };
+    }, {}, options);
+    const { matches, missed } = val(await s.ai.matchWorkstreams!({ items: items(2400), workstreams: WS }));
+    expect(matches.length).toBeGreaterThan(0);
+    expect(missed?.kind).toBe('failed');
+    const placed = new Set(matches.map((row) => row.at));
+    expect(missed?.at.length).toBeGreaterThan(0);
+    expect(missed!.at.some((at) => placed.has(at))).toBe(false);
+    expect(placed.size + missed!.at.length).toBe(2400);
+  });
+
+  it('fails when no part could be read', async () => {
     const s = setup((c) => (isMatch(c) ? 'not JSON at all' : {}), {}, options);
     const result = await s.ai.matchWorkstreams!({ items: items(3), workstreams: WS });
     expect(result.ok).toBe(false);
@@ -61,6 +86,19 @@ describe('a part whose reply is cut off', () => {
     const done = await matchPart(part, WS, cutAfter(rows));
     expect([...done.got]).toEqual([[0, 'Legal'], [1, 'Legal']]);
     expect(done.cut).toEqual([2, 3]);
+  });
+
+  it('asks again for every item it did not answer, even one before the last whole entry', async () => {
+    const rows = [{ n: 'W3', workstream: 'Legal' }, { n: 'W1' }];
+    const done = await matchPart(part, WS, cutAfter(rows));
+    expect([...done.got]).toEqual([[2, 'Legal']]);
+    expect(done.cut).toEqual([0, 1, 3]);
+  });
+
+  it('marks the items a whole reply did not name as judged and unplaced', async () => {
+    const done = await matchPart(part, WS, async () => ({ items: [{ n: 'W2', workstream: 'Legal' }] }));
+    expect([...done.got]).toEqual([[0, ''], [1, 'Legal'], [2, ''], [3, '']]);
+    expect(done.cut).toBeUndefined();
   });
 
   it('asks again for every item when nothing came back whole', async () => {

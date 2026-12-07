@@ -3013,8 +3013,11 @@ export function nodeAi(o: AiOptions) {
       });
       const ask = (prompt: string) => askJson<{ items?: unknown }>(
         { kind: 'matchWorkstreams', split: true, model: fast, system: JSON_ONLY, prompt }, ['items']);
-      const { found, stopped } = await matchItems(i.items, i.workstreams, { size, ask });
-      return stopped === undefined ? ok(found) : stoppedOn(stopped);
+      const { found, missed, answered, stopped } = await matchItems(i.items, i.workstreams, { size, ask });
+      if (stopped === undefined) return ok({ matches: found });
+      // what the parts that answered gave is kept, with the items of the rest listed as missed
+      if (!answered) return stoppedOn(stopped);
+      return ok({ matches: found, missed: { kind: unreachable(stopped) ? 'unreachable' : 'failed', at: missed } });
     },
     async readList(i) {
       // What each line of a list is, read whole in one call (#1227): the standard model, or the thorough one when

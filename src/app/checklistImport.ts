@@ -182,7 +182,8 @@ function rewordAsked({ askReword, can, rewordReply }: ReviewInput): Asked {
 
 function workstreamAsked({ workstreams, can, workstreamReply }: ReviewInput): Asked {
   if (!workstreams.ask.length || !can.matchWorkstreams) return 'off';
-  return workstreamReply?.ok ? 'done' : failedAs(workstreamReply);
+  if (workstreamReply?.ok) return workstreamReply.value.missed ? 'failed' : 'done';
+  return failedAs(workstreamReply);
 }
 
 function sameAsked({ askSame, can, sameReply }: ReviewInput): Asked {
@@ -292,6 +293,8 @@ export async function reviewChecklistPlan(store: Store, plan: ReviewPlan) {
   return ok({ ...reviewed, errors: {
     ...(rewordReply?.ok === false ? { reword: rewordReply.error } : {}),
     ...(workstreamReply?.ok === false ? { workstream: workstreamReply.error } : {}),
+    ...(workstreamReply?.ok && workstreamReply.value.missed
+      ? { workstream: { kind: workstreamReply.value.missed.kind, message: 'Some items could not be matched' } } : {}),
     ...(sameReply?.ok === false ? { same: sameReply.error }
       : missed ? { same: { kind: missed.kind, message: 'Some items could not be compared' } } : {}),
   } });

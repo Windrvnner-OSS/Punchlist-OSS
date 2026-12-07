@@ -189,7 +189,11 @@ export interface AiService {
    */
   matchWorkstreams?(input: {
     items: { text: string; section?: string; subsection?: string }[]; workstreams: readonly string[];
-  }): Promise<Result<{ at: number; workstream: string }[]>>;
+  }): Promise<Result<{
+    matches: { at: number; workstream: string }[];
+    /** the places of the items no reply answered, and why; the call fails when none was answered */
+    missed?: { kind: 'unreachable' | 'failed'; at: number[] };
+  }>>;
   /**
    * Optional. What each line of a list is, as a firm's list is brought in, read whole in one call: a section or
    * subsection heading, an item, the rest of the item above it, a table's heading row, or not an item; and for a table,

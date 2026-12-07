@@ -312,7 +312,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
     const items = Array.from({ length: 2400 }, (_, i) => ({ text: `Item ${i + 1} is in place` }));
     const out = val(await s.ai.matchWorkstreams!({ items, workstreams: ['Legal', 'Other'] }));
     expect(cut.n).toBeGreaterThan(0);
-    expect(out.map((x) => x.at)).toEqual(Array.from({ length: 2400 }, (_, k) => k));
+    expect(out.matches.map((x) => x.at)).toEqual(Array.from({ length: 2400 }, (_, k) => k));
   });
 
   it('the duplicate check keeps the pairs that came whole and halves the rest: every pair is found, none listed as missed', async () => {

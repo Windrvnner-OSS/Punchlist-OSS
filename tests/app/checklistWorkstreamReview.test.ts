@@ -43,7 +43,7 @@ async function previewFile(store: Awaited<ReturnType<typeof appWithModel>>, name
 
 const rows = Array.from({ length: ITEMS }, (_, at) => `${at + 1},Corporate,${text(at)}`);
 const stand = () => vi.fn<NonNullable<AiService['matchWorkstreams']>>(async ({ items }) =>
-  ok(items.flatMap((item, at) => /^Lease/.test(item.text) ? [{ at, workstream: 'Real Estate' }] : [])));
+  ok({ matches: items.flatMap((item, at) => /^Lease/.test(item.text) ? [{ at, workstream: 'Real Estate' }] : []) }));
 
 it('matches every item of a worksheet the model does not read, sending unplaced items to Other', async () => {
   const match = stand();
@@ -87,7 +87,7 @@ it('keeps an earlier match when the same list is brought in again, and the deal 
   expect(held).toContainEqual(['Lease 0 is signed', 'Real Estate']);
   expect(held).toContainEqual(['Item 1 is in place', 'Other']);
   // the model now answers differently, but a stored match is kept
-  const changed = vi.fn<NonNullable<AiService['matchWorkstreams']>>(async () => ok([]));
+  const changed = vi.fn<NonNullable<AiService['matchWorkstreams']>>(async () => ok({ matches: [] }));
   store.services.ai.matchWorkstreams = changed;
   const again = await previewFile(store, 'two.csv', rows.slice(0, 30));
   expect(again.items.map((item) => item.workstream)).toEqual(first.items.map((item) => item.workstream));

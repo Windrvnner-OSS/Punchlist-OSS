@@ -47,26 +47,34 @@ export function workstreamPrompt(part: WorkstreamItem[], workstreams: readonly s
   ].join('\n');
 }
 
-/** The answers as places in the part, in the list's own spelling; an unknown handle or an off-list name is dropped. */
+/**
+ * The answers as places in the part, in the list's own spelling. An unknown handle or a name off the list is dropped,
+ * and a handle answered twice with different names is unresolved, so it is left out.
+ */
 export function workstreamReply(
   reply: { items?: unknown }, count: number, workstreams: readonly string[],
 ): Map<number, string> {
   const got = new Map<number, string>();
+  const conflicting = new Set<number>();
   for (const row of list(reply.items)) {
     if (!isObject(row) || typeof row.n !== 'string' || typeof row.workstream !== 'string') continue;
     const at = /^W(\d+)$/.exec(row.n)?.[1];
     const place = at === undefined ? 0 : Number(at);
     const name = workstreams.find((workstream) => namesMatch(workstream, row.workstream as string));
-    if (place >= 1 && place <= count && name && !got.has(place - 1)) got.set(place - 1, name);
+    if (place < 1 || place > count || !name) continue;
+    if (got.has(place - 1) && got.get(place - 1) !== name) conflicting.add(place - 1);
+    got.set(place - 1, name);
   }
+  for (const at of conflicting) got.delete(at);
   return got;
 }
 
 type Reply = { items?: unknown } | null;
 
 /**
- * One part of the items asked and read: the places in the part the reply names, and, for a reply cut off at the length
- * limit, the places after the last whole entry to ask again. A reply that cannot be read fails the part.
+ * One part of the items asked and read, by place in the part: the workstream a whole reply names, and "" for an item it
+ * does not name (judged, and unplaced). A reply cut off at the length limit gives only the entries that came whole, and
+ * every item it did not answer is asked again. A reply that cannot be read fails the part.
  */
 export async function matchPart(
   part: WorkstreamItem[], workstreams: readonly string[], ask: (prompt: string) => Promise<Reply>,
@@ -86,8 +94,9 @@ export async function matchPart(
   // a cut-off reply's last entry may be half written
   const rows = cut ? list(reply?.items).slice(0, -1) : reply?.items;
   const got = workstreamReply({ items: rows }, part.length, workstreams);
-  const next = got.size ? Math.max(...got.keys()) + 1 : 0;
-  return { got, ...(cut ? { cut: Array.from({ length: part.length - next }, (_, k) => next + k) } : {}) };
+  const places = Array.from({ length: part.length }, (_, at) => at);
+  if (cut) return { got, cut: places.filter((at) => !got.has(at)) };
+  return { got: new Map(places.map((at) => [at, got.get(at) ?? ''])) };
 }
 
 /** What `matchWorkstreams` needs from its service: the model's limits and its JSON reply for a prompt. */
@@ -96,9 +105,16 @@ export interface MatchService {
   ask: (prompt: string) => Promise<Reply>;
 }
 
-/** All the items in parts of `size`, each asked as `matchPart` says; `stopped` is set when a part could not be read. */
+/**
+ * All the items in parts of `size`: the matches from the parts that answered, and the places of the items no part
+ * answered (`missed`), with the error that stopped the run when there is one.
+ */
 export async function matchItems(items: WorkstreamItem[], workstreams: readonly string[], service: MatchService) {
   const done = await inParts(items, service.size(items), (part) => matchPart(part, workstreams, service.ask));
-  const found = [...done.got].sort((a, b) => a[0] - b[0]).map(([at, workstream]) => ({ at, workstream }));
-  return { found, stopped: done.stopped };
+  const found = [...done.got]
+    .filter(([, workstream]) => workstream)
+    .sort((a, b) => a[0] - b[0])
+    .map(([at, workstream]) => ({ at, workstream }));
+  const missed = items.flatMap((_, at) => (done.got.has(at) ? [] : [at]));
+  return { found, missed, answered: done.got.size > 0, stopped: done.stopped };
 }
