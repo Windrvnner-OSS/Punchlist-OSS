@@ -123,6 +123,17 @@ interface SignInRequest {
 
 const requests = new AsyncLocalStorage<SignInRequest | undefined>();
 
+/**
+ * A model call's time limit, ended early when the request it serves is stopped (the CLI disconnects or the host
+ * shuts down). Every connector takes its call's signal here, so one stop reaches every call a command makes (#2009).
+ * Host background work runs outside the request (below) and is not stopped.
+ */
+export function callSignal(timeoutMs: number): AbortSignal {
+  const limit = AbortSignal.timeout(timeoutMs);
+  const stop = requests.getStore()?.signal;
+  return stop ? AbortSignal.any([stop, limit]) : limit;
+}
+
 /** Host background work does not inherit the sign-in wait of the command that starts it. */
 export const withoutSignInRequest = <T,>(run: () => T): T => requests.run(undefined, run);
 

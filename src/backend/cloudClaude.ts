@@ -12,7 +12,7 @@ import {
   busy, busyWait, credentialRefused, permissionDenied, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
 } from './requestRetry';
 import { modelGate } from './modelGate';
-import { credentialFrom, type Credential, type SignInToken } from './signInToken';
+import { callSignal, credentialFrom, type Credential, type SignInToken } from './signInToken';
 
 type Route = { provider: 'bedrock'; region: string } | { provider: 'vertex' };
 
@@ -101,7 +101,7 @@ function authHeaders(route: Route, url: URL, body: string, credential: Credentia
 async function readReply(
   go: typeof fetch, url: URL, headers: Headers, body: string, count: boolean, provider: Route['provider'],
 ) {
-  const signal = AbortSignal.timeout(control.timings.modelCall);
+  const signal = callSignal(control.timings.modelCall);
   let reply: Response | undefined;
   let raw = '';
   try {

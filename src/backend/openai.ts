@@ -23,7 +23,7 @@
  */
 import { toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall } from './service';
 import { addUse } from './usageCount';
-import { credentialFrom, type SignInToken } from './signInToken';
+import { callSignal, credentialFrom, type SignInToken } from './signInToken';
 import { documentText } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
@@ -124,7 +124,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   async function send(
     path: string, init: RequestInit, { skipBody, inference, report }: RequestOptions,
   ): Promise<Attempt> {
-    const signal = AbortSignal.timeout(o.timeoutMs ?? control.timings.modelCall);
+    const signal = callSignal(o.timeoutMs ?? control.timings.modelCall);
     let response: Response | undefined;
     try {
       response = await go(`${base}${path}`, { ...init, signal, ...(o.route ? { redirect: 'error' } : {}) });

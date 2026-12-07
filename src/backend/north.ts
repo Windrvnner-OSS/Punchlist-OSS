@@ -27,7 +27,7 @@
 import {
   toolCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService, type ReportUse,
 } from './service';
-import type { SignInToken } from './signInToken';
+import { callSignal, type SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import {
@@ -87,7 +87,7 @@ function requestInit(
   o: NorthOptions, token: string, method: string, json: boolean, body?: BodyInit,
 ) {
   const type: Record<string, string> = json && body ? { 'Content-Type': 'application/json' } : {};
-  const signal = AbortSignal.timeout(o.timeoutMs ?? control.timings.modelCall);
+  const signal = callSignal(o.timeoutMs ?? control.timings.modelCall);
   return { method, signal, headers: { Authorization: `Bearer ${token}`, ...type }, body };
 }
 /** how long an upload may wait for North to process it (`timings.processWait`) */

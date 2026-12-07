@@ -9,11 +9,11 @@ import { buildCli } from '../../../scripts/cli-build.mjs';
 
 export type Run = { code: number; stdout: string; stderr: string };
 
-/** Build the program with the scripted model into a new folder under out/, and return its entry file. */
-export async function buildProofProgram(): Promise<{ dir: string; file: string }> {
+/** Build the program with the scripted model (or another script file) into a new folder under out/. */
+export async function buildProofProgram(script = 'tests/cli/proof/standIn.ts'): Promise<{ dir: string; file: string }> {
   mkdirSync('out', { recursive: true });
   const dir = mkdtempSync(path.resolve('out/cli-proof-'));
-  await buildCli(dir, { realModel: false, standIn: path.resolve('tests/cli/proof/standIn.ts') });
+  await buildCli(dir, { realModel: false, standIn: path.resolve(script) });
   return { dir, file: path.join(dir, 'punchlist.mjs') };
 }
 
