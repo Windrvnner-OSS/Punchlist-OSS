@@ -346,3 +346,35 @@ it.for([true, false])('shows the reason when apply retries run out (can save sta
     } },
   });
 });
+
+it('lists a party once when a lookup names it under a different role, and notes the other role', async (test) => {
+  const parties = [{ role: 'Buyer', name: 'ASTER fund', sources }, { role: 'Sponsor', name: 'Aster Fund', sources }];
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  const original = '- Sponsor: Áster Fund — Agreement.pdf, p. 2';
+  expect(await f.edit({ memory: [{ topic: 'parties', text: original }] })).toMatchObject({ ok: true });
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(memory.memoryText(f.deal(), 'parties')).toBe(original);
+  expect(memory.memoryText(f.deal(), 'details')).toContain('Not added: Buyer: ASTER fund: already listed as Sponsor');
+});
+
+it('lists a party once across repeated lookups and roles, at deal scale', async (test) => {
+  const roles = ['Seller', 'Sponsor', 'Guarantor'];
+  const names = Array.from({ length: 300 }, (_, index) => `Party ${index} Holdings`);
+  const proposals = (round: number) => names.flatMap((name, index) => roles.map((_role, roleIndex) => ({
+    role: roles[(roleIndex + round) % roles.length],
+    name: index % 2 ? name.toUpperCase() : name,
+    sources,
+  })));
+  let round = 0;
+  const f = await fixture(async () => ok({ sent: 1, parties: proposals(round++), details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  for (let again = 0; again < 3; again += 1) {
+    expect(await f.lookup()).toMatchObject({ ok: true });
+  }
+  const lines = memory.memoryLines(memory.memoryText(f.deal(), 'parties'))
+    .map(memory.parseParty)
+    .filter((party) => party !== undefined);
+  expect(lines).toHaveLength(300);
+  expect(new Set(lines.map((party) => party.name.toLowerCase())).size).toBe(300);
+});

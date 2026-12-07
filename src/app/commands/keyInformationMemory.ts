@@ -18,8 +18,15 @@ function notAdded(party: Proposal): string | undefined {
   return partyFormatProblem(party);
 }
 
-function alreadyListed(party: Proposal, existing: PartyName[]): boolean {
-  return existing.some(({ role, name }) => namesMatch(role, party.role) && namesMatch(name, party.name));
+/** A party is identified by its name alone: the model words a role differently each read (#1739). */
+function listedAs(party: Proposal, existing: PartyName[]): PartyName | undefined {
+  return existing.find(({ name }) => namesMatch(name, party.name));
+}
+
+/** The lookup only adds lines, so a role the list does not carry goes to the details instead of being dropped. */
+function otherRoleNote(party: Proposal, listed: PartyName): string | undefined {
+  if (namesMatch(listed.role, party.role)) return undefined;
+  return `Not added: ${party.role}: ${party.name}: already listed as ${listed.role.trim()}`;
 }
 
 function addParties(deal: Deal, parties: Proposal[]) {
@@ -29,7 +36,12 @@ function addParties(deal: Deal, parties: Proposal[]) {
   let text = original;
   let next = deal;
   for (const party of parties) {
-    if (alreadyListed(party, existing)) continue;
+    const listed = listedAs(party, existing);
+    if (listed) {
+      const note = otherRoleNote(party, listed);
+      if (note && !skipped.includes(note)) skipped.push(note);
+      continue;
+    }
     const reason = notAdded(party);
     if (reason) {
       skipped.push(`Not added: ${party.role}: ${party.name}: ${reason}`);
