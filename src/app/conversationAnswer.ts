@@ -28,11 +28,12 @@ export function answer(
   activeAnswers.set(store, work);
   const token = JSON.stringify([key, messageId]);
   const before = work.get(key);
-  const done = store.track((async () => {
+  // #2009: an answer outlives its request (a waiting chat ends it through Stop); it ends when the host stops
+  const done = store.track(store.detached(async () => {
     if (before) await before.catch(() => undefined);
     if (!live()) return ok(undefined);
     return answerTurn(store, scope, messageId, text, attachments, model);
-  })());
+  }));
   work.set(key, done);
   work.set(token, done);
   const release = () => {
