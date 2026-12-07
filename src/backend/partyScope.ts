@@ -45,7 +45,7 @@ export function itemSubject(parties: string, itemText: string): string | undefin
 }
 
 /** the listed parties a place is about, from the model's label (a name or several); other labels drop out */
-function labelled(list: Party[], about: unknown): string[] {
+function labeled(list: Party[], about: unknown): string[] {
   const said = Array.isArray(about) ? about : [about];
   const names = said.flatMap((x) => (typeof x === 'string' ? [x] : []));
   return names.flatMap((n) => list.find((p) => namesMatch(p.name, n))?.name.trim() ?? []);
@@ -53,7 +53,7 @@ function labelled(list: Party[], about: unknown): string[] {
 
 /**
  * The places of an "ok" when every one is about a recognised party other than the item's subject, else undefined.
- * A place about the subject, one about several parties including it, or one labelled with a name off the list stands.
+ * A place about the subject, one about several parties including it, or one labeled with a name off the list stands.
  */
 export function outOfScope(parties: string, itemText: string, places: Place[]): OtherParty[] | undefined {
   const subject = itemSubject(parties, itemText);
@@ -61,7 +61,7 @@ export function outOfScope(parties: string, itemText: string, places: Place[]): 
   const list = partiesOf(parties);
   const found: OtherParty[] = [];
   for (const place of places) {
-    const parties = labelled(list, place.about);
+    const parties = labeled(list, place.about);
     const other = parties.find((p) => !namesMatch(p, subject));
     if (!other || parties.some((p) => namesMatch(p, subject))) return undefined;
     found.push({ doc: place.doc, party: other });
@@ -84,8 +84,8 @@ export function outOfScopeNeed(parties: string, itemText: string, others: OtherP
 export function labelProblem(places: Place[]): string | undefined {
   const names = (about: unknown) => typeof about === 'string'
     || (Array.isArray(about) && about.every((x) => typeof x === 'string'));
-  const unlabelled = places.filter((place) => !names(place.about));
-  if (!unlabelled.length) return undefined;
+  const unlabeled = places.filter((place) => !names(place.about));
+  if (!unlabeled.length) return undefined;
   return 'Each place in "where" needs "about": the parties from the Deal parties list that its document is about, '
-    + `or [] when it is about none of them. Missing for: ${unlabelled.map((place) => place.doc).join(', ')}.`;
+    + `or [] when it is about none of them. Missing for: ${unlabeled.map((place) => place.doc).join(', ')}.`;
 }
