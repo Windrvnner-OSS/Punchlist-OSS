@@ -93,7 +93,7 @@ test('raw and hosted draft requests share intake during cold loading and model w
 }, processTimeout);
 
 const summary: CheckSummary = {
-  at: '2026-11-09T16:00:00.000Z', items: 0, findings: 0, toReassess: 0, newFindings: 0,
+  at: '2026-11-09T16:00:00.000Z', checklistItems: 0, itemsInRound: 0, findingsInRound: 0, toReassess: 0, newFindings: 0,
   sample: null, offerDeep: false,
 };
 

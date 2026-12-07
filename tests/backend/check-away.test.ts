@@ -43,7 +43,9 @@ describe('a check while part of the data room cannot be reached', () => {
     expect(val(await s.ai.checked('d1')).left).toMatchObject({ items: part.unchecked!.items });
     state.away = false;
     const rest = val(await s.ai.checkAll({ dealId: 'd1', only: 'left' }));                    // "Check the N left out"
-    expect(rest.items).toBe(part.unchecked!.items); expect(rest.at).not.toBeNull(); expect(rest.unchecked).toEqual({ items: 0, findings: 0 });
+    expect(rest.itemsInRound).toBe(part.unchecked!.items);
+    expect(rest.at).not.toBeNull();
+    expect(rest.unchecked).toEqual({ items: 0, findings: 0 });
     expect(await tally(s)).toEqual({ satisfied: N_ITEMS });
   }, 120000);
 

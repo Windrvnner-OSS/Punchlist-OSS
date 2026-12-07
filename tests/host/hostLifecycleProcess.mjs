@@ -74,7 +74,14 @@ function instrumentWork({ control, workCalls }, backend) {
       control.send('check started', input);
       await control.next('release check');
       return { ok: true, value: {
-        at: null, items: 0, findings: 0, toReassess: 0, newFindings: 0, sample: null, offerDeep: false,
+        at: null,
+        checklistItems: 0,
+        itemsInRound: 0,
+        findingsInRound: 0,
+        toReassess: 0,
+        newFindings: 0,
+        sample: null,
+        offerDeep: false,
       } };
     };
     backend.ai.reassess = async (input) => {
