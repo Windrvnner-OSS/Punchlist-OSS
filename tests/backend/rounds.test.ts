@@ -7,6 +7,7 @@ import {
   keptRound,
   resultGroups,
   isLatestCheck,
+  recheckedSince,
   factsOf,
   need,
   undone,
@@ -97,6 +98,20 @@ describe('the state of a round, from its lines', () => {
     ]);
     expect(isLatestCheck(rounds, 'A')).toBe(true);
     expect(isLatestCheck(rounds, 'B')).toBe(true);
+  });
+
+  it('a check is rechecked-since only by chosen-item rounds that began after it (#1739)', () => {
+    const later = view([L({ plan: plan('A', 'quick', [item('x')]) }), L({ plan: plan('B', 'items', [item('x')]) })]);
+    expect(recheckedSince(later, 'A')).toBe(true);
+    expect(recheckedSince(later, 'B')).toBe(false);
+    const earlier = view([L({ plan: plan('B', 'items', [item('x')]) }), L({ plan: plan('A', 'quick', [item('x')]) })]);
+    expect(recheckedSince(earlier, 'A')).toBe(false);
+    // a merged check counts from its first round
+    const merged = view([
+      L({ plan: plan('A', 'quick', [item('x')]) }), L({ plan: plan('M', 'quick', [item('y')]) }),
+      L({ plan: plan('B', 'items', [item('x')]) }), L({ merged: { round: 'M', into: 'A', extra: [] } }),
+    ]);
+    expect(recheckedSince(merged, 'A')).toBe(true);
   });
 
   it('a chosen finding is settled by the standard model, as in a deep check (#1739)', () => {

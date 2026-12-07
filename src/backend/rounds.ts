@@ -213,6 +213,18 @@ export function isLatestCheck(view: View, roundId: string): boolean {
   return started !== undefined && [...starts.values()].every((other) => other <= started);
 }
 
+/**
+ * Whether a recheck of chosen items began after the check `roundId` belongs to did (#1739). A held batch of that check
+ * is not written then: it could replace the recheck's results, and the check had ended before the recheck began.
+ */
+export function recheckedSince(view: View, roundId: string): boolean {
+  const group = resultGroups(view.lines);
+  const checkOf = group(roundId);
+  const starts = [...view.rounds].filter(([id]) => group(id) === checkOf).map(([, round]) => round.n);
+  const began = Math.min(...starts);
+  return [...view.rounds].some(([id, round]) => round.def.kind === 'items' && id !== roundId && round.n > began);
+}
+
 /** the state of every round, from the deal's lines in order */
 export function view(lines: RLine[]): View {
   const out: View = { rounds: new Map(), openings: new Map(), wanted: [], dues: [], lines };

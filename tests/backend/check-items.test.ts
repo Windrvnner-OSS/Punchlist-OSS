@@ -2,7 +2,9 @@
 // Recheck chosen checklist items: only those items are judged again, by the same path a deep check takes, and the
 // rest of the checklist and the deal's last full-check date stay as they were.
 import { it, expect } from 'vitest';
-import { setup, doc, val, deal, Mem, itemsIn, OK, agentReads, type Call } from './reviewKit';
+import {
+  setup, doc, val, deal, Mem, itemsIn, OK, agentReads, finding, question, checkLines, type Call,
+} from './reviewKit';
 import type { Repository } from '../../src/ports';
 
 const FA = doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement'] });
@@ -127,4 +129,63 @@ it('rechecks an item whose finding is closed', async () => {
   await closeFinding(s.repo, three.findingId!);
   const result = await s.ai.checkAll({ dealId: 'd1', items: [three.id] });
   expect(result.ok).toBe(true);
+}, 120_000);
+
+it('a recheck that raises a finding hears responses about that finding only', async () => {
+  let raising = false;
+  const find = (it: { text: string }) => (raising && /point 3 about/.test(it.text) ? 'finding' as const : undefined);
+  const reply = (c: Call) => ({ items: itemsIn(c).map((it) => (find(it)
+    ? { id: it.tag, result: 'finding', title: 'Point differs', workstream: 'Legal', body: ['It differs. [1]'],
+      sources: [{ doc: 'doc_000000000000000000000001', page: 1 }] }
+    : { id: it.tag, ...OK(c) })) });
+  const s = setup(reply, { d1: [FA] }, {
+    flags: find, agent: agentReads({ d1: [FA] }, find), shared: new Mem(), installId: 'pc',
+    checklist: () => ({ broad: items.slice(0, 5), product: [], sector: [] }),
+    hears: () => ({ affected: ['f_other q_12'] }), verify: () => ({ stands: false }),
+  });
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  await finding(s.repo, 'f_other', 'Unrelated finding', { sources: [] });
+  await question(s.repo, 'q_12', 12, 'Which ratio was agreed?', 'It is 1.25x.', { respondedBy: 'Counsel' });
+  const three = val(await s.ai.checklist('d1')).find((r) => r.text.includes('point 3 about'))!;
+  const before = await stored(s.repo, 'f_other');
+  raising = true;
+  val(await s.ai.checkAll({ dealId: 'd1', items: [three.id] }));
+  await s.ai.settled();
+  expect(val(await s.ai.checklist('d1')).find((r) => r.id === three.id)!.result).toBe('finding');
+  expect((await stored(s.repo, 'f_other')) === before).toBe(true);
+  expect(s.affectCalls.every((c) => !c.prompt.includes('Unrelated finding'))).toBe(true);
+}, 120_000);
+
+it('a recheck with nothing left to check says so and writes nothing', async () => {
+  const find = (it: { text: string }) => (/point 3 about/.test(it.text) ? 'finding' as const : undefined);
+  const reply = (c: Call) => ({ items: itemsIn(c).map((it) => (find(it)
+    ? { id: it.tag, result: 'finding', title: 'Point differs', workstream: 'Legal', body: ['It differs. [1]'],
+      sources: [{ doc: 'doc_000000000000000000000001', page: 1 }] }
+    : { id: it.tag, ...OK(c) })) });
+  const shared = new Mem();
+  const s = setup(reply, { d1: [FA] }, {
+    flags: find, agent: agentReads({ d1: [FA] }, find), shared, installId: 'pc',
+    checklist: () => ({ broad: [items[2]], product: [], sector: [] }),
+  });
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  const three = val(await s.ai.checklist('d1'))[0];
+  // the item's finding is deleted: a person's, so nothing is left to read for the item
+  const id = three.findingId!;
+  const found = val(await s.repo.get('finding', id))!;
+  val(await s.repo.transaction({
+    writes: [], deletes: [{ kind: 'finding', id, expectedRev: found.rev }],
+    index: { dealId: 'd1', remove: [{ kind: 'finding', id }] },
+  }));
+  const tombstone = { kind: 'finding', dealId: 'd1', id, title: 'x', snapshot: { itemId: three.id } };
+  val(await s.repo.transaction({
+    writes: [{ kind: 'tombstone', id, data: tombstone, expectedRev: null }],
+    index: { dealId: 'd1', add: [{ kind: 'tombstone', id }] },
+  }));
+  const linesBefore = checkLines(shared).length;
+  const result = await s.ai.checkAll({ dealId: 'd1', items: [three.id] });
+  expect(result.ok).toBe(false);
+  expect(JSON.stringify(result)).toContain('nothing left to check again');
+  expect(checkLines(shared).length).toBe(linesBefore);
 }, 120_000);
