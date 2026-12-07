@@ -3,6 +3,9 @@
   "type": "module",
   "version": "0.9.20",
   "license": "MIT",
+  "bin": {
+    "punchlist": "dist-cli/punchlist.mjs"
+  },
   "scripts": {
     "typecheck": "tsc -p . --noEmit",
     "lint": "biome lint .",
