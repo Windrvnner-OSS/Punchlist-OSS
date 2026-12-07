@@ -146,7 +146,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     expect(s.calls.filter(isDraft).length).toBe(0);
   });
 
-  it('keeps why each earlier-response answer was refused, with the answer and the model, and says it in the failure', async () => {
+  it('keeps why each earlier-response answer was refused, with the answer and model', async () => {
     const failures = new MemoryFailures();
     const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
       failures,
