@@ -720,7 +720,8 @@ decisions. Beyond it, these rules apply:
 - Decision: When a deal is first ingested, the app looks up its key information like a checklist item (it searches
   for the sponsor, the parties and the deal details) and fills the deal parties file from what it finds (#1739).
 - Decision: The key-information lookup identifies a party by its name alone (capitals and accents ignored, spaces
-  count). A party already listed is never added again; a different role the lookup gives it goes to the details (#1739).
+  count). A party already listed is never added again; a different role the lookup gives it goes to the details with
+  its citations, except Target and Counterparty, which are added when the party lacks them (#1739).
 - Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the
   check, so the person sees one flow. The CLI keeps them as separate commands (#1739).
 

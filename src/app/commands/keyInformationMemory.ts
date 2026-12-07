@@ -18,15 +18,25 @@ function notAdded(party: Proposal): string | undefined {
   return partyFormatProblem(party);
 }
 
-/** A party is identified by its name alone: the model words a role differently each read (#1739). */
+/** Target and Counterparty are the roles the app acts on (header fields, party scoping), so they are never folded. */
+const isActedOnRole = (role: string) => namesMatch(role, 'Target') || namesMatch(role, 'Counterparty');
+
+/**
+ * The listed line a proposal repeats: a party is identified by its name, because the model words other roles
+ * differently each read (#1739). A Target or Counterparty role the name does not hold yet is not a repeat.
+ */
 function listedAs(party: Proposal, existing: PartyName[]): PartyName | undefined {
-  return existing.find(({ name }) => namesMatch(name, party.name));
+  const sameName = existing.filter(({ name }) => namesMatch(name, party.name));
+  const sameRole = sameName.find(({ role }) => namesMatch(role, party.role));
+  if (sameRole || isActedOnRole(party.role)) return sameRole;
+  return sameName[0];
 }
 
-/** The lookup only adds lines, so a role the list does not carry goes to the details instead of being dropped. */
+/** The lookup only adds lines, so another role with its citations goes to the details instead of being dropped. */
 function otherRoleNote(party: Proposal, listed: PartyName): string | undefined {
   if (namesMatch(listed.role, party.role)) return undefined;
-  return `Not added: ${party.role}: ${party.name}: already listed as ${listed.role.trim()}`;
+  const cited = party.sources.map(sourceNote).join('; ');
+  return `Not added: ${party.role}: ${party.name}: already listed as ${listed.role.trim()} (${cited})`;
 }
 
 function addParties(deal: Deal, parties: Proposal[]) {

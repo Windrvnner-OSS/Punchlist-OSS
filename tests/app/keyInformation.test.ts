@@ -391,3 +391,26 @@ it('notes another role once however many lookups repeat it', async (test) => {
   expect(details.match(/Not added: Buyer: Fund 7: already listed as Sponsor/g)).toHaveLength(1);
   expect(details.match(/Not added: Buyer/g)).toHaveLength(300);
 });
+
+it('still adds the Target role a listed party lacks, since scoping reads it', async (test) => {
+  const parties = [{ role: 'Target', name: 'Acme Ltd', sources }];
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  const original = '- Borrower: Acme Ltd — Facility.pdf, p. 1';
+  expect(await f.edit({ memory: [{ topic: 'parties', text: original }] })).toMatchObject({ ok: true });
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(memory.memoryText(f.deal(), 'parties')).toBe(`${original}\n- Target: Acme Ltd — Agreement.pdf, p. 12`);
+  expect(f.deal().target).toBe('Acme Ltd');
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(memory.memoryText(f.deal(), 'parties').match(/^- Target: Acme Ltd/gm)).toHaveLength(1);
+});
+
+it('keeps the citations of the other role it notes', async (test) => {
+  const parties = [{ role: 'Buyer', name: 'Aster Fund', sources }];
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  const original = '- Sponsor: Aster Fund — Facility.pdf, p. 1';
+  expect(await f.edit({ memory: [{ topic: 'parties', text: original }] })).toMatchObject({ ok: true });
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(memory.memoryText(f.deal(), 'details')).toContain('already listed as Sponsor (Agreement.pdf, p. 12)');
+});
