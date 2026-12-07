@@ -7,6 +7,7 @@ import type { CheckSummary } from '../../ports';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
 import type { Store } from '../store';
+import { readChecklistRows } from './checklistStanding';
 
 export const CHECK_RUNNING = 'A check is already running for this deal';
 
@@ -26,7 +27,7 @@ async function waitForFolders(store: Store, dealId: string): Promise<void> {
   clearTimeout(waited);
 }
 
-type Input = { dealId: string; deep?: boolean; onlyLeft?: boolean };
+type Input = { dealId: string; deep?: boolean; onlyLeft?: boolean; items?: string[] };
 
 /**
  * Claim the deal’s check synchronously. The caller releases the claim when it publishes the result.
@@ -40,11 +41,14 @@ export function runCheck(
   }
   const check = store.services.ai.checkAll;
   if (!check) return unavailable('Checking is not available');
-  store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick', input.onlyLeft);
+  // a recheck of chosen items shows the deal as checking but is not the deal's check: no poller, no record (#1739)
+  if (input.items) store.markItemsCheckRunning(input.dealId);
+  else store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick', input.onlyLeft);
   return ok(settled(async () => {
     await waitForFolders(store, input.dealId);
     // `onlyLeft`: only what the latest check left out; offered only while the documents are the ones it checked
     const only = input.onlyLeft ? { only: 'left' as const } : {};
+    if (input.items) return check({ dealId: input.dealId, items: input.items });
     return check({ dealId: input.dealId, deep: input.deep ?? false, ...only });
   }));
 }
@@ -53,7 +57,16 @@ const checkEverythingInput = z.object({
   dealId: z.string().min(1).describe('The deal to check'),
   deep: z.boolean().optional().describe('Check every finding in full, in place of a quick sample'),
   onlyLeft: z.boolean().optional().describe('Check only what the latest check left out'),
+  items: z.array(z.string().min(1)).min(1).optional()
+    .describe('Check only these checklist items again, in full; nothing else on the deal changes'),
 });
+const ITEMS_ALONE = 'Checking chosen items again takes no deep or only-left option';
+
+/** The rows of the rechecked items as the checklist now shows them: what the person sees after the check. */
+async function rowsOf(store: Store, dealId: string, items: string[]) {
+  const rows = await readChecklistRows(store, dealId);
+  return rows.ok ? ok(rows.value.filter((row) => items.includes(row.id))) : rows;
+}
 
 export const CheckEverything = defineAction({
   name: 'CheckEverything',
@@ -64,10 +77,17 @@ export const CheckEverything = defineAction({
   async run(store, input) {
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;
+    if (input.items && (input.deep || input.onlyLeft)) return fail({ kind: 'rejected', message: ITEMS_ALONE });
     const run = runCheck(store, input);
     if (!run.ok) return run;
     const result = await run.value;
-    store.recordCheckResult(input.dealId, result);
-    return result;
+    if (!input.items) {
+      store.recordCheckResult(input.dealId, result);
+      return result;
+    }
+    store.endItemsCheck(input.dealId);
+    if (!result.ok) return result;
+    const standing = await rowsOf(store, input.dealId, input.items);
+    return standing.ok ? ok({ ...result.value, standing: standing.value }) : standing;
   },
 });

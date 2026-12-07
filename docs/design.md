@@ -77,6 +77,12 @@ were read, it says so and writes nothing.
 When the lookup changes memory, use `undo <undoOpId>` to take back both topic changes together. Run `look up` again
 to retry a failure shown in `status` for the selected deal. Run `check` separately to recheck the checklist.
 
+`check` checks the whole deal. `check <item>...` checks only the checklist items named by id (see `items`), again and
+in full, the way `check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
+finding. Nothing else changes: other items, the date of the last check and the offer to check in depth stay as they
+were. The result gives the summary and `standing`, the rows of the chosen items. An id the deal does not have is refused
+by name, and `--deep` or `--only-left` with items is refused.
+
 ## Host lifecycle
 
 `stop host` stops accepting work, waits for pending writes to be saved, and stops the local host.

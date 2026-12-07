@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
 import type { Source } from '../domain/model';
 import { inPool, isOpenGap } from './roundsLook';
 
-export { serves, type RoundKind } from '../domain/checkRounds';
+export { coversEverything, serves, type RoundKind } from '../domain/checkRounds';
 /**
  * What an item piece needs first:
  *   check   the full check by the standard model;
@@ -194,12 +194,17 @@ export function keptRound(v: View, id?: string): RoundState | undefined {
 export function isLatestCheck(view: View, roundId: string): boolean {
   const group = resultGroups(view.lines);
   const starts = new Map<string, number>();
+  // a recheck of chosen items replaces no check's results, unless it is the round asked about (#1739)
+  const isRecheck = (id: string, r: RoundState) => r.def.kind === 'items' && id !== roundId;
+  const rechecks = new Set([...view.rounds].filter(([id, r]) => isRecheck(id, r)).map(([id]) => id));
   for (const [id, { n }] of view.rounds) {
+    if (rechecks.has(id)) continue;
     const check = group(id)!;
     starts.set(check, Math.min(starts.get(check) ?? n, n));
   }
   // An opening can merge before it has a plan. Only checks with a plan can replace the held batch's results.
-  for (const [id, { n }] of view.openings) {
+  for (const [id, { n, kind }] of view.openings) {
+    if (kind === 'items' && id !== roundId) continue;
     const check = group(id)!;
     const started = starts.get(check);
     if (started !== undefined && n < started) starts.set(check, n);
@@ -564,7 +569,7 @@ function flaggedNeed(r: RoundState, facts: Map<string, PieceFacts>, known: Piece
 
 function findingNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known: PieceFacts): Need {
   const kind = r.def.kind;
-  if (kind === 'deep') return known.standard ? null : 'standard';
+  if (kind === 'deep' || kind === 'items') return known.standard ? null : 'standard';
   if (!known.fast) return 'fast';
   if (known.fast.stands !== true) return known.standard ? null : 'standard';
   // no spot check on what a first pass or a check of what was left out let stand
