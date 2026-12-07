@@ -28,7 +28,7 @@ import { control } from '../control';
 import { fingerprintStore } from './fingerprintFile';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
+import { errorText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
 import type {
   DocumentService, DocumentRef, PageView, IndexTiming, DocListing,
 } from '../ports';
@@ -187,6 +187,8 @@ export interface DocumentsOptions {
   /** how long a folder's listing must stay the same before what changed in it is read: a file still being copied in is not read part-way (default 2 s) */
   settleMs?: number;
   clock?: () => string;
+  /** aborted when the host stops: an index run ends at the next file and no run starts (#2009) */
+  stopping?: AbortSignal;
 }
 
 /** a day in milliseconds: a PC says it read a folder at most once a day when nothing is new */
@@ -1132,6 +1134,9 @@ export function nodeDocuments(o: DocumentsOptions) {
   /** The data room, a folder of it, or this PC's disk stopped answering: the run cannot go on, and must not be taken for one that finished. */
   class Broken extends Error {}
   const AWAY = 'The data room stopped answering.';
+  /** #2009: the host is stopping: the run ends between two files, and every file before stays indexed */
+  class Stopped extends Error {}
+  const stoppingNow = () => !!o.stopping?.aborted;
   const jobs = new Map<string, Job>();
   /** starts that wait for the run under way: together they make one run, of every folder any of them asked for */
   const next = new Map<string, { folders: Map<string, DealFolder>; started: Promise<void> }>();
@@ -1256,6 +1261,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const coming: ReturnType<typeof bring>[] = []; const unreadAt = new Set<string>();   // files that are there but could not be read in this run
     try {
       for (let i = 0; i < list.length; i++) {
+        if (stoppingNow()) throw new Stopped(errorText(o.stopping?.reason));
         while (coming.length < list.length && coming.length < i + atOnce) coming.push(bring(coming.length));
         const { folder, f } = list[i];
         const { hash, local, broke, read, size: bytesRead, unreadableId } = await coming[i];
@@ -1622,9 +1628,12 @@ export function nodeDocuments(o: DocumentsOptions) {
       saveStopped();
       for (const f of folders) if (!isDir(localOf(dealId, f.path))) return fail({ kind: 'notFound', message: `${f.path} could not be opened on this PC` });
       all(dealId);                                                          // if the shared folder cannot be read, say so now rather than part-way
+      if (stoppingNow()) return fail({ kind: 'failed', message: errorText(o.stopping?.reason) });
       // One run per deal at a time. A start for folders the run under way already covers adds nothing. Any other start
       // waits for that run, and the starts that wait make one run between them, of every folder any of them asked for.
       const start = (list: DealFolder[]) => {
+        // #2009: a start waiting for the run under way does not begin once the host is stopping
+        if (stoppingNow()) return;
         const job: Job = { folders: list.map((f) => ({ ...f, indexed: 0, reviewed: 0 })), log: [`Indexing ${list.length} folder${list.length === 1 ? '' : 's'}`], done: false, run: Promise.resolve() };
         brokeWhy.delete(dealId);
         jobs.set(dealId, job);
