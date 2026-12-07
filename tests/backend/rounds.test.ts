@@ -6,8 +6,6 @@ import {
   view,
   keptRound,
   resultGroups,
-  isLatestCheck,
-  recheckedSince,
   factsOf,
   need,
   undone,
@@ -24,6 +22,7 @@ import {
   type RoundDef,
   type Piece,
 } from '../../src/backend/rounds';
+import { isLatestCheck, recheckedSince } from '../../src/backend/checkOrder';
 import { roundOfWork } from '../../src/backend/roundsObserver';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 

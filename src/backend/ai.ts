@@ -134,11 +134,12 @@ import { SERVICE, control } from '../control';
 import { failure } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
-  view, openRounds, serves, coversEverything, recheckedSince, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
+  view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
   findingIdFor, docsHash, isItem,
-  itemOf, findingOf, counts, keptRound, resultGroups, isLatestCheck, Observer,
+  itemOf, findingOf, counts, keptRound, resultGroups, Observer,
   type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem,
 } from './rounds';
+import { isLatestCheck, recheckedSince } from './checkOrder';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, collectOwnBatch, finishHandfuls, groupOwnChunks, indexedOwnDocs, isWideOwn, markCutItems,
