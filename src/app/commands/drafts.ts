@@ -16,6 +16,7 @@ import { failureText, ok, fail, notFound, rejected } from '../../domain/result';
 import { changedElsewhere } from '../changedElsewhere';
 import { DRAFT_ENDED, endedError } from '../draftEnded';
 import { recordFailure } from '../failureLog';
+import { currentStopSignal } from '../../backend/signInToken';
 import type { Services } from '../../ports';
 
 const TOO_LONG = 'The drafted response is longer than one cell holds, so it was not kept';
@@ -36,6 +37,13 @@ export function unsavedDraftWhy(services: Services, reply: { cmd: { name: string
   const unwritten = logDraftFailure(services, questionId, endedError(undefined, reply.why));
   return unwritten ? `${reply.why ?? DRAFT_ENDED}${unwritten}` : reply.why;
 }
+
+/**
+ * #2009: a draft the caller's stop ended (a draft all stopped with its request) is not a provider failure: nothing is
+ * logged, and the question shows the draft as ended, so the next draft all asks for it again.
+ */
+const endedByStop = (input: { dealId: string; questionId: string; requestOpId: string }) =>
+  ({ command: 'ApplyDraft', input: { ...input, result: { status: 'failed' as const, error: DRAFT_ENDED } } });
 
 const Target = z.object({ dealId: DealId, questionId: QuestionId });
 
@@ -73,6 +81,7 @@ export const RequestDraft = define({
       audit: [],
       effect: async (services) => {
         const r = await settled(() => services.ai.draft({ dealId, questionId, questionText: text }));
+        if (!r.ok && currentStopSignal()?.aborted) return endedByStop({ dealId, questionId, requestOpId });
         const cause = r.ok ? (r.value.text.length > TEXT_MAX ? TOO_LONG : null)
           : failureText(r.error);
         const logUnwritten = cause ? logDraftFailure(services, questionId, cause) : '';

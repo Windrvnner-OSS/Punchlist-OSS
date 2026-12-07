@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
 import { RequestDraft, canRequestDraft } from '../commands/drafts';
+import { currentStopSignal } from '../../backend/signInToken';
 import { dealQuestions } from '../state';
 import { isDraftStale } from '../../domain/transitions';
 import { fail, notFound, ok, rejected, type Result } from '../../domain/result';
@@ -173,17 +174,33 @@ export function runDraftAll(
   return store.track(draftBatch(store, dealId, held, pauseForSignIn, approved));
 }
 
+/**
+ * #2009: the stop of the request that runs the batch (its caller's connection closing, or the host closing) is the
+ * batch's own stop: workers start no new draft, and the drafts in flight end because they run under that same signal.
+ * Returns the release of the listener.
+ */
+function stopWithRequest(store: Store, dealId: string): () => void {
+  const request = currentStopSignal();
+  if (!request) return () => undefined;
+  const stop = () => void stopDraftAll(store, dealId);
+  if (request.aborted) stop();
+  request.addEventListener('abort', stop, { once: true });
+  return () => request.removeEventListener('abort', stop);
+}
+
 async function draftBatch(
   store: Store, dealId: string, held: Held | undefined, pauseForSignIn: boolean, approved?: Question[],
 ): Promise<Result<DraftAllEntry[]>> {
   const stops = stopsOf(store);
   if (stops.has(dealId)) return fail(rejected('A draft batch is already running for this deal'));
   stops.set(dealId, false);
+  let release: () => void = () => undefined;
   try {
     const isHeld = held ?? (() => false);
     const todo = approved ?? dealQuestions(store.get(), dealId).filter((q) => eligibleForDraft(q) && !isHeld(q));
     if (!todo.length) return ok([]);
     store.activity({ batch: { dealId, total: todo.length, done: 0, stopping: false } });
+    release = stopWithRequest(store, dealId);
     const tally: Tally = { refused: new Map(), skipped: new Set() };
     const queue = todo.slice();
     // Keep the deal reserved until every worker has stopped, even if one throws (#1708).
@@ -198,6 +215,7 @@ async function draftBatch(
     if (failed) throw failed.reason;
     return ok(entriesOf(store, todo, tally));
   } finally {
+    release();
     stops.delete(dealId);
     if (store.get().activity.batch?.dealId === dealId) store.activity({ batch: null });
   }
