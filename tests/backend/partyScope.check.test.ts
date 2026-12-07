@@ -14,19 +14,19 @@ type Scenario = {
 const SCENARIOS: Scenario[] = [
   {
     name: 'a buy-side deal', target: 'Bluefin Marine Ltd', other: 'Orchid Holdings', otherRole: 'buyer',
-    parties: '- Target: Bluefin Marine Ltd\n- Seller: the Reyes family\n- Buyer: Orchid Holdings',
+    parties: '- Target: Bluefin Marine Ltd\n- Seller: the founding family\n- Buyer: Orchid Holdings',
     otherFile: 'orchid_insurance_programme.pdf', targetFile: 'bluefin_fleet_records.pdf',
     topic: 'Insurance cover and claims history', otherTopic: 'The buyer’s insurance requirements',
   },
   {
-    name: 'a financing with a lender', target: 'Kestrel Freight GmbH', other: 'Harbor Bank', otherRole: 'lender',
-    parties: '- Target: Kestrel Freight GmbH\n- Lender: Harbor Bank\n- Sponsor: Delta Partners',
+    name: 'a financing with a lender', target: 'Kestrel Freight GmbH', other: 'Quayside Lending', otherRole: 'lender',
+    parties: '- Target: Kestrel Freight GmbH\n- Lender: Quayside Lending\n- Sponsor: Marlow Advisers',
     otherFile: 'harbor_bank_credit_policy.pdf', targetFile: 'kestrel_customer_contracts.pdf',
     topic: 'Customer contracts and termination rights', otherTopic: 'The lender’s covenant requirements',
   },
   {
-    name: 'a sell-side deal', target: 'Pinewood Retail Inc', other: 'Summit Equity', otherRole: 'sponsor',
-    parties: '- Target: Pinewood Retail Inc\n- Sponsor: Summit Equity\n- Adviser: Ledger & Co',
+    name: 'a sell-side deal', target: 'Pinewood Retail Inc', other: 'Ridgeline Funds', otherRole: 'sponsor',
+    parties: '- Target: Pinewood Retail Inc\n- Sponsor: Ridgeline Funds\n- Adviser: Tallow Ledger & Co Co',
     otherFile: 'summit_fund_terms.pdf', targetFile: 'pinewood_lease_schedule.pdf',
     topic: 'Property lease schedule', otherTopic: 'The sponsor’s reporting requirements',
   },

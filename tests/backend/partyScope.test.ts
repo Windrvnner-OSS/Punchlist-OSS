@@ -6,9 +6,9 @@ import { itemSubject, labelProblem, outOfScope, outOfScopeNeed, scopeRule } from
 const DEALS = [
   { target: 'Bluefin Marine Ltd', other: 'Orchid Holdings', role: 'Buyer', third: 'Reyes family', thirdRole: 'Seller',
     plain: 'Insurance cover and claims history' },
-  { target: 'Kestrel Freight GmbH', other: 'Harbor Bank', role: 'Lender', third: 'Delta Partners', thirdRole: 'Sponsor',
+  { target: 'Kestrel Freight GmbH', other: 'Quayside Lending', role: 'Lender', third: 'Marlow Advisers', thirdRole: 'Sponsor',
     plain: 'Customer contracts and termination rights' },
-  { target: 'Pinewood Retail Inc', other: 'Summit Equity', role: 'Sponsor', third: 'Ledger & Co', thirdRole: 'Adviser',
+  { target: 'Pinewood Retail Inc', other: 'Ridgeline Funds', role: 'Sponsor', third: 'Tallow Ledger & Co Co', thirdRole: 'Adviser',
     plain: 'Property lease schedule' },
 ];
 
