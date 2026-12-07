@@ -93,9 +93,3 @@ export function labelProblem(places: Place[]): string | undefined {
   return 'Each place in "where" needs "about": names from the Deal parties list that its document is about, '
     + `or [] when it is about none of them. Missing for: ${unlabeled.map((place) => place.doc).join(', ')}.`;
 }
-
-/** why a look was not used: its places carry no party label, or the quick look named no document */
-export const UNLABELED_REASONS = [
-  'Its places were not labeled with the party their document is about.',
-  'Its look named no document it rests on.',
-];

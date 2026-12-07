@@ -149,7 +149,8 @@ import {
 import { retrier, type RetryOptions } from './retry';
 import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
-import { labelProblem, outOfScope, outOfScopeNeed, scopeRule, UNLABELED_REASONS, type Place } from './partyScope';
+import { scopeRule } from './partyScope';
+import { citedLabels, scopeVerdict, UNLABELED_REASONS } from './partyScopeVerdict';
 import {
   addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPrompt,
@@ -2367,46 +2368,12 @@ export function nodeAi(o: AiOptions) {
       return docs(text) || unknownValuesReason(rows.map((r) => r?.id), ids) || overlongText(text);
     };
   };
+  /** the party label of each cited place that found its document (party scoping) */
+  const labelsFor = (cited: unknown, sent: Sent[], unplaced?: number[]) => citedLabels(cited, sent, where, unplaced);
   /** `check`, listing fewer tracked changes while a refusal as too long can be met that way (#1381) */
   const checkHandful = (
     items: ChecklistItem[], sent: Sent[], options: Omit<CheckHow, 'share'>,
   ) => withFewerChanges((share) => check(items, sent, { ...options, share }));
-  /**
-   * Party scoping (docs/decisions.md, "Deal memory"): the model labels the party each cited place is about and code
-   * decides. A place with no label from the deal's parties is a reply to ask again; an "ok" whose places are all about
-   * another party than the item's is a gap that names those documents, so another party's document never
-   * satisfies an item about the target.
-   */
-  /** the cited places that map to a document sent, with the party label the model gave each (party scoping) */
-  function labelsOf(cited: Cited[], sent: Sent[], unplaced?: number[]) {
-    return (listOf(cited) as Cited[]).flatMap((c, i) => {
-      if (unplaced?.includes(i + 1)) return [];
-      const s = sentAs(c?.doc ?? c?.document, sent, where);
-      return s ? [{ doc: s.rec.name, about: (c as { about?: unknown }).about }] : [];
-    });
-  }
-  function scopeSeen(
-    it: ChecklistItem, cited: Cited[], unplaced: number[] | undefined, sent: Sent[],
-    scope: NonNullable<CheckHow['scope']>, quick = false,
-  ): Seen | undefined {
-    // only places that were found in their documents count: `fit` left the others out of the saved evidence
-    return scopeVerdict(it, labelsOf(cited, sent, unplaced), scope, quick);
-  }
-  /** the verdict on an "ok" from its places' labels: asked again, a gap naming the documents, or nothing to say */
-  function scopeVerdict(
-    it: ChecklistItem, places: Place[], scope: NonNullable<CheckHow['scope']>, needsPlaces = false,
-  ): Seen | undefined {
-    // a quick look names documents, not places: one that names none cannot be told apart, so the item is flagged
-    if (needsPlaces && !places.length) {
-      const reason = UNLABELED_REASONS[1];
-      return { kind: 'weak', why: 'Name the documents it rests on in "where".', said: { where: [] }, reason };
-    }
-    const why = labelProblem(places);
-    const reason = UNLABELED_REASONS[0];
-    if (why) return { kind: 'weak', why, said: { where: places }, reason };
-    const others = outOfScope(scope.parties, it.text, places);
-    if (others) return { kind: 'none', need: outOfScopeNeed(scope.parties, it.text, others) };
-  }
   /**
    * Ask one model about some checklist items against some documents. If a folder becomes unavailable and documents
    * are missing, return weak results for all items. Otherwise return null if no documents reached the store.
@@ -2449,7 +2416,9 @@ export function nodeAi(o: AiOptions) {
       const result = word(r.result);
       if (result === 'ok') {
         const { sources: where, unplaced } = await fitConfirmed('', r.where as Cited[], sent, false);
-        const scoped = scope && scopeSeen(it, r.where as Cited[], quick ? undefined : unplaced, sent, scope, quick);
+        const scoped = scope && scopeVerdict(
+          it.text, labelsFor(r.where, sent, quick ? undefined : unplaced), scope.parties, quick,
+        );
         if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline's pages are the model's reading of a change: alone they never settle an item
         if (!quick && where.length && where.every((x) => x.reading)) {
@@ -2470,7 +2439,8 @@ export function nodeAi(o: AiOptions) {
       else if (result === 'finding') {
         const title = typeof r.title === 'string' ? r.title : ''; const paras = prose(r.body);
         const fitted = await fitConfirmed(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, false, true);
-        const scoped = !quick && scope && scopeSeen(it, r.sources as Cited[], fitted.unplaced, sent, scope);
+        const scoped = !quick && scope
+          && scopeVerdict(it.text, labelsFor(r.sources, sent, fitted.unplaced), scope.parties);
         if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline not shown to be against this deal's own draft never raises a
         // finding by itself
@@ -4192,7 +4162,7 @@ export function nodeAi(o: AiOptions) {
           if (r.kind !== 'weak') trailOf.set(it.id, r.trail);
           if (r.kind === 'gap' && r.need) needOf.set(it.id, r.need);
           // party scoping: an "ok" resting on another party's documents is a gap, an unlabeled one is flagged
-          const scoped = scope && r.kind === 'ok' ? scopeVerdict(it, r.labels ?? [], scope, true) : undefined;
+          const scoped = scope && r.kind === 'ok' ? scopeVerdict(it.text, r.labels ?? [], scope.parties, true) : undefined;
           markUnlabeled(it, scoped);
           if (scoped?.kind === 'none') needOf.set(it.id, scoped.need);
           const now = scoped ? scoped.kind : r.kind === 'gap' ? (r.closed || r.unread ? 'held' : 'none') : r.kind;

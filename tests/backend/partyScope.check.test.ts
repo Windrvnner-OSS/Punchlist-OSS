@@ -55,6 +55,22 @@ async function withParties(repo: Parameters<typeof deal>[0], text: string) {
   val(await repo.transaction({ writes: [{ kind: 'deal', id: 'd1', data, expectedRev: current!.rev }] }));
 }
 
+/** a stand-in agent that cites only the `keep` documents for every item, each labeled as `label` says */
+function agentCiting(all: DocRecord[], keep: DocRecord[], label: (d: DocRecord) => unknown) {
+  const usual = agentReads({ d1: all });
+  const handles = new Map<string, DocRecord>();
+  return (c: Call) => {
+    // the documents are listed in the turn that reads them; later turns refer to them by id only
+    for (const d of keep) if (tag(c, d) !== 'doc_?') handles.set(tag(c, d), d);
+    const reply = usual(c) as { items?: { where: { doc: string }[] }[] };
+    for (const item of reply.items ?? []) {
+      item.where = item.where.filter((w) => handles.has(w.doc));
+      item.where = item.where.map((w) => ({ ...w, about: label(handles.get(w.doc)!) }));
+    }
+    return reply;
+  };
+}
+
 describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
   const OTHER = doc(91, sc.otherFile, { summary: `A document about ${sc.other}.` });
   const TARGET = doc(92, sc.targetFile, { summary: `A document about ${sc.target}.` });
@@ -133,22 +149,6 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
       product: [],
       sector: [],
     };
-    /** the stand-in agent cites only these documents for every item, each labeled as `label` says */
-    const agentCiting = (keep: DocRecord[], label: (d: DocRecord) => unknown) => {
-      const usual = agentReads({ d1: [OTHER, TARGET] });
-      const handles = new Map<string, DocRecord>();
-      return (c: Call) => {
-        // the documents are listed in the turn that reads them; later turns refer to them by id only
-        for (const d of keep) if (tag(c, d) !== 'doc_?') handles.set(tag(c, d), d);
-        const reply = usual(c) as { items?: { where: { doc: string }[] }[] };
-        if (!reply.items) return reply;
-        for (const item of reply.items) {
-          item.where = item.where.filter((w) => handles.has(w.doc));
-          item.where = item.where.map((w) => ({ ...w, about: label(handles.get(w.doc)!) }));
-        }
-        return reply;
-      };
-    };
     /** the standard model labels what it cites too; the checklist rows say where each item ended */
     async function newItems(agent: (c: Call) => unknown, cites: DocRecord) {
       const answer = okOn((c) => [{ doc: tag(c, cites), about: cites === OTHER ? sc.other : sc.target }]);
@@ -160,7 +160,7 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
     }
 
     it('turns every "ok" on another party’s document into a gap, not only a sample of five', async () => {
-      const results = await newItems(agentCiting([OTHER], () => sc.other), OTHER);
+      const results = await newItems(agentCiting([OTHER, TARGET], [OTHER], () => sc.other), OTHER);
       expect(results).toEqual(Array(12).fill('gap'));
     });
 
@@ -181,7 +181,7 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
     });
 
     it('ignores a label on a citation whose page does not exist', async () => {
-      const usual = agentCiting([OTHER, TARGET], (d) => (d === OTHER ? sc.other : sc.target));
+      const usual = agentCiting([OTHER, TARGET], [OTHER, TARGET], (d) => (d === OTHER ? sc.other : sc.target));
       const agent = (c: Call) => {
         const reply = usual(c) as { items?: { where: { doc: string; page: number; about: unknown }[] }[] };
         for (const item of reply.items ?? []) {
@@ -193,12 +193,12 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
     });
 
     it('keeps an "ok" on the target’s own document', async () => {
-      const results = await newItems(agentCiting([TARGET], () => sc.target), TARGET);
+      const results = await newItems(agentCiting([OTHER, TARGET], [TARGET], () => sc.target), TARGET);
       expect(results).toEqual(Array(12).fill('satisfied'));
     });
 
     it('hands an item whose documents carry no label to the standard model, which scopes it', async () => {
-      const results = await newItems(agentCiting([OTHER], () => undefined), OTHER);
+      const results = await newItems(agentCiting([OTHER, TARGET], [OTHER], () => undefined), OTHER);
       expect(results).toEqual(Array(12).fill('gap'));
     });
   });
