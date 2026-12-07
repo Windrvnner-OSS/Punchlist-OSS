@@ -166,7 +166,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - An outside advisor's report is vetted work and one of the first places to look for an issue or a question, in checks, rechecks, chat, Q&A drafts, and the memo. It is a basis for the app's own work, neither settled nor weighed above the documents themselves. Where the documents it covers are in the data room, it is checked against them; a document an advisor reviewed that is not in the data room is not a gap or a finding on its own.
 - Title, workstream, and detail stay editable; a finding has no next step. The fast model fills in the
   workstream from the firm's list only, or leaves it blank.
-- The workstreams are Technical, Legal, Commercial, Financial, Structure, Insurance, Tax, Regulatory & permits, Real estate, HR & benefits, IT & cyber, Antitrust & FDI, Compliance, and Environmental & social. A firm can set its own in `firm.workstreams`, and a record keeps a workstream that was taken off the list.
+- The workstreams are Technical, Legal, Commercial, Financial, Structure, Insurance, Tax, Regulatory & Permits, Real Estate, HR & Benefits, IT & Cyber, Antitrust & FDI, Compliance, Environmental & Social, and Other, the catch-all for a checklist item that fits none of the others. A firm can set its own in `firm.workstreams`, and a record keeps a workstream that was taken off the list.
 - Decision: workstreams come from the checklist at least partially: a gap's or blank finding's workstream is the
   firm-list workstream whose name matches its item's subsection, else section, else blank, and never overrides
   a person's value.
