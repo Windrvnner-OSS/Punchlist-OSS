@@ -4,7 +4,7 @@ import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
 import {
-  confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry, type GuardedOptions, type ReceiptLifetime,
+  confirmationRegistry, stoppableReceipts, type ConfirmationPreview, type ConfirmationRegistry, type GuardedOptions, type ReceiptLifetime,
 } from './actionConfirmation';
 import {
   prepareHostedFolderAddition, prepareHostedCreation, prepareMembership, prepareEdit,
@@ -12,6 +12,7 @@ import {
   prepareFindingDelete, prepareChatResponse, prepareListRemoval, prepareConflict, previewDealDeletion,
   previewDraftBatch, prepareDraftAcceptance,
 } from './confirmationPolicy';
+import { runStoppable } from '../backend/signInToken';
 import { actionParseFailure } from './action';
 import { loadedDeal } from './actions/loadedDeal';
 import { prepareHostedUnresolved } from './actions/unresolved';
@@ -293,10 +294,18 @@ async function retryOperation(
   return ok({ kind: 'command', ...result.value });
 }
 
+/**
+ * #2009: Guarded workflows whose approved run makes model calls. They run under the stop scope of the request that
+ * runs them (the confirming one, or the first when nothing needs approval), once, here, not in each workflow.
+ */
+const stoppableWorkflows = new Set(['DraftAll', 'ApplyQaImport', 'ApplyUnresolved']);
+
 async function guardHostedRequest(
   store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry,
 ): Promise<Result<ActionOutcome>> {
   const { entry, policy, input, submissionId, base } = request;
+  const stoppable = stoppableWorkflows.has(entry.name);
+  const receipts = stoppable ? stoppableReceipts(confirmations) : confirmations;
   const actor = store.get().user?.name;
   if (policy.loadRecords || entry.name === 'DraftAll') {
     const load = recordsLoader(policy.loadRecords);
@@ -307,7 +316,7 @@ async function guardHostedRequest(
   if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
   const refused = store.commandAdmission(entry.name);
   if (refused) return refused;
-  if (entry.name === 'DraftAll') return previewDraftBatch(store, (input as { dealId: string }).dealId, confirmations);
+  if (entry.name === 'DraftAll') return previewDraftBatch(store, (input as { dealId: string }).dealId, receipts);
   const handler = guardedWorkflows.get(entry.name);
   if (!handler) return fail(notFound('Catalog entry not found', entry.name));
   const prepared = await handler(store, input, submissionId, base === undefined ? undefined : { base });
@@ -315,10 +324,10 @@ async function guardHostedRequest(
   if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
   if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
   const { confirms, affected, impact, run } = prepared.value;
-  if (!confirms) return run();
+  if (!confirms) return stoppable ? runStoppable(run) : run();
   // #1773: Changing accepted matches prepares a fresh receipt for this deal.
   const replace = entry.name === 'ApplyQaImport' ? `ApplyQaImport:${(input as { dealId: string }).dealId}` : undefined;
-  return confirmations.publish('approve', affected, run, impact, undefined, replace);
+  return receipts.publish('approve', affected, run, impact, undefined, replace);
 }
 
 /** #1960: Read the question named by the completed add's Undo, not by its place in the Q&A list. */
