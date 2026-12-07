@@ -94,3 +94,31 @@ describe('work that does not opt in to a stop', () => {
     expect([inside, background]).toEqual([true, false]);
   });
 });
+
+describe('what must still happen after a stop', () => {
+  it.each(['north', 'openai'] as const)('%s removes a stored file even for a stopped command', async (name) => {
+    const sent: { method?: string; aborted?: boolean }[] = [];
+    const fetch = (async (_url: unknown, init?: RequestInit) => {
+      sent.push({ method: init?.method, aborted: init?.signal?.aborted });
+      return Response.json({ deleted: true });
+    }) as typeof globalThis.fetch;
+    const stop = new AbortController();
+    stop.abort();
+    await withStopSignal(stop.signal, () => connectors[name](fetch).remove('file_1'));
+    expect(sent).toEqual([{ method: 'DELETE', aborted: false }]);
+  });
+
+  it.each(['openai', 'bedrock'] as const)(
+    '%s ends a retry wait at once instead of sleeping out the service\'s Retry-After', async (name) => {
+    const retryAfter = { 'retry-after': '30' };
+    const busy = (async () => new Response(null, { status: 429, headers: retryAfter })) as typeof globalThis.fetch;
+    const stop = new AbortController();
+    const started = Date.now();
+    const call = withStopSignal(stop.signal, () => connectors[name](busy).complete(question));
+    const outcome = expect(call).rejects.toMatchObject({ code: 'unreachable' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    stop.abort();
+    await outcome;
+    expect(Date.now() - started).toBeLessThan(4000);
+  });
+});

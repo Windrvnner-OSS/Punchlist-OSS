@@ -135,11 +135,14 @@ export const withStopSignal = <T,>(signal: AbortSignal | undefined, run: () => T
 /** The signal that stops the model calls running here, or none (#2009). */
 export const currentStopSignal = (): AbortSignal | undefined => stopScope.getStore();
 
-/** A model call's time limit, ended early when the command it serves is stopped (see `withStopSignal`). */
-export function callSignal(timeoutMs: number): AbortSignal {
+/**
+ * A model call's time limit, ended early when the command it serves is stopped (see `withStopSignal`). A DELETE is
+ * cleanup of what the command stored, so it still goes out after a stop; skipped, it would leave the file behind.
+ */
+export function callSignal(timeoutMs: number, method = 'POST'): AbortSignal {
   const limit = AbortSignal.timeout(timeoutMs);
   const stop = currentStopSignal();
-  return stop ? AbortSignal.any([stop, limit]) : limit;
+  return stop && method !== 'DELETE' ? AbortSignal.any([stop, limit]) : limit;
 }
 
 /** Host background work does not inherit the sign-in wait of the command that starts it. */

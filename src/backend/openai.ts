@@ -36,7 +36,7 @@ import {
 import { modelGate } from './modelGate';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
-import { sleep } from './sleep';
+import { sleepUnlessStopped } from './sleep';
 
 interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
@@ -124,7 +124,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   async function send(
     path: string, init: RequestInit, { skipBody, inference, report }: RequestOptions,
   ): Promise<Attempt> {
-    const signal = callSignal(o.timeoutMs ?? control.timings.modelCall);
+    const signal = callSignal(o.timeoutMs ?? control.timings.modelCall, init.method);
     let response: Response | undefined;
     try {
       response = await go(`${base}${path}`, { ...init, signal, ...(o.route ? { redirect: 'error' } : {}) });
@@ -160,7 +160,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   }
   const wait = (tries: number, after?: number) => {
     const delay = busyWait(tries, o.retryMs ?? REQUEST_RETRY_FIRST_MS, after);
-    return sleep(delay);
+    return sleepUnlessStopped(delay);
   };
   /** the body of a response that should have succeeded; an error that says what the server said otherwise */
   function parseReply<T>(r: Reply, upload = false): T {

@@ -36,7 +36,7 @@ import {
 } from './requestRetry';
 import { modelGate } from './modelGate';
 import { doubled } from './retry';
-import { sleep } from './sleep';
+import { sleepUnlessStopped } from './sleep';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 
@@ -87,7 +87,7 @@ function requestInit(
   o: NorthOptions, token: string, method: string, json: boolean, body?: BodyInit,
 ) {
   const type: Record<string, string> = json && body ? { 'Content-Type': 'application/json' } : {};
-  const signal = callSignal(o.timeoutMs ?? control.timings.modelCall);
+  const signal = callSignal(o.timeoutMs ?? control.timings.modelCall, method);
   return { method, signal, headers: { Authorization: `Bearer ${token}`, ...type }, body };
 }
 /** how long an upload may wait for North to process it (`timings.processWait`) */
@@ -155,7 +155,7 @@ type NorthService = ModelService & {
 export function northService(o: NorthOptions): NorthService {
   const base = `${o.address.replace(/\/+$/, '')}/api`;
   const fetch = o.fetch ?? globalThis.fetch;
-  const waitFor = o.sleep ?? sleep;
+  const waitFor = o.sleep ?? sleepUnlessStopped;
   const tiers = o.models;
   const pick = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? tiers[m] : m);
   /**

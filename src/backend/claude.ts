@@ -74,9 +74,9 @@ const replyDropped = (error: unknown) => error instanceof TypeError && error.mes
 
 function requestRetries(timeoutMs: number): Middleware {
   return async (request, next, { options }) => {
-    const deadline = callSignal(timeoutMs);
-    const signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
     const method = request.method ?? 'GET';
+    const deadline = callSignal(timeoutMs, method);
+    const signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
     const inference = method === 'POST' && options?.path === '/v1/messages';
     const readInsideAttempt = inference || method === 'GET' || method === 'DELETE';
     try {
