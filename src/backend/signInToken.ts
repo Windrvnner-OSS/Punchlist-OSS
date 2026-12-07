@@ -135,6 +135,25 @@ export const withStopSignal = <T,>(signal: AbortSignal | undefined, run: () => T
 /** The signal that stops the model calls running here, or none (#2009). */
 export const currentStopSignal = (): AbortSignal | undefined => stopScope.getStore();
 
+/** The signal of the request this code serves: its caller's connection joined with the host closing, or none (#2009). */
+export const currentRequestSignal = (): AbortSignal | undefined => requests.getStore()?.signal;
+
+/**
+ * Runs foreground work under the stop scope of the request that calls it, joined with `connection` where the caller
+ * hands its own. Outside any request and without a connection it runs as it is (#2009).
+ */
+export function runStoppable<T>(run: () => T, connection?: AbortSignal): T {
+  const signals = [connection, currentRequestSignal()].filter((signal) => signal !== undefined);
+  if (signals.length === 0) return run();
+  return withStopSignal(signals.length === 1 ? signals[0] : AbortSignal.any(signals), run);
+}
+
+/**
+ * Runs work a request starts that must outlive it (an index job, a shared read): it does not inherit the request's
+ * stop. Only the stop scope is cleared, so a sign-in wait behaves as before (#2009).
+ */
+export const withoutStopSignal = <T,>(run: () => T): T => stopScope.run(undefined, run);
+
 /**
  * A model call's time limit, ended early when the command it serves is stopped (see `withStopSignal`). A DELETE is
  * cleanup of what the command stored, so it still goes out after a stop; skipped, it would leave the file behind.
