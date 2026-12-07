@@ -50,7 +50,8 @@ it('imports the original wording of a reworded item again without adding a secon
   const preview = await PreviewChecklistImport.runParsed(store, parsed);
   if (!preview.ok) throw new Error(preview.error.message);
   const tenth = Array.from({ length: ITEMS / 10 }, (_, at) => at * 10);
-  expect(preview.value.rewords.map(({ at, earlier }) => ({ at, earlier }))).toEqual(tenth.map((at) => ({ at, earlier: true })));
+  expect(preview.value.rewords.map(({ at, earlier }) => ({ at, earlier })))
+    .toEqual(tenth.map((at) => ({ at, earlier: true })));
   const applied = await ApplyChecklistImport.run(store, {
     layer: 'broad', items: preview.value.items, rewords: preview.value.rewords,
     useReword: tenth, file: '', revisions: preview.value.revisions,

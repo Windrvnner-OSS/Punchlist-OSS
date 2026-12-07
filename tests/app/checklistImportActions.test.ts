@@ -370,7 +370,8 @@ const placed = (text: string) => WORKSTREAMS.filter((name) => name !== 'Other')
 
 function expectedItems(fixture: ReturnType<typeof checklistOmissions>) {
   return [
-    ...[...fixture.questions, ...fixture.explicit.slice(0, 120)].map((text) => ({ text, section: 'Diligence', workstream: placed(text) })),
+    ...[...fixture.questions, ...fixture.explicit.slice(0, 120)]
+      .map((text) => ({ text, section: 'Diligence', workstream: placed(text) })),
     ...fixture.unclassified.slice(0, 30).map((text) => ({ text, section: 'Follow-up', workstream: placed(text) })),
   ];
 }

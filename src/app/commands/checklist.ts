@@ -14,7 +14,7 @@ import { namesMatch } from '../../domain/names';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import {
   FirmLayerList, type FirmList, ListId, ListRecord, Item, ItemFrom, ItemId, LAYER_NAMES,
-  dealLayers, findList, firmOf, itemId, itemsFor, key, listId, type Layer,
+  dealLayers, findList, firmOf, itemHeadings, itemId, itemsFor, key, listId, type Layer,
 } from '../../domain/checklist';
 import { type State, versionsWord } from '../state';
 import { conflictLabel } from '../recordLabel';
@@ -38,7 +38,10 @@ export function addItems(state: Pick<State, 'items'>, dealId: string, wanted: Wa
   for (const w of wanted) {
     const text = w.text; if (!key(text)) continue;
     const id = itemId(dealId, text); if (seen.has(id) || state.items[id]) continue; seen.add(id);
-    const rec = Item.parse({ id, dealId, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, text, normV: 1, from: w.from, ...(w.section ? { section: w.section } : {}), ...(w.subsection ? { subsection: w.subsection } : {}), ...(w.workstream ? { workstream: w.workstream } : {}), off: false });
+    const rec = Item.parse({
+      id, dealId, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, text, normV: 1, from: w.from, ...itemHeadings(w),
+      off: false,
+    });
     upserts.push({ kind: 'item', record: rec, expectedRev: null }); ids.push(id);
   }
   return { upserts, ids };

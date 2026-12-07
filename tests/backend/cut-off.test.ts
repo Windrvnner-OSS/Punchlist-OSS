@@ -304,7 +304,9 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
 
   it('matching 2,400 items to workstreams finds every answer, asking again only after the last whole one', async () => {
     const asks = (c: Call) => c.prompt.includes('Which workstream');
-    const s = setup((c: Call) => (!asks(c) ? {} : { items: [...c.prompt.matchAll(/^\[W(\d+)\] /gm)].map((m) => ({ n: `W${m[1]}`, workstream: 'Legal' })) }),
+    const answer = (c: Call) => [...c.prompt.matchAll(/^\[W(\d+)\] /gm)]
+      .map((m) => ({ n: `W${m[1]}`, workstream: 'Legal' }));
+    const s = setup((c: Call) => (!asks(c) ? {} : { items: answer(c) }),
       {}, { shared: new Mem(), installId: 'pc' });
     const cut = capped(s, 400, mode, (p) => p.includes('Which workstream'));
     const items = Array.from({ length: 2400 }, (_, i) => ({ text: `Item ${i + 1} is in place` }));

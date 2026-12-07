@@ -17,7 +17,9 @@ import { sameWording, earlierRewordings } from '../domain/checklistImport';
 import { WORKSTREAMS } from '../domain/model';
 import type { AiService } from '../ports';
 import type { Capabilities } from './capabilities';
-import { askedItems, planWorkstreams, withWorkstreams, type WorkstreamPlan, type WorkstreamReply } from './checklistWorkstreams';
+import {
+  askedItems, planWorkstreams, withWorkstreams, type WorkstreamPlan, type WorkstreamReply,
+} from './checklistWorkstreams';
 import type { ChecklistChoices } from './checklistChoices';
 import { ok, fail, notFound, rejected, type Failure } from '../domain/result';
 import type { Plan } from './command';

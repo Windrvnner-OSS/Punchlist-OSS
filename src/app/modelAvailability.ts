@@ -3,8 +3,9 @@ import type { AiService } from '../ports';
 
 /** the AI service's calls that go to the model service (the others only read what is recorded) */
 const MODEL_CALLS = new Set<PropertyKey>([
-  'answer', 'draft', 'reassess', 'dealBrief', 'gaps', 'addresses', 'suggestQuestion', 'layout', 'reword', 'matchWorkstreams',
-  'sameMeaning', 'issuesList', 'phrase', 'checkAll', 'responses', 'readList', 'memo', 'askedAlready',
+  'answer', 'draft', 'reassess', 'dealBrief', 'gaps', 'addresses', 'suggestQuestion', 'layout', 'reword',
+  'matchWorkstreams', 'sameMeaning', 'issuesList',
+  'phrase', 'checkAll', 'responses', 'readList', 'memo', 'askedAlready',
 ]);
 
 /** Follow the latest model answer and publish changes to model connectivity. */

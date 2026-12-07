@@ -83,7 +83,7 @@ import {
   readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
-import { WORKSTREAM_REPLY_TOKENS, workstreamPrompt, workstreamReply } from './workstreamMatchAi';
+import { matchItems, WORKSTREAM_REPLY_TOKENS } from './workstreamMatchAi';
 import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK,
   withFewerChanges, type ChangeShare } from './limits';
@@ -3003,30 +3003,18 @@ export function nodeAi(o: AiOptions) {
       return ok([...done.got].sort((a, b) => a[0] - b[0]).map(([at, r]) => ({ at, ...r })));
     },
     async matchWorkstreams(i) {
-      // The checklist's items go to the fast model under their headings, in parts sized like `reword`'s (parts.ts), each
-      // asked again by the shared quiet retry. A reply lists only the items it can place; a cut-off reply keeps its
-      // whole entries and asks again for the items after the last one it named. A reply that cannot be read fails the
-      // whole call, so nothing half-asked is shown.
+      // The items go to the fast model under their headings, in parts sized like `reword`'s (parts.ts), each asked
+      // again by the shared quiet retry; a cut-off reply keeps its whole entries (workstreamMatchAi.ts). A reply that
+      // cannot be read fails the whole call, so nothing half-asked is shown.
       let fast: string; try { fast = (await models()).fast; } catch (e) { return failure(e, UNREACHED); }
-      const size = partSize({
+      const size = (items: { text: string }[]) => partSize({
         cap: control.limits.checklistBatch, out: WORKSTREAM_REPLY_TOKENS, outLimit: outLimit(fast),
-        in: tokensEach(i.items.map((item) => item.text)), inLimit: inLimit(fast),
+        in: tokensEach(items.map((item) => item.text)), inLimit: inLimit(fast),
       });
-      const done = await inParts(i.items, size, async (part) => {
-        const ask: Ask = { kind: 'matchWorkstreams', split: true, model: fast, system: JSON_ONLY,
-          prompt: workstreamPrompt(part, i.workstreams) };
-        let reply: { items?: unknown } | null; let cut = false;
-        try { reply = await askJson(ask, ['items']); }
-        catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
-        if (!cut && (!reply || !Array.isArray(reply.items))) {
-          throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
-        }
-        const got = workstreamReply({ items: cut ? listOf(reply?.items).slice(0, -1) : reply?.items }, part.length, i.workstreams);
-        const last = Math.max(0, ...got.keys()) + 1;
-        return { got, ...(cut ? { cut: range(last, part.length) } : {}) };
-      });
-      if (done.stopped !== undefined) return stoppedOn(done.stopped);
-      return ok([...done.got].sort((a, b) => a[0] - b[0]).map(([at, workstream]) => ({ at, workstream })));
+      const ask = (prompt: string) => askJson<{ items?: unknown }>(
+        { kind: 'matchWorkstreams', split: true, model: fast, system: JSON_ONLY, prompt }, ['items']);
+      const { found, stopped } = await matchItems(i.items, i.workstreams, { size, ask });
+      return stopped === undefined ? ok(found) : stoppedOn(stopped);
     },
     async readList(i) {
       // What each line of a list is, read whole in one call (#1227): the standard model, or the thorough one when

@@ -2,6 +2,8 @@
 // The fast model's match of checklist items to the firm's workstreams as a checklist is brought in: items go under
 // their headings once, numbered per prompt, and only a name from the list comes back as a place in the whole list.
 import { describe, expect, it } from 'vitest';
+import { cutOff } from '../../src/backend/limits';
+import { matchPart } from '../../src/backend/workstreamMatchAi';
 import { Mem, setup, val, type Call } from './reviewKit';
 
 const WS = ['Legal', 'Real Estate', 'Other'];
@@ -22,7 +24,7 @@ describe('matching checklist items to workstreams', () => {
     for (const name of WS) expect(prompt).toContain(name);
   });
 
-  it('maps an answer back to its place, in the list\'s own spelling, and drops names that are not on the list', async () => {
+  it('maps an answer back to its place in the list\'s spelling, dropping names that are not on it', async () => {
     const s = setup((c) => (isMatch(c) ? { items: [
       { n: 'W2', workstream: 'real estate' }, { n: 'W1', workstream: 'Legal' }, { n: 'W3', workstream: 'Astrology' },
       { n: 'W99', workstream: 'Legal' }, { n: 'x', workstream: 'Legal' },
@@ -45,5 +47,25 @@ describe('matching checklist items to workstreams', () => {
     const result = await s.ai.matchWorkstreams!({ items: items(3), workstreams: WS });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.kind).toBe('failed');
+  });
+});
+
+describe('a part whose reply is cut off', () => {
+  const part = items(4);
+  const cutAfter = (rows: unknown[]) => async () => {
+    throw Object.assign(cutOff('cut'), { partial: { items: rows } });
+  };
+
+  it('keeps the whole entries and asks again for the items after the last one named', async () => {
+    const rows = [{ n: 'W1', workstream: 'Legal' }, { n: 'W2', workstream: 'Legal' }, { n: 'W3', workstream: 'Le' }];
+    const done = await matchPart(part, WS, cutAfter(rows));
+    expect([...done.got]).toEqual([[0, 'Legal'], [1, 'Legal']]);
+    expect(done.cut).toEqual([2, 3]);
+  });
+
+  it('asks again for every item when nothing came back whole', async () => {
+    const done = await matchPart(part, WS, cutAfter([]));
+    expect(done.got.size).toBe(0);
+    expect(done.cut).toEqual([0, 1, 2, 3]);
   });
 });
