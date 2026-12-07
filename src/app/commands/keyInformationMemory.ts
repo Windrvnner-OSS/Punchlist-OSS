@@ -41,6 +41,8 @@ function addRole(text: string, index: number, party: Proposal): { text: string; 
   return { text: parts.join(''), added: roles };
 }
 
+const refusal = (party: Proposal, reason: string) => `Not added: ${party.role}: ${party.name}: ${reason}`;
+
 function addParties(deal: Deal, parties: Proposal[]) {
   const original = memoryText(deal, PARTIES_TOPIC);
   const skipped: string[] = [];
@@ -50,14 +52,17 @@ function addParties(deal: Deal, parties: Proposal[]) {
     const reason = notAdded(party);
     const index = listedLine(text, party.name);
     if (index >= 0) {
-      if (reason) continue;
+      if (reason) {
+        if (missingRoles(memoryLines(text)[index], party.role).length) skipped.push(refusal(party, reason));
+        continue;
+      }
       const result = addRole(text, index, party);
       text = result.text;
       if (result.added.length) next = { ...next, ...headerFill(next, { ...party, role: result.added.join(' / ') }) };
       continue;
     }
     if (reason) {
-      skipped.push(`Not added: ${party.role}: ${party.name}: ${reason}`);
+      skipped.push(refusal(party, reason));
       continue;
     }
     next = { ...next, ...headerFill(next, party) };

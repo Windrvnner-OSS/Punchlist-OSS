@@ -435,3 +435,19 @@ it('keeps a new citation that is only a prefix of one already on the line', () =
   expect(memory.withPartyRole(line, 'Buyer', 'Agreement.pdf, p. 12'))
     .toBe('- Sponsor / Buyer: Acme Ltd — Agreement.pdf, p. 12');
 });
+
+it('records a refusal for an unsourced new role of a listed party, but not for a role it already has', async (test) => {
+  const parties = [
+    { role: 'Target', name: 'Acme Ltd', sources: [], reason: 'No verified source was found.' },
+    { role: 'sponsor', name: 'Acme Ltd', sources: [], reason: 'No verified source was found.' },
+  ];
+  const f = await fixture(async () => ok({ sent: 1, parties, details: '' }));
+  test.onTestFinished(() => f.session.dispose());
+  const original = '- Sponsor: Acme Ltd';
+  expect(await f.edit({ memory: [{ topic: 'parties', text: original }] })).toMatchObject({ ok: true });
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  expect(lineOf(f)).toBe(original);
+  const details = memory.memoryText(f.deal(), 'details');
+  expect(details).toContain('Not added: Target: Acme Ltd: No verified source was found.');
+  expect(details).not.toContain('Not added: sponsor');
+});
