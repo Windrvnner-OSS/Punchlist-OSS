@@ -83,6 +83,7 @@ import {
   readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
+import { matchItems, WORKSTREAM_REPLY_TOKENS } from './workstreamMatchAi';
 import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK,
   withFewerChanges, type ChangeShare } from './limits';
@@ -150,6 +151,8 @@ import {
 import { retrier, type RetryOptions } from './retry';
 import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
+import { scopeRule } from './partyScope';
+import { citedLabels, scopeVerdict, UNLABELED_REASONS } from './partyScopeVerdict';
 import {
   addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPrompt,
@@ -2369,6 +2372,8 @@ export function nodeAi(o: AiOptions) {
       return docs(text) || unknownValuesReason(rows.map((r) => r?.id), ids) || overlongText(text);
     };
   };
+  /** the party label of each cited place that found its document (party scoping) */
+  const labelsFor = (cited: unknown, sent: Sent[], unplaced?: number[]) => citedLabels(cited, sent, where, unplaced);
   /** `check`, listing fewer tracked changes while a refusal as too long can be met that way (#1381) */
   const checkHandful = (
     items: ChecklistItem[], sent: Sent[], options: Omit<CheckHow, 'share'>,
@@ -2384,7 +2389,7 @@ export function nodeAi(o: AiOptions) {
    * The caller says whether this is the fast model's quick look (#43).
    */
   async function check(
-    items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix, shared }: CheckHow,
+    items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix, shared, scope }: CheckHow,
   ): Promise<Checked> {
     const { files, listing, got, listedHandles } = await sendForDeals(sent, false, share);
     // the folder of one of them stopped answering since they were chosen: the items are not settled on the rest
@@ -2398,7 +2403,7 @@ export function nodeAi(o: AiOptions) {
       // a reply naming a document it was not given, or an item it was not shown, is asked again (#1162)
       const asked: Ask = {
         kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files,
-        prompt: checkPrompt(listing, items, quick, redo), unusable, ...(shared ? { shared } : {}),
+        prompt: checkPrompt(listing, items, quick, redo, scope?.rule), unusable, ...(shared ? { shared } : {}),
       };
       reply = await askJson<{ items?: unknown }>(asked, ['items'], undefined, fix && !redo);
     }
@@ -2415,6 +2420,10 @@ export function nodeAi(o: AiOptions) {
       const result = word(r.result);
       if (result === 'ok') {
         const { sources: where, unplaced } = await fitConfirmed('', r.where as Cited[], sent, false);
+        const scoped = scope && scopeVerdict(
+          it.text, labelsFor(r.where, sent, quick ? undefined : unplaced), scope.parties, quick,
+        );
+        if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline's pages are the model's reading of a change: alone they never settle an item
         if (!quick && where.length && where.every((x) => x.reading)) {
           const need = `a document of this deal that shows it, not only a blackline: ${it.text}`;
@@ -2434,6 +2443,9 @@ export function nodeAi(o: AiOptions) {
       else if (result === 'finding') {
         const title = typeof r.title === 'string' ? r.title : ''; const paras = prose(r.body);
         const fitted = await fitConfirmed(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, false, true);
+        const scoped = !quick && scope
+          && scopeVerdict(it.text, labelsFor(r.sources, sent, fitted.unplaced), scope.parties);
+        if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline not shown to be against this deal's own draft never raises a
         // finding by itself
         if (fitted.sources.length && !fitted.sources.some((x) => mainIn(sent, x))) {
@@ -3006,6 +3018,25 @@ export function nodeAi(o: AiOptions) {
       if (done.stopped !== undefined) return stoppedOn(done.stopped);
       return ok([...done.got].sort((a, b) => a[0] - b[0]).map(([at, r]) => ({ at, ...r })));
     },
+    async matchWorkstreams(i) {
+      // The items go to the fast model under their headings, in parts sized like `reword`'s (parts.ts), each asked
+      // again by the shared quiet retry; a cut-off reply keeps its whole entries (workstreamMatchAi.ts). A reply that
+      // cannot be read fails the whole call, so nothing half-asked is shown.
+      let fast: string; try { fast = (await models()).fast; } catch (e) { return failure(e, UNREACHED); }
+      const size = (items: { text: string }[]) => partSize({
+        cap: control.limits.checklistBatch, out: WORKSTREAM_REPLY_TOKENS, outLimit: outLimit(fast),
+        in: tokensEach(items.map((item) => item.text)), inLimit: inLimit(fast),
+      });
+      // a reply with no list of items is asked again through the shared retry policy
+      const unusable = (text: string) => !Array.isArray(readJson(text, ['items'])?.items);
+      const ask = (prompt: string) => askJson<{ items?: unknown }>(
+        { kind: 'matchWorkstreams', split: true, model: fast, system: JSON_ONLY, prompt, unusable }, ['items']);
+      const { found, missed, answered, stopped } = await matchItems(i.items, i.workstreams, { size, ask });
+      if (stopped === undefined) return ok({ matches: found });
+      // what the parts that answered gave is kept, with the items of the rest listed as missed
+      if (!answered) return stoppedOn(stopped);
+      return ok({ matches: found, missed: { kind: unreachable(stopped) ? 'unreachable' : 'failed', at: missed } });
+    },
     async readList(i) {
       // What each line of a list is, read whole in one call (#1227): the standard model, or the thorough one when
       // asked, names each line's kind by number and a table's columns (listReadAi.ts). A request the service refuses as
@@ -3561,6 +3592,12 @@ export function nodeAi(o: AiOptions) {
     const { deal, list } = context.value;
     const { about } = deal;
     const shared = sharedParties(deal.parties);
+    /** the scope rule for the check agent, with the parties list and the label it adds to each place (#1739) */
+    const agentScope = (rule: string) => `${rule}\n\n${shared?.trim() ?? ''}\n\nEach entry of an answer's "where" `
+      + 'also carries "about": the names from the Deal parties list that its document is about, or [] when it is '
+      + 'about none of them.';
+    const rule = scopeRule(deal.parties);
+    const scope = rule ? { rule, parties: deal.parties } : undefined;
     const recs = o.docs.records(dealId);
     const [have, tombs] = [await o.repo.list('finding', dealId), await o.repo.list('tombstone', dealId)]; if (!have.ok) return have; if (!tombs.ok) return tombs;
     let m: Awaited<ReturnType<typeof models>>; let latest: Map<string, CheckLine>; let done: string[] | undefined; let known: string[] | undefined;
@@ -3730,7 +3767,7 @@ export function nodeAi(o: AiOptions) {
           for (;;) {
             try {
               const seen = await checkHandful(part, sentOf(dealId, using), {
-                model, quick, redo, fix, shared,
+                model, quick, redo, fix, shared, scope,
               });
               if (seen?.docs) rememberSentDocs(part, seen.docs, track);
               return { got: new Map(part.flatMap((it, k) => (seen?.has(it.id) ? [[k, seen.get(it.id)!] as const] : []))), ...(seen?.cut ? { cut: seen.cut.map((it) => part.indexOf(it)) } : {}) };
@@ -3917,7 +3954,9 @@ export function nodeAi(o: AiOptions) {
      * and reads, and answers each item. What it cites goes to the standard model (`settle`) as the check always did; a
      * gap is written with the searches that came up empty, and a weak look keeps what an earlier check recorded.
      */
-    const agentRun = { agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId };
+    const agentRun = {
+      agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId, ...(rule ? { scope: agentScope(rule) } : {}),
+    };
     /** items in the batches the agent takes, `control.limits.checkBatch` at a time */
     const batches = (items: ChecklistItem[]) => {
       const size = control.limits.checkBatch;
@@ -4081,11 +4120,17 @@ export function nodeAi(o: AiOptions) {
       const wideItems = items.filter((it) => wideOwn(it, own));
       const wide = new Set(wideItems.map((it) => it.id));
       /** one item looked at: `now` is what the look said ('none' for a gap, undefined when it could not be had) */
+      // party scoping: a look whose documents carry no party label is flagged for the standard model, never kept as it was
+      const unlabeled = new Set<string>();
+      const markUnlabeled = (it: ChecklistItem, reply?: Seen) => {
+        if (reply?.kind === 'weak' && UNLABELED_REASONS.includes(reply.reason ?? '')) unlabeled.add(it.id);
+      };
       const judge = (it: ChecklistItem, now: string | undefined, docs: string[], where?: Source[]) => {
         const l = prior.get(it.id);
         const base = baselineOf(it);
         const result = lookResult(missingArrival(it, new Set(docs)) ? 'held' : now);
-        const same = (!wide.has(it.id) || result !== 'weak') && lookSame(base?.result, !l?.result, result);
+        const same = (!wide.has(it.id) || result !== 'weak') && !unlabeled.has(it.id)
+          && lookSame(base?.result, !l?.result, result);
         (same ? passed : flagged).push(it);
         const was = base ? { was: base.result } : {};
         looks.push({ item: it.id, result, same, docs, ...(where ? { where } : {}), ...was });
@@ -4097,6 +4142,7 @@ export function nodeAi(o: AiOptions) {
         const reply = wideReplies.get(it.id) ?? weakOne;
         const docs = [...(readFor.get(it.id) ?? [])];
         const now = reply.kind === 'weak' && isAway(reply.reason) ? 'held' : reply.kind;
+        markUnlabeled(it, reply);
         judge(it, now, docs, reply.kind === 'ok' ? reply.where : undefined);
       }
       const { rounds, lost } = await sendOwn(items.filter((it) => own.get(it.id)!.length), own);
@@ -4109,6 +4155,7 @@ export function nodeAi(o: AiOptions) {
           const docs = hasArrivals ? [...(readFor.get(it.id) ?? [])] : r.docs.map((x) => x.docId);
           const reply = seen?.get(it.id);
           const held = hasArrivals && reply?.kind === 'weak' && isAway(reply.reason);
+          markUnlabeled(it, reply);
           judge(it, held ? 'held' : reply?.kind, docs);
         }
       }
@@ -4120,7 +4167,11 @@ export function nodeAi(o: AiOptions) {
           const r = out.get(it.id)!;
           if (r.kind !== 'weak') trailOf.set(it.id, r.trail);
           if (r.kind === 'gap' && r.need) needOf.set(it.id, r.need);
-          const now = r.kind === 'gap' ? (r.closed || r.unread ? 'held' : 'none') : r.kind;
+          // party scoping: an "ok" resting on another party's documents is a gap, an unlabeled one is flagged
+          const scoped = scope && r.kind === 'ok' ? scopeVerdict(it.text, r.labels ?? [], scope.parties, true) : undefined;
+          markUnlabeled(it, scoped);
+          if (scoped?.kind === 'none') needOf.set(it.id, scoped.need);
+          const now = scoped ? scoped.kind : r.kind === 'gap' ? (r.closed || r.unread ? 'held' : 'none') : r.kind;
           const cited = r.kind === 'ok' || r.kind === 'finding' ? r.where : undefined;
           judge(it, now, r.kind === 'gap' ? r.read : cited ? cited.map((x) => x.docId) : [], cited);
         }

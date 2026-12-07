@@ -19,10 +19,12 @@ interface CheckRun {
   agent: { check(question: CheckQuestion): Promise<Checked> };
   model: string;
   dealId: string;
+  /** the deal's party scope rule (partyScope.ts), put in the message the agent is asked */
+  scope?: string;
 }
 type Trail = { q: string; n: number }[];
 export type BatchResult =
-  | { kind: 'ok' | 'finding'; where: Source[]; trail: Trail }
+  | { kind: 'ok' | 'finding'; where: Source[]; trail: Trail; labels?: { doc: string; about: unknown }[] }
   | { kind: 'gap'; need?: string; trail: Trail; read: string[]; closed?: string[]; unread?: string[] }
   | { kind: 'weak'; why: string };
 
@@ -36,7 +38,7 @@ const questionFor = (run: CheckRun, items: CheckedItemText[]): CheckQuestion => 
   deals: [run.dealId],
   withDeal: false,
   model: run.model,
-  message: `${ASK}\n\n${asData(items.map(checkLine).join('\n'))}`,
+  message: `${ASK}\n\n${asData(items.map(checkLine).join('\n'))}${run.scope ? `\n\n${run.scope}` : ''}`,
   about: '',
   history: '',
   must: {},
@@ -53,7 +55,7 @@ function resultOf(done: Checked, id: string): BatchResult {
   });
   if (!got || got.result === 'gap') return gap(got?.need || undefined);
   if (!got.where.length) return { kind: 'weak', why: NO_PLACE };
-  return { kind: got.result, where: got.where, trail: done.trail };
+  return { kind: got.result, where: got.where, trail: done.trail, labels: got.labels };
 }
 
 /** a batch of items checked; throws only when the service cannot be reached */

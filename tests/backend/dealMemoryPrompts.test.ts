@@ -57,7 +57,9 @@ it('loads parties once for a deal-scale check and sends the same shared context 
   const prefixes = checks.map(({ shared }) => checkShared(shared));
   expect(checks.every(({ prompt }) => !prompt.includes(parties))).toBe(true);
   expect(new Set(prefixes).size).toBe(1);
-  expect(world.agentCalls.every(({ prompt, shared }) => !prompt.includes(parties) && shared === undefined)).toBe(true);
+  // the agent has no shared prefix; its message carries the list once, so it can label each cited document's party
+  expect(world.agentCalls.every(({ prompt, shared }) => prompt.split(parties).length <= 2 && shared === undefined))
+    .toBe(true);
 });
 
 it('sends parties as shared context when a draft uses documents', async () => {

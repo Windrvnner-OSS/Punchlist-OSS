@@ -158,8 +158,9 @@ const SPEC = {
     ),
     workstreams: words(
       [
-        'Technical', 'Legal', 'Commercial', 'Financial', 'Structure', 'Insurance', 'Tax', 'Regulatory & permits',
-        'Real estate', 'HR & benefits', 'IT & cyber', 'Antitrust & FDI', 'Compliance', 'Environmental & social',
+        'Technical', 'Legal', 'Commercial', 'Financial', 'Structure', 'Insurance', 'Tax', 'Regulatory & Permits',
+        'Real Estate', 'HR & Benefits', 'IT & Cyber', 'Antitrust & FDI', 'Compliance', 'Environmental & Social',
+        'Other',
       ],
       'The workstreams a person and the model pick from, for findings and questions. Every list of them is A to Z ' +
         'whatever the order here, with "No workstream" last. A record keeps a name taken off this list.',
@@ -370,8 +371,8 @@ const SPEC = {
       10,
     ),
     glanceReplyTokens: count(
-      20,
-      'The same for the fast model\'s quick look at one checklist item.',
+      60,
+      'The same for the fast model\'s quick look at one checklist item (the documents it rests on and the party each is about).',
       5,
     ),
     rewordReplyTokens: count(80, 'The same for one item\'s new wording on import.', 10),

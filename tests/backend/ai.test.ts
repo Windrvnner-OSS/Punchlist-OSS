@@ -2132,7 +2132,8 @@ describe('the first pass', () => {
     expect(s.calls[1].prompt).toContain('\ns3: It was missing from your reply.');
     expect(sentNames(s.calls[1])).toEqual(sentNames(s.calls[0]));
     expect(s.calls[2].prompt).not.toContain('second look');
-    expect(s.calls[0].prompt).toContain(`one of ${WORKSTREAMS.join(' | ')}, or "" when unsure`); expect(s.calls[0].prompt).toContain('HR & benefits');   // the firm's list, from the control file
+    expect(s.calls[0].prompt).toContain(`one of ${WORKSTREAMS.join(' | ')}, or "" when unsure`);
+    expect(s.calls[0].prompt).toContain('HR & Benefits');   // the firm's list, from the control file
     // what it leaves
     const stored = await storedFindings(s.repo);
     // findings have no code
@@ -2164,7 +2165,7 @@ describe('the first pass', () => {
         id: it.tag,
         result: 'finding',
         title: 'The environmental permit carries a noise condition',
-        workstream: 'Environmental & social',
+        workstream: 'Environmental & Social',
         body: ['Condition 4 limits night-time operation. [1] The scan repeats it. [2]'],
         next: 'Ask the technical advisor.',
         sources: [quoted({ doc: tag(c, P1), page: 4 }), quoted({ doc: tag(c, P2), page: 1 })],

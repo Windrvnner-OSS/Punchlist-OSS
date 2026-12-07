@@ -62,7 +62,7 @@ test('a checklist is read, previewed and brought in, and a check settles it', as
   expect(read.reading.reads.map((line: { k: string }) => line.k)).toEqual(['section', 'item', 'item', 'item']);
   const preview = done(await pc.json('import', 'items', '--preview', '--layer', 'broad', '--text', CHECKLIST));
   expect(preview.items.total).toBe(3);
-  expect(preview.asked).toEqual({ reword: 'done', same: 'done' });
+  expect(preview.asked).toEqual({ reword: 'done', same: 'done', workstream: 'done' });
   const brought = done(await pc.json('import', 'items', '--preview-handle', preview.preview));
   expect(brought).toMatchObject({ items: 3, deals: 1 });
   expect(done(await pc.json('items', '--deal', '1')).items).toHaveLength(3);

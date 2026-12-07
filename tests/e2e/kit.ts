@@ -92,16 +92,31 @@ export async function until(
   throw new Error(`timed out waiting for: ${what}`);
 }
 
+/**
+ * Wait until the deal's indexing run has ended. In these tests a run that stopped early (the data room stopped
+ * answering) is never started again, so it fails with its reason instead of waiting out the window; the app's own
+ * folder watcher would look again. A failed poll fails with its error. A stop must show on two looks in a row: `poll`
+ * reads the live job, then awaits the deal's folders, so a new run registered during that await can leave one look
+ * showing a stop that the next look does not.
+ */
+export async function untilIndexed(pc: PcApp, dealId: string, ms?: number, what = 'indexing to finish') {
+  let stoppedLooks = 0;
+  await until(what, async () => {
+    const progress = await pc.backend.docs.poll(dealId);
+    if (!progress.ok) throw new Error(`indexing progress could not be read: ${progress.error.message}`);
+    stoppedLooks = progress.value.stopped ? stoppedLooks + 1 : 0;
+    if (stoppedLooks >= 2) throw new Error(`the indexing run stopped: ${progress.value.why ?? 'no reason given'}`);
+    return progress.value.done;
+  }, ms);
+}
+
 /** create a deal with one data-room folder on this PC and index it, as the New deal dialog does; resolves when its first pass has ended */
 export async function newDeal(pc: PcApp, name: string, vdr: string, indexingTimeout?: number) {
   const r = await pc.store.dispatch(CreateDeal, { name, folders: [{ path: vdr, label: 'Data room', files: 0, size: '' }] });
   if (!r.ok) throw new Error(r.error.message);
   const id = Object.values(pc.store.get().deals).find((d) => d.name === `Project ${name}` || d.name === name)!.id;
   await startIndexing(pc.store, id, pc.store.get().deals[id].folders);
-  await until('indexing to finish', async () => {
-    const progress = await pc.backend.docs.poll(id);
-    return progress.ok && progress.value.done;
-  }, indexingTimeout);
+  await untilIndexed(pc, id, indexingTimeout);
   await pc.backend.idle();
   return id;
 }

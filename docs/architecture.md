@@ -34,6 +34,10 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   `LookUpKeyInformation` uses the check agent to select documents for a standard-model read. It appends parties
   only when their citations are verified and appends deal details without replacing existing text. The private
   apply command checks the deal's current memory and puts both topics and any header fills in one Undo.
+  Party scoping (`src/backend/partyScope.ts`): the check's stages are told the target and the scope rule, each cited
+  place carries the party its document is about, and `check()` turns an "ok" resting only on another party's documents
+  (or a finding raised only from them) into a gap that names them. The fast look and the check agent name the
+  documents an "ok" rests on with the party of each, so the same check runs on their answers.
 - Every record has a revision number, `rev`, that only increases. A write must name the `rev` it read, or it is refused as a conflict.
 - Text keeps its line breaks; a spreadsheet cell's line break is stored as one "\n". Dates are `YYYY-MM-DD` or empty, and timestamps are full ISO 8601.
 - Records keep any fields that the current build does not recognize. A record from a newer schema than `CURRENT_SCHEMA` is read-only. A record and the journal line that carries it are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`), so only records with a newer field, such as a draft's citation boundary, are read-only to an older build.
@@ -713,8 +717,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
   It reads request and group cells as written without a model, counts padding as skipped without listing it
   as omitted, and keeps the saved earlier wording for requests that still match exactly.
   `ReadChecklistImport` captures the source and its model classifications. `ReviewChecklistImport` replays
-  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. Apply uses
-  the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
+  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. The same
+  review, on every import path, asks the fast model which workstream each item belongs to (`matchWorkstreams`,
+  `src/backend/workstreamMatchAi.ts`, `src/app/checklistWorkstreams.ts`); the preview shows each item's workstream.
+  Apply uses the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handle.
 - **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then sorts points by
   workstream and checks for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in

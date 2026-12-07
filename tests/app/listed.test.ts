@@ -50,11 +50,16 @@ describe('the Findings list is grouped by workstream', () => {
     expect(listedFindings(s, D).map((x) => x.title)).toEqual(['Finding 3', 'Finding 5', 'Finding 1', 'Finding 2', 'Finding 4']);
   });
   it('keeps each workstream in one run at deal scale, so a group never appears twice', () => {
-    const ws = ['Technical', 'Legal', 'Commercial', 'Financial', 'Insurance', 'Tax', 'Environmental & social', 'Permitting', ''];
+    const ws = [
+      'Technical', 'Legal', 'Commercial', 'Financial', 'Insurance', 'Tax', 'Environmental & Social', 'Permitting', '',
+    ];
     const many = Array.from({ length: 120 }, (_, i) => f(i + 10, { workstream: ws[(i * 7) % ws.length], updated: i % 5 === 0, status: i % 4 === 0 ? 'closed' : 'open' }));
     const heads = listedFindings(state(many), D).map(workstreamHead);
     const runs = heads.filter((h, i) => i === 0 || heads[i - 1] !== h);
-    expect(runs).toEqual(['Commercial', 'Environmental & social', 'Financial', 'Insurance', 'Legal', 'Permitting', 'Tax', 'Technical', 'No workstream']);
+    expect(runs).toEqual([
+      'Commercial', 'Environmental & Social', 'Financial', 'Insurance', 'Legal', 'Permitting', 'Tax', 'Technical',
+      'No workstream',
+    ]);
     expect(heads).toHaveLength(120);
   });
 });
@@ -101,7 +106,7 @@ it('groups 2,100 findings and exports the IDs selected by an older spelling', ()
   const filtered = findings.filter((finding) => findingListed(s, finding, filter));
   const expected = rows.filter((_, index) => index % streams.length < streams.length - 6);
   expect([...new Set(findings.map(head))]).toEqual([
-    'Legal', 'Phase 2', 'Phase 10', 'Real estate', 'Tax', 'No workstream',
+    'Legal', 'Phase 2', 'Phase 10', 'Real Estate', 'Tax', 'No workstream',
   ]);
   expect(new Set(filtered.map(head))).toEqual(new Set(['Legal']));
   expect(filtered).toHaveLength(expected.length);
