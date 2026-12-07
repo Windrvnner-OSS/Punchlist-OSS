@@ -61,7 +61,7 @@ export interface AccountFlow {
 
 function openAttempt(
   mine: Attempt, flow: AccountFlow, deadline: AbortSignal,
-  finish: (credential?: Credential, error?: unknown) => boolean,
+  finish: (credential?: Credential, error?: unknown) => boolean, onLink: () => void,
 ) {
   let ready!: (linked: true) => void;
   const linked = new Promise<true>((resolve) => {
@@ -72,6 +72,7 @@ function openAttempt(
     signal,
     openBrowser: async (url) => {
       mine.link = url;
+      onLink();
       ready(true);
     },
     pasted: (submit) => {
@@ -102,7 +103,10 @@ class Account implements AccountHost {
     private readonly holder: TokenHolder,
     private readonly flow: AccountFlow,
     private readonly deadline: () => AbortSignal,
-  ) {}
+  ) {
+    // A sign-in saved on this PC is renewed at start: until then the person is signed in, not signed out.
+    holder.expectRenewal(flow.hasRefresh());
+  }
 
   /** A temporary outage starts another renewal cycle without a new browser approval (#1892). */
   private retryRenewal() {
@@ -112,6 +116,19 @@ class Account implements AccountHost {
       this.retry = undefined;
       void this.renew();
     }, control.timings.aiRetryWait).unref();
+  }
+
+  /**
+   * A browser approval shows once a spent refresh token is removed: renewal is expected only while one is kept.
+   * Requests waiting for the renewal, the session load at start among them, fail as signed out so startup completes
+   * read-only and the link can be shown.
+   */
+  private approvalNeeded() {
+    const renewable = this.flow.hasRefresh();
+    this.holder.expectRenewal(renewable);
+    if (renewable) return;
+    this.holder.giveUp();
+    this.holder.tryAgain();
   }
 
   private finishAttempt(mine: Attempt, credential?: Credential, error?: unknown) {
@@ -130,7 +147,8 @@ class Account implements AccountHost {
       return false;
     }
     this.credential = credential;
-    this.holder.set(credential.token, credential);
+    // An attempt that showed no link renewed the sign-in held; only a browser approval is a new sign-in.
+    this.holder.set(credential.token, { ...credential, renewed: mine.link === undefined });
     this.holder.expectRenewal(!this.closed && this.flow.hasRefresh());
     clearTimeout(this.renewal);
     this.renewal = this.closed ? undefined : renewAt(credential, () => void this.renew());
@@ -148,7 +166,8 @@ class Account implements AccountHost {
     this.attempt = mine;
     this.failure = undefined;
     const finish = (credential?: Credential, error?: unknown) => this.finishAttempt(mine, credential, error);
-    return openAttempt(mine, this.flow, this.deadline(), finish);
+    const onLink = () => this.approvalNeeded();
+    return openAttempt(mine, this.flow, this.deadline(), finish, onLink);
   };
 
   complete = async (address: string) => {
@@ -195,6 +214,8 @@ class Account implements AccountHost {
     if (this.closed) return;
     this.holder.expectRenewal(this.flow.hasRefresh());
     if (this.credential) this.renewal = renewAt(this.credential, () => void this.renew());
+    // the first renewal was stopped before it landed: start it again
+    else void this.renew();
   }
 
   signOut = async () => {

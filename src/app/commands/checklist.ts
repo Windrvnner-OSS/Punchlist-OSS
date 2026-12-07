@@ -14,7 +14,7 @@ import { namesMatch } from '../../domain/names';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import {
   FirmLayerList, type FirmList, ListId, ListRecord, Item, ItemFrom, ItemId, LAYER_NAMES,
-  dealLayers, findList, firmOf, itemId, itemsFor, key, listId, type Layer,
+  dealLayers, findList, firmOf, itemHeadings, itemId, itemsFor, key, listId, type Layer,
 } from '../../domain/checklist';
 import { type State, versionsWord } from '../state';
 import { conflictLabel } from '../recordLabel';
@@ -25,6 +25,7 @@ const Wanted = z.object({
   text: z.string().describe('The item\'s wording'),
   section: z.string().optional().describe('The section heading it goes under'),
   subsection: z.string().optional().describe('The subsection heading it goes under'),
+  workstream: z.string().optional().describe('The workstream the import matched it to'),
   from: z.array(ItemFrom).min(1).describe('The firm lists the item came from'),
 });
 type Wanted = z.infer<typeof Wanted>;
@@ -38,7 +39,10 @@ export function addItems(state: Pick<State, 'items'>, dealId: string, wanted: Wa
   for (const w of wanted) {
     const text = w.text; if (!key(text)) continue;
     const id = itemId(dealId, text); if (seen.has(id) || state.items[id]) continue; seen.add(id);
-    const rec = Item.parse({ id, dealId, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, text, normV: 1, from: w.from, ...(w.section ? { section: w.section } : {}), ...(w.subsection ? { subsection: w.subsection } : {}), off: false });
+    const rec = Item.parse({
+      id, dealId, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, text, normV: 1, from: w.from, ...itemHeadings(w),
+      off: false,
+    });
     upserts.push({ kind: 'item', record: rec, expectedRev: null }); ids.push(id);
   }
   return { upserts, ids };
@@ -145,6 +149,7 @@ const Group = z.object({
   id: ItemId,
   section: z.string().optional().describe('The section heading to list the item under'),
   subsection: z.string().optional().describe('The subsection heading to list the item under'),
+  workstream: z.string().optional().describe('The workstream to give the item: unchanged if absent, cleared if blank'),
 });
 type Group = z.infer<typeof Group>;
 
@@ -172,8 +177,12 @@ export function usableFirm(state: Pick<State, 'firmList' | 'conflicts'>, any = f
  */
 export function regrouped(state: Pick<State, 'items' | 'firmList' | 'conflicts'>, deal: { id: string; product?: string; sector?: string; technology?: string }): Group[] {
   return itemsFor(firmOf(Object.values(state.firmList).filter((l) => !state.conflicts[l.id])), deal).flatMap((w) => {
-    const it = state.items[itemId(deal.id, w.text)]; if (!it || (it.section ?? '') === (w.section ?? '') && (it.subsection ?? '') === (w.subsection ?? '')) return [];
-    return [{ id: it.id, ...(w.section ? { section: w.section } : {}), ...(w.subsection ? { subsection: w.subsection } : {}) }];
+    const it = state.items[itemId(deal.id, w.text)];
+    if (!it) return [];
+    // a deal item with no workstream takes the one the list gives it; one it has is never changed
+    const fills = !it.workstream && !!w.workstream;
+    if (!fills && (it.section ?? '') === (w.section ?? '') && (it.subsection ?? '') === (w.subsection ?? '')) return [];
+    return [{ id: it.id, ...itemHeadings({ ...w, workstream: fills ? w.workstream : undefined }) }];
   });
 }
 
@@ -191,9 +200,11 @@ export const RegroupDealItems = define({
     const upserts: Upsert[] = []; const was: Group[] = [];
     for (const g of input.groups) {
       const it = state.items[g.id]; if (!it) return fail(notFound('That checklist item is not here any more', g.id));
-      const { section: _s, subsection: _ss, ...rest } = it;
-      upserts.push({ kind: 'item', record: { ...rest, ...(g.section ? { section: g.section } : {}), ...(g.subsection ? { subsection: g.subsection } : {}), updatedAt: ctx.at }, expectedRev: it.rev });
-      was.push({ id: it.id, ...(it.section ? { section: it.section } : {}), ...(it.subsection ? { subsection: it.subsection } : {}) });
+      const { section: _s, subsection: _ss, workstream: _w, ...rest } = it;
+      const workstream = g.workstream === undefined ? it.workstream : g.workstream;
+      const record = { ...rest, ...itemHeadings({ ...g, workstream }), updatedAt: ctx.at };
+      upserts.push({ kind: 'item', record, expectedRev: it.rev });
+      was.push({ id: it.id, ...itemHeadings(it), workstream: it.workstream ?? '' });
     }
     return ok({
       dealId: input.dealId, upserts, audit: [],

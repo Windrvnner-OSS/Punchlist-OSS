@@ -11,6 +11,7 @@ import type { ConversationStore } from './conversations';
 import type { RecordKind, Source, Folder, AuditEntry } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
+import type { FailureLog } from './failures';
 import type { LocalStore } from './local';
 import type { FileSystem } from './files';
 import type { UsageEntry, UsageFilter } from './usage';
@@ -19,6 +20,7 @@ import type { Seen, Transaction } from './transactions';
 import type { Loaded } from './loaded';
 export type { ConversationStore, KeptMessage } from './conversations';
 export type { QaLogFiles } from './qaLogs';
+export type { FailureLine, FailureLog } from './failures';
 export type { Delete, Seen, Transaction, Version, Write } from './transactions';
 export type { Loaded } from './loaded';
 
@@ -183,6 +185,18 @@ export interface AiService {
    */
   reword?(input: { items: string[] }): Promise<Result<{ at: number; text: string }[]>>;
   /**
+   * Optional. Which of the firm's `workstreams` each checklist item belongs to, as a checklist is brought in. `at` is
+   * the item's place in `items`, and `workstream` a name from the list in its own spelling; an item the model could not
+   * place is left out. No model is named: this is the fast model's job.
+   */
+  matchWorkstreams?(input: {
+    items: { text: string; section?: string; subsection?: string }[]; workstreams: readonly string[];
+  }): Promise<Result<{
+    matches: { at: number; workstream: string }[];
+    /** the places of the items no reply answered, and why; the call fails when none was answered */
+    missed?: { kind: 'unreachable' | 'failed'; at: number[] };
+  }>>;
+  /**
    * Optional. What each line of a list is, as a firm's list is brought in, read whole in one call: a section or
    * subsection heading, an item, the rest of the item above it, a table's heading row, or not an item; and for a table,
    * the columns that hold the item, section and subsection. Each line is given to the model by a handle (such as
@@ -233,7 +247,14 @@ export interface AiService {
    * This check does not rewrite a finding: one that may no longer stand is marked (`updated`, with `updatedWhy`) for a
    * person to reassess. New findings and marks reach the app through `watch`, as the first pass's do.
    */
-  checkAll?(input: { dealId: string; deep?: boolean; /** only what the latest check left out, while the documents are the ones it checked */ only?: 'left' }): Promise<Result<CheckSummary>>;
+  checkAll?(input: {
+    dealId: string;
+    deep?: boolean;
+    /** only what the latest check left out, while the documents are the ones it checked */
+    only?: 'left';
+    /** only these checklist items, judged again as a deep check judges them; nothing else changes */
+    items?: string[];
+  }): Promise<Result<CheckSummary>>;
   /** Optional. When everything on the deal was last checked, and whether that check's sample suggests the deep one. Read-only and cheap: no model call. */
   checked?(dealId: string): Promise<Result<CheckState>>;
   /**
@@ -610,6 +631,8 @@ export interface Services {
   signin?: AiSignIn;
   /** each deal's Q&A log, the team's own file where it lives */
   qaLogs?: QaLogFiles;
+  /** this PC's failure log, in its own files; without it failures are not kept */
+  failures?: FailureLog;
   clock: Clock;
   ids: Ids;
 }

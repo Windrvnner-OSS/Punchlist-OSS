@@ -117,6 +117,9 @@ const REPLIES: Reply[] = [
   // a checklist's quick looks: no item needs rewording and no two ask for the same thing
   [has('so each should say plainly one thing that must be true'), () => ({ items: [] })],
   [has('are being brought in; the others are already listed'), () => ({ pairs: [] })],
+  // every checklist item is a Legal one
+  [has('Which workstream does each item belong to?'), (c) => ({
+    items: [...c.prompt.matchAll(/^\[(W\d+)\] /gm)].map((m) => ({ n: m[1], workstream: 'Legal' })) })],
   [has('due diligence checklist for project-finance deals was pasted or imported'), readList],
   [has('Rate each of these open findings'), (c) => ({
     ratings: [...new Set(c.prompt.match(/\bf_[0-9A-Z]{26}\b/g) ?? [])].map((id) => ({ id, rating: 'High' })) })],

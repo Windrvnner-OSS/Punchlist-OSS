@@ -19,6 +19,7 @@ function room(library = docs, checklist = items.slice(0, 1)) {
   }, { d1: library }, {
     checklist: () => ({ broad: checklist, product: [], sector: [] }),
     batch: 80,
+    samplePercent: 10, // a tenth of 2,000 passes: enough standard-model batches to compare their shared context
     earlier: earlierFinds('lock-up ratio', /lock-up ratio/),
     retry: { retries: 2, sleep: async () => {} },
   });
@@ -56,7 +57,9 @@ it('loads parties once for a deal-scale check and sends the same shared context 
   const prefixes = checks.map(({ shared }) => checkShared(shared));
   expect(checks.every(({ prompt }) => !prompt.includes(parties))).toBe(true);
   expect(new Set(prefixes).size).toBe(1);
-  expect(world.agentCalls.every(({ prompt, shared }) => !prompt.includes(parties) && shared === undefined)).toBe(true);
+  // the agent has no shared prefix; its message carries the list once, so it can label each cited document's party
+  expect(world.agentCalls.every(({ prompt, shared }) => prompt.split(parties).length <= 2 && shared === undefined))
+    .toBe(true);
 });
 
 it('sends parties as shared context when a draft uses documents', async () => {

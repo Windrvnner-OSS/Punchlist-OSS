@@ -6,8 +6,8 @@
  * This connector uploads documents through the Files API. Files stay there between runs, and another PC using the same
  * key can list and reuse them. The API reads PDFs and plain text, so LibreOffice converts spreadsheets on the way in.
  *
- * The key is given by the caller and never written anywhere. Light by default: every tier goes to Haiku, as live tests
- * use; `routing` sends fast, standard and thorough to Haiku, Sonnet and Opus.
+ * The key is given by the caller and never written anywhere. Each tier goes to its own model (`models`); the
+ * live tests alone send every tier to the fast model (liveModels in src/backend/model.ts).
  */
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { withJoinedShared, type ModelService, type ReportUse } from './service';
@@ -15,7 +15,8 @@ import type { SignInToken } from './signInToken';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
-import { busy, requestAborted, retryDroppedRequest } from './requestRetry';
+import { modelGate } from './modelGate';
+import { busy, requestAborted, retryAfterMs, retryDroppedRequest } from './requestRetry';
 import { storable } from './modelDocuments';
 
 /** the current Claude models for the three tiers (the control file can pass others in `models`) */
@@ -25,8 +26,6 @@ const NAMES: Record<string, string> = { 'claude-haiku-5-5': 'Claude Haiku 5.5', 
 interface ClaudeOptions {
   /** the API key, or where the person's signed-in key comes from (src/backend/signInToken.ts): calls wait while there is none */
   key: string | SignInToken;
-  /** false (the default): every tier goes to the fast model; true: each tier to its own model */
-  routing?: boolean;
   /** the model for each tier; CLAUDE_MODELS when left out */
   models?: { fast: string; standard: string; thorough: string };
   /** who whoami() names; without it whoami() fails and the PC's signed-in user is used (src/backend/session.ts) */
@@ -83,6 +82,7 @@ function requestRetries(timeoutMs: number): Middleware {
     try {
       return await untilAbort(signal, async () => {
         const response = await next({ ...request, signal });
+        if (busy(response.status)) modelGate.throttled(retryAfterMs(response.headers.get('retry-after')));
         if (response.ok && response.body && readInsideAttempt) return finishRead(response);
         return response;
       });
@@ -194,7 +194,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   const names = new Map<string, string>();                                         // file id → its name, for the document's title
   const talks = new Map<string, { system?: string; messages: Anthropic.MessageParam[] }>(); let talkN = 0;   // the conversations kept (converse)
   // the model for a call: a tier's name (what the stand-in uses, and older tests) or a model's own id
-  const pick = (m: string) => { const t = m === 'fast' || m === 'standard' || m === 'thorough' ? tiers[m] : m; return o.routing ? t : tiers.fast; };
+  const pick = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? tiers[m] : m);
   // an API error as the backend reads it: no connection at all, or a service too busy to answer (a rate limit, an
   // overload, a server error, still there after the SDK's own retries), is "unreachable", so the checks wait and try
   // again as they do when the service is away; anything else fails this one call
@@ -225,9 +225,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       return { name: o.who };
     },
     async models() {
-      const ids = o.routing ? [tiers.fast, tiers.standard, tiers.thorough] : [tiers.fast];
+      const ids = [tiers.fast, tiers.standard, tiers.thorough];
       const models = [...new Set(ids)].map((id) => ({ id, name: NAMES[id] ?? id }));
-      return o.routing ? { models, default: tiers.standard, ...tiers } : { models, default: tiers.fast, fast: tiers.fast, standard: tiers.fast, thorough: tiers.fast };
+      return { models, default: tiers.standard, ...tiers };
     },
     async complete(input, report, recordPromptChars) {
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again

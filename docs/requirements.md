@@ -2,7 +2,8 @@
 
 Punchlist runs on Node.js 22 with LibreOffice on Windows x64 or Linux. macOS is unsupported. The Windows offline
 meaning worker uses the x64 [Visual C++ runtime][vc-runtime]. Use a writable local app directory and a writable shared
-Punchlist folder. The optional [meaning search models](../vendor/meaning-models/README.md) are staged separately.
+Punchlist folder. The program includes the two [meaning search models](../vendor/meaning-models/README.md), about
+145 MB, so search by meaning works offline on the PC with nothing to install.
 
 Set these values in the control file, `src/control.ts`. It describes each setting and its allowed range.
 Rebuild the program after changing settings. The settings apply to a newly started host. If a value is outside its
@@ -126,8 +127,9 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   spreadsheets to text before sending. The file limit is 500 MB, with 1 TB of storage per organization. Files stay
   until deleted and are ineligible for zero data retention.
 - **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to Anthropic API model IDs.
-  By default all tiers use `models.fast` (Haiku). To use three separately configured tiers on a run, launch
-  with `PUNCHLIST_LIVE_ROUTING=1`. [Models overview](https://platform.claude.com/docs/en/models/overview)
+  Each tier uses its own model, as on every other service. Only the live tests send every tier to
+  `models.fast` (Haiku); `PUNCHLIST_LIVE_ROUTING=1` gives them the three configured tiers.
+  [Models overview](https://platform.claude.com/docs/en/models/overview)
 - **Limits:** The usage tier and model class determine request and token rates. The monthly spending cap is $500
   for Start, $1,000 for Build, $200,000 for Scale, and unlimited for Custom. A rate-limit 429 may carry
   `Retry-After`. Hitting the spending cap prevents calls until it resets
@@ -381,11 +383,12 @@ Set the following in the control file:
 
 ## 3. Build and connect
 
-1. Install Node.js 22 and LibreOffice. On Windows use the standard LibreOffice installation path.
+1. Install Node.js 22. LibreOffice is used from the copy bundled in the install home when there is one; otherwise
+   install LibreOffice at its standard path (on Windows `C:\Program Files\LibreOffice`) or put `soffice` on PATH.
 2. Set `firm.name` and the model configuration in `src/control.ts`.
 3. Run `npm ci`, then `npm run cli:build`.
-4. Run `node dist-cli/punchlist.mjs --help` to check the build. For the commands below, use that entry point or set up
-   a `punchlist` alias or wrapper that calls Node with the entry path.
+4. Run `npm install -g .` to put the `punchlist` command on your PATH, then `punchlist --help` to check the build.
+   Without the install, `node dist-cli/punchlist.mjs` runs the same program.
 5. Run `punchlist login`. Then inspect folder discovery with `punchlist team` and connect with
    `punchlist team --folder <absolute-path>`. First setup accepts an empty folder or creates a missing folder.
    A replacement folder must already contain Punchlist records.

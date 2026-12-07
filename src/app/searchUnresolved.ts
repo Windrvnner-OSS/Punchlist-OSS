@@ -57,5 +57,5 @@ async function searchedQuestion(
   const cause = result.ok ? 'The search named a question outside the eligible pool'
     : ('cause' in result.error && result.error.cause) || result.error.message;
   const id = point.itemId ?? point.findingId ?? point.key;
-  recordFailure(store.services.local, { at: store.services.clock.now(), what: 'asked', id, cause });
+  recordFailure(store.services.failures, { at: store.services.clock.now(), what: 'asked', id, cause });
 }

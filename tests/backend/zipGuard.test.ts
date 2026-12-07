@@ -4,9 +4,15 @@ import { describe, it, expect, vi } from 'vitest';
 import { deflateRawSync } from 'node:zlib';
 import { deflatedZip } from './zipFixture';
 import {
-  UnzipTooLarge, endOfDirectory, inflateWithin, partText, readZip,
+  UnzipTooLarge, endOfDirectory, inflateWithin, partText, readZip, unzipLimitBytes,
 } from '../../src/backend/zipParts';
 import { unzip } from '../../src/backend/officeText';
+
+it('measures the default unpacking limit in bytes and reports it in MiB', () => {
+  const limit = unzipLimitBytes();
+  expect(limit).toBe(100 * 1_048_576);
+  expect(new UnzipTooLarge(limit).message).toContain('100 MiB');
+});
 
 describe('inflateWithin', () => {
   const packed = deflateRawSync(Buffer.alloc(1000, 'a'));

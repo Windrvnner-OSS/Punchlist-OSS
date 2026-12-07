@@ -141,11 +141,3 @@ export function inTouchWith(sharedPath: string, platform = process.platform, run
     return value;
   };
 }
-
-/** Locate an installed LibreOffice executable, or return null when it is not installed. */
-export function findSoffice(platform = process.platform, exists: (path: string) => boolean = fs.existsSync) {
-  const candidates = platform === 'win32'
-    ? ['C:\\Program Files\\LibreOffice\\program\\soffice.exe']
-    : ['/usr/bin/soffice', '/usr/local/bin/soffice', '/Applications/LibreOffice.app/Contents/MacOS/soffice'];
-  return candidates.find((candidate) => exists(candidate)) ?? null;
-}

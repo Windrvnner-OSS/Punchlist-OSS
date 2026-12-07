@@ -1,5 +1,6 @@
 # Runs the steps of `npm run check:all` on every pull request and every push to main, split into jobs that run at
-# the same time. Nothing here reads a model key. The manual meaning-models job uses staged offline models.
+# the same time. Nothing here reads a model key. `npm run cli:build` downloads the pinned meaning models once and
+# bundles them; the jobs that build restore them from a cache keyed on their checksums.
 name: CI
 
 on:
@@ -189,6 +190,12 @@ jobs:
       - run: ./scripts/ci-install-office-windows.ps1
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs
+      - uses: actions/cache@v4
+        with:
+          path: |
+            vendor/meaning-models/medium
+            vendor/meaning-models/small
+          key: meaning-models-${{ hashFiles('vendor/meaning-models/SHA256SUMS') }}
       - run: npm run cli:build
       - if: matrix.kind == 'proofs'
         run: npx vitest run tests/host/cliProof tests/host/cliStandIn --shard ${{ matrix.shard }}
@@ -219,7 +226,7 @@ jobs:
     steps:
       - run: test "${{ needs.cli-windows-part.result }}" = success
 
-  # Native offline inference with the separately staged model files.
+  # Native offline inference with the models the build bundles.
   meaning-models:
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
@@ -232,15 +239,14 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Stage pinned meaning models
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download Meaning-Models-1 --pattern meaning-models.zip --dir out
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Expand-Archive -Path out/meaning-models.zip -DestinationPath vendor/meaning-models
-      - run: npm run models:verify
+      - uses: actions/cache@v4
+        with:
+          path: |
+            vendor/meaning-models/medium
+            vendor/meaning-models/small
+          key: meaning-models-${{ hashFiles('vendor/meaning-models/SHA256SUMS') }}
       - run: npm run cli:build
+      - run: npm run models:verify
       - run: node tests/host/meaningStaged.spec.mjs
       - name: Test offline meaning relevance
         env:

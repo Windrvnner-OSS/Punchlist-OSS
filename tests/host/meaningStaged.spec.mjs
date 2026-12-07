@@ -11,7 +11,7 @@ async function launch(models) {
   const scratch = mkdtempSync(resolve('out/meaning-staged-'));
   try {
     const program = join(scratch, 'dist-cli');
-    await buildCli(program, { realModel: false });
+    await buildCli(program, { realModel: false, models: {} });
     const runner = join(scratch, 'runner.mjs');
     const bundle = await rolldown({
       input: 'tests/host/meaningStagedWorker.ts',
@@ -22,7 +22,8 @@ async function launch(models) {
     } finally {
       await bundle.close();
     }
-    execFileSync(process.execPath, [runner, models, program, scratch], { stdio: 'inherit', timeout: 180_000 });
+    const bundled = join(program, 'meaning-models');
+    execFileSync(process.execPath, [runner, bundled, program, scratch], { stdio: 'inherit', timeout: 180_000 });
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -32,5 +33,5 @@ const models = resolve('vendor/meaning-models');
 if (await verifySmokeStaging(models)) {
   await launch(models);
 } else {
-  console.log('Staged-model smoke skipped because the weights were not staged.');
+  console.log('Model smoke skipped because the models have not been downloaded (run npm run cli:build).');
 }

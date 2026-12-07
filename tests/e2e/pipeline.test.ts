@@ -4,7 +4,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmp, put, pdf, carry, pcApp, newDeal, until, StandInService } from './kit';
+import { tmp, put, pdf, carry, pcApp, newDeal, until, untilIndexed, StandInService } from './kit';
 import {
   isAgentAsk,
   agentWalks,
@@ -117,7 +117,7 @@ describe('the whole pipeline on the real backend', () => {
     const dealId = Object.keys(A.store.get().deals)[0];
     // indexing runs to its end in the backend; the window never gets to record it, because the app closes first
     expect((await A.backend.docs.index(dealId, A.store.get().deals[dealId].folders)).ok).toBe(true);
-    await until('indexing to finish', async () => { const p = await A.backend.docs.poll(dealId); return p.ok && p.value.done; });
+    await untilIndexed(A, dealId);
     await A.backend.idle(); expect(A.store.get().deals[dealId].stage).toBe('indexing'); await A.backend.close();
     const again = await pcApp(root, 'Office', { service, checklist: LIST, user: 'adoe' });
     const stop = pickUpIndexing(again.store);

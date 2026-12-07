@@ -454,6 +454,12 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const sentence = x.charAt(0).toUpperCase() + x.slice(1);
     return [{ at, text: /[.?!]$/.test(sentence) ? sentence : `${sentence}.` }];
   })),
+  // Stand-in for the fast model matching checklist items to workstreams: an item whose wording names a workstream is
+  // placed there; the real one is a model's judgment.
+  matchWorkstreams: (i) => gate(opts, 'matchWorkstreams', () => ({ matches: i.items.flatMap((item, at) => {
+    const named = i.workstreams.filter((name) => name !== 'Other').find((name) => key(item.text).includes(key(name)));
+    return named ? [{ at, workstream: named }] : [];
+  }) })),
   // Stand-in for the fast model phrasing questions for the counterparty: asks for what is needed, or about the finding
   phrase: (i) => gate(opts, 'phrase', () => i.items.map((x) => {
     const low = (t: string) => (/^[A-Z](?![A-Z])/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t).replace(/[.\s]+$/, '');
@@ -504,6 +510,12 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   // The mock check of everything. It reads no documents, so by itself it finds nothing: a page that wants to see a
   // finding marked, or a spot check that disagrees, says so through `__check` on the window, as tests do.
   checkAll: async (i) => { await wait(opts.latency ? 0 : 700 + Math.random() * 600); return gate(opts, 'checkAll', async () => {
+    // chosen items are rechecked alone: the deal's own check and its record are not touched
+    if (i.items) {
+      const none = { items: 0, findings: 0 };
+      const summary = { findings: 0, toReassess: 0, newFindings: 0, sample: null, offerDeep: false };
+      return { at: null, items: i.items.length, ...summary, unchecked: none };
+    }
     const want = ((globalThis as any).__check ?? {}) as { mark?: number; spot?: { size: number; overturned: number }; unchecked?: { items: number; findings: number }; unread?: string[] };
     const open = repo ? (await storedFindings(repo, i.dealId)).filter((f) => f.status === 'open') : []; let toReassess = 0;
     for (const f of open.filter((f) => !f.updated).slice(0, want.mark ?? 0)) {

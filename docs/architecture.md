@@ -34,6 +34,10 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   `LookUpKeyInformation` uses the check agent to select documents for a standard-model read. It appends parties
   only when their citations are verified and appends deal details without replacing existing text. The private
   apply command checks the deal's current memory and puts both topics and any header fills in one Undo.
+  Party scoping (`src/backend/partyScope.ts`): the check's stages are told the target and the scope rule, each cited
+  place carries the party its document is about, and `check()` turns an "ok" resting only on another party's documents
+  (or a finding raised only from them) into a gap that names them. The fast look and the check agent name the
+  documents an "ok" rests on with the party of each, so the same check runs on their answers.
 - Every record has a revision number, `rev`, that only increases. A write must name the `rev` it read, or it is refused as a conflict.
 - Text keeps its line breaks; a spreadsheet cell's line break is stored as one "\n". Dates are `YYYY-MM-DD` or empty, and timestamps are full ISO 8601.
 - Records keep any fields that the current build does not recognize. A record from a newer schema than `CURRENT_SCHEMA` is read-only. A record and the journal line that carries it are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`), so only records with a newer field, such as a draft's citation boundary or a Q&A log update's operation ID, are read-only to an older build.
@@ -261,7 +265,9 @@ A lifecycle connection may send only `host.stop`. The method works in setup mode
 It acknowledges first, then drains work and completes after releasing the endpoint. A second stop during the drain
 is a no-op.
 
-`src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. `team` uses the configured
+`src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. LibreOffice is found by
+`findSoffice` in `src/backend/soffice.ts`, the one search the host launch uses, and the converter is given the path it
+finds: the bundled copy, then the installed locations, then PATH. `team` uses the configured
 shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
 authoritative until its admitted work drains. The host sends the folder switch reply before retiring that runtime,
 and restores the previous folder on a refused switch.
@@ -378,7 +384,9 @@ The code is in `src/backend/logRepository.ts` (files) and `src/backend/changeLog
 with a record's current versions in `changeLogHeads.ts` and the folding of drafts in `changeLogDrafts.ts`.
 The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 
-- **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files that are split per deal and capped at 1 MB each. No file is written by two PCs, so OneDrive never has to reconcile one. A line read twice counts once.
+- **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files
+  split per deal. An append that would take a nonempty file over 1 MB of UTF-8 starts a new file. No file is written
+  by two PCs, so OneDrive never has to reconcile one. A line read twice counts once.
 - **State depends on which lines are present, not on their order.** Each record is a graph of versions, and each version
   names the versions it was based on. Two current versions that differ are a clash, which is kept for a person to
   resolve; the app never picks one. A question's draft is written by the app, so it folds into a person's change rather
@@ -407,7 +415,8 @@ Some things are left out on purpose: a coordinator, edit leases, host handover, 
 
 ## Documents and indexing
 
-The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordIndex.ts`, `families.ts`, `blacklines.ts`,
+The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.ts`, `officeMacro.ts`,
+`officeText.ts`, `wordIndex.ts`, `families.ts`, `blacklines.ts`,
 `shortNames.ts`, and `storeKeeper.ts`.
 
 - **Linked data room files are read in place.** The backend shares document records in per-PC
@@ -521,6 +530,18 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   Folder listings and searches show one clue block per family. Each block includes every draft's name, folder, and
   the model's reading of the version and date inside it, with file dates and properties as supporting clues. The
   model weighs these unranked clues. A read of a different draft names the person's chosen current when one exists.
+- **Parallel agent runs** (`src/backend/modelGate.ts`, `askInOrder.ts`). The check agent's runs for one round batch, and the
+  memo's risk write-ups, are asked together up to `limits.modelAtOnce`. `askInOrder` takes a permit from the PC's gate for
+  each ask (the caller does its own work, so the usage log and sign-in stores stay attributed), and places each result one
+  at a time in the original order. What is written is what one run at a time would have written: results are placed in order up to the first run that
+  failed, whose error is thrown, and nothing after it is placed; a failed run starts no new run; a `place` that throws (a
+  stale batch) throws at once. Each connector reports a busy reply
+  to the gate (`modelGate.throttled`), which halves its limit once per burst and holds new starts for the retry wait; 25 runs
+  with no busy reply raise it by one, at most once a minute. Claims, the per-deal lane and the round guard are unchanged.
+  The standard model's reads (`settleOwn`) share per-model sizing state, so they stay serial inside `place`.
+  The first agent run of a check is asked alone, so what it finds out (a model that takes no tool calls, a folder
+  that opens) is known to the runs that follow, as when runs go one at a time. A folder that opens while later runs
+  are already out can still leave items of a run begun before it held and searched again: a call, never an answer.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
   `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool
   declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is
@@ -586,11 +607,18 @@ can settle a flagged item from the log alone. The round plan starts
 items at `glance` for a first pass, quick check, or check of what was left out, and at `check` for a deep check.
 A new item the look passes is written as a result; a finding or a look that could not tell is flagged, and the standard
 model settles it on the documents from the look, with any named arrivals, once every look in the round is in.
-The standard model also settles a sample of the passes again: a share of them (a tenth, at least five, as shipped, by
-the `limits.samplePercent` and `limits.sampleLeast` values in the control file, written into the round's plan so every
-PC draws with the ones it started with), drawn by hash of the round id and the item so every PC draws the same, and a
+Every item the look leaves as an open gap is searched for again by the check agent on every check, even when the
+documents have not changed. The standard model also settles a spot check of the ok passes again: as shipped a flat five (`limits.samplePercent`
+0 and `limits.sampleLeast` 5 in the control file, written into the round's plan so every PC draws with the ones it
+started with), drawn by hash of the round id and the item so every PC draws the same, and a
 sampled item's later line replaces its pass.
 A deep check skips the look and has the standard model judge every item.
+A recheck of chosen items is a round of its own kind, `items`: its pieces are the chosen items at `check` (an item
+with a finding contributes that finding), so it skips the look and the spot check as a deep check does. It is never the
+check of everything: it serves no request and no round serves it, it never merges with another round, it writes no
+full-check line, leaves out the documents of its `done` line, and `leftOf` skips it, so the last check, its date, the
+offer to check in depth and what the last check left out stay as they were. It waits behind any open round without
+leaving a `wanted` line.
 
 Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Two PCs that open a round of the same kind while out of sync merge them into the round with the lower id; a batch still running in the merged round writes its results for the kept round, even once that has ended, unless a later round has begun.
 
@@ -691,8 +719,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
   It reads request and group cells as written without a model, counts padding as skipped without listing it
   as omitted, and keeps the saved earlier wording for requests that still match exactly.
   `ReadChecklistImport` captures the source and its model classifications. `ReviewChecklistImport` replays
-  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. Apply uses
-  the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
+  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. The same
+  review, on every import path, asks the fast model which workstream each item belongs to (`matchWorkstreams`,
+  `src/backend/workstreamMatchAi.ts`, `src/app/checklistWorkstreams.ts`); the preview shows each item's workstream.
+  Apply uses the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handle.
 - **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then sorts points by
   workstream and checks for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in
@@ -712,6 +742,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 A conversation belongs to one person and follows them between PCs. `src/backend/conversationLog.ts` keeps finished
 messages and suggestion facts in per-PC `talk-<install>-<n>.jsonl` files in the shared folder, with a copy on the PC.
+The next append starts a new segment if it would take a nonempty file over 1 MB of UTF-8.
 Each suggestion line records a proposal, a dismissal, or a model verdict for an answer and question ID. The log
 combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
 matches its wording. `ReadSuggestions` (`suggestions`) and `Chats` return the same kept entries with any live
@@ -768,15 +799,26 @@ meanwhile is kept; a process that stops between choosing a file and adding to it
 torn line left by a stopped process stays a line of its own; blank lines are skipped and a damaged line is numbered among the non-blank lines of its file. A read that finds a listed file deleted lists again.
 The oldest runs leave the totals once deleted.
 
-The file fingerprint cache (`hashes.json`: a table of folders, and one entry per file pointing at its folder with
-the file name, size, date and a base64url hash) is capped by
-`limits.fingerprintBytes` (100 MB by default). Over it, the oldest-learned fingerprints are left out when it is
-written, and their files are read and hashed again, and their folders indexed again, when next needed.
-
 `punchlist usage --format json` returns the full runs and totals by model, call kind and run. Use `--deal` and
 `--since` to filter. Without `--deal`, the opened deal does not narrow the log. Damaged lines are reported
 separately from the totals. Calls with no token counts are marked `unreported`. If an append fails, the run and
 its write error stay in memory until the folder runtime closes.
+
+### Failure log
+
+The local failure log is on by default (`debug.failureLog`) and is listed by `punchlist failures`. It keeps the
+service error text passed to it verbatim, one JSON line per failure, in numbered files `failures.<n>.jsonl` in this
+PC's local folder, never in preferences.json. The usage log uses the same rotation (`src/backend/numberedLog.ts`).
+The files are limited to `debug.failureLogBytes` of UTF-8 (20 MB by default): a line that would take the newest file
+past half of that, or all of them past it, starts a new file and deletes the oldest. An oversized entry's error text
+is shortened at a code-point boundary. A damaged line is listed as it is, never dropped.
+
+### File fingerprint cache
+
+The file fingerprint cache (`hashes.json`: a table of folders, and one entry per file pointing at its folder with
+the file name, size, date and a base64url hash) is capped by
+`limits.fingerprintBytes` (100 MB by default). Over it, the oldest-learned fingerprints are left out when it is
+written, and their files are read and hashed again, and their folders indexed again, when next needed.
 
 ## Tests
 

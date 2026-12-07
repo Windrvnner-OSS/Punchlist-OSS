@@ -174,7 +174,7 @@ it('previews and applies the issues and checklist files with the original file t
   };
   const reviewed = value(await PreviewChecklistImport.run(store, { layer: 'broad', path: checklist }));
   expect(reviewed.file).toBe('Facility checklist.txt');
-  expect(reviewed.items).toEqual([{ text: item }]);
+  expect(reviewed.items).toEqual([{ text: item, workstream: 'Other' }]);
   expect((await ApplyChecklistImport.run(store, reviewed)).ok).toBe(true);
 });
 

@@ -10,12 +10,14 @@ Install Node.js 22 and LibreOffice. Set the firm name and model settings in `src
 ```sh
 npm ci
 npm run cli:build
-node dist-cli/punchlist.mjs --help
+npm install -g .
+punchlist --help
 ```
 
-The examples below use `punchlist` as shorthand for `node dist-cli/punchlist.mjs`. Run it from the checkout, or give
-your shell an alias or wrapper that calls Node with the absolute entry path. See [Requirements](docs/requirements.md)
-for supported platforms, model providers, and offline meaning search setup.
+`npm install -g .` puts the `punchlist` command on your PATH. It links to this checkout, so keep the checkout in
+place and run `npm run cli:build` again after changes. `npm link` does the same for development. Without
+either, run `node dist-cli/punchlist.mjs` in its place.
+See [Requirements](docs/requirements.md) for supported platforms, model providers, and offline meaning search setup.
 
 1. Give the team read and write access to the same Punchlist folder. For OneDrive, add the shared folder to
    **My files** on each PC and wait for the shortcut to sync. The data room can stay in its existing folders.
@@ -47,10 +49,11 @@ for supported platforms, model providers, and offline meaning search setup.
 - `read files`, `read pages`, and `read sheets` return local source information. `families` lists draft documents
   together. `memo` writes the deal memo as a Word file and a PDF, and `export findings` writes a spreadsheet.
 - `history`, `conflicts`, and `deleted` show what changed, competing versions, and what can be restored.
-- A failed draft keeps why it failed, shown by the draft commands. With `debug.failureLog` on in the control file,
-  `failures` lists each failed draft with what the service said; `debug.failureLogBytes` caps the log.
-  `debug.usageLogBytes` caps the token usage log and `limits.fingerprintBytes` the file fingerprint cache; the oldest go
-  first.
+- A failed draft keeps why it failed, shown by the draft commands. The local debugging log (`debug.failureLog`, on
+  by default) is read with `failures` and keeps the error text reported to it verbatim. Its cap
+  (`debug.failureLogBytes`) defaults to 20 MB of UTF-8, the same byte limit as the token usage log
+  (`debug.usageLogBytes`). Both logs and the file fingerprint cache (`limits.fingerprintBytes`) remove the oldest
+  entries first.
 
 Use `punchlist <command> --help` for each command's arguments. Commands accept `--format json` for structured
 results. A write that needs approval returns a receipt for `punchlist --approve <receipt>`.

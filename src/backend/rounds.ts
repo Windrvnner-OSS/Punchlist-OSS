@@ -15,9 +15,9 @@
 import type { RoundKind } from '../domain/checkRounds';
 import { createHash } from 'node:crypto';
 import type { Source } from '../domain/model';
-import { inPool } from './roundsLook';
+import { inPool, isOpenGap } from './roundsLook';
 
-export { serves, type RoundKind } from '../domain/checkRounds';
+export { coversEverything, serves, type RoundKind } from '../domain/checkRounds';
 /**
  * What an item piece needs first:
  *   check   the full check by the standard model;
@@ -194,12 +194,17 @@ export function keptRound(v: View, id?: string): RoundState | undefined {
 export function isLatestCheck(view: View, roundId: string): boolean {
   const group = resultGroups(view.lines);
   const starts = new Map<string, number>();
+  // a recheck of chosen items replaces no check's results, unless it is the round asked about (#1739)
+  const isRecheck = (id: string, r: RoundState) => r.def.kind === 'items' && id !== roundId;
+  const rechecks = new Set([...view.rounds].filter(([id, r]) => isRecheck(id, r)).map(([id]) => id));
   for (const [id, { n }] of view.rounds) {
+    if (rechecks.has(id)) continue;
     const check = group(id)!;
     starts.set(check, Math.min(starts.get(check) ?? n, n));
   }
   // An opening can merge before it has a plan. Only checks with a plan can replace the held batch's results.
-  for (const [id, { n }] of view.openings) {
+  for (const [id, { n, kind }] of view.openings) {
+    if (kind === 'items' && id !== roundId) continue;
     const check = group(id)!;
     const started = starts.get(check);
     if (started !== undefined && n < started) starts.set(check, n);
@@ -463,8 +468,9 @@ export const unitOf = (blocks: Map<string, number>, p: Piece) =>
   isItem(p) ? `block:${p.stage ?? 'check'}:${blocks.get(p.key)}` : p.key;
 
 /**
- * Which pieces a quick check samples: of everything the fast model passed (items it agreed with, and findings it let
- * stand), the round's share of them (`RoundDef.sample`, set when it started), chosen by hash from
+ * Which pieces a quick check samples: of what the fast model passed (ok items it agreed with, and findings it let
+ * stand; an open gap is always rechecked, not sampled), the round's share of them (`RoundDef.sample`, set when it
+ * started), chosen by hash from
  * the round's id rather than at random, so every PC draws the same sample whoever did the work. The sample is
  * known once every look and every fast answer is in; null means not known yet.
  */
@@ -535,6 +541,8 @@ function itemNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known
   if (!look) return known.result ? null : 'glance';
   if (!look.same) return flaggedNeed(r, facts, known);
   if (passUnwritten(r, look, known)) return 'glance';
+  // every open gap is rechecked on every check, never left to the sample (decisions.md: the check loop)
+  if (isOpenGap(look)) return known.sample ? null : 'sample';
   const inSample = sampled(r, facts, p.key);
   if (inSample === null) return 'wait';
   return inSample && !known.sample ? 'sample' : null;
@@ -561,7 +569,7 @@ function flaggedNeed(r: RoundState, facts: Map<string, PieceFacts>, known: Piece
 
 function findingNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known: PieceFacts): Need {
   const kind = r.def.kind;
-  if (kind === 'deep') return known.standard ? null : 'standard';
+  if (kind === 'deep' || kind === 'items') return known.standard ? null : 'standard';
   if (!known.fast) return 'fast';
   if (known.fast.stands !== true) return known.standard ? null : 'standard';
   // no spot check on what a first pass or a check of what was left out let stand

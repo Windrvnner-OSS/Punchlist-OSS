@@ -37,7 +37,7 @@ it('ties out and installs a pasted portfolio checklist even when some comparison
     const reviewed = resultValue(await PreviewChecklistImport.run(store, { layer: 'broad', text: lines.join('\n') }));
     expect(readList.mock.calls.map(([request]) => request.thorough)).toEqual([undefined, true]);
     expect(reviewed.items).toHaveLength(2_377);
-    expect(reviewed.items[0]).toEqual({ text: norm(questions[0]), section: HEADING });
+    expect(reviewed.items[0]).toEqual({ text: norm(questions[0]), section: HEADING, workstream: 'Other' });
     expect(reviewed.left).toEqual([{ line: 2_380, text: NOTE }]);
     expect(reviewed.duplicates).toEqual([{ a: 0, b: 2_376, inAgainst: false, why: 'Worded the same' }]);
     expect(reviewed.rewords.map(({ at }) => at)).toEqual([1, 2]);

@@ -3,8 +3,8 @@
 // The key comes from PUNCHLIST_AI_KEY or PUNCHLIST_AI_KEY_FILE (scripts/aiKey.mjs): an API key for claude or openai, or for
 // north the token from "Retrieve your token" at <your North>/developer. On claude only, .env is read too, as the live tests
 // do: it holds the Claude key, which must never go to another service. The address comes
-// from the control file (models.address), or PUNCHLIST_AI_ADDRESS. On claude every call goes to the light
-// model unless PUNCHLIST_LIVE_ROUTING=1. The key is never written anywhere.
+// from the control file (models.address), or PUNCHLIST_AI_ADDRESS. On claude the one question goes to the
+// fast model. The key is never written anywhere.
 import { spawnSync } from 'node:child_process';
 import { aiKey } from './aiKey.mjs';
 const BACKENDS = ['claude', 'north', 'openai'];
