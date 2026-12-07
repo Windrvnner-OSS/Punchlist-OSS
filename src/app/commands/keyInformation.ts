@@ -8,6 +8,7 @@ import { settled } from '../settled';
 import type { State } from '../state';
 import { EditDeal } from './deals';
 import { keyInformationMemory } from './keyInformationMemory';
+import { stoppedNow } from '../../backend/stopped';
 
 export const lookupTarget = z.object({ dealId: DealId.describe('The deal whose key information to look up') });
 
@@ -33,11 +34,17 @@ const appliedInput = lookupTarget.extend({
   ]).describe('The lookup reply or the reason it failed'),
 });
 
-async function readKeyInformation(services: Services, dealId: string): Promise<Result<KeyInformationResult>> {
+/** A lookup that a stop ended: not a provider failure, so it is neither logged nor written (#2009). */
+const STOPPED = Symbol('stopped');
+
+async function readKeyInformation(
+  services: Services, dealId: string,
+): Promise<Result<KeyInformationResult> | typeof STOPPED> {
   const { ai } = services;
   const result = await settled(() => ai.keyInformation?.(dealId)
     ?? Promise.resolve(fail({ kind: 'failed', message: 'Key information lookup is unavailable' })));
   if (result.ok) return result;
+  if (stoppedNow()) return STOPPED;
   const { error } = result;
   const message = 'cause' in error && error.cause ? `${error.message} (${error.cause})` : error.message;
   recordFailure(services.failures, { at: services.clock.now(), what: 'key information', id: dealId, cause: message });
@@ -70,10 +77,12 @@ export const RequestKeyInformation = define({
       expects: [],
       upserts: [],
       audit: [],
-      effect: async (services) => ({
-        command: ApplyKeyInformation.name,
-        input: { dealId, previousLookupAt: deal.keyInfoAt, outcome: await readKeyInformation(services, dealId) },
-      }),
+      effect: async (services) => {
+        const outcome = await readKeyInformation(services, dealId);
+        // #2009: a lookup the host's stop ended writes nothing: it stays due and is asked again
+        if (outcome === STOPPED) return null;
+        return { command: ApplyKeyInformation.name, input: { dealId, previousLookupAt: deal.keyInfoAt, outcome } };
+      },
     });
   },
 });

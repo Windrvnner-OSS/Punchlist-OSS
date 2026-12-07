@@ -7,6 +7,7 @@ import { setFindingStatus, reviewFinding, checkFinding } from '../../domain/tran
 import { ok, fail, notFound, rejected, invalid, type Result } from '../../domain/result';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { inSources } from '../citations';
+import { stoppedNow } from '../../backend/stopped';
 
 const Target = z.object({ dealId: DealId, findingId: FindingId });
 const live = (state: any, i: { dealId: string; findingId: string }): Finding | null => { const f = state.findings[i.findingId]; return f && f.dealId === i.dealId ? f : null; };
@@ -326,6 +327,8 @@ export const Reassess = define({
       dealId: f.dealId, upserts: [], audit: [],
       effect: async (services) => {
         const r = await settled(() => services.ai.reassess({ dealId, findingId }));
+        // #2009: a reassessment the host's stop ended writes nothing: the finding stays as it was
+        if (!r.ok && stoppedNow()) return null;
         return { command: 'ApplyReassessment', input: { dealId, findingId, requestOpId, from, result: r.ok ? r.value : { error: 'Couldn’t update the finding. Nothing was changed.' } } };
       },
     });
