@@ -800,8 +800,8 @@ torn line left by a stopped process stays a line of its own; blank lines are ski
 The oldest runs leave the totals once deleted.
 
 `punchlist usage --format json` returns the full runs and totals by model, call kind and run. Use `--deal` and
-`--since` to filter. Without `--deal`, the opened deal does not narrow the log. Damaged lines are reported
-separately from the totals. Calls with no token counts are marked `unreported`. If an append fails, the run and
+`--since` to filter. Without `--deal`, the opened deal does not narrow the log. Damaged lines and unreadable files are
+reported separately from the totals. Calls with no token counts are marked `unreported`. If an append fails, the run and
 its write error stay in memory until the folder runtime closes.
 
 ### Failure log
@@ -811,7 +811,8 @@ service error text passed to it verbatim, one JSON line per failure, in numbered
 PC's local folder, never in preferences.json. The usage log uses the same rotation (`src/backend/numberedLog.ts`).
 The files are limited to `debug.failureLogBytes` of UTF-8 (20 MB by default): a line that would take the newest file
 past half of that, or all of them past it, starts a new file and deletes the oldest. An oversized entry's error text
-is shortened at a code-point boundary. A damaged line is listed as it is, never dropped.
+is shortened at a code-point boundary. A damaged line is listed as it is, never dropped. A file that cannot be read is named in the list, and the
+other files are still listed.
 
 ### File fingerprint cache
 
