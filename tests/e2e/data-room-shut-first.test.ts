@@ -17,7 +17,13 @@ describe('a folder in the data room closed from the first indexing', () => {
       expect(r.at).toBeNull(); expect(r.unread).toEqual(['Legal D']);                                  // and says why, naming the folder                                                                          // so the check is not of everything
     } finally { open(); open = () => {}; }
     // it opens: the look at the deal's folders (as before a check) reads it, and the check is complete
-    expect(val(await A.backend.docs.freshen!(dealId))).toBe('running'); await until('the folder to be read', async () => { const p = await A.backend.docs.poll(dealId); return p.ok && p.value.done; }); await A.backend.idle();
+    expect(val(await A.backend.docs.freshen!(dealId))).toBe('running');
+    // The same 150 s window as this deal's first indexing: reading 120 documents on a loaded runner takes over 18 s.
+    await until('the folder to be read', async () => {
+      const progress = await A.backend.docs.poll(dealId);
+      return progress.ok && progress.value.done;
+    }, 150_000);
+    await A.backend.idle();
     const r2 = val(await A.backend.ai.checkAll!({ dealId })); await A.backend.idle();
     expect(recs(A, dealId).length).toBe(N_DOCS); expect(r2.at).not.toBeNull();
     await A.backend.close();
