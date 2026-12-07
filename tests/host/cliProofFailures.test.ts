@@ -27,8 +27,10 @@ test('a draft that fails is listed by the failures command with its cause', asyn
   await startTeam(pc, root, writeDataRoom(root));
   expect(done(await pc.json('failures'))).toEqual([]);
   const added = done(await pc.json('add', 'questions', '--text', 'PROOF-REFUSE: what is the lock-up?', '--deal', '1'));
-  await pc.json('draft', 'questions', '--question-id', added.id, '--deal', '1');
+  const drafted = done(await pc.json('draft', 'questions', '--question-id', added.id, '--deal', '1'));
+  expect(drafted).toMatchObject({
+    questionId: added.id, outcome: 'failed', error: expect.stringContaining('could not'),
+  });
   const failures = done(await pc.json('failures'));
-  expect(failures).toEqual([expect.objectContaining({ what: 'draft', id: added.id, cause: expect.any(String) })]);
-  expect(failures[0].cause.length).toBeGreaterThan(0);
+  expect(failures).toEqual([{ at: expect.any(String), what: 'draft', id: added.id, cause: drafted.error }]);
 }, processTimeout * 4);

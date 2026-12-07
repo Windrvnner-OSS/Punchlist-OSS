@@ -95,6 +95,18 @@ describe('the failure log in its own numbered files', () => {
     ]);
   });
 
+  it('names a listed file that is gone every time it is read, rather than leaving it out', () => {
+    const folder = memoryFolder();
+    folder.files.set('failures.1.jsonl', '');
+    folder.read = () => null;
+    expect(failureLog(folder as never).read()).toEqual([
+      {
+        at: '', what: 'unreadable failure log file', id: 'failures.1.jsonl',
+        cause: 'The file was gone when it was read',
+      },
+    ]);
+  });
+
   it('reports a write the folder refuses', () => {
     const folder = memoryFolder();
     folder.append = () => { throw new Error('The disk is full'); };

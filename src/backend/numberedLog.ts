@@ -89,8 +89,9 @@ export function numberedLog(local: NumberedFolder, prefix: string, cap: () => nu
           const read = texts[index];
           const where = index < generations.length - 1 ? ` (${nameOf(generation)})` : '';
           const name = nameOf(generation);
-          if (typeof read === 'object' && read) return { name, text: '', where, unreadable: read.unreadable };
-          return { name, text: read ?? '', where };
+          if (read === null) return { name, text: '', where, unreadable: 'The file was gone when it was read' };
+          if (typeof read === 'object') return { name, text: '', where, unreadable: read.unreadable };
+          return { name, text: read, where };
         });
       }
     },
