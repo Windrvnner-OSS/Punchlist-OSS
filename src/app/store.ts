@@ -930,7 +930,9 @@ export class Store {
     try {
       return await this.tryReply(command, input, { keep: kept });
     } catch (error) {
-      return fail({ kind: 'failed', message: 'That didn’t finish. Reload to see what was saved.', cause: errorText(error) });
+      return fail({
+        kind: 'failed', message: 'That didn’t finish. Reload to see what was saved.', cause: errorText(error),
+      });
     }
   }
 
@@ -1300,7 +1302,9 @@ export class Store {
     }, opts);
     if (op.state === 'pending') await this.recordCrashedWrite(op, e, opts.keep);
     const ids = [...new Set([...targets, ...op.targets])];
-    const error = { kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.' };
+    const error = {
+      kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.', cause: errorText(e),
+    };
     if (!opts.quiet && !opts.quietRefusal?.(error)) {
       this.toast('That didn’t finish ·', 'warn', this.noticeIntents.create('Reload', 'local', async () => {
         await this.reloadCrashedTargets(ids);

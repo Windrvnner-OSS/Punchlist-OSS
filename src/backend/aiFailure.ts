@@ -1,4 +1,5 @@
 import { control, SERVICE } from '../control';
+import type { FailureLog } from '../ports/failures';
 import { errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY } from './limits';
 
@@ -20,9 +21,11 @@ const shortFailure = (e: unknown, what: string) => {
  * The first tag stays. A thrown value that is not an object is returned as it is.
  */
 export function namedFailure(error: unknown, model: string): unknown {
-  if (typeof error !== 'object' || error === null) return error;
+  if (typeof error !== 'object' || error === null || !Object.isExtensible(error)) return error;
   const tagged = error as { provider?: string; model?: string };
-  if (tagged.provider === undefined) Object.assign(error, { provider: control.models.service, model });
+  if (tagged.provider === undefined && tagged.model === undefined) {
+    Object.assign(error, { provider: control.models.service, model });
+  }
   return error;
 }
 
@@ -39,3 +42,12 @@ export const failure = (e: unknown, what: string) => {
   const cause = causeOf(e);
   return fail<never>(cause === short.message ? short : { ...short, cause });
 };
+
+/**
+ * Keep a failure that was met and carried on from, so it is never lost (Decision: a failure keeps its reason). Does
+ * nothing when the failure log is off; a log that cannot be written never turns the failure into another one.
+ */
+export function keepFailure(log: FailureLog | undefined, what: string, id: string, error: unknown, at: string): void {
+  if (!control.debug.failureLog || !log) return;
+  log.record({ at, what, id, cause: causeOf(error) });
+}

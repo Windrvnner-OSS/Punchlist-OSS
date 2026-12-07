@@ -78,11 +78,14 @@ it.each(['bedrock', 'vertex'] as const)('keeps the %s sign-in when a model is fo
   expect(key.signedIn()).toBe(true);
 });
 
-it('keeps what the service said with the status of a refused request (Decision: a failure keeps its reason)', async () => {
+it('keeps what the service said with the status of a refused request', async () => {
   const key = tokenHolder({ token: 'fixture-key', waitMs: 0 });
-  const fetcher: typeof fetch = async () => Response.json({ message: 'The model is not enabled in this region' }, { status: 400 });
+  const fetcher: typeof fetch = async () => Response.json(
+    { message: 'The model is not enabled in this region' }, { status: 400 },
+  );
   const service = cloudClaudeService({
-    route: { provider: 'bedrock', region: 'us-west-2' }, address: 'https://cloud.example', key, models: MODELS, fetch: fetcher,
+    route: { provider: 'bedrock', region: 'us-west-2' }, address: 'https://cloud.example', key, models: MODELS,
+    fetch: fetcher,
   });
   await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toThrow(
     /said 400: .*The model is not enabled in this region/,

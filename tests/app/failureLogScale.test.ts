@@ -12,7 +12,7 @@ import { memRepo, disk } from '../adapters/memRepo';
 import { readFailures } from '../../src/app/failureLog';
 
 /** At the scale of a real log: 2,000 questions, the first 120 drafted, every one failing for its own reason. */
-it('keeps each failed draft’s own cause, with provider and model id, in its reason and in the failure log', async () => {
+it('keeps each failed draft’s own cause in its reason and in the failure log', async () => {
   const opts = { latency: [0, 0] as [number, number] };
   const causeOf = (n: number) => `claude (claude-haiku-5-5): HTTP 400: reason ${n}`;
   const failures = new MemoryFailures();
@@ -22,7 +22,10 @@ it('keeps each failed draft’s own cause, with provider and model id, in its re
   const ids = { next: (prefix: string) => `${prefix}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
   const draft = async ({ questionText }: { questionText: string }) => ({
     ok: false as const,
-    error: { kind: 'failed' as const, message: 'The documents could not be read', cause: causeOf(Number(questionText.split(' ')[1])) },
+    error: {
+      kind: 'failed' as const, message: 'The documents could not be read',
+      cause: causeOf(Number(questionText.split(' ')[1])),
+    },
   });
   const store = new Store({
     repo: memRepo(clock.now, disk()), ai: { ...mockAi(opts), draft: draft as never }, docs: mockDocuments(opts), fs: {},
@@ -31,7 +34,9 @@ it('keeps each failed draft’s own cause, with provider and model id, in its re
   await store.boot();
   await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
   const dealId = Object.keys(store.get().deals)[0];
-  for (let n = 0; n < 2000; n++) await store.dispatch(CreateQuestion, { dealId, text: `Question ${n} about the lock-up test.` });
+  for (let n = 0; n < 2000; n++) {
+    await store.dispatch(CreateQuestion, { dealId, text: `Question ${n} about the lock-up test.` });
+  }
   const questions = Object.values(store.get().questions).filter((q) => /^Question \d+ /.test(q.text)).slice(0, 120);
   const requested = [];
   for (const q of questions) {

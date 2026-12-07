@@ -74,7 +74,8 @@ describe('one batch of checklist items', () => {
     const { run } = agentOf({ outcome: 'failed', docs: [], cause });
     const out = await checkBatch(run, many);
     expect(out.size).toBe(43);
-    for (const r of out.values()) expect(r).toEqual({ kind: 'weak', why: `The documents could not be searched. (${cause})` });
+    const why = `The documents could not be searched. (${cause})`;
+    for (const r of out.values()) expect(r).toEqual({ kind: 'weak', why });
     await expect(findDocuments(run, { id: 'read', text: 'x' })).rejects.toThrow(cause);
   });
 

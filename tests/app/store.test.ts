@@ -339,6 +339,7 @@ describe('Store', () => {
     armed = true;                                                    // the journal entry is written, then the record write throws
     const r = await store.dispatch(CreateQuestion, { dealId, text: 'Half written', workstream: 'Legal' });
     expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatchObject({ kind: 'failed', cause: 'disk went away' });
     const t = store.get().ui.toasts.find((x) => x.text === 'That didn’t finish ·'); expect(t?.action?.label).toBe('Reload');
     const op = Object.values(store.get().ops).find((o) => o.command === 'CreateQuestion')!; expect(op.state).toBe('failed'); expect(op.error).toBe('disk went away');
     expect(Object.values(store.get().questions).length).toBe(0);

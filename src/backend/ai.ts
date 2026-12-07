@@ -53,6 +53,7 @@ import {
 } from '../domain/result';
 import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
+  FailureLog,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Finding, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
@@ -134,7 +135,7 @@ import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
-import { causeOf, failure, namedFailure } from './aiFailure';
+import { causeOf, failure, keepFailure, namedFailure } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor,
@@ -211,6 +212,8 @@ export interface AiDocs {
   notes?(dealId: string, docId: string): Promise<Result<SpeakerNote[]>>;
 }
 export interface AiOptions {
+  /** where a failure that was met and carried on from is kept */
+  failures?: FailureLog;
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> &
     Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit'>>;
@@ -828,6 +831,8 @@ export function nodeAi(o: AiOptions) {
     return lines;
   }
 
+  /** keep a failure the work carried on from, in the failure log */
+  const keptFailure = (what: string, id: string, error: unknown) => keepFailure(o.failures, what, id, error, clock());
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = async ({ kind, split: _split, unusable, ...input }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
@@ -1313,8 +1318,16 @@ export function nodeAi(o: AiOptions) {
           if (o.shared) await claim(dealId, todo.map(descriptionClaim));
           await Promise.all(todo.map(async (id) => {
             let r: Review | null = null; let fileId: string | undefined;
-            try { fileId = (await o.keeper.ensure(await o.docs.wanted(dealId, [id])))[id]; } catch (e) { if (unreachable(e)) throw e; }                      // could not be sent: a failed try for this one, and no other
-            if (fileId) { try { r = await review(at.get(id)!, fileId); } catch (e) { if (unreachable(e)) throw e; } }
+            try { fileId = (await o.keeper.ensure(await o.docs.wanted(dealId, [id])))[id]; } catch (e) {
+              if (unreachable(e)) throw e;
+              keptFailure('description', id, e);   // could not be sent: a failed try for this one, and no other
+            }
+            if (fileId) {
+              try { r = await review(at.get(id)!, fileId); } catch (e) {
+                if (unreachable(e)) throw e;
+                keptFailure('description', id, e);
+              }
+            }
             if (r) o.docs.describe!(dealId, id, r); else miss(id, at.get(id));
           }));
           for (const id of group) asked.delete(key(id));
@@ -2774,7 +2787,7 @@ export function nodeAi(o: AiOptions) {
     async dealBrief(dealId) {
       const all = await o.repo.list('finding', dealId);
       // findings that cannot be read are not an outage of the model service: the chat's catch-up goes on (#1017)
-      if (!all.ok) return fail({ kind: 'failed', message: all.error.message });
+      if (!all.ok) return fail({ kind: 'failed', message: all.error.message });   // kept as "failed": not an outage (#1017)
       const open = all.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; workstream: string; status: string; body: string[] }) })).filter((f) => f.status === 'open');
       if (!open.length) return ok({ paragraphs: [] });
       const key = open.map((f) => `${f.id}:${f.rev}`).join('|'); const had = briefs.get(dealId); if (had?.key === key) return ok({ paragraphs: had.paragraphs });       // nothing changed: not asked again
@@ -2883,7 +2896,11 @@ export function nodeAi(o: AiOptions) {
           const input: Ask = { kind: 'memoGroups', model: m.standard, system: JSON_ONLY, unusable, prompt };
           const reply = await askJson<{ risks?: unknown }>(input, ['risks']);
           groups = memoGroupRows(reply?.risks, ids);
-        } catch (e) { if (unreachable(e)) return failure(e, `${SERVICE} did not answer`); groups = []; }
+        } catch (e) {
+          if (unreachable(e)) return failure(e, `${SERVICE} did not answer`);
+          keptFailure('summary groups', dealId, e);
+          groups = [];
+        }
       }
       const byId = new Map(open.map((f) => [f.id, f]));
       const grouped = riskGroups(open.map((f) => ({ id: f.id, title: f.title, raisedAt: f.raisedAt ?? '' })), ratings, groups);
@@ -2906,7 +2923,10 @@ export function nodeAi(o: AiOptions) {
       const written = new Map<(typeof key)[number], RiskGroup>();
       // the write-ups go together, up to `limits.modelAtOnce` (askInOrder.ts, #1996)
       try { await askInOrder(key, writeUp, async (g, up) => { written.set(g, up); }, o.gate); }
-      catch (e) { if (unreachable(e)) return failure(e, `${SERVICE} did not answer`); }
+      catch (e) {
+        if (unreachable(e)) return failure(e, `${SERVICE} did not answer`);
+        keptFailure('summary write-ups', dealId, e);
+      }
       const risks: RiskGroup[] = grouped.map((g) => { const w = written.get(g); return { title: g.title, findings: g.findings, ...(w?.body?.length ? { body: w.body, sources: w.sources } : {}) }; });
 
       const facts = deal ? [deal.name, deal.counterparty, deal.product, deal.sector, deal.technology].filter(Boolean).join('; ') : '';
@@ -4731,7 +4751,7 @@ export function nodeAi(o: AiOptions) {
     /** the last batch failed because nobody is signed in to the model service, not because it is out of reach */
     signedOut?: boolean;
     noOwnerSince?: number;
-    /** what the last failed share said, kept for the check's refusal when this PC leaves (Decision: a failure keeps its reason) */
+    /** what the last failed share said, kept for the check's refusal when this PC leaves */
     lastCause?: string;
     left: boolean;
     /** this round was merged into another: the entry, and the epoch, this PC went on with there (#795) */
@@ -5397,7 +5417,13 @@ export function nodeAi(o: AiOptions) {
         }
         if (liveOpening(v)) { await sleep(poll); continue; }
         let b: Awaited<ReturnType<typeof begin>>;
-        try { b = await inLane(dealId, async () => begin(dealId, 'first', first ? (first = false, { x: c0.value, n: n0 }) : undefined)); } catch (e) { return failure(e, 'The first pass could not finish: the checklist results could not be saved'); }
+        try {
+          // `first` is spent when the lane runs this, not before: the lane may wait its turn
+          const firstGiven = () => (first ? (first = false, { x: c0.value, n: n0 }) : undefined);
+          b = await inLane(dealId, async () => begin(dealId, 'first', firstGiven()));
+        } catch (e) {
+          return failure(e, 'The first pass could not finish: the checklist results could not be saved');
+        }
         if (b.empty) return result(undefined);
         if (b.yielded || b.busy) continue;
         const R2 = (await look(dealId)).v.rounds.get(b.round!)!;
@@ -5538,7 +5564,10 @@ export function nodeAi(o: AiOptions) {
       if (R?.end?.kind === 'done') return ok(summaryOf(dealId, v, R));
       if (!R || R.end?.kind === 'abandoned') { if (mark) mark.stalled = true; return fail({ kind: 'failed', message: COULD_NOT }); }
       const st = mine.get(dealId);
-      if (st?.left && st.round === id) { if (!othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: id } }); return fail({ kind: 'failed', message: COULD_NOT, ...(st.lastCause ? { cause: st.lastCause } : {}) }); }
+      if (st?.left && st.round === id) {
+        if (!othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: id } });
+        return fail({ kind: 'failed', message: COULD_NOT, ...(st.lastCause ? { cause: st.lastCause } : {}) });
+      }
       // the model service has been out of reach for two minutes: the person is not kept waiting; the check carries on by itself, and how it ended is told then
       if (st && st.round === id && awayLong(st)) {
         keepNote(dealId, { round: id, kind });

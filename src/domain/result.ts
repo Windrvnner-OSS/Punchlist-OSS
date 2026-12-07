@@ -79,7 +79,11 @@ export const versionsOpen = (message: string, versionConflict: VersionConflict):
 export const signedOut = (message: string): Failure => ({ kind: 'rejected', message, reason: 'signedOut' });
 export const notFound = (message: string, recordId?: string): Failure => ({ kind: 'notFound', message, recordId });
 
-export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+export const errorText = (error: unknown) => {
+  if (error instanceof Error) return error.message;
+  const message = (error as { message?: unknown } | null)?.message;
+  return typeof message === 'string' ? message : String(error);
+};
 
 /** Keep a failed read on the exception path of a workflow that already handles throws. */
 export function resultValue<T>(result: Result<T>): T {

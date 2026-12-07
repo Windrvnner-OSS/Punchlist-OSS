@@ -91,6 +91,9 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
   deal folder.
 - **Start without existing data.** Add no compatibility, backfill, or migration code for pre-release data.
   Keep the schema version gate (docs/decisions.md, #1119).
+- **No error is thrown away.** A caught error is never dropped or swapped for fixed text. Keep the provider's name,
+  the model id and the provider's exact error text in CLI output, errors, logs and the failure log. Only UI screens,
+  never the CLI, may show a tidier, simpler message in its place, and the real error is still kept.
 - **Retry failed AI calls quietly.** Retry retryable failures and empty replies before showing an error, up to
   twice by default. The control file sets `limits.aiRetries`. An unreachable service follows its own recovery path.
 - **Send deal PDFs whole for AI analysis.** Send the original file so the model can read the pages directly.
@@ -166,7 +169,8 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
   A person decides anything that resolves or closes a record, and anything that changes a person's own edits or
   reviews. Big actions, including deletes, require approval first and keep their **Undo**.
   Deleting a deal asks twice and has no **Undo**.
-- Command output and help use en-US. Keep service names provider-neutral and the user's source text verbatim.
+- Command output and help use en-US. Keep the user's source text verbatim. Screens name services through the control
+  file; CLI output, errors and logs keep the provider's name and the model id.
 - Research prior art and follow patterns from proven products.
 
 ## How decisions are made
