@@ -45,7 +45,7 @@ function checkShared(shared: string | undefined): string {
   return prefix;
 }
 
-// 100 documents and 2,000 items make about 4,500 stand-in model calls: 3.8 to 4.2 s of CPU on a quiet machine, with no
+// 100 documents and 2,000 items make about 4,500 stand-in model calls: 3.8 to 4.6 s elapsed on a quiet machine, with no
 // waiting, against vitest's 5 s default. It passes its own deadline.
 const DEAL_SCALE_DEADLINE_MS = 20_000;
 
