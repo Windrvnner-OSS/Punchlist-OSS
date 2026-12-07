@@ -9,7 +9,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 ## Command-line interface
 
 - Decision: the old GUI is removed; the CLI is the app. (#1735)
-- Command text uses en-US. The configured service name and model-content label are provider-neutral.
+- Command text uses en-US. Screens show the configured service name and model-content label. CLI output, errors and
+  logs keep the provider name and model id.
 
 ## Deals and search
 
@@ -52,7 +53,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - Every question follows one path: answer it from what the firm already has, then send what can't be resolved to the counterparty. A question created in the app is submitted by the firm.
 - Changes taken from the Q&A log keep the old value and appear under Changed. `mark questions <numbers> --seen`
-  clears the mark on this PC until a later update (#1739).
+  clears the mark on this PC until a later update, which is told apart by its operation ID, never by its time (#1739).
 - `check answers` reports whether an answer addresses the question, with a reason.
 - `use drafts` marks a question Answered, or leaves it Closed. Closing the question never discards its draft.
 - A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then shows as failed, with its text kept for **Retry** (#22).
@@ -62,13 +63,18 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Draft all asks a question again whose last draft found nothing, so new documents reopen every no-answer question.
 - A failure keeps its reason: a failed draft stores why it failed (with what the service itself said) and every draft
   command and Draft all entry shows it.
-- `debug.failureLog` (off by default) keeps each failed draft and what the service said on this PC; `debug.failureLogBytes`
-  caps it and the oldest lines are trimmed once it is over. `punchlist failures` lists them.
+- Decision: No error is thrown away. Only UI screens, never the CLI, may show a tidier, simpler message in its place.
+- Decision: `debug.failureLog` is on by default and keeps reported service error text verbatim on this PC for
+  `punchlist failures`. The log drops the oldest entries first at `debug.failureLogBytes` (20 MB of UTF-8 by default,
+  the same byte limit as the usage log) and shortens error text at code-point boundaries if one entry cannot fit.
+- Decision: The failure log is kept in its own log file, not in preferences.json. It uses numbered files in this PC's
+  local folder, rotated like the usage log.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
 - Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
   documents say. When a response is drafted, a model searches the Q&A log among questions marked Answered or
-  Closed that have a response (#1571). Before writing a new gap question, the model instead searches open questions
-  (#1961). The model sees questions by
+  Closed that have a response (#1571). Before writing a new gap question, the model instead searches
+  every question in the log that is not already linked to an item or finding or in two versions, whatever its
+  status or response (#1961). The model sees questions by
   permanent ids, never their numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming
   an earlier response's id is dropped with the source only it cited (#286, #1105).
 - A typed response, or one taken from a conversation, doesn't change the status; a person marks the question Answered.
@@ -166,10 +172,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - An outside advisor's report is vetted work and one of the first places to look for an issue or a question, in checks, rechecks, chat, Q&A drafts, and the memo. It is a basis for the app's own work, neither settled nor weighed above the documents themselves. Where the documents it covers are in the data room, it is checked against them; a document an advisor reviewed that is not in the data room is not a gap or a finding on its own.
 - Title, workstream, and detail stay editable; a finding has no next step. The fast model fills in the
   workstream from the firm's list only, or leaves it blank.
-- The workstreams are Technical, Legal, Commercial, Financial, Structure, Insurance, Tax, Regulatory & permits, Real estate, HR & benefits, IT & cyber, Antitrust & FDI, Compliance, and Environmental & social. A firm can set its own in `firm.workstreams`, and a record keeps a workstream that was taken off the list.
-- Decision: workstreams come from the checklist at least partially: a gap's or blank finding's workstream is the
-  firm-list workstream whose name matches its item's subsection, else section, else blank, and never overrides
-  a person's value.
+- The workstreams are Technical, Legal, Commercial, Financial, Structure, Insurance, Tax, Regulatory & Permits, Real Estate, HR & Benefits, IT & Cyber, Antitrust & FDI, Compliance, Environmental & Social, and Other, the catch-all for a checklist item that fits none of the others. A firm can set its own in `firm.workstreams`, and a record keeps a workstream that was taken off the list.
+- Decision: workstreams come from the checklist: a gap's or blank finding's workstream is the firm-list workstream
+  whose name matches its item's subsection, else section, else the workstream the checklist import matched to the
+  item, else blank, and never overrides a person's value.
 - `import issues` imports a file (PDF, Word, or email) or supplied text into Findings. `--preview` pages every point
   and its destination without attaching the source. A point joins a finding it repeats or becomes its own finding.
   Points on findings in two versions wait while the rest import (#1229, #1739).
@@ -177,7 +183,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   list (#410, #1739).
 - A finding read returns the checklist item that raised it and questions about the finding or item. `add questions`
   links to both while the finding is open and its item is on (#2). It uses the finding's workstream, or the
-  checklist heading match when the model left the workstream blank (#1960).
+  item's workstream (heading match, else the import's match) when the model left the workstream blank (#1960).
 - A file attached on a finding goes with the next message only.
 - Decision: A sent file offers **Add to Sources** only in a live finding's chat while it is not among its sources
   (#1739).
@@ -198,7 +204,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `import items` takes pasted text, a Word, RTF, OpenDocument text (`.odt`), or plain text file,
   or the exported Excel template (#1393, #118, #1739, #1896).
   The model reads every line unless the preview recognizes the template without worksheet options or the caller
-  maps the columns. Omitted lines from a model read are listed for `--bring-in`.
+  maps the columns. Omitted lines from a model read are listed for `--bring-in`,
+  numbered as the worksheet's own rows for a worksheet (#1739).
   A line brought in comes in exactly as written, its bullet or number included. The app keeps every item's wording
   as written and stores every line the model reads with its edge spaces and tabs. Here accuracy comes
   before cost: the standard model reads the whole list in one call and names each line's kind by a handle that no line's
@@ -240,10 +247,22 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
 - Each list in the master checklist is its own shared record. Bringing a list in adds its items to every deal that uses it and is not marked Closed. A deal's items are append-only; swapping a list asks first when items would be turned off.
 - Decision: `--remove` and `--use-reword` take positions from the held checklist preview. A rewording previously
-  accepted for the same list is offered again. Apply refuses if the list or General wording used for a removal changed.
+  accepted for the same list is taken again. Apply refuses if the list or General wording used for a removal changed.
   When General has two versions, duplicate checks use only the items both versions hold (#56, #1739).
 - Decision: A worksheet preview accepts `--sheet`, `--header-row`, and `--columns`. Repeat checks and wording
   suggestions can be disabled with `--ask-same false` and `--ask-reword false` (#1739).
+- Decision: Bringing in a checklist asks the model, in the import review on every path, which workstream each item
+  belongs to, and the preview shows it. An item whose subsection, else section, names a workstream exactly, or whose
+  wording and headings the list already holds with a workstream, is not asked. An item the model judged and left
+  unplaced, or placed off the list, gets Other when the list has it, else stays blank. An item no reply answered
+  stays blank and the preview says so. A part that fails is asked again like every model call before it counts;
+  the matches of the parts that answered are kept and the items of the part that still failed are listed as missed.
+  Importing the same list again keeps a stored match and gives a deal item with
+  no workstream the list's, with Undo; it never changes one a deal item has (#1739).
+- Decision: A reworded checklist item keeps both wordings, so importing the original wording again matches the
+  stored item and adds no duplicate: a rewording taken when the list was last brought in is taken again whatever is
+  chosen now (#1739).
+- Decision: A default checklist's sections use the workstream names.
 - `add unresolved` keeps a chosen link with its exact question and point, and writes it only if both are unchanged
   at commit (#88).
 - Decision: before a gap question is created, the model searches the Q&A questions and checks whether one already asks it.
@@ -419,7 +438,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   default and least there (a most only for a percentage, a file name length, or a time: a timer holds
   at most 2,147,483,647 ms): batches (`limits.checklistBatch`,
   `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
-  `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`);
+  `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`, `modelAtOnce`);
   retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`,
   `recordTries`, `busyTries`,
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
@@ -428,7 +447,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes
   (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits and timers that only poll
   stay in the code.
-- The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MB, at least
+- The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
@@ -486,6 +505,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   in a log kept on each PC; nothing is estimated and no price is applied. (#1739)
 - Decision: Token logging has one switch in the control file, `debug.usageLog`, on by default. Off, no run is written to
   the log. (#1739)
+- Decision: The check agent's runs and the deal memo's risk write-ups go together, up to `limits.modelAtOnce` (default 4)
+  at a time on each PC; what each run found is written in order. The standard model's reads of cited documents stay one
+  at a time. (#1996)
+- Decision: A busy reply from any model connector halves the limit once for a burst of replies and holds new runs back for
+  the wait the service named (at most a minute, else 2 seconds); after 25 runs with no busy reply the limit rises by one,
+  no more than once a minute, back up to `limits.modelAtOnce`. (#1996)
 - Decision: The usage log (`debug.usageLogBytes`, 20 MB, numbered files) and the file fingerprint cache
   (`limits.fingerprintBytes`, 100 MB) each have one global cap per PC and drop the oldest entries first; synced and
   undo records and damaged-file copies are never trimmed, and entries are stored shorter with every field kept. (#1739)
@@ -597,7 +622,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   tests fail rather than skip. A plain test run still skips them without LibreOffice (#85).
 - The required GitHub checks (`check`, `cli-windows` and `pr-body-attribution`) and an adversarial review gate merging.
   The local `npm run check:all` is optional (#710, #718).
-- The optional offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
+- Decision: the built program includes both meaning search models and their licenses. The build downloads them once,
+  verifies them against checksums, and fails if they are missing or wrong (#1739).
+  Builds that share the download folder leave each other's working folders alone, except one older than an hour,
+  which counts as abandoned.
+- Offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
   on Arm are outside the supported and tested target (#1823).
 - Set organization name, model provider and shared settings in `src/control.ts` before building the program.
 
@@ -681,8 +710,21 @@ decisions. Beyond it, these rules apply:
 - Decision: Deal memory uses the same structure on every deal, with one Markdown topic file per named entry (#1739).
 - Decision: The parties topic records every party and its role as structured Markdown. It is the first part of the
   always-loaded deal context and is included in full in check and draft prompts (#1739).
+- Decision: A check item that names no party concerns the target. A document about another party does not satisfy an
+  item about the target (#1739).
+- Decision: A check shows both its stages the deal's parties and this scope rule. The model labels the party each cited
+  place is about. Code decides whose documents count: every target, and nothing is enforced for an item that mentions
+  another party. An "ok" whose cited places are all about another party than those becomes a gap whose reason names those documents and their
+  parties; the same holds for a finding raised only from such documents. A place the model gave no label at all is
+  asked again; a label of none, or off the list, stands (#1739).
+- Decision: With the deal parties known, the fast look and the check agent name the documents an "ok" rests on, each
+  with the party it is about, so the party check runs on every item and not only on the sampled ones. An "ok" with
+  no label is sent to the standard model (#1739).
 - Decision: When a deal is first ingested, the app looks up its key information like a checklist item (it searches
   for the sponsor, the parties and the deal details) and fills the deal parties file from what it finds (#1739).
+- Decision: A party is one line in the parties topic, found by its name (capitals and accents ignored, spaces count).
+  All its roles are on that line, written "Sponsor / Buyer"; the check reads each role. A role the key-information
+  lookup finds for a listed party joins its line with the source and nothing written is removed (#1739).
 - Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the
   check, so the person sees one flow. The CLI keeps them as separate commands (#1739).
 
@@ -713,3 +755,5 @@ These decisions are built and wait to be confirmed:
   for its length (#1147).
 - A text or CSV file is decoded by its byte-order mark (UTF-8 or UTF-16); with none, as UTF-8, else Windows-1252.
   A plain-text list (.txt, .text, .md) is read the same way (#382).
+- The check summary reports the checklist's size (`checklistItems`) apart from the items and findings the round went
+  over (`itemsInRound`, `findingsInRound`); an item that has a finding is checked through that finding.

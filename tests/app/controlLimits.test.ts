@@ -31,6 +31,7 @@ const BATCHES: Limit[] = [
   ['limits.describeAtOnce', 4, 1, null],
   ['limits.sameAtOnce', 4, 1, null],
   ['limits.folderAtOnce', 3, 1, null],
+  ['limits.modelAtOnce', 4, 1, null],
   ['limits.checklistBatch', 120, 10, null],
   ['limits.sameBatch', 3000, 100, null],
   ['limits.issuesBatch', 400, 10, null],

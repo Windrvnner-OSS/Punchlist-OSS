@@ -11,11 +11,12 @@
  */
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { withJoinedShared, type ModelService, type ReportUse } from './service';
-import type { SignInToken } from './signInToken';
+import { callSignal, type SignInToken } from './signInToken';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
-import { busy, requestAborted, retryDroppedRequest } from './requestRetry';
+import { modelGate } from './modelGate';
+import { busy, requestAborted, retryAfterMs, retryDroppedRequest } from './requestRetry';
 import { storable } from './modelDocuments';
 
 /** the current Claude models for the three tiers (the control file can pass others in `models`) */
@@ -73,14 +74,15 @@ const replyDropped = (error: unknown) => error instanceof TypeError && error.mes
 
 function requestRetries(timeoutMs: number): Middleware {
   return async (request, next, { options }) => {
-    const deadline = AbortSignal.timeout(timeoutMs);
-    const signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
     const method = request.method ?? 'GET';
+    const deadline = callSignal(timeoutMs, method);
+    const signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
     const inference = method === 'POST' && options?.path === '/v1/messages';
     const readInsideAttempt = inference || method === 'GET' || method === 'DELETE';
     try {
       return await untilAbort(signal, async () => {
         const response = await next({ ...request, signal });
+        if (busy(response.status)) modelGate.throttled(retryAfterMs(response.headers.get('retry-after')));
         if (response.ok && response.body && readInsideAttempt) return finishRead(response);
         return response;
       });

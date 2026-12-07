@@ -45,3 +45,25 @@ it('fences the source label in a checklist retry reason', async () => {
   const prompt = checkPrompt('these documents', [item], false, new Map([[item.id, { why: why! }]]));
   expectFencedEvidence(prompt, doc, `${doc}, p. 1`);
 });
+
+it('asks for the party each cited place is about only when a scope rule is given', () => {
+  const items = [{ id: 'item', text: 'Insurance coverage and claims history' }];
+  const rule = 'The target is Northwind Freight Ltd. A document about another party does not satisfy it.';
+  const scoped = checkPrompt('these documents', items, false, undefined, rule);
+  expect(scoped).toContain(rule);
+  expect(scoped).toContain('"about"');
+  expect(scoped).toMatch(/finding.s "sources".*"about"/);
+  const plain = checkPrompt('these documents', items, false);
+  expect(plain).not.toContain('"about"');
+  expect(checkPrompt('these documents', items, true)).not.toContain('"about"');
+});
+
+it('has the quick look name the documents it rests on, each with its party, when a scope rule is given', () => {
+  const items = [{ id: 'item', text: 'Insurance coverage and claims history' }];
+  const rule = 'The target is Northwind Freight Ltd. A document about another party does not satisfy it.';
+  const quick = checkPrompt('these documents', items, true, undefined, rule);
+  expect(quick).toContain(rule);
+  expect(quick).toContain('"where": [{"doc": "its id", "about"');
+  expect(quick).not.toContain('"page"');
+  expect(quick).not.toContain('Add "where"');
+});

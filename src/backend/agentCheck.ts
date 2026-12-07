@@ -19,16 +19,22 @@ interface CheckRun {
   agent: { check(question: CheckQuestion): Promise<Checked> };
   model: string;
   dealId: string;
+  /** the deal's party scope rule (partyScope.ts), put in the message the agent is asked */
+  scope?: string;
+  /** keeps why a run carried on after an error, such as a correction that failed after items were answered */
+  kept?: (cause: string) => void;
 }
 type Trail = { q: string; n: number }[];
 export type BatchResult =
-  | { kind: 'ok' | 'finding'; where: Source[]; trail: Trail }
+  | { kind: 'ok' | 'finding'; where: Source[]; trail: Trail; labels?: { doc: string; about: unknown }[] }
   | { kind: 'gap'; need?: string; trail: Trail; read: string[]; closed?: string[]; unread?: string[] }
   | { kind: 'weak'; why: string };
 
 const ASK = 'Check each of these checklist items, each with its id, against the data room. Find the documents that '
   + 'settle each one yourself, and read a document before you cite it.';
 const FAILED = 'The documents could not be searched.';
+/** the failure's words, with the service's own text beside them when the run kept it */
+const failedWhy = (done: Checked) => (done.cause ? `${FAILED} (${done.cause})` : FAILED);
 const NO_PLACE = 'The places it named could not be opened.';
 
 /** the question for a batch: its items by id; the deal's own tools are the agent's */
@@ -36,7 +42,7 @@ const questionFor = (run: CheckRun, items: CheckedItemText[]): CheckQuestion => 
   deals: [run.dealId],
   withDeal: false,
   model: run.model,
-  message: `${ASK}\n\n${asData(items.map(checkLine).join('\n'))}`,
+  message: `${ASK}\n\n${asData(items.map(checkLine).join('\n'))}${run.scope ? `\n\n${run.scope}` : ''}`,
   about: '',
   history: '',
   must: {},
@@ -53,15 +59,16 @@ function resultOf(done: Checked, id: string): BatchResult {
   });
   if (!got || got.result === 'gap') return gap(got?.need || undefined);
   if (!got.where.length) return { kind: 'weak', why: NO_PLACE };
-  return { kind: got.result, where: got.where, trail: done.trail };
+  return { kind: got.result, where: got.where, trail: done.trail, labels: got.labels };
 }
 
 /** a batch of items checked; throws only when the service cannot be reached */
 export async function checkBatch(run: CheckRun, items: CheckedItemText[]): Promise<Map<string, BatchResult>> {
   const done = await run.agent.check(questionFor(run, items));
   const out = new Map<string, BatchResult>();
+  if (done.cause && done.outcome !== 'failed') run.kept?.(done.cause);
   for (const it of items) {
-    out.set(it.id, done.outcome === 'failed' ? { kind: 'weak', why: FAILED } : resultOf(done, it.id));
+    out.set(it.id, done.outcome === 'failed' ? { kind: 'weak', why: failedWhy(done) } : resultOf(done, it.id));
   }
   return out;
 }
@@ -86,7 +93,8 @@ export async function findDocuments(
 ): Promise<string[]> {
   const question = questionFor(run, [request]);
   const done = await run.agent.check({ ...question, message: `${lead}\n\n${asData(checkLine(request))}` });
-  if (done.outcome === 'failed' && !done.docs.length) throw new Error(FAILED);
+  if (done.outcome === 'failed' && !done.docs.length) throw new Error(failedWhy(done));
+  if (done.cause) run.kept?.(done.cause);
   // a document it chose but could not open stays among them: the read that follows then fails on it, and a document
   // that is not there is never taken for one that says nothing
   return [...done.docs, ...done.unread];

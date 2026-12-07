@@ -199,3 +199,36 @@ it('fails a request at once after the token ran out when no renewal is expected'
   await expect(holder.withRequest(new AbortController().signal, () => holder.get()))
     .rejects.toMatchObject({ signedOut: true });
 });
+
+it('still counts as signed in, and keeps its revision, while its access token is renewed', async () => {
+  let clock = 0;
+  const holder = tokenHolder({ waitMs: 0, now: () => clock });
+  const signin = hostSignIn({ holder, apiKey: true, validate: async () => ok(undefined) });
+  holder.set('first', { kind: 'sso', expiresAt: 1000 });
+  holder.expectRenewal(true);
+  const before = holder.revision();
+  clock = 2000;
+  expect(holder.signedIn()).toBe(false);
+  expect(await readSignIn(signin)).toMatchObject({ value: { signedIn: true } });
+  // a renewal of the same sign-in is not a new sign-in: the revision stays, so the session is not loaded again
+  holder.set('second', { kind: 'sso', expiresAt: 9000, renewed: true });
+  expect(holder.revision()).toBe(before);
+  expect(await readSignIn(signin)).toMatchObject({ value: { signedIn: true } });
+  holder.set('third', { kind: 'sso', expiresAt: 20000 });
+  expect(holder.revision()).toBe(before + 1);
+});
+
+it('lets a request wait for the first renewal of a sign-in saved on this PC', async () => {
+  const holder = tokenHolder({ waitMs: 0 });
+  const signin = hostSignIn({ holder, apiKey: true, validate: async () => ok(undefined) });
+  holder.expectRenewal(true);
+  expect(await readSignIn(signin)).toMatchObject({ value: { signedIn: true } });
+  const arrived = holder.withRequest(new AbortController().signal, () => holder.get());
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(holder.waiting()).toBe(true);
+  holder.set('renewed', { kind: 'sso', expiresAt: Date.now() + 60_000, renewed: true });
+  await expect(arrived).resolves.toBe('renewed');
+  holder.expectRenewal(false);
+  expect(await readSignIn(signin)).toMatchObject({ value: { signedIn: true } });
+});

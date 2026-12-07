@@ -117,6 +117,9 @@ const REPLIES: Reply[] = [
   // a checklist's quick looks: no item needs rewording and no two ask for the same thing
   [has('so each should say plainly one thing that must be true'), () => ({ items: [] })],
   [has('are being brought in; the others are already listed'), () => ({ pairs: [] })],
+  // every checklist item is a Legal one
+  [has('Which workstream does each item belong to?'), (c) => ({
+    items: [...c.prompt.matchAll(/^\[(W\d+)\] /gm)].map((m) => ({ n: m[1], workstream: 'Legal' })) })],
   [has('due diligence checklist for project-finance deals was pasted or imported'), readList],
   [has('Rate each of these open findings'), (c) => ({
     ratings: [...new Set(c.prompt.match(/\bf_[0-9A-Z]{26}\b/g) ?? [])].map((id) => ({ id, rating: 'High' })) })],
@@ -145,6 +148,8 @@ const REPLIES: Reply[] = [
     return { paragraphs: [id ? `One finding matters most: {the lock-up differs|${id}}.` : 'Nothing is open.'] };
   }],
   [has('Identify the deal\'s key information from these documents.'), readKeyInformation],
+  // a question that carries the refusal marker is answered with something that is no answer, so its draft fails
+  [has('PROOF-REFUSE'), () => 'The service cannot answer that.'],
   // a draft first looks through the Q&A log for earlier responses; the proof's log has none to offer
   [systemHas('looking through a deal\'s Q&A log'), (c) => (c.prompt.includes('You searched Q&A')
     ? { text: 'None.' } : { tool: 'search', what: 'qa', query: 'earlier' })],

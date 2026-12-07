@@ -26,6 +26,10 @@ export function appendMemoryLine(text: string, line: string): string {
 }
 
 const ROLE_SEPARATOR = ': ';
+const ROLES_JOINER = ' / ';
+
+/** A party holds all its roles on one line, written "Sponsor / Buyer" (#1739). */
+export const partyRoles = (role: string): string[] => role.split(ROLES_JOINER).map((one) => one.trim()).filter(Boolean);
 const NOTE_SEPARATOR = ' — ';
 
 /** Refuse values that the editable bullet format cannot read back as written (#1739). */
@@ -51,4 +55,15 @@ export function parseParty(line: string): { role: string; name: string } | undef
   const note = line.indexOf(NOTE_SEPARATOR, nameStart);
   const name = line.slice(nameStart, note < 0 ? undefined : note);
   if (role.trim() && name.trim()) return { role, name };
+}
+
+/** The same bullet with one more role and the note's new source; the written text is otherwise untouched (#1739). */
+export function withPartyRole(line: string, role: string, source: string): string {
+  const colon = line.indexOf(ROLE_SEPARATOR, 2);
+  const withRole = line.slice(0, colon) + ROLES_JOINER + role + line.slice(colon);
+  const noteAt = withRole.indexOf(NOTE_SEPARATOR, colon + ROLES_JOINER.length + role.length + ROLE_SEPARATOR.length);
+  if (noteAt < 0) return `${withRole}${NOTE_SEPARATOR}${source}`;
+  // Only a whole repeat of the proposal's references is skipped, so a "; " inside a name never splits one (#1739).
+  const note = `; ${withRole.slice(noteAt + NOTE_SEPARATOR.length)};`;
+  return note.includes(`; ${source};`) ? withRole : `${withRole}; ${source}`;
 }

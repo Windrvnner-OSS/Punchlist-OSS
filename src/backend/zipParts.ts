@@ -15,7 +15,7 @@ export interface ZipPackage { entries: Entry[] }
  */
 export class UnzipTooLarge extends Error {
   constructor(readonly limit: number) {
-    super(`the file unpacks to more than ${limit / 1024 / 1024} MB, the most the app unpacks (limits.unzippedMB)`);
+    super(`the file unpacks to more than ${limit / 1024 / 1024} MiB, the most the app unpacks (limits.unzippedMB)`);
   }
 }
 

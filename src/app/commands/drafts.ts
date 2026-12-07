@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { define } from '../command';
 import { Question, QuestionId, DealId, Source, wordingHash , localYmd, Finding } from '../../domain/model';
 import { setResponse, setQuestionStatus, isDraftStale } from '../../domain/transitions';
-import { ok, fail, notFound, rejected } from '../../domain/result';
+import { failureText, ok, fail, notFound, rejected } from '../../domain/result';
 import { changedElsewhere } from '../changedElsewhere';
 import { DRAFT_ENDED, endedError } from '../draftEnded';
 import { recordFailure } from '../failureLog';
@@ -22,7 +22,7 @@ const TOO_LONG = 'The drafted response is longer than one cell holds, so it was 
 
 /** Keep a failed draft's cause in the failure log (when on); says so if the log itself could not be written. */
 function logDraftFailure(services: Services, questionId: string, cause: string): string {
-  const kept = recordFailure(services.local, { at: services.clock.now(), what: 'draft', id: questionId, cause });
+  const kept = recordFailure(services.failures, { at: services.clock.now(), what: 'draft', id: questionId, cause });
   return kept.ok ? '' : ` (the failure log could not be written: ${kept.error.message})`;
 }
 
@@ -44,10 +44,6 @@ function liveQuestion(state: any, input: { dealId: string; questionId: string })
   if (!q || q.dealId !== input.dealId) return null;
   return q;
 }
-
-/** A failure's words with what the service itself said, so that a failed draft says why. */
-const failureText = (error: { message: string; cause?: string }) =>
-  (error.cause ? `${error.message} (${error.cause})` : error.message);
 
 /** Draft from Documents is offered, and RequestDraft accepts, only an open question with text. */
 export const canRequestDraft = (q: Question) => q.status === 'open' && !!q.text.trim();

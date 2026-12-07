@@ -8,6 +8,10 @@ const edited = (change: (c: Record<string, Record<string, unknown>>) => void): C
 };
 
 describe('the control file', () => {
+  it('enables the failure log with a 20 MB cap by default', () => {
+    expect(control.debug).toMatchObject({ failureLog: true, failureLogBytes: 20_000_000 });
+  });
+
   it('defaults_to_medium_meaning_search', () => {
     expect(control.search).toMatchObject({ meaningSearch: true, meaningModel: 'medium' });
   });
@@ -104,7 +108,7 @@ describe('the control file', () => {
     expect(checkControl(edited((c) => { c.timings.folderIdle = tooLong; }))).toEqual([]);
   });
 
-  it('ships the unzipped-size guard at 100 MB, any whole number of MB from 1 up', () => {
+  it('ships the unzipped-size guard at 100 MiB, any whole number of MiB from 1 up', () => {
     expect(control.limits.unzippedMB).toBe(100);
     for (const value of [1, 1000, 5000]) {
       expect(checkControl(edited((c) => { c.limits.unzippedMB = value; }))).toEqual([]);
@@ -249,7 +253,7 @@ describe('the control file', () => {
   });
 
   it("takes the firm's workstreams as short one-line names, each once, never the list's own \"No workstream\"", () => {
-    expect(control.firm.workstreams).toContain('Structure'); expect(control.firm.workstreams).toHaveLength(14);
+    expect(control.firm.workstreams).toContain('Structure'); expect(control.firm.workstreams).toHaveLength(15);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Legal', 'legal']; }))).toEqual(["firm.workstreams lists 'legal' twice."]);
     expect(checkControl(edited((c) => { c.firm.workstreams = []; }))).toEqual(['firm.workstreams must list 1 to 40 entries.']);
     expect(checkControl(edited((c) => { c.firm.workstreams = ['Legal', 'No Workstream']; }))[0]).toMatch(/must not list 'No Workstream'/);

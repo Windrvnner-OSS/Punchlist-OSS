@@ -34,9 +34,13 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   `LookUpKeyInformation` uses the check agent to select documents for a standard-model read. It appends parties
   only when their citations are verified and appends deal details without replacing existing text. The private
   apply command checks the deal's current memory and puts both topics and any header fills in one Undo.
+  Party scoping (`src/backend/partyScope.ts`): the check's stages are told the target and the scope rule, each cited
+  place carries the party its document is about, and `check()` turns an "ok" resting only on another party's documents
+  (or a finding raised only from them) into a gap that names them. The fast look and the check agent name the
+  documents an "ok" rests on with the party of each, so the same check runs on their answers.
 - Every record has a revision number, `rev`, that only increases. A write must name the `rev` it read, or it is refused as a conflict.
 - Text keeps its line breaks; a spreadsheet cell's line break is stored as one "\n". Dates are `YYYY-MM-DD` or empty, and timestamps are full ISO 8601.
-- Records keep any fields that the current build does not recognize. A record from a newer schema than `CURRENT_SCHEMA` is read-only. A record and the journal line that carries it are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`), so only records with a newer field, such as a draft's citation boundary, are read-only to an older build.
+- Records keep any fields that the current build does not recognize. A record from a newer schema than `CURRENT_SCHEMA` is read-only. A record and the journal line that carries it are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`), so only records with a newer field, such as a draft's citation boundary or a Q&A log update's operation ID, are read-only to an older build.
 - Status and response changes go only through `src/domain/transitions.ts`, which commands call.
   A person's changes go through commands.
   A person decides anything that resolves or closes a record, and anything that changes their own edits or reviews.
@@ -45,21 +49,27 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
 
 ## The Store and commands
 
-Everything that changes a record is a command (`src/app/command.ts`, `src/app/commands/`). `COMMANDS` (`src/app/commands/all.ts`) is the one list of commands. Every command must be in it. The Store fills its own lookup from it (and adds **Undo**), because it finds follow-up commands and retries by name, and passes the lookup to each plan as `PlanCtx.commands`, which is how **Undo** finds the inverse command. A test builds a Store from the list by default. A command has:
+Everything that changes a record is a command (`src/app/command.ts`, `src/app/commands/`). `COMMANDS`
+(`src/app/commands/all.ts`) is the one list of commands. Every command must be in it. The Store fills its own lookup
+from it (and adds `undo`), because it finds follow-up commands and retries by name, and passes the lookup to each plan
+as `PlanCtx.commands`, which is how `undo` finds the inverse command. A test builds a Store from the list by default.
+A command has:
 
 - A one-line `description` of what it does for a person
 - An input schema in which every field, nested ones included, has a `.describe(...)`; `inputSchemaOf` (`src/app/commandSchema.ts`) generates its JSON Schema
 - `confirms` says whether the hosted command needs approval before it can write, with the conditions in the entry's
   documentation. A confirmation can name affected records and include an impact report.
 - A `targets` function that names the records it writes
-- A pure `plan` function that returns either a rejection or the result: the writes, the history entries, an inverse command for **Undo**, a message, and an optional effect
+- A pure `plan` function that returns either a rejection or the result: the writes, the history entries, an inverse
+  command for `undo`, a message, and an optional effect
 
 `Store.dispatch` (`src/app/store.ts`) handles a command in this order:
 
 1. It validates the input.
 2. It waits behind any earlier operation on the same records.
 3. It plans against the current state, and refuses writes to records that are in two versions or that come from a newer build.
-4. It records the operation as pending in the journal: the undo journal kept on each PC, which holds operations for **Undo** and for recovering interrupted work.
+4. It records the operation as pending in the journal: the undo journal kept on each PC, which holds operations for
+   `undo` and for recovering interrupted work.
 5. It commits the writes in one repository transaction. A plan can also list records it only read (`expects`); the transaction is refused if one has changed since.
 6. It settles the journal entry.
 7. Only then does it apply the result to the state.
@@ -68,9 +78,9 @@ There is no optimistic state. The Store only applies a change once the repositor
 are read and applied in batches, with one state publication per batch.
 
 - Work that needs a service after the commit, such as an AI call, is an effect whose only output is a follow-up command, for example `RequestDraft` followed by `ApplyDraft`. A late result is dropped when it is planned, because it names the request it answers. A draft that can't be written yet is kept and retried, never dropped (`Store.waitReply`).
-- **Undo** runs the stored inverse command as a normal operation, and is refused if the records have changed since.
+- `undo` runs the stored inverse command as a normal operation, and is refused if the records have changed since.
 - Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that
-  failed. Operations that a crash left pending are offered with **Retry** and **Discard**. **Retry** waits for other
+  failed. Operations that a crash left pending are offered with `retry` and `discard`. `retry` waits for other
   saves, loads its target records, and checks their original revisions.
   It validates the recorded input against the command schema without rewriting it and reuses the interrupted entry
   with its current journal revision until the result is durable.
@@ -103,7 +113,7 @@ are read and applied in batches, with one state publication per batch.
   by path and links its table to the deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
   a checklist reading and a review that includes selected omissions, or that prepares a worksheet's manually
   chosen columns. A hosted checklist apply uses a one-use handle to the review held by that connection and refuses
-  to apply after the reviewed list changes. An apply returns what it wrote with the id of its operation for **Undo**.
+  to apply after the reviewed list changes. An apply returns what it wrote with a handle for undoing it.
   A checklist apply returns one handle for the list and deal operations and names any deals it could not update.
   `UndoChecklistImport` takes back the list first, then any deal operations that have not changed. It reports the
   records it reverted and names any deals it left alone. Q&A import matches rows by number, wording and sender, then
@@ -119,8 +129,8 @@ are read and applied in batches, with one state publication per batch.
   never one that is not public yet), and an `mcp` flag in the policy list. A caller may send the `rev`
   a read returned as `base`; `src/app/staleBase.ts` compares it inside the record queue, right before planning, and
   refuses a command that cannot compare it. `EditDeal` compares it when its preview observes the deal, so a deal edit whose deal this host has seen change is refused before a receipt is issued, and the receipt's own guard refuses a write over a change that arrives later. `tests/app/coverage/` lists public workflow coverage.
-  `ACTIONS` (`src/app/actions/all.ts`) lists actions. `CATALOG` (`src/app/catalog.ts`) collects commands and actions,
-  each marked by `kind`. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
+  `ACTIONS` (`src/app/actions/all.ts`) lists actions. `src/app/catalog.ts` collects commands and actions into
+  the public catalog, each marked by `kind`. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
   `ListFindings`/`GetFinding`, `ReadMemory`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`, `ListFamilies`)
   take a deal ID after the catalog resolves any name. They take a question by ID or number, list the matches
   when a number is ambiguous, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`).
@@ -284,6 +294,13 @@ When a request begins waiting, the host sends a `waitingForSignIn` frame with it
 one stderr notice while the request is pending. The shared-check wait cap still applies, and the connection's
 abort signal ends the wait.
 
+A command that is safe to stop opts in with `withStopSignal` (`src/backend/signInToken.ts`): each connector takes its
+call's signal from `callSignal`, the call's time limit ended early when that signal aborts, so a stopped command's
+model calls end instead of running to their limit. Only `MakeDealMemo` opts in so far, passing the connection's abort
+signal. The memo frees the deal at once, writes no further file after a stop, and lets a write already in flight
+finish first. Background work stays out of the scope (`withoutSignInRequest`), so work a command starts for the host
+is never stopped with the command.
+
 For a ChatGPT or configured North account, `login --sso` starts a pending authorization and returns its link. A newer
 browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host saves the ChatGPT
 session (`local/account-session.json` in this PC's app folder, outside the shared folder) and renews it from the
@@ -325,7 +342,8 @@ The last chunk issues a one-use grant. Disconnect or runtime retirement drops pa
 with a `path`, consume the grant after input validation, even if the action then fails. The host does not read paths
 from these requests (#1739). For `ask -f`, the caller stages each file and calls `AttachChatFile` once per file,
 then passes all returned
-`{ doc, docId }` pairs to one `Chat` request. Chat files live in the deal or, for Home, in the signed-in person's own
+`{ doc, docId }` pairs to one `Chat` request. Chat files live in the deal or, with no deal, in the signed-in person's
+own
 files. `Chat` checks the references before saving the turn and keeps them in history and for retry.
 
 `PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
@@ -362,11 +380,12 @@ host exit can be retried with `ask --retry` after its conversation is restored.
 A stale response replacement returns the record ID, intended text, confirmed base, and the current value compared
 by UseAsResponse or AcceptDraft. A planning guard, or the commit-time edit and delete guards, that refuses competing
 versions returns the record ID and the alternatives it saw, including stored data, deletion snapshots, draft history,
-and version markers. The alternatives retain their stored values while the chooser uses parsed records for display.
+and version markers. `conflicts` shows each alternative as a parsed record, while the stored alternatives keep their
+original values.
 Revision-only failures keep their existing fields. Planning refusals create no pending operation. Commit refusals
-leave the target and its audit history untouched and offer no Undo. The Store marks the pending operation as failed.
-If that write fails and the journal has no terminal state, the Store keeps the operation interrupted for Retry or
-Discard.
+leave the target and its audit history untouched and offer no `undo`. The Store marks the pending operation as failed.
+If that write fails and the journal has no terminal state, the Store keeps the operation interrupted for `retry` or
+`discard`.
 
 Each install stores its local preferences and live-operation heartbeat separately from the team's shared records.
 It keeps an ID for each shared folder (`install.json`, with a second copy), and an undo journal (`ops-<id>.json`).
@@ -380,17 +399,21 @@ The code is in `src/backend/logRepository.ts` (files) and `src/backend/changeLog
 with a record's current versions in `changeLogHeads.ts` and the folding of drafts in `changeLogDrafts.ts`.
 The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 
-- **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files that are split per deal and capped at 1 MB each. No file is written by two PCs, so OneDrive never has to reconcile one. A line read twice counts once.
+- **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files
+  split per deal. An append that would take a nonempty file over 1 MB of UTF-8 starts a new file. No file is written
+  by two PCs, so OneDrive never has to reconcile one. A line read twice counts once.
 - **State depends on which lines are present, not on their order.** Each record is a graph of versions, and each version
   names the versions it was based on. Two current versions that differ are a clash, which is kept for a person to
   resolve; the app never picks one. A question's draft is written by the app, so it folds into a person's change rather
   than clashing with it (`DraftFold` in `src/backend/changeLogDrafts.ts`). Any field that two PCs can write differently
   for the same content (a timestamp, who made the change, or the model's workstream choice) must be listed as a
   bookkeeping field in `src/domain/versions.ts`. Otherwise, records with derived IDs clash when they should not.
-- **Clashes stay local to one record.** A line built on a version that hasn't arrived yet is held back until that version arrives, without pausing the rest of the deal. A held line more than a day old is let go and shown as a choice (`letGoStuck`).
-- **Nothing is thrown away.** Every distinct version that is not kept becomes an entry under **Deleted**
+- **Clashes stay local to one record.** A line built on a version that hasn't arrived yet is held back until that
+  version arrives, without pausing the rest of the deal. A held line more than a day old is let go and returned by
+  `conflicts` as a choice (`letGoStuck`).
+- **Nothing is thrown away.** Every distinct version that is not kept becomes an entry that `deleted` lists
   (`src/app/commands/keptVersions.ts`). Undo of a choice restores the deletion snapshots it displaced. While a
-  conflict is open, **Deleted** hides only entries or copies whose snapshots match a competing version. When a deal
+  conflict is open, `deleted` hides only entries or copies whose snapshots match a competing version. When a deal
   is deleted on one PC, another PC keeps changes the deleting PC hadn't seen as a recovered copy
   (`src/domain/recovered.ts`).
 - **A local copy guards against sync loss.** Each PC keeps its own files outside the synced folder, and restores any lines that the shared copy loses, even when the shared folder lost all of them and the PC lost its install files too.
@@ -415,7 +438,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
 
 - **Linked data room files are read in place.** The backend shares document records in per-PC
   `docs-<install>-<deal>.jsonl` files. Files attached directly to a deal can be copied into the shared folder under
-  `attachments/`. Files attached from Home are kept with that person's conversations. Each indexed file keeps its
+  `attachments/`. Files attached to a chat with no deal are kept with that person's conversations. Each indexed file
+  keeps its
   nonzero timestamps per place and PC, and the journal keeps the original Office property parts or PDF metadata (#1800).
 - **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
 - **Everything with pages becomes a PDF.** LibreOffice uses a separate profile and shows tracked changes as markup.
@@ -524,6 +548,18 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   Folder listings and searches show one clue block per family. Each block includes every draft's name, folder, and
   the model's reading of the version and date inside it, with file dates and properties as supporting clues. The
   model weighs these unranked clues. A read of a different draft names the person's chosen current when one exists.
+- **Parallel agent runs** (`src/backend/modelGate.ts`, `askInOrder.ts`). The check agent's runs for one round batch, and the
+  memo's risk write-ups, are asked together up to `limits.modelAtOnce`. `askInOrder` takes a permit from the PC's gate for
+  each ask (the caller does its own work, so the usage log and sign-in stores stay attributed), and places each result one
+  at a time in the original order. What is written is what one run at a time would have written: results are placed in order up to the first run that
+  failed, whose error is thrown, and nothing after it is placed; a failed run starts no new run; a `place` that throws (a
+  stale batch) throws at once. Each connector reports a busy reply
+  to the gate (`modelGate.throttled`), which halves its limit once per burst and holds new starts for the retry wait; 25 runs
+  with no busy reply raise it by one, at most once a minute. Claims, the per-deal lane and the round guard are unchanged.
+  The standard model's reads (`settleOwn`) share per-model sizing state, so they stay serial inside `place`.
+  The first agent run of a check is asked alone, so what it finds out (a model that takes no tool calls, a folder
+  that opens) is known to the runs that follow, as when runs go one at a time. A folder that opens while later runs
+  are already out can still leave items of a run begun before it held and searched again: a call, never an answer.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
   `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool
   declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is
@@ -641,30 +677,42 @@ A deal's checklist is made up of its own item records, linked to the findings an
   An apply refusal leaves the preview available on the same peer.
   While General has multiple versions, the duplicate check uses the same common items as checklist additions.
 - **A deal's items** (kind `item`) are only ever added, never removed. An item's ID is `i_` derived from the deal and its wording's `key()` (`norm()`, with case folded and any trailing period removed), so the same wording added on two PCs is one item. The wording, `from` (the list and its `rev`), and the section are bookkeeping fields. Turned off (`off`) is the only field a person sets, and a write of bookkeeping fields alone folds into a concurrent change of `off` (#19).
-- **Items are added** when a deal is created; when a deal gets a new structure, sector, or technology (in the same change); by a bring-in; and by "Add them" when the master checklist's lists hold items the deal lacks. "Add them" is offered only on a loaded deal that is not marked Closed and not in two versions, and only while this PC's copy of each list the items name is at least as new as the `rev` they name (`offeredItems`). Picking another list swaps lists: items that only the old list held are turned off and marked `offBySwap`, and they are turned back on when a list that holds them returns.
-- **Order:** Items are ordered by layer (general, structure, sector, technology), then in the order of the master checklist's lists for that layer (`orderItems`). An item whose wording is not in the current master checklist lists for the deal's layers shows an icon (`unlistedItems`).
-- **The Checklist page** reads its rows, groups, filter counts, each gap's searches and each turned-off item's findings
+- **Items are added** when a deal is created; when a deal gets a new structure, sector, or technology (in the same
+  change); by a bring-in; and by `add items` when the master checklist's lists hold items the deal lacks (`items
+  --offered`). The offer exists only for a loaded deal that is not marked Closed and not in two versions, and only
+  while this PC's copy of each list the items name is at least as new as the `rev` they name (`offeredItems`). Picking
+  another list swaps lists: items that only the old list held are turned off and marked `offBySwap`, and they are
+  turned back on when a list that holds them returns.
+- **Order:** Items are ordered by layer (general, structure, sector, technology), then in the order of the master
+  checklist's lists for that layer (`orderItems`).
+- **`items --standing`** reads its rows, filter counts, each gap's searches and each turned-off item's findings
   from `src/app/checklistView.ts`.
 - **The checks** read a deal's items that are turned on, in this order. A deal with no items is checked against the checklist the backend was given.
-- **Links:** A question records the item it was asked for (`linkedItem`), which is set by **Ask the Counterparty** and **Add All Unresolved to Q&A…**. A finding raised by a check records its item (`itemId`). A check matches a problem to a finding by its item, never by its title, and a reworded item is a new item. A finding names its item by that ID or, failing that, by the check line that names it (`findingItem` in `src/app/state.ts`).
+- **Links:** A question records the item it was asked for (`linkedItem`), which is set when a question is asked from
+  an item (`AskOrigin` of kind `checklist`, with an item id) and by `add unresolved`. A finding raised by a check
+  records its item (`itemId`). A check matches a problem to a finding by its item, never by its title, and a reworded
+  item is a new item. A finding names its item by that ID or, failing that, by the check line that names it
+  (`findingItem` in `src/app/state.ts`).
 - **An item's standing** (`state.ts`) is worked out as follows. Items that are turned off are left out of the counts.
-  - An open finding on the item makes it **Flagged**.
-  - If a person closed that finding, the item is **Resolved by a person**.
-  - If that finding was deleted, the item is **Finding deleted**, and it still needs to be resolved.
-  - Otherwise, the item shows the check's result: **Satisfied**, **Gap**, **Not settled**, or not checked.
-- **Close This Question** and the bulk close share `CloseSettledQuestions`. The app rereads the rows just before planning.
-  If any selected question is no longer settled, none are closed. Each close is one change with one **Undo**.
+  - An open finding on the item makes it `finding`.
+  - If a person closed that finding, the item is `person`.
+  - If that finding was deleted, the item is `gone`, and it still needs to be resolved.
+  - Otherwise, the item shows the check's result: `satisfied`, `gap`, or `open` (not settled or not checked).
+- `close settled` runs `CloseSettledQuestions`. The app rereads the rows just before planning.
+  If any selected question is no longer settled, none are closed. Each close is one change with one `undo`.
   `PreviewCloseSettledQuestions` pages the questions it would close and, as `out`, those it leaves out and why.
-- **Add All Unresolved to Q&A…** (`AddUnresolved`) reads the rows again before writing and applies one change with one
-  **Undo**. The fast model phrases questions for gaps and open findings that do not get a link offer. It works in
+- `add unresolved` (`PreviewUnresolved`, `ApplyUnresolved`) reads the rows again before writing and applies one change
+  with one `undo`. The fast model phrases questions for gaps and open findings that do not get a link offer. It works in
   parts sized by `inParts`, and each call gets only the shared quiet retry. Points a reply left out are asked again as
   a part; a part that brings nothing is split down to single points. Points still without a question are counted and
-  offered with **Retry**.
-  Before phrasing, the model searches eligible open questions through the agent’s Q&A tool (#1961).
+  offered with `retry unresolved`.
+  Before phrasing, the model searches the Q&A log through the agent’s Q&A tool (#1961). The pool is every question
+  not already linked and not in two versions, answered or not.
   It proposes a link only when the question clearly asks for exactly what the point lacks. Four workers search
   points, then code validates the permanent ids in point order and offers each question at most once. Deal status
   shows how many searches remain. An exhausted
-  search goes to **Retry**, not to phrasing. Preview writes nothing, and one confirmation approves the whole apply.
+  search goes to `retry unresolved`, not to phrasing. Preview writes nothing, and one confirmation approves the whole
+  apply.
   The apply rechecks each link against the exact point and question shown (#88).
 
   The agent combines keyword and local meaning rankings for Q&A and findings. The existing worker indexes question
@@ -706,8 +754,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
   It reads request and group cells as written without a model, counts padding as skipped without listing it
   as omitted, and keeps the saved earlier wording for requests that still match exactly.
   `ReadChecklistImport` captures the source and its model classifications. `ReviewChecklistImport` replays
-  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. Apply uses
-  the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
+  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. The same
+  review, on every import path, asks the fast model which workstream each item belongs to (`matchWorkstreams`,
+  `src/backend/workstreamMatchAi.ts`, `src/app/checklistWorkstreams.ts`); the preview shows each item's workstream.
+  Apply uses the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handle.
 - **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then sorts points by
   workstream and checks for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in
@@ -727,6 +777,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 A conversation belongs to one person and follows them between PCs. `src/backend/conversationLog.ts` keeps finished
 messages and suggestion facts in per-PC `talk-<install>-<n>.jsonl` files in the shared folder, with a copy on the PC.
+The next append starts a new segment if it would take a nonempty file over 1 MB of UTF-8.
 Each suggestion line records a proposal, a dismissal, or a model verdict for an answer and question ID. The log
 combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
 matches its wording. `ReadSuggestions` (`suggestions`) and `Chats` return the same kept entries with any live
@@ -783,15 +834,27 @@ meanwhile is kept; a process that stops between choosing a file and adding to it
 torn line left by a stopped process stays a line of its own; blank lines are skipped and a damaged line is numbered among the non-blank lines of its file. A read that finds a listed file deleted lists again.
 The oldest runs leave the totals once deleted.
 
+`punchlist usage --format json` returns the full runs and totals by model, call kind and run. Use `--deal` and
+`--since` to filter. Without `--deal`, the opened deal does not narrow the log. Damaged lines and unreadable files are
+reported separately from the totals. Calls with no token counts are marked `unreported`. If an append fails, the run and
+its write error stay in memory until the folder runtime closes.
+
+### Failure log
+
+The local failure log is on by default (`debug.failureLog`) and is listed by `punchlist failures`. It keeps the
+service error text passed to it verbatim, one JSON line per failure, in numbered files `failures.<n>.jsonl` in this
+PC's local folder, never in preferences.json. The usage log uses the same rotation (`src/backend/numberedLog.ts`).
+The files are limited to `debug.failureLogBytes` of UTF-8 (20 MB by default): a line that would take the newest file
+past half of that, or all of them past it, starts a new file and deletes the oldest. An oversized entry's error text
+is shortened at a code-point boundary. A damaged line is listed as it is, never dropped. A file that cannot be read is named in the list, and the
+other files are still listed.
+
+### File fingerprint cache
+
 The file fingerprint cache (`hashes.json`: a table of folders, and one entry per file pointing at its folder with
 the file name, size, date and a base64url hash) is capped by
 `limits.fingerprintBytes` (100 MB by default). Over it, the oldest-learned fingerprints are left out when it is
 written, and their files are read and hashed again, and their folders indexed again, when next needed.
-
-`punchlist usage --format json` returns the full runs and totals by model, call kind and run. Use `--deal` and
-`--since` to filter. Without `--deal`, the opened deal does not narrow the log. Damaged lines are reported
-separately from the totals. Calls with no token counts are marked `unreported`. If an append fails, the run and
-its write error stay in memory until the folder runtime closes.
 
 ## Tests
 

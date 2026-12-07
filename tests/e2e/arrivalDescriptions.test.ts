@@ -6,7 +6,7 @@ import type { nodeDocuments } from '../../src/backend/documents';
 import {
   agentWalks, isAgentAsk, isAffectsAsk, isDescribeAsk, itemsIn, listed, OK, sentNames, val,
 } from '../backend/reviewKit';
-import { newDeal, pcApp, pdf, put, StandInService, tmp, until } from './kit';
+import { newDeal, pcApp, pdf, put, StandInService, tmp, until, untilIndexed } from './kit';
 
 const LATEST = 'Merger Agreement v4.pdf';
 const LATEST_TEXT = 'The draft sets the closing conditions.';
@@ -54,7 +54,7 @@ it('keeps the arrival description when a byte-identical copy is indexed at anoth
       const reindex = async () => {
         val(await docs.index(dealId, pc.store.get().deals[dealId].folders));
         await docs.settled(dealId);
-        await until('indexing is done', async () => val(await docs.poll(dealId)).done);
+        await untilIndexed(pc, dealId);
         await pc.backend.idle();
       };
       put(vdr, `Financing/${LATEST}`, pdf(LATEST_TEXT));

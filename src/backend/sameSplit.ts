@@ -76,10 +76,18 @@ type Why = 'unreachable' | 'failed';
 export class LostItems {
   private readonly whyBy = new Map<number, Why>();
 
-  lose(places: number[], why: Why): void {
+  /** what the service first said when it failed (Decision: a failure keeps its reason) */
+  private firstCause: string | undefined;
+
+  lose(places: number[], why: Why, cause?: string): void {
+    this.firstCause ??= cause;
     for (const place of places) {
       if (!this.whyBy.has(place)) this.whyBy.set(place, why);
     }
+  }
+
+  get cause(): string | undefined {
+    return this.firstCause;
   }
 
   get size(): number {

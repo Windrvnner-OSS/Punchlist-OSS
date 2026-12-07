@@ -17,6 +17,8 @@ import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { callHosted } from '../host/hostedCatalogCall';
 import { make } from './dealKit';
 
+const unmatched = <T extends { workstream?: string }>(items: T[]) => items.map(({ workstream: _, ...rest }) => rest);
+
 let root: string;
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-checklist-'));
@@ -79,10 +81,11 @@ describe.each(codecs)('$ext checklist templates', ({ ext, available, codec }) =>
     expect(workbook.value.rows.at(-1)).toEqual(['2000', '', '', 'Ungrouped request']);
     const preview = await previewTemplate(store, { ...choices, path: to });
     if (!preview.ok) throw new Error(preview.error.message);
-    expect(preview.value).toMatchObject({ items, skipped: 625, left: [] });
+    expect(preview.value).toMatchObject({ skipped: 625, left: [] });
+    expect(unmatched(preview.value.items)).toEqual(items);
     expect(readList).not.toHaveBeenCalled();
     expect(await ApplyChecklistImport.run(store, preview.value)).toMatchObject({ ok: true });
-    expect(store.get().firmList[id].items).toEqual(items);
+    expect(unmatched(store.get().firmList[id].items)).toEqual(items);
   }, 30_000);
 });
 
@@ -162,7 +165,7 @@ it('keeps distinct earlier wording for identical requests in different sections'
   expect(await exportItems(store, to)).toMatchObject({ ok: true });
   const preview = await previewTemplate(store, { ...choices, path: to });
   if (!preview.ok) throw new Error(preview.error.message);
-  expect(preview.value.items).toEqual(items);
+  expect(unmatched(preview.value.items)).toEqual(items);
 });
 
 it('treats a request that is only spaces or a period as padding, not an item', async () => {

@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { PreviewUnresolved, RetryUnresolved } from '../../src/app/actions/unresolved';
 import { prepareUnresolved } from '../../src/app/addUnresolved';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
-import { readFailures } from '../../src/app/failureLog';
+import { MemoryFailures } from '../adapters/failures';
 import { itemId } from '../../src/domain/checklist';
 import { fail, ok } from '../../src/domain/result';
 import { setup, val, type Call } from '../backend/reviewKit';
@@ -77,7 +77,9 @@ it('offers eligible exact and reworded duplicates once, in gap order at deal sca
   let parallel = 0;
   store.services.ai.askedAlready = async ({ point, questions }) => {
     expect(questions.length).toBeGreaterThan(2_000);
-    expect(questions.some(({ text }) => text === REWORDED || text === INELIGIBLE[0])).toBe(false);
+    // the answered question stays in the pool; only the one already linked to a finding is left out
+    expect(questions.some(({ text }) => text === REWORDED)).toBe(false);
+    expect(questions.some(({ text }) => text === INELIGIBLE[0])).toBe(true);
     expect(questions[0]).not.toHaveProperty('n');
     parallel = Math.max(parallel, ++active);
     // A rewording can return first without taking the offer away from the earlier exact point.
@@ -93,9 +95,10 @@ it('offers eligible exact and reworded duplicates once, in gap order at deal sca
     signal: new AbortController().signal, count: (remaining) => progress.push(remaining),
   }))!);
   expect(preview.links.map(({ point, q }) => [point.what, q.id])).toEqual([
-    [EXACT, get(EXACT).id], [INELIGIBLE[1], get(INELIGIBLE[1]).id], [PARAPHRASE, get(PARAPHRASED).id],
+    [EXACT, get(EXACT).id], [INELIGIBLE[0], get(INELIGIBLE[0]).id], [INELIGIBLE[1], get(INELIGIBLE[1]).id],
+    [PARAPHRASE, get(PARAPHRASED).id],
   ]);
-  expect(preview.points.map(({ what }) => what)).toEqual(expect.arrayContaining([REWORDED, ...NEAR, INELIGIBLE[0]]));
+  expect(preview.points.map(({ what }) => what)).toEqual(expect.arrayContaining([REWORDED, ...NEAR]));
   const seabrookQueries = calls.filter(({ prompt }) => prompt.includes('You searched Q&A for “Seabrook accounts”'));
   expect(seabrookQueries.some(({ prompt }) => prompt.includes('Page 2 of'))).toBe(true);
   expect(progress[0]).toBeGreaterThan(300);
@@ -108,6 +111,8 @@ it('offers eligible exact and reworded duplicates once, in gap order at deal sca
 it('retains failed searches for Retry and never drafts a point from an invalid id or failed search', async () => {
   const { store, dealId, get } = await fixture();
   debug.failureLog = true;
+  const failures = new MemoryFailures();
+  store.services.failures = failures;
   try {
     store.services.ai.askedAlready = async ({ point }) => {
       if (point === FAILED) return fail({ kind: 'failed', message: 'Search unavailable' });
@@ -116,7 +121,7 @@ it('retains failed searches for Retry and never drafts a point from an invalid i
     const preview = val(await PreviewUnresolved.run(store, { dealId }));
     expect(preview.out.map(({ what }) => what)).toEqual([REWORDED, FAILED]);
     expect(preview.points.map(({ text }) => text)).not.toContain(FAILED);
-    expect(readFailures(store.services.local)).toEqual(expect.arrayContaining([
+    expect(failures.read()).toEqual(expect.arrayContaining([
       expect.objectContaining({ what: 'asked', cause: 'Search unavailable' }),
       expect.objectContaining({ what: 'asked', cause: 'The search named a question outside the eligible pool' }),
     ]));

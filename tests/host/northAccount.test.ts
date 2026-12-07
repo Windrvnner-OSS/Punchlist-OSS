@@ -13,6 +13,7 @@ import { hostSignIn } from '../../src/host/hostSignIn';
 import { hostServices } from '../../src/host/runtime';
 import { deferred } from '../fixtures/deferred';
 import { withCatalogHost } from './dispatchCatalogFixture';
+import { processTimeout } from './hostLifecycleHarness';
 
 vi.mock(import('../../src/control'), async (actual) => {
   const real = await actual();
@@ -277,7 +278,7 @@ it('starts and finishes North account sign-in through the existing catalog comma
       session.dispose();
     }
   }, undefined, (backend) => ({ ...hostServices(backend), signin }));
-});
+}, processTimeout);
 
 it('keeps a paused request waiting through an unreachable renewal and resumes it on the retry', async () => {
   const gate = deferred<void>();

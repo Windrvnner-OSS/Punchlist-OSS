@@ -6,6 +6,7 @@ import {
   flagIds, fixtureQuote, quoted, LOCKUP, LOCKUP_FLAG, numOf, tag, TWELVE, twelve,
   findingsWith, longFindingDetail as long, fittingFindingBody as fits, lockupChecklist as one, storedFindings,
 } from './aiKit';
+import { holdUntil } from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect } from 'vitest';
 
@@ -1543,9 +1544,12 @@ const distributionRisk = {
   title: 'Distribution terms differ from the term sheet', findings: [lockUp.id, testPeriod.id],
 };
 
-async function setupMemoReplies(groups: unknown[], write: (call: Call, attempt: number) => unknown = () => ({})) {
+async function setupMemoReplies(
+  groups: unknown[], write: (call: Call, attempt: number) => unknown = () => ({}), high: string[] = [],
+) {
   let writes = 0;
   const byId = new Map(openMemoFindings.slice(0, -1).map(({ id }) => [id, 'Low']));
+  for (const id of high) byId.set(id, 'High');
   byId.set(lockUp.id, 'High');
   byId.delete(testPeriod.id);
   const standIn = setup((call) => {
@@ -1592,6 +1596,50 @@ describe('deal memo model replies', () => {
     const standIn = await setupMemoReplies([null, 4, ['an array'], { findings: [closedFinding.id, 'f_unknown'] }]);
     const memo = val(await standIn.ai.memo!('d1'));
     expect(memo.risks).toEqual(openMemoFindings.map(({ id, title }) => ({ title, findings: [id] })));
+  });
+
+  /** the memo's risks written up at a given limit: the peak of write-ups at once, their calls and each risk's text */
+  async function memoWrittenAt(limit: number) {
+    describing.modelAtOnce = limit;
+    const probes = Array.from({ length: 8 }, (_v, k) => `f_probe${k}`);
+    const standIn = await setupMemoReplies([null], (call) => {
+      const k = Number(/Probe risk (\d)/.exec(call.prompt)?.[1]);
+      return Number.isNaN(k) ? {} : citedRiskReply(call, [`Write-up of probe risk ${k}. [1]`]);
+    }, probes);
+    for (const [k, id] of probes.entries()) {
+      await finding(standIn.repo, id, `Probe risk ${k}`, {
+        workstream: 'Legal', status: 'open', body: [`Probe risk ${k} differs. [1]`],
+        sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }],
+      });
+    }
+    let running = 0;
+    let begun = 0;
+    let peak = 0;
+    const answer = standIn.svc.script;
+    standIn.svc.script = async (input) => {
+      if (!memoWrite(input)) return answer(input);
+      running++;
+      peak = Math.max(peak, running);
+      // with room for four, the first four are held until all have begun, and the earlier risks answer last
+      if (++begun <= limit && limit > 1) await holdUntil(() => running >= limit);
+      else await new Promise((resolve) => setTimeout(resolve, 3));
+      running--;
+      return answer(input);
+    };
+    const memo = val(await standIn.ai.memo!('d1'));
+    const texts = probes.map((id) => memo.risks!.find((r) => r.findings.includes(id))!.body?.join(' '));
+    return { peak, writes: standIn.calls.filter(memoWrite).length, texts };
+  }
+
+  it('writes up the key risks together, up to limits.modelAtOnce, each write-up on its own risk (#1996)', async () => {
+    const four = await memoWrittenAt(4);
+    const one = await memoWrittenAt(1);
+    expect(four.peak).toBe(4);
+    expect(one.peak).toBe(1);
+    for (const [k, text] of four.texts.entries()) expect(text).toContain(`Write-up of probe risk ${k}.`);
+    expect(four.texts).toEqual(one.texts);
+    expect(four.writes).toBe(one.writes);
+    describing.modelAtOnce = 4;
   });
 
   const creditWords = 'The credit agreement sets the distribution lock-up ratio at 1.25x for six months.';
@@ -2084,7 +2132,8 @@ describe('the first pass', () => {
     expect(s.calls[1].prompt).toContain('\ns3: It was missing from your reply.');
     expect(sentNames(s.calls[1])).toEqual(sentNames(s.calls[0]));
     expect(s.calls[2].prompt).not.toContain('second look');
-    expect(s.calls[0].prompt).toContain(`one of ${WORKSTREAMS.join(' | ')}, or "" when unsure`); expect(s.calls[0].prompt).toContain('HR & benefits');   // the firm's list, from the control file
+    expect(s.calls[0].prompt).toContain(`one of ${WORKSTREAMS.join(' | ')}, or "" when unsure`);
+    expect(s.calls[0].prompt).toContain('HR & Benefits');   // the firm's list, from the control file
     // what it leaves
     const stored = await storedFindings(s.repo);
     // findings have no code
@@ -2116,7 +2165,7 @@ describe('the first pass', () => {
         id: it.tag,
         result: 'finding',
         title: 'The environmental permit carries a noise condition',
-        workstream: 'Environmental & social',
+        workstream: 'Environmental & Social',
         body: ['Condition 4 limits night-time operation. [1] The scan repeats it. [2]'],
         next: 'Ask the technical advisor.',
         sources: [quoted({ doc: tag(c, P1), page: 4 }), quoted({ doc: tag(c, P2), page: 1 })],
@@ -2986,6 +3035,15 @@ describe('checking everything again', () => {
     return { s, f1: first.written[0], n: s.calls.length };
   };
 
+
+  it('the summary counts the whole checklist apart from the items and findings this check went over', async () => {
+    // the first pass raised one finding; its item is checked through that finding,
+    // so the round holds 11 items and 1 finding
+    const { s } = await start();
+    const r = val(await s.ai.checkAll({ dealId: 'd1' }));
+    expect(r).toMatchObject({ checklistItems: 12, itemsInRound: 11, findingsInRound: 1 });
+    expect(r).not.toHaveProperty('items');
+  });
   it('the fast model goes over everything, the standard model confirms what it flags and checks a sample of what it passed', async () => {
     // on the second look the fast model doubts point 5; the standard model does not; in the sample the standard model finds the first point it was given has no document behind it
     const lowest = (c: Call) => Math.min(...itemsIn(c).map((it) => numOf(it.text)));
@@ -2997,7 +3055,15 @@ describe('checking everything again', () => {
     expect(after.slice(0, 2)).toEqual([['fast', '2,3,4,5,6,7,8,9,10,11,12'], ['standard', '5']]); expect(after.length).toBe(4); expect(after[2][0]).toBe('standard');
     const drawn = after[2][1].split(',').map(Number); expect(drawn).not.toContain(5); expect(after[3]).toEqual(['standard', String(Math.min(...drawn))]); expect(drawn.length + (s.verifyCalls.length - 1)).toBe(5);   // the item the sample disagrees with is searched for by the agent, whose documents are read once more
     expect(s.verifyCalls[0].model).toBe('fast'); expect(s.verifyCalls.slice(1).map((c) => c.model)).toEqual(drawn.length === 5 ? [] : ['standard']);   // the one finding: the fast model says it stands; if it was drawn, the standard model looks too
-    expect(r).toMatchObject({ items: 11, findings: 1, toReassess: 0, newFindings: 0, sample: { size: 5, overturned: 1 }, offerDeep: false });           // one in five overturned is not more than one in five
+    // one in five overturned is not more than one in five
+    expect(r).toMatchObject({
+      itemsInRound: 11,
+      findingsInRound: 1,
+      toReassess: 0,
+      newFindings: 0,
+      sample: { size: 5, overturned: 1 },
+      offerDeep: false,
+    });
     expect(val(await s.ai.gaps('d1'))).toEqual([{ title: `Point ${Math.min(...drawn)} of the finance documents is in order` }]);                       // where they disagree the standard model's answer stands
     expect(val(await s.ai.checked('d1'))).toEqual({ at: r.at, offerDeep: null, left: null }); expect((await findingData(s.repo, f1)).updated ?? false).toBe(false);
   });
@@ -3083,7 +3149,8 @@ describe('checking everything again', () => {
     const t0 = Date.now(); const d = await down.s.ai.checkAll({ dealId: 'd1' }); expect(!d.ok && d.error).toEqual({ kind: 'rejected', message: 'Intelligence can’t be reached. The check resumes once Intelligence is back.' }); expect(Date.now() - t0).toBeGreaterThanOrEqual(300);
     expect(val(await down.s.ai.checked('d1')).checking).toMatchObject({ away: true });
     down.s.svc.script = was; const end = Date.now() + 5000; let told: unknown; while (Date.now() < end && !told) { await new Promise((r) => setTimeout(r, 50)); told = val(await down.s.ai.checked('d1')).ended; }
-    expect(told).toMatchObject({ summary: { items: 11, unchecked: { items: 0, findings: 0 } } }); (down.s.ai as any).close();
+    expect(told).toMatchObject({ summary: { itemsInRound: 11, unchecked: { items: 0, findings: 0 } } });
+    (down.s.ai as any).close();
   }, 20000);
 });
 

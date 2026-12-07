@@ -4,6 +4,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { MemoryLocal } from '../adapters/local';
+import { MemoryFailures } from '../adapters/failures';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
@@ -63,9 +64,10 @@ export function open(d: Disk, local = new MemoryLocal(), clk = clock) {
   const fs = {};
   const docs = mockDocuments(opts);
   const session = mockSession(opts);
-  const store = new Store({ repo, ai, docs, fs, sheets: csvCodec, session, local, clock: clk, ids });
+  const failures = new MemoryFailures();
+  const store = new Store({ repo, ai, docs, fs, sheets: csvCodec, session, local, failures, clock: clk, ids });
   Object.assign(store.replyWait, { first: 20, max: 80 });
-  return { store, repo, answer, local };
+  return { store, repo, answer, local, failures };
 }
 
 function portfolioRows(openOnes?: (i: number) => boolean) {

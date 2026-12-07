@@ -37,7 +37,7 @@ async function runLookup(store: Store, dealId: string, automatic: boolean): Prom
       return;
     }
     if (!outcome.ok) {
-      ended = fail({ kind: 'failed', message: outcome.error.message });
+      ended = fail({ kind: 'failed', ...outcome.error });
       return;
     }
     if (outcome.value.sent) clearKeyInformationWriteFailure(store.services.local, dealId);
@@ -62,8 +62,8 @@ async function runLookup(store: Store, dealId: string, automatic: boolean): Prom
 async function recordWriteFailure(
   store: Store, dealId: string, { message, previousLookupAt }: { message: string; previousLookupAt: string },
 ) {
-  const { local, clock } = store.services;
-  recordFailure(local, { at: clock.now(), what: 'key information', id: dealId, cause: message });
+  const { failures, clock, local } = store.services;
+  recordFailure(failures, { at: clock.now(), what: 'key information', id: dealId, cause: message });
   const deal = store.get().deals[dealId];
   const saved = await store.dispatch(ApplyKeyInformation, {
     dealId, previousLookupAt, outcome: { ok: false, error: { message } },

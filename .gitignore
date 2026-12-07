@@ -13,7 +13,7 @@ out/
 *.log
 .DS_Store
 
-# Offline model files are staged separately.
+# The meaning models are downloaded by the build (scripts/fetch-meaning-models.mjs).
 vendor/meaning-models/*
 !vendor/meaning-models/README.md
 !vendor/meaning-models/SHA256SUMS

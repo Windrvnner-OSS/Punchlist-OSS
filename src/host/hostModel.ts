@@ -1,5 +1,5 @@
 import { StandInService, type ModelService } from '../backend/service';
-import type { SignInToken, TokenHolder } from '../backend/signInToken';
+import { currentStopSignal, type SignInToken, type TokenHolder } from '../backend/signInToken';
 import type { Converter } from '../backend/convert';
 import { modelService } from '../backend/model';
 
@@ -42,6 +42,20 @@ export function hostService(holder: SignInToken, convert?: Converter, real = rea
 }
 
 /**
+ * The session load lists models outside any command, so it enters as a request of its own: with a saved sign-in being
+ * renewed it waits for the renewal instead of failing as signed out (#1739).
+ */
+function listingInRequest(holder: TokenHolder, service: ModelService): ModelService {
+  const never = new AbortController().signal;
+  // a listing a command asks for stops with that command; the session load, outside any command, never stops
+  const signal = () => currentStopSignal() ?? never;
+  const wrapped = Object.create(service) as ModelService;
+  wrapped.models = () => holder.withRequest(signal(), () => service.models());
+  wrapped.whoami = () => holder.withRequest(signal(), () => service.whoami());
+  return wrapped;
+}
+
+/**
  * What the host's backend takes from the model side, the service and who is signed in. With
  * nobody signed in the app opens read-only with no models instead of asking the service for them with no key, and
  * loads them again once someone signs in. Activity reads distinguish calls waiting for a replacement credential.
@@ -49,8 +63,9 @@ export function hostService(holder: SignInToken, convert?: Converter, real = rea
  */
 export function hostModelOptions(holder: TokenHolder, convert?: Converter, service = hostService(holder, convert)) {
   return {
-    service,
-    signedInNow: () => holder.signedIn(),
+    service: listingInRequest(holder, service),
+    // a saved sign-in being renewed is signed in: the session load waits for the renewal like any request
+    signedInNow: () => holder.signedIn() || holder.renewing(),
     signedOut: () => holder.waiting(),
   };
 }

@@ -14,8 +14,12 @@ import {
   key, listId, type FirmLayerList, type ListItem,
 } from '../domain/checklist';
 import { sameWording, earlierRewordings } from '../domain/checklistImport';
+import { WORKSTREAMS } from '../domain/model';
 import type { AiService } from '../ports';
 import type { Capabilities } from './capabilities';
+import {
+  askedItems, planWorkstreams, withWorkstreams, type WorkstreamPlan, type WorkstreamReply,
+} from './checklistWorkstreams';
 import type { ChecklistChoices } from './checklistChoices';
 import { ok, fail, notFound, rejected, type Failure } from '../domain/result';
 import type { Plan } from './command';
@@ -129,8 +133,8 @@ export interface Review {
   items: ListItem[];
   rewords: Rewording[];
   pairs: Pair[];
-  asked: { reword: Asked; same: Asked };
-  sameMissed?: { kind: 'unreachable' | 'failed'; at: number[] };
+  asked: { reword: Asked; same: Asked; workstream: Asked };
+  sameMissed?: { kind: 'unreachable' | 'failed'; at: number[]; cause?: string };
   /** rows offered no rewording: a later copy of the same wording, or one worded as in the general list */
   noReword?: number[];
 }
@@ -146,9 +150,11 @@ interface ReviewInput {
   earlier: ReturnType<typeof earlierRewordings>;
   askReword: boolean;
   askSame: boolean;
-  can: Pick<Capabilities, 'reword' | 'sameMeaning'>;
+  can: Pick<Capabilities, 'reword' | 'sameMeaning' | 'matchWorkstreams'>;
+  workstreams: WorkstreamPlan;
   rewordReply: RewordReply | null;
   sameReply: SameMeaningReply | null;
+  workstreamReply: WorkstreamReply | null;
 }
 
 // Each look-up below goes through a Set or Map, so a list of 2,000 items and thousands of pairs takes no time
@@ -174,6 +180,12 @@ function rewordAsked({ askReword, can, rewordReply }: ReviewInput): Asked {
   return rewordReply?.ok ? 'done' : failedAs(rewordReply);
 }
 
+function workstreamAsked({ workstreams, can, workstreamReply }: ReviewInput): Asked {
+  if (!workstreams.ask.length || !can.matchWorkstreams) return 'off';
+  if (workstreamReply?.ok) return workstreamReply.value.missed ? 'failed' : 'done';
+  return failedAs(workstreamReply);
+}
+
 function sameAsked({ askSame, can, sameReply }: ReviewInput): Asked {
   if (!askSame) return 'off';
   return !can.sameMeaning || sameReply?.ok ? 'done' : failedAs(sameReply);
@@ -184,7 +196,8 @@ function sameAsked({ askSame, can, sameReply }: ReviewInput): Asked {
  * be asked leaves its part out and says so. `checked` holds the rewordings taken last time, which start checked.
  */
 function makeReview(input: ReviewInput): { review: Review; checked: Set<number> } {
-  const { items, rewordReply, sameReply, target } = input;
+  const { rewordReply, sameReply, target } = input;
+  const items = withWorkstreams(input.items, input.workstreams, input.workstreamReply);
   const worded = input.askSame
     ? pairsWordedTheSame(items, target.generalTexts)
     : { later: new Set<number>(), same: [], inGeneral: [] };
@@ -207,7 +220,7 @@ function makeReview(input: ReviewInput): { review: Review; checked: Set<number> 
     rewords: [...earlier, ...suggested].sort(byRow),
     pairs: [...worded.same, ...worded.inGeneral, ...model],
     noReword: items.flatMap((_, at) => (offered(at) ? [] : [at])),
-    asked: { reword: rewordAsked(input), same: sameAsked(input) },
+    asked: { reword: rewordAsked(input), same: sameAsked(input), workstream: workstreamAsked(input) },
     ...(sameReply?.ok && sameReply.value.missed ? { sameMissed: sameReply.value.missed } : {}),
   };
   return { review, checked };
@@ -228,27 +241,35 @@ function itemsToBringIn(
 }
 
 export function checklistReviewPlan(
-  can: Pick<Capabilities, 'reword' | 'sameMeaning'>, items: ListItem[], target: ListTarget, choices: ChecklistChoices,
+  can: Pick<Capabilities, 'reword' | 'sameMeaning' | 'matchWorkstreams'>,
+  items: ListItem[], target: ListTarget, choices: ChecklistChoices,
 ) {
   const texts = items.map((item) => item.text);
   const earlier = earlierRewordings(items, target.replaces?.items);
   const { askReword, askSame } = choices;
   const choicesKey = JSON.stringify([askReword, askSame, target.id]);
-  const needsCall = (askReword && can.reword) || (askSame && can.sameMeaning);
-  return { can, items, target, options: choices, texts, earlier, choicesKey, needsCall };
+  const workstreams = planWorkstreams(items, target.replaces?.items);
+  const needsCall = (askReword && can.reword) || (askSame && can.sameMeaning)
+    || (can.matchWorkstreams && workstreams.ask.length > 0);
+  return { can, items, target, options: choices, texts, earlier, choicesKey, needsCall, workstreams };
 }
 
-/** The wording and duplicate requests run concurrently, and only for choices the model offers. */
-async function requestChecklistReview(
-  store: Store, texts: string[], options: ChecklistChoices, generalTexts: string[],
-) {
+/**
+ * The wording, duplicate and workstream requests run concurrently. The wording and duplicate checks are made only for
+ * the choices the model offers; the workstream match is always made for the items it has to place.
+ */
+async function requestChecklistReview(store: Store, plan: ReviewPlan) {
+  const { texts, options, target, items, workstreams } = plan;
   const { can } = store.get();
   const { ai } = store.services;
   const reword = async () => options.askReword && can.reword ? ai.reword!({ items: texts }) : null;
   const compare = async () => options.askSame && can.sameMeaning
-    ? ai.sameMeaning!({ items: texts, against: generalTexts })
+    ? ai.sameMeaning!({ items: texts, against: target.generalTexts })
     : null;
-  const calls = [reword(), compare()] as const;
+  const match = async () => can.matchWorkstreams && workstreams.ask.length
+    ? ai.matchWorkstreams!({ items: askedItems(items, workstreams), workstreams: WORKSTREAMS })
+    : null;
+  const calls = [reword(), compare(), match()] as const;
   try {
     return await Promise.all(calls);
   } catch (error) {
@@ -261,28 +282,41 @@ async function requestChecklistReview(
 type ReviewPlan = ReturnType<typeof checklistReviewPlan>;
 
 export async function reviewChecklistPlan(store: Store, plan: ReviewPlan) {
-  const { texts, options, target, needsCall } = plan;
+  const { options, needsCall } = plan;
   const replies = needsCall
-    ? await settled(async () => ok(await requestChecklistReview(store, texts, options, target.generalTexts)))
-    : ok([null, null] as const);
+    ? await settled(async () => ok(await requestChecklistReview(store, plan)))
+    : ok([null, null, null] as const);
   if (!replies.ok) return replies;
-  const [rewordReply, sameReply] = replies.value;
-  const reviewed = makeReview({ ...plan, ...options, rewordReply, sameReply });
+  const [rewordReply, sameReply, workstreamReply] = replies.value;
+  const reviewed = makeReview({ ...plan, ...options, rewordReply, sameReply, workstreamReply });
   const missed = reviewed.review.sameMissed;
   return ok({ ...reviewed, errors: {
     ...(rewordReply?.ok === false ? { reword: rewordReply.error } : {}),
+    ...(workstreamReply?.ok === false ? { workstream: workstreamReply.error } : {}),
+    ...(workstreamReply?.ok && workstreamReply.value.missed
+      ? { workstream: missedFailure(workstreamReply.value.missed, 'Some items could not be matched') } : {}),
     ...(sameReply?.ok === false ? { same: sameReply.error }
-      : missed ? { same: { kind: missed.kind, message: 'Some items could not be compared' } } : {}),
+      : missed ? { same: missedFailure(missed, 'Some items could not be compared') } : {}),
   } });
 }
-/** The items a review brings in, less the rows removed and with the rewordings taken. */
+/** The failure for items no reply answered, with what the service said (Decision: No error is thrown away). */
+const missedFailure = (missed: { kind: 'unreachable' | 'failed'; cause?: string }, message: string): Failure =>
+  ({ kind: missed.kind, message, ...(missed.cause ? { cause: missed.cause } : {}) });
+
+/**
+ * The items a review brings in, less the rows removed and with the rewordings taken. A rewording a person took when the
+ * list was last brought in is taken again whatever is chosen now, so the original wording never becomes a second item;
+ * removing the row is the way to leave it out.
+ */
 export function checklistSelection(
   review: Pick<Review, 'items' | 'rewords'> | null, remove: Set<number>, useReword: Set<number>,
 ) {
-  const rewordAt = new Map((review?.rewords ?? []).map(({ at, text }) => [at, text]));
-  const items = review ? itemsToBringIn(review, remove, useReword, rewordAt) : [];
-  const taken = [...useReword].filter((at) => !remove.has(at));
-  return { items, counts: { items: items.length, reworded: taken.length, removed: remove.size } };
+  const rewords = review?.rewords ?? [];
+  const rewordAt = new Map(rewords.map(({ at, text }) => [at, text]));
+  const taken = new Set([...useReword, ...rewords.filter(({ earlier }) => earlier).map(({ at }) => at)]);
+  const items = review ? itemsToBringIn(review, remove, taken, rewordAt) : [];
+  const counted = [...taken].filter((at) => !remove.has(at));
+  return { items, counts: { items: items.length, reworded: counted.length, removed: remove.size } };
 }
 
 /** A reviewed list brought in as its target names it: the general list has no name. */

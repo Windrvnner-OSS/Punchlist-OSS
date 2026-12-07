@@ -13,6 +13,7 @@ import { bringIn } from '../../src/app/checklistImport';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { LIST_CHANGED_SINCE_REVIEW, LIST_HAS_NO_ITEMS, SetItemsOff } from '../../src/app/commands/checklist';
 import { firmOf, listId } from '../../src/domain/checklist';
+import { WORKSTREAMS } from '../../src/domain/model';
 import type { LineRead } from '../../src/domain/listRead';
 import { fail, ok, rejected } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
@@ -91,7 +92,9 @@ describe('the checklist import actions on a general list of 300 items and 3 deal
     const before = operations(app.store);
     const preview = await previewed(app);
     expect(preview.items).toHaveLength(ITEMS);
-    expect(preview.items[0]).toEqual({ text: 'Provide the executed agreement for item 0', section: HEADING });
+    expect(preview.items[0]).toEqual({
+      text: 'Provide the executed agreement for item 0', section: HEADING, workstream: 'Other',
+    });
     expect(preview.duplicates.map(({ b }) => b).sort((a, b) => a - b)).toEqual(repeated);
     expect(preview.left).toEqual([{ line: ITEMS + 2, text: NOTE }, { line: ITEMS + 3, text: UNPLACED }]);
     expect(preview.rewords).toEqual(REWORDS);
@@ -181,7 +184,7 @@ describe('the checklist import actions on a general list of 300 items and 3 deal
     const app = await firmApp({ readList: async () => ok({ lines, cells: { item: 2 } }) });
     const text = 'Workstream\tRequest\nLegal\tProvide the lease\nNote\tFor counsel';
     const preview = await PreviewChecklistImport.run(app.store, { layer: 'broad', text });
-    expect(preview.ok && preview.value.items).toEqual([{ text: 'Provide the lease' }]);
+    expect(preview.ok && preview.value.items).toEqual([{ text: 'Provide the lease', workstream: 'Other' }]);
     expect(preview.ok && preview.value.left).toEqual([{ line: 3, text: 'Note\tFor counsel' }]);
   });
 
@@ -220,7 +223,7 @@ describe('the checklist import preview against what the firm holds and what the 
     const preview = await previewed(app);
     expect(preview.duplicates).toHaveLength(REPEATS + 1);
     expect(preview.duplicates).toContainEqual(pair);
-    expect(preview.asked).toEqual({ reword: 'done', same: 'done' });
+    expect(preview.asked).toEqual({ reword: 'done', same: 'done', workstream: 'done' });
   });
 
   it('says the duplicate check failed, rather than that it found none', async () => {
@@ -361,10 +364,15 @@ it('round-trips a checklist read without writing', async () => {
 });
 
 /** The items the review must hold once 120 explicit and 30 unclassified omissions are brought in. */
+/** where the stand-in model places a wording: the workstream its words name, else Other */
+const placed = (text: string) => WORKSTREAMS.filter((name) => name !== 'Other')
+  .find((name) => text.toLowerCase().includes(name.toLowerCase())) ?? 'Other';
+
 function expectedItems(fixture: ReturnType<typeof checklistOmissions>) {
   return [
-    ...[...fixture.questions, ...fixture.explicit.slice(0, 120)].map((text) => ({ text, section: 'Diligence' })),
-    ...fixture.unclassified.slice(0, 30).map((text) => ({ text, section: 'Follow-up' })),
+    ...[...fixture.questions, ...fixture.explicit.slice(0, 120)]
+      .map((text) => ({ text, section: 'Diligence', workstream: placed(text) })),
+    ...fixture.unclassified.slice(0, 30).map((text) => ({ text, section: 'Follow-up', workstream: placed(text) })),
   ];
 }
 

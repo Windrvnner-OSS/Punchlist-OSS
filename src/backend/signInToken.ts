@@ -44,6 +44,8 @@ export interface Credential {
   readonly token: string;
   readonly kind: 'sso' | 'apiKey';
   readonly expiresAt?: number;
+  /** this credential renews the sign-in already held, so it is not a new sign-in and keeps the revision */
+  readonly renewed?: boolean;
 }
 
 export interface SignInToken {
@@ -70,6 +72,8 @@ export interface TokenHolder extends SignInToken {
   clear(): void;
   /** whether a token is held that has not expired */
   signedIn(): boolean;
+  /** whether the token is not usable now but its renewal is expected, so the person is still signed in */
+  renewing(): boolean;
   /** counts each sign-in or sign-out, so a replaced key can be told from the one before */
   revision(): number;
   /** the sign-in gave up (single sign-on refused every token) with nothing else coming: waiting calls fail as unreachable, and so do new ones until `set` or `tryAgain` */
@@ -119,8 +123,31 @@ interface SignInRequest {
 
 const requests = new AsyncLocalStorage<SignInRequest | undefined>();
 
+const stopScope = new AsyncLocalStorage<AbortSignal | undefined>();
+
+/**
+ * Runs `run` so that every model call inside it ends when `signal` aborts (#2009). A command opts in where it knows
+ * its whole chain is foreground work that is safe to stop; the host does not stop every request's calls, because
+ * background work a request starts would otherwise inherit the stop and lose its work.
+ */
+export const withStopSignal = <T,>(signal: AbortSignal | undefined, run: () => T): T => stopScope.run(signal, run);
+
+/** The signal that stops the model calls running here, or none (#2009). */
+export const currentStopSignal = (): AbortSignal | undefined => stopScope.getStore();
+
+/**
+ * A model call's time limit, ended early when the command it serves is stopped (see `withStopSignal`). A DELETE is
+ * cleanup of what the command stored, so it still goes out after a stop; skipped, it would leave the file behind.
+ */
+export function callSignal(timeoutMs: number, method = 'POST'): AbortSignal {
+  const limit = AbortSignal.timeout(timeoutMs);
+  const stop = currentStopSignal();
+  return stop && method !== 'DELETE' ? AbortSignal.any([stop, limit]) : limit;
+}
+
 /** Host background work does not inherit the sign-in wait of the command that starts it. */
-export const withoutSignInRequest = <T,>(run: () => T): T => requests.run(undefined, run);
+export const withoutSignInRequest = <T,>(run: () => T): T =>
+  requests.run(undefined, () => stopScope.run(undefined, run));
 
 /** Starts background work outside any sign-in wait and keeps it in `pending` until it settles. */
 export function trackBackground(pending: Set<Promise<unknown>>, go: () => Promise<unknown>) {
@@ -180,7 +207,7 @@ function credentialSlot({ now = Date.now, token, details }: TokenHolderOptions) 
       return true;
     },
     replace(token: string, details?: Omit<Credential, 'token'>) {
-      revision++;
+      if (!details?.renewed) revision++;
       expired = false;
       held = { kind: 'apiKey', ...details, token: token.trim() };
       return !!held.token;
@@ -239,7 +266,8 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
   const signedIn = () => !!slot.usable();
   let renewalExpected = false;
   // A request that arrives after the access token ran out waits for its renewal rather than failing signed out.
-  const admitted = () => signedIn() || (renewalExpected && slot.lost());
+  const renewing = () => renewalExpected && !signedIn();
+  const admitted = () => signedIn() || renewing();
   const scope = requestScope(admitted, waits.generation);
   let asked = false;
 
@@ -255,7 +283,7 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
     const current = slot.usable();
     if (current) return current;
     const expired = slot.dropExpired();
-    if (expired && request) request.recovering = true;
+    if ((expired || renewing()) && request) request.recovering = true;
     ask();
     const replacement = slot.usable();
     if (replacement) return replacement;
@@ -290,6 +318,7 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
       waits.retry();
     },
     signedIn,
+    renewing,
     revision: slot.revision,
     waiting: waits.waiting,
     expectRenewal(on) { renewalExpected = on; },

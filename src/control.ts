@@ -158,8 +158,9 @@ const SPEC = {
     ),
     workstreams: words(
       [
-        'Technical', 'Legal', 'Commercial', 'Financial', 'Structure', 'Insurance', 'Tax', 'Regulatory & permits',
-        'Real estate', 'HR & benefits', 'IT & cyber', 'Antitrust & FDI', 'Compliance', 'Environmental & social',
+        'Technical', 'Legal', 'Commercial', 'Financial', 'Structure', 'Insurance', 'Tax', 'Regulatory & Permits',
+        'Real Estate', 'HR & Benefits', 'IT & Cyber', 'Antitrust & FDI', 'Compliance', 'Environmental & Social',
+        'Other',
       ],
       'The workstreams a person and the model pick from, for findings and questions. Every list of them is A to Z ' +
         'whatever the order here, with "No workstream" last. A record keeps a name taken off this list.',
@@ -307,13 +308,15 @@ const SPEC = {
       1_000,
     ),
     failureLog: flag(
-      false,
-      'Keep a log of failed drafts, each with what the service itself said, so that nothing fails blind. ' +
-      'Read it with the failures command.',
+      true,
+      'Keep a debugging log on this PC with the error text reported by model calls. ' +
+      'Off stops new entries being added. Read it with the failures command.',
     ),
     failureLogBytes: count(
-      200_000,
-      'The most the failure log holds, in characters. Once it goes over, the oldest lines are trimmed.',
+      20_000_000,
+      'The most the failure log holds, in UTF-8 bytes. The log is kept in numbered files, a few at a time; a failure ' +
+      'that would take the newest past half of this, or all of them past this, starts a new file and deletes the ' +
+      'oldest. An entry too large alone is cut.',
       1_000,
     ),
   },
@@ -349,7 +352,7 @@ const SPEC = {
       "The app's own stored or locally cached model files. The least recently used go first.",
       10),
     unzippedMB: count(100,
-      'Most megabytes (1,048,576 bytes) one part of a zip package (a Word, PowerPoint or Excel file) may unpack to, ' +
+      'Most mebibytes (1,048,576 bytes) one part of a zip package (a Word, PowerPoint or Excel file) may unpack to, ' +
         'and all the parts read from one Word or PowerPoint file together. A file over it is named as unread and ' +
         'read again on the next run, never saved as having no text.',
       1),
@@ -370,8 +373,8 @@ const SPEC = {
       10,
     ),
     glanceReplyTokens: count(
-      20,
-      'The same for the fast model\'s quick look at one checklist item.',
+      60,
+      'The same for the fast model\'s quick look at one checklist item (the documents it rests on and the party each is about).',
       5,
     ),
     rewordReplyTokens: count(80, 'The same for one item\'s new wording on import.', 10),
@@ -422,6 +425,8 @@ const SPEC = {
     sameAtOnce: count(4, 'Parts of the duplicate check, or of a list of points compared with the findings, asked at '
       + 'the same time.', 1),
     folderAtOnce: count(3, 'Batches of a folder review the chat agent reads at the same time.', 1),
+    modelAtOnce: count(4, 'Check agent runs, and memo write-ups, asked at the same time. The app lowers this by half '
+      + 'when the service says it is busy and raises it again by one after a run of calls it answers.', 1),
     checklistBatch: count(120, 'Most checklist items sent in one call when a list is brought in, reworded, merged or '
       + 'phrased; fewer when the output limit is small, and halved after a cut-off.', 10),
     sameBatch: count(3000, 'Most items asked about in one call of the duplicate check; a list this long or shorter is '

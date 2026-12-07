@@ -31,16 +31,26 @@ export function sharedParties(parties: string): string | undefined {
 
 const LATEST_VERSION = 'Use the latest version of a document unless asked to look at an older one.';
 /** what the model is told when it checks checklist items against documents; `redo` holds why its last replies failed */
-export function checkPrompt(listing: string, items: CheckPromptItem[], quick: boolean, redo?: Redo) {
-  const where = quick ? '' : ' Add "where": the places that show it, each naming a document you were given, '
+export function checkPrompt(
+  listing: string, items: CheckPromptItem[], quick: boolean, redo?: Redo, scope?: string,
+) {
+  // party scoping: the quick look names the documents it relied on, each with the party it is about (#1739)
+  const named = ' Name the documents it rests on in "where", each by its id with "about".';
+  const places = ' Add "where": the places that show it, each naming a document you were given, '
     + 'by its id, and its page (or sheet and cell for a spreadsheet), with a short "quote" of the words there.';
+  const where = quick ? (scope ? named : '') : places;
   const finding = '"finding" when they do not, or they differ between documents. Write it up: a one-line "title", '
     + `a "workstream" (one of ${WORKSTREAMS.join(' | ')}, or "" when unsure), `
     + 'a "body" of one or two paragraphs with [n] markers, and "sources" citing each place that shows it '
     + `(one place is enough when it shows in only one). Number each item’s markers from [1]. ${SENTENCE_CITATIONS}`;
   const more = '"more" when these documents do not settle it: none of them deals with it. '
     + 'Add "need": a few words describing the documents that would settle it.';
-  const okShape = quick ? '' : ', "where": [{"doc": "its id", "page": 12, "quote": "…"}]';
+  // party scoping: with the deal's scope rule, each place also says which party its document is about
+  const scoped = scope && !quick;
+  const about = scope ? ', "about": ["party names from the Deal parties list; [] if none"]' : '';
+  const okShape = quick
+    ? (scope ? `, "where": [{"doc": "its id"${about}}]` : '')
+    : `, "where": [{"doc": "its id", "page": 12, "quote": "…"${about}}]`;
   const shape = `Reply as JSON: {"items": [{"id": "its id", "result": "ok"${okShape}}, `
     + '{"id": "its id", "result": "finding", "title": "…", "workstream": "…", "body": ["…"], "sources": [...]}, '
     + '{"id": "its id", "result": "more", "need": "…"}]}';
@@ -49,6 +59,8 @@ export function checkPrompt(listing: string, items: CheckPromptItem[], quick: bo
     + `${asked}\n\n`
     + `${LATEST_VERSION}\n\n`
     + `Give each item one "result":\n"ok" when the documents satisfy it.${where}\n${finding}\n${more}\n${shape}`
+    + (quick && scope ? `\n\n${scope}` : '')
+    + (scoped ? `\n\n${scope} Each entry of a finding's "sources" also carries "about", as a "where" place does.` : '')
     + secondLook(items, redo);
 }
 

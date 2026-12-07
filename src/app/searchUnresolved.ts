@@ -52,10 +52,10 @@ async function searchedQuestion(
   const text = `${point.what} ${point.need}`.trim();
   const result = search
     ? await settled(() => search({ dealId, point: text, questions }))
-    : fail({ kind: 'failed', message: 'Open questions can’t be searched here' });
+    : fail({ kind: 'failed', message: 'Questions can’t be searched here' });
   if (result.ok && (result.value === null || byId.has(result.value))) return result.value;
   const cause = result.ok ? 'The search named a question outside the eligible pool'
     : ('cause' in result.error && result.error.cause) || result.error.message;
   const id = point.itemId ?? point.findingId ?? point.key;
-  recordFailure(store.services.local, { at: store.services.clock.now(), what: 'asked', id, cause });
+  recordFailure(store.services.failures, { at: store.services.clock.now(), what: 'asked', id, cause });
 }

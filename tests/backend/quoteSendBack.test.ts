@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { expectFencedEvidence, fenced } from './fence';
 import { cutOff, tooLong } from '../../src/backend/limits';
 import {
-  affectedAs, ask, deal, doc, earlierFinds, finding, itemsIn, qid, question, setup, val, type Call,
+  affectedAs, ask, deal, doc, earlierFinds, finding, itemsIn, qid, question, runState, setup, val, type Call,
 } from './reviewKit';
 
 const CREDIT = doc(1, 'Credit Agreement.docx', { summary: 'Credit margin and maturity.', keywords: ['margin'] });
@@ -60,12 +60,12 @@ it('sends back satisfied places and findings at checklist scale', async () => {
     product: [],
     sector: [],
   });
-  let ids: string[] = [];
+  // runs of the check go together, so each keeps the ids it was asked about
+  const idsOf = runState((call: Call) => /This is turn 1 of/.test(call.prompt)
+    ? [...call.prompt.matchAll(/^(c\d+): /gm)].map((match) => match[1]) : undefined);
   const agent = (call: Call) => {
-    if (call.prompt.includes('This is turn 1 of')) {
-      ids = [...call.prompt.matchAll(/^(c\d+): /gm)].map((match) => match[1]);
-      return { tool: 'read', docs: ['vdr/Credit Agreement.docx'] };
-    }
+    const ids = idsOf(call)!;
+    if (call.prompt.includes('This is turn 1 of')) return { tool: 'read', docs: ['vdr/Credit Agreement.docx'] };
     const quote = call.prompt.includes('Put the whole answer right') ? exact : invented;
     return { items: ids.map((id) => ({ id, result: 'finding', where: [source(quote)] })) };
   };

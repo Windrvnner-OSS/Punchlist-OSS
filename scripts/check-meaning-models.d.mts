@@ -1,3 +1,4 @@
+export const bundledFiles: string[];
 export function checkMeaningModels(
   root: string, options?: { manifest?: string | URL; licenses?: boolean },
 ): Promise<void>;

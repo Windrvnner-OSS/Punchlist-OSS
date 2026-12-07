@@ -13,10 +13,14 @@ const worksheetSource = z.object({
   columns: z.array(z.string()).describe('The worksheet column headers'),
   rows: z.array(z.array(z.string())).describe('The worksheet rows as written'),
 });
+const modelWorksheetSource = worksheetSource.extend({
+  rowNumbers: z.array(positive).describe('The original worksheet row numbers, one for each row'),
+  headerRow: positive.describe('The original worksheet row that holds the column headers'),
+});
 const source = z.union([
   z.object({ kind: z.literal('paste').describe('Pasted source'), text }),
   z.object({ kind: z.literal('file').describe('File source'), file: z.string().describe('The file name'), text }),
-  worksheetSource,
+  modelWorksheetSource,
 ]).describe('The accepted checklist source');
 const cells = z.object({
   item: positive.describe('The item column'),
@@ -42,7 +46,18 @@ const ChecklistReadingData = z.object({
     }
     seen.add(n);
   }
+  if (!worksheetRowsAgree(source)) {
+    context.addIssue({ code: 'custom', message: 'The worksheet row numbers do not match its rows' });
+  }
 }).describe('The reading returned by ReadChecklistImport');
+
+/** One row number for each row, each after the one before it and the first after the heading row (#1739). */
+function worksheetRowsAgree(source: Source) {
+  if (!('rows' in source)) return true;
+  const { rowNumbers, rows, headerRow } = source;
+  const ascending = rowNumbers.every((row, at) => row > (at ? rowNumbers[at - 1] : headerRow));
+  return rowNumbers.length === rows.length && ascending;
+}
 
 const columnIndex = z.number().int().nonnegative().nullable();
 
@@ -98,5 +113,14 @@ export function tieChecklistReading(data: ChecklistReadingData, bringIn?: Set<nu
   return tieChecklistLines(lines, readingOf({ lines: reads, cells }, cellRows), bringIn, written)!;
 }
 
-export const omittedChecklistLines = (tied: ReturnType<typeof tieChecklistReading>) =>
-  tied.left.map((line, index) => ({ line, text: tied.leftText[index] }));
+/**
+ * The line a person is shown for a position in a model read (#1739): a worksheet's own row number, where position 1 is
+ * its heading row and the rest follow `rowNumbers`; a pasted or extracted text shows the position itself.
+ */
+export function shownChecklistLine(source: Source, position: number) {
+  if (!('rows' in source)) return position;
+  return position === 1 ? source.headerRow : source.rowNumbers[position - 2];
+}
+
+export const omittedChecklistLines = (tied: ReturnType<typeof tieChecklistReading>, source: Source) =>
+  tied.left.map((position, index) => ({ line: shownChecklistLine(source, position), text: tied.leftText[index] }));

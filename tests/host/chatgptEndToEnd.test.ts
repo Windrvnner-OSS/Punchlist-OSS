@@ -49,7 +49,11 @@ function setup() {
     const { service } = modelService({
       config, token: holder, fetch: model.fetch, address: 'https://plan.example.test/v1',
     });
-    return { holder, signin, account, ask: () => service.complete({ model: 'standard', prompt: 'question' }) };
+    // a request enters through the host the way a command does, so it can wait for a renewal
+    const ask = () => holder.withRequest(
+      new AbortController().signal, () => service.complete({ model: 'standard', prompt: 'question' }),
+    );
+    return { holder, signin, account, ask };
   }
 
   function approved(link: string) {
@@ -105,8 +109,7 @@ it('signs in by command, asks, renews at expiry, and signs in again after a rest
 
   const restarted = host();
   try {
-    expect(resultValue(await restarted.signin.status())).toMatchObject({ signedIn: false });
-    await restarted.account.renew();
+    // the saved sign-in counts at once, and the first request waits for its renewal
     expect(resultValue(await restarted.signin.status())).toMatchObject({ signedIn: true });
     await restarted.ask();
     expect(model.sent.at(-1)?.auth).toBe('Bearer renewed-1');

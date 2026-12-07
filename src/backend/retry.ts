@@ -16,7 +16,7 @@
  * Every call gets its retries, however many calls before it failed (#1057).
  */
 import { control, TIMER_MAX } from '../control';
-import { sleep } from './sleep';
+import { sleepUnlessStopped } from './sleep';
 
 export interface RetryOptions {
   /** how many times a call is asked again (control: limits.aiRetries) */
@@ -44,7 +44,7 @@ export function curable(e: unknown): boolean {
  * after the last try such a reply is returned as it is, for the caller to treat as it always has.
  */
 export function retrier(o: RetryOptions = {}) {
-  const waitFor = o.sleep ?? sleep;
+  const waitFor = o.sleep ?? sleepUnlessStopped;
   /** how many times a failed call is asked again: the same for every call */
   const retries = () => o.retries ?? control.limits.aiRetries;
   /** `tried`: tries this call has already had elsewhere */

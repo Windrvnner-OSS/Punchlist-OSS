@@ -18,6 +18,8 @@ Start with these documents:
 - [docs/design.md](docs/design.md) describes the terminal commands and output.
 - [docs/linking-design.md](docs/linking-design.md) describes the parts, not yet built, of the design that links checklist items to findings and Q&A questions.
 - [docs/facts-design.md](docs/facts-design.md) describes the deal facts record, not yet built (#67).
+- [docs/blackline-provenance-design.md](docs/blackline-provenance-design.md) describes when a blackline is a main
+  source (built).
 - [docs/review-prompt.md](docs/review-prompt.md) is the adversarial review prompt for every pull request.
 - The repository's **Issues** tab tracks every bug and every planned feature. The planned features make up the Build list.
 
@@ -32,7 +34,7 @@ npx tsc -p . --noEmit                        # type-check
 npx biome lint --diagnostic-level=error .    # lint (errors block commits)
 npx vitest run [path/to/file.test.ts]        # unit, backend, host and end-to-end tests, or one file
 npm run check                               # static checks and the test suite
-npm run cli:build                           # build punchlist.mjs, its host and worker into dist-cli/
+npm run cli:build                           # build punchlist.mjs, its host, worker and meaning models into dist-cli/
 npm run check:all                           # local gate with LibreOffice and test reports
 npm run e2e:live                            # live tests on the real model (paid), only when asked for
 npm run ai:check -- <openai|claude|north>     # live model check, only when asked for
@@ -91,6 +93,9 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
   deal folder.
 - **Start without existing data.** Add no compatibility, backfill, or migration code for pre-release data.
   Keep the schema version gate (docs/decisions.md, #1119).
+- **No error is thrown away.** A caught error is never dropped or swapped for fixed text. Keep the provider's name,
+  the model id and the provider's exact error text in CLI output, errors, logs and the failure log. Only UI screens,
+  never the CLI, may show a tidier, simpler message in its place, and the real error is still kept.
 - **Retry failed AI calls quietly.** Retry retryable failures and empty replies before showing an error, up to
   twice by default. The control file sets `limits.aiRetries`. An unreachable service follows its own recovery path.
 - **Send deal PDFs whole for AI analysis.** Send the original file so the model can read the pages directly.
@@ -164,9 +169,10 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
   records follow the next bullet.
 - The app may update its own AI-written content when documents change, and keeps the earlier text so nothing is lost.
   A person decides anything that resolves or closes a record, and anything that changes a person's own edits or
-  reviews. Big actions, including deletes, require approval first and keep their **Undo**.
-  Deleting a deal asks twice and has no **Undo**.
-- Command output and help use en-US. Keep service names provider-neutral and the user's source text verbatim.
+  reviews. Big actions, including deletes, require approval first and keep their `undo`.
+  Deleting a deal asks twice and has no `undo`.
+- Command output and help use en-US. Keep the user's source text verbatim. Screens name services through the control
+  file; CLI output, errors and logs keep the provider's name and the model id.
 - Research prior art and follow patterns from proven products.
 
 ## How decisions are made

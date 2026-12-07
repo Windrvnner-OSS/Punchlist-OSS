@@ -18,21 +18,24 @@ verdict, and no criteria in your own words.
 >
 > - Deal scale: 2,000+ questions and 100+ conflicts, with realistic wording, and documents,
 >   lists and logs past every size, page and count limit in the code that no service refusal or recorded decision sets
->   (one over the limit still gets read). A few sample
->   rows or rows numbered 1..N don't count.
+>   (one over the limit still gets read). A few sample rows, or rows numbered 1..N, don't count.
 > - Lost work: anything that can discard, overwrite, or hide what a person typed or chose, or that silently drops,
 >   skips, caps, truncates, alters or marks unreadable what the app reads, or saves a failed read as "no text".
 >   Two PCs or two people changing, or deleting and changing, the same record: both versions are kept and a person
 >   chooses. A deal deleted on another PC, and a PC out of sync. Big actions, including deletes, require approval.
 > - Failure and recovery: retryable model failures and empty replies are retried quietly, up to twice by default.
 >   An unreachable service follows its own recovery path. Keep everything the person typed and adapt to a
->   cut-off reply or a request that is too long. Use the test fixtures in docs/development.md to make stand-in
+>   cut-off reply or a request that is too long. Use the stand-in services in docs/development.md to make model
 >   services fail. An error that leaves the app unusable until a restart is a crash.
+> - Errors: check every `catch` and every failed result the diff adds or touches, and grep the whole repo for the same
+>   pattern. An error is never dropped or swapped for fixed text. CLI output, errors, logs and the failure log keep
+>   the provider's name, the model id and the provider's exact error text. Only UI screens may show a tidier, simpler
+>   message in its place, and the real error is still kept.
 > - Tests: for a code change, each criterion has a test that fails without the change. A test the diff removes,
 >   skips, weakens, or pads with a longer timeout counts as the regression it hides.
-> - Privacy: command output names no vendor (the service name and AI label come from the control file), and nothing
->   names a
->   person, firm, or deployment. Never read `.env` or `~/.config/`, and run the live model tests only when asked for.
+> - Privacy: UI screens name no vendor (the service name and AI label come from the control file), and nothing
+>   names a person, firm, or deployment.
+>   Never read `.env` or `~/.config/`, and run the live model tests only when asked for.
 > - Command boundary: CLI parsing and output stay in `src/cli`; workflows run through the public catalog and Store.
 >   Confirm a script can execute each public operation without extra setup outside the documented path.
 > - Scope: name everything the diff does that the issue didn't ask for, at the top of the review.
@@ -43,7 +46,6 @@ verdict, and no criteria in your own words.
 >   documents, an import, saving, retries, approval). Check that the change uses that approach and code, and that the
 >   pull request description names the existing path it follows. When such code exists, a new or different approach,
 >   or no named path, is blocker 10.
->
 > - Command parity: a public command has a typed name, catalog policy and coverage. Check the actual argument route,
 >   response and exit status instead of relying on the registry alone.
 >
@@ -88,6 +90,9 @@ verdict, and no criteria in your own words.
 >     that uses a new or different approach instead of the existing approach and code, or whose pull
 >     request description does not name the existing path it follows.
 > 11. A public command without its typed name, policy and coverage.
+> 12. A caught error that is dropped or replaced with fixed text, or CLI output, an error or a log that loses the
+>     provider's name, the model id or the provider's exact error text. Only a UI screen may show a tidier message,
+>     and it still keeps the real error.
 >
 > Anything else is minor. Fix a small problem right away wherever you find it, in this pull request or a small
 > follow-up pull request, without a review round of its own. Never dismiss one as pre-existing or out of scope.

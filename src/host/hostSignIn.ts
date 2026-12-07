@@ -16,6 +16,9 @@ interface HostSignInOptions {
   openBrowser?: BrowserSignIn['openBrowser'];
 }
 
+/** A token that ran out while its renewal is under way is still a sign-in: the app must not go read-only (#1739). */
+const signedInOrRenewing = (holder: TokenHolder) => holder.signedIn() || holder.renewing();
+
 const signInFailed = () => fail({ kind: 'failed', message: 'Single sign-on did not work.' });
 
 function browserAttempts(o: HostSignInOptions) {
@@ -74,7 +77,7 @@ export function hostSignIn(o: HostSignInOptions): HostSignIn {
     signOut: account.signOut,
     async status() {
       return ok({
-        signedIn: holder.signedIn(), waiting: holder.waiting(), sso: !!o.browserSignIn, apiKey,
+        signedIn: signedInOrRenewing(holder), waiting: holder.waiting(), sso: !!o.browserSignIn, apiKey,
         revision: holder.revision(),
       });
     },
@@ -91,7 +94,7 @@ function accountSignIn(options: HostSignInOptions, account: AccountHost): HostSi
       const link = account.link();
       const problem = account.problem();
       return ok({
-        signedIn: holder.signedIn(), waiting: holder.waiting(), sso: true, apiKey, revision: holder.revision(),
+        signedIn: signedInOrRenewing(holder), waiting: holder.waiting(), sso: true, apiKey, revision: holder.revision(),
         ...(link ? { link } : {}), ...(problem ? { problem } : {}),
       });
     },
