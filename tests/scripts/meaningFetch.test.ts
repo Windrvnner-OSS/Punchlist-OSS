@@ -1,51 +1,13 @@
 // @vitest-environment node
-import { createHash } from 'node:crypto';
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync,
+  existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { zipSync } from 'fflate';
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it } from 'vitest';
 
 import { checkMeaningModels } from '../../scripts/check-meaning-models.mjs';
 import { ensureMeaningModels } from '../../scripts/fetch-meaning-models.mjs';
-
-const runtime = ['config.json', 'onnx/model_quantized.onnx', 'tokenizer.json', 'tokenizer_config.json'];
-const names = ['medium', 'small'].flatMap((model) => [
-  ...runtime.map((file) => model + '/' + file),
-  model + '/LICENSE',
-]);
-const bytes = (text: string) => new TextEncoder().encode(text);
-
-/** A complete fake payload as zip entries, and the manifest that pins its runtime files. */
-function payload(extra: Record<string, string> = {}) {
-  const entries: Record<string, Uint8Array> = {};
-  for (const name of names) entries[name] = bytes('content of ' + name);
-  for (const [name, text] of Object.entries(extra)) entries[name] = bytes(text);
-  const sums = names.map(
-    (name) => createHash('sha256').update(entries[name]).digest('hex') + '  ' + name,
-  );
-  return { zip: zipSync(entries), sums };
-}
-
-function workspace(sums: string[]) {
-  const root = mkdtempSync(join(tmpdir(), 'meaning fetch '));
-  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-  const manifest = join(root, 'SHA256SUMS');
-  writeFileSync(manifest, sums.join('\n') + '\n');
-  const dir = join(root, 'models');
-  mkdirSync(dir);
-  writeFileSync(join(dir, 'README.md'), 'tracked readme');
-  return { dir, manifest };
-}
-
-function counting(zip: Uint8Array) {
-  const calls = { count: 0 };
-  return { calls, fetchZip: async () => { calls.count += 1; return zip; } };
-}
-
-const leftovers = (dir: string) => readdirSync(dir).filter((entry) => entry.startsWith('.tmp-'));
+import { counting, leftovers, payload, workspace } from './meaningFetchKit';
 
 it('fetches into an empty folder and keeps the tracked files', async () => {
   const { zip, sums } = payload();

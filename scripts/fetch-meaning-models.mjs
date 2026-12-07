@@ -2,7 +2,7 @@
 // The release link is only where the files are downloaded from; SHA256SUMS is what pins their content.
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { bundledFiles, checkMeaningModels } from './check-meaning-models.mjs';
 
@@ -37,7 +37,7 @@ function extract(zip, into) {
   }
 }
 
-/** Another run's working folder is left alone unless it is old enough to have been abandoned (#1739). */
+/** Another run's working folder is left alone unless it is old enough to have been abandoned (decisions.md). */
 const abandonedAfterMs = 60 * 60 * 1000;
 
 const isWorkingFolder = (entry) => entry.startsWith(workingPrefix);
@@ -50,55 +50,35 @@ function dropStrayFiles(dir) {
   }
 }
 
-/** Moves the current model folders aside (listed in `aside`), then the verified ones in. */
-function installModels(staged, dir, asideId, aside) {
-  for (const folder of modelFolders) {
-    const target = join(dir, folder);
-    if (existsSync(target)) {
-      const kept = join(dir, `${workingPrefix}old-${asideId}-${folder}`);
-      renameSync(target, kept);
-      aside.push({ kept, target });
-    }
-    renameSync(join(staged, folder), target);
-  }
-}
-
-/** Puts back the folders that were moved aside, so a failed install leaves the cache as it was. */
-function restoreAside(aside) {
-  for (const { kept, target } of aside) {
-    rmSync(target, { recursive: true, force: true });
-    renameSync(kept, target);
-  }
-}
-
 /**
- * Replaces the model folders. If another run installed its own first and this one cannot, the cache is accepted
- * when it verifies; otherwise the old folders come back and the failure is raised (#1739).
+ * Replaces the model folders. A reader can see a folder missing for an instant, and a build that meets that retries by
+ * downloading again. If another run installs its own folders first and this one cannot, the cache is accepted when it
+ * verifies; otherwise the failure is raised and the next build fetches again (#1739).
  */
 async function swapIn(staged, dir, options) {
   dropStrayFiles(dir);
-  const asideId = basename(staged).slice(workingPrefix.length);
-  const aside = [];
   try {
-    installModels(staged, dir, asideId, aside);
-  } catch (failure) {
-    try {
-      await checkMeaningModels(dir, options);
-    } catch {
-      restoreAside(aside);
-      throw failure;
+    for (const folder of modelFolders) {
+      rmSync(join(dir, folder), { recursive: true, force: true });
+      renameSync(join(staged, folder), join(dir, folder));
     }
+  } catch (failure) {
+    await checkMeaningModels(dir, options).catch(() => {
+      throw failure;
+    });
   }
-  for (const { kept } of aside) rmSync(kept, { recursive: true, force: true });
 }
 
 /** A run that was interrupted can leave its working folder behind; a run still going keeps its own. */
 function clearAbandonedFolders(dir) {
   if (!existsSync(dir)) return;
   for (const entry of readdirSync(dir)) {
+    if (!isWorkingFolder(entry)) continue;
     const folder = join(dir, entry);
-    const abandoned = Date.now() - statSync(folder).mtimeMs > abandonedAfterMs;
-    if (isWorkingFolder(entry) && abandoned) rmSync(folder, { recursive: true, force: true });
+    const modified = statSync(folder, { throwIfNoEntry: false })?.mtimeMs;
+    if (modified !== undefined && Date.now() - modified > abandonedAfterMs) {
+      rmSync(folder, { recursive: true, force: true });
+    }
   }
 }
 
