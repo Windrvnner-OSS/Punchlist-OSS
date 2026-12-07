@@ -149,7 +149,7 @@ import {
 import { retrier, type RetryOptions } from './retry';
 import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
-import { labelProblem, outOfScope, outOfScopeNeed, scopeRule, type Place } from './partyScope';
+import { labelProblem, outOfScope, outOfScopeNeed, scopeRule, UNLABELED_REASONS, type Place } from './partyScope';
 import {
   addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPrompt,
@@ -2398,11 +2398,11 @@ export function nodeAi(o: AiOptions) {
   ): Seen | undefined {
     // a quick look names documents, not places: one that names none cannot be told apart, so the item is flagged
     if (needsPlaces && !places.length) {
-      const reason = 'Its look named no document it rests on.';
+      const reason = UNLABELED_REASONS[1];
       return { kind: 'weak', why: 'Name the documents it rests on in "where".', said: { where: [] }, reason };
     }
     const why = labelProblem(places);
-    const reason = 'Its places were not labeled with the party their document is about.';
+    const reason = UNLABELED_REASONS[0];
     if (why) return { kind: 'weak', why, said: { where: places }, reason };
     const others = outOfScope(scope.parties, it.text, places);
     if (others) return { kind: 'none', need: outOfScopeNeed(scope.parties, it.text, others) };
@@ -4144,11 +4144,17 @@ export function nodeAi(o: AiOptions) {
       const wideItems = items.filter((it) => wideOwn(it, own));
       const wide = new Set(wideItems.map((it) => it.id));
       /** one item looked at: `now` is what the look said ('none' for a gap, undefined when it could not be had) */
+      // party scoping: a look whose documents carry no party label is flagged for the standard model, never kept as it was
+      const unlabeled = new Set<string>();
+      const markUnlabeled = (it: ChecklistItem, reply?: Seen) => {
+        if (reply?.kind === 'weak' && UNLABELED_REASONS.includes(reply.reason ?? '')) unlabeled.add(it.id);
+      };
       const judge = (it: ChecklistItem, now: string | undefined, docs: string[], where?: Source[]) => {
         const l = prior.get(it.id);
         const base = baselineOf(it);
         const result = lookResult(missingArrival(it, new Set(docs)) ? 'held' : now);
-        const same = (!wide.has(it.id) || result !== 'weak') && lookSame(base?.result, !l?.result, result);
+        const same = (!wide.has(it.id) || result !== 'weak') && !unlabeled.has(it.id)
+          && lookSame(base?.result, !l?.result, result);
         (same ? passed : flagged).push(it);
         const was = base ? { was: base.result } : {};
         looks.push({ item: it.id, result, same, docs, ...(where ? { where } : {}), ...was });
@@ -4160,6 +4166,7 @@ export function nodeAi(o: AiOptions) {
         const reply = wideReplies.get(it.id) ?? weakOne;
         const docs = [...(readFor.get(it.id) ?? [])];
         const now = reply.kind === 'weak' && isAway(reply.reason) ? 'held' : reply.kind;
+        markUnlabeled(it, reply);
         judge(it, now, docs, reply.kind === 'ok' ? reply.where : undefined);
       }
       const { rounds, lost } = await sendOwn(items.filter((it) => own.get(it.id)!.length), own);
@@ -4172,6 +4179,7 @@ export function nodeAi(o: AiOptions) {
           const docs = hasArrivals ? [...(readFor.get(it.id) ?? [])] : r.docs.map((x) => x.docId);
           const reply = seen?.get(it.id);
           const held = hasArrivals && reply?.kind === 'weak' && isAway(reply.reason);
+          markUnlabeled(it, reply);
           judge(it, held ? 'held' : reply?.kind, docs);
         }
       }
@@ -4185,6 +4193,7 @@ export function nodeAi(o: AiOptions) {
           if (r.kind === 'gap' && r.need) needOf.set(it.id, r.need);
           // party scoping: an "ok" resting on another party's documents is a gap, an unlabeled one is flagged
           const scoped = scope && r.kind === 'ok' ? scopeVerdict(it, r.labels ?? [], scope, true) : undefined;
+          markUnlabeled(it, scoped);
           if (scoped?.kind === 'none') needOf.set(it.id, scoped.need);
           const now = scoped ? scoped.kind : r.kind === 'gap' ? (r.closed || r.unread ? 'held' : 'none') : r.kind;
           const cited = r.kind === 'ok' || r.kind === 'finding' ? r.where : undefined;

@@ -164,6 +164,22 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
       expect(results).toEqual(Array(12).fill('gap'));
     });
 
+    it('sends every satisfied item whose quick look has no label to the standard model, not five', async () => {
+      let quickAnswer: ((c: Call) => object) | null = null;
+      const standard = okOn((c) => [{ doc: tag(c, TARGET), about: sc.target }]);
+      const answer = (c: Call) => (quickAnswer && !c.prompt.includes('Add "where"') ? quickAnswer(c) : standard(c));
+      const s = setup(answer, { d1: [OTHER, TARGET] }, { checklist: () => many });
+      await deal(s.repo);
+      await withParties(s.repo, sc.parties);
+      val(await s.ai.firstPass('d1'));
+      const unlabeled = (c: Call) => ({ doc: tag(c, TARGET) });
+      quickAnswer = (c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, result: 'ok', where: [unlabeled(c)] })) });
+      s.calls.length = 0;
+      val(await s.ai.checkAll({ dealId: 'd1' }));
+      const asked = s.calls.filter((c) => c.prompt.includes('Add "where"')).flatMap((c) => itemsIn(c));
+      expect(new Set(asked.map((it) => it.tag)).size).toBe(12);
+    });
+
     it('ignores a label on a citation whose page does not exist', async () => {
       const usual = agentCiting([OTHER, TARGET], (d) => (d === OTHER ? sc.other : sc.target));
       const agent = (c: Call) => {
