@@ -21,7 +21,8 @@ function guardMessages(source: string): string[] {
   copyFileSync('scripts/grit/keep-the-error.grit', path.join(dir, 'keep-the-error.grit'));
   writeFileSync(path.join(dir, 'biome.json'), JSON.stringify({ plugins: ['./keep-the-error.grit'] }));
   writeFileSync(path.join(dir, 'sample.ts'), source);
-  const run = spawnSync(process.execPath, [biome, 'lint', '--reporter=json', 'sample.ts'], { cwd: dir, encoding: 'utf8' });
+  const args = [biome, 'lint', '--reporter=json', 'sample.ts'];
+  const run = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
   const report = JSON.parse(run.stdout) as { diagnostics: { category: string; message: string }[] };
   return report.diagnostics.filter((entry) => entry.category === 'plugin').map((entry) => entry.message);
 }

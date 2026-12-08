@@ -1,5 +1,6 @@
 import { control } from '../control';
-import type { ErrorNote, FailureLog } from '../ports';
+import type { FailureLog } from '../ports';
+import type { ErrorNote } from '../ports/errorNotes';
 
 /**
  * Where `noted` errors go once a runtime exists (Decision: No error is thrown away): one line in the failure log, which

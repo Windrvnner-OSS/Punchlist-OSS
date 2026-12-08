@@ -21,7 +21,6 @@ import type { Loaded } from './loaded';
 export type { ConversationStore, KeptMessage } from './conversations';
 export type { QaLogFiles } from './qaLogs';
 export type { FailureLine, FailureLog } from './failures';
-export type { ErrorNote } from './errorNotes';
 export type { Delete, Seen, Transaction, Version, Write } from './transactions';
 export type { Loaded } from './loaded';
 
