@@ -129,12 +129,11 @@ export const queriedIn = (c: { prompt: string }) =>
   [...c.prompt.split('\n\nThe documents in the data room')[0].matchAll(/^(\S+): (.*)$/gm)]
     .map((m) => ({ tag: m[1], text: m[2] }));
 /** the rows of a listing: docId and path (#1162) */
-export const listed = (c: Call) =>
-  [...c.prompt.matchAll(/^(doc_[0-9a-f]{24})(?: \*)?: ([^\n]*)$/gm)].map((m) => ({
-    id: m[1],
-    line: m[2],
-    path: m[2].split(' — ')[0],
-  }));
+export const listed = (c: Call) => [
+  ...[...c.prompt.matchAll(/^(doc_[0-9a-f]{24})(?: \*)?: ([^\n]*)$/gm)].map((m) => ({ id: m[1], line: m[2] })),
+  // a document listed as a record under its own id, as an affects question lists its new documents
+  ...recordsIn(c.prompt).filter((r) => /^doc_[0-9a-f]{24}$/.test(r.tag)).map((r) => ({ id: r.tag, line: r.text })),
+].map(({ id, line }) => ({ id, line, path: line.split(' — ')[0] }));
 
 /** what the stand-in fast model knows short names to stand for, as a real one would */
 
