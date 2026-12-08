@@ -37,7 +37,7 @@ describe('ImportQuestions', () => {
   it('an imported response is recorded as written by the responder the file names; a row that names nobody claims no author', async () => {
     const { store } = make(); const dealId = await deal(store);
     const r = await store.dispatch(ImportQuestions, { dealId, rows: rowsFrom(
-      'Number,Question,Response,Responder,Date\n'
+      'Number,Question,Response,Responder,Date responded\n'
       + '1,What is the lock-up?,1.30x,Northwind Sponsor LP,2026-11-02\n'
       + '2,Who holds the land?,The project company,,\n'
       + '3,No response yet,,,\n',

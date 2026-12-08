@@ -1,7 +1,7 @@
 import { WORKSTREAMS } from '../domain/model';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sharedLists } from './affectsText';
-import { checkLine } from './agentCheck';
+import { checkLine, HEADINGS_NOTE } from './agentCheck';
 import { SENTENCE_CITATIONS } from './agentPrompts';
 import type { ChangeList } from './convert';
 import { asData, asStableData } from './documentData';
@@ -57,7 +57,7 @@ export function checkPrompt(
   const asked = asData(items.map(checkLine).join('\n'));
   return `Documents:\n${listing}\n\nCheck each of these checklist items, each with its id, against the documents:\n`
     + `${asked}\n\n`
-    + `${LATEST_VERSION}\n\n`
+    + `${LATEST_VERSION} ${HEADINGS_NOTE}\n\n`
     + `Give each item one "result":\n"ok" when the documents satisfy it.${where}\n${finding}\n${more}\n${shape}`
     + (quick && scope ? `\n\n${scope}` : '')
     + (scoped ? `\n\n${scope} Each entry of a finding's "sources" also carries "about", as a "where" place does.` : '')
@@ -279,11 +279,13 @@ export function spreadsheetLayoutPrompt(
     return `Sheet "${sheet.name}":\n${rows.join('\n')}`;
   });
   return `A spreadsheet called ${fileName} holds a table of questions and answers somewhere. `
-    + 'These are the first rows of each sheet, with their row numbers:\n'
+    + 'These are the rows of each sheet, with their row numbers:\n'
     + `${asData(shown.join('\n\n'))}\n\n`
     + 'Say which sheet, which row holds the headings, and which heading is which of these fields: '
     + `${fields.join(', ')}. `
-    + 'Use a heading\'s own text exactly, and leave out a field that has no heading.\n'
+    + 'Use a heading\'s own text exactly, and leave out a field that has no heading. "received" is the date the '
+    + 'question was sent or raised and "responded" the date its response was given; a heading that says only '
+    + '"Date" does not say which, so decide it from the cells under it and the other headings.\n'
     + 'Reply as JSON: {"sheet": "…", "headerRow": 6, "fields": {"text": "Question", …}}';
 }
 
@@ -309,8 +311,8 @@ export function documentImpactPrompt(
   const shared = sharedLists(findingLines, itemLines, hasClosed);
   const documents = `These documents have just arrived in the data room of a project-finance deal:\n${arrivals}`;
   const question = 'Which of them could the new documents change? Think of knock-on effects, not only of matching '
-    + 'words: a contract that ends changes everything that rested on it. Name each by its id, with the id of the new '
-    + 'document that could change it.';
+    + `words: a contract that ends changes everything that rested on it. ${HEADINGS_NOTE} Name each by its id, `
+    + 'with the id of the new document that could change it.';
   const impact = '"affected": ["<finding or item id> <document id>"]';
   if (!attached) return { shared, prompt: `${documents}\n\n${question}\nReply as JSON: {${impact}}` };
   const describe = 'Describe each attached document, by its document id, in the same reply.\n'

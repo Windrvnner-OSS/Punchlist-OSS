@@ -2,6 +2,7 @@
 import { findQuote, keepsPlaces, sentenceProblems } from '../domain/cite';
 import { cellPlace } from '../domain/sheets';
 import type { Source } from '../domain/model';
+import { control } from '../control';
 import { asData } from './documentData';
 import type { Cited, FittedAnswer, Sent } from './agentKit';
 import { PARAGRAPH_SEAM, prose } from './lenient';
@@ -10,11 +11,17 @@ import { usesWordQuoteText, WORD_XML } from './officeText';
 /** How a citation’s document, page, or cell text is read (`AiDocs.pageText`). */
 type PageText = (dealId: string, docId: string, loc: string) => Promise<string | null>;
 
+/** Told of each failed try to read a citation's page, with the error that try ended with. */
+type ReadFailed = (source: Source, error: unknown) => void;
+
 /** The quote of a stored place, and whether it was confirmed, as fields to spread into a copy of it. */
-export const quoteFields = (place: Pick<Source, 'quote' | 'quoteConfirmed' | 'quoteUnconfirmed'>) => ({
+export const quoteFields = (
+  place: Pick<Source, 'quote' | 'quoteConfirmed' | 'quoteUnconfirmed' | 'quoteUnchecked'>,
+) => ({
   ...(place.quote ? { quote: place.quote } : {}),
   ...(place.quoteConfirmed ? { quoteConfirmed: true as const } : {}),
   ...(place.quoteUnconfirmed ? { quoteUnconfirmed: true as const } : {}),
+  ...(place.quoteUnchecked ? { quoteUnchecked: true as const } : {}),
 });
 
 /** a citation-keeping function (`fit` in ai.ts): the text and the sources it stands behind */
@@ -22,11 +29,11 @@ type Fit = (text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: bo
   FittedAnswer;
 
 /** `fit`, then each source's quote confirmed on its cited page or cell; the sources stay as `fit` kept them */
-export const confirming = (fit: Fit, pageText?: PageText) =>
+export const confirming = (fit: Fit, pageText?: PageText, unread?: ReadFailed) =>
   async (...args: Parameters<Fit>): Promise<ReturnType<Fit>> => {
     const fitted = fit(...args);
     const [, , sent] = args;
-    return { ...fitted, sources: await confirmQuotes(fitted.sources, sent[0]?.dealId ?? '', pageText) };
+    return { ...fitted, sources: await confirmQuotes(fitted.sources, sent[0]?.dealId ?? '', pageText, unread) };
   };
 
 /** Explain what the model needs to correct, using the sources already checked by fit. */
@@ -84,26 +91,57 @@ function marksQuoteMiss(source: Source): boolean {
 }
 
 function withQuoteResult(source: Source, confirmed: boolean): Source {
-  const { quoteConfirmed: _confirmed, quoteUnconfirmed: _unconfirmed, ...citation } = source;
+  const { quoteConfirmed: _a, quoteUnconfirmed: _b, quoteUnchecked: _c, ...citation } = source;
   return confirmed ? { ...citation, quoteConfirmed: true } : { ...citation, quoteUnconfirmed: true };
 }
 
-/** Check quote presence before matching the formats whose text is checked. */
-export async function confirmQuotes(sources: Source[], dealId: string, pageText?: PageText): Promise<Source[]> {
+/** A citation whose quote was neither matched nor missed: its page gave no text to compare it with. */
+const unchecked = (source: Source): Source => {
+  const { quoteConfirmed: _a, quoteUnconfirmed: _b, ...citation } = source;
+  return { ...citation, quoteUnchecked: true };
+};
+
+/**
+ * A page read that threw is asked again, up to `limits.aiRetries` times, `failed` being told of each try's error; the
+ * last error is thrown (#2020).
+ */
+async function readAgain(read: () => Promise<string | null>, failed?: (error: unknown) => void) {
+  for (let tried = 0; ; tried++) {
+    try {
+      return await read();
+    } catch (error) {
+      failed?.(error);
+      if (tried >= control.limits.aiRetries) throw error;
+    }
+  }
+}
+
+/**
+ * Check quote presence before matching the formats whose text is checked. A page that gives no text, because it cannot
+ * be read or is not there, is neither a match nor a miss: its citation is marked `quoteUnchecked`, and `unread` is told
+ * the error of each failed read, so a citation never checked is never mistaken for one checked and left alone.
+ */
+export async function confirmQuotes(
+  sources: Source[], dealId: string, pageText?: PageText, unread?: ReadFailed,
+): Promise<Source[]> {
   const texts = new Map<string, Promise<string | null>>();
   const textOf = (source: Source, read: PageText) => {
     const deal = source.dealId ?? dealId;
     // Keep a single read per Word document for this batch, even if its citations are interleaved.
     const place = usesWordQuoteText(source.doc) ? '' : source.loc;
     const key = `${deal}|${source.docId}|${place}`;
-    if (!texts.has(key)) texts.set(key, read(deal, source.docId, source.loc).catch(() => null));
+    if (!texts.has(key)) {
+      const attempt = () => read(deal, source.docId, source.loc);
+      // each try's error was told to `unread` as it happened, so the settled failure is only a page with no text
+      texts.set(key, readAgain(attempt, (error) => unread?.(source, error)).catch(() => null));
+    }
     return texts.get(key)!;
   };
   const check = async (source: Source): Promise<Source> => {
     if (!source.quote?.trim()) return withQuoteResult(source, false);
     if (source.reading || !pageText || /\.(pdf|ppt[xm]?|ppsx?)$/i.test(source.doc)) return source;
     const text = await textOf(source, pageText);
-    if (text === null) return source;
+    if (text === null) return unchecked(source);
     const found = findQuote(text, source.quote);
     return found || marksQuoteMiss(source) ? withQuoteResult(source, found) : source;
   };

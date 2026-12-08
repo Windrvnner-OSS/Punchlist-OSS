@@ -5,8 +5,7 @@ import { sameSheetName } from '../../domain/sheets';
 import type { Mapping } from '../../domain/importExport';
 import { logTakenBy } from '../qaLog';
 import { prepareQaImport } from '../qaImport';
-import { settled } from '../settled';
-import { proposeLayout, readImportFile, type ImportTable } from '../transfer';
+import { readImportFile, settleLayout, type ImportTable } from '../transfer';
 import { intakeSource } from '../intakeFile';
 import { importSourceName, type ImportSource } from '../importFile';
 import type { Store } from '../store';
@@ -55,9 +54,8 @@ export async function readQaPath(store: Store, dealId: string, input: QaPath) {
   if (otherSheet || (headerRow !== undefined && table.headerRow !== headerRow)) {
     return fail(rejected('The selected worksheet or heading row is not in the file'));
   }
-  if (table.mapping.text === null && mapping === undefined && sheet === undefined && headerRow === undefined
-    && store.get().can.layout) {
-    const proposal = await settled(() => proposeLayout(store, table));
+  if (mapping === undefined && sheet === undefined && headerRow === undefined) {
+    const proposal = await settleLayout(store, table);
     if (!proposal.ok) return proposal;
     table = proposal.value;
   }
@@ -68,7 +66,8 @@ export async function readQaPath(store: Store, dealId: string, input: QaPath) {
     path, sheet: table.sheet, headerRow: table.headerRow, mapping: chosen.value,
     columns: table.columns, cols: table.cols, rows: table.rows,
   };
-  const { rows: preparedRows, unread, skipped, skippedRows, badDates, unknownValues } = prepared;
+  const { rows: preparedRows, skipped, skippedRows, badDates, unknownValues } = prepared;
+  const unread = table.unplaced ? [...prepared.unread, table.unplaced] : prepared.unread;
   return ok({
     source, preparedRows, unread, skipped, skippedRows, badDates, unknownValues,
     file: importSourceName(file), sheets: table.sheets, proposedByAi: table.proposedByAi ?? false,

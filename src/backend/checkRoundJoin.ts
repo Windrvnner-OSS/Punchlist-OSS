@@ -51,7 +51,7 @@ export interface CheckRoundPort<X, S> {
   outTooLong(): boolean;
   /** keeps a note of a check wanted while out of touch, told once back in touch */
   keepNote(dealId: string, n: { wanted: string; kind: RoundKind }): void;
-  messages: { notStarted: string; couldNot: string; nothingToCheck: string };
+  messages: { notStarted: string; couldNot: string; nothingToCheck(kind: RoundKind): string };
 }
 
 /** A port as finding the round uses it, whatever this PC's part in the round is. */
@@ -111,7 +111,7 @@ async function beginInTurn<X>(
   }
   if (b.round) return ok(b.round);
   // with no piece at all, there is nothing to do
-  if (b.empty) return fail({ kind: 'rejected', message: port.messages.nothingToCheck });
+  if (b.empty) return fail({ kind: 'rejected', message: port.messages.nothingToCheck(kind) });
   return ok(undefined);
 }
 /** The deal's open round, once a left round that does what was asked is finished rather than paid for again. */

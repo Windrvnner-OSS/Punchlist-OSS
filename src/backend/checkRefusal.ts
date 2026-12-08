@@ -21,7 +21,8 @@ export interface CheckRefusalPort<X> {
   leftOut(dealId: string, x: X): Promise<{ round: RoundState; items: unknown[]; findings: unknown[] } | null>;
   /** why chosen items cannot be checked again, or nothing when they can */
   unchosen(x: X, chosen: string[]): string | undefined;
-  nothingToCheck: string;
+  /** the refusal when a check of this kind has no piece to run */
+  nothingToCheck(kind: RoundKind): string;
 }
 
 /** Why a check cannot start on this deal as it stands, or nothing when it can. */
@@ -30,7 +31,7 @@ export async function refusedCheck<I, X extends RefusalContext<I>>(
 ): Promise<string | undefined> {
   if (!x.recs.length) return 'No documents have been indexed for this deal yet';
   const nothing = !x.list.filter((it) => !x.owned(it)).length && !x.findings.length;
-  if (kind !== 'items' && nothing) return port.nothingToCheck;
+  if (kind !== 'items' && nothing) return port.nothingToCheck(kind);
   if (kind === 'items') return port.unchosen(x, chosen ?? []);
   return kind === 'rest' ? restRefusal(port, dealId, x) : undefined;
 }

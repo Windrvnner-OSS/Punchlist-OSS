@@ -82,7 +82,8 @@ import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { key } from '../domain/checklist';
 import {
-  checkedRecords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout, type DealContext,
+  checkedRecords, headsOf, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
+  type DealContext,
 } from './aiRepositoryReads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
@@ -144,11 +145,12 @@ import { SERVICE, control } from '../control';
 import { causeOf, failure, keepFailure, namedFailure } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
-  view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor,
-  docsHash, isItem,
-  itemOf, findingOf, counts, keptRound, resultGroups, isLatestCheck, Observer,
+  view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
+  findingIdFor, docsHash, isItem,
+  itemOf, findingOf, counts, keptRound, resultGroups, Observer,
   type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem,
 } from './rounds';
+import { isLatestCheck, recheckedSince } from './checkOrder';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, collectOwnBatch, finishHandfuls, groupOwnChunks, indexedOwnDocs, isWideOwn, markCutItems,
@@ -1798,7 +1800,7 @@ export function nodeAi(o: AiOptions) {
     const unplaced = citations.flatMap((_citation, index) => renumber.has(index + 1) ? [] : [index + 1]);
     return { text: out, sources, unplaced };
   }
-  const fitConfirmed = confirming(fit, o.docs.pageText);
+  const fitConfirmed = confirming(fit, o.docs.pageText, (s, e) => keptFailure('quote check', s.docId, e));
   const dealIds = async (): Promise<string[]> => resultValue(await o.repo.list('deal', '_')).map(({ id }) => id);
   /**
    * The other deals that hold most of this deal's documents: the same files, by content, in another deal's data room,
@@ -2357,20 +2359,20 @@ export function nodeAi(o: AiOptions) {
   function merge(c: Checklist): ChecklistItem[] {
     const seenText = new Set<string>(); const seenId = new Set<string>(); const out: ChecklistItem[] = [];
     for (const raw of [...(c?.broad ?? []), ...(c?.product ?? []), ...(c?.sector ?? []), ...(c?.technology ?? [])]) {
-      const { id, text } = givenItem(raw);
+      const { id, text, heads } = givenItem(raw);
       const wording = key(text);
       if (!id || !text.trim() || seenId.has(id) || seenText.has(wording)) continue;
       seenId.add(id);
       seenText.add(wording);
-      out.push({ id, text });
+      out.push({ id, text, ...(heads ? { heads } : {}) });
     }
     return out;
   }
   /** an item's id (a handle, its edge white space dropped) and its wording as given; anything not text is empty */
-  function givenItem(it: { id?: unknown; text?: unknown } | undefined): { id: string; text: string } {
+  function givenItem(it: ChecklistItem | undefined): { id: string; text: string; heads: string } {
     const id = typeof it?.id === 'string' ? it.id.trim() : '';
     const text = typeof it?.text === 'string' ? it.text : '';
-    return { id, text };
+    return { id, text, heads: headsOf(it ?? {}) };
   }
   /** the rows of a check reply: a list of items, or the same keyed by item id: {"i_…": {…}} */
   const checkRows = (items: unknown): Record<string, unknown>[] => (Array.isArray(items) ? items
@@ -2438,7 +2440,7 @@ export function nodeAi(o: AiOptions) {
       if (result === 'ok') {
         const { sources: where, unplaced } = await fitConfirmed('', r.where as Cited[], sent, false);
         const scoped = scope && scopeVerdict(
-          it.text, labelsFor(r.where, sent, quick ? undefined : unplaced), scope.parties, quick,
+          itemWords(it), labelsFor(r.where, sent, quick ? undefined : unplaced), scope.parties, quick,
         );
         if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline's pages are the model's reading of a change: alone they never settle an item
@@ -2461,7 +2463,7 @@ export function nodeAi(o: AiOptions) {
         const title = typeof r.title === 'string' ? r.title : ''; const paras = prose(r.body);
         const fitted = await fitConfirmed(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, false, true);
         const scoped = !quick && scope
-          && scopeVerdict(it.text, labelsFor(r.sources, sent, fitted.unplaced), scope.parties);
+          && scopeVerdict(itemWords(it), labelsFor(r.sources, sent, fitted.unplaced), scope.parties);
         if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline not shown to be against this deal's own draft never raises a
         // finding by itself
@@ -3368,6 +3370,8 @@ export function nodeAi(o: AiOptions) {
   const sentOf = (dealId: string, docs: DocRecord[]): Sent[] => docs.map((rec) => ({ dealId, rec }));
   /** a finding as the checks see it; `closed`: a person closed it, and documents may bring that into question */
   type Raised = { id: string; rev: number; title: string; body: string[]; sources: Source[]; closed?: true };
+  /** the stored fields of a finding that a sweep reads (#1739) */
+  type FindingData = { id: string; title: string; body?: string[]; sources?: Source[]; status?: string };
   /**
    * A re-check's reply on `sent`, listing fewer tracked changes while a refusal as too long can be met that way
    * (#1381). Undefined when a folder stopped answering since they were chosen: it is not judged on the rest.
@@ -4201,7 +4205,9 @@ export function nodeAi(o: AiOptions) {
           if (r.kind !== 'weak') trailOf.set(it.id, r.trail);
           if (r.kind === 'gap' && r.need) needOf.set(it.id, r.need);
           // party scoping: an "ok" resting on another party's documents is a gap, an unlabeled one is flagged
-          const scoped = scope && r.kind === 'ok' ? scopeVerdict(it.text, r.labels ?? [], scope.parties, true) : undefined;
+          const scoped = scope && r.kind === 'ok'
+            ? scopeVerdict(itemWords(it), r.labels ?? [], scope.parties, true)
+            : undefined;
           markUnlabeled(it, scoped);
           if (scoped?.kind === 'none') needOf.set(it.id, scoped.need);
           const now = scoped ? scoped.kind : r.kind === 'gap' ? (r.closed || r.unread ? 'held' : 'none') : r.kind;
@@ -4310,8 +4316,8 @@ export function nodeAi(o: AiOptions) {
   const affectedIn = (text: string) => listOf(json<{ affected?: unknown }>(text, 'affected')?.affected);
   /** a finding as the affects prompt lists it: by its id, with its title */
   const findingLine = (f: Raised) => `${f.id}: ${f.title}${f.closed ? ' (closed)' : ''}`;
-  /** a settled checklist item as the affects prompt lists it: by its id, with its words */
-  const itemLine = (it: ChecklistItem) => `${it.id}: ${it.text}`;
+  /** a settled checklist item as the affects prompt lists it: by its id, with its headings and words */
+  const itemLine = (it: ChecklistItem) => checkLine(it);
   /** the affects prompt for some arrivals, findings and items, each listed by its permanent id (#1162) */
   function affectsPrompt(
     dealId: string, part: DocRecord[], findings: Raised[], items: ChecklistItem[], attached?: Attached,
@@ -4649,6 +4655,8 @@ export function nodeAi(o: AiOptions) {
      * a run that raised findings; with nothing new it costs nothing.
      */
     responses(dealId: string): Promise<Result<{ heard: string[]; marked: string[] }>> { return hear(dealId); },
+    /** responses set against only these findings (#1739) */
+    responsesAbout(input: { dealId: string; findings: string[] }) { return hear(input.dealId, input.findings); },
   };
   /**
    * The fast model's question on responses tied to no finding: which of the open findings `listed` each could change.
@@ -4666,14 +4674,22 @@ export function nodeAi(o: AiOptions) {
     const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable };
     return askJson<{ affected?: unknown }>(input, ['affected']);
   }
-  async function hear(dealId: string): Promise<Result<{ heard: string[]; marked: string[] }>> {
+  /**
+   * Responses set against the deal's open findings. `only` names the findings to set them against, as after a recheck
+   * of chosen items, which marks nothing else and pays nothing owed (#1739); without it every open finding is.
+   */
+  async function hear(dealId: string, only?: string[]): Promise<Result<{ heard: string[]; marked: string[] }>> {
     const marked: string[] = [];
     try {
-      await payOwed(dealId, marked);
+      if (!only) await payOwed(dealId, marked);
       const past = new Map<string, { findings: Set<string>; against: Set<string> }>(); const keyOf = (q: Asked) => `${q.id}|${saidOf(q)}`;
       for (const l of await lines(dealId)) if (l.heard) { const k = `${l.heard.question}|${l.heard.said}`; const p = past.get(k) ?? { findings: new Set<string>(), against: new Set<string>() }; for (const id of l.heard.findings ?? []) p.findings.add(id); for (const id of l.heard.against ?? []) p.against.add(id); past.set(k, p); }
       const have = await o.repo.list('finding', dealId); if (!have.ok) return have;
-      const findings: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => (f.status ?? 'open') === 'open').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [] }));
+      const wanted = (id: string) => !only || only.includes(id);
+      const findings: Raised[] = have.value
+        .map((l) => ({ rev: l.rev, ...(l.envelope.data as FindingData) }))
+        .filter((f) => (f.status ?? 'open') === 'open' && wanted(f.id))
+        .map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [] }));
       const todo = (q: Asked) => findings.filter((f) => !past.get(keyOf(q))?.against.has(f.id));          // the open findings this response has not been set against
       const fresh = (await answered(dealId)).filter((q) => !q.linkedFinding && typeof q.n === 'number' && todo(q).length > 0); if (!fresh.length) return ok({ heard: [], marked });
       const bearsOn = new Map<string, Asked[]>();                                // finding → the responses said to bear on it
@@ -4739,7 +4755,6 @@ export function nodeAi(o: AiOptions) {
   const NOT_SYNCING = 'This PC is not syncing with the Punchlist folder, so it has stopped its part of the check. You will be told how the check ended once syncing resumes.';
   const NOT_STARTED = 'This PC is not syncing with the Punchlist folder, so the check has not started yet. It starts once syncing resumes.';
   const COULD_NOT = 'The check could not finish';
-  const NOTHING_TO_CHECK = 'There is nothing to check yet: this deal has no checklist items and no open findings';
   const refusedClosing = () => fail({ kind: 'failed', message: COULD_NOT });
   const SERVICE_AWAY = `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back.`;
   /** what this PC is doing in a deal's round */
@@ -4949,7 +4964,7 @@ export function nodeAi(o: AiOptions) {
     // an opening of a recheck of chosen items does not stand in the way of another check's batch (#1739)
     const waiting = ([id, op]: [string, { ended: boolean; kind: RoundKind }]) => !op.ended && !roundView.rounds.has(id);
     const opening = [...roundView.openings].some((entry) => waiting(entry) && entry[1].kind !== 'items');
-    return !!kept && !opening && isLatestCheck(roundView, kept.def.id);
+    return !!kept && !opening && isLatestCheck(roundView, kept.def.id) && !recheckedSince(roundView, kept.def.id);
   }
   /** say this PC is still in the round; after a gap longer than a lapse (it slept) that is a new epoch */
   async function renew(dealId: string, R: RoundState) {
@@ -5141,7 +5156,12 @@ export function nodeAi(o: AiOptions) {
       : R2.def.kind === 'rest' ? completes(dealId, v2, R2)
       : { mode: R2.def.kind, items: t.items, findings: t.findings, ...(t.sample ? { sample: t.sample } : {}) };
     const at = finishedAt(v2, R2); if (full) await say(dealId, { full: { ...full, round: R2.def.id, ...(at ? { done: at } : {}) } });
-    if (t.raised.length) later(() => entries.responses(dealId));               // a finding raised now may already be answered by a response given earlier
+    // a finding raised now may already be answered by a response given earlier; a recheck of chosen items hears
+    // about the findings it raised only (#1739)
+    const raisedIds = t.raised.map((p) => findingIdFor(dealId, R2.def.docs, itemOf(p)));
+    if (t.raised.length && R2.def.kind === 'items') {
+      later(() => entries.responsesAbout({ dealId, findings: raisedIds }));
+    } else if (t.raised.length) later(() => entries.responses(dealId));
     // a recheck of chosen items reads no outside advisor's report: only a finding it raised is answered above
     // every issue an outside advisor raises is a finding
     if (R2.def.kind !== 'items') reportsSoon(dealId);
@@ -5243,11 +5263,18 @@ export function nodeAi(o: AiOptions) {
       .map((f) => ({ f, also: [] }));
     return { items: hit.items, revisit: [...seenItems, ...unsaidItems], look: [...named, ...unsaid] };
   }
+  /** the refusal when a check has no piece to run; a recheck names the chosen items instead (#1739) */
+  const nothingToCheckMessage = (kind: string): string => kind === 'items'
+    ? 'The chosen items have nothing left to check again'
+    : 'There is nothing to check yet: this deal has no checklist items and no open findings';
   /** why chosen items cannot be rechecked, or undefined when each is on the checklist (#1739) */
   const unchosen = (x: Ctx, chosen: string[]): string | undefined => {
     if (!chosen.length) return 'Name at least one checklist item to check again';
     const missing = chosen.filter((id) => !x.list.some((it) => it.id === id));
-    return missing.length ? `Not on this deal's checklist, or turned off: ${missing.join(', ')}` : undefined;
+    if (missing.length) return `Not on this deal's checklist, or turned off: ${missing.join(', ')}`;
+    // an item whose finding a person deleted has nothing to read: no round is opened for it
+    const pieces = chosenPieces(x, chosen, (it) => ({ key: `item:${it.id}`, text: it.text }));
+    return pieces.length ? undefined : 'The chosen items have nothing left to check again';
   };
   /**
    * The pieces of a recheck of chosen items, the deep check's own: the item at the full check, and, for an item whose
@@ -5353,7 +5380,12 @@ export function nodeAi(o: AiOptions) {
       if (halted()) throw STALE;
       const rival = rivalOf(dealId, v, ob, kind, id, known);
       if (rival) { await say(dealId, { merged: { round: id, into: rival, extra: [] } }); return { yielded: rival, mine: pieces.length > 0 }; }
-      if (!pieces.length && !marked.length) { await say(dealId, { done: { items: x.list.map((it) => it.id), docs: x.here, opening: id } }); return { empty: true }; }
+      if (!pieces.length && !marked.length) {
+        // a recheck of chosen items covers no documents: it leaves them out of its `done` line (#1739)
+        const covered = kind === 'items' ? {} : { docs: x.here };
+        await say(dealId, { done: { items: x.list.map((it) => it.id), ...covered, opening: id } });
+        return { empty: true };
+      }
       const of = kind === 'rest' ? leftOf(v, x.latest)?.round.def.id : undefined;
       const def: RoundDef = {
         id,
@@ -5520,14 +5552,14 @@ export function nodeAi(o: AiOptions) {
   /** why a check cannot start (checkRefusal.ts) */
   const refusals: CheckRefusalPort<Ctx> = {
     leftOut: async (dealId, x) => leftOf(view(await lines(dealId)), x.latest),
-    unchosen, nothingToCheck: NOTHING_TO_CHECK,
+    unchosen, nothingToCheck: nothingToCheckMessage,
   };
   /** how a check finds its round and works its share (checkRoundJoin.ts) */
   const rounds: CheckRoundPort<Ctx, Mine> = {
     look, buryDead, holds, liveOpening, join, begin, inLane, share, failedShare, say, me, whoAmI, poll, outTooLong,
     keepNote, endedNow, mineOf: (dealId) => mine.get(dealId)!, waitDone: (dealId) => waitingOn.delete(dealId),
     waitFor: (dealId, by) => waitingOn.set(dealId, someone(by, [whoAmI().who, by.who])),
-    messages: { notStarted: NOT_STARTED, couldNot: COULD_NOT, nothingToCheck: NOTHING_TO_CHECK },
+    messages: { notStarted: NOT_STARTED, couldNot: COULD_NOT, nothingToCheck: nothingToCheckMessage },
   };
   /**
    * A person's check of everything. It joins an open round that serves it; behind a round of another kind it writes
@@ -5640,6 +5672,10 @@ export function nodeAi(o: AiOptions) {
       return result;
     },
     responses: inTurn(claimed('hear', (_d: string) => ok({ heard: [], marked: [] }), asRun('responses', extras.responses))),
+    responsesAbout: inTurn(claimed(
+      'hear', (_a: { dealId: string; findings: string[] }) => ok({ heard: [], marked: [] }),
+      asRun('responses', extras.responsesAbout),
+    )),
   };
   return {
     ...service, ...extras,

@@ -4,7 +4,7 @@ import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { readCsv } from '../../src/domain/sheets';
 
 it('keeps verbatim number and mapped cells from the CSV through row validation', () => {
-  const csv = 'Number,Question,Priority,Status,Received,Date\n'
+  const csv = 'Number,Question,Priority,Status,Received,Date responded\n'
     + 'Q12,First, Urgent ,Pending,31/31/2026,02/03/2026\n'
     + '012,Second,   ,\u0001Pending,,\n'
     + '12,Third,High,Open,,\n'
