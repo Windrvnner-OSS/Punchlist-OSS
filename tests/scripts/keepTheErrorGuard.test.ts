@@ -37,6 +37,7 @@ describe('the guard refuses', () => {
     ['a .catch that ignores the error', 'p.catch(() => undefined);', '.catch must name'],
     ['a function .catch that ignores the error', 'p.catch(function () { g(); });', '.catch must name'],
     ['a .catch that never uses its error', 'p.catch((e) => g());', 'never used'],
+    ['a typed .catch that never uses its error', 'p.catch((error: unknown) => g());', 'never used'],
     ['a rejection handler that ignores the error', 'p.then(ok, () => undefined);', 'rejection handler'],
   ])('%s', (_name, source, message) => {
     const found = guardMessages(`${source}\n`);
@@ -52,6 +53,7 @@ describe('the guard accepts', () => {
     ['expected()', "try { f(); } catch (e) { expected(e, 'ENOENT'); }"],
     ['noted()', "try { f(); } catch (e) { noted(e, 'tidying'); }"],
     ['an error used inside a nested function', 'try { f(); } catch (e) { later(() => errorText(e)); }'],
+    ['a typed .catch that rethrows its error', 'p.catch((error: unknown) => { throw error; });'],
     ['a .catch given noted', 'p.catch(noted);'],
     ['a .catch that uses its error', "p.catch((e) => noted(e, 'tidying'));"],
   ])('%s', (_name, source) => {
