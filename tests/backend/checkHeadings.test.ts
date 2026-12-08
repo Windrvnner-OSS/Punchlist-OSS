@@ -2,6 +2,8 @@
 // A checklist item's section and subsection headings reach every prompt that lists the item.
 import { expect, it } from 'vitest';
 import { checkBatch, checkLine } from '../../src/backend/agentCheck';
+import { itemWords } from '../../src/backend/aiRepositoryReads';
+import { itemSubjects } from '../../src/backend/partyScope';
 import { checkPrompt, documentImpactPrompt } from '../../src/backend/fencedPrompts';
 import { deal, doc, setup, val, type Call } from './reviewKit';
 
@@ -44,4 +46,13 @@ it('keeps the headings of a supplied checklist item through the merged list', as
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
   expect(seen.join('\n')).toContain('[Contracts / Offtake] Offtake terms');
+});
+
+it('reads an item\'s party from its headings as well as its words, as the model is shown it', () => {
+  const parties = '- Target: Bluefin Marine Ltd\n- Buyer: Orchid Holdings';
+  const item = { text: 'Constitutional documents', heads: 'Buyer / Corporate documents' };
+  expect(itemWords(item)).toBe('Buyer / Corporate documents: Constitutional documents');
+  expect(itemSubjects(parties, item.text)).toEqual(['Bluefin Marine Ltd']);
+  expect(itemSubjects(parties, itemWords(item))).toBeUndefined();
+  expect(itemWords({ text: 'Org chart' })).toBe('Org chart');
 });

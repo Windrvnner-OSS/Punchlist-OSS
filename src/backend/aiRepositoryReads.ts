@@ -18,6 +18,12 @@ export function checkedRecords<T>(result: Result<T>): T {
 export const headsOf = (item: { heads?: string; section?: string; subsection?: string }): string =>
   item.heads || [item.section, item.subsection].filter(Boolean).join(' / ');
 
+/** an item's words as the model is shown them, headings first: what the party scope checks read the subject from */
+export const itemWords = (item: { text: string; heads?: string; section?: string; subsection?: string }): string => {
+  const heads = headsOf(item);
+  return heads ? `${heads}: ${item.text}` : item.text;
+};
+
 /**
  * The deal's own items, when it has any (linking design, section 5): those not turned off, in the order of the firm's
  * list. Null for a deal with none, which is then checked against the checklist the backend was given, as before.

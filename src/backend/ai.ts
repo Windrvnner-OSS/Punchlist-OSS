@@ -76,7 +76,8 @@ import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { key } from '../domain/checklist';
 import {
-  checkedRecords, headsOf, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout, type DealContext,
+  checkedRecords, headsOf, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
+  type DealContext,
 } from './aiRepositoryReads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
@@ -2448,7 +2449,7 @@ export function nodeAi(o: AiOptions) {
       if (result === 'ok') {
         const { sources: where, unplaced } = await fitConfirmed('', r.where as Cited[], sent, false);
         const scoped = scope && scopeVerdict(
-          it.text, labelsFor(r.where, sent, quick ? undefined : unplaced), scope.parties, quick,
+          itemWords(it), labelsFor(r.where, sent, quick ? undefined : unplaced), scope.parties, quick,
         );
         if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline's pages are the model's reading of a change: alone they never settle an item
@@ -2471,7 +2472,7 @@ export function nodeAi(o: AiOptions) {
         const title = typeof r.title === 'string' ? r.title : ''; const paras = prose(r.body);
         const fitted = await fitConfirmed(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, false, true);
         const scoped = !quick && scope
-          && scopeVerdict(it.text, labelsFor(r.sources, sent, fitted.unplaced), scope.parties);
+          && scopeVerdict(itemWords(it), labelsFor(r.sources, sent, fitted.unplaced), scope.parties);
         if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline not shown to be against this deal's own draft never raises a
         // finding by itself
@@ -4213,7 +4214,7 @@ export function nodeAi(o: AiOptions) {
           if (r.kind !== 'weak') trailOf.set(it.id, r.trail);
           if (r.kind === 'gap' && r.need) needOf.set(it.id, r.need);
           // party scoping: an "ok" resting on another party's documents is a gap, an unlabeled one is flagged
-          const scoped = scope && r.kind === 'ok' ? scopeVerdict(it.text, r.labels ?? [], scope.parties, true) : undefined;
+          const scoped = scope && r.kind === 'ok' ? scopeVerdict(itemWords(it), r.labels ?? [], scope.parties, true) : undefined;
           markUnlabeled(it, scoped);
           if (scoped?.kind === 'none') needOf.set(it.id, scoped.need);
           const now = scoped ? scoped.kind : r.kind === 'gap' ? (r.closed || r.unread ? 'held' : 'none') : r.kind;
