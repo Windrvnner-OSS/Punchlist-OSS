@@ -67,17 +67,29 @@ or {
   },
   `$promise.catch(function ($e) { $v })` as $call where {
     $v <: not contains $e,
-    register_diagnostic(span = $call, message = "The error a .catch receives is never used: keep it with chained(), expected() or noted() (src/domain/errors.ts).", severity = "error")
+    register_diagnostic(
+      span = $call,
+      message = "The error a .catch gets is never used: chained(), expected() or noted() (src/domain/errors.ts).",
+      severity = "error"
+    )
   },
   // noted() says what was being done, so it cannot be handed over as the handler itself
   `$promise.catch(noted)` as $call where {
-    register_diagnostic(span = $call, message = "noted() needs to say what was being done: write .catch((error) => noted(error, 'what')).", severity = "error")
+    register_diagnostic(
+      span = $call,
+      message = "noted() needs to say what was being done: write .catch((error) => noted(error, 'what')).",
+      severity = "error"
+    )
   },
   `$promise.then($ok, $handler)` where {
     $handler <: JsArrowFunctionExpression(body = $body),
     $handler <: r"\(?(\w+)\)?(?:: \w+)?\)? =>.*"($name),
     $body <: not contains $name,
-    register_diagnostic(span = $handler, message = "The error a rejection handler receives is never used: keep it with chained(), expected() or noted() (src/domain/errors.ts).", severity = "error")
+    register_diagnostic(
+      span = $handler,
+      message = "The error a rejection handler receives is never used: keep it with chained(), expected() or noted() (src/domain/errors.ts).",
+      severity = "error"
+    )
   },
   `$promise.then($ok, () => $v)` as $call where {
     register_diagnostic(
