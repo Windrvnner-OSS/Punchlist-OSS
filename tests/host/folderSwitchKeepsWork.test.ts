@@ -95,7 +95,7 @@ async function heldDraft({ host, draft, vdr }: Awaited<ReturnType<typeof hostWit
   resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Which conditions remain?' }));
   const questionId = Object.keys(store.get().questions)[0];
   resultValue(await store.dispatch(RequestDraft, { dealId, questionId }));
-  // the draft starts after real-disk work (the deal, the index): wait for the start itself, bounded by the test deadline
+  // the draft starts after real-disk work (the deal, the index): wait for the start; the test deadline bounds it
   await draft.started;
   return { store, questionId };
 }

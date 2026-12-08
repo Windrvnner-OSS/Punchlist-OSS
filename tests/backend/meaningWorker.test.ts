@@ -59,12 +59,13 @@ async function* batches(...texts: string[]) {
 }
 
 async function waitForEncode(gate: Int32Array): Promise<void> {
-  // The fixture runs on a real thread, even when the client's deadline clock is faked.
-  for (let attempt = 0; attempt < 200; attempt++) {
-    if (Atomics.load(gate, 0) === 1) return;
-    await sleep(5);
-  }
-  throw new Error('The worker did not enter the fixture encode.');
+  // The fixture runs on a real thread and notifies gate[0] when its encode starts; the test deadline bounds the wait.
+  // Node 22 has `Atomics.waitAsync`; the compiler's library target does not list it yet
+  const { waitAsync } = Atomics as unknown as {
+    waitAsync(array: Int32Array, index: number, value: number): { async: boolean; value: unknown };
+  };
+  const waiting = waitAsync.call(Atomics, gate, 0, 0);
+  if (waiting.async) await waiting.value;
 }
 
 function releaseEncode(gate: Int32Array): void {
