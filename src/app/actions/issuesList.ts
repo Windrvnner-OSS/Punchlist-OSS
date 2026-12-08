@@ -12,7 +12,7 @@ import { fail, ok, rejected } from '../../domain/result';
 import { intakeSource, selectedIntake } from '../intakeFile';
 import { withoutStopSignal } from '../../backend/signInToken';
 import { settled } from '../settled';
-import { waitUnlessStopped } from '../untilStopped';
+import { waitUnlessStopped } from '../../backend/stopped';
 import { dealFindings } from '../state';
 import type { Store } from '../store';
 import { hasWords, ImportPath, isPosition, NOT_IN_PREVIEW, recordedUndo } from './importParts';

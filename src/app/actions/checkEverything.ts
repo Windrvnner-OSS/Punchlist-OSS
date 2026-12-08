@@ -9,7 +9,7 @@ import type { State } from '../state';
 import type { Store } from '../store';
 import { readChecklistRows } from './checklistStanding';
 import { currentStopSignal } from '../../backend/signInToken';
-import { stoppedNow, untilStopped } from '../untilStopped';
+import { stoppedNow, untilStopped } from '../../backend/stopped';
 
 export const CHECK_RUNNING = 'A check is already running for this deal';
 

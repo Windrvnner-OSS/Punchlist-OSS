@@ -2,7 +2,7 @@ import { fail } from '../domain/result';
 import type { Question } from '../domain/model';
 import { recordFailure } from './failureLog';
 import { settled } from './settled';
-import { stoppedNow } from './untilStopped';
+import { stoppedNow } from '../backend/stopped';
 import type { Unresolved } from './state';
 import type { Store } from './store';
 import type { UnresolvedLink } from './unresolvedLinks';

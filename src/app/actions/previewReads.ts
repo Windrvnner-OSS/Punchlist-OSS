@@ -1,6 +1,6 @@
 import { withoutStopSignal } from '../../backend/signInToken';
 import type { Result } from '../../domain/result';
-import { waitUnlessStopped } from '../untilStopped';
+import { waitUnlessStopped } from '../../backend/stopped';
 import type { Store } from '../store';
 
 type PreviewRead<T, Extra> = { key: string; pending: Promise<Result<T>>; extra: Partial<Extra> };

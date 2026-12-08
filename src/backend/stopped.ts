@@ -49,3 +49,7 @@ export const runStoppableResult = <T,>(
   run: () => Result<T> | Promise<Result<T>>, connection?: AbortSignal,
 ): Promise<Result<T>> =>
   runStoppable(async () => stopNotOutage(await run()), connection);
+
+/** A caller's wait on shared work, ended with a stopped failure when the request it runs in is stopped (#2009). */
+export const waitUnlessStopped = <T,>(work: Promise<Result<T>>): Promise<Result<T>> =>
+  untilStopped(work, currentStopSignal(), stoppedFailure);

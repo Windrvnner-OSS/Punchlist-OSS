@@ -2,7 +2,7 @@
 // #2009: the one helper that races a caller's own wait against its stop signal.
 import { expect, it } from 'vitest';
 import { fail, ok, type Result } from '../../src/domain/result';
-import { stoppedFailure, untilStopped } from '../../src/app/untilStopped';
+import { stoppedFailure, untilStopped } from '../../src/backend/stopped';
 
 const never = () => new Promise<Result<string>>(() => undefined);
 const stopped = (reason: unknown) => fail({ kind: 'failed', message: `stopped: ${String(reason)}` });

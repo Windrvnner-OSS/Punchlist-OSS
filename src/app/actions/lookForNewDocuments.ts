@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { fail, ok, rejected, type Result } from '../../domain/result';
 import { dealMissing, defineAction } from '../action';
 import { freshenOutcome } from '../folderWatch';
-import { waitUnlessStopped } from '../untilStopped';
+import { waitUnlessStopped } from '../../backend/stopped';
 
 type Looked = 'same' | 'finished' | 'stopped' | 'gaveUp';
 

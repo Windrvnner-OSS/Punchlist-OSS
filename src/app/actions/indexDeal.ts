@@ -6,7 +6,7 @@ import { dealMissing, defineAction } from '../action';
 import { beginIndexing, foldersToResume } from '../indexing';
 import { settled } from '../settled';
 import type { Store } from '../store';
-import { waitUnlessStopped } from '../untilStopped';
+import { waitUnlessStopped } from '../../backend/stopped';
 
 /** Indexing starts only on a deal being indexed; a ready deal finds its new documents by a look. */
 const NOT_INDEXING = 'The deal is not being indexed; new documents in a ready deal are found with LookForNewDocuments';

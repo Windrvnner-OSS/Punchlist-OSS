@@ -7,7 +7,7 @@ import { AddUnresolved, isLinkChanged } from './commands/addUnresolved';
 import { unresolvedPoints, unresolvedTargets, type State, type Unresolved } from './state';
 import { searchUnresolved, type SearchProgress } from './searchUnresolved';
 import { settled } from './settled';
-import { stoppedNow, waitUnlessStopped } from './untilStopped';
+import { stoppedNow, waitUnlessStopped } from '../backend/stopped';
 import { withoutStopSignal } from '../backend/signInToken';
 import { unreadChecklist } from './settledView';
 import type { Store } from './store';

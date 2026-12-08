@@ -6,7 +6,7 @@
  */
 import { currentStopSignal } from '../backend/signInToken';
 import { settled } from './settled';
-import { stoppedFailure } from './untilStopped';
+import { stoppedFailure } from '../backend/stopped';
 import type { Store } from './store';
 import {
   BringInList, AddDealItems, RegroupDealItems, dealsForBringIn, missingItems, regrouped, LIST_CHANGED_SINCE_REVIEW,

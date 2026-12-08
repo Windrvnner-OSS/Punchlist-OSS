@@ -1,6 +1,6 @@
 import { settled } from './settled';
 import type { Store } from './store';
-import { untilStopped } from './untilStopped';
+import { untilStopped } from '../backend/stopped';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { dealFindings, dealQuestions, FIRM, type State } from './state';
 import { checklistRows, listName } from './checklistView';
