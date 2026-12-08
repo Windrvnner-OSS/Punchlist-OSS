@@ -6,6 +6,7 @@ import { createGate, type ModelGate } from '../../src/backend/modelGate';
 import { stopCut } from '../../src/backend/stopCut';
 import { afterEach, expect, it, vi } from 'vitest';
 import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
+import { MemoryFailures } from '../adapters/failures';
 import { checkLines, deal, doc, itemsIn, Mem, OK, setup, Tearing, val, type Call } from './reviewKit';
 
 const ITEMS = 120;
@@ -55,12 +56,13 @@ async function room(installId: string, shared: Mem, extra: object = {}) {
 const lines = (shared: Mem) => checkLines(shared);
 const resultsBy = (shared: Mem, pc: string) => lines(shared).filter((l) => l.item && l.result && l.pc === pc).length;
 
-it(`a stopped check of ${ITEMS} items ends at once, lets go of its claims and the round goes on`, async () => {
+it(`a stopped check of ${ITEMS} items ends its round: calls end, claims are let go, this PC leaves`, async () => {
   const shared = new Mem();
   const a = await room('office', shared);
   await deal(a.repo);
   val(await a.ai.firstPass('d1'));
   const before = resultsBy(shared, 'office');
+  const doneBefore = lines(shared).filter((l) => l.done?.round).length;
   const stop = new AbortController();
   let afterTwo = 0;
   const answer = a.svc.script;
@@ -76,16 +78,81 @@ it(`a stopped check of ${ITEMS} items ends at once, lets go of its claims and th
   stop.abort(new Error('The caller went away'));
   const r = await check;
   expect(r).toEqual({ ok: false, error: { kind: 'failed', reason: 'stopped', message: 'The caller went away' } });
-  // what the two answered batches wrote stays; the held batch let go of its claim; nobody left or wrote it off
+  // what the answered batches wrote stays; the held batch let go of its claim; this PC left and wrote the round off
   expect(written).toBeGreaterThan(before);
   expect(resultsBy(shared, 'office')).toBe(written);
+  await vi.waitFor(() => expect(lines(shared).some((l) => l.abandoned)).toBe(true));
   const log = lines(shared);
   const released = log.filter((l) => l.release).flatMap((l) => l.release.keys);
   expect(released).toEqual(expect.arrayContaining(claimed));
-  expect(log.some((l) => l.left || l.abandoned)).toBe(false);
-  // the round carries on in the background, outside the stopped request, and gets to its end
+  expect(log.filter((l) => l.left).length).toBe(1);
+  // nothing carries on: no watcher, no further model call, however long the watch period passes
+  const calls = afterTwo;
   a.model.state.hold = false;
-  await vi.waitFor(() => expect(lines(shared).some((l) => l.done?.round)).toBe(true), { timeout: 5000 });
+  await new Promise((resolve) => setTimeout(resolve, timing.watch * 10));
+  expect(afterTwo).toBe(calls);
+  expect(lines(shared).filter((l) => l.done?.round).length).toBe(doneBefore);
+  expect(resultsBy(shared, 'office')).toBe(written);
+  // a member line never follows this PC's `left`
+  const leftAt = log.findIndex((l) => l.left);
+  expect(log.slice(leftAt).some((l) => l.member && l.pc === 'office')).toBe(false);
+});
+
+it('stopping one of two commands waiting on a round ends only that command; stopping both ends the round', async () => {
+  const shared = new Mem();
+  const a = await room('office', shared);
+  await deal(a.repo);
+  val(await a.ai.firstPass('d1'));
+  a.model.state.hold = true;
+  const [one, two] = [new AbortController(), new AbortController()];
+  const first = withStopSignal(one.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await vi.waitFor(() => expect(a.model.state.held).toBe(1));
+  const second = withStopSignal(two.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await new Promise((resolve) => setTimeout(resolve, timing.watch * 3));
+  one.abort(new Error('one went away'));
+  expect(await first).toMatchObject({ ok: false, error: { reason: 'stopped', message: 'one went away' } });
+  // the round is still wanted by the second command: still held, not left
+  expect(lines(shared).some((l) => l.left || l.abandoned)).toBe(false);
+  two.abort(new Error('two went away'));
+  expect(await second).toMatchObject({ ok: false, error: { reason: 'stopped', message: 'two went away' } });
+  await vi.waitFor(() => expect(lines(shared).some((l) => l.abandoned)).toBe(true));
+});
+
+it('a stopped check whose round another PC works leaves it to that PC, which finishes it', async () => {
+  const shared = new Mem();
+  const a = await room('office', shared);
+  const b = await room('home', shared, { repo: a.repo });
+  await deal(a.repo);
+  val(await a.ai.firstPass('d1'));
+  const stop = new AbortController();
+  a.model.state.hold = true;
+  const first = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await vi.waitFor(() => expect(a.model.state.held).toBeGreaterThan(0));
+  const second = b.ai.checkAll({ dealId: 'd1', deep: true });
+  await new Promise((resolve) => setTimeout(resolve, timing.watch * 3));
+  stop.abort(new Error('The caller went away'));
+  expect((await first).ok).toBe(false);
+  a.model.state.hold = false;
+  expect(val(await second).itemsInRound).toBe(ITEMS);
+  expect(lines(shared).some((l) => l.abandoned)).toBe(false);
+});
+
+it('a round the app owns (a check with no caller to stop) is not ended by a command that joined it', async () => {
+  const shared = new Mem();
+  const a = await room('office', shared);
+  await deal(a.repo);
+  val(await a.ai.firstPass('d1'));
+  a.model.state.hold = true;
+  const owned = a.ai.checkAll({ dealId: 'd1', deep: true });
+  await vi.waitFor(() => expect(a.model.state.held).toBe(1));
+  const stop = new AbortController();
+  const joined = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await new Promise((resolve) => setTimeout(resolve, timing.watch * 3));
+  stop.abort(new Error('The caller went away'));
+  expect((await joined).ok).toBe(false);
+  expect(lines(shared).some((l) => l.left || l.abandoned)).toBe(false);
+  a.model.state.hold = false;
+  expect((await owned).ok).toBe(true);
 });
 
 it('a second PC in the round still gets its result when the first PC\'s request stops', async () => {
@@ -125,15 +192,10 @@ it('a backend that is stopping ends a round\'s calls and waits, and starts no ne
   expect(log.filter((l) => l.release).length).toBe(log.filter((l) => l.claim).length);
 });
 
-/** The deal's check state while its round goes on: whether this PC is waiting to try its share again. */
-async function retrying(a: Awaited<ReturnType<typeof room>>) {
-  const state = val(await a.ai.checked('d1'));
-  return state.checking?.retryUntil;
-}
-
 /** A stopped check whose third model call is held until the stop; `land` runs as the held call ends. */
 async function stoppedMidShare(shared: Mem, land: (a: Awaited<ReturnType<typeof room>>) => void) {
-  const a = await room('office', shared);
+  const failures = new MemoryFailures();
+  const a = await room('office', shared, { failures });
   await deal(a.repo);
   val(await a.ai.firstPass('d1'));
   const answer = a.svc.script;
@@ -156,28 +218,33 @@ async function stoppedMidShare(shared: Mem, land: (a: Awaited<ReturnType<typeof 
   await vi.waitFor(() => expect(held).toBe(1));
   stop.abort(new Error('The caller went away'));
   expect(await check).toMatchObject({ ok: false, error: { reason: 'stopped', message: 'The caller went away' } });
-  return a;
+  await a.ai.settled();
+  return { a, failures: failures.lines };
 }
 
-it('keeps a share failure that lands as the stop fires: the share is tried again after its wait', async () => {
+it('keeps the failure of a write that lands as the stop fires, with what was said', async () => {
   const shared = new Tearing();
-  // the reply comes in as the stop fires, and writing its result fails: a real failure, not the stop's
-  const a = await stoppedMidShare(shared, () => { shared.tear = 0; });
-  expect(await retrying(a)).toEqual(expect.any(String));
+  // the reply comes in as the stop fires and the next write fails: the batch writes nothing more for the round, so
+  // the write that fails is the one that lets go of its claim, or the one that says this PC left
+  const { failures } = await stoppedMidShare(shared, () => { shared.tear = 0; });
+  expect(failures).toHaveLength(1);
+  expect(failures[0].what).toMatch(/^(releasing a check claim|leaving a check round)$/);
+  expect(failures[0].cause).toContain('ENOSPC');
 });
 
-it('a share the stop cut is no failure: the round\'s watcher takes it up with no retry wait', async () => {
-  const a = await stoppedMidShare(new Mem(), (held) => { held.model.state.hold = true; });
-  expect(await retrying(a)).toBeUndefined();
+it('a share the stop cut is no failure: nothing is kept and no retry is set up', async () => {
+  const { failures } = await stoppedMidShare(new Mem(), (held) => { held.model.state.hold = true; });
+  expect(failures).toEqual([]);
 });
 
-it('keeps a share whose service is still busy as the stop fires: the share is tried again after its wait', async () => {
+it('keeps a share whose service is still busy as the stop fires, with what the service said', async () => {
   // the service answers busy (an outage, not the stop's cut) just as the stop fires
   const busy = () => {
     throw Object.assign(new Error('The model service is busy (503): overloaded'), { code: 'unreachable' });
   };
-  const a = await stoppedMidShare(new Mem(), busy);
-  expect(await retrying(a)).toEqual(expect.any(String));
+  const { failures } = await stoppedMidShare(new Mem(), busy);
+  expect(failures.map((line) => line.what)).toEqual(['a check share that failed as its command was stopped']);
+  expect(failures[0].cause).toContain('overloaded');
 });
 
 /** A shared folder whose write of a round's opening fails just as `stop` fires: a real failure, not the stop's. */
@@ -243,8 +310,15 @@ it('a stop ends a check waiting behind another PC\'s round of another kind; it n
   stop.abort(new Error('The caller went away'));
   expect(await deep).toEqual(STOPPED);
   expect(val(await a.ai.checked('d1')).checking).toBeUndefined();
+  // the stopped check withdraws the check it asked for, so no PC runs it later
+  const wanted = lines(shared).filter((l) => l.wanted).map((l) => l.wanted.id);
+  expect(wanted).toHaveLength(1);
+  expect(lines(shared).filter((l) => l.unwanted).map((l) => l.unwanted.id)).toEqual(wanted);
   b.model.state.hold = false;
   await quick;
+  // nothing runs the withdrawn check once the round it waited behind ends
+  await new Promise((resolve) => setTimeout(resolve, timing.watch * 10));
+  expect(lines(shared).filter((l) => l.plan && l.plan.kind === 'deep')).toHaveLength(0);
 });
 
 it('stop host ends a share waiting for model capacity while a busy reply holds starts back', async () => {

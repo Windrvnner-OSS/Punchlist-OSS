@@ -98,6 +98,8 @@ export interface RLine {
   abandoned?: { round: string };
   due?: { round: string; by: string; docs: string };
   wanted?: { id: string; kind: RoundKind; by: string; label?: string; who?: string };
+  /** the check that asked for `wanted` was stopped: nobody runs it (#2009) */
+  unwanted?: { id: string };
   done?: {
     items: string[];
     docs?: string[];
@@ -220,6 +222,8 @@ function readRoundLine(out: View, line: RLine, merges: Merges) {
     readDone(out, line, line.done);
   } else if (line.wanted) {
     out.wanted.push({ ...line.wanted, n });
+  } else if (line.unwanted) {
+    out.wanted = out.wanted.filter((w) => w.id !== line.unwanted?.id);
   } else if (line.due) {
     out.dues.push({ ...line.due, n });
   }
