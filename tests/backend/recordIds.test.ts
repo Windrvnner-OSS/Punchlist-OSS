@@ -223,5 +223,6 @@ describe('idsNotGiven quotes', () => {
     const said = idsNotGiven(['a\u2028b']) as string;
     expect(said).not.toContain('\u2028');
     expect(said).toContain('"a\\u2028b"');
+    expect(idsNotGiven(['a\u0085b']) as string).toContain('"a\\u0085b"');
   });
 });

@@ -56,7 +56,10 @@ const quotedValues = (values: readonly unknown[]): string[] => [...new Set(value
 }))];
 
 /** a quoted value on one line: the two Unicode line separators JSON leaves as they are are written out */
-const oneLineQuote = (text: string): string => text.replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+const oneLineQuote = (text: string): string => text.replace(
+  /[\u0085\u2028\u2029]/g,
+  (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+);
 
 /**
  * What a retry tells a model whose reply named things it was not given (#1665): each one as written, once, in

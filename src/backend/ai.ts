@@ -335,6 +335,9 @@ const jsonEnd = (raw: string, key: string): 'closed' | 'open' | 'none' => {
   }
   return 'open';
 };
+// the reason kept when a suggest-question reply named none of the shown questions and did not say "none"
+const NAMES_NONE = 'Your last reply named no question of those shown, and did not say "none". '
+  + 'Name one id from the lines that open and close each question, or "none".';
 const UNMOORED = 'The documents it was settled on are no longer in this deal.';
 /** A run in parts that stopped: a reply that could not be read says so, anything else is a failed call. */
 const stoppedOn = (stopped: unknown) => (stopped as { code?: string }).code === 'unread'
@@ -2790,13 +2793,14 @@ export function nodeAi(o: AiOptions) {
    */
   function draftCheck(earlier: Alike[], escalate: string) {
     const ids = earlier.map((q) => q.id);
+    // as written, so the retry quotes what the reply said; one with only edge spaces around a shown id is that id
     const unshownReused = (reply: Record<string, unknown>) =>
-      listOf(reply.reused).map((x) => String(x).trim()).filter((x) => !ids.includes(x));
+      listOf(reply.reused).filter((x) => !ids.includes(String(x).trim()));
     const reusedShown = (reply: Record<string, unknown>) => unshownReused(reply).length === 0;
     const usable = (reply: Record<string, unknown>) =>
       prose(reply.text).join('\n\n').length <= MODEL_TEXT_MAX && reusedShown(reply);
     const wrong = (reply: Record<string, unknown>) => `"text" must be under ${modelTextCells()} characters, `
-      + 'and "reused" may name only the earlier responses above, by their ids'
+      + 'and "reused" may name only the earlier responses above, by the ids on the lines that open and close each'
       + `${notGivenNote(unshownReused(reply))}: put it right`;
     const unusable = (text: string) => unshownIdsReason(text, ids);
     return {
@@ -3145,7 +3149,8 @@ export function nodeAi(o: AiOptions) {
         const done = await inParts(i.questions, size, async (part) => {
           const ids = part.map((q) => q.id);
           const prompt = suggestPrompt(i.answer, part);
-          const unusable = (text: string) => unshownIdsReason(text, ids) || !namesOneShown(text, ids);
+          const unusable = (text: string) => unshownIdsReason(text, ids)
+            || (namesOneShown(text, ids) ? false : NAMES_NONE);
           const reply = await askJson<{ question?: unknown }>(
             { kind: 'suggestQuestion', model, system: JSON_ONLY, prompt, unusable, strict: true }, ['question'],
           ) as { question?: unknown };

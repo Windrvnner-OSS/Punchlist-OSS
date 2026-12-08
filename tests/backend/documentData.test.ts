@@ -117,4 +117,10 @@ describe('asRecord', () => {
     // the same text gives the same fence, so a shared prompt prefix is the same from call to call
     expect(asRecord('i_one', forged)).toBe(fenced);
   });
+
+  it('an id holding a Unicode line separator is fenced by a stable code, not as the id', () => {
+    const fenced = asRecord('i_a\u2028b', 'text');
+    expect(fenced).not.toContain('DOCUMENT TEXT i_a\u2028b');
+    expect(asRecord('i_a\u2028b', 'text')).toBe(fenced);
+  });
 });
