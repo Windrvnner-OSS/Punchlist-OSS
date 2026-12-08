@@ -70,7 +70,7 @@ describe('a check names checklist items by their ids (#1162)', () => {
 
   it('a second look names each item it sends back by its id', async () => {
     const { s } = await firstPass((c, n) => settle(c, n === 1 ? [roadId] : [permitId]));
-    expect(s.calls[1].prompt).toContain(`Put each right:\n${permitId}: It was missing from your reply.`);
+    expect(s.calls[1].prompt).toContain(asRecord(permitId, 'It was missing from your reply.'));
   });
 });
 
