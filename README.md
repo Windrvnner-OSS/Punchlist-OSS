@@ -1,7 +1,7 @@
 # Punchlist
 
-Punchlist is a command-line program for deal due diligence. It checks data room documents against a master checklist,
-cites the source for each finding, and manages the deal's Q&A log.
+Punchlist is a command-line program for deal due diligence. It checks data room documents against your firm's master
+checklist, cites the source for each finding, and manages the deal's Q&A log.
 
 A graphical interface is in development.
 
@@ -74,7 +74,7 @@ punchlist export questions --to /data/QA.xlsx    # write the Q&A log to a spread
 
 More commands:
 
-- `export items` and `import items` round-trip a master checklist through Excel.
+- `import items` and `export items` move one checklist list in and out of Excel. See [Checklists](#checklists).
 - `ask` searches and reads the data room. `chats` lists saved conversations.
 - `read files`, `read pages` and `read sheets` show the source behind a citation.
 - `memo` writes the deal memo as a Word file and a PDF.
@@ -87,10 +87,43 @@ such as `remove parties`, print a receipt first and change nothing. To go ahead,
 
 Punchlist reads your data room folders in place. It keeps a search index on your PC.
 
+## Checklists
+
+The master checklist is a set of lists, not one file. Each list belongs to a layer:
+
+| Layer | Lists | Applies to |
+| --- | --- | --- |
+| General (`broad`) | One | Every deal |
+| Structure (`product`) | One per structure | Deals set to that structure |
+| Sector (`sector`) | One per sector | Deals set to that sector |
+| Technology (`technology`) | One per technology | Deals set to that technology |
+
+A deal takes its items from the General list and from at most one list in each of the other three layers, so up to
+four lists feed it. It gets them when you create it, when you set its structure, sector or technology, and when a
+matching list is brought in. A check covers every item that is on. A deal's items are only added to: you turn an
+item off rather than remove it. Changing a deal's structure, sector or technology adds the new list's items and keeps
+the old ones on. Add `--swap` to turn the old list's items off, which asks for your approval first. A swap also turns
+back on items an earlier swap turned off.
+
+```sh
+punchlist import items -f Checklist.xlsx --layer broad --preview                  # review the General list
+punchlist import items -f Retail.xlsx --layer sector --name Retail --preview      # review the list for one sector
+punchlist import items --preview-handle "<preview handle>"                        # bring the reviewed list in
+punchlist export items --layer sector --name Retail --to /data/Retail.xlsx        # write one list to Excel
+punchlist edit deals --product "Share purchase" --sector Retail                   # choose a deal's lists
+punchlist status                                                                  # list every list the firm holds
+```
+
+Replace `<preview handle>` with the handle the preview printed. Names match without regard to capitals or accents.
+Bringing in a list again replaces that list and adds its new items to every deal that uses it, except deals in the
+Closed group. To reverse an import, run `undo imports --checklist "<import handle>"` with the handle the import printed.
+
+Punchlist does not include default lists yet. You bring in your own.
+
 ## Terms
 
-- **Master checklist:** the firm's standing list of diligence items, in four layers: general, structure, sector and
-  technology. A deal's checklist is built from it.
+- **Master checklist:** all of the firm's standing lists of diligence items. Each list belongs to one of four layers:
+  general, structure, sector or technology. A deal's checklist is built from the lists that match it.
 - **Finding:** an issue Punchlist records for a deal, with a title, workstream, detail and the documents that support
   it. A person decides whether to close it.
 - **Receipt:** a code Punchlist prints when a command needs your approval, such as deleting data. Nothing changes
