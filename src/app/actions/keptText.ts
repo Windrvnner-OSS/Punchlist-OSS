@@ -38,8 +38,7 @@ const target = z.string().min(1).describe('The name of what the text is for, suc
 
 export const KeepText = defineAction({
   name: 'KeepText',
-  description: 'Keep unsent text on this PC under a target. '
-    + 'Example: { "target": "question:q_1:response", "text": "…" }',
+  description: 'Keep unsent text on this PC under a target.',
   confirms: false,
   input: z.strictObject({
     target,
@@ -70,7 +69,7 @@ function rowOf(store: Store, key: string, kept: Kept) {
 
 export const ReadKeptText = defineAction({
   name: 'ReadKeptText',
-  description: 'Read the unsent text kept on this PC: every target in full, or one. Example: {}',
+  description: 'Read the unsent text kept on this PC: every target in full, or one.',
   confirms: false,
   input: z.strictObject({ target: target.optional() }),
   async run(store, { target: key }) {
@@ -87,7 +86,7 @@ export const ReadKeptText = defineAction({
 
 export const DiscardKeptText = defineAction({
   name: 'DiscardKeptText',
-  description: 'Discard the unsent text kept for a target, returning it. Example: { "target": "deal:new" }',
+  description: 'Discard the unsent text kept for a target, returning it.',
   confirms: false,
   input: z.strictObject({ target }),
   async run(store, { target: key }) {

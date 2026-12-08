@@ -7,6 +7,8 @@ interface ArgvOptions {
   short: Readonly<Record<string, string>>;
   /** A boolean flag given `=text` is read as a valued flag, to find the command before its flags are typed. */
   lenient?: boolean;
+  /** Every flag name some command takes: a valueless flag not in it is unknown, not "needs a value". */
+  known?: (name: string) => boolean;
 }
 
 export interface Parsed {
@@ -16,7 +18,31 @@ export interface Parsed {
   flags: Map<string, string[]>;
   /** The boolean flags that were present. */
   booleans: Set<string>;
+  /** Each flag's long name with the first spelling the person typed (`-V`, `--V`), for messages. */
+  typed?: Map<string, string>;
 }
+
+/** `--version` anywhere before `--` asks for the version. */
+export function asksVersion(argv: string[]): boolean {
+  const stop = argv.indexOf('--');
+  return (stop < 0 ? argv : argv.slice(0, stop)).includes('--version');
+}
+
+/** A single dash before several letters (`-format`, `-hx`, `-f=x`): POSIX short flags are one letter. */
+function singleDashWord(token: string, options: ArgvOptions): string | undefined {
+  if (token.startsWith('--') || token.length <= 2) return undefined;
+  const name = token.slice(1).split('=')[0];
+  if (name.length > 1) {
+    return `${token} is not a flag. Long flags start with two dashes (--${name}); short flags are one letter.`;
+  }
+  const takesNoValue = options.booleans.has(options.short[name] ?? name);
+  const advice = takesNoValue ? `type -${name} alone` : `give the value as the next word: -${name} <value>`;
+  return `${token} is not a flag. A short flag never takes "=": ${advice}.`;
+}
+
+/** A flag as the person typed it (`-f`, `--file`), for messages. */
+export const flagWord = (spelled: { typed?: Map<string, string> }, name: string) =>
+  spelled.typed?.get(name) ?? `--${name}`;
 
 function longName(token: string, options: ArgvOptions): string {
   if (token.startsWith('--')) return token.slice(2);
@@ -39,8 +65,16 @@ function booleanValue(argv: string[], at: number, name: string, assigned: string
 
 type Flag = { name: string; value?: string };
 
+/** Why a flag has no value: a flag no command takes is unknown, any other needs its value. */
+function missingValue(typed: string, name: string, options: ArgvOptions): string {
+  if (options.known && !options.known(name)) return `Unknown flag ${typed}. Run \`punchlist --help\`.`;
+  return `${typed} needs a value`;
+}
+
 /** Read the flag at `argv[at]`: its long name and value (from `=` or the next word), and where reading goes on. */
 function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag & { next: number }> {
+  const refused = singleDashWord(argv[at], options);
+  if (refused) return fail(invalid(refused));
   const [typed, assigned] = splitAssigned(argv[at]);
   const name = longName(typed, options);
   const readable = assigned === undefined || ['true', 'false'].includes(assigned);
@@ -54,7 +88,9 @@ function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag
   const value = assigned ?? argv[at + 1];
   // a value that starts like a flag is the next flag: type --name=value to give such text as the value
   if (value === undefined || (assigned === undefined && value.startsWith('-') && value !== '-')) {
-    return fail(invalid(`--${name} needs a value`));
+    // finding the command only needs the words, so a flag with no value is skipped there
+    if (options.lenient) return ok({ name, value: '', next: at + 1 });
+    return fail(invalid(missingValue(typed, name, options), { flag: name, typed }));
   }
   return ok({ name, value, next: assigned === undefined ? at + 2 : at + 1 });
 }
@@ -74,7 +110,7 @@ function record(parsed: Parsed, name: string, value: string, isBoolean: boolean)
 
 /** Words before flags is the usual order, but a flag may appear anywhere; `--` ends flags (#1739). */
 export function parseArgv(argv: string[], options: ArgvOptions): Result<Parsed> {
-  const parsed: Parsed = { words: [], flags: new Map(), booleans: new Set() };
+  const parsed: Parsed = { words: [], flags: new Map(), booleans: new Set(), typed: new Map() };
   let at = 0;
   while (at < argv.length) {
     const token = argv[at];
@@ -90,6 +126,7 @@ export function parseArgv(argv: string[], options: ArgvOptions): Result<Parsed> 
     const read = readFlag(argv, at, options);
     if (!read.ok) return read;
     const { name, value, next } = read.value;
+    parsed.typed?.set(name, parsed.typed.get(name) ?? splitAssigned(argv[at])[0]);
     record(parsed, name, value as string, options.booleans.has(name));
     at = next;
   }

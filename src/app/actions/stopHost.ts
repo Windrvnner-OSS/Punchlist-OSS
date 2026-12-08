@@ -6,7 +6,7 @@ const outcome = z.object({ host: z.enum(['notRunning', 'alreadyStopping', 'stopp
 
 export const StopHost = defineAction({
   name: 'StopHost',
-  description: 'Stop the local host after its work is saved. Example: {}.',
+  description: 'Stop the local host after its work is saved.',
   confirms: false,
   input: z.strictObject({
     restart: z.boolean().optional().describe('Start the host from this build after it stops'),
