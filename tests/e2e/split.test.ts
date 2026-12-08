@@ -684,7 +684,7 @@ describe('two PCs share a deal\'s checks', () => {
     } finally { await p.close(); }
   }, 60000);
 
-  it('11a2. two commands on one PC wait on a round that ends for an older one: both follow it and get its summary', async () => {
+  it('11a2. two commands on one PC wait on a round that ends for an older one: both get its summary', async () => {
     const p = await pair({ items: 40, scriptA: { delay: 40 }, scriptB: { delay: 40 } });
     try {
       val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
@@ -693,7 +693,11 @@ describe('two PCs share a deal\'s checks', () => {
       const a2 = p.A.backend.ai.checkAll!({ dealId: p.dealId });
       const b = p.B.backend.ai.checkAll!({ dealId: p.dealId });
       const wroteQuickRound = (dir: string) => logOf(dir, p.dealId).some((l) => l.plan?.kind === 'quick');
-      await until('both PCs to have written a check round', () => wroteQuickRound(p.sync.A) && wroteQuickRound(p.sync.B), 20000);
+      await until(
+        'both PCs to have written a check round',
+        () => wroteQuickRound(p.sync.A) && wroteQuickRound(p.sync.B),
+        20000,
+      );
       p.net.resume();
       const [r1, r2, rb] = (await Promise.all([a1, a2, b])).map((r) => val(r)); await allEnded(p);
       expect(r1).toEqual(rb);

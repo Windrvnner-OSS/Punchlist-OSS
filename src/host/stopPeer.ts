@@ -65,8 +65,18 @@ export function hostStopPeer(shutdown: () => Promise<void>, closing: () => boole
     try {
       if (!stopper.destroyed) await complete(result);
     } finally {
-      stopper.end();
       complete = undefined;
+      await closeAfterFlush(stopper);
     }
   }
+}
+
+/** Closes the connection after its last answer was written (`writeFrame` waits for it); returns once closed. */
+function closeAfterFlush(socket: Duplex): Promise<void> {
+  if (socket.destroyed) return Promise.resolve();
+  return new Promise((resolve) => {
+    socket.once('close', () => resolve());
+    socket.end();
+    socket.destroy();
+  });
 }

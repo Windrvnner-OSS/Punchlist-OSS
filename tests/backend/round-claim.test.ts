@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, expectTypeOf, it, vi } from 'vitest';
 import { docsHash, type RLine, type RoundDef, view } from '../../src/backend/rounds';
+import { currentStopSignal } from '../../src/backend/signInToken';
 import { checkLines, deal, doc, itemsIn, Mem, OK, setup, val } from './reviewKit';
 
 const OFFICE = 'office';
@@ -202,6 +203,40 @@ it('drops a held batch when the PC wakes between reading the round and claiming 
   }
 });
 
+it('ends the model call still out on a round when the round ends for an older one (#2009)', async () => {
+  const calls: (AbortSignal | undefined)[] = [];
+  const called = deferred<void>();
+  const answer = deferred<void>();
+  const batch = await heldBatch(async (call) => {
+    calls.push(currentStopSignal());
+    called.resolve();
+    const signal = currentStopSignal();
+    await Promise.race([answer.promise, new Promise((resolve) => signal?.addEventListener('abort', resolve))]);
+    // a cut call never answers: the service wait that saw the stop ends it
+    if (signal?.aborted) await new Promise(() => undefined);
+    return { items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) };
+  });
+  const { close, log, mayClaim, mayReturn, plan, read, say } = batch;
+  try {
+    await read.promise;
+    mayClaim.resolve(true);
+    mayReturn.resolve();
+    await called.promise;
+    expect(calls[0]?.aborted).toBe(false);
+    say(PEER, { plan: plan('r_A', PEER) });
+    say(PEER, { member: { round: 'r_A', pc: PEER, epoch: 1, ok: true } });
+    await vi.advanceTimersByTimeAsync(WATCH * 3);
+    expect(log().some((line) => line.abandoned?.round === SOURCE && line.abandoned.to === 'r_A')).toBe(true);
+    expect(calls[0]?.aborted).toBe(true);
+    // the cut call is no failure of the first pass: it goes on in the older round
+    await vi.advanceTimersByTimeAsync(WATCH * 6);
+    expect(log().some((line) => line.member?.round === 'r_A' && line.pc === OFFICE)).toBe(true);
+  } finally {
+    answer.resolve();
+    await close();
+  }
+});
+
 it('a chain of yields ends in the oldest live round, each step written once (#2009)', async () => {
   const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
   const { close, log, mayClaim, mayReturn, plan, read, say, time } = batch;
@@ -235,7 +270,7 @@ it('a chain of yields ends in the oldest live round, each step written once (#20
   }
 });
 
-it('writes nothing for a round another PC ended while the batch was out, before its watcher noticed (#2009)', async () => {
+it('writes nothing for a round another PC ended while a batch was out, before the watch ran (#2009)', async () => {
   const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
   const { claimed, close, item, log, mayClaim, mayReturn, read, say } = batch;
   try {

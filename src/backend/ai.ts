@@ -2426,15 +2426,41 @@ export function nodeAi(o: AiOptions) {
    * the end of a line (as after the sync client put back an older copy and the lines were healed), is read whole again,
    * and with it the deal's whole log, so nothing is lost or counted twice.
    */
-  const readers = new Map<string, { files: Map<string, { len: number; bytes: number }>; rows: { l: CheckLine; i: number }[]; once: Set<string>; next: number }>();
+  const readers = new Map<string, ReturnType<typeof freshReader>>();
   /** what a reader keeps of each line it has read: a hash, not the line, which could hold the whole text of the file */
   const lineKey = (l: string) => createHash('sha256').update(l).digest('base64');
-  const freshReader = () => ({ files: new Map<string, { len: number; bytes: number }>(), rows: [] as { l: CheckLine; i: number }[], once: new Set<string>(), next: 0 });
+  const freshReader = () => ({
+    files: new Map<string, { len: number; bytes: number }>(),
+    rows: [] as { l: CheckLine; i: number }[],
+    once: new Set<string>(),
+    ended: new Set<string>(),                      // the rounds a `done` or `abandoned` line has ended
+    next: 0,
+  });
   /** every line written about a deal's checklist, by any PC, oldest first */
   async function lines(dealId: string): Promise<CheckLine[]> {
+    const r = await readLog(dealId);
+    seen.set(dealId, r.rows.reduce((top, x) => Math.max(top, x.l.n ?? 0), seen.get(dealId) ?? 0));
+    const byAt = (x: CheckLine, y: CheckLine) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0);
+    return [...r.rows]
+      .sort((x, y) => (x.l.n ?? 0) - (y.l.n ?? 0) || byAt(x.l, y.l) || x.i - y.i)
+      .map((x) => x.l);
+  }
+  /** reads what is new in the deal's log files into its reader: the lines in the order they were read */
+  async function readLog(dealId: string) {
     if (o.shared?.size) healOwn(o.shared as Pick<Folder, 'append' | 'read' | 'size'>, o.local, checksName(dealId));
     let r = readers.get(dealId) ?? freshReader(); readers.set(dealId, r);
-    const take = (text: string, from = 0) => { for (const row of wholeLines(text, from, r.once, lineKey)) { if (!row.trim()) continue; try { const l = JSON.parse(row) as CheckLine; if (l?.v === 1 && typeof l.at === 'string') r.rows.push({ l, i: r.next++ }); } catch { /* a line cut short by a crash or a sync is skipped */ } } };   // a line in a file and in a conflict copy of it counts once
+    // a line in a file and in a conflict copy of it counts once
+    const take = (text: string, from = 0) => {
+      for (const row of wholeLines(text, from, r.once, lineKey)) {
+        if (!row.trim()) continue;
+        try {
+          const l = JSON.parse(row) as CheckLine;
+          if (l?.v !== 1 || typeof l.at !== 'string') continue;
+          r.rows.push({ l, i: r.next++ });
+          for (const id of endedRound(l)) r.ended.add(id);
+        } catch { /* a line cut short by a crash or a sync is skipped */ }
+      }
+    };
     if (!o.shared) { r = freshReader(); readers.set(dealId, r); take(held.get(checksName(dealId)) ?? ''); }
     else {
       const names = dealFiles(await o.shared.list(), 'checks', dealId);          // each PC's own, and any conflict copy, whose lines are read like any other
@@ -2451,9 +2477,7 @@ export function nodeAi(o: AiOptions) {
         r = freshReader(); readers.set(dealId, r);                                // read the deal's whole log again
       }
     }
-    seen.set(dealId, r.rows.reduce((top, x) => Math.max(top, x.l.n ?? 0), seen.get(dealId) ?? 0));
-    const out = [...r.rows].sort((x, y) => (x.l.n ?? 0) - (y.l.n ?? 0) || (x.l.at < y.l.at ? -1 : x.l.at > y.l.at ? 1 : x.i - y.i)).map((x) => x.l);
-    return out;
+    return r;
   }
   const seen = new Map<string, number>();                                       // the highest `n` read or written for each deal
   /** while a batch of a round runs: throws if this PC slept or rejoined since it took the batch, so nothing is written from it (see `guard`) */
@@ -5230,10 +5254,11 @@ export function nodeAi(o: AiOptions) {
     if (nowMs() - took.lastRenew > T.lapse) { took.epoch++; took.rejoin = true; }
     if (took.epoch !== epoch) throw STALE;
   }
-  /** a round another PC has ended since the batch began writes nothing more, even before this PC's watcher has seen it */
+  /** the round a line ends: `done` or `abandoned` */
+  const endedRound = (l: CheckLine) => [l.done?.round, l.abandoned?.round].filter((id): id is string => !!id);
+  /** a round another PC ended since the batch began writes nothing more, even before this PC's watcher saw it */
   async function roundStillOpen(dealId: string, roundId: string) {
-    const ended = (await lines(dealId)).some((l) => l.done?.round === roundId || l.abandoned?.round === roundId);
-    if (ended) throw STALE;
+    if ((await readLog(dealId)).ended.has(roundId)) throw STALE;
   }
   /** say this PC is still in the round; after a gap longer than a lapse (it slept) that is a new epoch */
   async function renew(dealId: string, R: RoundState) {

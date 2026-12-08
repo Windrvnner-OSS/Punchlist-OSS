@@ -75,6 +75,7 @@ test('a waiting stop hears the failure the shutdown ended in, after the first st
     await stop.finish(fail(invalid('drain failed')));
     await Promise.all([first, later]);
     expect(order).toEqual(['first', 'second']);
+    expect(server.destroyed).toBe(true);                       // the first stopper's connection is closed first
     expect(await later).toMatchObject({ payload: { ok: false } });
   } finally {
     for (const socket of [client, server, second, otherServer]) socket.destroy();
