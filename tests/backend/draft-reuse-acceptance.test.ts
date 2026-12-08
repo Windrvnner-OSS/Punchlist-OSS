@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { setup as kitSetup, earlierFinds, doc, val, nth } from './reviewKit';
+import { setup as kitSetup, earlierFinds, doc, val, nth, recordsIn } from './reviewKit';
+
+/** the earlier responses a draft prompt shows, by their question's id */
+const earlierIn = (prompt: string) =>
+  recordsIn(prompt).filter((r) => /^q_\w+$/.test(r.tag) && /\nResponse/.test(r.text));
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { Store } from '../../src/app/store';
 import { MemoryLocal } from '../adapters/local';
@@ -47,13 +51,13 @@ async function mixedDraft(earlierResponse = savedResponse, documentAnswer = `${d
     if (!call.prompt.includes('Draft a response to this question')) return {};
     // the earlier response that was drafted by AI (question 2's accepted draft); the model sees only question ids
     // (#286, #1105)
-    const reusedDraft = /^Response to (q_\w+) \(drafted by AI/m.exec(call.prompt);
-    if (reusedDraft) return { status: 'found', text: '', sources: [], reused: [reusedDraft[1]] };
+    const reusedDraft = earlierIn(call.prompt).find((r) => r.text.includes('\nResponse (drafted by AI'));
+    if (reusedDraft) return { status: 'found', text: '', sources: [], reused: [reusedDraft.tag] };
     return {
       status: 'found',
       text: documentAnswer,
       sources: [{ doc: nth(call, 1), page: 14 }],
-      reused: [/^Response to (q_\w+)/m.exec(call.prompt)![1]],
+      reused: [earlierIn(call.prompt)[0].tag],
     };
   }, { [dealId]: [agreement] });
   const store = draftStore(backend.repo, backend.ai);
@@ -107,8 +111,8 @@ async function checkReuse(world: Awaited<ReturnType<typeof mixedDraft>>, expecte
   expect(repeatedDraft?.text.match(/\[1\]/g)).toHaveLength(2);
   expect(repeatedDraft?.sources).toEqual([]);
   const lastPrompt = backend.calls.filter((call) => call.prompt.includes('Draft a response to this question')).at(-1);
-  const reusedDraft = (line: string) => line.startsWith('Response to q_') && line.includes('drafted by AI');
-  const reuseLine = lastPrompt?.prompt.split('\n').find(reusedDraft);
+  const reusedDraft = (line: string) => line.startsWith('Response (drafted by AI');
+  const reuseLine = earlierIn(lastPrompt!.prompt).flatMap((r) => r.text.split('\n')).find(reusedDraft);
   expect(reuseLine).toContain(`${expected.replace(/\s+/g, ' ')} ${documentText}”`);
 }
 

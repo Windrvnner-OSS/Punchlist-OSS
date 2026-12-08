@@ -2,7 +2,7 @@
 // What a check writes when the agent's look cannot be used: an item the standard model turned down is not settled,
 // and a gap keeps the searches that found nothing when a later run looks at it again.
 import { describe, it, expect } from 'vitest';
-import { setup, doc, val, deal, itemsIn, Mem, OK, type Call } from './reviewKit';
+import { setup, doc, val, deal, itemsIn, Mem, OK, type Call, recordMatches } from './reviewKit';
 import type { AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
 
@@ -36,7 +36,7 @@ describe('a look that could not be used', () => {
     let ids: string[] = [];
     const agent = (c: Call) => {
       if (/This is turn 1 of/.test(c.prompt)) {
-        ids = [...c.prompt.matchAll(/^(c\d+): /gm)].map((m) => m[1]);
+        ids = recordMatches(c.prompt).map((m) => m[1]);
         return { tool: 'find', query: 'zeta insurance' };
       }
       return { items: ids.map((id) => ({ id, result: 'gap', need: 'the zeta insurance policy' })) };

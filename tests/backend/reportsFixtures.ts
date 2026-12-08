@@ -6,7 +6,7 @@ import type { Sent, Cited } from '../../src/backend/agent';
 import type { Unusable } from '../../src/backend/agentKit';
 import { paths } from './fixtures/relecloudRoom';
 import { fromStoreName } from '../../src/backend/storeKeeper';
-import { itemsIn, OK, setup, type Call } from './reviewKit';
+import { itemsIn, recordsIn, OK, setup, type Call } from './reviewKit';
 
 /** the Relecloud room as the document service lists it: the room's own folder, then the path inside it */
 export const room = (): DocRecord[] =>
@@ -76,10 +76,10 @@ export function sortReply(prompt: string) {
  */
 export function readReply(prompt: string, name: string, issues = ISSUES[name] ?? []) {
   // the deal's findings, each by its id (#1162)
-  const listed = prompt.split('These findings are already on the deal:\n')[1]?.split('\nAn issue an open finding')[0];
-  const known = [...(listed ?? '').matchAll(/^(.*?): (.*?)(?: \((?:closed|deleted)\))?$/gm)].map((m) => ({
-    f: m[1],
-    title: m[2],
+  const listed = prompt.split('These findings are already on the deal.')[1]?.split('\nAn issue an open finding')[0];
+  const known = recordsIn(listed ?? '').map((r) => ({
+    f: r.tag,
+    title: r.text.replace(/ \((?:closed|deleted)\)$/, ''),
   }));
   const earlier = [...prompt.matchAll(/^E(\d+): (.*)$/gm)].map((m) => ({ e: `E${m[1]}`, title: m[2] }));
   const fresh = issues.filter((t) => !earlier.some((e) => e.title === t));
@@ -129,6 +129,7 @@ export function kit(
   const marks: { id: string; why: string }[] = [];
   const cites: { id: string; locs: string[] }[] = [];
   const held = new Set<string>();
+  const refused: { reply: string; said: boolean | string; model: string }[] = [];
   const byFile = new Map(docs.map((r) => [`file:${r.docId}`, r]));
   const k: ReportKit = {
     dealId: 'd1',
@@ -199,8 +200,9 @@ export function kit(
       return true;
     },
     newId: () => `f_${++made}`,
+    kept: (reply, said, model) => { refused.push({ reply, said, model }); },
   };
-  return { k, log, findings, calls, marks, cites, shownTo };
+  return { k, log, findings, calls, marks, cites, shownTo, refused };
 }
 export const raisedTitles = (f: Map<string, Known & { issue?: Issue }>) =>
   [...f.values()].filter((x) => x.issue).map((x) => x.title);

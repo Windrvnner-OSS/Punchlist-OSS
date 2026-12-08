@@ -15,6 +15,7 @@ import {
   itemsIn,
   nth,
   escapeRegExp,
+  recordsIn,
 } from '../backend/reviewKit';
 import { CreateQuestion, SetResponse, EditQuestionField } from '../../src/app/commands/questions';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
@@ -45,7 +46,7 @@ function model() {
     if (isAffectsAsk(c as any)) return JSON.stringify({ items: [], findings: [] });
     // every finding, each by its id alone: the response in the call goes beside it (#1162)
     if (isHearAsk(c as any)) {
-      return JSON.stringify({ affected: [...c.prompt.matchAll(/^(f_\w+):/gm)].map((m) => m[1]) });
+      return JSON.stringify({ affected: recordsIn(c.prompt).filter((r) => r.tag.startsWith('f_')).map((r) => r.tag) });
     }
     if (isVerifyAsk(c as any)) return JSON.stringify({ stands: false });
     return JSON.stringify({

@@ -124,3 +124,30 @@ it('keeps the whole cause of a log file that cannot be read', () => {
   const lines = failureLog(folder as never).read();
   expect(JSON.stringify(lines)).toContain('read failed: disk I/O error');
 });
+
+it('keeps the reply of a rejected reply beside its cause', () => {
+  const log = failureLog(memoryFolder() as never);
+  log.record({ ...entry(1, 'The reply could not be used.'), reply: 'short reply' });
+  expect(log.read()).toEqual([{ ...entry(1, 'The reply could not be used.'), reply: 'short reply' }]);
+});
+
+it('trims the reply before the cause when one line cannot fit', () => {
+  cap.bytes = 2_000;
+  const folder = memoryFolder();
+  const log = failureLog(folder as never);
+  log.record({ ...entry(2, 'The reply could not be used.'), reply: `{"text":"${'é'.repeat(5_000)}"}` });
+  const [line] = log.read();
+  expect(line.cause).toBe('The reply could not be used.');
+  expect(line.reply?.startsWith('{"text":"é')).toBe(true);
+  expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
+});
+
+it('trims the cause too when even the bare line leaves no room for the reply', () => {
+  cap.bytes = 300;
+  const folder = memoryFolder();
+  const log = failureLog(folder as never);
+  log.record({ ...entry(3, `HTTP 500: ${'x'.repeat(2_000)}`), reply: 'kept only if it fits' });
+  const [line] = log.read();
+  expect(line.cause.startsWith('HTTP 500: x')).toBe(true);
+  expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
+});

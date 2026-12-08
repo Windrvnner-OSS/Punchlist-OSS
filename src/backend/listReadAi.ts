@@ -5,7 +5,7 @@
  */
 import { asData } from './documentData';
 import { int, isObject, list } from './lenient';
-import { UNREAD_REPLY } from './limits';
+import { unreadBecause } from './aiFailure';
 import { inParts } from './parts';
 import type { LineRead, ListCells, ListReply } from '../domain/listRead';
 
@@ -118,7 +118,7 @@ export async function readListInParts(
     // a half of blank lines holds nothing to read: no call for it
     if (part.every((at) => !lines[at].trim())) return { got: new Map() };
     const reply = await ask({ from: part[0], to: part[part.length - 1] + 1 });
-    if (!reply) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
+    if (!reply) throw unreadBecause('The reply to a part of the list could not be read.');
     if (reply.cells) cellsFound.push(reply.cells);
     return { got: new Map(reply.lines.map((r) => [r.n - 1 - part[0], r])) };
   });

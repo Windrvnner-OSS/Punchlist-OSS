@@ -2,10 +2,12 @@
 // When documents arrive, the fast model sees the new documents, the open findings and the settled checklist items by
 // their permanent ids, never by per-prompt labels; a reply naming an id it was not shown is asked again (#1162).
 import { describe, expect, it } from 'vitest';
+import { asRecord } from '../../src/backend/documentData';
 import { tokensOf } from '../../src/backend/limits';
 import type { DocRecord } from '../../src/backend/documents';
 import {
-  affectsShown, deal, doc, expectAskedAgainNaming, finding, itemsIn, Mem, OK, question, setup, val, type Call,
+  affectsShown, deal, doc, expectAskedAgainNaming, finding, itemsIn, recordsIn, Mem, OK, question, setup, val,
+    type Call,
 } from './reviewKit';
 
 const FA = doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement', 'margin'] });
@@ -33,9 +35,10 @@ describe('the fast model names what new documents affect by permanent ids (#1162
     const { s } = await arrive(() => ({ affected: [] }));
     const prompt = s.affectCalls[0].prompt;
     const notice = 'vdr/Offtake notice.pdf — Notice terminating the offtake agreement.';
-    expect(prompt).toContain(`\n${NOTICE.docId}: ${notice}\n`);
-    expect(prompt).toContain('\nf_1: Offtake may end early\n');
-    expect(prompt).toContain('\ni1: The offtake agreement is signed\ni2: The margin is agreed\n');
+    expect(prompt).toContain(`\nBEGIN DOCUMENT TEXT ${NOTICE.docId}\n${notice}\nEND DOCUMENT TEXT ${NOTICE.docId}\n`);
+    expect(prompt).toContain('\nBEGIN DOCUMENT TEXT f_1\nOfftake may end early\nEND DOCUMENT TEXT f_1\n');
+    expect(prompt).toContain('\nBEGIN DOCUMENT TEXT i1\nThe offtake agreement is signed\nEND DOCUMENT TEXT i1\n'
+      + 'BEGIN DOCUMENT TEXT i2\nThe margin is agreed\nEND DOCUMENT TEXT i2\n');
     expect(prompt).not.toMatch(/^[NFC]\d+: /m);
     expect(prompt).toContain('Reply as JSON: {"affected": ["<finding or item id> <document id>"]}');
   });
@@ -170,7 +173,8 @@ async function heard(hears: (c: Call, n: number) => unknown) {
 describe('the fast model names the findings a response affects by their ids (#1162)', () => {
   it('lists each open finding by its id and asks for pairs of ids', async () => {
     const { s } = await heard(() => ({ affected: [] }));
-    expect(s.hearCalls[0].prompt).toContain('\nf_1: Lock-up differs\nf_2: Hedging not approved\n');
+    const both = `${asRecord('f_1', 'Lock-up differs')}\n${asRecord('f_2', 'Hedging not approved')}`;
+    expect(s.hearCalls[0].prompt).toContain(`\n${both}\n`);
     expect(s.hearCalls[0].prompt).not.toMatch(/^F\d+: /m);
     expect(s.hearCalls[0].prompt).toContain('Reply as JSON: {"affected": ["<finding id> <question id>"]}');
   });
@@ -191,15 +195,14 @@ describe('the fast model names the findings a response affects by their ids (#11
 });
 
 describe('the affects prompt size at deal scale (#1162)', () => {
-  it('counts the tokens the ids add over per-prompt labels', async () => {
+  it('lists every target and the arrival once, each under its own id, within one call', async () => {
     const { s, items, findings } = await dealScale({ out: 100_000 });
     expect(s.affectCalls.length).toBe(1);
     const prompt = s.affectCalls[0].prompt;
-    const labelled = [...findings.map((id, k) => [id, `F${k + 1}`]), ...items.map((id, k) => [id, `C${k + 1}`]),
-      [NOTICE.docId, 'N1']].reduce((text, [id, label]) => text.replace(`\n${id}: `, `\n${label}: `), prompt);
-    // 300 findings and 500 items: about 15,500 tokens with labels, 21,650 with ids, well within one call's share
-    const fence = /^BEGIN DOCUMENT TEXT (\S+)\n[\s\S]+?\nEND DOCUMENT TEXT \1$/m.exec(prompt);
-    expect(fence).not.toBeNull();
-    expect(Math.abs(tokensOf(prompt) - tokensOf(labelled) - 6_147)).toBeLessThanOrEqual(1);
+    const tags = recordsIn(prompt).map((r) => r.tag);
+    expect(tags).toHaveLength(1 + findings.length + items.length);
+    expect(new Set(tags)).toEqual(new Set([NOTICE.docId, ...findings, ...items]));
+    // 300 findings and 500 items under their own ids come to about 25,000 tokens, well within one call's share
+    expect(tokensOf(prompt)).toBeLessThan(40_000);
   }, 60_000);
 });

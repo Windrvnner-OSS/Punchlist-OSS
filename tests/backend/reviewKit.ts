@@ -1,7 +1,7 @@
 // The stand-ins for the review-*.test.ts files: the same ones ai.test.ts uses, cut down.
 import { quotedCell, quotedPage } from './citedReplyKit';
 import { expect } from 'vitest';
-import { escaped, fencedPattern } from './fence';
+import { escaped } from './fence';
 import { nodeAi, type AiDocs, type AiOptions } from '../../src/backend/ai';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import { StandInService } from '../../src/backend/service';
@@ -10,6 +10,7 @@ import { memRepo, Mem } from '../adapters/memRepo';
 import type { Repository } from '../../src/ports';
 import type { DocRecord } from '../../src/backend/documents';
 import { roomPath } from '../../src/backend/roomPath';
+import { ID_ON_MARKERS } from '../../src/backend/documentData';
 
 export { Mem };
 /** A disk that fills part way through a write: `tear` keeps that many characters of the next append, then throws. */
@@ -57,11 +58,11 @@ let t = 0; export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, t
 export const isEarlierAsk = (c: { system?: string }) => !!c.system?.includes('looking through a deal\'s Q&A log');
 export const isFixAsk = (c: { prompt: string }) => c.prompt.includes('It cannot be read as written');
 export const isAffectsAsk = (c: { prompt: string }) => c.prompt.includes('Which of them could the new documents change?');
+/** the records an affects prompt lists in its block headed by `head`, in order (#1162) */
+const affectsRecords = (c: { prompt: string }, head: string) =>
+  recordsIn(c.prompt.split('\n\n').find((b) => b.startsWith(head)) ?? '');
 /** the ids an affects prompt lists in its block headed by `head`, in order (#1162) */
-const affectsBlock = (c: { prompt: string }, head: string) =>
-  (c.prompt.split('\n\n').find((b) => b.startsWith(head))?.split('\n').slice(1) ?? [])
-    .filter((line) => line.includes(': '))
-    .map((line) => line.slice(0, line.indexOf(': ')));
+const affectsBlock = (c: { prompt: string }, head: string) => affectsRecords(c, head).map((r) => r.tag);
 /** the ids an affects prompt shows: its new documents, findings and settled checklist items (#1162) */
 export const affectsShown = (c: { prompt: string }) => ({
   docs: affectsBlock(c, 'These documents have just arrived'),
@@ -75,9 +76,8 @@ export const affectsShown = (c: { prompt: string }) => ({
 export function affectedMatching(c: { prompt: string }, pattern: RegExp) {
   const [doc] = affectsShown(c).docs;
   const heads = ["These are the deal's open findings", 'These are the checklist items already settled'];
-  const blocks = c.prompt.split('\n\n').filter((b) => heads.some((h) => b.startsWith(h)));
-  const lines = blocks.flatMap((b) => b.split('\n').slice(1));
-  return { affected: lines.filter((l) => pattern.test(l)).map((l) => `${l.slice(0, l.indexOf(': '))} ${doc}`) };
+  const found = heads.flatMap((head) => affectsRecords(c, head)).filter((r) => pattern.test(r.text));
+  return { affected: found.map((r) => `${r.tag} ${doc}`) };
 }
 /** a look at responses whose pairs name the nth finding its prompt lists (F1) by that finding's id (#1162) */
 export function heardAs(c: { prompt: string }, ...pairs: string[]) {
@@ -92,7 +92,15 @@ export function affectedAs(c: { prompt: string }, ...pairs: string[]) {
 }
 export const isVerifyAsk = (c: { prompt: string }) => c.prompt.includes('does it still stand as written?') || c.prompt.includes('does it stay closed?');
 /** the words that head the items of a check prompt */
-const CHECK_ITEMS = 'Check each of these checklist items, each with its id, against the documents:\n';
+const CHECK_ITEMS = `Check each of these checklist items against the documents. ${ID_ON_MARKERS}\n`;
+/** the items of a prompt's `asRecords` blocks, each by the id on its marker lines (#1162), and its words */
+/** the same records as `[whole, id, text]` rows, for stand-ins that read them like regex matches */
+export const recordMatches = (text: string) => recordsIn(text).map((m) => [m.text, m.tag, m.text]);
+const RANDOM_CODE = /^[0-9a-f-]{32,36}$/;
+export const recordsIn = (text: string) =>
+  [...text.matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n([\s\S]*?)\nEND DOCUMENT TEXT \1$/gm)]
+    .filter((m) => !RANDOM_CODE.test(m[1])) // a block of other data (the deal parties) is fenced by a random code
+    .map((m) => ({ tag: m[1], text: m[2] }));
 export const isDescribeAsk = (c: { prompt: string }) => c.prompt.startsWith('Describe the document ');
 export const isHearAsk = (c: { prompt: string }) => c.prompt.includes('Which findings could a response change?');
 /**
@@ -114,19 +122,18 @@ export const OK = (c: Call): { result: string; where?: object[] } => {
 export const itemsIn = (c: Call) => {
   if (!c.prompt.includes(CHECK_ITEMS)) return [];
   const asked = c.prompt.split(CHECK_ITEMS)[1].split('\n\nGive each item one')[0];
-  return [...asked.matchAll(/^(\S+): (.*)$/gm)].map((m) => ({ tag: m[1], text: m[2] }));
+  return recordsIn(asked);
 };
 /** the items a search asks about, each by its id (#1162), and its words */
 export const queriedIn = (c: { prompt: string }) =>
   [...c.prompt.split('\n\nThe documents in the data room')[0].matchAll(/^(\S+): (.*)$/gm)]
     .map((m) => ({ tag: m[1], text: m[2] }));
 /** the rows of a listing: docId and path (#1162) */
-export const listed = (c: Call) =>
-  [...c.prompt.matchAll(/^(doc_[0-9a-f]{24})(?: \*)?: ([^\n]*)$/gm)].map((m) => ({
-    id: m[1],
-    line: m[2],
-    path: m[2].split(' — ')[0],
-  }));
+export const listed = (c: Call) => [
+  ...[...c.prompt.matchAll(/^(doc_[0-9a-f]{24})(?: \*)?: ([^\n]*)$/gm)].map((m) => ({ id: m[1], line: m[2] })),
+  // a document listed as a record under its own id, as an affects question lists its new documents
+  ...recordsIn(c.prompt).filter((r) => /^doc_[0-9a-f]{24}$/.test(r.tag)).map((r) => ({ id: r.tag, line: r.text })),
+].map(({ id, line }) => ({ id, line, path: line.split(' — ')[0] }));
 
 /** what the stand-in fast model knows short names to stand for, as a real one would */
 
@@ -169,7 +176,7 @@ export const agentFinds = (recs: Record<string, DocRecord[]>, turns: DocRecord[]
     if (/This is turn 1 of/.test(c.prompt)) {
       return { tool: 'read', docs: turns[Math.min(finds++, turns.length - 1)].map((r) => roomPath(r)) };
     }
-    const [id] = [...c.prompt.matchAll(/^(\S+): /gm)].map((m) => m[1]);
+    const [{ tag: id }] = recordsIn(c.prompt);
     return { items: [{ id, result: 'ok' }] };
   };
 };
@@ -197,7 +204,7 @@ export function runKeyOf(): (c: Call) => string {
 }
 /** the items a check agent's first turn lists, by id */
 const itemsOfAgentAsk = (c: Call): AskedItem[] =>
-  [...(c.prompt.split('\n\n')[1] ?? '').matchAll(/^(\S+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
+  recordsIn(c.prompt).map((m) => ({ id: m.tag, text: m.text }));
 /** an item as the check agent is asked about it */
 type AskedItem = { id: string; text: string };
 /**
@@ -249,10 +256,15 @@ export const agentWalks = (flags?: Flags) => {
  * was shown whose wording matches `pattern`
  */
 export const earlierFinds = (query: string, pattern: RegExp) => (c: Call) => {
-  const rows = [...c.prompt.matchAll(/^(q_\w+)[^\n]*\nQuestion: (.*)$/gm)];
+  const rows = questionRowsIn(c.prompt);
   if (!c.prompt.includes('You searched Q&A')) return { tool: 'search', what: 'qa', query };
-  return { text: rows.filter((row) => pattern.test(row[2])).map((row) => row[1]).join('\n') || 'None.' };
+  return { text: rows.filter((row) => pattern.test(row.question)).map((row) => row.id).join('\n') || 'None.' };
 };
+/** the Q&A rows a search result shows: each question's id (the code of its record) and its question text */
+export const questionRowsIn = (prompt: string) => recordsIn(prompt).flatMap((r) => {
+  const question = /(?:^|\n)Question: (.*)/.exec(r.text)?.[1];
+  return question !== undefined && /^q_\w+$/.test(r.tag) ? [{ id: r.tag, question }] : [];
+});
 /** what a test may give `setup` besides the app's own options; `changes`: a Word draft's tracked changes */
 type SetupMore = Partial<AiOptions> & {
   agent?: Hook; earlier?: Hook; flags?: Flags; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook;
@@ -358,18 +370,17 @@ export const thingsIn = (c: Call) => thingsAsked(c).map((t) => t.tag);
 export function expectAskedAgainNaming(first: string, again: string, ...named: string[]): void {
   expect(again.startsWith(first)).toBe(true);
   const reason = again.slice(first.length);
-  const fencedIds = fencedPattern('[\\s\\S]+').source;
-  const told = new RegExp(`^\\n\\nYour last reply named:\\n${fencedIds}\\nwhich you were not given\\. `
-    + 'Name only ids you were given\\.$');
+  const told = new RegExp('^\\n\\nYour last reply named .+, which you were not given\\. '
+    + 'Name only the ids on the lines that open and close each item of the request\\.$');
+  expect(reason).not.toContain('BEGIN DOCUMENT TEXT');
   expect(reason).toMatch(told);
   for (const id of named) expect(reason).toContain(id);
 }
 
-/** the retry reason naming exactly these ids, as written, in one fence (#1665) */
+/** the retry reason naming exactly these ids, as written, in quotes (#1665) */
 export const namedUngiven = (...ids: string[]) => new RegExp(
-  'Your last reply named:\\nBEGIN DOCUMENT TEXT (\\S+)\\n'
-  + `${escaped(ids.map((id) => `"${id}"`).join(', '))}\\nEND DOCUMENT TEXT \\1\\n`
-  + 'which you were not given\\. Name only ids you were given\\.',
+  `Your last reply named ${escaped(ids.map((id) => `"${id}"`).join(', '))}, which you were not given\\. `
+  + 'Name only the ids on the lines',
 );
 
 /** what a reply that names an id it was not given is told (#1665) */

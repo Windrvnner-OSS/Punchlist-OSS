@@ -1,7 +1,8 @@
 // @vitest-environment node
 // A checklist item's section and subsection headings reach every prompt that lists the item.
 import { expect, it } from 'vitest';
-import { checkBatch, checkLine } from '../../src/backend/agentCheck';
+import { checkBatch, checkText } from '../../src/backend/agentCheck';
+import { asRecord } from '../../src/backend/documentData';
 import { itemWords } from '../../src/backend/aiRepositoryReads';
 import { itemSubjects } from '../../src/backend/partyScope';
 import { checkPrompt, documentImpactPrompt } from '../../src/backend/fencedPrompts';
@@ -10,13 +11,14 @@ import { deal, doc, setup, val, type Call } from './reviewKit';
 const AMENDED = { id: 'i_1', text: 'Latest version, with all amendments', heads: 'Material Contracts / Offtake' };
 
 it('lists an item with its headings in brackets, and one without as before', () => {
-  expect(checkLine(AMENDED)).toBe('i_1: [Material Contracts / Offtake] Latest version, with all amendments');
-  expect(checkLine({ id: 'i_2', text: 'Org chart' })).toBe('i_2: Org chart');
+  expect(checkText(AMENDED)).toBe('[Material Contracts / Offtake] Latest version, with all amendments');
+  expect(checkText({ text: 'Org chart' })).toBe('Org chart');
 });
 
 it('puts the headings in the quick-check, deep-check and affects prompts', () => {
   expect(checkPrompt('documents', [AMENDED], false)).toContain('[Material Contracts / Offtake] Latest version');
-  const affects = documentImpactPrompt('arrivals', [], false, [checkLine(AMENDED)], undefined);
+  const listed = [{ id: AMENDED.id, text: checkText(AMENDED) }];
+  const affects = documentImpactPrompt('arrivals', [], false, listed, undefined);
   expect(`${affects.shared}${affects.prompt}`).toContain('[Material Contracts / Offtake] Latest version');
 });
 
@@ -33,7 +35,7 @@ it('sends 2,000 items to the check agent each with its own headings', async () =
   await checkBatch({ agent, model: 'm', dealId: 'd1' } as never, items);
   expect(messages).toHaveLength(1);
   items.forEach((_item, i) => {
-    expect(messages[0]).toContain(`i_${i}: [Section ${i % 40} / Part ${i % 7}] Point ${i}`);
+    expect(messages[0]).toContain(asRecord(`i_${i}`, `[Section ${i % 40} / Part ${i % 7}] Point ${i}`));
   });
 });
 

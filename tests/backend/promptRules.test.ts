@@ -28,7 +28,7 @@ it('gives the cited-answer rule to the document reader', async () => {
 
 it('omits source and absence markers from findings shown for highlights', () => {
   const finding = { id: 'f_1', title: 'Margin', workstream: 'Finance', body: ['It is 2%. [1] No cap. [absent]'] };
-  expect(highlightsPrompt([finding])).toMatch(fenced('f_1 (Finance): Margin. It is 2%. No cap.'));
+  expect(highlightsPrompt([finding])).toMatch(fenced('(Finance): Margin. It is 2%. No cap.'));
 });
 
 it('fences the sentence excerpt in a reply correction', async () => {

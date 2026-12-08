@@ -124,7 +124,7 @@ export const checks = (svc: StandInService) => svc.calls.filter((c) => itemsIn(c
 export const turns = (svc: StandInService) => svc.calls.filter((c) => isAgentAsk(c as any));
 /** the item numbers each block the fast check agent started on lists, in the order the PC asked (#1553) */
 export const looked = (svc: StandInService) => turns(svc).filter((c) => /This is turn 1 of/.test(c.prompt))
-  .map((c) => [...c.prompt.split('\n\n')[1].matchAll(/^\S+: (.*)$/gm)].map((m) => numOf(m[1])));
+  .map((c) => [...c.prompt.split('\n\n')[1].matchAll(/^BEGIN DOCUMENT TEXT \S+\n(.*)$/gm)].map((m) => numOf(m[1])));
 export const verifies = (svc: StandInService) => svc.calls.filter((c) => isVerifyAsk(c as any)).map((c) => [c.model, /Title: (.*)/.exec(c.prompt)?.[1] ?? ''] as [string, string]);
 
 export interface Pair {

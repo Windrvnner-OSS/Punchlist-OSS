@@ -6,7 +6,8 @@ import { sweep, stateOf, type Issue, type Known } from '../../src/backend/report
 import { knownFindings, raiseFinding, citeFinding } from '../../src/backend/reportsKit';
 import type { Finding } from '../../src/domain/model';
 import { room, readReply, kit, raisedTitles } from './reportsFixtures';
-import { setup, deal, val } from './reviewKit';
+import { setup, deal, val, recordsIn } from './reviewKit';
+import { asRecord } from '../../src/backend/documentData';
 
 type Held = Map<string, Known & { issue?: Issue }>;
 type Asked = { kind: string; prompt: string; name: string };
@@ -109,7 +110,7 @@ describe('an advisor report read that does not finish (#1212)', () => {
       answer: replies(
         () => cutWith([...six, { title: 'cut here' }]),
         (prompt) => {
-          const given = [...prompt.matchAll(/^(\S+): Inverter warranty is short$/gm)].map((m) => m[1]);
+          const given = recordsIn(prompt).filter((r) => r.text === 'Inverter warranty is short').map((r) => r.tag);
           const covered = given.map((id) => ({ covered: id, sources: [] }));
           return { advisor: 'a', issues: [...covered, row(title, wording(7))] };
         },
@@ -163,7 +164,8 @@ describe('an advisor report read that does not finish (#1212)', () => {
         answer: replies(
           () => cutWith([...all.slice(0, 2).map((t) => row(t)), { title: 'cut here' }]),
           (prompt) => {
-            const ids = [...prompt.matchAll(/^(\S+): Engineering issue number \d( \(deleted\))?$/gm)].map((m) => m[1]);
+            const issue = /^Engineering issue number \d( \(deleted\))?$/;
+            const ids = recordsIn(prompt).filter((r) => issue.test(r.text)).map((r) => r.tag);
             return { advisor: 'a', issues: [...ids.map((id) => ({ covered: id, sources: [] })), row(all[2])] };
           },
         ),
@@ -173,7 +175,7 @@ describe('an advisor report read that does not finish (#1212)', () => {
       found.set(gone, { ...found.get(gone)!, deleted: true });
       await sweep(k);
       const resumed = calls.filter((c) => c.kind === 'report')[1].prompt;
-      expect(resumed).toContain(`${gone}: ${all[0]} (deleted)`);
+      expect(resumed).toContain(asRecord(gone, `${all[0]} (deleted)`));
       expect(raisedTitles(findings)).toEqual(all);
       expect(findings.size).toBe(3);
     });
@@ -188,7 +190,8 @@ describe('an advisor report read that does not finish (#1212)', () => {
         answer: replies(
           () => cutWith([...all.slice(0, 2).map((t) => row(t)), { title: 'cut here' }]),
           (prompt) => {
-            const known = [...prompt.matchAll(/^(f_\S+): /gm)].map((m) => ({ covered: m[1], sources: [] }));
+            const known = recordsIn(prompt).filter((r) => r.tag.startsWith('f_')).map((r) => ({ covered: r.tag,
+              sources: [] }));
             return { advisor: 'a', issues: [...known, row(all[2])] };
           },
         ),
@@ -214,7 +217,8 @@ describe('an advisor report read that does not finish (#1212)', () => {
         index: { dealId: 'd1', remove: [{ kind: 'finding', id: data.id }], add: [{ kind: 'tombstone', id: data.id }] },
       }));
       await sweep(k);
-      expect(calls.filter((c) => c.kind === 'report')[1].prompt).toContain(`${data.id}: ${data.title} (deleted)`);
+      expect(calls.filter((c) => c.kind === 'report')[1].prompt).toContain(asRecord(data.id,
+        `${data.title} (deleted)`));
       const left = val(await repo.list('finding', 'd1')).map((l) => (l.envelope.data as Finding).title);
       expect(left.sort()).toEqual([all[1], all[2]]);
     });

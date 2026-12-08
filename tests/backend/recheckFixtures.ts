@@ -1,5 +1,5 @@
 import { roomPath } from '../../src/backend/roomPath';
-import { agentReads, doc, type Call } from './reviewKit';
+import { agentReads, doc, recordsIn, type Call } from './reviewKit';
 
 export const CREDIT = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
 export const NOTICE = doc(2, 'Waiver letter.pdf', { summary: 'Letter about a waiver.' });
@@ -17,7 +17,7 @@ export function agentThatReads(recs: Parameters<typeof agentReads>[0], docs: str
   let id: string | undefined;
   return (c: Call) => {
     const turn = Number(/This is turn (\d+) of/.exec(c.prompt)?.[1]);
-    if (turn === 1) id = isRecheck(c) ? /^(f_\w+): /m.exec(c.prompt)?.[1] : undefined;
+    if (turn === 1) id = isRecheck(c) ? recordsIn(c.prompt)[0]?.tag : undefined;
     if (!id) return usual(c);
     const group = docs.slice((turn - 1) * 8, turn * 8);
     if (group.length) {

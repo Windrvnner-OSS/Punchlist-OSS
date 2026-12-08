@@ -10,15 +10,18 @@ import { linkApproval } from '../../src/app/unresolvedLinks';
 import { itemId } from '../../src/domain/checklist';
 import { ok } from '../../src/domain/result';
 import type { ChecklistRow } from '../../src/ports';
-import { setup, type Call, val } from '../backend/reviewKit';
+import { setup, recordsIn, type Call, val } from '../backend/reviewKit';
 import { ITEMS } from '../fixtures/pastedList';
 import { deal, make } from './importKit';
 
 
 /** each point of a phrase call, by its record id (#1162), and its words */
-const tags = /^((?:i|f)_[0-9A-Za-z]+): \[(?:gap|finding)\] (.+)$/gm;
+const points = (prompt: string) => recordsIn(prompt).flatMap((r) => {
+  const what = /^\[(?:gap|finding)\] (.+)$/.exec(r.text)?.[1];
+  return what !== undefined && /^(?:i|f)_[0-9A-Za-z]+$/.test(r.tag) ? [{ id: r.tag, what }] : [];
+});
 const questionFor = (what: string) => `Please provide the evidence for this checklist point: ${what}`;
-const reply = (call: Call) => [...call.prompt.matchAll(tags)].map(([, id, what]) => ({ id, text: questionFor(what) }));
+const reply = (call: Call) => points(call.prompt).map(({ id, what }) => ({ id, text: questionFor(what) }));
 
 async function fixture(answer: (call: Call) => { items: ReturnType<typeof reply> }) {
   const { store } = make();
