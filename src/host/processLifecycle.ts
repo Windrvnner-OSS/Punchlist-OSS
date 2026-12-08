@@ -1,7 +1,6 @@
 /**
  * The host's one owner of its own life (the host process lifecycle). Everything that ends a host goes through the same
- * bounded shutdown: `stop host`, SIGTERM, SIGINT and SIGHUP, and a fatal error. A host that never becomes ready ends
- * itself. Every step is written to the host log, with the exact text of any error (Decision: No error is thrown away).
+ * bounded shutdown: `stop host`, SIGTERM, SIGINT and SIGHUP, and a fatal error. Every step is written to the host log, with the exact text of any error (Decision: No error is thrown away).
  */
 import { inspect } from 'node:util';
 import { errorChainText } from '../domain/result';
@@ -21,8 +20,6 @@ interface LifecycleProcess {
 interface LifecycleOptions {
   process: LifecycleProcess;
   log: Pick<HostEventLog, 'event'>;
-  /** `timings.hostStart`: how long a start may take before the host ends itself. */
-  startMs: number;
   /** `timings.modelWait` plus `timings.hostStopGrace`: how long a drain may take before the host exits anyway. */
   stopMs: number;
   signals: readonly string[];
@@ -31,7 +28,7 @@ interface LifecycleOptions {
 /** An error with its causes, or any other thrown value with its contents. */
 const thrownText = (value: unknown) => value instanceof Error ? errorChainText(value) : inspect(value, { depth: 4 });
 
-export function hostLifecycle({ process: host, log, startMs, stopMs, signals }: LifecycleOptions) {
+export function hostLifecycle({ process: host, log, stopMs, signals }: LifecycleOptions) {
   let phase: Phase = 'starting';
   let teardown: Teardown | undefined;
   let closing: Promise<void> | undefined;
@@ -47,19 +44,18 @@ export function hostLifecycle({ process: host, log, startMs, stopMs, signals }: 
     host.exit(code);
   }
 
-  /** An armed deadline ends the host with `event` and the step still pending (the kernel frees what it held). */
-  function arm(ms: number, event: string) {
-    clearTimeout(timer);
+  /** The drain's deadline ends the host with the step still pending (the kernel frees what it held). */
+  function armStop() {
     timer = setTimeout(() => {
-      log.event(event, { step: pending, afterMs: ms });
+      log.event('stopTimeout', { step: pending, afterMs: stopMs });
       leave(1);
-    }, ms);
+    }, stopMs);
     timer.unref();
   }
 
   async function drain(run: Teardown) {
     phase = 'stopping';
-    arm(stopMs, 'stopTimeout');
+    armStop();
     log.event('phase', { phase });
     try {
       await run(step);
@@ -109,12 +105,11 @@ export function hostLifecycle({ process: host, log, startMs, stopMs, signals }: 
     /** True from the moment a shutdown is asked for, on every path. */
     stopping: () => closing !== undefined,
     cause: () => cause,
-    /** Install the handlers and start the start watchdog; first thing in the host's `main()`. */
+    /** Install the handlers; first thing in the host's `main()`. */
     begin() {
       for (const signal of signals) host.on(signal, () => onSignal(signal));
       host.on('uncaughtException', (error) => onFatal('uncaughtException', error));
       host.on('unhandledRejection', (reason) => onFatal('unhandledRejection', reason));
-      arm(startMs, 'startTimeout');
       log.event('phase', { phase });
     },
     /** What the host is doing while it starts, for the log if the start never ends. */
@@ -125,10 +120,9 @@ export function hostLifecycle({ process: host, log, startMs, stopMs, signals }: 
       if (!signalWaiting) return;
       closing = drain(run);
     },
-    /** The host said hello (or could not): the start watchdog ends. */
+    /** The host said hello (or could not). */
     ready() {
       phase = 'ready';
-      clearTimeout(timer);
       log.event('phase', { phase });
     },
     shutdown,

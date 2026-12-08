@@ -1,13 +1,12 @@
 // @vitest-environment node
-// The host's own log (the host process lifecycle plan): events in numbered files like the failure log, and a start
-// file for what the host prints before its own code runs.
-import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+// The host's own log (the host process lifecycle): one file per host start, with the host's events as JSON lines.
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { framedLine } from '../../src/backend/numberedLog';
-import { hostEventLog, pruneStartFiles, startFileText } from '../../src/host/hostLog';
-import { memoryFolder } from '../adapters/memoryFolder';
+import {
+  beginHostLog, clearStarting, hostEventLog, hostLogText, markStarting, pruneHostLogs, startFailureText, wedgedStart,
+} from '../../src/host/hostLog';
 
 const temporary: string[] = [];
 afterEach(() => {
@@ -18,54 +17,18 @@ const scratch = () => {
   temporary.push(folder);
   return folder;
 };
-const lines = (folder: ReturnType<typeof memoryFolder>, name: string) =>
-  (folder.files.get(name) ?? '').split('\n').filter(Boolean).map((line) => JSON.parse(line));
-
-describe('the framed line', () => {
-  it('starts and ends with a newline, so a torn line another process left stays apart', () => {
-    expect(framedLine('{"a":1}')).toBe('\n{"a":1}\n');
-  });
-});
 
 describe('the host event log', () => {
-  it('holds events in memory until the host owns the endpoint, then writes them in order', () => {
-    const folder = memoryFolder();
+  it('writes each event as one JSON line with the time, the name and the detail', () => {
     const written: string[] = [];
-    const log = hostEventLog({ folder, cap: () => 20_000, stderr: (text) => written.push(text), now: () => '2026-12-08T20:00:00Z' });
-    log.event('start', { pid: 1 });
-    log.event('ready');
-    expect(folder.files.size).toBe(0);
-    expect(written.join('')).toContain('"event":"start"');
-    log.own();
-    log.event('signal', { signal: 'SIGTERM' });
-    expect(lines(folder, 'host.1.jsonl').map((line) => line.event)).toEqual(['start', 'ready', 'signal']);
-    expect(lines(folder, 'host.1.jsonl')[2]).toMatchObject({ at: '2026-12-08T20:00:00Z', signal: 'SIGTERM' });
-  });
-
-  it('keeps the newest lines and drops the oldest at the cap, as the failure log does', () => {
-    const folder = memoryFolder();
-    const log = hostEventLog({ folder, cap: () => 2_000, stderr: () => undefined, now: () => 'now' });
-    log.own();
-    for (let n = 0; n < 200; n++) log.event('tick', { n, padding: 'x'.repeat(40) });
-    const total = [...folder.files.values()].reduce((sum, text) => sum + Buffer.byteLength(text), 0);
-    expect(total).toBeLessThanOrEqual(2_000);
-    const last = Math.max(...[...folder.files.keys()].flatMap((name) => lines(folder, name).map((line) => line.n)));
-    expect(last).toBe(199);
-  });
-
-  it('writes to stderr, and never throws, when the log cannot be written', () => {
-    const written: string[] = [];
-    const broken = { ...memoryFolder(), append: () => { throw new Error('read-only folder'); } };
-    const log = hostEventLog({ folder: broken, cap: () => 20_000, stderr: (text) => written.push(text), now: () => 'now' });
-    log.own();
-    expect(() => log.event('stopTimeout', { step: 'reply drain' })).not.toThrow();
-    expect(written.join('')).toContain('read-only folder');
-    expect(written.join('')).toContain('reply drain');
+    const log = hostEventLog({ stderr: (text) => written.push(text), now: () => '2026-12-08T20:00:00Z' });
+    log.event('signal', { signal: 'SIGTERM', phase: 'ready' });
+    expect(written).toEqual(['{"at":"2026-12-08T20:00:00Z","event":"signal","signal":"SIGTERM","phase":"ready"}\n']);
   });
 });
 
-describe('the start files', () => {
-  const startFile = (folder: string, name: string, text: string, ageSeconds: number) => {
+describe('the host log files', () => {
+  const logFile = (folder: string, name: string, text: string, ageSeconds: number) => {
     const file = path.join(folder, name);
     writeFileSync(file, text);
     const at = new Date(Date.now() - ageSeconds * 1000);
@@ -74,33 +37,72 @@ describe('the start files', () => {
   };
   const record = (pid: number) => `${JSON.stringify({ event: 'start', pid })}\n`;
   const alive = (pid: number) => pid === 111;
+  const startingMs = 10_000;
+
+  it('opens a new file for each start and keeps the folder it is in', () => {
+    const folder = scratch();
+    const first = beginHostLog(folder, 1_000_000, 10_000);
+    const second = beginHostLog(folder, 1_000_000, 10_000);
+    expect(first.file).not.toBe(second.file);
+    expect(first.folder).toBe(folder);
+    // The first file is young and holds no pid yet, so it may be a host another launcher is starting: it stays
+    expect(readdirSync(folder).filter((name) => name.endsWith('.log'))).toHaveLength(2);
+  });
 
   it('deletes an empty file of a dead host and keeps a live host\'s file and its own', () => {
     const folder = scratch();
-    startFile(folder, 'host-start.a.log', '', 50);
-    startFile(folder, 'host-start.b.log', record(111), 40);
-    startFile(folder, 'host-start.c.log', record(222), 30);
-    const own = startFile(folder, 'host-start.d.log', '', 0);
-    pruneStartFiles({ folder, cap: 1_000_000, alive, own });
-    expect(readdirSync(folder).sort()).toEqual(['host-start.b.log', 'host-start.c.log', 'host-start.d.log']);
-    expect(own).toContain('host-start.d.log');
+    logFile(folder, 'host.a.log', '', 50);
+    logFile(folder, 'host.young.log', '', 2);
+    logFile(folder, 'host.b.log', record(111), 40);
+    logFile(folder, 'host.c.log', record(222), 30);
+    const own = logFile(folder, 'host.d.log', '', 0);
+    pruneHostLogs({ folder, cap: 1_000_000, alive, startingMs, own });
+    expect(readdirSync(folder).sort()).toEqual(['host.b.log', 'host.c.log', 'host.d.log', 'host.young.log']);
   });
 
   it('deletes the oldest dead files beyond the cap and never a live one', () => {
     const folder = scratch();
     const text = (pid: number) => record(pid) + 'x'.repeat(400);
-    startFile(folder, 'host-start.old.log', text(222), 90);
-    startFile(folder, 'host-start.live.log', text(111), 80);
-    startFile(folder, 'host-start.mid.log', text(333), 70);
-    const own = startFile(folder, 'host-start.new.log', text(444), 0);
-    pruneStartFiles({ folder, cap: 1_500, alive, own });
-    expect(readdirSync(folder).sort()).toEqual(['host-start.live.log', 'host-start.mid.log', 'host-start.new.log']);
+    logFile(folder, 'host.old.log', text(222), 90);
+    logFile(folder, 'host.live.log', text(111), 80);
+    logFile(folder, 'host.mid.log', text(333), 70);
+    const own = logFile(folder, 'host.new.log', text(444), 0);
+    pruneHostLogs({ folder, cap: 1_500, alive, startingMs, own });
+    expect(readdirSync(folder).sort()).toEqual(['host.live.log', 'host.mid.log', 'host.new.log']);
   });
 
-  it('reads back a file\'s whole text for the launcher to quote', () => {
+  it('quotes a start failure with what the host wrote and where its logs are', () => {
     const folder = scratch();
-    const file = startFile(folder, 'host-start.e.log', 'Error: Cannot find module\n    at load\n', 0);
-    expect(startFileText(file)).toBe('Error: Cannot find module\n    at load\n');
-    expect(startFileText(path.join(folder, 'missing.log'))).toBe('');
+    const file = logFile(folder, 'host.e.log', 'Error: Cannot find module\n    at load\n', 0);
+    const text = startFailureText({ file, fd: -1, folder }, 'Host disconnected during startup');
+    expect(text).toContain('Host disconnected during startup');
+    expect(text).toContain('Error: Cannot find module');
+    expect(text).toContain(folder);
+    expect(hostLogText(path.join(folder, 'missing.log'))).toBe('');
+  });
+});
+
+describe('a start that never became ready', () => {
+  const now = new Date('2026-12-08T20:10:00Z');
+  const setup = () => {
+    const folder = scratch();
+    mkdirSync(folder, { recursive: true });
+    return folder;
+  };
+
+  it('is named once it is past its start time and its process is alive', () => {
+    const folder = setup();
+    markStarting(folder, new Date('2026-12-08T20:00:00Z'));
+    expect(wedgedStart(folder, now, 60_000, () => true)).toBe(process.pid);
+  });
+
+  it('is not named while young, once its process is gone, or once the host is ready', () => {
+    const folder = setup();
+    markStarting(folder, new Date('2026-12-08T20:09:30Z'));
+    expect(wedgedStart(folder, now, 60_000, () => true)).toBeNull();
+    markStarting(folder, new Date('2026-12-08T20:00:00Z'));
+    expect(wedgedStart(folder, now, 60_000, () => false)).toBeNull();
+    clearStarting(folder);
+    expect(wedgedStart(folder, now, 60_000, () => true)).toBeNull();
   });
 });

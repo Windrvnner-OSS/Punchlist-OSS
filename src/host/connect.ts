@@ -13,8 +13,11 @@ import type { FileGrant, FileStageReply } from './fileGrants';
 import type { Install } from './install';
 import type { StopResult } from './stopPeer';
 import { connectLocal } from './localSocket';
-import { beginStartFile, closeStartFile, startFailureText, type StartFile } from './hostLog';
+import {
+  beginHostLog, clearStarting, closeHostLog, startFailureText, wedgedStart, type HostLogFile,
+} from './hostLog';
 import { LATE, settledWithin } from './boundedWait';
+import { endProcess } from './endProcess';
 import { installIdentity, ownershipEndpoint } from './ownership';
 import { receivePublicHello } from './publicHello';
 import { readPublicHostKey } from './publicHostKey';
@@ -117,13 +120,16 @@ function receiveResponses(pending: Pending, onSignInWait?: () => void) {
   };
 }
 
+/** How long a start may take: the host's hello comes within `timings.hostStart`, and the hello exchange within `timings.hostHello`. */
+const startingMs = () => control.timings.hostStart + control.timings.hostHello;
+
 /** How long `stop host` waits: the host's own drain bound (`processLifecycle.ts`) and the time to hear it end. */
 const stopWaitMs = () => control.timings.modelWait + control.timings.hostStopGrace + control.timings.hostHello;
 
 /** A host that ended, or stayed silent past its own bound, before it confirmed the stop. */
 const endedUnconfirmed = (logFolder: string) => unavailable(
-  `The Punchlist host ended without confirming that it stopped; its events are in ${logFolder}, `
-  + 'in the files host.<n>.jsonl.');
+  `The Punchlist host ended without confirming that it stopped; its log is in ${logFolder}, `
+  + 'in the files host.<id>.log.');
 
 function catalogConnection(
   remote: Pick<PublicHostHello, 'installId' | 'epoch'>, channel: Channel, logFolder: () => string,
@@ -244,11 +250,11 @@ export async function launchArgs(install: Install): Promise<string[] | null> {
 function bootstrap(child: ChildProcess): Promise<unknown> {
   // #1739: Keep late child IPC errors handled after bootstrap.
   child.on('error', () => undefined);
-  const waitMs = control.timings.hostStart + control.timings.hostHello;
+  const waitMs = startingMs();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      child.kill();
       error(new Error(`The Punchlist host did not say hello within ${waitMs} ms and was told to end`));
+      void endProcess(child.pid as number, stopWaitMs());
     }, waitMs);
     const cleanup = () => {
       clearTimeout(timer);
@@ -277,16 +283,13 @@ async function stopIncompatibleChild(child: ChildProcess): Promise<void> {
   // #1739: Only the incompatible child we launched is stopped. Ownership remains with the host process.
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = once(child, 'exit');
-  child.kill();
-  // The host drains before it exits, which its own bound limits; a child that outlasts it is ended.
-  if (await settledWithin(exited, stopWaitMs()) === LATE) {
-    child.kill('SIGKILL');
-    await exited;
-  }
+  // The host drains before it exits, which its own bound limits; a child that outlasts it is killed.
+  await endProcess(child.pid as number, stopWaitMs());
+  await exited;
 }
 
 /** The host's first message; a failure to get one carries what the host printed (Decision: no error is thrown away). */
-async function startedWithin(child: ChildProcess, started: StartFile) {
+async function startedWithin(child: ChildProcess, started: HostLogFile) {
   try {
     return await bootstrap(child) as { kind: string; code?: string; message?: string };
   } catch (error) {
@@ -298,8 +301,8 @@ async function launch(
   args: string[], endpoint: string, install: Install, local: Hello, onSignInWait?: () => void,
 ): Promise<Result<HostConnection>> {
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
-  // What the host prints from its first instruction is kept in a start file, so a start that fails shows why.
-  const started = beginStartFile(install.places().localPath, control.debug.hostLogBytes);
+  // What the host writes from its first instruction is kept in its own log file, so a start that fails shows why.
+  const started = beginHostLog(install.places().localPath, control.debug.hostLogBytes, startingMs());
   const child = childProcess.fork(entry, args, {
     execArgv: [],
     // #1739: Keep the host alive when its Windows launcher exits.
@@ -308,7 +311,7 @@ async function launch(
     stdio: ['ignore', started.fd, started.fd, 'ipc'],
     serialization: 'advanced',
   });
-  closeStartFile(started.fd);
+  closeHostLog(started.fd);
   child.unref();
   try {
     const message = await startedWithin(child, started);
@@ -354,13 +357,31 @@ export async function connectIfRunning(
   }
 }
 
+const isBusy = (result: Result<unknown> | null) =>
+  result !== null && !result.ok && result.error.kind === 'rejected' && result.error.reason === 'busy';
+
+/** End a host whose start has outlasted its time without becoming ready; true when there was one. */
+async function endWedgedStart(install: Install): Promise<boolean> {
+  const folder = install.places().localPath;
+  const pid = wedgedStart(folder, new Date(), startingMs());
+  if (pid === null) return false;
+  await endProcess(pid, stopWaitMs());
+  clearStarting(folder);
+  return true;
+}
+
 export async function connectOrStart(
   install: Install, onSignInWait?: () => void,
 ): Promise<Result<HostConnection>> {
   if (!control.host.outsideAccess) return unavailable('Outside access is disabled.');
   try {
     const { endpoint, local } = await connectionAddress(install);
-    const attached = await probe(endpoint, install, local.installId, { onSignInWait });
+    let attached = await probe(endpoint, install, local.installId, { onSignInWait });
+    // A host whose start never finished still holds the endpoint: the next launcher ends it (Turborepo's connector
+    // does the same with an unresponsive daemon), and only that. A ready host that is slow to answer stays busy.
+    if (isBusy(attached) && await endWedgedStart(install)) {
+      attached = await probe(endpoint, install, local.installId, { onSignInWait });
+    }
     if (attached) return attached;
     const args = await launchArgs(install);
     if (!args) return unavailable('Install LibreOffice and check that any saved Punchlist folder can be opened.');

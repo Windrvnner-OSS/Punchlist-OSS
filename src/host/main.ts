@@ -12,9 +12,8 @@ import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
 import { fileSession, type SessionStore } from './chatgptSession';
 import { takeTurn } from './oauth';
 import { hostTeardown } from './hostTeardown';
-import { hostEventLog } from './hostLog';
+import { clearStarting, hostEventLog, markStarting } from './hostLog';
 import { hostLifecycle } from './processLifecycle';
-import { nodeFolder } from '../backend/nodeFolder';
 import { configuredAccount, hostAccount } from './hostAccount';
 import { hostKeyProbe, hostModelOptions, realBuild } from './hostModel';
 import { hostSetup } from './hostSetup';
@@ -192,21 +191,15 @@ async function startBackend(o: BackendStart) {
 /** The signals that end the host the way `stop host` does; SIGBREAK is a console's Ctrl-Break on Windows. */
 const HOST_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP', ...(process.platform === 'win32' ? ['SIGBREAK'] : [])];
 
-/** The first line of the start file: which host wrote it, so a later launch can tell a live file from a dead one. */
+/** The first line of the host's log file: which host wrote it, so a later launch can tell a live file from a dead one. */
 const recordStart = () => process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), event: 'start', pid: process.pid })}\n`);
 
-/** The host's one owner of its start, signals, drain and exit (`processLifecycle.ts`), logging to the host log. */
-function ownLifecycle(install: Install) {
-  const log = hostEventLog({
-    folder: nodeFolder(install.places().localPath),
-    cap: () => control.debug.hostLogBytes,
-    stderr: (text) => process.stderr.write(text),
-    now: () => new Date().toISOString(),
-  });
+/** The host's one owner of its signals, drain and exit (`processLifecycle.ts`), logging to its own log file. */
+function ownLifecycle() {
+  const log = hostEventLog({ stderr: (text) => process.stderr.write(text), now: () => new Date().toISOString() });
   const lifecycle = hostLifecycle({
     process: { on: (event, listener) => process.on(event, listener as never), exit: (code) => process.exit(code) },
     log,
-    startMs: control.timings.hostStart,
     // A token renewal already sent waits up to modelWait for the service, so the drain gets that and some more.
     stopMs: control.timings.modelWait + control.timings.hostStopGrace,
     signals: HOST_SIGNALS,
@@ -224,8 +217,10 @@ async function main() {
   const install = resolveInstall({
     appData: home, env: { PUNCHLIST_HOME: home, OneDrive, OneDriveCommercial, OneDriveConsumer },
   });
-  const { log, lifecycle } = ownLifecycle(install);
+  const { log, lifecycle } = ownLifecycle();
   lifecycle.begin();
+  // A host that never becomes ready leaves this file, so the next launcher can end it (`wedgedStart`).
+  markStarting(install.places().localPath, new Date());
   const local = {
     kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: randomUUID(),
   } satisfies Hello;
@@ -243,8 +238,6 @@ async function main() {
   const { value: host, owner } = await startOwned(install, async () => {
     return startBackend({ install, soffice, setupMode, real, machine, holder, signin });
   }, (peer) => accept(peer));
-  // The host owns the endpoint: its held events are written now, and a host that lost the race never wrote any.
-  log.own();
   // Only the host that owns this install renews, so two starting hosts never spend one rotating refresh token.
   renewSaved();
 
@@ -268,6 +261,7 @@ async function main() {
     bindBootstrap(() => lifecycle.shutdown(0, 'message'));
     // Ready whether or not the launcher is still there to hear the hello: a detached host may outlive it.
     lifecycle.ready();
+    clearStarting(install.places().localPath);
     if (process.connected) {
       process.send(local, (error) => { if (error) log.event('helloNotSent', { cause: errorChainText(error) }); });
     }

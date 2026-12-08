@@ -140,6 +140,8 @@ that needs a host starts one.
 - `stop host --restart` starts the current build right away. If another caller already started a compatible
   replacement, it uses that one.
 - Both forms report a no-op if no host is running or a stop is already in progress.
+- If the host ends or stays silent before it confirms the stop, `stop host` says so and names the folder that holds the
+  host's log (`host.<id>.log`). A host that fails to start shows what it wrote there.
 - A host with a different catalog wire version can still be stopped, if it supports the lifecycle request.
 
 ### Unresolved points

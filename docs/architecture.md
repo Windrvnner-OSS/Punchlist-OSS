@@ -273,6 +273,24 @@ A lifecycle connection may send only `host.stop`. The method works in setup mode
 It acknowledges first, then drains work and completes after releasing the endpoint. A second stop during the drain
 is a no-op.
 
+The host owns its own life (`src/host/processLifecycle.ts`). `stop host`, SIGTERM, SIGINT, SIGHUP (and SIGBREAK on
+Windows), a launcher `shutdown` message and a fatal error (`uncaughtException`, `unhandledRejection`) all go through one
+shutdown: model work stops, replies in flight finish (not for the launcher message, which closes the runtime at
+once), the runtime closes, and the endpoint is released. The host then logs `stopped` and exits: 0 after a stop or
+signal, 1 after a fatal error, a second signal or a drain that outlasts `timings.modelWait` plus
+`timings.hostStopGrace`, which the host logs with the step it was waiting on. A signal during start waits until the
+host owns its endpoint.
+
+Each launch gives the host its own log file, `host.<id>.log` in the local folder, as its stdout and stderr
+(`src/host/hostLog.ts`). The host's first line records its pid and it writes its events and errors there as JSON
+lines. The launcher quotes the file in a start failure, and before each launch deletes the files of hosts that are
+gone, oldest first past `debug.hostLogBytes`; a file whose host is alive is never deleted. The launcher waits
+`timings.hostStart` plus `timings.hostHello` for the first message, then sends SIGTERM and, after the stop wait,
+SIGKILL. A host writes `host.starting.json` before it owns its endpoint and removes it when ready, so the next
+launcher that finds the endpoint silent can end a host whose start never finished; a ready host that is slow to
+answer is still reported busy. `stop` waits at most the drain bound plus `timings.hostHello` and then says the host
+ended without confirming, naming the log folder.
+
 `src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. LibreOffice is found by
 `findSoffice` in `src/backend/soffice.ts`, the one search the host launch uses, and the converter is given the path it
 finds: the bundled copy, then the installed locations, then PATH. `team` uses the configured

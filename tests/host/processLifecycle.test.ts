@@ -4,7 +4,6 @@ import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hostLifecycle } from '../../src/host/processLifecycle';
 
-const START_MS = 120_000;
 const STOP_MS = 150_000;
 
 /** A process that records its exit instead of ending the test run. */
@@ -19,7 +18,7 @@ function setup() {
   const logged: { event: string; detail?: Record<string, unknown> }[] = [];
   const log = { event: (event: string, detail?: Record<string, unknown>) => { logged.push({ event, detail }); } };
   const lifecycle = hostLifecycle({
-    process: host, log, startMs: START_MS, stopMs: STOP_MS, signals: ['SIGTERM', 'SIGINT', 'SIGHUP'],
+    process: host, log, stopMs: STOP_MS, signals: ['SIGTERM', 'SIGINT', 'SIGHUP'],
   });
   const names = () => logged.map((line) => line.event);
   return { host, logged, lifecycle, names };
@@ -150,25 +149,6 @@ describe('a fatal error', () => {
 });
 
 describe('a host that is starting', () => {
-  it('ends itself at the start time when it never becomes ready, naming where it was', async () => {
-    const { host, lifecycle, logged } = setup();
-    lifecycle.begin();
-    lifecycle.step('opening the saved folder');
-    await vi.advanceTimersByTimeAsync(START_MS + 1);
-    expect(host.exits).toEqual([1]);
-    expect(logged.find((line) => line.event === 'startTimeout')?.detail)
-      .toMatchObject({ step: 'opening the saved folder' });
-  });
-
-  it('is not ended once it is ready', async () => {
-    const { host, lifecycle } = setup();
-    lifecycle.begin();
-    lifecycle.attach(async () => undefined);
-    lifecycle.ready();
-    await vi.advanceTimersByTimeAsync(START_MS * 2);
-    expect(host.exits).toEqual([]);
-  });
-
   it('holds a signal until the endpoint is owned, then drains', async () => {
     const { host, lifecycle } = setup();
     const teardown = vi.fn(async () => undefined);
@@ -181,14 +161,6 @@ describe('a host that is starting', () => {
     await settle();
     expect(teardown).toHaveBeenCalledTimes(1);
     expect(host.exits).toEqual([0]);
-  });
-
-  it('ends a held signal at the start time when the start never returns', async () => {
-    const { host, lifecycle } = setup();
-    lifecycle.begin();
-    host.events.emit('SIGTERM', 'SIGTERM');
-    await vi.advanceTimersByTimeAsync(START_MS + 1);
-    expect(host.exits).toEqual([1]);
   });
 
   it('exits 1 on a fatal error, as nothing is owned yet to drain', async () => {

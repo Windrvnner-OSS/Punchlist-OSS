@@ -1,0 +1,39 @@
+// @vitest-environment node
+// Ending a process the launcher did not fork, as the next launcher ends a host whose start never finished.
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { expect, it } from 'vitest';
+import { endProcess } from '../../src/host/endProcess';
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+it('ends a process that answers SIGTERM, without waiting out the bound', async () => {
+  const child = spawn('node', ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
+  const exited = once(child, 'exit');
+  const began = Date.now();
+  await endProcess(child.pid as number, 20_000);
+  await exited;
+  expect(Date.now() - began).toBeLessThan(10_000);
+}, 30_000);
+
+it('kills a process that ignores SIGTERM once the bound passes', async () => {
+  const child = spawn('node', ['-e', "process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000)"],
+    { stdio: 'ignore' });
+  const exited = once(child, 'exit');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await endProcess(child.pid as number, 1_000);
+  const [, signal] = await exited;
+  expect(signal).toBe('SIGKILL');
+  expect(alive(child.pid as number)).toBe(false);
+}, 30_000);
+
+it('returns at once for a process that is already gone', async () => {
+  await expect(endProcess(2 ** 22 + 12345, 1_000)).resolves.toBeUndefined();
+});

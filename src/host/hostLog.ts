@@ -1,75 +1,45 @@
 /**
- * What the host keeps of its own life (the host process lifecycle). Two parts:
- * - Events and errors, in numbered `host.<n>.jsonl` files in this PC's local folder, kept and trimmed like the
- *   failure log (`numberedLog.ts`): newest last, the oldest dropped at `debug.hostLogBytes`.
- * - Start files `host-start.<id>.log`, one per start, which the host's output goes to from its first instruction, so
- *   what a start prints before any of the host's code runs is kept too (the Node `detached` example).
+ * What the host keeps of its own life (the host process lifecycle): one log file per host start, `host.<id>.log` in
+ * this PC's local folder, which is the host's stdout and stderr from its first instruction. The host writes its
+ * lifecycle events and errors to it as JSON lines, and the launcher quotes it when a start fails. As with Gradle's
+ * `daemon-<pid>.out.log`, each host has a file of its own, so no two processes write one file.
  */
 import { randomUUID } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { causeOf } from '../backend/aiFailure';
-import { framedLine, numberedLog, type NumberedFolder } from '../backend/numberedLog';
 
 interface EventLogOptions {
-  folder: NumberedFolder;
-  cap: () => number;
-  /** Where a line goes when the log cannot take it: the start file, in the host. */
+  /** The host's standard error, which is its log file. */
   stderr: (text: string) => void;
   now: () => string;
 }
 
 export interface HostEventLog {
   event(name: string, detail?: Record<string, unknown>): void;
-  /** The host holds the endpoint: events held so far are written, and later ones are written at once. */
-  own(): void;
 }
 
-/**
- * The host's events. Until `own()`, they wait in memory (and go to `stderr`, the start file), so a host that loses the
- * endpoint race never writes to the files the winner is adding to (`numberedLog.ts` expects one adding host at a time). A log that cannot be written
- * never throws: the line goes to `stderr` with the reason.
- */
-export function hostEventLog({ folder, cap, stderr, now }: EventLogOptions): HostEventLog {
-  const files = numberedLog(folder, 'host', cap);
-  const waiting: string[] = [];
-  let owned = false;
-  function write(line: string) {
-    try {
-      files.append(framedLine(line));
-    } catch (error) {
-      stderr(`${line}\nThe host log could not be written: ${causeOf(error)}\n`);
-    }
-  }
+/** The host's events as JSON lines (`at`, `event`, then the detail). */
+export function hostEventLog({ stderr, now }: EventLogOptions): HostEventLog {
   return {
     event(name, detail = {}) {
-      const line = JSON.stringify({ at: now(), event: name, ...detail });
-      if (owned) {
-        write(line);
-        return;
-      }
-      // Before the endpoint is owned the line also goes to the start file, as the host may end before it is written.
-      waiting.push(line);
-      stderr(`${line}\n`);
-    },
-    own() {
-      owned = true;
-      for (const line of waiting.splice(0)) write(line);
+      stderr(`${JSON.stringify({ at: now(), event: name, ...detail })}\n`);
     },
   };
 }
 
-const START_PREFIX = 'host-start.';
-const START_SUFFIX = '.log';
+const LOG_PREFIX = 'host.';
+const LOG_SUFFIX = '.log';
 
-/** A new start file in `folder`, open for append: its descriptor is the host's stdout and stderr. */
-export function openStartFile(folder: string): { file: string; fd: number } {
-  const file = path.join(folder, `${START_PREFIX}${randomUUID()}${START_SUFFIX}`);
-  return { file, fd: openSync(file, 'ax') };
+/** A host log file in `folder`, open for append: its descriptor is the host's stdout and stderr. */
+export interface HostLogFile {
+  file: string;
+  fd: number;
+  /** The folder the host's log files are in. */
+  folder: string;
 }
 
-/** The whole text of a start file, empty when it is gone. */
-export function startFileText(file: string): string {
+/** The whole text of a host log file, empty when it is gone. */
+export function hostLogText(file: string): string {
   try {
     return readFileSync(file, 'utf8');
   } catch {
@@ -79,7 +49,7 @@ export function startFileText(file: string): string {
 
 /** The pid the host's first line records, or null when the file holds none. */
 function recordedPid(file: string): number | null {
-  const [first = ''] = startFileText(file).split('\n');
+  const [first = ''] = hostLogText(file).split('\n');
   try {
     const pid = (JSON.parse(first) as { pid?: unknown }).pid;
     return typeof pid === 'number' ? pid : null;
@@ -92,31 +62,33 @@ interface PruneOptions {
   folder: string;
   cap: number;
   alive: (pid: number) => boolean;
+  /** How long a new file may stay without its host's first line before it is taken for a dead host's (`timings.hostStart`). */
+  startingMs: number;
   /** The launcher's own new file, which is never deleted. */
   own: string;
 }
 
 /**
- * Deletes start files of hosts that are gone: the empty ones, then the oldest of the rest while the files together pass
- * `cap` (Decision: drop the oldest). A file whose host is alive is never deleted, and neither is the launcher's own.
+ * Deletes the log files of hosts that are gone: the empty ones, then the oldest of the rest while the files together
+ * pass `cap` (Decision: drop the oldest). A file whose host is alive is never deleted, and neither is the launcher's own,
+ * as a live owner's pid file is never removed by the Turborepo connector.
  */
-export function pruneStartFiles({ folder, cap, alive, own }: PruneOptions): void {
+export function pruneHostLogs({ folder, cap, alive, startingMs, own }: PruneOptions): void {
   const files = readdirSync(folder)
-    .filter((name) => name.startsWith(START_PREFIX) && name.endsWith(START_SUFFIX))
+    .filter((name) => name.startsWith(LOG_PREFIX) && name.endsWith(LOG_SUFFIX))
     .map((name) => path.join(folder, name))
     .filter((file) => file !== own)
     .map((file) => ({ file, size: statSync(file).size, at: statSync(file).mtimeMs, pid: recordedPid(file) }))
     .sort((first, second) => first.at - second.at);
-  const gone = files.filter(({ pid }) => pid === null || !alive(pid));
+  // A file with no pid yet may belong to a host another launcher is starting: it is only a dead host's once it is old.
+  const hostGone = ({ pid, at }: (typeof files)[number]) => pid === null ? Date.now() - at > startingMs : !alive(pid);
+  const gone = files.filter(hostGone);
   for (const { file } of gone.filter(({ size }) => size === 0)) remove(file);
-  let kept = files.filter((entry) => entry.pid !== null && alive(entry.pid)).reduce((sum, { size }) => sum + size, 0);
-  kept += statSync(own).size;
+  const live = files.filter((entry) => !hostGone(entry));
+  const kept = live.reduce((sum, { size }) => sum + size, 0) + statSync(own).size;
   const older = gone.filter(({ size }) => size > 0);
   const total = () => older.reduce((sum, { size }) => sum + size, 0) + kept;
-  while (older.length > 0 && total() > cap) {
-    const { file } = older.shift() as (typeof older)[number];
-    remove(file);
-  }
+  while (older.length > 0 && total() > cap) remove((older.shift() as (typeof older)[number]).file);
 }
 
 /** A file that cannot be deleted now is deleted by a later launch. */
@@ -126,42 +98,63 @@ function remove(file: string): void {
   } catch { /* a later launch prunes it */ }
 }
 
-/** Close the launcher's copy of a start file's descriptor once the host has its own. */
-export function closeStartFile(fd: number): void {
+/** Whether a process is alive; a process this one may not signal is alive too. */
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Make the local folder, delete the log files of hosts that are gone, and open this start's file. */
+export function beginHostLog(folder: string, cap: number, startingMs: number): HostLogFile {
+  mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, `${LOG_PREFIX}${randomUUID()}${LOG_SUFFIX}`);
+  const fd = openSync(file, 'ax');
+  pruneHostLogs({ folder, cap, alive: processAlive, startingMs, own: file });
+  return { file, fd, folder };
+}
+
+/** Close the launcher's copy of the log's descriptor once the host has its own. */
+export function closeHostLog(fd: number): void {
   try {
     closeSync(fd);
   } catch { /* already closed */ }
 }
 
-/** A start file the launcher opened for a host it is about to fork. */
-export interface StartFile {
-  file: string;
-  fd: number;
-  /** The folder the host log's numbered files are in. */
-  folder: string;
+/** A start failure's message, with what the host wrote and where its log is (nothing is dropped). */
+export function startFailureText(started: HostLogFile, message: string): string {
+  const written = hostLogText(started.file).trim();
+  const shown = written === '' ? '' : `\nThe host wrote (${started.file}):\n${written}`;
+  return `${message}${shown}\nThe host's log files are in ${started.folder}, as host.<id>.log.`;
 }
 
-/** Make the local folder, delete the start files of hosts that are gone, and open this start's file. */
-export function beginStartFile(folder: string, cap: number): StartFile {
-  mkdirSync(folder, { recursive: true });
-  const opened = openStartFile(folder);
-  pruneStartFiles({
-    folder, cap, own: opened.file,
-    alive: (pid) => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'EPERM';
-      }
-    },
-  });
-  return { ...opened, folder };
+const STARTING_FILE = 'host.starting.json';
+
+/** The host is starting and not yet ready: written before it owns its endpoint, removed when it is ready. */
+export function markStarting(folder: string, now: Date): void {
+  writeFileSync(path.join(folder, STARTING_FILE), JSON.stringify({ pid: process.pid, at: now.toISOString() }));
 }
 
-/** A start failure's message, with what the host printed and where its events are kept (nothing is dropped). */
-export function startFailureText(started: StartFile, message: string): string {
-  const printed = startFileText(started.file).trim();
-  const shown = printed === '' ? '' : `\nThe host printed (${started.file}):\n${printed}`;
-  return `${message}${shown}\nThe host's events are in ${started.folder}, in the files host.<n>.jsonl.`;
+export function clearStarting(folder: string): void {
+  remove(path.join(folder, STARTING_FILE));
+}
+
+/**
+ * The pid of a host whose start has outlasted `maxAgeMs` without becoming ready, or null. Only a start that never
+ * reached ready leaves the file, so a ready host that is slow to answer is never named here.
+ */
+export function wedgedStart(
+  folder: string, now: Date, maxAgeMs: number, alive: (pid: number) => boolean = processAlive,
+): number | null {
+  try {
+    const marker = JSON.parse(readFileSync(path.join(folder, STARTING_FILE), 'utf8')) as { pid?: number; at?: string };
+    const age = now.getTime() - Date.parse(marker.at ?? '');
+    const old = Number.isFinite(age) && age > maxAgeMs;
+    return old && typeof marker.pid === 'number' && alive(marker.pid) ? marker.pid : null;
+  } catch {
+    return null;
+  }
 }

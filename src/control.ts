@@ -314,8 +314,8 @@ const SPEC = {
     ),
     hostLogBytes: count(
       20_000_000,
-      'The most the host log holds, in UTF-8 bytes, kept in numbered files like the failure log; the start files of ' +
-      'hosts that have ended are deleted oldest first past this too.',
+      'The most the log files of hosts that have ended hold together, in bytes. Each host start writes its own file; ' +
+      'the oldest files of ended hosts are deleted past this when a host starts.',
       1_000,
     ),
     failureLogBytes: count(
@@ -514,8 +514,8 @@ const SPEC = {
     hostHello: time(5 * SECOND, 'How long the local public host and its client wait to exchange hellos.', SECOND),
     hostStart: time(
       2 * MINUTE,
-      'How long a starting host may take to be ready before it ends itself; the program that started it waits this ' +
-      'time plus timings.hostHello. Opening the saved folder on a slow share is inside it.',
+      'How long the program that starts a host waits for it to be ready, plus timings.hostHello, before it tells the ' +
+      'host to end (SIGTERM, then SIGKILL after the stop wait). Opening the saved folder on a slow share is inside it.',
       5 * SECOND,
     ),
     hostStopGrace: time(

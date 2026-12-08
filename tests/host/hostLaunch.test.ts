@@ -49,6 +49,12 @@ function stuckDrainPlugin(): Plugin {
         const grace = replace(text, 'hostStopGrace: time(\n      30 * SECOND', 'hostStopGrace: time(\n      1 * SECOND');
         return replace(grace, 'modelWait: time(\n      2 * MINUTE', 'modelWait: time(\n      10 * SECOND');
       }
+      if (id.endsWith('/src/host/main.ts')) {
+        // A start that holds the endpoint and then never finishes
+        return replace(normalizeFixtureSource(source), 'return startBackend({ install, soffice, setupMode, real, machine, holder, signin });',
+          `if (process.env.PUNCHLIST_TEST_HANG_OWNED) await new Promise(() => setInterval(() => undefined, 1000));
+    return startBackend({ install, soffice, setupMode, real, machine, holder, signin });`);
+      }
       if (!id.endsWith('/src/host/hostTeardown.ts')) return;
       return replace(normalizeFixtureSource(source), "step('closing the folder runtime');", `step('closing the folder runtime');
     if (process.env.PUNCHLIST_TEST_STUCK_DRAIN) await new Promise(() => setInterval(() => undefined, 1000));`);
@@ -59,6 +65,20 @@ function stuckDrainPlugin(): Plugin {
 let output: string;
 let start: typeof connectOrStart;
 const roots: string[] = [];
+const realFork = childProcess.fork;
+const processAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+async function until(done: () => boolean, seconds = 60) {
+  for (const end = Date.now() + seconds * 1000; !done(); await new Promise((resolve) => setTimeout(resolve, 100))) {
+    if (Date.now() > end) throw new Error('waited too long');
+  }
+}
 beforeAll(async () => {
   await fs.mkdir('out', { recursive: true });
   output = await fs.mkdtemp(path.resolve('out/host-launch-'));
@@ -74,7 +94,7 @@ afterEach(async () => {
 });
 
 async function fixture(env: Record<string, string>) {
-  const fork = childProcess.fork;
+  const fork = realFork;
   vi.spyOn(childProcess, 'fork').mockImplementation((file, args, options) =>
     fork(file, args, { ...options, env: { ...process.env, ...env } }));
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'punchlist-launch-'));
@@ -88,7 +108,7 @@ async function fixture(env: Record<string, string>) {
   return install;
 }
 
-const startFiles = (localPath: string) => readdirSync(localPath).filter((name) => name.startsWith('host-start.'));
+const hostLogs = (localPath: string) => readdirSync(localPath).filter((name) => /^host\.[^.]+\.log$/.test(name));
 
 test('a host that dies before its own code runs: the failure quotes what it printed and names the folder', async () => {
   const install = await fixture({ PUNCHLIST_TEST_NOISE: '1' });
@@ -97,18 +117,36 @@ test('a host that dies before its own code runs: the failure quotes what it prin
   const text = JSON.stringify(result);
   expect(text).toContain('native module failed to load: libexample.so');
   expect(text).toContain(install.places().localPath);
-  expect(startFiles(install.places().localPath)).toHaveLength(1);
+  expect(hostLogs(install.places().localPath)).toHaveLength(1);
 }, processTimeout);
 
-test('a host that never becomes ready ends itself at the start time, and the failure says so', async () => {
+test('a host that never becomes ready is told to end at the start time, then killed, and the failure says so', async () => {
   const install = await fixture({ PUNCHLIST_TEST_HANG: '1' });
   const began = Date.now();
   const result = await start(install);
   expect(result.ok).toBe(false);
-  expect(JSON.stringify(result)).toContain('startTimeout');
-  expect(Date.now() - began).toBeLessThan(30_000);
-  // Nothing was owned, so the events went to the start file and not to the shared event log
-  expect(existsSync(path.join(install.places().localPath, 'host.1.jsonl'))).toBe(false);
+  expect(JSON.stringify(result)).toContain('did not say hello');
+  expect(Date.now() - began).toBeLessThan(60_000);
+  const [log] = hostLogs(install.places().localPath);
+  const pid = JSON.parse(readFileSync(path.join(install.places().localPath, log), 'utf8').split('\n')[0]).pid;
+  await until(() => !processAlive(pid));
+}, processTimeout);
+
+test('a launcher ends a host whose start never finished and starts a working one', async () => {
+  const install = await fixture({});
+  const { localPath } = install.places();
+  const wedged = realFork(path.join(output, 'host.mjs'), [install.home, install.soffice() as string], {
+    execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], detached: true,
+    env: { ...process.env, PUNCHLIST_TEST_HANG_OWNED: '1' },
+  });
+  wedged.unref();
+  await until(() => existsSync(path.join(localPath, 'host.starting.json')));
+  // Past its start time (five seconds and the one-second hello in this build) and still silent
+  await new Promise((resolve) => setTimeout(resolve, 7_000));
+  const connection = resultValue(await start(install));
+  await connection.close();
+  expect(processAlive(wedged.pid as number)).toBe(false);
+  expect(existsSync(path.join(localPath, 'host.starting.json'))).toBe(false);
 }, processTimeout);
 
 test('a drain that never ends is abandoned at the stop time, and stop host says the host ended without confirming', async () => {
@@ -118,7 +156,9 @@ test('a drain that never ends is abandoned at the stop time, and stop host says 
   expect(stopped.ok).toBe(false);
   expect(JSON.stringify(stopped)).toContain('ended without confirming');
   expect(JSON.stringify(stopped)).toContain(install.places().localPath);
-  const events = readFileSync(path.join(install.places().localPath, 'host.1.jsonl'), 'utf8');
+  expect(JSON.stringify(stopped)).toContain('host.<id>.log');
+  const events = hostLogs(install.places().localPath)
+    .map((name) => readFileSync(path.join(install.places().localPath, name), 'utf8')).join('\n');
   expect(events).toContain('"event":"stopTimeout"');
   expect(events).toContain('closing the folder runtime');
 }, processTimeout);
