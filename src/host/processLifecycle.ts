@@ -8,11 +8,13 @@ import { errorChainText } from '../domain/result';
 import type { HostEventLog } from './hostLog';
 
 export type Phase = 'starting' | 'ready' | 'stopping';
+/** What asked for the shutdown: a stop request, a signal, a fatal error, or the launcher's own message. */
+export type StopCause = 'stop' | 'signal' | 'fatal' | 'message';
 /** The drain: replies finish, the runtime closes, the endpoint is released. `step` names what it is waiting on. */
 export type Teardown = (step: (name: string) => void) => Promise<void>;
 
 interface LifecycleProcess {
-  on(event: string, listener: (...args: never[]) => void): unknown;
+  on(event: string, listener: (...args: unknown[]) => void): unknown;
   exit(code: number): void;
 }
 
@@ -34,6 +36,7 @@ export function hostLifecycle({ process: host, log, startMs, stopMs, signals }: 
   let teardown: Teardown | undefined;
   let closing: Promise<void> | undefined;
   let signalWaiting = false;
+  let cause: StopCause | undefined;
   let exitCode = 0;
   let pending = 'starting the host';
   let timer: NodeJS.Timeout | undefined;
@@ -69,8 +72,9 @@ export function hostLifecycle({ process: host, log, startMs, stopMs, signals }: 
   }
 
   /** Ask for the shutdown; `code` is the exit code a clean drain ends with. Held until the endpoint is owned. */
-  function shutdown(code = 0): Promise<void> {
+  function shutdown(code = 0, why: StopCause = 'stop'): Promise<void> {
     exitCode = Math.max(exitCode, code);
+    cause ??= why;
     if (closing) return closing;
     if (!teardown) {
       signalWaiting = true;
@@ -88,7 +92,7 @@ export function hostLifecycle({ process: host, log, startMs, stopMs, signals }: 
       return;
     }
     log.event('signal', { signal, phase });
-    void shutdown(0);
+    void shutdown(0, 'signal');
   }
 
   function onFatal(kind: string, error: unknown) {
@@ -97,16 +101,19 @@ export function hostLifecycle({ process: host, log, startMs, stopMs, signals }: 
       leave(1);
       return;
     }
-    void shutdown(1);
+    void shutdown(1, 'fatal');
   }
 
   return {
     phase: () => phase,
+    /** True from the moment a shutdown is asked for, on every path. */
+    stopping: () => closing !== undefined,
+    cause: () => cause,
     /** Install the handlers and start the start watchdog; first thing in the host's `main()`. */
     begin() {
-      for (const signal of signals) host.on(signal, onSignal as never);
-      host.on('uncaughtException', ((error: unknown) => onFatal('uncaughtException', error)) as never);
-      host.on('unhandledRejection', ((reason: unknown) => onFatal('unhandledRejection', reason)) as never);
+      for (const signal of signals) host.on(signal, () => onSignal(signal));
+      host.on('uncaughtException', (error) => onFatal('uncaughtException', error));
+      host.on('unhandledRejection', (reason) => onFatal('unhandledRejection', reason));
       arm(startMs, 'startTimeout');
       log.event('phase', { phase });
     },
