@@ -942,6 +942,25 @@ describe('a kept conversation', () => {
     expect(s.turns[2].prompt).not.toContain('which you were not given');
   });
 
+  it('a repaired reply naming a question id not on the deal is asked again in a new conversation (#2018)', async () => {
+    const revenue = qid(3);
+    const fell = { n: 3, status: 'answered', text: 'How did revenue move?', response: 'It fell.' };
+    // turn 3 is not JSON, turn 4 is its repair and names an id that was not shown, turn 5 is the new conversation
+    const turn = (_c: Call, n: number) => {
+      if (n === 1) return searchFor('revenue move', 'qa');
+      if (n === 3) return 'Sorry, here is the answer in words.';
+      return { text: `Response ${n === 4 ? qid(99) : revenue} says it fell.`, sources: [] };
+    };
+    const s = setup(reader, undefined, { talks: true, turn });
+    await deal(s.repo);
+    val(await question(s.repo, revenue, fell));
+    const one = val(await s.ai.answer(ask('How did revenue move?')));
+    const later = { history: said(['How did revenue move?']), thread: one.thread };
+    expect(val(await s.ai.answer(ask('And since?', later))).text).toBe('The response to Q3 says it fell.');
+    expect(s.turns).toHaveLength(5);
+    expect(s.turns[4].prompt).toMatch(namedUngiven(qid(99)));
+  });
+
   it('each try in a new conversation names only the id its own last reply got wrong (#1665)', async () => {
     const revenue = qid(3);
     const fell = { n: 3, status: 'answered', text: 'How did revenue move?', response: 'It fell.' };
