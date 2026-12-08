@@ -186,6 +186,19 @@ export function callSignal(timeoutMs: number, method = 'POST'): AbortSignal {
   return stop && method !== 'DELETE' ? AbortSignal.any([stop, limit]) : limit;
 }
 
+/**
+ * Runs shared work a request starts, which other callers may join, under a sign-in request of its own that `host`
+ * (the host's stop) owns (#2009). It keeps the starting request's sign-in state, so a refused or expired token still
+ * waits for its replacement, but no caller's disconnect ends that wait, and the starting caller's pause notice is not
+ * carried over. Outside any request it runs as it is.
+ */
+export function withHostSignIn<T>(host: AbortSignal | undefined, run: () => T): T {
+  const request = requests.getStore();
+  if (!request) return run();
+  const signal = host ?? new AbortController().signal;
+  return requests.run({ ...request, signal, onPause: undefined }, run);
+}
+
 /** Host background work does not inherit the sign-in wait of the command that starts it. */
 export const withoutSignInRequest = <T,>(run: () => T): T =>
   requests.run(undefined, () => stopScope.run(undefined, run));

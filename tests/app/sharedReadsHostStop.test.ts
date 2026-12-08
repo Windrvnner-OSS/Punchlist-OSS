@@ -8,6 +8,7 @@ import { PreviewUnresolved } from '../../src/app/actions/unresolved';
 import { sha256Bytes } from '../../src/domain/checklist';
 import { docIdFor } from '../../src/domain/documentId';
 import { ok, resultValue } from '../../src/domain/result';
+import { tokenHolder } from '../../src/backend/signInToken';
 import { largeDeal, make } from './dealKit';
 import { hungModel, inRequest } from './stopStandIn';
 
@@ -114,4 +115,29 @@ it('the Store drain waits for a shared unresolved phrasing run its caller stoppe
   const work = gated(ok([]));
   store.services.ai.phrase = work.call as never;
   await drainWaitsFor(store, work, () => PreviewUnresolved.run(store, { dealId }));
+});
+
+it('a shared preview read whose token is refused waits for the new token, though the caller that started it left', async () => {
+  const { store, dealId } = await stoppingDeal();
+  const holder = tokenHolder({ token: 'old' });
+  let reads = 0;
+  store.services.ai.issuesList = (async () => {
+    reads++;
+    // the provider refuses the token in the middle of the read; the read waits for the replacement
+    holder.refused('old');
+    await holder.get();
+    return ok({ points });
+  }) as never;
+  const first = new AbortController();
+  const second = new AbortController();
+  const firstWait = holder.withRequest(first.signal, () => PreviewIssuesList.run(store, { dealId, text }));
+  await vi.waitFor(() => expect(holder.waiting()).toBe(true));
+  // a later page joins the read the first page started
+  const secondWait = holder.withRequest(second.signal, () => PreviewIssuesList.run(store, { dealId, text, page: 2 }));
+  first.abort(new Error('The caller went away'));
+  expect(await firstWait).toMatchObject({ ok: false, error: { reason: 'stopped' } });
+  holder.set('new');
+  const read = await secondWait;
+  expect(read.ok).toBe(true);
+  expect(reads).toBe(1);
 });

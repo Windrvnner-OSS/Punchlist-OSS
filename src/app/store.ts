@@ -86,7 +86,7 @@ import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
 import { unsavedDraftWhy } from './commands/drafts';
 import { endedByStop } from '../backend/stopped';
-import { withHostStop, withStopSignal } from '../backend/signInToken';
+import { withHostSignIn, withHostStop, withStopSignal } from '../backend/signInToken';
 
 type Listener = (s: State) => void;
 
@@ -279,10 +279,11 @@ export class Store {
   readonly stopping?: AbortSignal;
   /**
    * #2009: runs work a request starts that must outlive it (an index run, a folder look, a lookup, a check round, a
-   * shared read): it never takes the request's stop, only the host's.
+   * shared read): it never takes the request's stop, only the host's, and a sign-in wait inside it ends only with
+   * the host, never with the caller that started it (`withHostSignIn`).
    */
   detached<T>(run: () => T): T {
-    return withStopSignal(this.stopping, run);
+    return withStopSignal(this.stopping, () => withHostSignIn(this.stopping, run));
   }
   constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
     options: { time?: Time; stopping?: AbortSignal } = {}) {
