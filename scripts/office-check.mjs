@@ -44,7 +44,12 @@ export function endLeftovers(profile) {
     return `; could not end LibreOffice: ${killed.error?.message ?? killed.stderr.trim()}`;
   }
   for (let look = 0; look < 100; look++) {
-    if (spawnSync('pgrep', ['-f', '--', pattern]).status !== 0) return '';
+    const found = spawnSync('pgrep', ['-f', '--', pattern], { encoding: 'utf8' });
+    // pgrep's status 1 means that none is left; anything else that is not 0 is a failure to look
+    if (found.error || (found.status ?? 2) > 1) {
+      return `; could not look for LibreOffice: ${found.error?.message ?? found.stderr.trim()}`;
+    }
+    if (found.status === 1) return '';
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   }
   return '; LibreOffice was still running after 10 s';

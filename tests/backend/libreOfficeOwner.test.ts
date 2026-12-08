@@ -39,6 +39,15 @@ const kid = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', 
 require('fs').appendFileSync(${JSON.stringify(pids)}, process.pid + ' ' + kid.pid + '\\n');
 setInterval(() => {}, 1000);
 `;
+/**
+ * a script for an owner process that starts the command the way the converter does, then waits; the command is built
+ * here, so the owner's pid (the argument after the shell's name) is put in by the script itself
+ */
+const ownerScript = (file: string, args: string[], detached: boolean) => `
+const args = ${JSON.stringify(args)};
+args[args.indexOf('sh', 6) + 1] = String(process.pid);
+require('child_process').spawn(${JSON.stringify(file)}, args, { detached: ${detached}, stdio: 'ignore' });
+setInterval(() => {}, 1000);`;
 const convertA = async (soffice: string, dir: string, timeoutMs: number) => {
   const profile = path.join(dir, 'lo');
   const lo = libreOfficeConverter({ soffice, timeoutMs, profile });
@@ -56,8 +65,7 @@ describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner',
     const { file, args, detached } = ownedCommand(process.execPath, [program]);
     // an owner that starts it the way the converter does, then waits
     const owner = path.join(dir, 'owner.js');
-    fs.writeFileSync(owner, `require('child_process').spawn(${JSON.stringify(file)}, ${JSON.stringify(args)},
-      { detached: ${detached}, stdio: 'ignore' }); setInterval(() => {}, 1000);`);
+    fs.writeFileSync(owner, ownerScript(file, args, detached));
     const running = spawn(process.execPath, [owner], { stdio: 'ignore' });
     expect(await until(() => fs.existsSync(pids))).toBe(true);
     const [launcher, kid] = fs.readFileSync(pids, 'utf8').trim().split(' ').map(Number);
@@ -181,8 +189,7 @@ describe.skipIf(!soffice)('real LibreOffice ends with its owner', () => {
       '--accept=socket,host=127.0.0.1,port=0;urp;'];
     const { file, args, detached } = ownedCommand(soffice as string, arguments_);
     const owner = path.join(path.dirname(profile), 'owner.js');
-    fs.writeFileSync(owner, `require('child_process').spawn(${JSON.stringify(file)}, ${JSON.stringify(args)},
-      { detached: ${detached}, stdio: 'ignore' }); setInterval(() => {}, 1000);`);
+    fs.writeFileSync(owner, ownerScript(file, args, detached));
     const running = spawn(process.execPath, [owner], { stdio: 'ignore' });
     expect(await until(() => binaryUsing(url).length > 0, 30000)).toBe(true);
     running.kill('SIGKILL');
@@ -202,5 +209,20 @@ describe('the command that starts LibreOffice', () => {
     expect(detached).toBe(true);
     expect(args.slice(0, 3)).toEqual(['--pdeathsig', 'TERM', '--']);
     expect(args.slice(-2)).toEqual(['/usr/bin/soffice', '--headless']);
+  });
+
+  it('does not start the program when its owner is already gone', async () => {
+    const dir = scratch();
+    const marker = path.join(dir, 'ran.txt');
+    const started = (owner: number) => {
+      const { file, args, detached } = ownedCommand('/bin/sh', ['-c', `echo ran > ${marker}`], 'linux', owner);
+      const child = spawn(file, args, { detached, stdio: 'ignore' });
+      return new Promise<number | null>((done) => child.once('exit', done));
+    };
+    // a pid that is not this process's: the wrapper's parent is not who it was told it belongs to
+    expect(await started(process.pid + 1)).not.toBe(0);
+    expect(fs.existsSync(marker)).toBe(false);
+    expect(await started(process.pid)).toBe(0);
+    expect(fs.existsSync(marker)).toBe(true);
   });
 });

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 // @ts-expect-error: a plain script, with no type declarations
 import { endLeftovers, SOFFICE, usableOffice } from '../../scripts/office-check.mjs';
 import { hasOffice, soffice } from '../backend/officePrerequisites';
@@ -46,6 +46,18 @@ describe('the LibreOffice check', () => {
     } finally {
       leftover.kill('SIGKILL');
       longer.kill('SIGKILL');
+    }
+  });
+
+  it.skipIf(process.platform !== 'linux')('says so when it cannot look for what is left', () => {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'office-check-bin-'));
+    fs.symlinkSync(spawnSync('which', ['pkill'], { encoding: 'utf8' }).stdout.trim(), path.join(bin, 'pkill'));
+    const original = process.env.PATH;
+    process.env.PATH = bin; // pkill is found, pgrep is not
+    try {
+      expect(endLeftovers(path.join(bin, 'profile'))).toMatch(/could not look for LibreOffice.*ENOENT/);
+    } finally {
+      process.env.PATH = original;
     }
   });
 
