@@ -62,6 +62,7 @@ import {
   currentStopSignal, trackBackground, withHostStop, withoutSignInRequest, withoutStopSignal, withSignInCap,
 } from './signInToken';
 import { isStopCut, stopNotOutage, stoppedNow } from './stopped';
+import { stoppableTurn } from './laneTurn';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder, usageWhenOn } from './usageRecorder';
@@ -1321,18 +1322,21 @@ export function nodeAi(o: AiOptions) {
    */
   async function describeOne(dealId: string, rec: DocRecord) {
     const id = rec.docId;
-    let r: Review | null = null; let fileId: string | undefined;
-    try { fileId = (await o.keeper.ensure(await o.docs.wanted(dealId, [id])))[id]; } catch (e) {
-      if (unreachable(e)) throw e;
-      keptFailure('description', id, e);   // could not be sent: a failed try for this one, and no other
-    }
-    if (fileId) {
-      try { r = await review(rec, fileId); } catch (e) {
-        if (unreachable(e)) throw e;
-        keptFailure('description', id, e);
-      }
-    }
+    // could not be sent: a failed try for this one, and no other
+    const send = async () => (await o.keeper.ensure(await o.docs.wanted(dealId, [id])))[id];
+    const fileId = await triedForDescription(id, send);
+    const r = fileId ? await triedForDescription(id, () => review(rec, fileId)) : undefined;
     if (r) o.docs.describe!(dealId, id, r); else missedDescription(dealId, id, rec);
+  }
+  /** One step of describing a document: its failure is kept as a failed try, unless the service cannot be reached. */
+  async function triedForDescription<T>(id: string, step: () => Promise<T>): Promise<T | undefined> {
+    try {
+      return await step();
+    } catch (e) {
+      if (unreachable(e)) throw e;
+      keptFailure('description', id, e);
+      return undefined;
+    }
   }
   /**
    * Have these documents described, if they have not been: in the background, a few at a time, as a run of its own in
@@ -1357,8 +1361,9 @@ export function nodeAi(o: AiOptions) {
     for (const id of add) asked.add(key(id));
     const q = waiting.get(dealId) ?? { ids: [], run: null }; waiting.set(dealId, q); q.ids.push(...add);
     // #2009: a round outlives the read that queued it and ends with the host, never with that read's request
-    const round = (run: () => Promise<void>) =>
-      withoutSignInRequest(() => withHostStop(o.stopping, () => costs.outsideRun(() => logged('describe', dealId, run))));
+    const round = (run: () => Promise<void>) => withoutSignInRequest(
+      () => withHostStop(o.stopping, () => costs.outsideRun(() => logged('describe', dealId, run))),
+    );
     q.run ??= round(async () => {
       await null;                                                                // so that `q.run` is set before anything below can clear it
       try { while (q.ids.length) {
@@ -4773,6 +4778,7 @@ export function nodeAi(o: AiOptions) {
   const NOT_SYNCING = 'This PC is not syncing with the Punchlist folder, so it has stopped its part of the check. You will be told how the check ended once syncing resumes.';
   const NOT_STARTED = 'This PC is not syncing with the Punchlist folder, so the check has not started yet. It starts once syncing resumes.';
   const COULD_NOT = 'The check could not finish';
+  const NOTHING_TO_CHECK = 'There is nothing to check yet: this deal has no checklist items and no open findings';
   const refusedClosing = () => fail({ kind: 'failed', message: COULD_NOT });
   const SERVICE_AWAY = `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back.`;
   /** what this PC is doing in a deal's round */
@@ -5571,63 +5577,149 @@ export function nodeAi(o: AiOptions) {
     dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', mark: { stalled: boolean }, chosen?: string[],
   ): Promise<Result<CheckSummary>> {
     return logged('checkAll', dealId, async () => {
-      const c = await open(dealId); if (!c.ok) return c; const x = c.value; const n0 = seen.get(dealId) ?? 0;
-      if (!x.recs.length) return fail({ kind: 'rejected', message: 'No documents have been indexed for this deal yet' });
-      const nothing = !x.list.filter((it) => !x.owned(it)).length && !x.findings.length;
-      if (kind !== 'items' && nothing) {
-        const message = 'There is nothing to check yet: this deal has no checklist items and no open findings';
-        return fail({ kind: 'rejected', message });
-      }
-      const unknown = kind === 'items' ? unchosen(x, chosen ?? []) : undefined;
-      if (unknown) return fail({ kind: 'rejected', message: unknown });
-      if (kind === 'rest') {
-        const lo = leftOf(view(await lines(dealId)), x.latest);
-        if (!lo || (!lo.items.length && !lo.findings.length)) return fail({ kind: 'rejected', message: 'The last check left nothing out' });
-        if (lo.round.def.docs !== docsHash(x.here)) return fail({ kind: 'rejected', message: 'The documents have changed since the last check. Press Check again to check everything' });
-      }
+      const c = await open(dealId);
+      if (!c.ok) return c;
+      const x = c.value;
+      const n0 = seen.get(dealId) ?? 0;
+      const refused = await refusedCheck(dealId, kind, x, chosen);
+      if (refused) return fail({ kind: 'rejected', message: refused });
       return withCheckContext(dealId, x, async () => {
-      let want: string | undefined; let roundId: string | undefined; let first = true;
-      for (;;) {
+        const round = await roundFor(dealId, kind, { x, n: n0 }, chosen);
+        if (!round.ok) return round;
         const ended = stoppedNow() ?? (halted() ? refusedClosing() : undefined);
         if (ended) return ended;
-        if (want && outTooLong()) { waitingOn.delete(dealId); keepNote(dealId, { wanted: want, kind }); return fail({ kind: 'rejected', message: NOT_STARTED }); }
-        const { v, ob } = await look(dealId); await buryDead(dealId, v, ob, (R) => serves(R.def.kind, kind) && holds(dealId, R));   // a left round that does what was asked is finished, not paid for again
-        const R = openRounds(v).find((r) => !r.end);
-        if (R && serves(R.def.kind, kind)) { waitingOn.delete(dealId); roundId = R.def.id; await join(dealId, R); break; }
-        if (R || liveOpening(v)) {
-          const opening = liveOpening(v)?.[1];
-          const by = R ? { who: R.def.who, label: R.def.label } : { who: opening?.who, label: opening?.label };
-          waitingOn.set(dealId, someone(by, [whoAmI().who, by.who]));
-          // a recheck of chosen items leaves no `wanted` line: no PC could carry it out
-          if (!want && kind !== 'items') {
-            want = `w_${ulid()}_${me}`;
-            await say(dealId, { wanted: { id: want, kind, by: me, ...whoAmI() } });
-          }
-          await sleepUnlessStopped(poll, false);
-          continue;
-        }
-        let b: Awaited<ReturnType<typeof begin>>;
-        waitingOn.delete(dealId);
-        const given = first ? { x, n: n0 } : undefined;
-        first = false;
-        try {
-          b = await inLane(dealId, async () => begin(dealId, kind, given, chosen));
-        } catch (e) { return failure(e, COULD_NOT); }
-        if (b.round) { roundId = b.round; break; }
-        // yielded to another PC's round of the same kind, or (with no piece at all) nothing to do: look again
-        if (b.empty) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
-      }
-      const ended = stoppedNow() ?? (halted() ? refusedClosing() : undefined);
-      if (ended) return ended;
-      const st = mine.get(dealId)!;
-      try {
-        await inLane(dealId, () => share(dealId, roundId!));
-      } catch (e) {
-        await shareStopped(dealId, st, e);
-      }
-      return waitEnd(dealId, roundId!, kind, mark);
+        await workShare(dealId, round.value);
+        return waitEnd(dealId, round.value, kind, mark);
       });
     });
+  }
+  /** Why a check cannot start on this deal as it stands, or nothing when it can. */
+  async function refusedCheck(
+    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', x: Ctx, chosen?: string[],
+  ): Promise<string | undefined> {
+    if (!x.recs.length) return 'No documents have been indexed for this deal yet';
+    const nothing = !x.list.filter((it) => !x.owned(it)).length && !x.findings.length;
+    if (kind !== 'items' && nothing) return NOTHING_TO_CHECK;
+    if (kind === 'items') return unchosen(x, chosen ?? []);
+    return kind === 'rest' ? restRefusal(dealId, x) : undefined;
+  }
+  /** Why "the rest" cannot be checked: the last check left nothing out, or the documents changed since. */
+  async function restRefusal(dealId: string, x: Ctx): Promise<string | undefined> {
+    const lo = leftOf(view(await lines(dealId)), x.latest);
+    if (!lo || (!lo.items.length && !lo.findings.length)) return 'The last check left nothing out';
+    if (lo.round.def.docs !== docsHash(x.here)) {
+      return 'The documents have changed since the last check. Press Check again to check everything';
+    }
+    return undefined;
+  }
+  /**
+   * The round this check joins: the open round that serves it, or one it begins. Behind a round of another kind it
+   * writes `wanted` and waits, and the deal shows whom it waits for. #2009: a stop ends the wait and the turn it waits
+   * for in the deal's lane (`stoppableTurn`), and the deal no longer shows this PC waiting.
+   */
+  async function roundFor(
+    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', given: { x: Ctx; n: number }, chosen?: string[],
+  ): Promise<Result<string>> {
+    try {
+      return await joinOrBegin(dealId, kind, given, chosen);
+    } finally {
+      waitingOn.delete(dealId);
+    }
+  }
+  async function joinOrBegin(
+    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', given: { x: Ctx; n: number }, chosen?: string[],
+  ): Promise<Result<string>> {
+    const looking: Looking = { dealId, kind, given, chosen, first: true };
+    for (;;) {
+      const found = await lookOnce(looking);
+      if (found) return found;
+    }
+  }
+  /** What a check looking for its round carries from look to look: the `wanted` it wrote, and its first look. */
+  type Looking = {
+    dealId: string; kind: RoundKind; given: { x: Ctx; n: number }; chosen?: string[]; want?: string; first: boolean;
+  };
+  /** One look for the round: the round's id, how the check ended, or nothing to look again. */
+  async function lookOnce(looking: Looking): Promise<Result<string> | undefined> {
+    const { dealId, kind, chosen } = looking;
+    const ended = endedWaiting(dealId, kind, looking.want);
+    if (ended) return ended;
+    const { v, R } = await openRound(dealId, kind);
+    if (R && serves(R.def.kind, kind)) return joinRound(dealId, R);
+    if (R || liveOpening(v)) {
+      looking.want = await waitBehind(dealId, kind, R, v, looking.want);
+      return undefined;
+    }
+    waitingOn.delete(dealId);
+    const begun = await beginInTurn(dealId, kind, looking.first ? looking.given : undefined, chosen);
+    looking.first = false;
+    if (!begun.ok) return begun;
+    // nothing when it yielded to another PC's round of the same kind: look again
+    return begun.value ? ok(begun.value) : undefined;
+  }
+  /**
+   * Begins a round in this check's turn in the deal's lane: its id, nothing when it yielded to another PC's round of
+   * the same kind, or how it ended. A turn the stop took before it came ends as the stop (`stoppableTurn`).
+   */
+  async function beginInTurn(
+    dealId: string, kind: RoundKind, given: { x: Ctx; n: number } | undefined, chosen?: string[],
+  ): Promise<Result<string | undefined>> {
+    let b: Awaited<ReturnType<typeof begin>>;
+    try {
+      b = await stoppableTurn((go) => inLane(dealId, go), async () => begin(dealId, kind, given, chosen));
+    } catch (e) {
+      return (isStopCut(e) ? stoppedNow() : undefined) ?? failure(e, COULD_NOT);
+    }
+    if (b.round) return ok(b.round);
+    // with no piece at all, there is nothing to do
+    if (b.empty) return fail({ kind: 'rejected', message: NOTHING_TO_CHECK });
+    return ok(undefined);
+  }
+  /** The deal's open round, once a left round that does what was asked is finished rather than paid for again. */
+  async function openRound(dealId: string, kind: RoundKind): Promise<{ v: View; R?: RoundState }> {
+    const { v, ob } = await look(dealId);
+    await buryDead(dealId, v, ob, (R) => serves(R.def.kind, kind) && holds(dealId, R));
+    return { v, R: openRounds(v).find((r) => !r.end) };
+  }
+  /** Joins the open round that serves this check: its id. */
+  async function joinRound(dealId: string, R: RoundState): Promise<Result<string>> {
+    waitingOn.delete(dealId);
+    await join(dealId, R);
+    return ok(R.def.id);
+  }
+  /** How a check that looks for its round ends before it looks again: stopped, closing, or out of touch too long. */
+  function endedWaiting(dealId: string, kind: RoundKind, want: string | undefined): Result<never> | undefined {
+    const ended = stoppedNow() ?? (halted() ? refusedClosing() : undefined);
+    if (ended || !want || !outTooLong()) return ended;
+    keepNote(dealId, { wanted: want, kind });
+    return fail({ kind: 'rejected', message: NOT_STARTED });
+  }
+  /** Waits one poll behind another PC's round of another kind, saying whom for; returns the `wanted` it wrote. */
+  async function waitBehind(
+    dealId: string, kind: RoundKind, R: RoundState | undefined, v: View, want: string | undefined,
+  ): Promise<string | undefined> {
+    const opening = liveOpening(v)?.[1];
+    const by = R ? { who: R.def.who, label: R.def.label } : { who: opening?.who, label: opening?.label };
+    waitingOn.set(dealId, someone(by, [whoAmI().who, by.who]));
+    // a recheck of chosen items leaves no `wanted` line: no PC could carry it out
+    if (!want && kind !== 'items') {
+      want = `w_${ulid()}_${me}`;
+      await say(dealId, { wanted: { id: want, kind, by: me, ...whoAmI() } });
+    }
+    await sleepUnlessStopped(poll, false);
+    return want;
+  }
+  /**
+   * This PC works its share of the round in the deal's lane. #2009: a stop that comes before the share's turn gives
+   * the turn up (`stoppableTurn`); a share the stop cut is no failure (`shareStopped`).
+   */
+  async function workShare(dealId: string, roundId: string) {
+    const st = mine.get(dealId)!;
+    try {
+      await stoppableTurn((go) => inLane(dealId, go), () => share(dealId, roundId));
+    } catch (e) {
+      await shareStopped(dealId, st, e);
+    }
   }
   async function waitEnd(dealId: string, roundId: string, kind: RoundKind, mark?: { stalled: boolean }): Promise<Result<CheckSummary>> {
     let id = roundId;
@@ -5656,7 +5748,8 @@ export function nodeAi(o: AiOptions) {
   /**
    * #2009: a foreground share that its request's stop cut is no outage: this PC's claims are already let go, and the
    * round's watcher takes the share up on its next look, with no retry wait. A cut is only what the connector or wait
-   * that saw the stop marked (`isStopCut`); any other failure, even one that lands as the stop fires, is a failed share.
+   * that saw the stop marked (`isStopCut`); any other failure, even one that lands as the stop fires, is a failed
+   * share.
    */
   async function shareStopped(dealId: string, st: Mine, e: unknown) {
     if (!isStopCut(e)) await failedShare(dealId, st, e);

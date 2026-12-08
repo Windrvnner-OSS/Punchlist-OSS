@@ -202,3 +202,46 @@ it('keeps the failure of a check that lands as its stop fires, with what was sai
   expect(r).toMatchObject({ ok: false, error: { cause: expect.stringContaining('ENOSPC') } });
   expect(r.ok || r.error.kind !== 'failed' || r.error.reason !== 'stopped').toBe(true);
 });
+
+const STOPPED = { ok: false, error: { kind: 'failed', reason: 'stopped', message: 'The caller went away' } };
+
+it('a stop ends a check waiting for its turn in the deal\'s lane; the work ahead runs on', async () => {
+  const shared = new Mem();
+  const a = await room('office', shared);
+  await deal(a.repo);
+  val(await a.ai.firstPass('d1'));
+  a.model.state.hold = true;
+  // a check outside any stop holds the lane with its share
+  const ahead = a.ai.checkAll({ dealId: 'd1', deep: true });
+  await vi.waitFor(() => expect(a.model.state.held).toBe(1));
+  const stop = new AbortController();
+  const queued = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  stop.abort(new Error('The caller went away'));
+  const later = new Promise((resolve) => setTimeout(() => resolve('waiting'), 500));
+  expect(await Promise.race([queued, later])).toEqual(STOPPED);
+  // the share ahead was not interrupted: it is still held, and finishes once let go
+  expect(a.model.state.held).toBe(1);
+  a.model.state.hold = false;
+  expect((await ahead).ok).toBe(true);
+});
+
+it('a stop ends a check waiting behind another PC\'s round of another kind; it no longer waits', async () => {
+  const shared = new Mem();
+  const a = await room('office', shared);
+  const b = await room('home', shared, { repo: a.repo });
+  await deal(a.repo);
+  val(await a.ai.firstPass('d1'));
+  b.model.state.hold = true;
+  const quick = b.ai.checkAll({ dealId: 'd1', deep: false });
+  await vi.waitFor(() => expect(b.model.state.held).toBeGreaterThan(0));
+  const stop = new AbortController();
+  const deep = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  const waitingFor = async () => val(await a.ai.checked('d1')).checking?.waitingFor;
+  await vi.waitFor(async () => expect(await waitingFor()).toBeDefined());
+  stop.abort(new Error('The caller went away'));
+  expect(await deep).toEqual(STOPPED);
+  expect(val(await a.ai.checked('d1')).checking).toBeUndefined();
+  b.model.state.hold = false;
+  await quick;
+});

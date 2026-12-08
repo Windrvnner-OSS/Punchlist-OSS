@@ -11,7 +11,8 @@ export type StopCut = Error & { code: 'unreachable'; stopCut: true };
 
 /** The error a wait throws when the stop ends it: the stop's reason, with what the call said (`cause`) where known. */
 export function stopCut(cause: unknown, reason: unknown): StopCut {
-  const error = new Error(`${SERVICE} could not be reached: ${errorText(reason)}`, cause === undefined ? {} : { cause });
+  const message = `${SERVICE} could not be reached: ${errorText(reason)}`;
+  const error = new Error(message, cause === undefined ? {} : { cause });
   return Object.assign(error, { code: 'unreachable' as const, stopCut: true as const });
 }
 
