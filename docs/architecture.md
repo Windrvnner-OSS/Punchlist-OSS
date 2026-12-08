@@ -309,15 +309,17 @@ stopped command's model calls end instead of running to their limit.
   stopped is not admitted: it returns that failure and starts nothing.
 - **Guarded workflows** flagged `stoppable` (`DraftAll`, `ApplyQaImport`) get the same scope: `stoppableReceipts`
   (`src/app/actionConfirmation.ts`) wraps each receipt run, and `guardHostedRequest` runs the prepare phase under it.
-- **Shared work outlives its first caller.** A shared read, lookup, phrasing run or round (`previewReads`, the issues
-  list attachment, the unresolved phrasing run, the folder look, automatic key information, the indexing start and
-  watcher) is created under the host's stop alone (`store.detached`), so only `stop host` ends it. Its sign-in wait
-  belongs to the host too (`withHostSignIn`): a refused or expired token still waits for its replacement, but the
-  caller that started the work cannot end that wait by leaving. That caller still gets the one pause notice. A chat
-  answer outlives its request under the host's stop too, but keeps its caller's sign-in wait. The Store tracks the
-  work through its cleanup, so the host's drain waits for it. Each caller waits with `waitUnlessStopped` on its own
-  signal, so one caller's stop never ends another's wait or the work itself. A failed shared read is dropped, never
-  kept.
+- **Shared work outlives its first caller.** Background work a request starts (the folder look, automatic key
+  information, the indexing start and watcher, a check round) is created under the host's stop alone
+  (`store.detached`), so only `stop host` ends it. It runs outside the request's sign-in wait: background work never
+  waits for sign-in, so a refused or expired token fails it as the service not reached. A shared read that later
+  callers join (`previewReads`, the issues list attachment, the unresolved phrasing run) is created under the host's
+  stop alone too (`store.shared`), and only it gets a sign-in wait the host owns (`withHostSignIn`): a refused or
+  expired token still waits for its replacement, but the caller that started the read cannot end that wait by
+  leaving. That caller still gets the one pause notice. A chat answer outlives its request under the host's stop
+  too, but keeps its caller's sign-in wait. The Store tracks the work through its cleanup, so the host's drain waits
+  for it. Each caller waits with `waitUnlessStopped` on its own signal, so one caller's stop never ends another's
+  wait or the work itself. A failed shared read is dropped, never kept.
 - **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
   Store, drains work or drains the backend, so a command still connected ends and the drain completes.
 
@@ -348,8 +350,9 @@ Not stoppable: LibreOffice conversions and the meaning worker (both time-bounded
 stops finishes its conversion), and the SDK's backoff timer between retries, which runs out in the background after
 the call itself has ended.
 
-To add a command that makes model calls, set `stoppable: true` on its `defineAction`. Create any shared or background
-work it starts under `store.detached`, and give a command effect no stop scope of its own.
+To add a command that makes model calls, set `stoppable: true` on its `defineAction`. Create any background
+work it starts under `store.detached`, a read that later callers join under `store.shared`, and give a command
+effect no stop scope of its own.
 
 For a ChatGPT or configured North account, `login --sso` starts a pending authorization and returns its link. A newer
 browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host saves the ChatGPT
