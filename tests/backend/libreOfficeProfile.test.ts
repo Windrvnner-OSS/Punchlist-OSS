@@ -119,6 +119,20 @@ describe.skipIf(process.platform !== 'linux')('leftover LibreOffice processes of
     held.free();
   });
 
+  it('a call never removes a folder another call took while it waited for leftovers to end', async () => {
+    const profile = scratch();
+    const earlier = named(profile, process.pid, 1);
+    fs.mkdirSync(earlier, { recursive: true });
+    carrying(`-env:UserInstallation=${pathToFileURL(earlier).href}`);
+    await running(pathToFileURL(earlier).href, 1);
+    const [first, second] = await Promise.all([holdFolder(profile), holdFolder(profile)]);
+    expect(first.folder).not.toBe(second.folder);
+    expect(fs.existsSync(first.folder)).toBe(true);
+    expect(fs.existsSync(second.folder)).toBe(true);
+    first.free();
+    second.free();
+  });
+
   it('finds only processes whose command line has the exact profile argument', async () => {
     const url = pathToFileURL(scratch()).href;
     const exact = carrying(`-env:UserInstallation=${url}`);

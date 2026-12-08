@@ -115,8 +115,10 @@ function freeSlot(all: Owned[]): number {
 }
 
 /** removes a folder of an ended process, once every LibreOffice process still running with it has ended */
-async function removeEnded(dead: Owned): Promise<void> {
+async function removeEnded(dead: Owned, stillEnded: (entry: Owned) => boolean): Promise<void> {
   await endLeftovers(dead.folder);
+  // another call may have removed and taken this folder during the wait; checked with nothing awaited before the removal
+  if (!stillEnded(dead)) return;
   // a few tries: on Windows a virus scanner or indexer may hold a file for a moment
   fs.rmSync(dead.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: LOOK_EVERY_MS });
 }
@@ -129,7 +131,7 @@ async function removeEnded(dead: Owned): Promise<void> {
 export async function holdFolder(profile: string): Promise<{ folder: string; free: () => void }> {
   fs.mkdirSync(path.dirname(profile), { recursive: true });
   const ended = (entry: Owned) => entry.pid === process.pid ? !made.has(entry.folder) : !isRunning(entry.pid);
-  for (const dead of ownedFolders(profile).filter(ended)) await removeEnded(dead);
+  for (const dead of ownedFolders(profile).filter(ended)) await removeEnded(dead, ended);
   // looked at again after the waits, with nothing awaited from here to `holding.add`: two runs never get one folder
   const all = ownedFolders(profile);
   const idle = all.filter((entry) => entry.pid === process.pid && !holding.has(entry.folder))
