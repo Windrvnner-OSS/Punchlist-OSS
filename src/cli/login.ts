@@ -30,7 +30,7 @@ export async function login(context: Context): Promise<number> {
 
 async function submitSignInSecret({ deps, client, report, row }: Context, callback: boolean): Promise<number> {
   const label = callback ? 'Sign-in address: ' : 'API key: ';
-  const prompt = promptSinkOf(deps.io);
+  const prompt = promptSinkOf(deps.io, report.format);
   // a hidden key typed where nothing shows the prompt would be typed blind
   if (deps.io.stdin.isTTY && !prompt) {
     return report.usage(row.name, 'No terminal can show the prompt: pipe the key in, or run this at a terminal.');

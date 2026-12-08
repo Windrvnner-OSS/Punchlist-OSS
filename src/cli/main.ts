@@ -70,6 +70,8 @@ export interface Command {
   file?: string;
   /** Every `--file` typed, in order: an ask may attach several. */
   files: string[];
+  /** How each flag was typed, for messages. */
+  typed?: Map<string, string>;
 }
 
 export interface Context extends Command {
@@ -280,6 +282,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
     base: base.value,
     file: flag(value, 'file'),
     files: value.flags.get('file') ?? [],
+    typed: value.typed,
   };
   return { kind: asked ? 'help' : 'run', command };
 }
@@ -350,12 +353,13 @@ function chosenDeal(
 
 /** A person answers only when stdin is a terminal and there is a terminal that shows the question. */
 const interactive = (context: Context) => Boolean(context.deps.io.stdin.isTTY) && context.report.format === 'text'
-  && promptSinkOf(context.deps.io) !== undefined;
+  && promptSinkOf(context.deps.io, 'text') !== undefined;
 
 async function finish(context: Context, outcome: Result<ActionOutcome>): Promise<Result<ActionOutcome>> {
   if (!outcome.ok || outcome.value.kind !== 'confirmation' || !interactive(context)) return outcome;
   const { client, deps } = context;
-  return confirmHere(client, outcome.value as ConfirmationPreview, deps.io.stdin, promptSinkOf(deps.io) as TextSink);
+  const prompt = promptSinkOf(deps.io, 'text') as TextSink;
+  return confirmHere(client, outcome.value as ConfirmationPreview, deps.io.stdin, prompt);
 }
 
 /** Each deal in a page of `deals` carries its number in the whole list, so it can be typed as `--deal <number>`. */
@@ -379,7 +383,7 @@ async function runEntry(context: Context): Promise<number> {
   const deals = needsDeals ? await loadDeals(client, deps.home) : ok<NumberedDeal[]>([]);
   if (!deals.ok) return report.show(row.name, null, deals);
   if (context.deal !== undefined && !scoped && !dealWord) {
-    return report.usage(row.name, `${row.name} takes no deal: drop --deal`);
+    return report.usage(row.name, `${row.name} takes no deal: drop ${flagWord(context, 'deal')}`);
   }
   // an explicit all-deals question must not pick up the opened deal
   const useOpened = scoped && !dealWord && !allDealsByDefault(row.name) && !args.booleans.has('all-deals');
@@ -453,7 +457,8 @@ async function attachFile(context: Context, request: CatalogRequest): Promise<Ca
   const takesPath = 'path' in (propertiesOf(schemaOf(context.deps, request.name)));
   const candidate = takesPath && file !== undefined ? { ...input, path: file } : input;
   if (!hostedIntakeRequired({ name: request.name, input: candidate, fileGrant: 'staging' })) {
-    return typedFile === undefined ? request : report.usage(row.name, `${row.name} reads no file: drop --file`);
+    if (typedFile === undefined) return request;
+    return report.usage(row.name, `${row.name} reads no file: drop ${flagWord(context, 'file')}`);
   }
   if (file === undefined) return report.usage(row.name, `${row.name} reads a file: pass --file <path>`);
   const staged = await stageFileAtPath({ catalog: client }, file);

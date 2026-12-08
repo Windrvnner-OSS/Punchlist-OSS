@@ -42,7 +42,9 @@ export function interruptHandler(deps: {
     deps.terminal.err.write('Interrupted.\n');
     // no wait for the writes: a reader that stopped reading must not hold up the person's Ctrl-C
     // a connection that will not close cleanly must not keep the person's Ctrl-C from ending the program
-    await deps.close().catch(() => undefined);
+    await deps.close().catch((error) => {
+      deps.terminal.err.write(`Could not close the connection to the host: ${errorChainText(error)}\n`);
+    });
     deps.exit(128 + signalNumber);
   };
 }

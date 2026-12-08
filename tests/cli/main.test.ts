@@ -477,3 +477,16 @@ test('a login key prompt that no terminal can show is refused, not asked blind',
   expect(err.join('')).toContain('No terminal can show the prompt');
   expect(calls.some((call) => (call.input as { key?: string }).key !== undefined)).toBe(false);
 });
+
+test('a file flag on a command that reads none is named as typed', async () => {
+  const { go, err } = setup();
+  expect(await go('deals', '-f', 'a.pdf')).toBe(2);
+  expect(err.join('')).toContain('drop -f');
+});
+
+test('the key prompt never goes to stdout under --format json', async () => {
+  const { go, out } = setup({ tty: true, stderrTty: false, stdoutTty: true, stdin: 'sk-x\n' });
+  expect(await go('login', '--format', 'json')).toBe(2);
+  expect(JSON.parse(out.join(''))).toMatchObject({ ok: false });
+  expect(out.join('')).not.toContain('API key:');
+});

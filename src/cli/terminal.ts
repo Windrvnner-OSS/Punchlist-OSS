@@ -70,10 +70,15 @@ function guarded(stream: Writable & { isTTY?: boolean }, name: WriteFailure['str
   return { sink, settled };
 }
 
-/** Where a question can be shown: stderr, else stdout when only that is a terminal (as Python's getpass falls back). */
-export function promptSinkOf<T extends { isTTY?: boolean }>(io: { stdout: T; stderr: T }): T | undefined {
+/**
+ * Where a question can be shown: stderr, else stdout when only that is a terminal (as Python's getpass falls back).
+ * With JSON output stdout carries only the envelope, so a question never goes there.
+ */
+export function promptSinkOf<T extends { isTTY?: boolean }>(
+  io: { stdout: T; stderr: T }, format: 'text' | 'json',
+): T | undefined {
   if (io.stderr.isTTY) return io.stderr;
-  return io.stdout.isTTY ? io.stdout : undefined;
+  return io.stdout.isTTY && format === 'text' ? io.stdout : undefined;
 }
 
 export function ownTerminal(streams: { stdout: Writable; stderr: Writable }): Terminal {

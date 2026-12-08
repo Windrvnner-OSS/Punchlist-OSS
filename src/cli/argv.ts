@@ -37,7 +37,8 @@ function singleDashWord(token: string): string | undefined {
 }
 
 /** A flag as the person typed it (`-f`, `--file`), for messages. */
-export const flagWord = (parsed: Parsed, name: string) => parsed.typed?.get(name) ?? `--${name}`;
+export const flagWord = (spelled: { typed?: Map<string, string> }, name: string) =>
+  spelled.typed?.get(name) ?? `--${name}`;
 
 function longName(token: string, options: ArgvOptions): string {
   if (token.startsWith('--')) return token.slice(2);

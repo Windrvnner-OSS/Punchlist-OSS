@@ -30,7 +30,15 @@ function applyKey(key: string, character: string): Keystroke {
 
 async function readTerminal(input: SecretInput, output: PromptSink, prompt: string): Promise<Result<string>> {
   output.write(prompt);
-  if ((await output.delivered?.()) === false) return canceled('Sign-in canceled: the prompt could not be shown');
+  // the terminal may close or fail while the prompt is being delivered, before the listeners below exist
+  let early: Error | undefined;
+  const capture = (error: Error) => { early ??= error; };
+  input.on('error', capture);
+  const shown = await output.delivered?.();
+  input.off('error', capture);
+  if (shown === false) return canceled('Sign-in canceled: the prompt could not be shown');
+  if (early) return canceled(`Sign-in canceled: ${errorChainText(early)}`);
+  if (input.readableEnded || input.destroyed) return canceled('Sign-in canceled: the terminal closed');
   try {
     input.setRawMode?.(true);
   } catch (error) {

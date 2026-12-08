@@ -173,3 +173,15 @@ test('delivered tells whether everything written so far reached the reader', asy
   closed.err.write('Approve? ');
   expect(await closed.err.delivered()).toBe(false);
 });
+
+test('an interrupt says when the connection would not close, and still exits', async () => {
+  const stderr = collecting();
+  const terminal = ownTerminal({ stdout: new PassThrough(), stderr: stderr.stream });
+  const exits: number[] = [];
+  const handle = interruptHandler({
+    terminal, close: async () => Promise.reject(new Error('socket close EIO')), exit: (code) => void exits.push(code),
+  });
+  await handle(15);
+  expect(exits).toEqual([143]);
+  expect(stderr.lines.join('')).toContain('socket close EIO');
+});
