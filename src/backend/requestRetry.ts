@@ -16,7 +16,7 @@ export const unreachableError = (message: string, cause?: unknown): Error =>
  */
 export function dropBody(reply: Response): void {
   reply.body?.cancel().catch((error: unknown) => {
-    if (!(error instanceof TypeError)) noted(error, 'A reply body could not be cancelled');
+    if (!(error instanceof TypeError)) noted(error, 'canceling a reply body');
   });
 }
 
