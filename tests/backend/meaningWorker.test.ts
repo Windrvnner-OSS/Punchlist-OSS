@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { once } from 'node:events';
 import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,12 +60,13 @@ async function* batches(...texts: string[]) {
 }
 
 async function waitForEncode(gate: Int32Array): Promise<void> {
-  // The fixture runs on a real thread, even when the client's deadline clock is faked.
-  for (let attempt = 0; attempt < 200; attempt++) {
-    if (Atomics.load(gate, 0) === 1) return;
-    await sleep(5);
-  }
-  throw new Error('The worker did not enter the fixture encode.');
+  // The fixture runs on a real thread and notifies gate[0] when its encode starts; the test deadline bounds the wait.
+  // Node 22 has `Atomics.waitAsync`; the compiler's library target does not list it yet
+  const { waitAsync } = Atomics as unknown as {
+    waitAsync(array: Int32Array, index: number, value: number): { async: boolean; value: unknown };
+  };
+  const waiting = waitAsync.call(Atomics, gate, 0, 0);
+  if (waiting.async) await waiting.value;
 }
 
 function releaseEncode(gate: Int32Array): void {
@@ -219,6 +221,7 @@ test('a rank still times out while a producer is waiting for its next batch', as
   const nextBatch = deferred<void>();
   const send = vi.spyOn(MessagePort.prototype, 'postMessage');
   const close = vi.spyOn(MessagePort.prototype, 'close');
+  const toWorker = vi.spyOn(Worker.prototype, 'postMessage');
   async function* input() {
     yield ['partial evidence'];
     reading.resolve(undefined);
@@ -229,6 +232,8 @@ test('a rank still times out while a producer is waiting for its next batch', as
   const interrupted = Promise.allSettled([put]);
   try {
     await reading.promise;
+    // Subscribed before the deadline fires: the worker's one exit event cannot be waited for afterwards.
+    const exited = once(spawn.mock.results[0].value, 'exit');
     const posted = send.mock.calls.findIndex(([message]) =>
       Array.isArray(message) && message[0] === 'partial evidence');
     const hostPort = send.mock.contexts[posted];
@@ -240,14 +245,18 @@ test('a rank still times out while a producer is waiting for its next batch', as
     await vi.advanceTimersByTimeAsync(100);
     expect(await rank).toMatchObject({ result: { ok: false, error: { kind: 'failed' } } });
     expect(await interrupted).toMatchObject([{ status: 'rejected', reason: { message: WORKER_TIMEOUT } }]);
-    expect(close.mock.contexts.includes(hostPort)).toBe(true);
-    expect(close.mock.calls.length).toBe(2);
+    // Node also closes its own port to a terminated worker, so only the document channel's two ports are counted.
+    await exited;
+    const workerPort = toWorker.mock.calls.map(([message]) => message.request.port).find(Boolean);
+    expect(close.mock.contexts.filter((port) => port === hostPort)).toHaveLength(1);
+    expect(close.mock.contexts.filter((port) => port === workerPort)).toHaveLength(1);
     expect(spawn).toHaveBeenCalledTimes(1);
     await expect(search.needs('deal', 'document')).resolves.toBe(true);
   } finally {
     nextBatch.resolve(undefined);
     send.mockRestore();
     close.mockRestore();
+    toWorker.mockRestore();
   }
 });
 
@@ -403,7 +412,7 @@ test('close terminates a stuck encode and leaves no incomplete frame', async () 
   const { search, gate } = start('close');
   const put = search.put('deal', 'interrupted', batches('partial evidence', 'hold'));
   const result = expect(put).rejects.toThrow('closed');
-  await vi.waitFor(() => expect(Atomics.load(gate, 0)).toBe(1));
+  await waitForEncode(gate);
   await search.close();
   await result;
   expect(await start('close').search.needs('deal', 'interrupted')).toBe(true);

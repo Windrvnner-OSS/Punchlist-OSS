@@ -2,7 +2,8 @@
 import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import fs from 'node:fs';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { checkExportPath, writeFileAtPath } from '../../src/backend/exportFile';
 
 let folder: string;
@@ -52,4 +53,116 @@ test('refuses a read-only folder without leaving a file', async () => {
   expect(await checkExportPath(path)).toMatchObject({ ok: false });
   expect(await writeFileAtPath(path, bytes)).toMatchObject({ ok: false });
   expect(await readdir(folder)).toEqual([]);
+});
+
+const refused = (code: string) => Object.assign(new Error(`${code}: refused`), { code });
+
+test('a write that fails part way leaves no file at the final name and keeps its own error', async () => {
+  const path = join(folder, 'file.xlsx');
+  vi.spyOn(fs, 'writeFileSync').mockImplementation(() => { throw refused('ENOSPC'); });
+  const result = await writeFileAtPath(path, bytes);
+  vi.restoreAllMocks();
+  expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('ENOSPC') } });
+  expect(await readdir(folder)).toEqual([]);
+});
+
+test('a file that appears after the check is never replaced', async () => {
+  const path = join(folder, 'file.xlsx');
+  const real = fs.linkSync;
+  vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
+    fs.writeFileSync(to, 'appeared');
+    return real(from, to);
+  });
+  expect(await writeFileAtPath(path, bytes)).toMatchObject({ ok: false, error: { kind: 'conflict' } });
+  vi.restoreAllMocks();
+  expect(await readFile(path, 'utf8')).toBe('appeared');
+  expect(await readdir(folder)).toEqual(['file.xlsx']);
+});
+
+test.each(['EPERM', 'ENOTSUP', 'EXDEV', 'EOPNOTSUPP', 'ENOSYS', 'EINVAL'])(
+  'saves where the destination cannot link a file (%s), still without replacing anything', async (code) => {
+    const path = join(folder, 'file.xlsx');
+    vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw refused(code); });
+    expect(await writeFileAtPath(path, bytes)).toEqual({ ok: true, value: { path } });
+    vi.restoreAllMocks();
+    expect(await readFile(path, 'utf8')).toBe('new');
+    expect(await readdir(folder)).toEqual(['file.xlsx']);
+  });
+
+test('where it cannot link, the name is created exclusively and the finished file written into it', async () => {
+  const path = join(folder, 'file.xlsx');
+  const real = fs.openSync;
+  const flags: unknown[] = [];
+  vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw refused('EPERM'); });
+  vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, flag?: fs.OpenMode, mode?: fs.Mode) => {
+    if (String(file) === path) flags.push(flag);
+    return real(file, flag as fs.OpenMode, mode);
+  }) as typeof fs.openSync);
+  await writeFileAtPath(path, bytes);
+  vi.restoreAllMocks();
+  expect(flags).toEqual(['wx']);
+});
+
+test('where it cannot link, a write that fails removes the name it created and says why', async () => {
+  const path = join(folder, 'file.xlsx');
+  const real = fs.writeFileSync;
+  vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw refused('EPERM'); });
+  vi.spyOn(fs, 'writeFileSync').mockImplementation(((target: fs.PathOrFileDescriptor, data: never, options?: never) => {
+    if (typeof target === 'number') throw refused('ENOSPC');
+    return real(target, data, options);
+  }) as typeof fs.writeFileSync);
+  const result = await writeFileAtPath(path, bytes);
+  vi.restoreAllMocks();
+  expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('ENOSPC') } });
+  expect(await readdir(folder)).toEqual([]);
+  expect(await checkExportPath(path)).toEqual({ ok: true, value: undefined });
+});
+
+test('where it cannot link, a destination that is not ours is never removed when the copy fails early', async () => {
+  const path = join(folder, 'file.xlsx');
+  vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+    fs.writeFileSync(path, 'other work');
+    throw refused('EPERM');
+  });
+  vi.spyOn(fs, 'readFileSync').mockImplementation(() => { throw refused('ENOENT'); });
+  expect(await writeFileAtPath(path, bytes)).toMatchObject({ ok: false });
+  vi.restoreAllMocks();
+  expect(await readFile(path, 'utf8')).toBe('other work');
+});
+
+test('where it cannot link, a file that appears is still never replaced', async () => {
+  const path = join(folder, 'file.xlsx');
+  vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+    fs.writeFileSync(path, 'appeared');
+    throw refused('EPERM');
+  });
+  expect(await writeFileAtPath(path, bytes)).toMatchObject({ ok: false, error: { kind: 'conflict' } });
+  vi.restoreAllMocks();
+  expect(await readFile(path, 'utf8')).toBe('appeared');
+  expect(await readdir(folder)).toEqual(['file.xlsx']);
+});
+
+test('a destination another program holds for a moment is tried again', async () => {
+  const path = join(folder, 'file.xlsx');
+  const real = fs.linkSync; let held = 2;
+  vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
+    if (held-- > 0) throw refused('EBUSY');
+    return real(from, to);
+  });
+  expect(await writeFileAtPath(path, bytes)).toEqual({ ok: true, value: { path } });
+  vi.restoreAllMocks();
+  expect(await readFile(path, 'utf8')).toBe('new');
+});
+
+test('saves a file whose name is as long as the file system allows', async () => {
+  const path = join(folder, `${'n'.repeat(250)}.xlsx`);
+  expect(await writeFileAtPath(path, bytes)).toEqual({ ok: true, value: { path } });
+  expect(await readFile(path, 'utf8')).toBe('new');
+  expect(await readdir(folder)).toEqual([`${'n'.repeat(250)}.xlsx`]);
+});
+
+test('a long name made of two-byte letters is cut between letters, not inside one', async () => {
+  const path = join(folder, `${'é'.repeat(120)}.xlsx`);
+  expect(await writeFileAtPath(path, bytes)).toEqual({ ok: true, value: { path } });
+  expect(await readdir(folder)).toEqual([`${'é'.repeat(120)}.xlsx`]);
 });
