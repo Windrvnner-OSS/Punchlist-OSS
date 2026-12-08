@@ -125,9 +125,8 @@ function flagsOf(entries: readonly EntryDescription[], words: readonly string[])
 }
 
 /**
- * The flags that only choose an entry (for example `--checklist` or `--preview`) and are no property of an entry's
- * input.
- * Usage shows them, so the Flags table lists each with what its entry does.
+ * Flags that only choose an entry (such as `--checklist` or `--preview`) and are not an input property: usage shows
+ * them, so the Flags table lists each with what its entry does.
  */
 function choosingFlagRows(
   row: TypedRow, entries: readonly EntryDescription[], taken: ReadonlyMap<string, Property>,
