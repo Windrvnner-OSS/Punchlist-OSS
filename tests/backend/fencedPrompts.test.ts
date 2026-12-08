@@ -41,3 +41,11 @@ it('puts every row of a long sheet, with its row number, in the layout prompt', 
   expect(prompt).toContain(`400: cell 400 | ${'x'.repeat(300)}`);
   expect(prompt).not.toContain('first rows');
 });
+
+it('tells the layout model what the two date fields mean and that a bare Date is decided from its cells', () => {
+  const prompt = spreadsheetLayoutPrompt('log.xlsx', [{ name: 'Log', first: 1, rows: [['Question', 'Date']] }],
+    ['received', 'responded']);
+  expect(prompt).toMatch(/"received" is the date the question was sent or raised/);
+  expect(prompt).toMatch(/"responded" the date its response was given/);
+  expect(prompt).toMatch(/says only "Date".*decide it from the cells/s);
+});

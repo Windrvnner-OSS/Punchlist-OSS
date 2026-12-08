@@ -26,5 +26,5 @@ export function validatedLayout(reply: LayoutReply | null, sheets: SheetPreview[
   const row = sheet?.rows[headerRow - sheet.first];
   if (!sheet || !row) return noTable();
   const fields = layoutFields(reply.fields, row, requested);
-  return Object.keys(fields).length ? ok({ sheet: sheet.name, headerRow, fields }) : noTable();
+  return ok({ sheet: sheet.name, headerRow, fields });
 }

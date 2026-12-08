@@ -10,7 +10,7 @@ import { isRealDate } from './model';
 import { AI_LABEL, control } from '../control';
 import { oneLine } from './whitespace';
 
-export const IMPORT_FIELDS = [['n', 'Number'], ['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'], ['priority', 'Priority'], ['response', 'Response'], ['respondedBy', 'Responded by'], ['responded', 'Date'], ['status', 'Status']] as const;
+export const IMPORT_FIELDS = [['n', 'Number'], ['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'], ['priority', 'Priority'], ['response', 'Response'], ['respondedBy', 'Responded by'], ['responded', 'Date responded'], ['status', 'Status']] as const;
 export type ImportField = typeof IMPORT_FIELDS[number][0];
 export type Mapping = Record<ImportField, number | null>;
 
@@ -29,15 +29,24 @@ export function findHeaderRow(table: string[][]): number {
   return headingRow < 0 ? 0 : headingRow;
 }
 
+/** a column heading with capitals, spaces and punctuation set aside, as the known headings are compared */
+const headingKey = (heading: string) => String(heading ?? '').toLowerCase().replace(/[^a-z#]/g, '');
+
+/**
+ * The columns headed only "Date". The heading does not say whose date it is, so suggestMapping leaves them out and the
+ * layout model settles them from the sheet's contents (`settleDateColumns` in app/transfer.ts).
+ */
+export const bareDateColumns = (columns: string[]): number[] =>
+  columns.flatMap((heading, index) => (headingKey(heading) === 'date' ? [index] : []));
+
 export function suggestMapping(columns: string[]): Mapping {
-  const norm = (c: string) => String(c ?? '').toLowerCase().replace(/[^a-z#]/g, '');
-  const find = (...keys: string[]) => { const i = columns.findIndex((c) => keys.includes(norm(c))); return i < 0 ? null : i; };
+  const find = (...keys: string[]) => { const i = columns.findIndex((c) => keys.includes(headingKey(c))); return i < 0 ? null : i; };
   return {
     n: find('#', 'no', 'number', 'num', 'q', 'qno', 'ref', 'id'), text: find('question', 'questions', 'questiontext', 'query', 'request', 'item'),
     askedBy: find('submittedby', 'from', 'firm', 'askedby', 'raisedby', 'requester', 'source'), received: find('received', 'datereceived', 'dateraised', 'raised', 'asked'),
     workstream: find('workstream', 'category', 'area', 'topic'), priority: find('priority', 'prio', 'urgency'),
     response: find('response', 'answer', 'reply', 'sponsorresponse'), respondedBy: find('respondedby', 'answeredby', 'respondent', 'responder', 'repliedby', 'responseby', 'responsefrom', 'answerby', 'answerfrom', 'replyby', 'replyfrom', 'respondingparty', 'respondingfirm', 'respondentfirm', 'responderfirm'),
-    responded: find('date', 'dateresponded', 'responded', 'dateanswered', 'answered', 'responsedate'), status: find('status', 'state'),
+    responded: find('dateresponded', 'responded', 'dateanswered', 'answered', 'responsedate'), status: find('status', 'state'),
   };
 }
 
@@ -318,7 +327,7 @@ export function responseOrigin(question: Question): string {
  * is carried as usual.
  */
 export function questionsSheet(rows: Question[]): (string | number)[][] {
-  return [['#', 'Workstream', 'Priority', 'Submitted by', 'Question', 'Received', 'Status', 'Response', 'Responded by', 'Date', 'Response origin'],
+  return [['#', 'Workstream', 'Priority', 'Submitted by', 'Question', 'Received', 'Status', 'Response', 'Responded by', 'Date responded', 'Response origin'],
     ...rows.map((q) => {
       const response = q.provenance?.origin === 'ai'
         ? withoutAbsentMarkers(q.response, q.provenance.sources)

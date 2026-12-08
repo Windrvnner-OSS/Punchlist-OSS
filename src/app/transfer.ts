@@ -13,7 +13,7 @@ import { IMPORT_FIELDS } from '../domain/importExport';
 import { type State, dealQuestions } from './state';
 import type { Question } from '../domain/model';
 import {
-  questionsSheet, findingsSheet, fitCells, suggestMapping, sameText, sameWords,
+  questionsSheet, findingsSheet, bareDateColumns, fitCells, suggestMapping, sameText, sameWords,
   type Mapping, type ImportRow,
 } from '../domain/importExport';
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
@@ -146,7 +146,7 @@ export interface ImportPreview {
   /** rows that matched nothing, and the question each could be: shown, never applied unless accepted */
   suggestions: Suggestion[];
 }
-const PREVIEW_FIELDS: [keyof Question, string][] = [['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'], ['priority', 'Priority'], ['status', 'Status'], ['response', 'Response'], ['respondedBy', 'Responded by'], ['responded', 'Date']];
+const PREVIEW_FIELDS: [keyof Question, string][] = [['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'], ['priority', 'Priority'], ['status', 'Status'], ['response', 'Response'], ['respondedBy', 'Responded by'], ['responded', 'Date responded']];
 
 /**
  * Runs the import's own plan without committing it, and reports what it would do: how many questions it adds,
@@ -237,6 +237,31 @@ function importChanges(was: Question, next: Question): ImportChange[] {
     const to = String(next[key] ?? '');
     return from === to ? [] : [{ n: next.n, field, from, to, ...(sameWords(from, to) ? { spacing: true } : {}) }];
   });
+}
+
+/** the date fields a bare "Date" heading can stand for (`bareDateColumns`) */
+const DATE_FIELDS = ['received', 'responded'] as const;
+
+/**
+ * Settle the columns headed only "Date" from the sheet's contents: the model is shown the sheet and says which of the
+ * date fields each is. Its answer is a proposal checked against the file: a field is taken only when the heading it
+ * names is a bare "Date" column of this table and the field has no column yet. The sheet and heading row stay as read.
+ */
+export async function settleDateColumns(store: Store, table: ImportTable): Promise<Result<ImportTable>> {
+  const layout = store.services.ai.layout;
+  if (!layout) return fail({ kind: 'rejected', message: 'The backend does not offer this' });
+  const shown = table.previews.filter((preview) => preview.name === table.sheet);
+  const r = await layout({ fileName: table.name, bytes: table.bytes, sheets: shown, fields: [...DATE_FIELDS] });
+  if (!r.ok) return r;
+  const bare = bareDateColumns(table.columns);
+  const mapping = { ...table.mapping };
+  for (const field of DATE_FIELDS) {
+    const said = r.value.fields?.[field];
+    const column = typeof said === 'string' ? bare.find((index) => table.columns[index].trim() === said.trim()) : undefined;
+    if (column !== undefined && mapping[field] === null) mapping[field] = column;
+  }
+  const settled = DATE_FIELDS.some((field) => mapping[field] !== table.mapping[field]);
+  return ok({ ...table, mapping, ...(settled ? { proposedByAi: true } : {}) });
 }
 
 /**

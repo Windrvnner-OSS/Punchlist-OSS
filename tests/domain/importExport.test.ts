@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
-import { prepareImport, suggestMapping, questionsSheet, findingsSheet } from '../../src/domain/importExport';
+import { bareDateColumns, prepareImport, suggestMapping, questionsSheet, findingsSheet } from '../../src/domain/importExport';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
 import { Finding, Question } from '../../src/domain/model';
@@ -76,7 +76,7 @@ describe('the stand-in\'s CSV reader and writer', () => {
 describe('suggestMapping', () => {
   it('picks up a column that names who responded, however it is headed, and never takes it for the response itself', () => {
     for (const h of ['Responded by', 'Responder', 'Respondent', 'Answered by', 'Replied by', 'Response by', 'Response from', 'Responding party', 'Respondent firm', 'RESPONDED BY', 'Responded-by']) {
-      const m = suggestMapping(['#', 'Question', 'Response', h, 'Date']);
+      const m = suggestMapping(['#', 'Question', 'Response', h, 'Date responded']);
       expect([h, m.response, m.respondedBy]).toEqual([h, 2, 3]);
       const p = prepareImport([['1', 'What is the lock-up?', '1.30x', 'Northwind Sponsor LP', '2026-11-02']], m);
       expect(p.rows[0]).toMatchObject({ response: '1.30x', respondedBy: 'Northwind Sponsor LP', responded: '2026-11-02' });
@@ -87,12 +87,12 @@ describe('suggestMapping', () => {
 
 describe('prepareImport', () => {
   it('maps columns, validates values and counts what it could not read', () => {
-    const cols = ['Number', 'Question', 'Priority', 'Status', 'Received', 'Date'];
+    const cols = ['Number', 'Question', 'Priority', 'Status', 'Received', 'Date responded'];
     const m = suggestMapping(cols);
     const p = prepareImport([['2', 'Datum', 'High', 'Closed', '2026-11-01', ''], ['', 'Coho', 'urgent', 'weird', 'Feb 31, 2026', 'April 31, 2026'], ['', '', '', '', '', '']], m);
     expect(p.rows.length).toBe(2); expect(p.skipped).toBe(1); expect(p.badDates).toBe(2); expect(p.unknownValues).toBe(2);
     // and says which, by row (the heading is row 1) and column
-    expect(p.unread).toEqual(['Row 3 Priority: urgent', 'Row 3 Status: weird', 'Row 3 Received: Feb 31, 2026', 'Row 3 Date: April 31, 2026']);
+    expect(p.unread).toEqual(['Row 3 Priority: urgent', 'Row 3 Status: weird', 'Row 3 Received: Feb 31, 2026', 'Row 3 Date responded: April 31, 2026']);
     expect(p.rows[0]).toMatchObject({ n: 2, priority: 'High', status: 'closed', received: '2026-11-01' });
     expect(p.rows[1]).toMatchObject({ n: null, priority: '', status: '', received: '', responded: '' });
   });
@@ -102,7 +102,7 @@ describe('prepareImport', () => {
       expect(prepareImport([[cell, 'Datum']], mapping).rows[0].n).toBe(expected);
     });
   it('settles a date valid both ways by context, and leaves it blank when nothing settles it', () => {
-    const m = suggestMapping(['Question', 'Received', 'Date']);
+    const m = suggestMapping(['Question', 'Received', 'Date responded']);
     const p = prepareImport([
       ['Row other date', '13.10.2026', '02.11.2026'],   // received Oct 13, so responded is Nov 2, not Feb 11
       ['Rows around', '20.10.2026', ''], ['Middle', '05.11.2026', ''], ['After', '20.11.2026', ''],   // between Oct 20 and Nov 20: Nov 5, not May 11
@@ -283,5 +283,22 @@ describe('control characters in a cell', () => {
     const m = suggestMapping(['Question', 'Received']);
     const p = prepareImport([['Datum', ' Feb 31, 2026 ']], m);
     expect(p.unread).toEqual(['Row 2 Received:  Feb 31, 2026 ']);
+  });
+});
+
+describe('a column headed only "Date"', () => {
+  it('is placed by no rule: neither received nor responded, and listed for the model to settle', () => {
+    const columns = ['No.', 'Question', 'Date', 'Answer'];
+    const mapping = suggestMapping(columns);
+    expect([mapping.received, mapping.responded]).toEqual([null, null]);
+    expect(bareDateColumns(columns)).toEqual([2]);
+    expect(bareDateColumns(['Date received', 'Date responded', ' DATE '])).toEqual([2]);
+  });
+
+  it('is never needed to read the app\'s own export back: it names the response date in full', () => {
+    const header = questionsSheet([])[0].map(String);
+    expect(header).toContain('Date responded');
+    expect(bareDateColumns(header)).toEqual([]);
+    expect(suggestMapping(header).responded).toBe(header.indexOf('Date responded'));
   });
 });

@@ -286,7 +286,9 @@ export function spreadsheetLayoutPrompt(
     + `${asData(shown.join('\n\n'))}\n\n`
     + 'Say which sheet, which row holds the headings, and which heading is which of these fields: '
     + `${fields.join(', ')}. `
-    + 'Use a heading\'s own text exactly, and leave out a field that has no heading.\n'
+    + 'Use a heading\'s own text exactly, and leave out a field that has no heading. "received" is the date the '
+    + 'question was sent or raised and "responded" the date its response was given; a heading that says only '
+    + '"Date" does not say which, so decide it from the cells under it and the other headings.\n'
     + 'Reply as JSON: {"sheet": "…", "headerRow": 6, "fields": {"text": "Question", …}}';
 }
 

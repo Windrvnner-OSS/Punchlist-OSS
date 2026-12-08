@@ -80,7 +80,8 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
     for (const f of ['excel-1900.xlsx', 'excel-1904.xlsx']) {
       const r = await codec.read(new Uint8Array(fs.readFileSync(path.join(__dirname, '../fixtures', f))), f);
       expect(r.ok && r.value.columns).toEqual(['Question', 'Received', 'Date']);
-      const p = r.ok ? prepareImport(r.value.rows, suggestMapping(r.value.columns)) : null;
+      // the fixture's third heading is a bare "Date", which only the model or the person places
+      const p = r.ok ? prepareImport(r.value.rows, { ...suggestMapping(r.value.columns), responded: 2 }) : null;
       expect(p?.rows[0]).toMatchObject({ text: 'Q epoch test', received: '2026-11-01', responded: '2026-11-02' });
     }
   }, 60_000);

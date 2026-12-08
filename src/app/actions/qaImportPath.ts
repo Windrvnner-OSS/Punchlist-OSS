@@ -2,11 +2,11 @@ import { z } from 'zod';
 import { fail, ok, rejected, type Result } from '../../domain/result';
 import { qaLogPlace } from '../../domain/qaLogPath';
 import { sameSheetName } from '../../domain/sheets';
-import type { Mapping } from '../../domain/importExport';
+import { bareDateColumns, type Mapping } from '../../domain/importExport';
 import { logTakenBy } from '../qaLog';
 import { prepareQaImport } from '../qaImport';
 import { settled } from '../settled';
-import { proposeLayout, readImportFile, type ImportTable } from '../transfer';
+import { proposeLayout, readImportFile, settleDateColumns, type ImportTable } from '../transfer';
 import { intakeSource } from '../intakeFile';
 import { importSourceName, type ImportSource } from '../importFile';
 import type { Store } from '../store';
@@ -42,6 +42,21 @@ export function qaPathRefusal(store: Store, dealId: string, path: ImportSource) 
   return logTakenBy(store, dealId, path);
 }
 
+/**
+ * What the model settles when the person chose nothing: where the table is, when no question column is recognised, and
+ * which date a column headed only "Date" holds. Either failing fails the preview with the service's own error.
+ */
+async function withModelLayout(store: Store, table: ImportTable): Promise<Result<ImportTable>> {
+  let read = table;
+  if (read.mapping.text === null) {
+    const proposal = await settled(() => proposeLayout(store, read));
+    if (!proposal.ok) return proposal;
+    read = proposal.value;
+  }
+  if (!bareDateColumns(read.columns).length) return ok(read);
+  return settled(() => settleDateColumns(store, read));
+}
+
 /** The path preview returns the exact read used to prepare its rows and associate the log later. */
 export async function readQaPath(store: Store, dealId: string, input: QaPath) {
   const file = intakeSource(input);
@@ -55,9 +70,8 @@ export async function readQaPath(store: Store, dealId: string, input: QaPath) {
   if (otherSheet || (headerRow !== undefined && table.headerRow !== headerRow)) {
     return fail(rejected('The selected worksheet or heading row is not in the file'));
   }
-  if (table.mapping.text === null && mapping === undefined && sheet === undefined && headerRow === undefined
-    && store.get().can.layout) {
-    const proposal = await settled(() => proposeLayout(store, table));
+  if (mapping === undefined && sheet === undefined && headerRow === undefined && store.get().can.layout) {
+    const proposal = await withModelLayout(store, table);
     if (!proposal.ok) return proposal;
     table = proposal.value;
   }

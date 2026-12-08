@@ -304,7 +304,7 @@ describe('a deal\'s Q&A log', () => {
   });
   // a log that writes a status or a date its own way ("Outstanding", 11/20/2026) is read in the app's terms
   it('takes in a status or date only the log changed, written its own way, as Changed and not as two versions', async () => {
-    const cols4 = ['No.', 'Question', 'Response', 'Status', 'Date'];
+    const cols4 = ['No.', 'Question', 'Response', 'Status', 'Date responded'];
     const at = (st: string, dt: string) => ({
       columns: cols4,
       cols: [0, 1, 2, 3, 4],
