@@ -226,7 +226,7 @@ it('stop host ends a share waiting for model capacity while a busy reply holds s
   expect(await Promise.race([drained, late])).toBe(true);
 });
 
-it('a share that failed well before the stop: the check ends as its stop, and keeps what the failure said', async () => {
+it('a share that failed well before the stop: the check ends as its stop and keeps what the failure said', async () => {
   const a = await room('office', new Mem());
   await deal(a.repo);
   val(await a.ai.firstPass('d1'));
