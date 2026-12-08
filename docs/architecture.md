@@ -306,7 +306,7 @@ stopped command's model calls end instead of running to their limit.
 - **`stoppable: true` on `defineAction`** (`src/app/action.ts`) runs the action under the request signal
   (`runStoppable`). A stop is reported as a stopped failure with the real reason, never as the service not reached
   (`runStoppableResult`, `src/backend/stopped.ts`).
-- **Guarded workflows** (`DraftAll`, `ApplyQaImport`) get the same scope: `stoppableReceipts`
+- **Guarded workflows** flagged `stoppable` (`DraftAll`, `ApplyQaImport`) get the same scope: `stoppableReceipts`
   (`src/app/actionConfirmation.ts`) wraps each receipt run, and `guardHostedRequest` runs the prepare phase under it.
 - **Shared work outlives its first caller.** A shared read, lookup, phrasing run or round (`previewReads`, the issues
   list attachment, the unresolved phrasing run, the folder look, automatic key information, the indexing start and
