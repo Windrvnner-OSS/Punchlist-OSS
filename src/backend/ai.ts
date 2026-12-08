@@ -5277,7 +5277,7 @@ export function nodeAi(o: AiOptions) {
       round: R.def.id, epoch: (st?.epoch ?? 0) + 1, lastRenew: nowMs(), rejoin: true,
       timer: null, running: null, ticking: false, tries: 0, left: false, began: false, shared: false,
     };
-    if (st && (merged || R.ids.has(st.round))) linkMerged(st, next);
+    if (st && (merged || R.ids.has(st.round))) linkMerged(st, next, merged);
     mine.set(dealId, next);
     await renew(dealId, R);
     if (mine.get(dealId) !== next) return;
@@ -5289,10 +5289,10 @@ export function nodeAi(o: AiOptions) {
    * A batch still out in a round merged into another writes there (#795), unless this PC slept first: then that is a
    * new epoch, as `renew` would make it, and the batch is stale.
    */
-  function linkMerged(st: Mine, next: Mine) {
+  function linkMerged(st: Mine, next: Mine, followsMerge: boolean) {
     if (nowMs() - st.lastRenew > T.lapse) st.epoch++;
     st.merged = { st: next, epoch: next.epoch };
-    carryLeave(st, next);
+    carryLeave(st, next, followsMerge);
   }
   const stopWatch = (dealId: string, only?: Mine) => stopWatching(mine, dealId, only);
   /** This PC's share of a round: batch after batch of what it owns, until it owns nothing undone. Runs in the deal's lane. */

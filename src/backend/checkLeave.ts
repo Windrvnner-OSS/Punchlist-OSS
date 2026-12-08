@@ -110,9 +110,10 @@ async function leavingKeepsShare(leave: () => Promise<void>, share: ShareFailed 
 }
 
 /** Carries what a leave needs to know from a part merged into another round on to the part in the kept round. */
-export function carryLeave(st: RoundPart, next: RoundPart): void {
+export function carryLeave(st: RoundPart, next: RoundPart, followsMerge: boolean): void {
   next.began = st.began;
-  next.shared = st.shared;
+  // a join that does not just follow the merge is another caller on this PC joining the kept round
+  next.shared = st.shared || !followsMerge;
   // a leave under way follows a merge into another round, which its watcher completes; a fresh membership in the
   // same round (another check joined while this one left) starts not left
   if (next.round !== st.round) next.left = st.left;

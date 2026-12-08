@@ -163,14 +163,14 @@ it('a round that has already ended, or a part the backend\'s close has taken, is
 it('a merge carries a left mark on to the part in the kept round, so the kept round is left too', () => {
   const st = part({ began: true, shared: false, left: true });
   const next = part({ round: 'r_0' });
-  carryLeave(st, next);
+  carryLeave(st, next, true);
   expect(next).toMatchObject({ began: true, shared: false, left: true });
 });
 
 it('a fresh membership in the same round, joined while a check leaves it, does not inherit the left mark', () => {
   const st = part({ began: true, left: true });
   const next = part();
-  carryLeave(st, next);
+  carryLeave(st, next, true);
   expect(next.left).toBe(false);
 });
 
@@ -256,4 +256,11 @@ it('a join following a merge into the round a left part is in keeps it; another 
   expect(holdsRound(part(), 'r_1', false)).toBe(true);
   expect(holdsRound(part(), 'r_2', true)).toBe(false);
   expect(holdsRound(undefined, 'r_1', true)).toBe(false);
+});
+
+it('another caller joining the kept round before this check follows the merge makes the round shared', () => {
+  const st = part({ began: true });
+  const next = part({ round: 'r_0' });
+  carryLeave(st, next, false);
+  expect(mayLeave(next)).toBe(false);
 });
