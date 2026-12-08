@@ -332,13 +332,19 @@ failed, finished drafts stay, and the next run drafts the rest. `check everythin
 waits, gives up its turn in the deal's lane when the stop comes first (`stoppableTurn`, `src/backend/laneTurn.ts`)
 and its wait for the deal's key-information lookup (`IndexedFirstPass`), without interrupting the work ahead or the
 lookup, releases its claims and busy state, and records no failed check. A stop also ends the round the check began
-(`src/backend/checkLeave.ts`): inside the share's turn in the lane, before the turn is let go, this PC marks its part
-in the round left, so the round's watcher starts no batch after the stop; then it writes the `left` line, writes the
-round off as `abandoned` when no other PC is live in it, and stops watching it. Finished batches stay recorded; the
-next check begins a new round and asks again for every item the stopped round had read. A merged round is followed
-to the round it was kept in. A round the check only joined, a round another user on this PC joined (the first pass,
-a takeover, the detached poll check), the first pass's own rounds and every round on `stop host` are not left this
-way: they carry on by themselves, and only `stop host` ends them. `index deal` and `scan docs` end only the caller's
+(`src/backend/checkLeave.ts`). Once the check's share has let go of its turn in the lane, or given the turn up before
+it came, the check marks its part in the round left before it reads the round log again (only a share that failed
+for want of a sign-in reads it once first, to time its retry); a watcher share waiting for the lane reads the log
+first, finds the part left and starts no batch. Then the check writes the `left` line, writes
+the round off as `abandoned` when no other PC is live in it and no join has taken this PC's place meanwhile, and stops
+watching it. A watcher batch already running outside the check's stop when the stop lands (the stop came while the
+check waited for the round) is not cut: it finishes and is paid for, and its result is thrown away, since the part
+has left. Finished batches stay recorded; the next check begins a new round and asks again for every item the
+stopped round had read. A merged round is followed to the round it was kept in. A round the check only joined, a
+round another user on this PC joined (the first pass, a takeover, the detached poll check), the first pass's own
+rounds and every round on `stop host` are not left this way: they carry on by themselves, and only `stop host` ends
+them before they finish. A round counts as joined by another user from that user's join on, even once that user is
+done, so the stop of the check that began it never ends it. `index deal` and `scan docs` end only the caller's
 wait; the start and the look go on.
 
 Commands that end only on `stop host` are fire-and-forget command effects, which outlive the receipt and the caller's
@@ -350,7 +356,8 @@ for the stop marks the error (`stopCut`, `src/backend/stopCut.ts`), and the fail
 (`cutByStop`, `src/backend/stopped.ts`). A provider's own failure, or a service still busy after its retries, that
 lands as the stop fires has no mark and is kept and logged as any other. The same rule holds wherever a failure might be the stop's (`endedByStop`): a suggestion check
 is marked failed, a check of everything is recorded as failed, a check share in a round the check did not begin
-waits to be tried again (a check that left the round it began returns the share's failure), a checklist
+waits to be tried again (a check that left the round it began returns the share's failure when it landed as the
+stop fired, and else the stop, with the failure as its cause), a checklist
 review keeps the failure in its preview, and an unresolved point search logs it.
 Index jobs end at a file boundary on `stop host`: the file being read finishes, earlier files stay recorded. A
 background description round also ends with the host, never with the read that queued it, and lets go of its claims
