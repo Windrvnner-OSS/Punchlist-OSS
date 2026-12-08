@@ -332,8 +332,11 @@ export interface ChecklistRow {
 export interface DealProgress {
   folders: { folder: string; files: number; read: number; copies?: number }[];
   checklist: { items: number; satisfied: number; findings: number; gaps: number; unsettled: number };
-  /** other deals whose data rooms hold most of this deal's documents, the same files by content; `docs` of this deal's are there. Most first. */
-  alsoIn?: { dealId: string; docs: number; of: number }[];
+  /**
+   * set when other deals hold more than `limits.dealOverlapPercent` of this deal's documents, the same files by
+   * content: `docs` of its `of` documents, and the deals holding them, the one with most first
+   */
+  alsoIn?: { docs: number; of: number; deals: { dealId: string; docs: number }[] };
 }
 /** What a check of everything did. `sample` is the spot check: how many of the cheap model's passes the standard model looked at, and how many it overturned. */
 /**

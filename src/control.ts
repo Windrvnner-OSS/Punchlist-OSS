@@ -402,6 +402,22 @@ const SPEC = {
       'A check of everything by the standard model is offered when more than this percent of the sample it rechecked '
       + 'was overturned (so with the shipped sample of five, one is not enough and two are).',
       0, 100),
+    dealOverlapPercent: count(10,
+      'Another deal is shown as holding documents of this one when more than this percent of this deal\'s documents '
+      + 'are also in other deals (the same file, by content, whatever its name).',
+      0, 100),
+    dealOverlapCommonIn: count(3,
+      'A document this many other deals hold is common material, such as precedent forms every deal reads, '
+      + 'and is not counted as shared.',
+      2),
+    dealOverlapLeast: count(2,
+      'The fewest shared documents that show other deals as holding documents of this one, so a single shared file '
+      + 'never does.',
+      1),
+    dealOverlapMinutes: count(10,
+      'Minutes before which the other deals holding documents of this one are worked out again, '
+      + 'when its number of documents has not changed.',
+      1),
     sameFolderSample: count(25,
       'How many of the documents recorded in a deal folder a PC reads in full, spread evenly through the folder, '
       + 'to tell whether a folder it finds is that folder. When no person is looking, the size of every document '

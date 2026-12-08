@@ -5,6 +5,7 @@ import { setup, doc, val, deal, itemsIn, Mem, type Call, OK, nth, affectedAs } f
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import { itemId } from '../../src/domain/checklist';
 import type { Repository } from '../../src/ports';
+import { control } from '../../src/control';
 
 const FA = doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement', 'lock', 'ratio'] });
 const TS = doc(2, 'Term sheet.pdf', { pages: 12, words: ['term', 'sheet', 'lock', 'ratio'] });
@@ -226,42 +227,76 @@ describe('the checklist as it stands', () => {
   });
 });
 
-describe('another deal holding this deal’s documents', () => {
-  it('names a deal whose data room holds most of this one’s files, by content, and leaves out small or partial overlaps', async () => {
-    const room = Array.from({ length: 40 }, (_, i) => doc(i + 1, `Document ${i + 1}.pdf`));
-    const recs = { d1: room, d2: [...room.slice(0, 30), doc(100, 'Only in d2.pdf')], d3: room.slice(0, 12), d4: [doc(200, 'Unrelated.pdf')] };
-    const s = setup(script, recs, { shared: new Mem(), installId: 'pc' });
-    for (const id of ['d1', 'd2', 'd3', 'd4']) await deal(s.repo, id);
-    expect(val(await s.ai.progress('d1')).alsoIn).toEqual([{ dealId: 'd2', docs: 30, of: 40 }]);   // 30 of 40; 12 of 40 is not most of them
-    expect(val(await s.ai.progress('d3')).alsoIn).toEqual([{ dealId: 'd1', docs: 12, of: 12 }, { dealId: 'd2', docs: 12, of: 12 }]);   // every one of its 12
-    expect(val(await s.ai.progress('d4')).alsoIn).toBeUndefined();
-    recs.d1 = room.slice(0, 5); recs.d3 = room.slice(0, 5);                                          // too few documents to say anything
-    expect(val(await s.ai.progress('d1')).alsoIn).toBeUndefined();
+describe('other deals holding this deal’s documents', () => {
+  const room = (count: number, from = 1) => (
+    Array.from({ length: count }, (_, i) => doc(from + i, `Document ${from + i}.pdf`))
+  );
+  const alsoOf = async (records: Record<string, ReturnType<typeof doc>[]>, id: string) => {
+    const s = setup(script, records, { shared: new Mem(), installId: 'pc' });
+    for (const each of Object.keys(records)) await deal(s.repo, each);
+    return val(await s.ai.progress(id)).alsoIn;
+  };
+  it('shows the control settings it follows', () => {
+    expect(control.limits.dealOverlapPercent).toBe(10);
+    expect(control.limits.dealOverlapCommonIn).toBe(3);
+    expect(control.limits.dealOverlapLeast).toBe(2);
   });
-  it('a folder dozens of deals read never makes them look alike, nor does a folder only two deals share', async () => {
-    const own = (k: number) => Array.from({ length: 20 }, (_, i) => doc(k * 100 + i, `Deal ${k} doc ${i}.pdf`));
-    const prec = Array.from({ length: 100 }, (_, i) => doc(10_000 + i, `Precedent ${i}.pdf`, { folder: 'precedents' }));
-    const forms = Array.from({ length: 50 }, (_, i) => doc(20_000 + i, `Form ${i}.pdf`, { folder: 'forms' }));
-    const recs: Record<string, ReturnType<typeof doc>[]> = { x1: [...own(40), ...forms], x2: [...own(41), ...forms] };
-    for (let k = 1; k <= 30; k++) recs[`d${k}`] = [...own(k), ...prec];
-    const s = setup(script, recs, { shared: new Mem(), installId: 'pc' });
-    for (const id of Object.keys(recs)) await deal(s.repo, id);
-    for (const id of ['d1', 'd2', 'd30']) expect(val(await s.ai.progress(id)).alsoIn).toBeUndefined();   // 100 of 120 in 29 other deals, all shared
-    expect(val(await s.ai.progress('x1')).alsoIn).toBeUndefined();                                   // 50 of 70 in x2, but none of x1's own folder
+  it('names the deal a copy of the data room is in, and a deal holding part of it, in both directions', async () => {
+    const all = room(40);
+    const records = { d1: all, d2: all, d3: [...all.slice(0, 30), doc(100, 'Only in d3.pdf')] };
+    expect(await alsoOf(records, 'd1')).toEqual({
+      docs: 40, of: 40, deals: [{ dealId: 'd2', docs: 40 }, { dealId: 'd3', docs: 30 }],
+    });
+    expect(await alsoOf(records, 'd3')).toEqual({
+      docs: 30, of: 31, deals: [{ dealId: 'd1', docs: 30 }, { dealId: 'd2', docs: 30 }],
+    });
   });
-  it('a small folder of the deal’s own does not hide a copy of its data room', async () => {
-    const room = Array.from({ length: 60 }, (_, i) => doc(i + 1, `Document ${i + 1}.pdf`));
-    const work = Array.from({ length: 15 }, (_, i) => doc(500 + i, `Draft ${i}.pdf`, { folder: 'work' }));
-    const s = setup(script, { d1: [...room, ...work], d2: room }, { shared: new Mem(), installId: 'pc' });
+  it('counts a document by what it holds, so a renamed copy is found', async () => {
+    const renamed = room(20).map((r) => ({ ...r, name: `Copy of ${r.name}`, rel: `Copy of ${r.rel}` }));
+    expect(await alsoOf({ d1: room(20), d2: renamed }, 'd1'))
+      .toEqual({ docs: 20, of: 20, deals: [{ dealId: 'd2', docs: 20 }] });
+  });
+  it('is not raised by one shared file, or by a share of 10 percent or less', async () => {
+    const mine = room(20);
+    expect(await alsoOf({ d1: room(5), d2: [...room(1), ...room(4, 500)] }, 'd1')).toBeUndefined();
+    expect(await alsoOf({ d1: mine, d2: [...mine.slice(0, 2), ...room(5, 500)] }, 'd1')).toBeUndefined();
+    expect(await alsoOf({ d1: mine, d2: [...mine.slice(0, 3), ...room(5, 500)] }, 'd1'))
+      .toEqual({ docs: 3, of: 20, deals: [{ dealId: 'd2', docs: 3 }] });
+  });
+  it('never counts a document three or more other deals hold, such as precedent forms every deal reads', async () => {
+    const precedents = Array.from({ length: 100 }, (_, i) => (
+      doc(10_000 + i, `Precedent ${i}.pdf`, { folder: 'precedents' })
+    ));
+    const records: Record<string, ReturnType<typeof doc>[]> = {};
+    for (let k = 1; k <= 30; k++) records[`d${k}`] = [...room(20, k * 100), ...precedents];
+    for (const id of ['d1', 'd2', 'd30']) expect(await alsoOf(records, id)).toBeUndefined();
+    const own = room(4, 900);
+    records.x1 = [...own, ...precedents];
+    records.x2 = [...own.slice(0, 2), ...room(3, 950)];
+    expect(await alsoOf(records, 'x1')).toBeUndefined();   // 2 of 104 documents
+  });
+  it('is one flag for the whole deal, naming each deal holding some of it, the one holding most first', async () => {
+    const mine = room(12);
+    const records: Record<string, ReturnType<typeof doc>[]> = { d1: mine };
+    for (let k = 0; k < 5; k++) {
+      const held = mine.slice(k * 2, k * 2 + (k === 0 ? 3 : 2));
+      records[`e${k}`] = [...held, ...room(3, 700 + k * 10)];
+    }
+    expect(await alsoOf(records, 'd1')).toEqual({
+      docs: 10, of: 12,
+      deals: [
+        { dealId: 'e0', docs: 3 }, { dealId: 'e1', docs: 2 }, { dealId: 'e2', docs: 2 },
+        { dealId: 'e3', docs: 2 }, { dealId: 'e4', docs: 2 },
+      ],
+    });
+  });
+  it('is worked out again when the deal’s documents change', async () => {
+    const all = room(20);
+    const records: Record<string, ReturnType<typeof doc>[]> = { d1: all, d2: all };
+    const s = setup(script, records, { shared: new Mem(), installId: 'pc' });
     for (const id of ['d1', 'd2']) await deal(s.repo, id);
-    expect(val(await s.ai.progress('d1')).alsoIn).toEqual([{ dealId: 'd2', docs: 60, of: 75 }]);
-  });
-  it('shows the two best at most', async () => {
-    const room = Array.from({ length: 30 }, (_, i) => doc(i + 1, `Document ${i + 1}.pdf`));
-    // each document is in two of the three others, so none is shared, and each holds 20 of the 30
-    const s = setup(script, { d1: room, d2: room.slice(0, 20), d3: room.slice(10, 30), d4: [...room.slice(0, 10), ...room.slice(20, 30)] }, { shared: new Mem(), installId: 'pc' });
-    for (const id of ['d1', 'd2', 'd3', 'd4']) await deal(s.repo, id);
-    const also = val(await s.ai.progress('d1')).alsoIn ?? [];
-    expect(also).toHaveLength(2); expect(also.every((a) => a.docs === 20 && a.of === 30)).toBe(true);
+    expect(val(await s.ai.progress('d1')).alsoIn).toBeDefined();
+    records.d1 = room(21, 900);
+    expect(val(await s.ai.progress('d1')).alsoIn).toBeUndefined();
   });
 });

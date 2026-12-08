@@ -10,11 +10,11 @@ export function mockProgress(dealId: string, folders: Folder[], rows: ChecklistR
   const copiesIn = (path: string) => Math.max(0, copyCounts?.[path] ?? 0);
   // window.__alsoIn gives the counts of this deal's documents held in other deals.
   const sharedRooms = globalThis as {
-    __alsoIn?: Record<string, { dealId: string; docs: number; of: number }[]>;
+    __alsoIn?: Record<string, { docs: number; of: number; deals: { dealId: string; docs: number }[] }>;
   };
   const alsoIn = sharedRooms.__alsoIn?.[dealId];
   return {
-    ...(alsoIn?.length ? { alsoIn } : {}),
+    ...(alsoIn ? { alsoIn } : {}),
     folders: folders.map((folder) => {
       const copies = Math.min(folder.files, copiesIn(folder.path));
       const files = folder.files - copies;
