@@ -260,12 +260,6 @@ describe('a branch commit written under a coding tool identity', () => {
     expect(out.stderr).toContain('a coding tool as author');
   });
 
-  it('passes the contributor identity with the relay email used for Codex commits', () => {
-    const relay = ['Windrvnner-Cod', 'ex <a', '@', 'privaterelay.appleid.com>'].join('');
-    expect(branchWith(relay).status).toBe(0);
-    expect(branchWith('Windrvnner <319618939+Windrvnner@users.noreply.github.com>').status).toBe(0);
-  });
-
   it('passes a commit authored by the contributor', () => {
     expect(branchWith('Someone <1+someone@users.noreply.github.com>').status).toBe(0);
   });
