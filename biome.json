@@ -42,6 +42,19 @@
   "overrides": [
     {
       "includes": [
+        "src/adapters/**",
+        "src/cli/**",
+        "src/control.ts",
+        "src/domain/**",
+        "src/ports/**",
+        "tests/ports/**"
+      ],
+      "plugins": [
+        "./scripts/grit/keep-the-error.grit"
+      ]
+    },
+    {
+      "includes": [
         "scripts/**/*.mjs",
         "tests/**/*.mjs"
       ],
