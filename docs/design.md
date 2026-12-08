@@ -67,6 +67,11 @@ Text you have not sent stays on this PC.
 
 `status` also lists each firm checklist list with who brought it in, when, and how many versions it has.
 
+A firm holds many checklist lists: one General list, and one list for each structure, sector and technology.
+`import items` and `export items` work on one list, chosen by `--layer` and, outside General, `--name`. A deal draws
+on the General list and the list its structure, sector and technology name, so up to four lists. `edit deals` sets
+them with `--product`, `--sector` and `--technology`.
+
 ## Deal memory
 
 `memory` reads every topic in the selected deal. `memory <topic>` reads one topic.
