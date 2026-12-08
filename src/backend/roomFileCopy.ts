@@ -11,6 +11,8 @@ import { pipeline } from 'node:stream/promises';
 import { docIdFor } from '../domain/documentId';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Listed } from './documents';
+import { retryWhenBusy } from './nodeFolder';
+import { makePrivateFolder, PRIVATE_FILE_MODE, temporaryFileName } from './temporaryFile.mjs';
 
 /** What a file of a run came to: its fingerprint and local copy, or why it was left out or broke the run. */
 export interface RoomBytes {
@@ -92,7 +94,7 @@ async function copyAcross(
   let side: 'room' | 'pc' | null = null;
   try {
     try {
-      await fs.promises.mkdir(path.dirname(local), { recursive: true });
+      makePrivateFolder(path.dirname(local));
     } catch (e) {
       side = 'pc';
       throw e;
@@ -100,7 +102,10 @@ async function copyAcross(
     const h = createHash('sha256');
     let n = 0;
     const from = fs.createReadStream(f.abs, { highWaterMark: 1 << 20 });
-    const to = fs.createWriteStream(local);
+    // written under a working name and moved into place when whole: a stop part way leaves no half copy under the
+    // name of a whole one
+    const staged = temporaryFileName(local);
+    const to = fs.createWriteStream(staged, { mode: PRIVATE_FILE_MODE });
     from.once('error', () => { side ??= 'room'; });
     to.once('error', () => { side ??= 'pc'; });
     const fingerprint = new Transform({
@@ -111,6 +116,12 @@ async function copyAcross(
       },
     });
     await pipeline(from, fingerprint, to);
+    try {
+      retryWhenBusy(() => fs.renameSync(staged, local));
+    } catch (e) {
+      side = 'pc';                       // the copy was read whole: it is this PC that could not keep it
+      throw e;
+    }
     const got = h.digest('hex');
     tally.bytes += n;
     tally.brought++;

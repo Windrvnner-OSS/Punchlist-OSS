@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
-import { mkdir, realpath } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
+import { makePrivateFolder } from '../backend/temporaryFile.mjs';
 import type { Duplex } from 'node:stream';
 import type { Install } from './install';
 import { listenLocal, type LocalListener } from './localSocket';
 
 /** Creates the install home because realpath requires it to exist. */
 export async function installIdentity(install: Install): Promise<string> {
-  await mkdir(install.home, { recursive: true });
+  makePrivateFolder(install.home);
   const home = await realpath(install.home);
   return createHash('sha256').update(install.platform === 'win32' ? home.toLowerCase() : home).digest('hex');
 }

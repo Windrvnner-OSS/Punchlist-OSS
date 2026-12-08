@@ -58,6 +58,7 @@ import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
+import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
 import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot, needsNativeParentTraversal, physicalFolderRoot } from './insideRoot';
@@ -215,7 +216,7 @@ const pdfName = (name: string) => (PDF.test(name) ? name : `${name}.pdf`);
 
 async function previewPdf(name: string, bytes: Uint8Array, convert?: Converter): Promise<Uint8Array> {
   if (!convert) throw new Error('No document converter is available');
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-preview-'));
+  const work = makeStagingFolder(os.tmpdir());
   try {
     const source = path.join(work, `source${shortExt(name)}`);
     fs.writeFileSync(source, bytes);
@@ -322,9 +323,8 @@ async function readIndexedBytes(file: string, record: DocRecord): Promise<Result
 }
 
 /** #1766: the verified bytes saved beside the original's name, so a conversion cannot read a later save of the file. */
-async function stageVerifiedBytes(directory: string, file: string, bytes: Uint8Array) {
-  fs.mkdirSync(directory, { recursive: true });
-  const stage = fs.mkdtempSync(path.join(directory, 'snapshot-'));
+async function stageVerifiedBytes(directory: string, file: string, bytes: Uint8Array, owner?: string) {
+  const stage = makeStagingFolder(directory, owner);
   const staged = path.join(stage, path.basename(file));
   const remove = () => fs.rmSync(stage, { recursive: true, force: true });
   try {
@@ -448,7 +448,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (!work || !out) throw new Error(`${d.name} has an id that is not a file name`);
     // #1766: The conversion and publication run in one queue, using a staging path discard cannot reach.
     if (retained) return oneConversion(() => retainDocumentPdf(out, make));
-    fs.mkdirSync(work, { recursive: true });
+    makePrivateFolder(work);
     if (fs.existsSync(out) && !info) return out;
     return oneConversion(() => make(work));
   }
@@ -1518,7 +1518,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   ): Promise<Result<void>> {
     const { docId, name, rel } = doc;
     const at = path.join(attachments, rel);
-    const { staged, remove } = await stageVerifiedBytes(path.dirname(at), at, bytes);
+    const { staged, remove } = await stageVerifiedBytes(path.dirname(at), at, bytes, o.installId);
     const writes: Parameters<WordSink['add']>[] = [];
     const index: WordSink | undefined = o.index && { add: (...args) => { writes.push(args); } };
     try {

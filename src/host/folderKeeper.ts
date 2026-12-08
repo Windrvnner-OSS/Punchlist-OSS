@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { plainReason, sameFolder, unusable } from '../backend/teamFolderFiles';
-import { replaceFile } from '../backend/temporaryFile.mjs';
+import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from '../backend/temporaryFile.mjs';
 import { fail, ok, type Result } from '../domain/result';
 import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
 
@@ -49,8 +49,8 @@ export function settingsProblem(localPath: string): string | null {
 export function saveSharedFolder(localPath: string, folder: string) {
   const file = path.join(localPath, 'settings.json');
   const now = readSettings(file);
-  fs.mkdirSync(localPath, { recursive: true });
-  replaceFile(file, JSON.stringify({ ...now, sharedFolder: folder }, null, 2));
+  makePrivateFolder(localPath);
+  replaceFile(file, JSON.stringify({ ...now, sharedFolder: folder }, null, 2), { mode: PRIVATE_FILE_MODE });
 }
 
 /** A switch is refused if the old backend is still saving at this deadline. */

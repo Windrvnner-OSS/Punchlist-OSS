@@ -1,0 +1,199 @@
+// @vitest-environment node
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { endLeftovers, holdFolder, processesUsing } from '../../src/backend/libreOfficeProfile';
+
+const roots: string[] = [];
+const children: ChildProcess[] = [];
+const scratch = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'profile-test-'));
+  roots.push(dir);
+  return path.join(dir, 'lo');
+};
+/** a pid that belonged to a process that has ended */
+const deadPid = (): number => {
+  const result = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))']);
+  if (result.error) throw result.error;
+  const pid = Number(result.stdout);
+  if (!(pid > 0)) throw new Error(`no process number came back: ${result.stderr}`);
+  return pid;
+};
+/** waits until the processes carrying the profile argument are running */
+const running = async (url: string, count: number) => {
+  const end = Date.now() + 10000;
+  while (processesUsing(url).length < count && Date.now() < end) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  expect(processesUsing(url)).toHaveLength(count);
+};
+/** a process whose command line carries `argument`, as LibreOffice's carries its profile */
+function carrying(argument: string): ChildProcess {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', argument], { stdio: 'ignore' });
+  children.push(child);
+  return child;
+}
+afterEach(() => {
+  for (const child of children.splice(0)) child.kill('SIGKILL');
+  for (const dir of roots.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+const named = (profile: string, pid: number, slot: number) => `${profile}-${pid}-${slot}`;
+
+describe('a settings folder belongs to the process named in its folder name', () => {
+  it('two runs at once get two folders and a freed folder is reused', async () => {
+    const profile = scratch();
+    const first = await holdFolder(profile);
+    const second = await holdFolder(profile);
+    expect(first.folder).toBe(named(profile, process.pid, 1));
+    expect(second.folder).toBe(named(profile, process.pid, 2));
+    first.free();
+    const again = await holdFolder(profile);
+    expect(again.folder).toBe(first.folder);
+    again.free();
+    second.free();
+  });
+
+  it('a folder of an ended process is removed and this process makes its own', async () => {
+    const profile = scratch();
+    const old = named(profile, deadPid(), 1);
+    fs.mkdirSync(path.join(old, 'user'), { recursive: true });
+    const held = await holdFolder(profile);
+    expect(held.folder).toBe(named(profile, process.pid, 1));
+    expect(fs.existsSync(old)).toBe(false);
+    held.free();
+  });
+
+  it('a folder with this process\'s number that it did not make is an earlier process\'s and is removed', async () => {
+    const profile = scratch();
+    const earlier = named(profile, process.pid, 1);
+    fs.mkdirSync(path.join(earlier, 'user'), { recursive: true });
+    fs.writeFileSync(path.join(earlier, 'user', 'old.txt'), 'old');
+    const held = await holdFolder(profile);
+    expect(held.folder).toBe(earlier);
+    expect(fs.existsSync(path.join(earlier, 'user', 'old.txt'))).toBe(false);
+    held.free();
+  });
+
+  it('a folder of a process that is still running is left alone', async () => {
+    const profile = scratch();
+    const other = carrying('x');
+    const theirs = named(profile, other.pid as number, 1);
+    fs.mkdirSync(theirs, { recursive: true });
+    const held = await holdFolder(profile);
+    expect(held.folder).toBe(named(profile, process.pid, 1));
+    expect(fs.existsSync(theirs)).toBe(true);
+    held.free();
+  });
+});
+
+describe('a folder that cannot be made', () => {
+  it('is an error, not a reason to count up for ever', async () => {
+    const profile = path.join(scratch(), 'x'.repeat(252));
+    await expect(holdFolder(profile)).rejects.toThrow(/ENAMETOOLONG/);
+  });
+});
+
+describe('runs that start together', () => {
+  it('never get one folder', async () => {
+    const profile = scratch();
+    const runs = await Promise.all([holdFolder(profile), holdFolder(profile), holdFolder(profile)]);
+    expect(new Set(runs.map((run) => run.folder)).size).toBe(3);
+    for (const run of runs) run.free();
+  });
+});
+
+describe.skipIf(process.platform !== 'linux')('leftover LibreOffice processes of an ended owner\'s folder', () => {
+  it('end before the folder is removed; other profiles\' processes are not touched', async () => {
+    const profile = scratch();
+    const old = named(profile, deadPid(), 1);
+    fs.mkdirSync(old, { recursive: true });
+    carrying(`-env:UserInstallation=${pathToFileURL(old).href}`);
+    carrying(`-env:UserInstallation=${pathToFileURL(old).href}`);
+    const unrelated = carrying(`-env:UserInstallation=${pathToFileURL(`${old}-other`).href}`);
+    await running(pathToFileURL(old).href, 2);
+    const held = await holdFolder(profile);
+    expect(unrelated.exitCode).toBeNull();
+    expect(processesUsing(pathToFileURL(old).href)).toEqual([]);
+    expect(fs.existsSync(old)).toBe(false);
+    held.free();
+  });
+
+  it('a call never removes a folder another call took while it waited for leftovers to end', async () => {
+    const profile = scratch();
+    const earlier = named(profile, process.pid, 1);
+    fs.mkdirSync(earlier, { recursive: true });
+    carrying(`-env:UserInstallation=${pathToFileURL(earlier).href}`);
+    await running(pathToFileURL(earlier).href, 1);
+    const [first, second] = await Promise.all([holdFolder(profile), holdFolder(profile)]);
+    expect(first.folder).not.toBe(second.folder);
+    expect(fs.existsSync(first.folder)).toBe(true);
+    expect(fs.existsSync(second.folder)).toBe(true);
+    first.free();
+    second.free();
+  });
+
+  it('a folder being cleaned is not handed to another call, so its new process is never killed', async () => {
+    const profile = scratch();
+    const earlier = named(profile, process.pid, 1);
+    fs.mkdirSync(earlier, { recursive: true });
+    carrying(`-env:UserInstallation=${pathToFileURL(earlier).href}`);
+    await running(pathToFileURL(earlier).href, 1);
+    let replacement: ChildProcess | undefined;
+    const cleaning = holdFolder(profile);
+    const other = holdFolder(profile).then((held) => {
+      replacement = carrying(`-env:UserInstallation=${pathToFileURL(held.folder).href}`);
+      return held;
+    });
+    const [first, second] = await Promise.all([cleaning, other]);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(replacement?.exitCode).toBeNull();
+    expect(replacement?.signalCode).toBeNull();
+    first.free();
+    second.free();
+  });
+
+  it('a folder that could not be removed is never handed out as idle', async () => {
+    const profile = scratch();
+    const stale = named(profile, process.pid, 1);
+    fs.mkdirSync(stale, { recursive: true });
+    const otherDead = named(profile, deadPid(), 1);
+    fs.mkdirSync(otherDead, { recursive: true });
+    carrying(`-env:UserInstallation=${pathToFileURL(stale).href}`);
+    carrying(`-env:UserInstallation=${pathToFileURL(otherDead).href}`);
+    await running(pathToFileURL(stale).href, 1);
+    const real = fs.rmSync;
+    const refuse = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+      if (String(target) === stale) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return real(target, options);
+    });
+    try {
+      const [first, second] = await Promise.allSettled([holdFolder(profile), holdFolder(profile)]);
+      expect(first.status).toBe('rejected');
+      if (second.status === 'fulfilled') {
+        expect(second.value.folder).not.toBe(stale);
+        second.value.free();
+      }
+    } finally {
+      refuse.mockRestore();
+    }
+  });
+
+  it('finds only processes whose command line has the exact profile argument', async () => {
+    const url = pathToFileURL(scratch()).href;
+    const exact = carrying(`-env:UserInstallation=${url}`);
+    carrying(`-env:UserInstallation=${url}-2`);
+    await running(url, 1);
+    expect(processesUsing(url)).toEqual([exact.pid]);
+  });
+
+  it('a process that cannot be ended is an error naming it and the folder', async () => {
+    const folder = scratch();
+    const stuck = carrying(`-env:UserInstallation=${pathToFileURL(folder).href}`);
+    await running(pathToFileURL(folder).href, 1);
+    await expect(endLeftovers(folder, { kill: () => undefined, waitMs: 200 }))
+      .rejects.toThrow(new RegExp(`process ${stuck.pid} did not end`));
+  });
+});
