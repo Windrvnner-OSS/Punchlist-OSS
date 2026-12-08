@@ -18,9 +18,6 @@ const serialFiles = [
   'tests/host/localSocket.test.ts',
 ];
 export default defineConfig({ envDir: false, test: { environment: 'node',
-  // A test's own deadline wins. The 5 s default sits close to idle run times (nameRule's 2,100-name pair test takes
-  // 2.6 s) and a loaded CI runner passes it, so the default is long enough that load alone never fails a test.
-  testTimeout: 30_000,
   ...(gateDir ? { cache: false, projects: [
     {
       extends: true,
