@@ -4,7 +4,7 @@
 // takes the round over, and the next check begins a fresh round. Scale: 120 items on a 2,000-question deal.
 import { afterEach, expect, it, vi } from 'vitest';
 import { withStopSignal } from '../../src/backend/signInToken';
-import { checkLines, Mem, val } from './reviewKit';
+import { checkLines, doc, Mem, val } from './reviewKit';
 import {
   checkedDeal, closeRooms, countAfter, heldCheck, ITEMS, linesOf, pause, resultsIn, room, roundsBegun, STOPPED,
 } from './checkStopKit';
@@ -86,8 +86,10 @@ it('the first pass joined the round on this PC: the stopped check leaves it to t
     const check = heldCheck(a, stop);
     await vi.waitFor(() => expect(a.model.state.held).toBe(1));
     const [round] = roundsBegun(shared).slice(-1);
+    // a document indexed since the round began starts the first pass: it joins the round and notes the document due
+    a.recs.d1.push(doc(2, 'Term sheet.pdf'));
     const pass = a.ai.firstPass('d1');
-    await pause(100);
+    await vi.waitFor(() => expect(linesOf(shared, 'due', round)).toHaveLength(1));
     stop.abort(new Error('The caller went away'));
     expect(await check).toEqual(STOPPED);
     a.model.state.hold = false;

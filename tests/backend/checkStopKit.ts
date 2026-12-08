@@ -95,8 +95,11 @@ export function countAfter(a: Room) {
   return after;
 }
 
-/** Starts a deep check under `stop` whose third model call is held, and waits for it to be held. */
-export async function heldCheck(a: Room, stop: AbortController) {
+/** What a check is asked for. */
+type CheckInput = Parameters<Room['ai']['checkAll']>[0];
+
+/** Starts a check (deep by default) under `stop` whose third model call is held, and waits for it to be held. */
+export async function heldCheck(a: Room, stop: AbortController, input: CheckInput = { dealId: 'd1', deep: true }) {
   let calls = 0;
   const answer = a.svc.script;
   a.svc.script = async (c) => {
@@ -104,7 +107,7 @@ export async function heldCheck(a: Room, stop: AbortController) {
     if (calls === 3) a.model.state.hold = true;
     return answer(c);
   };
-  const check = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  const check = withStopSignal(stop.signal, () => a.ai.checkAll(input));
   await vi.waitFor(() => expect(a.model.state.held).toBe(1));
   return check;
 }
