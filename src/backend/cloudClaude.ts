@@ -1,4 +1,5 @@
 /** Claude Messages on Bedrock Runtime and Vertex publisher models. */
+import { withoutSecrets } from '../domain/errors';
 import aws4 from 'aws4';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -172,28 +173,6 @@ function secretsOf(credential: Credential): string[] {
   let parts: unknown[] = [];
   try { parts = Object.values(JSON.parse(credential.token) as object); } catch { /* an API key is not JSON */ }
   return [credential.token, ...parts.filter((part): part is string => typeof part === 'string')].filter(Boolean);
-}
-
-/** What a service said, with the credential removed in case the service echoed the request back. */
-function withoutSecrets(text: string, secrets: string[]): string {
-  // every stretch of the text that any secret covers, overlaps joined, becomes one mask
-  const covered: [number, number][] = [];
-  for (const secret of secrets) {
-    for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1)) {
-      covered.push([at, at + secret.length]);
-    }
-  }
-  covered.sort((a, b) => a[0] - b[0]);
-  let shown = '';
-  let from = 0;
-  for (const [start, end] of covered) {
-    if (start > from) shown += text.slice(from, start);
-    if (end > from) {
-      if (start >= from) shown += '***';
-      from = end;
-    }
-  }
-  return shown + text.slice(from);
 }
 
 /** A busy reply's text for the error, without waiting longer than a model call may take for a body that stalls. */
