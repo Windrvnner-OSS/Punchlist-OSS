@@ -125,7 +125,7 @@ class CheckLoop {
   /** one turn: how the run ends, or null when it goes on to the next turn */
   private async takeTurn(turnNumber: number): Promise<Checked | null> {
     const reply = await withFewerChanges((share) => this.reply(turnNumber, share));
-    // why the last turn could not be read, when the model service or the repair said (Decision: a failure keeps its reason)
+    // why the last turn could not be read, when the service or the repair said (a failure keeps its reason)
     const why = this.conversation.unreadWhy;
     if (!reply) return this.afterFailedCorrection('failed', why ? causeOf(why) : NO_USABLE_REPLY);
     if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');

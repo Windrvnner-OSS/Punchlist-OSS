@@ -18,7 +18,8 @@ describe('replies that cannot be used', () => {
     const { failures, result } = await reword(() => '');
     expect(result.ok).toBe(false);
     expect(failures.map((line) => line.what)).toEqual(['rejected reply', 'rejected reply', 'rejected reply']);
-    expect(failures.every((line) => line.reply === '' && /^\S+ \(.+\): The reply could not be used\./.test(line.cause))).toBe(true);
+    expect(failures.every((line) => line.reply === ''
+      && /^\S+ \(.+\): The reply could not be used\./.test(line.cause))).toBe(true);
   });
 
   it('keeps the reason of an overlong reply, not only that it was refused', async () => {

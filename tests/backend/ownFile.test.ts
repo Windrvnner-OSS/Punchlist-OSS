@@ -43,7 +43,9 @@ describe('own files', () => {
     const isCheck = (c: { prompt: string }) => c.prompt.includes('Check each of these');
     // the check agent, which has no document to cite, says the item is a gap
     const isAgent = (c: { system?: string }) => !!c.system?.includes('You are checking a batch');
-    const gap = (c: { prompt: string }) => ({ items: [{ id: recordsIn(c.prompt).find((m) => m.text.startsWith("The model is audited"))!.tag, result: 'gap' }] });
+    const audited = (c: { prompt: string }) =>
+      recordsIn(c.prompt).find((m) => m.text.startsWith('The model is audited'))!;
+    const gap = (c: { prompt: string }) => ({ items: [{ id: audited(c).tag, result: 'gap' }] });
     const svc = new StandInService((c) => JSON.stringify(isAgent(c) ? gap(c) : isCheck(c) ? more : {}));
     const docs: AiDocs = {
       attachedRoom: () => 'Attachments',

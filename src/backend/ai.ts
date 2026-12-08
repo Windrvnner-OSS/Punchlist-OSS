@@ -1366,7 +1366,8 @@ export function nodeAi(o: AiOptions) {
       }
       await refuseUnusable(f, { ...input, kind: 'fix', conversation: r.conversation });
       const fixed = replyOf(f, keys);
-      if (fixed) unread(String(r.text ?? ''), 'unreadable reply (repaired)');   // the first reply, though the repair worked
+      // the first reply is kept too, though the repair worked
+      if (fixed) unread(String(r.text ?? ''), 'unreadable reply (repaired)');
       if (!fixed) {
         unread(String(r.text ?? ''), 'unreadable reply');
         return out(f, null, f.tokens ?? r.tokens, unread(String(f.text ?? ''), 'unreadable reply (after repair)'));

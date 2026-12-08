@@ -3,7 +3,8 @@ import { expect, it } from 'vitest';
 import { expectFencedEvidence, fenced } from './fence';
 import { cutOff, tooLong } from '../../src/backend/limits';
 import {
-  affectedAs, ask, deal, doc, earlierFinds, finding, itemsIn, qid, question, runState, setup, val, type Call, recordMatches
+  affectedAs, ask, deal, doc, earlierFinds, finding, itemsIn, qid, question, runState, setup, val, type Call,
+    recordMatches
 } from './reviewKit';
 
 const CREDIT = doc(1, 'Credit Agreement.docx', { summary: 'Credit margin and maturity.', keywords: ['margin'] });

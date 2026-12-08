@@ -17,7 +17,8 @@ const itemsOfCheck = (c: Call) => {
   const head = 'Check each of these checklist items against the documents.';
   if (!c.prompt.includes(head)) return [];
   const asked = c.prompt.split(head)[1].split('\n\nGive each item one')[0];
-  return [...asked.matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n(.*)\nEND DOCUMENT TEXT \1$/gm)].map((m) => ({ id: m[1], text: m[2] }));
+  return [...asked.matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n(.*)\nEND DOCUMENT TEXT \1$/gm)].map((m) => ({ id: m[1],
+    text: m[2] }));
 };
 const itemsOfAgent = (c: Call) =>
   [...c.prompt.split('\n\n').slice(1, 2)[0].matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n(.*)\nEND DOCUMENT TEXT \1$/gm)]
@@ -142,7 +143,8 @@ const REPLIES: Reply[] = [
       workstream: /"workstream": one of ([^,;]*)/.exec(c.prompt)?.[1] ?? 'Legal', same: '' })) })],
   [has('{"same": [1, 3]}'), () => ({ same: [] })],
   // an answer is taken to address the first open question it is offered, and to answer it in part
-  [has('{"question": "<an id above>" | "none"}'), (c) => ({ question: /^BEGIN DOCUMENT TEXT (q_\w+)$/m.exec(c.prompt)?.[1] ?? 'none' })],
+  [has('{"question": "<an id above>" | "none"}'),
+    (c) => ({ question: /^BEGIN DOCUMENT TEXT (q_\w+)$/m.exec(c.prompt)?.[1] ?? 'none' })],
   [has('{"verdict": "yes" | "partly" | "no"'), () => ({ verdict: 'partly', why: 'It gives the ratio only.' })],
   [has('These are the open findings on a deal.'), (c) => {
     const [id] = c.prompt.match(/\bf_[0-9A-Z]{26}\b/) ?? [];

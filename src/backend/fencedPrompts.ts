@@ -75,7 +75,8 @@ export function replyCorrection(prompt: string, previous: string, said: string):
 /** what is asked of the model to group a deal's open findings into risks; `rows` list the findings */
 export function riskGroupsPrompt(rows: { id: string; text: string }[], titleWords: number) {
   return 'These are the open findings on a deal, each with its workstream and risk rating. '
-    + `${ID_ON_MARKERS}\n${asRecords(rows)}\n\nGroup them into the deal's risks for a memo to a senior banker. A risk is one `
+    + `${ID_ON_MARKERS}\n${asRecords(rows)}\n\n`
+    + 'Group them into the deal\'s risks for a memo to a senior banker. A risk is one '
     + 'underlying problem for the deal; findings that are evidence of the same problem, or that bear on the '
     + 'same term, figure or approval, go together, even across workstreams. A finding unlike any other is a '
     + 'risk on its own. Put every finding in exactly one risk. Give each risk a short plain title of your own '

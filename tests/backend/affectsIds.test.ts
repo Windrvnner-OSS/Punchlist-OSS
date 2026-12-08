@@ -6,7 +6,8 @@ import { asRecord } from '../../src/backend/documentData';
 import { tokensOf } from '../../src/backend/limits';
 import type { DocRecord } from '../../src/backend/documents';
 import {
-  affectsShown, deal, doc, expectAskedAgainNaming, finding, itemsIn, recordsIn, Mem, OK, question, setup, val, type Call,
+  affectsShown, deal, doc, expectAskedAgainNaming, finding, itemsIn, recordsIn, Mem, OK, question, setup, val,
+    type Call,
 } from './reviewKit';
 
 const FA = doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement', 'margin'] });
@@ -172,7 +173,8 @@ async function heard(hears: (c: Call, n: number) => unknown) {
 describe('the fast model names the findings a response affects by their ids (#1162)', () => {
   it('lists each open finding by its id and asks for pairs of ids', async () => {
     const { s } = await heard(() => ({ affected: [] }));
-    expect(s.hearCalls[0].prompt).toContain(`\n${asRecord('f_1', 'Lock-up differs')}\n${asRecord('f_2', 'Hedging not approved')}\n`);
+    const both = `${asRecord('f_1', 'Lock-up differs')}\n${asRecord('f_2', 'Hedging not approved')}`;
+    expect(s.hearCalls[0].prompt).toContain(`\n${both}\n`);
     expect(s.hearCalls[0].prompt).not.toMatch(/^F\d+: /m);
     expect(s.hearCalls[0].prompt).toContain('Reply as JSON: {"affected": ["<finding id> <question id>"]}');
   });

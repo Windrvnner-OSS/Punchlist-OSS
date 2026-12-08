@@ -1,7 +1,8 @@
 // @vitest-environment node
 // Document and file text sent to a model is data, never instructions (decisions: AI and models, #1667).
 import { describe, it, expect } from 'vitest';
-import { DATA_RULE, TRANSCRIPT_PREFIX, asData, asRecord, asRecords, documentText, withDataRule } from '../../src/backend/documentData';
+import { DATA_RULE, TRANSCRIPT_PREFIX, asData, asRecord, asRecords, documentText,
+  withDataRule } from '../../src/backend/documentData';
 
 const START = /^BEGIN DOCUMENT TEXT (\S+)/;
 

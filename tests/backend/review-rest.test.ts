@@ -188,7 +188,8 @@ describe('other', () => {
     val(await s.ai.firstPass('d1'));
     expect(s.affectCalls.length).toBe(20);
     expect(Math.max(...s.affectCalls.map((c) => c.prompt.length))).toBeLessThan(60_000);
-    expect(s.affectCalls[19].prompt).toContain(`BEGIN DOCUMENT TEXT ${doc(2999, '').docId}\nvdr/10 New folder/Sub 39/Document 1999.pdf`);
+    expect(s.affectCalls[19].prompt)
+      .toContain(`BEGIN DOCUMENT TEXT ${doc(2999, '').docId}\nvdr/10 New folder/Sub 39/Document 1999.pdf`);
   });
 
   it('one cited document that cannot be sent does not stop the follow-through: the run ends, and is not repeated', async () => {

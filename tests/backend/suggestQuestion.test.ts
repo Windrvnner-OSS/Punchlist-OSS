@@ -64,8 +64,8 @@ describe('the open question an answer addresses', () => {
     const calls = s.calls.filter(isSuggest);
     expect(calls.length).toBeGreaterThan(1);
     expect(calls.flatMap(shown)).toHaveLength(2000);
-    // the markers and the id on both of them count in a part's size: parts sized by the bare text (about 58,000 characters
-    // each here) overshoot what the limit leaves room for
+    // the markers and the id on both of them count in a part's size: parts sized by the bare text (about 58,000
+    // characters each here) overshoot what the limit leaves room for
     expect(Math.max(...calls.map((c) => c.prompt.length))).toBeLessThan(40_000);
     expect(places).toHaveLength(2);
     expect(places[0] < places[1]).toBe(true);

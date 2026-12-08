@@ -7,7 +7,8 @@ import { describe, it, expect } from 'vitest';
 import { roomPath } from '../../src/backend/roomPath';
 import { tooLong, withFewerChanges, type ChangeShare } from '../../src/backend/limits';
 import {
-  setup, doc, deal, finding, itemsIn, recordsIn, OK, val, ask, sentNames, clauseChanges, wasLines, isVerifyAsk, affectedAs,
+  setup, doc, deal, finding, itemsIn, recordsIn, OK, val, ask, sentNames, clauseChanges, wasLines, isVerifyAsk,
+    affectedAs,
   type Call,
 } from './reviewKit';
 

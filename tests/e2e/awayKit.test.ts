@@ -12,7 +12,8 @@ const CHECK = `Check each of these checklist items against the documents. ${ID_O
 /** the document a check call settles an item on, with Legal D's Agreement 111 listed before Agreement 0 */
 async function citedFor(text: string): Promise<string> {
   const listing = `${DOC_D}: vdr/Legal D/Agreement 111.pdf (2 pages)\n${DOC_0}: vdr/Legal A/Agreement 0.pdf (2 pages)`;
-  const prompt = `Documents:\n${listing}\n\n${CHECK}BEGIN DOCUMENT TEXT x1\n${text}\nEND DOCUMENT TEXT x1\n\nGive each item one result. Add "where": a place.`;
+  const item = `BEGIN DOCUMENT TEXT x1\n${text}\nEND DOCUMENT TEXT x1`;
+  const prompt = `Documents:\n${listing}\n\n${CHECK}${item}\n\nGive each item one result. Add "where": a place.`;
   const reply = await model().script({ model: 'standard', prompt, files: [] });
   return JSON.parse(reply).items[0].where[0].doc;
 }

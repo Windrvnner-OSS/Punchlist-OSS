@@ -403,7 +403,10 @@ describe('limits the service sets', () => {
   it('a memo rates 150 open findings whatever the output limit, keeping each rating that came back whole', async () => {
     const s = setup(() => ({}), {}, {}); await deal(s.repo);
     for (let k = 0; k < 150; k++) await finding(s.repo, `f_${k}`, `Point ${k} differs`);
-    s.svc.script = (c) => (c.prompt.startsWith('Rate each of these open findings') ? JSON.stringify({ ratings: recordMatches(c.prompt).map((m) => ({ id: m[1], rating: 'Medium' })) }) : JSON.stringify({ paragraphs: ['A project.'] }));
+    const rated = (c: Call) => ({ ratings: recordMatches(c.prompt).map((m) => ({ id: m[1], rating: 'Medium' })) });
+    s.svc.script = (c) => JSON.stringify(
+      c.prompt.startsWith('Rate each of these open findings') ? rated(c) : { paragraphs: ['A project.'] },
+    );
     const cut = capped(s, 400, 'flagged', (p) => p.startsWith('Rate each'));
     const m = val(await s.ai.memo!('d1'));
     expect(cut.n).toBeGreaterThan(0); expect(Object.keys(m.ratings).length).toBe(150);

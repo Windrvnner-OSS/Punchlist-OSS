@@ -4,7 +4,8 @@
 import { describe, it, expect } from 'vitest';
 import type { Checklist } from '../../src/backend/ai';
 import {
-  setup, deal, finding, question, val, doc, agentReads, itemsIn, OK, sentNames, Mem, checkLines, type Call, recordMatches, recordsIn } from './reviewKit';
+  setup, deal, finding, question, val, doc, agentReads, itemsIn, OK, sentNames, Mem, checkLines, type Call,
+    recordMatches, recordsIn } from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
 import { agentThatReads, CREDIT, isRecheck, NOTICE, SOURCES, TITLE, WORDY } from './recheckFixtures';
 

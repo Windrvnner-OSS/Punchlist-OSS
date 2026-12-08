@@ -370,7 +370,8 @@ export const thingsIn = (c: Call) => thingsAsked(c).map((t) => t.tag);
 export function expectAskedAgainNaming(first: string, again: string, ...named: string[]): void {
   expect(again.startsWith(first)).toBe(true);
   const reason = again.slice(first.length);
-  const told = /^\n\nYour last reply named .+, which you were not given\. Name only the ids on the lines that open and close each item of the request\.$/;
+  const told = new RegExp('^\\n\\nYour last reply named .+, which you were not given\\. '
+    + 'Name only the ids on the lines that open and close each item of the request\\.$');
   expect(reason).not.toContain('BEGIN DOCUMENT TEXT');
   expect(reason).toMatch(told);
   for (const id of named) expect(reason).toContain(id);

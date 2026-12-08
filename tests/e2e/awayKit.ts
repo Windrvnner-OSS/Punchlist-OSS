@@ -28,7 +28,8 @@ const agreementOf = (n: number) => (n < N_DOCS ? n : 0);
 function agentFinds() {
   // runs of one check go together (parallel checks, #1996), so each keeps the items it was asked about
   const itemsOf = runState((c: Call) => {
-    const listed = [...c.prompt.matchAll(/^BEGIN DOCUMENT TEXT (\S+)\nAgreement number (\d+)/gm)].map((m) => ({ id: m[1], n: +m[2] }));
+    const rows = c.prompt.matchAll(/^BEGIN DOCUMENT TEXT (\S+)\nAgreement number (\d+)/gm);
+    const listed = [...rows].map((m) => ({ id: m[1], n: +m[2] }));
     return listed.length ? listed : undefined;
   });
   return (c: Call) => {

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, recordsIn, Mem, checkLines, agentReads, type Call, OK,
+import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, recordsIn, Mem, checkLines, agentReads,
+  type Call, OK,
   nth, heardAs } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -186,7 +187,8 @@ describe('what is recorded and shown as checked', () => {
     recs.d1 = [FA, TS, IM]; await deal(s2.repo); await finding(s2.repo, 'f_1', 'Revenue contract covers less capacity than the base case assumes', { body: ['The offtake contract covers part of the capacity only. [1]'], sources: [{ doc: IM.name, loc: 'p. 2', docId: IM.docId }] });
     val(await s2.ai.firstPass('d1')); recs.d1.push(doc(11, 'Capacity study.pdf', { words: ['capacity', 'base', 'case'] }), doc(14, 'Notice March 14.pdf', { words: [] }));
     val(await s2.ai.firstPass('d1')); const f = val(await s2.repo.get('finding', 'f_1'))!.envelope.data as any;
-    const listed = (n: number, text: string) => `BEGIN DOCUMENT TEXT ${doc(n, '').docId}\n${text}\nEND DOCUMENT TEXT ${doc(n, '').docId}`;
+    const listed = (n: number,
+      text: string) => `BEGIN DOCUMENT TEXT ${doc(n, '').docId}\n${text}\nEND DOCUMENT TEXT ${doc(n, '').docId}`;
     const study = listed(11, 'vdr/Capacity study.pdf — words: capacity, base, case');
     expect(s2.affectCalls[0].prompt).toContain(`${study}\n${listed(14, 'vdr/Notice March 14.pdf')}\n`);
     expect(sentNames(s2.verifyCalls[0])).toContain('Notice March 14.pdf');

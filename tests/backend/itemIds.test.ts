@@ -92,7 +92,8 @@ describe('phrasing names each point by its record id (#1162)', () => {
   it('tags a gap by its item id and a finding by its finding id, and keeps each question under its id', async () => {
     const { calls, out } = await phrase(() => questions([permitId, FINDING]));
     expect(calls[0].prompt).toContain(
-      `\n${asRecord(permitId, `[gap] ${PERMIT} — needed: the permit`)}\n${asRecord(FINDING, '[finding] Lock-up ratio differs')}\n`);
+      `\n${asRecord(permitId, `[gap] ${PERMIT} — needed: the permit`)}\n`
+      + `${asRecord(FINDING, '[finding] Lock-up ratio differs')}\n`);
     expect(out).toEqual(['Q1', 'Q2']);
   });
 
@@ -104,7 +105,8 @@ describe('phrasing names each point by its record id (#1162)', () => {
   });
 
   /** the ids of the points a phrase call shows */
-  const shownIn = (c: Call) => recordsIn(c.prompt).filter((r) => /^(?:i|f)_\w+$/.test(r.tag) && r.text.startsWith('[')).map((r) => r.tag);
+  const shownIn = (c: Call) => recordsIn(c.prompt).filter((r) => /^(?:i|f)_\w+$/.test(r.tag)
+    && r.text.startsWith('[')).map((r) => r.tag);
   /** a question for each point the call shows, with what `say` puts in it */
   const replyWith = (c: Call, say: (id: string) => string) =>
     ({ items: shownIn(c).map((id) => ({ id, text: say(id) })) });

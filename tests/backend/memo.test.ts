@@ -41,7 +41,8 @@ const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); re
 async function deal(repo: MemRepo) { val(await repo.transaction({ writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Project Southridge', counterparty: 'Southridge Solar', sector: 'Solar' }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id: 'd1' }] } })); }
 async function finding(repo: MemRepo, id: string, title: string, extra: object = {}, rev: number | null = null) { val(await repo.transaction({ writes: [{ kind: 'finding', id, data: { id, dealId: 'd1', title, workstream: 'Technical', status: 'open', body: ['As written. [1]'], sources: [], ...extra }, expectedRev: rev }], index: { dealId: 'd1', add: [{ kind: 'finding', id }] } })); }
 /** rate every finding the ask lists as given, by id */
-const by = (given: Record<string, string>) => (c: Call) => ({ ratings: recordMatches(c.prompt).map((m) => ({ id: m[1], rating: given[m[1]] })) });
+const by = (given: Record<string, string>) => (c: Call) => ({ ratings: recordMatches(c.prompt).map((m) => ({ id: m[1],
+  rating: given[m[1]] })) });
 
 const SCALE_FINDINGS = scaleMemoInput.findings.filter((f) => f.status === 'open');
 const UNRESOLVED = 'there are open findings with unresolved ratings';
@@ -96,7 +97,8 @@ describe('the deal memo’s ratings and summary', () => {
     expect(m.ratings).toEqual({ f_1: 'High', f_2: 'Low' });
     expect(s.rates[0].model).toBe('standard');
     expect(s.rates[0].prompt).toContain('High: Affects price, structure or whether the deal can close.');
-    expect(s.rates[0].prompt).toContain('BEGIN DOCUMENT TEXT f_1\n(Technical): Yield above the advisor’s. As written.'); expect(s.rates[0].prompt).not.toContain('Closed one');
+    expect(s.rates[0].prompt).toContain('BEGIN DOCUMENT TEXT f_1\n(Technical): Yield above the advisor’s. As written.')
+    expect(s.rates[0].prompt).not.toContain('Closed one');
     expect(m.summary).toEqual(['A solar project. The yield is above the advisor’s figure.']);
     expect(s.sums[0].prompt).toContain('Project Southridge; Southridge Solar; Solar'); expect(s.sums[0].prompt).toContain('- Yield above the advisor’s: (Technical) Yield above the advisor’s. As written.');
   });
@@ -112,7 +114,9 @@ describe('the deal memo’s ratings and summary', () => {
     // new words: rated again, and only that one
     await finding(a.repo, 'f_2', 'Two', { body: ['Rewritten. [1]'] }, 2);
     expect(val(await b.ai.memo!('d1')).ratings).toEqual({ f_1: 'High', f_2: 'Low' });
-    expect(b.rates.length).toBe(1); expect(b.rates[0].prompt).toContain('BEGIN DOCUMENT TEXT f_2\n(Technical)'); expect(b.rates[0].prompt).not.toContain('BEGIN DOCUMENT TEXT f_1\n(Technical)');
+    expect(b.rates.length).toBe(1)
+    expect(b.rates[0].prompt).toContain('BEGIN DOCUMENT TEXT f_2\n(Technical)')
+    expect(b.rates[0].prompt).not.toContain('BEGIN DOCUMENT TEXT f_1\n(Technical)');
   });
 
   it('asks again for what a reply left out or got wrong, then the thorough model, and leaves unrated what none could rate', async () => {
@@ -122,7 +126,8 @@ describe('the deal memo’s ratings and summary', () => {
     const m = val(await s.ai.memo!('d1'));
     expect(m.ratings).toEqual({ f_2: 'Medium' });
     expect(s.rates.filter((c) => !c.prompt.includes('It cannot be read as written')).map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);
-    expect(s.rates[1].prompt).toContain('BEGIN DOCUMENT TEXT f_1\n(Technical)'); expect(s.rates[1].prompt).not.toContain('BEGIN DOCUMENT TEXT f_2\n(Technical)');
+    expect(s.rates[1].prompt).toContain('BEGIN DOCUMENT TEXT f_1\n(Technical)')
+    expect(s.rates[1].prompt).not.toContain('BEGIN DOCUMENT TEXT f_2\n(Technical)');
   });
 
   it('keeps a summary as the model wrote it, whatever words it uses: the prompt alone guards against it', async () => {
@@ -178,10 +183,12 @@ describe('the deal memo’s ratings and summary', () => {
   });
 
   it('rates a deal with many findings a part at a time', async () => {
-    const s = setup((c) => ({ ratings: recordMatches(c.prompt).map((m) => ({ id: m[1], rating: 'Low' })) })); await deal(s.repo);
+    const s = setup((c) => ({ ratings: recordMatches(c.prompt).map((m) => ({ id: m[1], rating: 'Low' })) }))
+    await deal(s.repo);
     for (let k = 0; k < 45; k++) await finding(s.repo, `f_${k}`, `Finding ${k}`);
     const m = val(await s.ai.memo!('d1'));
-    expect(Object.keys(m.ratings).length).toBe(45); expect(s.rates.map((c) => recordMatches(c.prompt).length)).toEqual([40, 5]);
+    expect(Object.keys(m.ratings).length).toBe(45)
+    expect(s.rates.map((c) => recordMatches(c.prompt).length)).toEqual([40, 5]);
   });
 
   it.each([10, 25])('rates findings %i at a time, as limits.memoRateBatch says', async (batch) => {

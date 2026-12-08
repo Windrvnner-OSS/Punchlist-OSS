@@ -78,7 +78,8 @@ const RECHECK = `This finding was raised on the deal earlier. ${ID_ON_MARKERS} F
 
 /** the request to find the documents a question or a draft is answered from, for `findDocuments` */
 export const FIND_FOR = `${ID_ON_MARKERS} Find the documents that answer the request below, `
-  + 'and read them before you answer. Answer with result "ok" once you have read what it needs, "gap" when the data room has nothing on it.';
+  + 'and read them before you answer. Answer with result "ok" once you have read what it needs, '
+  + '"gap" when the data room has nothing on it.';
 
 /**
  * The documents the agent reads to answer `request` (`lead`: how it is put to the agent; by default, whether a finding

@@ -1424,7 +1424,10 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
       'The {lock-up mismatch|f_1} matters most.', 'Also {something else|f_1}.', 'A third paragraph.',
       'A fourth.', 'A fifth.', 'A sixth, with {a late one|f_200}.',
     ]);
-    expect(s.calls[0].model).toBe('standard'); expect(s.calls[0].files).toEqual([]); expect(s.calls[0].prompt).toContain('BEGIN DOCUMENT TEXT f_1\n(Legal): Lock-up differs'); expect(s.calls[0].prompt).not.toContain('Closed already');
+    expect(s.calls[0].model).toBe('standard')
+    expect(s.calls[0].files).toEqual([])
+    expect(s.calls[0].prompt).toContain('BEGIN DOCUMENT TEXT f_1\n(Legal): Lock-up differs')
+    expect(s.calls[0].prompt).not.toContain('Closed already');
     val(await s.ai.dealBrief('d1'));
     expect(s.calls).toHaveLength(1);
     val(await s.repo.transaction({ writes: [{ kind: 'finding', id: 'f_1', data: { id: 'f_1', dealId: 'd1', title: 'Lock-up differs', workstream: 'Legal', status: 'open', body: ['Rewritten.'], sources: [] }, expectedRev: 1 }] }));
@@ -2345,7 +2348,8 @@ describe('the first pass', () => {
     expect(val(await s.ai.firstPass('d1'))).toEqual({ written: [], gaps: [], unsettled: [], marked: [] });
     // the check agent takes them four at a time
     const firstTurns = s.agentCalls.filter((c) => /This is turn 1 of/.test(c.prompt));
-    expect(firstTurns.map((c) => c.prompt.match(/^BEGIN DOCUMENT TEXT m\d+$/gm)!.length)).toEqual([4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1]);
+    expect(firstTurns.map((c) => c.prompt.match(/^BEGIN DOCUMENT TEXT m\d+$/gm)!.length)).toEqual([4, 4, 4, 4, 4, 4, 4,
+      4, 4, 4, 4, 1]);
     // all 45 pass: the standard model sees only the sample (10 percent of them, at least 5, as shipped)
     expect(s.calls.map((c) => itemsIn(c).length)).toEqual([5]);
     expect(asked).toEqual([{ id: 'd1', name: 'Project Proseware', product: '', sector: '' }]);                                                        // a deal with no product or sector set says so, as empty words
@@ -2640,7 +2644,8 @@ describe('when something changes', () => {
     expect(s.affectCalls[0].prompt).toContain(notice);
     const lockUp = 'Lock-up ratio differs between the credit agreement and the term sheet';
     expect(s.affectCalls[0].prompt).toContain(`BEGIN DOCUMENT TEXT ${f1}\n${lockUp}\nEND DOCUMENT TEXT ${f1}`);
-    expect(s.affectCalls[0].prompt).toContain('BEGIN DOCUMENT TEXT i2\nPoint 2 of the finance documents is in order\nEND DOCUMENT TEXT i2');
+    expect(s.affectCalls[0].prompt)
+      .toContain('BEGIN DOCUMENT TEXT i2\nPoint 2 of the finance documents is in order\nEND DOCUMENT TEXT i2');
     // an item with a finding is the finding's business
     expect(s.affectCalls[0].prompt).not.toContain('The lock-up ratio is the same');
     // i8: no word in common with the notice, but the fast model saw the link. It still comes out satisfied, so it is
@@ -2840,7 +2845,8 @@ describe('when something changes', () => {
     const kept = 'Revenue fell, per the response to Q3; the tariff is R1.2 billion and capex R50 million. [1]';
     expect(reassessed.body).toEqual([kept]);
     const prompt = s.calls[0].prompt;
-    expect(prompt).toContain(asRecord(revenue, `How did revenue move?\nResponse to ${revenue}: Revenue fell in Q3 2026.`));
+    expect(prompt).toContain(asRecord(revenue,
+      `How did revenue move?\nResponse to ${revenue}: Revenue fell in Q3 2026.`));
     expect(prompt).not.toMatch(/^[QR]\d+:|Response to [QR]\d/m);
   });
 
@@ -2925,10 +2931,12 @@ describe('when something changes', () => {
     expect(s.hearCalls.length).toBe(1); expect(s.hearCalls[0].model).toBe('fast'); expect(s.hearCalls[0].files).toEqual([]);
     expect(s.hearCalls[0].prompt).toContain([
       asRecord('q_12', 'Which lock-up ratio was agreed?\n'
-        + 'Response to q_12 from Sponsor counsel, 2026-11-10: The agreed ratio is 1.25x; the term sheet is out of date.'),
+        + 'Response to q_12 from Sponsor counsel, 2026-11-10: '
+        + 'The agreed ratio is 1.25x; the term sheet is out of date.'),
       asRecord('q_15', 'Has the board approved the hedging?\nResponse to q_15: Not yet.'),
     ].join('\n'));
-    expect(s.hearCalls[0].prompt).toContain(`${asRecord('f_1', 'Lock-up differs')}\n${asRecord('f_2', 'Hedging not approved')}\n`);
+    const both = `${asRecord('f_1', 'Lock-up differs')}\n${asRecord('f_2', 'Hedging not approved')}`;
+    expect(s.hearCalls[0].prompt).toContain(`${both}\n`);
     expect(s.hearCalls[0].prompt).toContain('Reply as JSON: {"affected": ["<finding id> <question id>"]}');
     expect(s.hearCalls[0].prompt).not.toMatch(/Q\d|Tied to a finding|Closed already/);
     // each finding it named was looked at with its response beside it, by the fast model first; only the one that doubted went to the standard model

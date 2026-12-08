@@ -103,7 +103,10 @@ describe('reading an issues list', () => {
     expect(out.points[60].same).toEqual({ point: 25 });
     expect(out.points[141].same).toEqual({ point: 112 });
     // citation markers left out
-    expect(s.calls.filter(isSort)[0].prompt).toContain('BEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says.\nEND DOCUMENT TEXT f0');
+    expect(s.calls.filter(isSort)[0].prompt)
+      .toContain(
+        'BEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says.\nEND DOCUMENT TEXT f0',
+      );
     expect(s.calls.filter(isSort)[0].prompt).not.toContain('"title"');   // the sorter is not asked for a title
   });
   it('asks for each point in the list\'s own words, never reworded', async () => {
@@ -304,7 +307,10 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
 
   it('lists each finding by its id and asks for the id of the finding a point repeats', async () => {
     const { sorts } = await sortWith(repeats(() => ''));
-    expect(sorts[0].prompt).toContain('\nBEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says.\nEND DOCUMENT TEXT f0\nBEGIN DOCUMENT TEXT f1\n');
+    expect(sorts[0].prompt).toContain(
+      '\nBEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says.\nEND DOCUMENT TEXT f0\n'
+      + 'BEGIN DOCUMENT TEXT f1\n',
+    );
     expect(sorts[0].prompt).not.toMatch(/^F\d+: /m);
     expect(sorts[0].prompt).toContain('"same": the id of the finding, or the earlier point (P2), that raises');
   });
@@ -393,7 +399,8 @@ describe('confirming issues-list matches when findings were shown by title', () 
     async ({ retries, tries, reply }) => {
       const { r, s, confirms } = await withPairs(() => reply, retries);
       expect(r).toEqual({
-        ok: false, error: { kind: 'failed', message: UNREAD_REPLY, cause: expect.stringMatching(/^\S+ \(.+\): .*could not be used/) },
+        ok: false, error: { kind: 'failed', message: UNREAD_REPLY,
+          cause: expect.stringMatching(/^\S+ \(.+\): .*could not be used/) },
       });
       expect(confirms).toHaveLength(tries);
       expect(s.fixCalls).toEqual([]);
