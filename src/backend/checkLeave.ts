@@ -27,7 +27,7 @@ export interface LeavePort<S extends RoundPart> {
   look(dealId: string): Promise<{ v: View; ob: Observer }>;
   say(dealId: string, line: Pick<RLine, 'left'> | Pick<RLine, 'abandoned'>): Promise<unknown>;
   /** whether another PC is live in the round */
-  othersIn(dealId: string, R: RoundState, ob: Observer): boolean;
+  othersIn(dealId: string, round: RoundState, ob: Observer): boolean;
   /** stops watching the deal's round, only while `st` is still this PC's part in it */
   stopWatch(dealId: string, st: S): void;
   /** this PC's part in each deal's round now, by deal */
@@ -184,30 +184,30 @@ export async function leaveStoppedRound<S extends RoundPart>(port: LeavePort<S>,
   at.left = true;   // at once, so no batch starts after the stop; the rest waits for its turn among the changes
   await port.exclusive(dealId, async () => {
     if (port.parts.get(dealId) !== at) return;
-    const { v } = await port.look(dealId);
-    const R = v.rounds.get(at.round);
-    if (R && !R.end) await leaveRound(port, dealId, R, at);
+    const { v: roundView } = await port.look(dealId);
+    const round = roundView.rounds.get(at.round);
+    if (round && !round.end) await leaveRound(port, dealId, round, at);
     // a merge the log records is followed by the watcher, which carries the left mark to the kept round
-    else if (R?.end?.kind !== 'merged') port.stopWatch(dealId, at);
+    else if (round?.end?.kind !== 'merged') port.stopWatch(dealId, at);
   });
 }
 
 /**
- * This PC, whose part `st` is marked left, leaves the open round `R`: the `left` line, `abandoned` when no other PC is
- * live in the round to finish it, then it stops watching the round. The round's watcher does the same when it sees
- * the part left first. A join that took this PC's place has taken the round up again: nothing is written for the
+ * This PC, whose part `st` is marked left, leaves the open round `round`: the `left` line, `abandoned` when no other
+ * PC is live in the round to finish it, then it stops watching the round. The round's watcher does the same when it
+ * sees the part left first. A join that took this PC's place has taken the round up again: nothing is written for the
  * left part once it has, so the round is not written off under the join.
  */
 export async function leaveRound<S extends RoundPart>(
-  port: LeavePort<S>, dealId: string, R: RoundState, st: S,
+  port: LeavePort<S>, dealId: string, round: RoundState, st: S,
 ): Promise<void> {
   if (port.parts.get(dealId) !== st) return;
-  await port.say(dealId, { left: { round: R.def.id, pc: port.me } });
+  await port.say(dealId, { left: { round: round.def.id, pc: port.me } });
   // look again: a PC that joined while `left` was written keeps the round
-  const { v, ob: fresh } = await port.look(dealId);
-  const now = v.rounds.get(R.def.id);
+  const { v: roundView, ob: fresh } = await port.look(dealId);
+  const now = roundView.rounds.get(round.def.id);
   const open = !!now && !now.end && port.parts.get(dealId) === st;
-  if (open && !port.othersIn(dealId, now, fresh)) await port.say(dealId, { abandoned: { round: R.def.id } });
+  if (open && !port.othersIn(dealId, now, fresh)) await port.say(dealId, { abandoned: { round: round.def.id } });
   // a merge recorded meanwhile is followed by the watcher, which carries the left mark to the kept round
   if (now?.end?.kind !== 'merged') port.stopWatch(dealId, st);
 }
