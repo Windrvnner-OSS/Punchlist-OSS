@@ -12,6 +12,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { DRAFT_ENDED } from '../../src/app/draftEnded';
+import { HOST_STOPPING } from '../../src/backend/compose';
 import { currentStopSignal, tokenHolder } from '../../src/backend/signInToken';
 import { StandInService } from '../../src/backend/service';
 import type { Converter } from '../../src/backend/convert';
@@ -96,7 +97,8 @@ it('the host stop ends a waiting request and the runtime work before the host wa
   const waiting = host.accept((active) => Waiting.run(active.store, {}, 'hosted'), new AbortController().signal);
   // `stop host` waits for the replies in flight before it closes the host (src/host/main.ts), so the stop comes first
   host.stop();
-  expect((await waiting).ok).toBe(false);
+  // the request ends with the host's own reason, not a bare abort
+  expect(await waiting).toMatchObject({ ok: false, error: { message: HOST_STOPPING } });
   expect(runtime.stopping.aborted).toBe(true);
   await host.close();
 });

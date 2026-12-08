@@ -1,6 +1,6 @@
 import type { Time } from '../app/storeTime';
 import type { TokenHolder } from '../backend/signInToken';
-import { composeBackend, type Backend, type BackendOptions } from '../backend/compose';
+import { composeBackend, HOST_STOPPING, type Backend, type BackendOptions } from '../backend/compose';
 import { nodeFolder } from '../backend/nodeFolder';
 import { hostPreferences } from '../backend/hostPreferences';
 import { folderKeeper, settingsProblem } from './folderKeeper';
@@ -121,7 +121,8 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   const closing = new AbortController();
   const accept = scopedAccept(requests.accept, options.holder, closing.signal);
   const stop = () => {
-    closing.abort();
+    // the requests' stop carries the same reason as the runtime's, so a stopped command says why (#2009)
+    closing.abort(new Error(HOST_STOPPING));
     keeper.backend()?.backend.stop();
   };
   return ok<RunningHost>({
