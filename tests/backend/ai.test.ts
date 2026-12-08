@@ -3185,14 +3185,44 @@ describe('checking everything again', () => {
   }, 20000);
 });
 
+/** a minimal PDF of `pages` pages, each saying `text` and its number */
+const pdf = (text: string, pages: number) => {
+  const kids = Array.from({ length: pages }, (_, i) => `${3 + i * 2} 0 R`).join(' ');
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`];
+  for (let i = 0; i < pages; i++) {
+    const stream = `BT /F1 12 Tf 72 720 Td (${text} ${i + 1}) Tj ET`;
+    objs.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${4 + i * 2} 0 R >>`,
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    );
+  }
+  let out = '%PDF-1.4\n';
+  const at: number[] = [];
+  objs.forEach((o, i) => {
+    at.push(out.length);
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('');
+  const trailer = `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${out.length}\n%%EOF\n`;
+  return new TextEncoder().encode(`${out}xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${xref}${trailer}`);
+};
+
+/** the standard model's answer for one checklist item of the real-folder test: the lock-up item is a finding */
+const settled = (it: { tag: string; text: string }, d: (name: string) => string | undefined) => (/lock-up/.test(it.text)
+  ? {
+    id: it.tag, result: 'finding', title: 'Lock-up differs', workstream: 'Legal',
+    body: ['One says 1.25x. [1] The other 1.30x. [2]'], next: 'Ask counsel.',
+    sources: [
+      quoted({ doc: d('Credit Agreement.pdf'), page: 14 }),
+      quoted({ doc: d('Term sheet.pdf'), page: 3 }),
+    ],
+  }
+  : { id: it.tag, result: 'more', need: 'model audit report' });
+
 describe('documents and runners together, on a real folder', () => {
   it('index, first pass, ask: every citation that comes back opens, and only what was read was sent or described', async () => {
     const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
     const { nodeDocuments } = await import('../../src/backend/documents'); const { nodeFolder } = await import('../../src/backend/nodeFolder');
-    const pdf = (text: string, pages: number) => { const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${3 + i * 2} 0 R`).join(' ')}] /Count ${pages} >>`];
-      for (let i = 0; i < pages; i++) { const st = `BT /F1 12 Tf 72 720 Td (${text} ${i + 1}) Tj ET`; objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${4 + i * 2} 0 R >>`, `<< /Length ${st.length} >>\nstream\n${st}\nendstream`); }
-      let out = '%PDF-1.4\n'; const at: number[] = []; objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; }); const x = out.length;
-      return new TextEncoder().encode(out + `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`); };
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-ai-')); const vdr = path.join(root, 'vdr'); fs.mkdirSync(path.join(vdr, '01 Finance'), { recursive: true }); fs.mkdirSync(path.join(vdr, '09 Misc'));
     fs.writeFileSync(path.join(vdr, '01 Finance', 'Credit Agreement.pdf'), pdf('facility', 20)); fs.writeFileSync(path.join(vdr, '01 Finance', 'Term sheet.pdf'), pdf('term sheet', 5)); fs.writeFileSync(path.join(vdr, '09 Misc', 'Lunch menu.pdf'), pdf('menu', 1));
     let asked: string[] = [];
@@ -3215,19 +3245,7 @@ describe('documents and runners together, on a real folder', () => {
         // the lock-up item is flagged for the standard model to settle; the other passes, and is sampled (all are)
         return JSON.stringify({ items: asked.map((id) => ({ id, result: id === 'b1' ? 'finding' : 'ok', where })) });
       }
-      if (itemsIn(call).length) {
-        const items = itemsIn(call).map((it) => /lock-up/.test(it.text)
-          ? {
-            id: it.tag, result: 'finding', title: 'Lock-up differs', workstream: 'Legal',
-            body: ['One says 1.25x. [1] The other 1.30x. [2]'], next: 'Ask counsel.',
-            sources: [
-              quoted({ doc: d('Credit Agreement.pdf'), page: 14 }),
-              quoted({ doc: d('Term sheet.pdf'), page: 3 }),
-            ],
-          }
-          : { id: it.tag, result: 'more', need: 'model audit report' });
-        return JSON.stringify({ items });
-      }
+      if (itemsIn(call).length) return JSON.stringify({ items: itemsIn(call).map((it) => settled(it, d)) });
       if (isTurn(call) && isFirstTurn(call)) return JSON.stringify(searchFor('lock-up'));
       return JSON.stringify({
         text: 'It is 1.25x in the agreement. [1]',
