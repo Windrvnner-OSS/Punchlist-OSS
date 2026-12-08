@@ -115,4 +115,23 @@ describe('starting the backend', () => {
       await backend.close();
     }
   });
+
+  it('never sweeps the team folder when it is reached through a link inside the install home', async () => {
+    const theirs = put(gone(home('real-team', 'journal.jsonl')));
+    fs.symlinkSync(home('real-team'), home('team-link'));
+    const backend = composeBackend({
+      sharedPath: home('team-link'),
+      localPath: home('local'),
+      workPath: home('work'),
+      label: 'This PC',
+      user: () => 'adoe',
+      service: new StandInService(),
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(fs.existsSync(theirs)).toBe(true);
+    } finally {
+      await backend.close();
+    }
+  });
 });

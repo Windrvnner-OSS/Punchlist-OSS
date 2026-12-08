@@ -11,6 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { docIdFor } from '../domain/documentId';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Listed } from './documents';
+import { retryWhenBusy } from './nodeFolder';
 import { makePrivateFolder, PRIVATE_FILE_MODE, temporaryFileName } from './temporaryFile.mjs';
 
 /** What a file of a run came to: its fingerprint and local copy, or why it was left out or broke the run. */
@@ -115,7 +116,12 @@ async function copyAcross(
       },
     });
     await pipeline(from, fingerprint, to);
-    fs.renameSync(staged, local);
+    try {
+      retryWhenBusy(() => fs.renameSync(staged, local));
+    } catch (e) {
+      side = 'pc';                       // the copy was read whole: it is this PC that could not keep it
+      throw e;
+    }
     const got = h.digest('hex');
     tally.bytes += n;
     tally.brought++;

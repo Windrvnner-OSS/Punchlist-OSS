@@ -479,9 +479,10 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   `src/backend/temporaryFile.mjs` is the one place that does it, for every file the app keeps for itself (records, state,
   the saved sign-in, the host key, exports). Folders the app makes for itself are readable by their owner only (0700,
   files 0600; Windows applies the folder's own access rules); the shared team folder keeps the default modes because
-  the sync client owns it. An export is placed without replacing anything: linked into place, or where linking fails,
-  moved there after a check that the name is free (as git does for its object files); a stop can leave the export's
-  working file beside the destination, never a half file under the final name. Working folders for document
+  the sync client owns it. An export is placed without replacing anything: linked into place, or where linking fails
+  (FAT, some network shares), copied to a newly created name that fails if the name exists; so nothing is ever replaced,
+  and a stop leaves no half file under the final name except on a disk that cannot link. A stop can also leave the
+  export's working file beside the destination. Working folders for document
   copies come from `makeStagingFolder`, and a data room copy is written under a working name and moved into place
   whole. A working file or staging folder carries the pid of the process that made it, and when the backend starts
   `src/backend/startSweep.ts` removes those whose process is gone, in this PC's folders, the temp folder and this

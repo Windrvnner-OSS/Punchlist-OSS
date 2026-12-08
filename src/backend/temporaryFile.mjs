@@ -51,9 +51,10 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
 
 /**
  * Place a finished working file at a name nothing holds, never replacing anything: it is linked there, and where that
- * fails for any reason but the name being taken (FAT, exFAT and some network shares cannot link), it is moved there
- * after a check that the name is free, as git does for its object files. The name is never claimed with an empty file
- * first, so a stop between the steps leaves no half file under it.
+ * fails for any reason but the name being taken (FAT, exFAT and some network shares cannot link), it is copied to a
+ * newly created name (`COPYFILE_EXCL` fails if the name exists, so another file is never replaced). On such a disk a
+ * stop in the middle of the copy can leave a part of the file, but never over someone else's file; a copy that fails
+ * is removed again.
  */
 export function placeWithoutReplacing(temporary, target) {
   let linkError;
@@ -64,13 +65,11 @@ export function placeWithoutReplacing(temporary, target) {
     if (error?.code === 'EEXIST') throw error;
     linkError = error;
   }
-  if (fs.existsSync(target)) {
-    throw Object.assign(new Error(`EEXIST: file already exists, move '${target}'`), { code: 'EEXIST' });
-  }
   try {
-    fs.renameSync(temporary, target);
+    fs.copyFileSync(temporary, target, fs.constants.COPYFILE_EXCL);
   } catch (error) {
-    // the link that failed first is kept with the move that failed after it
+    if (error?.code !== 'EEXIST') fs.rmSync(target, { force: true });
+    // the link that failed first is kept with the copy that failed after it
     throw Object.assign(error, { cause: linkError });
   }
 }

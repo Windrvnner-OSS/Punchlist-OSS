@@ -68,4 +68,26 @@ describe('bringing a data room file across', () => {
     expect(fs.existsSync(path.join(into, 'Term sheet.pdf'))).toBe(false);
     expect(fs.existsSync(into) ? fs.readdirSync(into) : []).toEqual([]);
   });
+
+  it('names this PC as the end that failed when the finished copy cannot be kept', async () => {
+    vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+    });
+    const got = await bringFile(port, 'd1', room(Buffer.from('terms')), path.join(root, 'work', '0'), tally());
+    const broke = 'The working folder on this PC could not be written to.';
+    expect(got).toMatchObject({ hash: null, local: null, broke });
+  });
+
+  it('tries again when the finished copy is held for a moment', async () => {
+    const real = fs.renameSync;
+    let held = 2;
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (held-- > 0) throw Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' });
+      return real(from, to);
+    });
+    const into = path.join(root, 'work', '0');
+    const got = await bringFile(port, 'd1', room(Buffer.from('terms')), into, tally());
+    expect(got.local).toBe(path.join(into, 'Term sheet.pdf'));
+    expect(fs.readFileSync(got.local as string, 'utf8')).toBe('terms');
+  });
 });

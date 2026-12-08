@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { errorText } from '../domain/result';
@@ -20,6 +21,15 @@ export interface StartSweepOptions {
  * folder. Another PC's, a person's files and a running command's working files are never touched (`leftovers.ts`).
  * A leftover that cannot be removed is written to the failure log with its real error; the start goes on.
  */
+/** The folder as the disk has it, links resolved; as given when it is not there yet. */
+const physical = (folder: string) => {
+  try {
+    return fs.realpathSync.native(folder);
+  } catch {
+    return path.resolve(folder);
+  }
+};
+
 /** Whether `folder` is `parent` or lies inside it. */
 const inside = (folder: string, parent: string) => {
   const relative = path.relative(parent, folder);
@@ -30,14 +40,16 @@ export async function sweepAtStart(o: StartSweepOptions): Promise<void> {
   const note = (where: string, error: unknown) => {
     o.failures.record({ at: o.clock(), what: 'sweep leftovers', id: where, cause: errorText(error) });
   };
-  // the team folder holds other PCs' files: only this install's staging folders there are ever removed
-  const skip = [path.resolve(o.sharedPath)];
+  // the team folder holds other PCs' files: only this install's staging folders there are ever removed. Every path is
+  // made physical first, so a link to the team folder cannot hide it from the exclusion.
+  const skip = [physical(o.sharedPath)];
   const places: [string, Parameters<typeof sweepLeftovers>[1]][] = [
     [o.localPath, { skip }], [o.workPath, { skip }], [path.dirname(o.localPath), { depth: 2, skip }],
     [os.tmpdir(), { depth: 1 }], [path.join(o.sharedPath, 'attachments'), { owner: o.installId }],
   ];
-  for (const [folder, options] of places) {
-    if (inside(path.resolve(folder), skip[0]) && options?.owner === undefined) continue;
+  for (const [place, options] of places) {
+    const folder = physical(place);
+    if (inside(folder, skip[0]) && options?.owner === undefined) continue;
     try {
       await sweepLeftovers(folder, { ...options, report: note });
     } catch (error) {
