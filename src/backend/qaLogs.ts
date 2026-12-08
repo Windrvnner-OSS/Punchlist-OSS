@@ -289,8 +289,15 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       finally { try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* left in the temp folder */ } }
     },
     async create(req) {
-      if (!fs.existsSync(req.folder)) return fail({ kind: 'notFound', message: `The folder can’t be reached: ${req.folder}` });
-      try { return ok({ file: createLog(req.folder, req.file, req.bytes), stamp: sha256(req.bytes) }); } catch (e) { return fail({ kind: 'failed', message: `The log could not be made: ${(e as Error).message}` }); }
+      if (!fs.existsSync(req.folder)) {
+        return fail({ kind: 'notFound', message: `The folder can’t be reached: ${req.folder}` });
+      }
+      try {
+        const file = createLog(req.folder, req.file, req.bytes);
+        return ok({ file, stamp: sha256(req.bytes) });
+      } catch (e) {
+        return fail({ kind: 'failed', message: `The log could not be made: ${(e as Error).message}` });
+      }
     },
   };
 }
