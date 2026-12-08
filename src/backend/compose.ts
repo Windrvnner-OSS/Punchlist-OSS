@@ -197,7 +197,8 @@ export function composeBackend(o: BackendOptions): Backend {
   };
   const conversations = conversationLog({ shared, local, installId, user: () => person ?? o.user(), clock });
   indexedPass.start();
-  void sweepAtStart({ ...o, installId, failures, clock });   // dead-process leftovers, in the background; it never throws
+  // what a process that is gone left behind is removed in the background; the sweep never throws
+  void sweepAtStart({ ...o, installId, failures, clock });
   ai.watchDeals(); // a checklist round a PC left unfinished is picked up by another that has the deal open
 
   const backend: Backend = {

@@ -79,7 +79,10 @@ test('a move into place that fails removes the working file and says why', async
 test('a file that appears after the check is never replaced', async () => {
   const path = join(folder, 'file.xlsx');
   const real = fs.linkSync;
-  vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => { fs.writeFileSync(to, 'appeared'); return real(from, to); });
+  vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
+    fs.writeFileSync(to, 'appeared');
+    return real(from, to);
+  });
   expect(await writeFileAtPath(path, bytes)).toMatchObject({ ok: false, error: { kind: 'conflict' } });
   vi.restoreAllMocks();
   expect(await readFile(path, 'utf8')).toBe('appeared');
@@ -100,7 +103,10 @@ test('where it cannot link, nothing is at the final name until the finished file
   const path = join(folder, 'file.xlsx');
   const real = fs.renameSync; const seen: boolean[] = [];
   vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw refused('EPERM'); });
-  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => { seen.push(fs.existsSync(to)); return real(from, to); });
+  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    seen.push(fs.existsSync(to));
+    return real(from, to);
+  });
   await writeFileAtPath(path, bytes);
   vi.restoreAllMocks();
   expect(seen).toEqual([false]);
@@ -118,7 +124,10 @@ test('a stop before the move leaves the working file only: the retry is not refu
 
 test('where it cannot link, a file that appears is still never replaced', async () => {
   const path = join(folder, 'file.xlsx');
-  vi.spyOn(fs, 'linkSync').mockImplementation(() => { fs.writeFileSync(path, 'appeared'); throw refused('EPERM'); });
+  vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+    fs.writeFileSync(path, 'appeared');
+    throw refused('EPERM');
+  });
   expect(await writeFileAtPath(path, bytes)).toMatchObject({ ok: false, error: { kind: 'conflict' } });
   vi.restoreAllMocks();
   expect(await readFile(path, 'utf8')).toBe('appeared');
@@ -128,7 +137,10 @@ test('where it cannot link, a file that appears is still never replaced', async 
 test('a destination another program holds for a moment is tried again', async () => {
   const path = join(folder, 'file.xlsx');
   const real = fs.linkSync; let held = 2;
-  vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => { if (held-- > 0) throw refused('EBUSY'); return real(from, to); });
+  vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
+    if (held-- > 0) throw refused('EBUSY');
+    return real(from, to);
+  });
   expect(await writeFileAtPath(path, bytes)).toEqual({ ok: true, value: { path } });
   vi.restoreAllMocks();
   expect(await readFile(path, 'utf8')).toBe('new');

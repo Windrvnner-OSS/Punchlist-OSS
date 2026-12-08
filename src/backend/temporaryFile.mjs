@@ -11,9 +11,13 @@ export function makePrivateFolder(folder) {
   fs.mkdirSync(folder, { recursive: true, mode: PRIVATE_FOLDER_MODE });
 }
 
-/** Make a unique working filename beside the target, keeping the requested suffix. */
+/**
+ * Make a unique working filename in the target's folder, keeping the requested suffix. The name does not repeat the
+ * target's own, so a target with a very long name still has room for it; it carries the pid of the process that made
+ * it so that the next start can tell when that process is gone (`leftovers.ts`).
+ */
 export function temporaryFileName(target, extension = '.tmp') {
-  return `${target}.${process.pid}-${randomUUID()}${extension}`;
+  return path.join(path.dirname(target), `punchlist.${process.pid}-${randomUUID()}${extension}`);
 }
 
 /** Flush a unique working file beside the target before placing it there (#213, #217). */
@@ -36,22 +40,32 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
  * first, so a stop between the steps leaves no half file under it.
  */
 export function placeWithoutReplacing(temporary, target) {
+  let linkError;
   try {
     fs.linkSync(temporary, target);
     return;
   } catch (error) {
     if (error?.code === 'EEXIST') throw error;
+    linkError = error;
   }
-  if (fs.existsSync(target)) throw Object.assign(new Error(`EEXIST: file already exists, move '${target}'`), { code: 'EEXIST' });
-  fs.renameSync(temporary, target);
+  if (fs.existsSync(target)) {
+    throw Object.assign(new Error(`EEXIST: file already exists, move '${target}'`), { code: 'EEXIST' });
+  }
+  try {
+    fs.renameSync(temporary, target);
+  } catch (error) {
+    // the link that failed first is kept with the move that failed after it
+    throw Object.assign(error, { cause: linkError });
+  }
 }
 
 /**
- * A folder for working copies, made inside `parent` and named after the process that made it, so that the next start can
- * tell it was left behind by a process that is gone (`leftovers.ts`). `owner` names the install when `parent` is the
- * shared folder, where other PCs' folders are never touched.
+ * A folder for working copies, made inside `parent` and named after the process that made it, so that the next
+ * start can tell it was left behind by a process that is gone (`leftovers.ts`). `owner` names the install when
+ * `parent` is the shared folder, where other PCs' folders are never touched.
  */
 export function makeStagingFolder(parent, owner = '') {
-  fs.mkdirSync(parent, { recursive: true });
+  if (owner) fs.mkdirSync(parent, { recursive: true });
+  else makePrivateFolder(parent);
   return fs.mkdtempSync(path.join(parent, `punchlist-staging-${owner ? `${owner}.` : ''}${process.pid}-`));
 }

@@ -1,9 +1,10 @@
 // Every working folder the app makes is named so that the start-up sweep can find it when its process is gone.
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import fs from 'node:fs'; import path from 'node:path';
 
 const SRC = path.join(__dirname, '..', '..', 'src');
-/** the helper itself, and the converter whose child-process work is its own change (it still names its own folders) */
+/** the helper itself, and the converter whose child-process work is its own change (it names its own folders) */
 const ALLOWED = new Set(['backend/temporaryFile.mjs', 'backend/libreOfficeConverter.ts']);
 
 function sources(dir: string): string[] {
@@ -14,14 +15,18 @@ function sources(dir: string): string[] {
   });
 }
 
-describe('the code that writes the app\'s own files', () => {
+const read = (file: string) => fs.readFileSync(path.join(SRC, file), 'utf8');
+
+describe("the code that writes the app's own files", () => {
   it('makes working folders only through makeStagingFolder', () => {
-    const raw = sources(SRC).map((file) => path.relative(SRC, file).split(path.sep).join('/'))
+    const raw = sources(SRC)
+      .map((file) => path.relative(SRC, file).split(path.sep).join('/'))
       .filter((file) => !ALLOWED.has(file))
-      .filter((file) => /\bmkdtemp(Sync)?\(/.test(fs.readFileSync(path.join(SRC, file), 'utf8')));
+      .filter((file) => /\bmkdtemp(Sync)?\(/.test(read(file)));
     expect(raw).toEqual([]);
   });
+
   it('writes a copy of a data room file only under a working name', () => {
-    expect(fs.readFileSync(path.join(SRC, 'backend', 'roomFileCopy.ts'), 'utf8')).not.toMatch(/createWriteStream\(local\)/);
+    expect(read('backend/roomFileCopy.ts')).not.toMatch(/createWriteStream\(local\)/);
   });
 });
