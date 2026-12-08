@@ -131,12 +131,12 @@ it('names a value whose formatting keeps throwing itself, without overflowing th
   expect(errorText(loop)).toMatch(/\[object Object\] \(it could not be turned into text: \[object Object\]\)$/);
 });
 
-it('keeps the reason a reply was refused, its text and the model, and never puts the text in the cause', () => {
+it('keeps the reason a reply was refused, its text and the model, and puts neither in the cause', () => {
   const reason = ' It named ids it was not given: q_X.';
   const error = rejectedReply('m-1', '{"text":"See q_X"}', reason);
   expect(error).toMatchObject({ reason, reply: '{"text":"See q_X"}', model: 'm-1' });
-  expect(causeOf(error)).toMatch(/\(m-1\): The reply could not be used\.\s*It named ids it was not given: q_X\.$/);
-  expect(causeOf(error)).not.toContain('See q_X"');
+  expect(causeOf(error)).toMatch(/\(m-1\): The reply could not be used\.$/);
+  expect(causeOf(error)).not.toContain('q_X');
   expect(rejectedReply('m-1', 'x', true)).not.toHaveProperty('reason');
   expect(causeOf(rejectedReply('m-1', 'x', true))).toMatch(/\(m-1\): The reply could not be used\.$/);
 });
