@@ -68,9 +68,26 @@ async function shareThenWait<T>(run: CheckRun<T>): Promise<{ result: Result<T>; 
 export async function runLeaving<S extends RoundPart, T>(
   port: LeavePort<S>, dealId: string, part: S | undefined, run: CheckRun<T>,
 ): Promise<Result<T>> {
-  const { result, share } = await shareThenWait(run);
+  const { result, share } = await waitingLeaves(port, dealId, part, run);
   if (part) await leavingKeepsShare(() => leaveStoppedRound(port, dealId, part), share);
   return failedOnLeave(part, share, port.couldNot) ?? result;
+}
+
+/** Runs the check's share and wait; when they throw, the stopped check still leaves, and the throw is kept. */
+async function waitingLeaves<S extends RoundPart, T>(
+  port: LeavePort<S>, dealId: string, part: S | undefined, run: CheckRun<T>,
+) {
+  try {
+    return await shareThenWait(run);
+  } catch (error) {
+    if (!part) throw error;
+    try {
+      await leaveStoppedRound(port, dealId, part);
+    } catch (leaveError) {
+      throw new Error(`${causeOf(error)} (the leave also failed: ${causeOf(leaveError)})`, { cause: error });
+    }
+    throw error;
+  }
 }
 
 /** Runs a leave; a failure of its writes keeps the check's own failed share beside it, so neither is lost. */
