@@ -60,6 +60,9 @@ Text you have not sent stays on this PC.
 - `texts` reads every kept text in full and says whether its record changed since.
 - `discard texts <target>` removes it and returns what it removed.
 
+`status` reads the app: notices, sign-in, models and the firm's checklist lists. `status --deal <deal>` reads one deal's
+status, even when a deal is open.
+
 `status` lists notices with their numbers and actions.
 
 - `dismiss notices <number>` clears a notice, including a kept one.
@@ -119,7 +122,7 @@ refused. Read the topic again before you retry.
   Identical sections are skipped.
 - If no documents were read, it says so and writes nothing.
 - When it changes memory, `undo <undoOpId>` takes back both topic changes together.
-- To retry a failure shown in `status` for the selected deal, run `look up` again.
+- To retry a failure shown in `status --deal <deal>`, run `look up` again.
 - `look up` does not recheck the checklist. Run `check` for that.
 
 `check` checks the whole deal. `check <item>...` checks only the checklist items named by id (see `items`), again and
