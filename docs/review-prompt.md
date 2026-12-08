@@ -61,10 +61,11 @@ verdict, and no criteria in your own words.
 >    a note that carries a person and a date), or any AI-tool attribution (a co-author or session trailer, a
 >    "Requested by" header, or a link to an AI chat, session, project, or thread), in code, docs, every commit
 >    message in `git log main..HEAD`, the pull request, or issues it files or edits. Product terms and data fields
->    (`owner`, "the end user") are not attribution. The usual Git author and committer fields are allowed, and so is
->    a coding tool's plain "Generated with" footer (the tool's name, with at most a link to its product page): it
->    never blocks a merge and is not reported. A coding agent may be a commit's author, never a `Co-authored-by`
->    trailer.
+>    (`owner`, "the end user") are not attribution. A coding tool's plain "Generated with" footer (the tool's name,
+>    with at most a link to its product page) never blocks a merge and is not reported. Every commit in
+>    `git log main..HEAD` is written and committed under the contributor's identity, the Codex relay identity, or
+>    GitHub's own identity for the merge from `main`: any other author or committer is reported, because a squash
+>    merge turns it into a `Co-authored-by` trailer.
 > 6. New or changed code that is hard for a person to read, by the rules under "Readable code" in CLAUDE.md. The
 >    hints from `scripts/check-readability.mjs` help.
 > 7. A breach of the clean-contributions rule in CLAUDE.md, in new or changed text in the diff, every commit message

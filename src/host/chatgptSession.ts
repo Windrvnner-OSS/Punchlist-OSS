@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { replaceFile } from '../backend/temporaryFile.mjs';
+import { makePrivateFolder, replaceFile } from '../backend/temporaryFile.mjs';
 
 export interface ChatgptSession {
   /** `urn:uuid:` id of this PC's registration, chosen before the first sign-in and never changed */
@@ -30,7 +30,7 @@ export function fileSession(file: string, save: typeof replaceFile = replaceFile
       const before = kept;
       kept = structuredClone(session);
       try {
-        fs.mkdirSync(path.dirname(file), { recursive: true });
+        makePrivateFolder(path.dirname(file));
         save(file, JSON.stringify(session), { mode: 0o600 });
       } catch (error) {
         // Only a new token is worth keeping unsaved; a removal that failed must not look done on a retry.

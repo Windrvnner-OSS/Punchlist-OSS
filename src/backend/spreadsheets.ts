@@ -16,12 +16,13 @@ import { editCsv } from '../domain/csvEdit';
 import { decodeText } from '../domain/textEncoding';
 import { editXlsx } from './xlsxEdit';
 import { refusal } from './refusal';
+import { makeStagingFolder } from './temporaryFile.mjs';
 
 /** How many workbooks' converted cells are kept: a paged read of one file, or two being compared, never reconvert. */
 const CONVERTED_KEPT = 2;
 
 async function convertWorkbook(convert: Converter, bytes: Uint8Array, ext: string): Promise<Sheet[]> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-import-'));
+  const dir = makeStagingFolder(os.tmpdir());
   try {
     const file = path.join(dir, `import${ext}`);
     fs.writeFileSync(file, bytes);
@@ -69,7 +70,7 @@ export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
       const zip = bytes[0] === 0x50 && bytes[1] === 0x4b; const ole = bytes[0] === 0xd0 && bytes[1] === 0xcf; const rtf = new TextDecoder().decode(bytes.slice(0, 5)) === '{\\rtf';
       const fits = /\.(docx|docm|odt)$/i.test(name) ? zip : /\.doc$/i.test(name) ? ole || rtf : /\.rtf$/i.test(name) ? rtf : false;
       if (!convert.text || !fits) return fail({ kind: 'invalid', message: 'That file could not be read' });
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-list-'));
+      const dir = makeStagingFolder(os.tmpdir());
       try { const file = path.join(dir, `list${path.extname(name).toLowerCase()}`); fs.writeFileSync(file, bytes); return ok(await convert.text(file)); }
       catch (error) {
         return failedAs('invalid', 'That file could not be read', error);

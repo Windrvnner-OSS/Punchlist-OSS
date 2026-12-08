@@ -138,10 +138,11 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
 - Use the contributor's own Git identity for commits. No AI-tool trailers, "Requested by" headers, or links to an
   AI chat, session, project, or thread appear in commits, pull requests, issues, or comments. A coding tool's plain
   "Generated with" footer (the tool's name, with at most a link to its product page) is allowed and never blocks a
-  merge. A coding agent may be a commit's author but never a `Co-authored-by` trailer: GitHub adds one to a squash
-  merge for each other commit author, so a squash merge sets its own message (docs/development.md).
-  `scripts/check-attribution.mjs` (part of `npm run check`) enforces this for tracked files and the branch's commit
-  messages.
+  merge. Every commit a branch adds is written and committed under the contributor's identity, the relay identity of
+  the Codex runs, or GitHub's own identity for the merge from `main`: GitHub adds a `Co-authored-by` trailer to a
+  squash merge for each other commit author, and a trailer on `main` cannot be removed (docs/development.md).
+  `scripts/check-attribution.mjs` (part of `npm run check`) enforces this for tracked files, the branch's commit
+  messages and the identities of the branch's commits.
 
 ## Secrets and the model key
 

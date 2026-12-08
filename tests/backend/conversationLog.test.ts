@@ -190,9 +190,8 @@ describe('conversations in the synced folder', () => {
         writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Project Recovery', folders }, expectedRev: null }],
       });
       expect((await backend.docs.index('d1', folders)).ok).toBe(true);
-      await vi.waitFor(async () => expect(await backend.docs.poll('d1')).toMatchObject({
-        ok: true, value: { done: true },
-      }), { timeout: 20_000 }); // vi.waitFor gives up after 1 s by default; a loaded runner can exceed that
+      await backend.drain(); // the index run settles through the backend's own idle wait, not a deadline poll
+      expect(await backend.docs.poll('d1')).toMatchObject({ ok: true, value: { done: true } });
       const message = 'The deal record could not be read';
       const read = vi.spyOn(backend.repo, 'get');
       if (mode === 'rejected') read.mockRejectedValue(new Error(message));
