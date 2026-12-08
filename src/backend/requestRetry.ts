@@ -1,4 +1,24 @@
+import { chained } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 import { doubled } from './retry';
+
+/**
+ * A service that could not be reached, or stopped answering: it says so with `code: 'unreachable'` and keeps what the
+ * network said as its cause. Node's fetch fails with "fetch failed" and the real code (ECONNREFUSED, ENOTFOUND, a TLS
+ * fault) only in the cause, so the cause must stay on the error.
+ */
+export const unreachableError = (message: string, cause?: unknown): Error =>
+  Object.assign(cause === undefined ? new Error(message) : chained(message, cause), { code: 'unreachable' as const });
+
+/**
+ * Let go of a reply's body that is not read. A stream that already failed repeats its failure when cancelled (a
+ * TypeError), and that failure was reported when it was read; any other error is recorded.
+ */
+export function dropBody(reply: Response): void {
+  reply.body?.cancel().catch((error: unknown) => {
+    if (!(error instanceof TypeError)) noted(error, 'A reply body could not be cancelled');
+  });
+}
 
 export const REQUEST_RETRY_FIRST_MS = 1000;
 export const RETRY_AFTER_MAX_MS = 60_000;

@@ -29,9 +29,11 @@ import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 import { SERVICE, control } from '../control';
+import { expected } from '../domain/errors';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
 import {
-  busy, busyWait, credentialRefused, readTextKeepingDenial, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
+  busy, busyWait, credentialRefused, dropBody, readTextKeepingDenial, REQUEST_RETRY_FIRST_MS, retryAfterMs,
+  retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { modelGate } from './modelGate';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
@@ -64,12 +66,11 @@ interface OpenAiOptions {
   timeoutMs?: number;
 }
 
-const away = (message: string) => Object.assign(new Error(message), { code: 'unreachable' });
 type Reply = Pick<Response, 'ok' | 'status'> & { text: string };
 type Attempt =
   | { kind: 'reply'; reply: Reply }
   | { kind: 'signedOut' }
-  | { kind: 'retry'; problem: string; retryAfterMs?: number };
+  | { kind: 'retry'; problem: string; cause?: unknown; retryAfterMs?: number };
 type SkipBody = (status: number) => boolean;
 
 type RequestOptions = { skipBody?: SkipBody; inference?: boolean; report?: ReportUse };
@@ -114,7 +115,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
           if (typeof o.key !== 'string') o.key.refused(token);
           break;
         case 'retry':
-          if (tries >= maxRetries) throw away(attempt.problem);
+          if (tries >= maxRetries) throw unreachableError(attempt.problem, attempt.cause);
           await wait(tries, attempt.retryAfterMs, init.method);
           break;
       }
@@ -131,12 +132,11 @@ export function openAiService(o: OpenAiOptions): ModelService {
       response = await go(`${base}${path}`, { ...init, signal, ...(o.route ? { redirect: 'error' } : {}) });
       return await readAttempt(response, skipBody, path === '/responses', signal, report);
     } catch (e) {
-      const problem = response ? 'stopped answering' : 'could not be reached';
-      const message = `${SERVICE} ${problem}: ${(e as Error).message}`;
+      const problem = `${SERVICE} ${response ? 'stopped answering' : 'could not be reached'}`;
       if (!canRetryConnection(e, init.method ?? 'GET', signal, inference, response)) {
-        throw cutIfStopped(away(message), signal);
+        throw cutIfStopped(unreachableError(problem, e), signal);
       }
-      return { kind: 'retry', problem: message };
+      return { kind: 'retry', problem, cause: e };
     }
   }
 
@@ -145,7 +145,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   ): Promise<Attempt> {
     const { status, ok } = response;
     if (credentialRefused(status) && typeof o.key !== 'string') {
-      void response.body?.cancel().catch(() => undefined);
+      dropBody(response);
       return { kind: 'signedOut' };
     }
     const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed, signal, report) : undefined;
@@ -157,7 +157,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }
 
     const skip = skipBody?.(status);
-    if (skip) void response.body?.cancel().catch(() => undefined);
+    if (skip) dropBody(response);
     const text = skip ? '' : await readTextKeepingDenial(response);
     return { kind: 'reply', reply: { ok, status, text } };
   }
@@ -166,11 +166,21 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** the body of a response that should have succeeded; an error that says what the server said otherwise */
   function parseReply<T>(r: Reply, upload = false): T {
     const { text } = r;
-    let parsed: unknown; try { parsed = JSON.parse(text); } catch { parsed = undefined; }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      // a body that is not JSON (a proxy's page) is reported below, with its text
+      expected(error, SyntaxError);
+      parsed = undefined;
+    }
     // the status goes with the error, so that a model that refuses tools (400, 422) steps down to the next way of calling them (ai.ts)
     const err = (parsed as { error?: { message?: string; param?: string | null; code?: string | null } } | undefined)?.error;
     if (!r.ok && !upload && (err?.code === 'context_length_exceeded' || saysTooLong(r.status, err?.message ?? text.slice(0, 500)))) throw tooLong(`${SERVICE} said the request is too long: ${err?.message ?? r.status}`, r.status);
-    if (!r.ok) throw Object.assign(new Error(`${SERVICE} said ${r.status}: ${err?.message ?? text.slice(0, 200)}`), { status: r.status, param: err?.param ?? undefined });
+    if (!r.ok) {
+      const refused = new Error(`${SERVICE} said ${r.status}: ${err?.message ?? text}`);
+      throw Object.assign(refused, { status: r.status, param: err?.param ?? undefined });
+    }
     if (parsed === undefined) throw new Error(`${SERVICE} sent a reply that is not JSON`);
     return parsed as T;
   }
