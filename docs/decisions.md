@@ -688,9 +688,12 @@ decisions. Beyond it, these rules apply:
   (#2009).
 - Decision: `stop host` fires the host's stopping signal before it waits for replies, effects and background work, so
   commands still connected end and the drain completes (#2009).
-- Decision: fire-and-forget command effects (question drafts, reassessment, key-information look up) and the
-  background check round end only on `stop host`, never with their caller. Draft all's drafts are the one exception:
-  they end with the request that runs the batch. A stopped effect writes no failure (#2009).
+- Decision: fire-and-forget command effects (question drafts, reassessment, key-information look up) end only on
+  `stop host`, never with their caller. Draft all's drafts are the one exception: they end with the request that runs
+  the batch. A stopped effect writes no failure (#2009).
+- Decision: a caller's stop ends the check round its command began; a round the command only joined, a round another
+  user on the PC joined, and rounds that run on their own end only on `stop host`. The next check asks again for every
+  item the stopped round had read (#2009).
 - Decision: a failure is a stop's only when the connector or wait that saw the stop end its call marks it. A real
   outage or provider failure that lands as the stop fires is kept and logged (#2009).
 - Decision: `keep text <target> <text>` saves unsent text on this PC, `texts [target]` reads it in full with whether its
