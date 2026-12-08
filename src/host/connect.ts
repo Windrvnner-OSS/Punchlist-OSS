@@ -13,6 +13,8 @@ import type { FileGrant, FileStageReply } from './fileGrants';
 import type { Install } from './install';
 import type { StopResult } from './stopPeer';
 import { connectLocal } from './localSocket';
+import { beginStartFile, closeStartFile, startFailureText, type StartFile } from './hostLog';
+import { LATE, settledWithin } from './boundedWait';
 import { installIdentity, ownershipEndpoint } from './ownership';
 import { receivePublicHello } from './publicHello';
 import { readPublicHostKey } from './publicHostKey';
@@ -115,8 +117,17 @@ function receiveResponses(pending: Pending, onSignInWait?: () => void) {
   };
 }
 
+/** How long `stop host` waits: the host's own drain bound (`processLifecycle.ts`) and the time to hear it end. */
+const stopWaitMs = () => control.timings.modelWait + control.timings.hostStopGrace + control.timings.hostHello;
+
+/** A host that ended, or stayed silent past its own bound, before it confirmed the stop. */
+const endedUnconfirmed = (logFolder: string) => unavailable(
+  `The Punchlist host ended without confirming that it stopped; its events are in ${logFolder}, `
+  + 'in the files host.<n>.jsonl.');
+
 function catalogConnection(
-  remote: Pick<PublicHostHello, 'installId' | 'epoch'>, channel: Channel, onSignInWait?: () => void,
+  remote: Pick<PublicHostHello, 'installId' | 'epoch'>, channel: Channel, logFolder: () => string,
+  onSignInWait?: () => void,
 ): HostConnection {
   let closed = false;
   const pending: Pending = new Map();
@@ -150,10 +161,18 @@ function catalogConnection(
       confirm: (receipt, answer) => request('catalog.confirm', { receipt, answer }) as Promise<Result<ActionOutcome>>,
     },
     async stop() {
-      const result = await request('host.stop', null) as StopResult;
+      const answered = await settledWithin(request('host.stop', null) as Promise<StopResult>, stopWaitMs());
+      if (answered === LATE) {
+        close();
+        return endedUnconfirmed(logFolder());
+      }
+      // A connection that closed with no answer is a host that ended mid-stop, not an unreachable one.
+      if (!answered.ok && answered.error.kind === 'unreachable') return endedUnconfirmed(logFolder());
       // On Windows the last pipe handle must close before a new first instance can bind.
-      if (result.ok && result.value !== 'alreadyStopping') await channel.closed;
-      return result;
+      if (answered.ok && answered.value !== 'alreadyStopping') {
+        await settledWithin(channel.closed, control.timings.hostHello);
+      }
+      return answered;
     },
     close: async () => close(),
   };
@@ -190,7 +209,7 @@ async function probe(
       },
       close: () => { peer.destroy(); },
       closed,
-    }, options.onSignInWait));
+    }, () => install.places().localPath, options.onSignInWait));
   } catch (error) {
     peer.destroy();
     const code = (error as NodeJS.ErrnoException).code;
@@ -218,11 +237,21 @@ export async function launchArgs(install: Install): Promise<string[] | null> {
   }
 }
 
+/**
+ * The first message of the host, within `timings.hostStart` plus `timings.hostHello`: the host ends itself at its start
+ * time, so its own log line is written first. A host that is still silent then is told to end (SIGTERM).
+ */
 function bootstrap(child: ChildProcess): Promise<unknown> {
   // #1739: Keep late child IPC errors handled after bootstrap.
   child.on('error', () => undefined);
+  const waitMs = control.timings.hostStart + control.timings.hostHello;
   return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill();
+      error(new Error(`The Punchlist host did not say hello within ${waitMs} ms and was told to end`));
+    }, waitMs);
     const cleanup = () => {
+      clearTimeout(timer);
       child.off('message', receive);
       child.off('disconnect', lost);
       child.off('error', error);
@@ -249,30 +278,47 @@ async function stopIncompatibleChild(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = once(child, 'exit');
   child.kill();
-  await exited;
+  // The host drains before it exits, which its own bound limits; a child that outlasts it is ended.
+  if (await settledWithin(exited, stopWaitMs()) === LATE) {
+    child.kill('SIGKILL');
+    await exited;
+  }
+}
+
+/** The host's first message; a failure to get one carries what the host printed (Decision: no error is thrown away). */
+async function startedWithin(child: ChildProcess, started: StartFile) {
+  try {
+    return await bootstrap(child) as { kind: string; code?: string; message?: string };
+  } catch (error) {
+    throw new Error(startFailureText(started, errorChainText(error)));
+  }
 }
 
 async function launch(
   args: string[], endpoint: string, install: Install, local: Hello, onSignInWait?: () => void,
 ): Promise<Result<HostConnection>> {
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
+  // What the host prints from its first instruction is kept in a start file, so a start that fails shows why.
+  const started = beginStartFile(install.places().localPath, control.debug.hostLogBytes);
   const child = childProcess.fork(entry, args, {
     execArgv: [],
     // #1739: Keep the host alive when its Windows launcher exits.
     detached: true,
     windowsHide: true,
-    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    stdio: ['ignore', started.fd, started.fd, 'ipc'],
     serialization: 'advanced',
   });
+  closeStartFile(started.fd);
   child.unref();
   try {
-    const message = await bootstrap(child) as { kind: string; code?: string; message?: string };
+    const message = await startedWithin(child, started);
     if (message.kind === 'startupFailed') {
       // #1739: Only the child's ownership failure authorizes a single contender probe.
       if (message.code === 'EADDRINUSE') {
         return (await probe(endpoint, install, local.installId, { onSignInWait })) ?? busy();
       }
-      return fail({ kind: 'failed', message: message.message ?? 'The Punchlist host failed during startup.' });
+      const reason = message.message ?? 'The Punchlist host failed during startup.';
+      return fail({ kind: 'failed', message: startFailureText(started, reason) });
     }
     try {
       validateHello(message, local);

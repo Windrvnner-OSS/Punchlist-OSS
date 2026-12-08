@@ -6,7 +6,7 @@
  *   what a start prints before any of the host's code runs is kept too (the Node `detached` example).
  */
 import { randomUUID } from 'node:crypto';
-import { closeSync, openSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { causeOf } from '../backend/aiFailure';
 import { framedLine, numberedLog, type NumberedFolder } from '../backend/numberedLog';
@@ -26,8 +26,8 @@ export interface HostEventLog {
 }
 
 /**
- * The host's events. Until `own()`, they wait in memory, so a host that loses the endpoint race never writes to the
- * files the winner is adding to (`numberedLog.ts` expects one adding host at a time). A log that cannot be written
+ * The host's events. Until `own()`, they wait in memory (and go to `stderr`, the start file), so a host that loses the
+ * endpoint race never writes to the files the winner is adding to (`numberedLog.ts` expects one adding host at a time). A log that cannot be written
  * never throws: the line goes to `stderr` with the reason.
  */
 export function hostEventLog({ folder, cap, stderr, now }: EventLogOptions): HostEventLog {
@@ -44,8 +44,13 @@ export function hostEventLog({ folder, cap, stderr, now }: EventLogOptions): Hos
   return {
     event(name, detail = {}) {
       const line = JSON.stringify({ at: now(), event: name, ...detail });
-      if (owned) write(line);
-      else waiting.push(line);
+      if (owned) {
+        write(line);
+        return;
+      }
+      // Before the endpoint is owned the line also goes to the start file, as the host may end before it is written.
+      waiting.push(line);
+      stderr(`${line}\n`);
     },
     own() {
       owned = true;
@@ -126,4 +131,37 @@ export function closeStartFile(fd: number): void {
   try {
     closeSync(fd);
   } catch { /* already closed */ }
+}
+
+/** A start file the launcher opened for a host it is about to fork. */
+export interface StartFile {
+  file: string;
+  fd: number;
+  /** The folder the host log's numbered files are in. */
+  folder: string;
+}
+
+/** Make the local folder, delete the start files of hosts that are gone, and open this start's file. */
+export function beginStartFile(folder: string, cap: number): StartFile {
+  mkdirSync(folder, { recursive: true });
+  const opened = openStartFile(folder);
+  pruneStartFiles({
+    folder, cap, own: opened.file,
+    alive: (pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code === 'EPERM';
+      }
+    },
+  });
+  return { ...opened, folder };
+}
+
+/** A start failure's message, with what the host printed and where its events are kept (nothing is dropped). */
+export function startFailureText(started: StartFile, message: string): string {
+  const printed = startFileText(started.file).trim();
+  const shown = printed === '' ? '' : `\nThe host printed (${started.file}):\n${printed}`;
+  return `${message}${shown}\nThe host's events are in ${started.folder}, in the files host.<n>.jsonl.`;
 }

@@ -1,0 +1,124 @@
+// @vitest-environment node
+// What the program that starts the host shows when the start goes wrong (the host process lifecycle): the host's own
+// output is kept in a start file and quoted, and a host that never becomes ready ends itself.
+import childProcess from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
+import type { Plugin } from 'vite';
+import { resultValue } from '../../src/domain/result';
+import { saveSharedFolder } from '../../src/host/folderKeeper';
+import { resolveInstall } from '../../src/host/install';
+import type { connectOrStart } from '../../src/host/connect';
+import { buildHostFixture } from './buildHostFixture';
+import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
+import { normalizeFixtureSource, replaceFixtureSource as replace } from './fixtureSource';
+import { processTimeout } from './hostLifecycleHarness';
+
+/** The start time is its five-second least here, as the hello time is in the other launch tests. */
+function shortStartPlugin(): Plugin {
+  return {
+    name: 'short-host-start',
+    enforce: 'pre',
+    transform(source, id) {
+      if (id.endsWith('/src/control.ts')) {
+        return replace(normalizeFixtureSource(source), 'hostStart: time(\n      2 * MINUTE', 'hostStart: time(\n      5 * SECOND');
+      }
+      if (!id.endsWith('/src/host/main.ts')) return;
+      return replace(normalizeFixtureSource(source), 'lifecycle.begin();', `lifecycle.begin();
+        if (process.env.PUNCHLIST_TEST_NOISE) {
+          process.stderr.write('native module failed to load: libexample.so\\n');
+          process.exit(3);
+        }
+        if (process.env.PUNCHLIST_TEST_HANG) await new Promise(() => setInterval(() => undefined, 1000));`);
+    },
+  };
+}
+
+/** A drain that never ends, and a stop time of eleven seconds (the least `modelWait`, ten, plus a one-second grace). */
+function stuckDrainPlugin(): Plugin {
+  return {
+    name: 'stuck-host-drain',
+    enforce: 'pre',
+    transform(source, id) {
+      if (id.endsWith('/src/control.ts')) {
+        const text = normalizeFixtureSource(source);
+        const grace = replace(text, 'hostStopGrace: time(\n      30 * SECOND', 'hostStopGrace: time(\n      1 * SECOND');
+        return replace(grace, 'modelWait: time(\n      2 * MINUTE', 'modelWait: time(\n      10 * SECOND');
+      }
+      if (!id.endsWith('/src/host/hostTeardown.ts')) return;
+      return replace(normalizeFixtureSource(source), "step('closing the folder runtime');", `step('closing the folder runtime');
+    if (process.env.PUNCHLIST_TEST_STUCK_DRAIN) await new Promise(() => setInterval(() => undefined, 1000));`);
+    },
+  };
+}
+
+let output: string;
+let start: typeof connectOrStart;
+const roots: string[] = [];
+beforeAll(async () => {
+  await fs.mkdir('out', { recursive: true });
+  output = await fs.mkdtemp(path.resolve('out/host-launch-'));
+  await buildHostFixture(output, [hostConnectFixturePlugin(true), shortStartPlugin(), stuckDrainPlugin()]);
+  start = (await import(/* @vite-ignore */ pathToFileURL(path.join(output, 'connect.mjs')).href)).connectOrStart;
+}, 60_000);
+afterAll(async () => {
+  if (output) await fs.rm(output, { recursive: true, force: true });
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
+});
+
+async function fixture(env: Record<string, string>) {
+  const fork = childProcess.fork;
+  vi.spyOn(childProcess, 'fork').mockImplementation((file, args, options) =>
+    fork(file, args, { ...options, env: { ...process.env, ...env } }));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'punchlist-launch-'));
+  roots.push(root);
+  const soffice = path.join(root, 'soffice');
+  await fs.writeFile(soffice, '');
+  const shared = path.join(root, 'shared');
+  await fs.mkdir(shared);
+  const install = { ...resolveInstall({ appData: root, env: {} }), soffice: () => soffice };
+  saveSharedFolder(install.places().localPath, shared);
+  return install;
+}
+
+const startFiles = (localPath: string) => readdirSync(localPath).filter((name) => name.startsWith('host-start.'));
+
+test('a host that dies before its own code runs: the failure quotes what it printed and names the folder', async () => {
+  const install = await fixture({ PUNCHLIST_TEST_NOISE: '1' });
+  const result = await start(install);
+  expect(result.ok).toBe(false);
+  const text = JSON.stringify(result);
+  expect(text).toContain('native module failed to load: libexample.so');
+  expect(text).toContain(install.places().localPath);
+  expect(startFiles(install.places().localPath)).toHaveLength(1);
+}, processTimeout);
+
+test('a host that never becomes ready ends itself at the start time, and the failure says so', async () => {
+  const install = await fixture({ PUNCHLIST_TEST_HANG: '1' });
+  const began = Date.now();
+  const result = await start(install);
+  expect(result.ok).toBe(false);
+  expect(JSON.stringify(result)).toContain('startTimeout');
+  expect(Date.now() - began).toBeLessThan(30_000);
+  // Nothing was owned, so the events went to the start file and not to the shared event log
+  expect(existsSync(path.join(install.places().localPath, 'host.1.jsonl'))).toBe(false);
+}, processTimeout);
+
+test('a drain that never ends is abandoned at the stop time, and stop host says the host ended without confirming', async () => {
+  const install = await fixture({ PUNCHLIST_TEST_STUCK_DRAIN: '1' });
+  const connection = resultValue(await start(install));
+  const stopped = await connection.stop();
+  expect(stopped.ok).toBe(false);
+  expect(JSON.stringify(stopped)).toContain('ended without confirming');
+  expect(JSON.stringify(stopped)).toContain(install.places().localPath);
+  const events = readFileSync(path.join(install.places().localPath, 'host.1.jsonl'), 'utf8');
+  expect(events).toContain('"event":"stopTimeout"');
+  expect(events).toContain('closing the folder runtime');
+}, processTimeout);

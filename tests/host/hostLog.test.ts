@@ -30,10 +30,12 @@ describe('the framed line', () => {
 describe('the host event log', () => {
   it('holds events in memory until the host owns the endpoint, then writes them in order', () => {
     const folder = memoryFolder();
-    const log = hostEventLog({ folder, cap: () => 20_000, stderr: () => undefined, now: () => '2026-12-08T20:00:00Z' });
+    const written: string[] = [];
+    const log = hostEventLog({ folder, cap: () => 20_000, stderr: (text) => written.push(text), now: () => '2026-12-08T20:00:00Z' });
     log.event('start', { pid: 1 });
     log.event('ready');
     expect(folder.files.size).toBe(0);
+    expect(written.join('')).toContain('"event":"start"');
     log.own();
     log.event('signal', { signal: 'SIGTERM' });
     expect(lines(folder, 'host.1.jsonl').map((line) => line.event)).toEqual(['start', 'ready', 'signal']);
