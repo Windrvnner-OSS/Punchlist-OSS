@@ -11,11 +11,14 @@ import { waitUnlessStopped } from '../../backend/stopped';
 /** Indexing starts only on a deal being indexed; a ready deal finds its new documents by a look. */
 const NOT_INDEXING = 'The deal is not being indexed; new documents in a ready deal are found with LookForNewDocuments';
 
-/** The start of the run: a start that throws is a failed result; `undefined` means the deal went while asked. */
+/**
+ * The start of the run: a start that throws is a failed result; `undefined` means the deal went while asked. #2009:
+ * the start and the run it makes outlive the caller, so they take only the host's stop.
+ */
 async function startRun(store: Store, dealId: string, folders: Folder[]): Promise<Result<unknown>> {
-  return settled(async () => (await beginIndexing(
+  return store.detached(() => settled(async () => (await beginIndexing(
     store, dealId, folders, () => store.get().deals[dealId]?.stage === 'indexing',
-  )) ?? ok(undefined));
+  )) ?? ok(undefined)));
 }
 
 const indexDealInput = z.object({

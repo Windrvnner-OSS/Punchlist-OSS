@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { CreateDeal } from '../../src/app/commands/deals';
+import { currentStopSignal } from '../../src/backend/signInToken';
 import { ok } from '../../src/domain/result';
 import { make } from './dealKit';
 import { inRequest } from './stopStandIn';
@@ -14,8 +15,8 @@ const FOLDERS = Array.from({ length: 40 }, (_, i) => ({
 }));
 const STOPPED = { ok: false, error: { kind: 'failed', message: 'The connection closed' } };
 
-async function dealWithFolders() {
-  const made = make();
+async function dealWithFolders(stopping?: AbortSignal) {
+  const made = make({ stopping });
   await made.store.boot();
   await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: FOLDERS });
   const dealId = Object.values(made.store.get().deals)[0].id;
@@ -62,6 +63,19 @@ it('a stopped index start ends the caller\'s wait, and the start it made goes on
   held.release();
   expect(held.ended).toBe(true);
   expect(store.get().deals[dealId].stage).toBe('indexing');
+});
+
+it('an index start runs under the host\'s stop only, never the caller\'s', async () => {
+  const host = new AbortController();
+  const { store, dealId } = await dealWithFolders(host.signal);
+  const seen: (AbortSignal | undefined)[] = [];
+  store.services.docs.index = (async () => {
+    seen.push(currentStopSignal());
+    return ok(undefined);
+  }) as never;
+  await inRequest(new AbortController(), () => IndexDeal.run(store, { dealId }));
+  expect(seen).toHaveLength(1);
+  expect(seen[0]).toBe(host.signal);
 });
 
 it('a stopped look for new documents ends the caller\'s wait, and the look goes on for others', async () => {
