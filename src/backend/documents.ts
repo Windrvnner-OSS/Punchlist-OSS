@@ -1192,6 +1192,104 @@ export function nodeDocuments(o: DocumentsOptions) {
     unreadableId?: string;
   }
 
+  /**
+   * Brings one file of a run across from the data room (into `into`, this PC's working folder for it, where there is
+   * one), working out its fingerprint from the bytes as they arrive. The size describes the same bytes that produced
+   * the fingerprint. `tally` counts what was brought and how long reading took.
+   */
+  async function bringFile(
+    dealId: string, file: { f: Listed; folder: DealFolder }, into: string | null, tally: Tally,
+  ): Promise<RoomBytes> {
+    const { f } = file;
+    const name = path.basename(f.abs);
+    const had = prints.get(f.abs);
+    // its details could not be read: it is named, not read
+    if (f.unreadable) return { hash: null, local: null, size: 0 };
+    const hash = had && had.size === f.size && had.mtimeMs === f.mtimeMs ? had.hash : null;
+    const cached = hash && await cachedRoomBytes(dealId, f, name, hash);
+    if (cached) return cached;
+    // no working folder on this PC: the file is read where it is
+    if (!into) return readInPlace(f, tally);
+    if (!tally.reading++) tally.readFrom = Date.now();
+    try {
+      return await copyAcross(dealId, file, hash, path.join(into, name), tally);
+    } finally {
+      if (!--tally.reading) tally.readMs += Date.now() - tally.readFrom;
+    }
+  }
+  /** A file read where it is, with no working folder on this PC. */
+  function readInPlace(f: Listed, tally: Tally): RoomBytes {
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(f.abs);
+    } catch {
+      return { hash: null, local: null, size: f.size };
+    }
+    const got = hashOf(f.abs, st);
+    if (got) {
+      tally.brought++;
+      tally.bytes += st.size;
+    }
+    return { hash: got, local: null, size: st.size, read: true };
+  }
+  /** A file copied to `local` on this PC, fingerprinted on the way; a copy that fails says which end failed. */
+  async function copyAcross(
+    dealId: string, { f, folder }: { f: Listed; folder: DealFolder }, hash: string | null, local: string, tally: Tally,
+  ): Promise<RoomBytes> {
+    // which end failed first: the data room being read, or this PC being written to
+    let side: 'room' | 'pc' | null = null;
+    try {
+      try {
+        await fs.promises.mkdir(path.dirname(local), { recursive: true });
+      } catch (e) {
+        side = 'pc';
+        throw e;
+      }
+      const h = createHash('sha256');
+      let n = 0;
+      const from = fs.createReadStream(f.abs, { highWaterMark: 1 << 20 });
+      const to = fs.createWriteStream(local);
+      from.once('error', () => { side ??= 'room'; });
+      to.once('error', () => { side ??= 'pc'; });
+      const fingerprint = new Transform({
+        transform(chunk, _enc, cb) {
+          h.update(chunk);
+          n += chunk.length;
+          cb(null, chunk);
+        },
+      });
+      await pipeline(from, fingerprint, to);
+      const got = h.digest('hex');
+      tally.bytes += n;
+      tally.brought++;
+      // remembered under the size and date of the listing only if that is what came across: a file replaced since the
+      // listing is read again next time
+      if (n === f.size) learned(f.abs, f.size, f.mtimeMs, got);
+      return { hash: got, local, size: n, read: true };
+    } catch (e) {
+      fs.rmSync(path.dirname(local), { recursive: true, force: true });
+      return unbrought(dealId, folder, f, hash, side, (e as { code?: string })?.code ?? '');
+    }
+  }
+  /** A file that could not be brought across: left out and named, or the run broken, by which end failed and why. */
+  function unbrought(
+    dealId: string, folder: DealFolder, f: Listed, hash: string | null, side: 'room' | 'pc' | null, code: string,
+  ): RoomBytes {
+    if (side === 'pc') {
+      const broke = code === 'ENOSPC' ? 'This PC is out of disk space.'
+        : 'The working folder on this PC could not be written to.';
+      return { hash: null, local: null, size: f.size, broke };
+    }
+    // This one file cannot be read (it has gone since the listing, is locked, or may not be opened) and the folder is
+    // still there: it is left out and named. Anything else is the data room not answering: the run stops there, and
+    // is not taken for a finished one.
+    if (['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EISDIR'].includes(code) && isDir(localOf(dealId, folder.path))) {
+      return { hash: null, local: null, size: f.size, unreadableId: hash ? docIdFor(hash) : undefined };
+    }
+    return { hash: null, local: null, size: f.size, broke: AWAY };
+  }
+  /** What a run's file reads add up to: files and bytes brought, and the time spent reading. */
+  type Tally = { reading: number; readFrom: number; readMs: number; bytes: number; brought: number };
   async function run(dealId: string, job: Job) {
     const found = await foldersForRun(dealId, job.folders);
     for (const f of job.folders) (stoppedAt[dealId] ??= {})[f.path] = { ...f };                       // from here on, a run that ends early is remembered: nothing indexed yet
@@ -1213,51 +1311,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     // time, because a share is slow at opening files more than at sending them. They are still worked on, and recorded, one
     // at a time and in order. A file already known by its size and date, with nothing missing from its record, is not read.
     const list = spreadsheetsLast(found.flatMap(({ folder, files }) => files.map((f) => ({ folder, f }))));
-    const started = Date.now(); let reading = 0, readFrom = 0, readMs = 0, workMs = 0, bytes = 0, brought = 0;
+    const started = Date.now(); let workMs = 0;
+    const tally: Tally = { reading: 0, readFrom: 0, readMs: 0, bytes: 0, brought: 0 };
     const meaningReads: MeaningReads = new Map();
     let listingChanged = false;
     const dir = inbox ? path.join(inbox, dealId) : null; if (dir) fs.rmSync(dir, { recursive: true, force: true });
-    // The size describes the same bytes that produced the fingerprint.
-    const bring = async (i: number): Promise<RoomBytes> => {
-      const { f, folder } = list[i];
-      const name = path.basename(f.abs);
-      const had = prints.get(f.abs);
-      // its details could not be read: it is named, not read
-      if (f.unreadable) return { hash: null, local: null, size: 0 };
-      const hash = had && had.size === f.size && had.mtimeMs === f.mtimeMs ? had.hash : null;
-      const cached = hash && await cachedRoomBytes(dealId, f, name, hash);
-      if (cached) return cached;
-      if (!dir) {                                                            // no working folder on this PC: the file is read where it is
-        let st: fs.Stats; try { st = fs.statSync(f.abs); } catch { return { hash: null, local: null, size: f.size }; }
-        const got = hashOf(f.abs, st); if (got) { brought++; bytes += st.size; }
-        return { hash: got, local: null, size: st.size, read: true };
-      }
-      const local = path.join(dir, String(i), name);
-      if (!reading++) readFrom = Date.now();
-      let side: 'room' | 'pc' | null = null;                                  // which end failed first: the data room being read, or this PC being written to
-      try {
-        try { await fs.promises.mkdir(path.dirname(local), { recursive: true }); } catch (e) { side = 'pc'; throw e; }
-        const h = createHash('sha256'); let n = 0;
-        const from = fs.createReadStream(f.abs, { highWaterMark: 1 << 20 }); const to = fs.createWriteStream(local);
-        from.once('error', () => { side ??= 'room'; }); to.once('error', () => { side ??= 'pc'; });
-        await pipeline(from, new Transform({ transform(chunk, _enc, cb) { h.update(chunk); n += chunk.length; cb(null, chunk); } }), to);
-        const got = h.digest('hex'); bytes += n; brought++;
-        // remembered under the size and date of the listing only if that is what came across: a file replaced since the listing is read again next time
-        if (n === f.size) learned(f.abs, f.size, f.mtimeMs, got);
-        return { hash: got, local, size: n, read: true };
-      } catch (e) {
-        fs.rmSync(path.dirname(local), { recursive: true, force: true });
-        const code = (e as { code?: string })?.code ?? '';
-        if (side === 'pc') return { hash: null, local: null, size: f.size, broke: code === 'ENOSPC' ? 'This PC is out of disk space.' : 'The working folder on this PC could not be written to.' };
-        // This one file cannot be read (it has gone since the listing, is locked, or may not be opened) and the folder is still there: it is left out and named.
-        // Anything else is the data room not answering: the run stops there, and is not taken for a finished one.
-        if (['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EISDIR'].includes(code) && isDir(localOf(dealId, folder.path))) {
-          return { hash: null, local: null, size: f.size, unreadableId: hash ? docIdFor(hash) : undefined };
-        }
-        return { hash: null, local: null, size: f.size, broke: AWAY };
-      }
-      finally { if (!--reading) readMs += Date.now() - readFrom; }
-    };
+    const bring = (i: number) => bringFile(dealId, list[i], dir && path.join(dir, String(i)), tally);
     const coming: ReturnType<typeof bring>[] = []; const unreadAt = new Set<string>();   // files that are there but could not be read in this run
     try {
       for (let i = 0; i < list.length; i++) {
@@ -1369,8 +1428,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     await meaning.settle(dealId, found, meaningReads, () =>
       !listingChanged && !next.has(dealId) && jobs.get(dealId) === job);
     // how the time went, for this PC: on the result, and as one line in a file here that holds the latest run only (it is written over, so it never grows)
-    job.timing = timingOf(list.length, brought, skipped.unread.length - attachedUnread, {
-      bytes, started, readMs, workMs, atOnce,
+    job.timing = timingOf(list.length, tally.brought, skipped.unread.length - attachedUnread, {
+      bytes: tally.bytes, started, readMs: tally.readMs, workMs, atOnce,
     });
     noteTiming(dealId, job.timing);
     // A run started by a look that found nothing new and nothing gone (only a file's date changed, say) starts no first pass: it would cost model calls for nothing
