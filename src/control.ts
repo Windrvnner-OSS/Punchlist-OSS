@@ -312,6 +312,12 @@ const SPEC = {
       'Keep a debugging log on this PC with the error text reported by model calls. ' +
       'Off stops new entries being added. Read it with the failures command.',
     ),
+    hostLogBytes: count(
+      20_000_000,
+      'The most the host log holds, in UTF-8 bytes, kept in numbered files like the failure log; the start files of ' +
+      'hosts that have ended are deleted oldest first past this too.',
+      1_000,
+    ),
     failureLogBytes: count(
       20_000_000,
       'The most the failure log holds, in UTF-8 bytes. The log is kept in numbered files, a few at a time; a failure ' +
@@ -506,6 +512,18 @@ const SPEC = {
   },
   timings: {
     hostHello: time(5 * SECOND, 'How long the local public host and its client wait to exchange hellos.', SECOND),
+    hostStart: time(
+      2 * MINUTE,
+      'How long a starting host may take to be ready before it ends itself; the program that started it waits this ' +
+      'time plus timings.hostHello. Opening the saved folder on a slow share is inside it.',
+      5 * SECOND,
+    ),
+    hostStopGrace: time(
+      30 * SECOND,
+      'How long a host that was told to stop gives the work still running, beyond timings.modelWait (a token renewal ' +
+      'already sent waits that long), before it exits anyway and logs what it left.',
+      SECOND,
+    ),
     roundLapse: time(
       15 * MINUTE,
       'A PC in a shared check that is quiet this long has gone; the others take its work.',
