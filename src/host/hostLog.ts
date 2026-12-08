@@ -62,7 +62,7 @@ interface PruneOptions {
   folder: string;
   cap: number;
   alive: (pid: number) => boolean;
-  /** How long a new file may stay without its host's first line before it is taken for a dead host's (`timings.hostStart`). */
+  /** How long a new file may lack its host's first line before it counts as a dead host's. */
   startingMs: number;
   /** The launcher's own new file, which is never deleted. */
   own: string;
@@ -70,8 +70,8 @@ interface PruneOptions {
 
 /**
  * Deletes the log files of hosts that are gone: the empty ones, then the oldest of the rest while the files together
- * pass `cap` (Decision: drop the oldest). A file whose host is alive is never deleted, and neither is the launcher's own,
- * as a live owner's pid file is never removed by the Turborepo connector.
+ * pass `cap` (Decision: drop the oldest). A file whose host is alive is never deleted, and neither is the launcher's
+ * own, as the Turborepo connector never removes the pid file of a live owner.
  */
 export function pruneHostLogs({ folder, cap, alive, startingMs, own }: PruneOptions): void {
   const files = readdirSync(folder)
@@ -135,6 +135,7 @@ const STARTING_FILE = 'host.starting.json';
 
 /** The host is starting and not yet ready: written before it owns its endpoint, removed when it is ready. */
 export function markStarting(folder: string, now: Date): void {
+  mkdirSync(folder, { recursive: true });
   writeFileSync(path.join(folder, STARTING_FILE), JSON.stringify({ pid: process.pid, at: now.toISOString() }));
 }
 

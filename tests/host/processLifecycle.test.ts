@@ -103,7 +103,9 @@ describe('a ready host', () => {
   it('keeps the error of a teardown that throws, and exits 1', async () => {
     const { host, lifecycle, logged } = setup();
     lifecycle.begin();
-    lifecycle.attach(async () => { throw new Error('owner.close failed: EBUSY', { cause: new Error('socket busy') }); });
+    lifecycle.attach(async () => {
+      throw new Error('owner.close failed: EBUSY', { cause: new Error('socket busy') });
+    });
     lifecycle.ready();
     await lifecycle.shutdown();
     expect(host.exits).toEqual([1]);
@@ -123,7 +125,8 @@ describe('a fatal error', () => {
     await settle();
     expect(teardown).toHaveBeenCalledTimes(1);
     expect(host.exits).toEqual([1]);
-    expect(JSON.stringify(logged.find((line) => line.event === 'fatal'))).toMatch(/model failed.*HTTP 429 from provider/);
+    const fatal = JSON.stringify(logged.find((line) => line.event === 'fatal'));
+    expect(fatal).toMatch(/model failed.*HTTP 429 from provider/);
   });
 
   it('logs a rejection that is not an error with its contents', async () => {

@@ -25,7 +25,8 @@ function shortStartPlugin(): Plugin {
     enforce: 'pre',
     transform(source, id) {
       if (id.endsWith('/src/control.ts')) {
-        return replace(normalizeFixtureSource(source), 'hostStart: time(\n      2 * MINUTE', 'hostStart: time(\n      5 * SECOND');
+        const text = normalizeFixtureSource(source);
+        return replace(text, 'hostStart: time(\n      2 * MINUTE', 'hostStart: time(\n      5 * SECOND');
       }
       if (!id.endsWith('/src/host/main.ts')) return;
       return replace(normalizeFixtureSource(source), 'lifecycle.begin();', `lifecycle.begin();
@@ -46,17 +47,21 @@ function stuckDrainPlugin(): Plugin {
     transform(source, id) {
       if (id.endsWith('/src/control.ts')) {
         const text = normalizeFixtureSource(source);
-        const grace = replace(text, 'hostStopGrace: time(\n      30 * SECOND', 'hostStopGrace: time(\n      1 * SECOND');
+        const grace = replace(
+          text, 'hostStopGrace: time(\n      30 * SECOND', 'hostStopGrace: time(\n      1 * SECOND',
+        );
         return replace(grace, 'modelWait: time(\n      2 * MINUTE', 'modelWait: time(\n      10 * SECOND');
       }
       if (id.endsWith('/src/host/main.ts')) {
         // A start that holds the endpoint and then never finishes
-        return replace(normalizeFixtureSource(source), 'return startBackend({ install, soffice, setupMode, real, machine, holder, signin });',
+        const start = 'return startBackend({ install, soffice, setupMode, real, machine, holder, signin });';
+        return replace(normalizeFixtureSource(source), start,
           `if (process.env.PUNCHLIST_TEST_HANG_OWNED) await new Promise(() => setInterval(() => undefined, 1000));
     return startBackend({ install, soffice, setupMode, real, machine, holder, signin });`);
       }
       if (!id.endsWith('/src/host/hostTeardown.ts')) return;
-      return replace(normalizeFixtureSource(source), "step('closing the folder runtime');", `step('closing the folder runtime');
+      const closing = "step('closing the folder runtime');";
+      return replace(normalizeFixtureSource(source), closing, `${closing}
     if (process.env.PUNCHLIST_TEST_STUCK_DRAIN) await new Promise(() => setInterval(() => undefined, 1000));`);
     },
   };
@@ -120,7 +125,7 @@ test('a host that dies before its own code runs: the failure quotes what it prin
   expect(hostLogs(install.places().localPath)).toHaveLength(1);
 }, processTimeout);
 
-test('a host that never becomes ready is told to end at the start time, then killed, and the failure says so', async () => {
+test('a host that never becomes ready is ended at the start time, then killed, and the failure says so', async () => {
   const install = await fixture({ PUNCHLIST_TEST_HANG: '1' });
   const began = Date.now();
   const result = await start(install);
@@ -149,7 +154,7 @@ test('a launcher ends a host whose start never finished and starts a working one
   expect(existsSync(path.join(localPath, 'host.starting.json'))).toBe(false);
 }, processTimeout);
 
-test('a drain that never ends is abandoned at the stop time, and stop host says the host ended without confirming', async () => {
+test('a drain that never ends is abandoned at the stop time and stop host says it ended unconfirmed', async () => {
   const install = await fixture({ PUNCHLIST_TEST_STUCK_DRAIN: '1' });
   const connection = resultValue(await start(install));
   const stopped = await connection.stop();

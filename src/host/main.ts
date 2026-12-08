@@ -191,8 +191,10 @@ async function startBackend(o: BackendStart) {
 /** The signals that end the host the way `stop host` does; SIGBREAK is a console's Ctrl-Break on Windows. */
 const HOST_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP', ...(process.platform === 'win32' ? ['SIGBREAK'] : [])];
 
-/** The first line of the host's log file: which host wrote it, so a later launch can tell a live file from a dead one. */
-const recordStart = () => process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), event: 'start', pid: process.pid })}\n`);
+/** The first line of the host's log file: its pid, so a later launch can tell a live file from a dead one. */
+const recordStart = () => process.stderr.write(
+  `${JSON.stringify({ at: new Date().toISOString(), event: 'start', pid: process.pid })}\n`,
+);
 
 /** The host's one owner of its signals, drain and exit (`processLifecycle.ts`), logging to its own log file. */
 function ownLifecycle() {
@@ -249,7 +251,9 @@ async function main() {
     finishStop: stop.finish,
     refuseNewPeers: () => { accept = rejectPeer; },
     // A renewal already sent finishes and saves its token before ownership passes to the next host.
-    modelWork: { signin, holder, finishRenewal: () => takeTurn(session, async () => undefined), stopHost: () => host.stop() },
+    modelWork: {
+      signin, holder, finishRenewal: () => takeTurn(session, async () => undefined), stopHost: () => host.stop(),
+    },
     failed: requestFailed,
   });
   lifecycle.attach(teardown);

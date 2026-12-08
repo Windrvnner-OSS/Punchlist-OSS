@@ -220,7 +220,7 @@ async function caller() {
   const install = {
     home,
     platform: process.platform,
-    places: () => ({ sharedPath: process.env.PUNCHLIST_FIXTURE_SHARED }),
+    places: () => ({ sharedPath: process.env.PUNCHLIST_FIXTURE_SHARED, localPath: path.join(home, 'local') }),
     soffice: () => process.env.PUNCHLIST_FIXTURE_SOFFICE ?? process.execPath,
   };
   const connected = await connectOrStart(install);

@@ -120,7 +120,7 @@ function receiveResponses(pending: Pending, onSignInWait?: () => void) {
   };
 }
 
-/** How long a start may take: the host's hello comes within `timings.hostStart`, and the hello exchange within `timings.hostHello`. */
+/** How long a start may take: `timings.hostStart` for the host's hello, `timings.hostHello` for the exchange. */
 const startingMs = () => control.timings.hostStart + control.timings.hostHello;
 
 /** How long `stop host` waits: the host's own drain bound (`processLifecycle.ts`) and the time to hear it end. */

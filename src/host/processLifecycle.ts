@@ -1,6 +1,7 @@
 /**
  * The host's one owner of its own life (the host process lifecycle). Everything that ends a host goes through the same
- * bounded shutdown: `stop host`, SIGTERM, SIGINT and SIGHUP, and a fatal error. Every step is written to the host log, with the exact text of any error (Decision: No error is thrown away).
+ * bounded shutdown: `stop host`, SIGTERM, SIGINT and SIGHUP, and a fatal error. Every step is written to the
+ * host's log, with the exact text of any error (Decision: No error is thrown away).
  */
 import { inspect } from 'node:util';
 import { errorChainText } from '../domain/result';
@@ -28,44 +29,82 @@ interface LifecycleOptions {
 /** An error with its causes, or any other thrown value with its contents. */
 const thrownText = (value: unknown) => value instanceof Error ? errorChainText(value) : inspect(value, { depth: 4 });
 
-export function hostLifecycle({ process: host, log, stopMs, signals }: LifecycleOptions) {
-  let phase: Phase = 'starting';
-  let teardown: Teardown | undefined;
-  let closing: Promise<void> | undefined;
-  let signalWaiting = false;
-  let cause: StopCause | undefined;
-  let exitCode = 0;
+/**
+ * Runs a teardown inside its deadline and leaves the process: with `exitCode` when it ends, with 1 when it throws or
+ * when the deadline passes first (the kernel frees what the host held). `step` records what the drain is waiting on.
+ */
+function boundedDrain({ process: host, log, stopMs }: Pick<LifecycleOptions, 'process' | 'log' | 'stopMs'>) {
   let pending = 'starting the host';
   let timer: NodeJS.Timeout | undefined;
-  const step = (name: string) => { pending = name; };
-
-  function leave(code: number) {
+  const leave = (code: number) => {
     clearTimeout(timer);
     host.exit(code);
-  }
-
-  /** The drain's deadline ends the host with the step still pending (the kernel frees what it held). */
-  function armStop() {
+  };
+  async function drain(run: Teardown, exitCode: () => number) {
     timer = setTimeout(() => {
       log.event('stopTimeout', { step: pending, afterMs: stopMs });
       leave(1);
     }, stopMs);
     timer.unref();
-  }
-
-  async function drain(run: Teardown) {
-    phase = 'stopping';
-    armStop();
-    log.event('phase', { phase });
     try {
-      await run(step);
+      await run((name) => { pending = name; });
       log.event('stopped');
-      leave(exitCode);
+      leave(exitCode());
     } catch (error) {
       log.event('teardownFailed', { cause: thrownText(error), step: pending });
       leave(1);
     }
   }
+  return { drain, leave, step: (name: string) => { pending = name; } };
+}
+
+interface HandlerState {
+  phase: () => Phase;
+  closing: () => boolean;
+  attached: () => boolean;
+  shutdown: (code: number, why: StopCause) => Promise<void>;
+  leave: (code: number) => void;
+}
+
+/** Signals start the shutdown (a second one leaves at once); a fatal error drains if it still can, else leaves. */
+function installHandlers({ process: host, log, signals }: LifecycleOptions, state: HandlerState) {
+  const onSignal = (signal: string) => {
+    if (state.closing()) {
+      log.event('secondSignal', { signal });
+      state.leave(1);
+      return;
+    }
+    log.event('signal', { signal, phase: state.phase() });
+    void state.shutdown(0, 'signal');
+  };
+  const onFatal = (kind: string, error: unknown) => {
+    log.event('fatal', { kind, cause: thrownText(error), phase: state.phase() });
+    if (state.closing() || !state.attached()) {
+      state.leave(1);
+      return;
+    }
+    void state.shutdown(1, 'fatal');
+  };
+  for (const signal of signals) host.on(signal, () => onSignal(signal));
+  host.on('uncaughtException', (error) => onFatal('uncaughtException', error));
+  host.on('unhandledRejection', (reason) => onFatal('unhandledRejection', reason));
+}
+
+export function hostLifecycle(options: LifecycleOptions) {
+  const { log } = options;
+  const { drain, leave, step } = boundedDrain(options);
+  let phase: Phase = 'starting';
+  let teardown: Teardown | undefined;
+  let closing: Promise<void> | undefined;
+  let signalWaiting = false;
+  let exitCode = 0;
+  let cause: StopCause | undefined;
+
+  const begin = (run: Teardown) => {
+    phase = 'stopping';
+    log.event('phase', { phase });
+    return drain(run, () => exitCode);
+  };
 
   /** Ask for the shutdown; `code` is the exit code a clean drain ends with. Held until the endpoint is owned. */
   function shutdown(code = 0, why: StopCause = 'stop'): Promise<void> {
@@ -77,27 +116,8 @@ export function hostLifecycle({ process: host, log, stopMs, signals }: Lifecycle
       closing = new Promise<void>(() => undefined);
       return closing;
     }
-    closing = drain(teardown);
+    closing = begin(teardown);
     return closing;
-  }
-
-  function onSignal(signal: string) {
-    if (closing) {
-      log.event('secondSignal', { signal });
-      leave(1);
-      return;
-    }
-    log.event('signal', { signal, phase });
-    void shutdown(0, 'signal');
-  }
-
-  function onFatal(kind: string, error: unknown) {
-    log.event('fatal', { kind, cause: thrownText(error), phase });
-    if (closing || !teardown) {
-      leave(1);
-      return;
-    }
-    void shutdown(1, 'fatal');
   }
 
   return {
@@ -107,18 +127,20 @@ export function hostLifecycle({ process: host, log, stopMs, signals }: Lifecycle
     cause: () => cause,
     /** Install the handlers; first thing in the host's `main()`. */
     begin() {
-      for (const signal of signals) host.on(signal, () => onSignal(signal));
-      host.on('uncaughtException', (error) => onFatal('uncaughtException', error));
-      host.on('unhandledRejection', (reason) => onFatal('unhandledRejection', reason));
+      installHandlers(options, {
+        phase: () => phase,
+        closing: () => closing !== undefined,
+        attached: () => teardown !== undefined,
+        shutdown,
+        leave,
+      });
       log.event('phase', { phase });
     },
-    /** What the host is doing while it starts, for the log if the start never ends. */
-    step,
+    step, // what the host is doing, for the log if a drain or a start fails
     /** The host owns its endpoint and can drain; a signal that came earlier runs now. */
     attach(run: Teardown) {
       teardown = run;
-      if (!signalWaiting) return;
-      closing = drain(run);
+      if (signalWaiting) closing = begin(run);
     },
     /** The host said hello (or could not). */
     ready() {
