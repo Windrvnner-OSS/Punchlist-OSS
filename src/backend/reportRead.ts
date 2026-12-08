@@ -8,7 +8,7 @@ import type { DocRecord } from './documents';
 import type { Cited } from './agent';
 import { keepsSourcePlaces } from '../domain/cite';
 import type { Source } from '../domain/model';
-import { asData } from './documentData';
+import { asData, asRecords, ID_ON_MARKERS } from './documentData';
 import { overlongText } from './overlongText';
 import { list as listOf, readJson, isObject, strings, tagNumber, prose, PARAGRAPH_SEAM } from './lenient';
 import { unknownValuesReason } from './recordIds';
@@ -48,14 +48,14 @@ function issuesAsk(k: ReportKit, id: string) {
 function knownAsk(id: string, known: Known[]) {
   if (!known.length) return '';
   const mark = (f: Known) => (f.deleted ? ' (deleted)' : f.closed ? ' (closed)' : '');
-  const listed = known.map((f) => `${f.id}: ${f.title}${mark(f)}`).join('\n');
+  const listed = asRecords(known.map((f) => ({ id: f.id, text: `${f.title}${mark(f)}` })));
   const rule = sentences(
     'An issue an open finding, or one marked (deleted), already covers is given as {"covered": "<finding id>"}',
     `with its "sources", the page of ${id} where it is raised, and nothing else.`,
     'An issue only a finding marked (closed) covers is written up in full like any other,',
     'with "earlier": "<finding id>".',
   );
-  return `\n\nThese findings are already on the deal:\n${asData(listed)}\n${rule}`;
+  return `\n\nThese findings are already on the deal. ${ID_ON_MARKERS}\n${listed}\n${rule}`;
 }
 
 /** Which of the other drafts raised which listed issues, an empty read included (#1802). */
@@ -396,11 +396,15 @@ async function ask(r: ReportRead, known: Known[]) {
     citations: (reply: Record<string, unknown>) => checkReportCitations(r, reply, known),
   };
   try {
-    return { reply: await k.ask(input, [...keys, 'advisor'], sentBack), cut: false, rows: [] as unknown[], unusable };
+    return {
+      reply: await k.ask(input, [...keys, 'advisor'], sentBack), cut: false, rows: [] as unknown[], model: input.model,
+      text: undefined as string | undefined, unusable,
+    };
   } catch (e) {
     if (!isCut(e)) throw e;
     const partial = (e as { partial?: { issues?: unknown } | null }).partial;
-    return { reply: null, cut: true, rows: listOf(partial?.issues), unusable };
+    const text = (e as { text?: string }).text;
+    return { reply: null, cut: true, rows: listOf(partial?.issues), model: input.model, text, unusable };
   }
 }
 
@@ -440,7 +444,10 @@ const hasIssuesOrIsNotReport = (reply: Record<string, unknown> | null) =>
  */
 async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>>, known: Known[]) {
   const kept = got.rows.slice(0, -1);
-  if (!kept.length || (await got.unusable(JSON.stringify({ issues: kept })))) return;
+  if (!kept.length) return;
+  const prefix = JSON.stringify({ issues: kept });
+  const said = await got.unusable(prefix);
+  if (said) return r.k.kept(got.text ?? prefix, said, got.model);
   await r.takeAll(kept as Record<string, unknown>[], known);
 }
 

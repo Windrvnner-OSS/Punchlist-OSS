@@ -197,7 +197,7 @@ describe('searching the Q&A log from the chat, a page at a time', () => {
     expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
     const got = result(s, 2);
     const details = 'asked by Lender counsel · received 2026-10-01 · workstream Legal · priority High';
-    expect(got).toContain(`${questionId(0)} · Answered · ${details}`);
+    expect(got).toContain(`BEGIN DOCUMENT TEXT ${questionId(0)}\nAnswered · ${details}`);
     expect(got).toContain('Question: Confirm the lock-up ratio (0)');
     expect(got).toContain(`Response to ${questionId(0)} from Sponsor, 2026-11-02: ${longText(0).trim()}`);
     expect(got).toContain('Page 1 of 1.');
@@ -206,9 +206,9 @@ describe('searching the Q&A log from the chat, a page at a time', () => {
   it('a row with who responded and when, but no response yet, still shows them', () => {
     const asked = { id: qid(7), n: 7, status: 'open' as const, text: 'Send the permit' };
     const row = qaRow({ ...asked, respondedBy: 'Sponsor', responded: '2026-11-03' });
-    expect(row.split('\n')[2]).toBe(`Response to ${qid(7)} from Sponsor, 2026-11-03: none yet`);
+    expect(row.split('\n')[3]).toBe(`Response to ${qid(7)} from Sponsor, 2026-11-03: none yet`);
     const unanswered = qaRow({ id: qid(8), n: 8, status: 'open', text: 'Send the lease' });
-    expect(unanswered.split('\n')[2]).toBe(`Response to ${qid(8)}: none yet`);
+    expect(unanswered.split('\n')[3]).toBe(`Response to ${qid(8)}: none yet`);
   });
 
   it('an AI draft in a Q&A row is labeled as one', async () => {
@@ -238,7 +238,7 @@ describe('searching the Q&A log from the chat, a page at a time', () => {
     const drafted = { action: 'log question', question: 'Does the response to Q3 cover R1.2 billion?' };
     expect(answered.ok && answered.value.offer).toEqual(drafted);
     const last = answering.turns[2].prompt;
-    expect(last).toContain(`${revenue} · Answered\nQuestion: How did revenue move?`);
+    expect(last).toContain(`BEGIN DOCUMENT TEXT ${revenue}\nAnswered\nQuestion: How did revenue move?`);
     expect(last).toContain(`Response to ${revenue}: Revenue fell in Q3 2026.`);
     expect(last).not.toMatch(/^[QR]\d+ · |Response to [QR]\d/m);
     const steps = answered.ok ? answered.value.research!.steps : [];

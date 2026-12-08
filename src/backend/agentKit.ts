@@ -43,6 +43,8 @@ export interface FittedAnswer {
 export type Unusable = (text: string) => boolean | string | Promise<boolean | string>;
 export type Ask = {
   kind: string; model: string; system?: string; prompt: string; files?: string[]; unusable?: Unusable;
+  /** where a read that gave no reply puts why, as an error with the model that gave it */
+  why?: { error?: Error };
 };
 /** one turn of a kept conversation, as `talk` takes it */
 export type TalkAsk = Ask & {
@@ -54,7 +56,11 @@ export type TalkAsk = Ask & {
   reason?: string;
 };
 /** what a turn of a kept conversation gives back */
-type Talked = { reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[] };
+export type Talked = {
+  reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[];
+  /** why `reply` is null: the model's reply, refused or not JSON */
+  unread?: Error;
+};
 /** the documents in a folder a person named, as `folder` finds them; `asked` is the name it was found by (#1678) */
 export type FolderFound = { folders: string[]; docs: DealDoc[]; near: string[]; asked?: string };
 /** what the search helper read: its reply and the documents it gave the model */

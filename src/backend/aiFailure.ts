@@ -1,7 +1,7 @@
 import { control, SERVICE } from '../control';
 import type { FailureLog } from '../ports/failures';
 import { errorChainText, errorText, fail } from '../domain/result';
-import { TOO_LONG_ASK, TOO_LONG_REPLY } from './limits';
+import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
 import { isStopCut } from './stopCut';
 
 // a search out of calls says so; signed out, it says that rather than blame the service
@@ -68,14 +68,48 @@ export const failure = (e: unknown, what: string) => {
 };
 
 /**
+ * A model reply the app refused, with why: the provider and model id it came from, `reason` (what the retry tells the
+ * model, such as the ids it named without being given them) and `reply`, the text refused. `reply` is a field, not
+ * part of the message, so a cause, a check's `why` and the CLI output never carry a whole reply (Decision: a failure
+ * keeps its reason). `said` is what the call's `Unusable` answered; `why` says in words what was wrong when `said`
+ * has no reason. A thrown copy leaves `reply` out, so the reply is kept once, on the line of the try it came from.
+ */
+export function rejectedReply(model: string, reply: string | undefined, said: boolean | string, why = ''): Error {
+  const reason = typeof said === 'string' ? said : '';
+  const held = reply === undefined ? {} : { reply };
+  // `why` is plain words for a refusal the retry does not describe to the model; `reason` can quote what the reply
+  // named, so it stays off the message (and every cause made from it) and goes to the failure log by `keepFailure`
+  const words = why ? ` ${why}` : '';
+  const error = Object.assign(new Error(`The reply could not be used.${words}`), held, reason ? { reason } : {});
+  return namedFailure(error, model) as Error;
+}
+
+/** A reply that is not the JSON asked for, even after repair: tagged with the model, holding the text as it came. */
+export function unreadReply(model: string, reply?: string): Error {
+  const held = reply === undefined ? {} : { reply };
+  return namedFailure(Object.assign(new Error('The reply could not be read as JSON.'), held), model) as Error;
+}
+
+/**
  * Keep a failure that was met and carried on from, so it is never lost (Decision: a failure keeps its reason). Does
  * nothing when the failure log is off; a log that cannot be written never turns the failure into another one.
  */
 export function keepFailure(log: FailureLog | undefined, what: string, id: string, error: unknown, at: string): void {
   if (!control.debug.failureLog || !log) return;
-  const kept = log.record({ at, what, id, cause: causeOf(error) });
+  const reply = (error as { reply?: unknown } | null)?.reply;
+  // what the retry told the model (the ids its reply named) is kept here with the cause, never in the thrown message
+  const reason = (error as { reason?: unknown } | null)?.reason;
+  const cause = `${causeOf(error)}${typeof reason === 'string' ? reason : ''}`;
+  const kept = log.record({ at, what, id, cause, ...(typeof reply === 'string' ? { reply } : {}) });
   if (!kept.ok) {
     const why = 'cause' in kept.error && kept.error.cause ? ` / ${kept.error.cause}` : '';
     console.error(`failure log not written (${kept.error.message}${why}):`, what, id, causeOf(error));
   }
 }
+
+/** The failure of a reply that could not be used, with `reason` as its cause (Decision: a failure keeps its reason). */
+export const notRead = (reason: string) => fail<never>({ kind: 'failed', message: UNREAD_REPLY, cause: reason });
+
+/** The error of a reply that could not be used, saying `unread` as the callers that translate it expect, and why. */
+export const unreadBecause = (reason: string): Error =>
+  Object.assign(new Error(UNREAD_REPLY, { cause: new Error(reason) }), { code: 'unread' });

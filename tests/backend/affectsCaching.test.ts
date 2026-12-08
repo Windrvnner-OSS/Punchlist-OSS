@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { fencedPattern } from './fence';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { claudeService } from '../../src/backend/claude';
 import { openAiService } from '../../src/backend/openai';
@@ -7,7 +6,7 @@ import type { StandInService } from '../../src/backend/service';
 import { fakeApi } from './claudeStandIn';
 import { fakeServer } from './openaiStandIn';
 import {
-  affectsShown, checkLines, deal, finding, isAffectsAsk, itemsIn, Mem, OK, setup, val,
+  affectsShown, checkLines, deal, finding, isAffectsAsk, itemsIn, recordsIn, Mem, OK, setup, val,
   type Call,
 } from './reviewKit';
 import {
@@ -86,25 +85,18 @@ it('repeats the same two shared prefixes across the ten questions', () => {
   expect(shown.flatMap((part) => part.items).sort()).toEqual(items.map((item) => item.id).sort());
 });
 
-it('fences the settled checklist items in each shared prefix', () => {
+it('lists the settled checklist items and the findings in each shared prefix, each under its own id', () => {
   const prefixes = new Set(cached.calls.map((call) => call.shared ?? ''));
   for (const prefix of prefixes) {
-    const targets = affectsShown({ prompt: prefix });
-    const shown = new Set(targets.items);
-    const lines = items.filter((item) => shown.has(item.id)).map((item) => `${item.id}: ${item.text}`);
-    const itemBlock = prefix.split('These are the checklist items already settled:\n')[1] ?? '';
-    const match = fencedPattern('([\\s\\S]+)').exec(itemBlock);
-    expect(match).not.toBeNull();
-    expect(match?.[2]).toBe(lines.join('\n'));
-    if (targets.findings.length) {
-      const findingIds = new Set(targets.findings);
-      const findingLines = findings.map((id, index) => ({ id, index }))
-        .filter(({ id }) => findingIds.has(id)).map(({ id, index }) => `${id}: ${findingTitle(index)}`);
-      const findingBlock = prefix.split(/These are the deal's open findings[^\n]*:\n/)[1] ?? '';
-      const findingMatch = fencedPattern('([\\s\\S]+)').exec(findingBlock);
-      expect(findingMatch?.index).toBe(0);
-      expect(findingMatch?.[2]).toBe(findingLines.join('\n'));
-    }
+    const listed = recordsIn(prefix);
+    const shown = affectsShown({ prompt: prefix });
+    const itemIds = new Set(shown.items);
+    const findingIds = new Set(shown.findings);
+    expect(listed.filter((r) => itemIds.has(r.tag)).map((r) => r.text))
+      .toEqual(items.filter((item) => itemIds.has(item.id)).map((item) => item.text));
+    expect(listed.filter((r) => findingIds.has(r.tag)).map((r) => r.text))
+      .toEqual(findings.flatMap((id, index) => (findingIds.has(id) ? [findingTitle(index)] : [])));
+    expect(listed).toHaveLength(itemIds.size + findingIds.size);
   }
 });
 
@@ -166,7 +158,7 @@ describe('arrival screening at deal scale', () => {
 
   it('shows the last stored keyword in the arrival line', () => {
     const call = result.affectCalls.find((call) => affectsShown(call).docs.includes(keywordArrival.docId));
-    const line = call?.prompt.split('\n').find((line) => line.startsWith(keywordArrival.docId));
-    expect(line).toContain(keywords.at(-1));
+    const line = recordsIn(call?.prompt ?? '').find((r) => r.tag === keywordArrival.docId);
+    expect(line?.text).toContain(keywords.at(-1));
   });
 });

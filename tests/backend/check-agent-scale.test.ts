@@ -3,7 +3,7 @@
 // documents in deep folders, some in several drafts, with 100+ planted conflicts and five subjects with no document.
 // The stand-in agent finds each item's subject by name and the stand-in standard model judges what it cites.
 import { it, expect } from 'vitest';
-import { setup, doc, val, deal, Mem, LISTED_ID, runState, type Call } from './reviewKit';
+import { setup, doc, val, deal, Mem, LISTED_ID, runState, type Call, recordMatches } from './reviewKit';
 import { dealList } from './dealList';
 import { fencedPattern } from './fence';
 import type { Finding } from '../../src/domain/model';
@@ -48,7 +48,7 @@ const planted = new Set(items.filter((it, i) => hasDoc(it.text) && i % 15 === 5)
 function agent() {
   // runs of one check go together, so each keeps its batch by its conversation
   const batchOf = runState((c: Call) => /This is turn 1 of/.test(c.prompt)
-    ? [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] })) : undefined);
+    ? recordMatches(c.prompt).map((m) => ({ id: m[1], text: m[2] })) : undefined);
   return (c: Call) => {
     const turn = +/This is turn (\d+) of/.exec(c.prompt)![1];
     const batch = batchOf(c)!;
@@ -74,7 +74,7 @@ function agent() {
 }
 
 /** the standard model: a planted item is a conflict on the document it was given, the rest are satisfied */
-const standard = (c: Call) => ({ items: [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => {
+const standard = (c: Call) => ({ items: recordMatches(c.prompt).map((m) => {
   const subject = subjectOf(m[2]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const doc = new RegExp(`^(${LISTED_ID}): (?:.*/)?${subject}\\.pdf`, 'm')
     .exec(c.prompt)?.[1];

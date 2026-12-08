@@ -14,13 +14,15 @@ const listedDocs = (c: Call) => [...c.prompt.matchAll(new RegExp(`^(${DOC})(?: \
 const refOf = (c: Call, name: string) => (listedDocs(c).find((d) => d.name.includes(name)) ?? listedDocs(c)[0])?.id;
 
 const itemsOfCheck = (c: Call) => {
-  const head = 'Check each of these checklist items, each with its id, against the documents:\n';
+  const head = 'Check each of these checklist items against the documents.';
   if (!c.prompt.includes(head)) return [];
   const asked = c.prompt.split(head)[1].split('\n\nGive each item one')[0];
-  return [...asked.matchAll(/^(\S+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
+  return [...asked.matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n(.*)\nEND DOCUMENT TEXT \1$/gm)].map((m) => ({ id: m[1],
+    text: m[2] }));
 };
 const itemsOfAgent = (c: Call) =>
-  [...c.prompt.split('\n\n').slice(1, 2)[0].matchAll(/^(\S+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
+  [...c.prompt.split('\n\n').slice(1, 2)[0].matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n(.*)\nEND DOCUMENT TEXT \1$/gm)]
+    .map((m) => ({ id: m[1], text: m[2] }));
 
 const agentState = () => ({ items: [] as ReturnType<typeof itemsOfAgent>, reading: false, visited: new Set<string>() });
 const checkRun = agentState();
@@ -133,7 +135,7 @@ const REPLIES: Reply[] = [
       'One open risk is rated High. [1]'],
     sources: cited(c) })],
   [has('These are unresolved points in the due diligence of a project-finance deal'), (c) => ({
-    items: [...c.prompt.matchAll(/^(\S+): (.+)$/gm)].filter((m) => !m[1].endsWith('.'))
+    items: [...c.prompt.matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n(.+)\nEND DOCUMENT TEXT \1$/gm)]
       .map((m) => ({ id: m[1], text: `Please send the document that settles: ${m[2]}` })) })],
   // an issues list's file is read as the two points the proof's list holds
   [has('is an issues list: the points one party raises'), () => ({ points: [
@@ -144,9 +146,10 @@ const REPLIES: Reply[] = [
       workstream: /"workstream": one of ([^,;]*)/.exec(c.prompt)?.[1] ?? 'Legal', same: '' })) })],
   [has('{"same": [1, 3]}'), () => ({ same: [] })],
   // an answer is taken to address the first open question it is offered, and to answer it in part
-  [has('{"question": "<an id above>" | "none"}'), (c) => ({ question: /^(q_\w+):/m.exec(c.prompt)?.[1] ?? 'none' })],
+  [has('{"question": "<an id above>" | "none"}'),
+    (c) => ({ question: /^BEGIN DOCUMENT TEXT (q_\w+)$/m.exec(c.prompt)?.[1] ?? 'none' })],
   [has('{"verdict": "yes" | "partly" | "no"'), () => ({ verdict: 'partly', why: 'It gives the ratio only.' })],
-  [has('These are the open findings on a deal:'), (c) => {
+  [has('These are the open findings on a deal.'), (c) => {
     const [id] = c.prompt.match(/\bf_[0-9A-Z]{26}\b/) ?? [];
     return { paragraphs: [id ? `One finding matters most: {the lock-up differs|${id}}.` : 'Nothing is open.'] };
   }],
@@ -161,7 +164,7 @@ const REPLIES: Reply[] = [
   [(c) => itemsOfCheck(c).length > 0, checkItems],
   [has('Which of them could the new documents change?'), () => ({ affected: [] })],
   [has('Which findings could a response change?'), (c) => ({
-    affected: [...c.prompt.matchAll(/^(f_\w+):/gm)].map((m) => m[1]) })],
+    affected: [...c.prompt.matchAll(/^BEGIN DOCUMENT TEXT (f_\w+)$/gm)].map((m) => m[1]) })],
   [(c) => c.prompt.includes('does it still stand as written?') || c.prompt.includes('does it stay closed?'),
     () => ({ stands: false })],
 ];

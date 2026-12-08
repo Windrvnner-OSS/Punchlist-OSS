@@ -7,7 +7,8 @@ import { namesMatch } from '../domain/names';
 import { foldWhitespace } from '../domain/whitespace';
 import { asData } from './documentData';
 import { isObject, list } from './lenient';
-import { isCutOff, UNREAD_REPLY } from './limits';
+import { unreadBecause } from './aiFailure';
+import { isCutOff } from './limits';
 import { inParts } from './parts';
 
 /** an item as the model is shown it: its wording and the headings it sits under */
@@ -90,7 +91,7 @@ export async function matchPart(
     reply = (error as { partial?: Reply }).partial ?? null;
   }
   if (!cut && (!reply || !Array.isArray(reply.items))) {
-    throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
+    throw unreadBecause('The reply had no "items" list.');
   }
   // a cut-off reply's last entry may be half written
   const rows = cut ? list(reply?.items).slice(0, -1) : reply?.items;

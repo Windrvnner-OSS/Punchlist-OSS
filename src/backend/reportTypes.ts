@@ -130,6 +130,8 @@ export interface ReportKit {
    * `shown` are finding ids. `listed` are document handles a reply may mention without citing.
    */
   unusable: (sent: Sent[], keys: string[], shown: readonly string[], listed: readonly string[]) => Unusable;
+  /** keeps a reply refused after it was cut off, which no retry saw: the reply, why, and the model that wrote it */
+  kept: (reply: string, said: boolean | string, model: string) => void;
   /**
    * put a document in the service's store, listed for a prompt with its tracked changes as `share` leaves them
    * (#1381); null when it cannot be sent from this PC

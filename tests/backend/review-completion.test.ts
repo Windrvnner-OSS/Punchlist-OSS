@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, Mem, checkLines, agentReads, type Call, OK,
+import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, recordsIn, Mem, checkLines, agentReads,
+  type Call, OK,
   nth, heardAs } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -170,7 +171,7 @@ describe('what is recorded and shown as checked', () => {
     // the agent of the re-check reads the scanned notice when it is there
     const agent = (c: Call) => {
       if (!/raised on the deal earlier/.test(c.prompt)) return usual(c);
-      const id = /^(f_\w+): /m.exec(c.prompt)![1];
+      const id = recordsIn(c.prompt)[0].tag;
       return /This is turn 1 of/.test(c.prompt) ? { tool: 'read', docs: [notice] } : { items: [{ id, result: 'ok' }] };
     };
     const s = setup(okAll, recs, { agent, checklist: () => LIST, verify: (c) => ({ stands: c.files.some((f) => f.name.includes('Notice')) }).stands ? { stands: false } : (c.model === 'fast' ? { stands: true } : { stands: true }),
@@ -186,8 +187,10 @@ describe('what is recorded and shown as checked', () => {
     recs.d1 = [FA, TS, IM]; await deal(s2.repo); await finding(s2.repo, 'f_1', 'Revenue contract covers less capacity than the base case assumes', { body: ['The offtake contract covers part of the capacity only. [1]'], sources: [{ doc: IM.name, loc: 'p. 2', docId: IM.docId }] });
     val(await s2.ai.firstPass('d1')); recs.d1.push(doc(11, 'Capacity study.pdf', { words: ['capacity', 'base', 'case'] }), doc(14, 'Notice March 14.pdf', { words: [] }));
     val(await s2.ai.firstPass('d1')); const f = val(await s2.repo.get('finding', 'f_1'))!.envelope.data as any;
-    const study = `${doc(11, '').docId}: vdr/Capacity study.pdf — words: capacity, base, case`;
-    expect(s2.affectCalls[0].prompt).toContain(`${study}\n${doc(14, '').docId}: vdr/Notice March 14.pdf\n`);
+    const listed = (n: number,
+      text: string) => `BEGIN DOCUMENT TEXT ${doc(n, '').docId}\n${text}\nEND DOCUMENT TEXT ${doc(n, '').docId}`;
+    const study = listed(11, 'vdr/Capacity study.pdf — words: capacity, base, case');
+    expect(s2.affectCalls[0].prompt).toContain(`${study}\n${listed(14, 'vdr/Notice March 14.pdf')}\n`);
     expect(sentNames(s2.verifyCalls[0])).toContain('Notice March 14.pdf');
     expect(f.updatedWhy).toBe('Notice March 14.pdf arrived');
     // the document the model names is the one, even when another arrival has no words to go by

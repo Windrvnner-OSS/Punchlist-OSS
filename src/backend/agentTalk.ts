@@ -43,20 +43,26 @@ type Message = { prompt: string; results?: { id: string; text: string }[]; files
  * One turn put to the model, the way every agent loop asks it: in the kept conversation where the service keeps one,
  * else asked afresh, in full.
  */
-export function askTurn(
+export async function askTurn(
   kit: AgentKit, question: AgentQuestion, conversation: KeptConversation, turn: Turn,
 ): Promise<Record<string, unknown> | null> {
+  conversation.unreadWhy = undefined;
   if (kit.talk) return conversation.ask(turn);
+  const why: { error?: Error } = {};
   const ask = {
     kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files: turn.files,
-    unusable: turn.unusable,
+    unusable: turn.unusable, why,
   };
-  return kit.askJson(ask, turn.keys, turn.shape);
+  const reply = await kit.askJson(ask, turn.keys, turn.shape);
+  conversation.unreadWhy = reply ? undefined : why.error;
+  return reply;
 }
 
 export class KeptConversation {
   /** the service's conversation: carried on unless it is full or the person changed model */
   private id: string | undefined;
+  /** why the last turn asked afresh gave no reply, when the model's reply was refused or not JSON */
+  unreadWhy: Error | undefined;
   /** how many tokens the conversation holds */
   private tokens: number;
   /** the store's file with the transcript of the last compaction */
@@ -109,18 +115,7 @@ export class KeptConversation {
     if (fresh) await this.keepTranscript();
     const message = this.message(turn, fresh, now);
     const system = this.mode !== 'inline' ? `${turn.native}\n\n${kit.rules}` : turn.system;
-    const input: TalkAsk = {
-      kind: 'answer',
-      model: question.model,
-      ...(fresh ? { system } : { conversation: this.id }),
-      prompt: message.prompt,
-      ...(message.files.length ? { files: message.files } : {}),
-      ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
-      ...(message.results ? { results: message.results } : {}),
-      ...(tried ? { tried } : {}),
-      ...(reason ? { reason } : {}),
-      unusable: turn.unusable,
-    };
+    const input = this.talkAsk(turn, message, fresh ? { system } : { conversation: this.id }, tried, reason);
     try {
       const talked = await kit.talk!(input, turn.keys, turn.shape);
       this.id = talked.conversation;
@@ -130,10 +125,30 @@ export class KeptConversation {
       for (const doc of this.run.shown()) this.listed.add(doc);
       this.attached = now;
       this.calls = talked.calls ?? [];
+      this.unreadWhy = talked.reply ? undefined : talked.unread;
       return talked.reply;
     } catch (e) {
       return this.afterFailure(e, turn, fresh, !!message.results, tried);
     }
+  }
+
+  /** what one turn asks of the model service: the message, the tools and results it carries, and its try and reason */
+  private talkAsk(
+    turn: Turn, message: Message, where: { system: string } | { conversation: string | undefined }, tried: number,
+    reason: string,
+  ): TalkAsk {
+    return {
+      kind: 'answer',
+      model: this.run.question.model,
+      ...where,
+      prompt: message.prompt,
+      ...(message.files.length ? { files: message.files } : {}),
+      ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
+      ...(message.results ? { results: message.results } : {}),
+      ...(tried ? { tried } : {}),
+      ...(reason ? { reason } : {}),
+      unusable: turn.unusable,
+    };
   }
 
   /** the conversation as the answer leaves it, for the next question to carry on; none where the service keeps none */

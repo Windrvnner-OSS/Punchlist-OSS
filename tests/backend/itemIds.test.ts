@@ -3,10 +3,12 @@
 // by an id it was not shown is asked again (#1162).
 import { describe, expect, it } from 'vitest';
 import { itemId } from '../../src/domain/checklist';
+import { MemoryFailures } from '../adapters/failures';
 import { tokensOf } from '../../src/backend/limits';
+import { asRecord } from '../../src/backend/documentData';
 import { control } from '../../src/control';
 import {
-  checkLines, deal, doc, itemsIn, Mem, OK, setup, val, type Call, expectAskedAgainNaming,
+  checkLines, deal, doc, itemsIn, recordsIn, Mem, OK, setup, val, type Call, expectAskedAgainNaming,
 } from './reviewKit';
 
 const PERMIT = 'The environmental permit for operation is in place';
@@ -34,7 +36,7 @@ async function firstPass(script: (c: Call, n: number) => unknown, more: Paramete
 describe('a check names checklist items by their ids (#1162)', () => {
   it('lists each item by its id, with its own words as written', async () => {
     const { s } = await firstPass((c) => settle(c, [permitId, roadId]));
-    expect(s.calls[0].prompt).toContain(`\n${permitId}: ${PERMIT}\n${roadId}: ${ROAD}\n`);
+    expect(recordsIn(s.calls[0].prompt).map((r) => [r.tag, r.text])).toEqual([[permitId, PERMIT], [roadId, ROAD]]);
     expect(s.calls[0].prompt).not.toMatch(/^I1: /m);
   });
 
@@ -68,7 +70,7 @@ describe('a check names checklist items by their ids (#1162)', () => {
 
   it('a second look names each item it sends back by its id', async () => {
     const { s } = await firstPass((c, n) => settle(c, n === 1 ? [roadId] : [permitId]));
-    expect(s.calls[1].prompt).toContain(`Put each right:\n${permitId}: It was missing from your reply.`);
+    expect(s.calls[1].prompt).toContain(asRecord(permitId, 'It was missing from your reply.'));
   });
 });
 
@@ -87,10 +89,21 @@ describe('phrasing names each point by its record id (#1162)', () => {
     return { calls: s.calls.filter(isPhrase), out };
   }
 
+  it('keeps a reply of prose, with no items in it, as it came', async () => {
+    const failures = new MemoryFailures();
+    const s = setup(
+      (c) => (isPhrase(c) ? 'Sorry, I cannot.' : {}), {}, { shared: new Mem(), installId: 'pc', failures },
+    );
+    await s.ai.phrase!({ dealId: 'd1', items: points });
+    const kept = failures.lines.map((line) => [line.what, line.reply]);
+    expect(kept).toContainEqual(['unreadable reply', 'Sorry, I cannot.']);
+  });
+
   it('tags a gap by its item id and a finding by its finding id, and keeps each question under its id', async () => {
     const { calls, out } = await phrase(() => questions([permitId, FINDING]));
     expect(calls[0].prompt).toContain(
-      `\n${permitId}: [gap] ${PERMIT} — needed: the permit\n${FINDING}: [finding] Lock-up ratio differs\n`);
+      `\n${asRecord(permitId, `[gap] ${PERMIT} — needed: the permit`)}\n`
+      + `${asRecord(FINDING, '[finding] Lock-up ratio differs')}\n`);
     expect(out).toEqual(['Q1', 'Q2']);
   });
 
@@ -102,7 +115,8 @@ describe('phrasing names each point by its record id (#1162)', () => {
   });
 
   /** the ids of the points a phrase call shows */
-  const shownIn = (c: Call) => [...c.prompt.matchAll(/^((?:i|f)_\w+): \[/gm)].map((m) => m[1]);
+  const shownIn = (c: Call) => recordsIn(c.prompt).filter((r) => /^(?:i|f)_\w+$/.test(r.tag)
+    && r.text.startsWith('[')).map((r) => r.tag);
   /** a question for each point the call shows, with what `say` puts in it */
   const replyWith = (c: Call, say: (id: string) => string) =>
     ({ items: shownIn(c).map((id) => ({ id, text: say(id) })) });
@@ -110,6 +124,21 @@ describe('phrasing names each point by its record id (#1162)', () => {
   it('keeps a question whose words name an id the call showed', async () => {
     const { out } = await phrase((_n, c) => replyWith(c, (id) => (id === FINDING ? `Q2, as for ${permitId}` : 'Q1')));
     expect(out).toEqual(['Q1', `Q2, as for ${permitId}`]);
+  });
+
+  it('keeps a cut-off reply naming an id the call did not show, as it came, with the model', async () => {
+    const failures = new MemoryFailures();
+    const other = itemId('d1', 'An item of another list');
+    const text = JSON.stringify({ items: [{ id: other, text: 'Q1' }, { id: permitId, text: 'cut o' }] });
+    const cut = Object.assign(new Error('cut'), { code: 'cutoff', text });
+    const s = setup((c) => {
+      if (!isPhrase(c)) return {};
+      throw cut;
+    }, {}, { shared: new Mem(), installId: 'pc', failures });
+    await s.ai.phrase!({ dealId: 'd1', items: points });
+    expect(failures.lines[0]).toMatchObject({
+      what: 'rejected reply (cut off)', reply: text, cause: expect.stringContaining(other),
+    });
   });
 
   it('keeps nothing from a reply whose words name an id the call did not show, once its tries run out', async () => {
@@ -123,9 +152,9 @@ describe('phrasing names each point by its record id (#1162)', () => {
 });
 
 describe('parts are sized with each item\'s id counted (#1162)', () => {
-  /** the tokens the lines of a prompt that start with an item id take, ids included */
-  const idLines = (prompt: string) =>
-    (prompt.match(/^i_[0-9a-f]{24}: .*$/gm) ?? []).reduce((n, l) => n + tokensOf(l), 0);
+  /** the tokens of the item records in a prompt, as sent: both marker lines, the id on each, and the words */
+  const RECORD = /^BEGIN DOCUMENT TEXT i_[0-9a-f]{24}\n[\s\S]*?\nEND DOCUMENT TEXT i_/gm;
+  const idLines = (prompt: string) => (prompt.match(RECORD) ?? []).reduce((n, block) => n + tokensOf(block), 0);
   /** the share of the input limit a part's items are sized to fill (control: limits.partShare) */
   const LIMIT = 500;
   const share = (LIMIT * control.limits.partShare) / 100;
@@ -140,6 +169,18 @@ describe('parts are sized with each item\'s id counted (#1162)', () => {
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
     expect(s.calls.length).toBeGreaterThan(0);
+    for (const c of s.calls) expect(idLines(c.prompt)).toBeLessThanOrEqual(share);
+  });
+
+  it('a check part\'s records fit its share when each item carries long headings', async () => {
+    const section = 'Material Contracts and Commercial Arrangements'.repeat(4);
+    const headed = short.map((it) => ({ ...it, section, subsection: 'Offtake' }));
+    const s = setup((c) => settle(c, itemsIn(c).map((it) => it.tag)), { d1: room },
+      { shared: new Mem(), installId: 'pc', checklist: () => ({ broad: headed, product: [], sector: [] }) });
+    s.svc.inputLimit = () => LIMIT;
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    expect(s.calls.some((c) => c.prompt.includes('[Material Contracts'))).toBe(true);
     for (const c of s.calls) expect(idLines(c.prompt)).toBeLessThanOrEqual(share);
   });
 

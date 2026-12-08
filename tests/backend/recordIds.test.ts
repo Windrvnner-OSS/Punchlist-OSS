@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  citedDocs, docHandle, docsUnusable, documentHandlesIn, namesOnlyShown, recordIdsIn, sentAs, unknownIds,
+  citedDocs, docHandle, docsUnusable, documentHandlesIn, idsNotGiven, namesOnlyShown, recordIdsIn, sentAs, unknownIds,
   unknownInPairs, unsentCitations, unshownIdsReason, unshownPairsReason,
 } from '../../src/backend/recordIds';
 import { recoveredId } from '../../src/domain/recovered';
@@ -157,7 +157,7 @@ describe('the reason a retry gives for ids it was not given (#1665)', () => {
     expect(reason).toContain('"Q3"');
     expect(reason).toContain('7');
     expect(reason).toContain('null');
-    expect(reason).not.toContain(question);
+    expect(String(reason).split('which you were not given')[0]).not.toContain(question);
   });
   it('is false when every id was shown', () => {
     expect(unshownIdsReason(`See ${question}`, [question], [question])).toBe(false);
@@ -211,5 +211,18 @@ describe('escapeRegExp, for the test stand-ins that find a listed document by it
     const name = 'Term (final) [v2] C:\\dir\\a+b.pdf';
     expect(new RegExp(`^${escapeRegExp(name)}$`).test(name)).toBe(true);
     expect(new RegExp(escapeRegExp('a\\')).test('a\\')).toBe(true);
+  });
+});
+
+describe('idsNotGiven quotes', () => {
+  it('a long value cut at 100 characters keeps its closing quote', () => {
+    expect(idsNotGiven(['x'.repeat(110)])).toContain(`"${'x'.repeat(100)}"…`);
+  });
+
+  it('a value with a Unicode line separator stays on one line', () => {
+    const said = idsNotGiven(['a\u2028b']) as string;
+    expect(said).not.toContain('\u2028');
+    expect(said).toContain('"a\\u2028b"');
+    expect(idsNotGiven(['a\u0085b']) as string).toContain('"a\\u0085b"');
   });
 });
