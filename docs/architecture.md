@@ -351,7 +351,8 @@ background description round also ends with the host, never with the read that q
 once every document in a group has settled.
 
 Not stoppable: LibreOffice conversions and the meaning worker (both time-bounded, so a file being read when the host
-stops finishes its conversion), and the SDK's backoff timer between retries, which runs out in the background after
+stops finishes its conversion; a LibreOffice still running when the host dies is ended with it, see `ownedCommand.ts`
+and `libreOfficeProfile.ts`), and the SDK's backoff timer between retries, which runs out in the background after
 the call itself has ended.
 
 To add a command that makes model calls, set `stoppable: true` on its `defineAction`. Create any background

@@ -402,6 +402,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - LibreOffice is the only document converter. The program finds it by one search: the copy bundled in the install home
   (`runtime/libreoffice/program/soffice`, `.exe` on Windows), then the installed locations, then `soffice` on
   PATH. A converted document shows tracked changes as markup (#1739).
+- LibreOffice ends with the host after a crash or a kill: on Linux through the parent-death signal (`setpriv`), on
+  Windows through the child job object and its own parent monitor. A settings folder is named for its owner process;
+  the next start ends any leftover on Linux and removes an ended owner's folder (#2047).
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
 - North uploads spreadsheets as text, with Excel cell comments after the grid, like the other model connectors (#1797).
