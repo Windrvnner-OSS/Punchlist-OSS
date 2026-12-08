@@ -14,7 +14,17 @@ export interface ErrorNote {
 
 type Sink = (note: ErrorNote) => void;
 
+let stderrWatched = false;
+
+/**
+ * A note's last place is stderr. A closed pipe reports EPIPE as an event, not from write(), so it is listened for
+ * once: with nowhere left to write, losing that one line must not end the process.
+ */
 const toStderr: Sink = ({ what, text }) => {
+  if (!stderrWatched) {
+    stderrWatched = true;
+    process.stderr.on('error', () => undefined);
+  }
   process.stderr.write(`${what}: ${text}\n`);
 };
 

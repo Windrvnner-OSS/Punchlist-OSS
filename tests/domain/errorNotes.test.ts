@@ -69,3 +69,13 @@ describe('noted', () => {
     expect(notes.map((note) => note.text)).toEqual(['denied']);
   });
 });
+
+describe('a stderr whose reader has gone away', () => {
+  it('does not end the process when the closed pipe reports EPIPE after a note', () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    noted(new Error('boom'), 'tidying');
+    stderr.mockRestore();
+    const closed = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+    expect(() => process.stderr.emit('error', closed)).not.toThrow();
+  });
+});
