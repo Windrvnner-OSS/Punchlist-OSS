@@ -29,6 +29,9 @@ export function sharedParties(parties: string): string | undefined {
   return parties ? `Deal parties:\n${asStableData(parties)}\n\n` : undefined;
 }
 
+/** how an item's section headings are shown to the model (agentCheck.ts `checkLine`) */
+const HEADINGS_NOTE = 'An item may name its section and subsection in square brackets before its words; '
+  + 'they are part of what the item asks.';
 const LATEST_VERSION = 'Use the latest version of a document unless asked to look at an older one.';
 /** what the model is told when it checks checklist items against documents; `redo` holds why its last replies failed */
 export function checkPrompt(
@@ -55,11 +58,9 @@ export function checkPrompt(
     + '{"id": "its id", "result": "finding", "title": "…", "workstream": "…", "body": ["…"], "sources": [...]}, '
     + '{"id": "its id", "result": "more", "need": "…"}]}';
   const asked = asData(items.map(checkLine).join('\n'));
-  return `Documents:\n${listing}\n\nCheck each of these checklist items, each with its id, against the documents. `
-    + 'An item may name its section and subsection in square brackets before its words; they are part of what the '
-    + `item asks:\n`
+  return `Documents:\n${listing}\n\nCheck each of these checklist items, each with its id, against the documents:\n`
     + `${asked}\n\n`
-    + `${LATEST_VERSION}\n\n`
+    + `${LATEST_VERSION} ${HEADINGS_NOTE}\n\n`
     + `Give each item one "result":\n"ok" when the documents satisfy it.${where}\n${finding}\n${more}\n${shape}`
     + (quick && scope ? `\n\n${scope}` : '')
     + (scoped ? `\n\n${scope} Each entry of a finding's "sources" also carries "about", as a "where" place does.` : '')
