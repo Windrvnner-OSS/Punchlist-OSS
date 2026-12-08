@@ -158,9 +158,16 @@ it('a round that has already ended, or a part the backend\'s close has taken, is
 
 it('a merge carries a left mark on to the part in the kept round, so the kept round is left too', () => {
   const st = part({ began: true, shared: false, left: true });
-  const next = part();
+  const next = part({ round: 'r_0' });
   carryLeave(st, next);
   expect(next).toMatchObject({ began: true, shared: false, left: true });
+});
+
+it('a fresh membership in the same round, joined while a check leaves it, does not inherit the left mark', () => {
+  const st = part({ began: true, left: true });
+  const next = part();
+  carryLeave(st, next);
+  expect(next.left).toBe(false);
 });
 
 it('another PC that joined while the `left` line was written keeps the round: no `abandoned` line', async () => {
