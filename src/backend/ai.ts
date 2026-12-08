@@ -77,7 +77,8 @@ import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { key } from '../domain/checklist';
 import {
-  checkedRecords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout, type DealContext,
+  checkedRecords, headsOf, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
+  type DealContext,
 } from './aiRepositoryReads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
@@ -129,7 +130,7 @@ import type {
 } from './agentKit';
 import { askInOrder } from './askInOrder';
 import type { ModelGate } from './modelGate';
-import { checkBatch, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
+import { checkBatch, checkText, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
 import { treeKit } from './agentTreeKit';
 import {
@@ -1978,7 +1979,7 @@ export function nodeAi(o: AiOptions) {
     const unplaced = citations.flatMap((_citation, index) => renumber.has(index + 1) ? [] : [index + 1]);
     return { text: out, sources, unplaced };
   }
-  const fitConfirmed = confirming(fit, o.docs.pageText);
+  const fitConfirmed = confirming(fit, o.docs.pageText, (s, e) => keptFailure('quote check', s.docId, e));
   const dealIds = async (): Promise<string[]> => resultValue(await o.repo.list('deal', '_')).map(({ id }) => id);
   /**
    * The other deals that hold most of this deal's documents: the same files, by content, in another deal's data room,
@@ -2538,20 +2539,20 @@ export function nodeAi(o: AiOptions) {
   function merge(c: Checklist): ChecklistItem[] {
     const seenText = new Set<string>(); const seenId = new Set<string>(); const out: ChecklistItem[] = [];
     for (const raw of [...(c?.broad ?? []), ...(c?.product ?? []), ...(c?.sector ?? []), ...(c?.technology ?? [])]) {
-      const { id, text } = givenItem(raw);
+      const { id, text, heads } = givenItem(raw);
       const wording = key(text);
       if (!id || !text.trim() || seenId.has(id) || seenText.has(wording)) continue;
       seenId.add(id);
       seenText.add(wording);
-      out.push({ id, text });
+      out.push({ id, text, ...(heads ? { heads } : {}) });
     }
     return out;
   }
   /** an item's id (a handle, its edge white space dropped) and its wording as given; anything not text is empty */
-  function givenItem(it: { id?: unknown; text?: unknown } | undefined): { id: string; text: string } {
+  function givenItem(it: ChecklistItem | undefined): { id: string; text: string; heads: string } {
     const id = typeof it?.id === 'string' ? it.id.trim() : '';
     const text = typeof it?.text === 'string' ? it.text : '';
-    return { id, text };
+    return { id, text, heads: headsOf(it ?? {}) };
   }
   /** the rows of a check reply: a list of items, or the same keyed by item id: {"i_…": {…}} */
   const checkRows = (items: unknown): Record<string, unknown>[] => (Array.isArray(items) ? items
@@ -2635,7 +2636,7 @@ export function nodeAi(o: AiOptions) {
       if (result === 'ok') {
         const { sources: where, unplaced } = await fitConfirmed('', r.where as Cited[], sent, false);
         const scoped = scope && scopeVerdict(
-          it.text, labelsFor(r.where, sent, quick ? undefined : unplaced), scope.parties, quick,
+          itemWords(it), labelsFor(r.where, sent, quick ? undefined : unplaced), scope.parties, quick,
         );
         if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline's pages are the model's reading of a change: alone they never settle an item
@@ -2658,7 +2659,7 @@ export function nodeAi(o: AiOptions) {
         const title = typeof r.title === 'string' ? r.title : ''; const paras = prose(r.body);
         const fitted = await fitConfirmed(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, false, true);
         const scoped = !quick && scope
-          && scopeVerdict(it.text, labelsFor(r.sources, sent, fitted.unplaced), scope.parties);
+          && scopeVerdict(itemWords(it), labelsFor(r.sources, sent, fitted.unplaced), scope.parties);
         if (scoped) { out.set(it.id, scoped); continue; }
         // a blackline not shown to be against this deal's own draft never raises a
         // finding by itself
@@ -4348,7 +4349,9 @@ export function nodeAi(o: AiOptions) {
           if (r.kind !== 'weak') trailOf.set(it.id, r.trail);
           if (r.kind === 'gap' && r.need) needOf.set(it.id, r.need);
           // party scoping: an "ok" resting on another party's documents is a gap, an unlabeled one is flagged
-          const scoped = scope && r.kind === 'ok' ? scopeVerdict(it.text, r.labels ?? [], scope.parties, true) : undefined;
+          const scoped = scope && r.kind === 'ok'
+            ? scopeVerdict(itemWords(it), r.labels ?? [], scope.parties, true)
+            : undefined;
           markUnlabeled(it, scoped);
           if (scoped?.kind === 'none') needOf.set(it.id, scoped.need);
           const now = scoped ? scoped.kind : r.kind === 'gap' ? (r.closed || r.unread ? 'held' : 'none') : r.kind;
@@ -4466,8 +4469,8 @@ export function nodeAi(o: AiOptions) {
   const affectedIn = (text: string) => listOf(json<{ affected?: unknown }>(text, 'affected')?.affected);
   /** a finding as the affects prompt lists it: by its id, with its title */
   const findingLine = (f: Raised) => ({ id: f.id, text: `${f.title}${f.closed ? ' (closed)' : ''}` });
-  /** a settled checklist item as the affects prompt lists it: by its id, with its words */
-  const itemLine = (it: ChecklistItem) => ({ id: it.id, text: it.text });
+  /** a settled checklist item as the affects prompt lists it: by its id, with its headings and words */
+  const itemLine = (it: ChecklistItem) => ({ id: it.id, text: checkText(it) });
   /** the affects prompt for some arrivals, findings and items, each listed by its permanent id (#1162) */
   function affectsPrompt(
     dealId: string, part: DocRecord[], findings: Raised[], items: ChecklistItem[], attached?: Attached,

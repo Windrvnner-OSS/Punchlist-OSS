@@ -307,6 +307,7 @@ interface ChecklistSource {
   quote?: string;
   quoteConfirmed?: true;
   quoteUnconfirmed?: true;
+  quoteUnchecked?: true;
 }
 export interface ChecklistRow {
   id: string;

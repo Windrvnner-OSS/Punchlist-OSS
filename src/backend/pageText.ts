@@ -56,8 +56,8 @@ async function readWordText(
 }
 
 /**
- * Read the document, page ("p. 12"), or cell ("Debt!B3") used to check a quote. Null means the place is missing
- * or its text is temporarily unavailable.
+ * Read the document, page ("p. 12"), or cell ("Debt!B3") used to check a quote. Null means there is no such place
+ * to read. A read that fails throws its error, which the caller keeps and tries again (quoteCheck.ts).
  */
 export function pageTextReader<Doc extends { docId: string; name: string }>(from: PageTextSource<Doc>) {
   const pagesKept = new Map<string, Promise<string[]>>();
@@ -73,19 +73,16 @@ export function pageTextReader<Doc extends { docId: string; name: string }>(from
   });
   return async (dealId: string, docId: string, loc: string): Promise<string | null> => {
     const doc = from.record(dealId, docId);
-    try {
-      const at = doc ? await from.locate(dealId, doc) : null;
-      if (!doc || !at) return null;
-      if (/\.csv$/i.test(at)) return csvCell(at, loc);
-      if (!from.paged(doc.name)) return cellText(await keptRead(sheetsKept, doc.docId, () => from.sheetsOf(at)), loc);
-      const page = pageOf(loc);
-      if (page === null) return null;
-      if (usesWordQuoteText(doc.name)) {
-        return await keptRead(wordsKept, docId, () => readWordText(at, doc.name, from.wordTextOf));
-      }
-      return (await pagesOf(dealId, doc, at))[page - 1] ?? null;
-    } catch {
-      return null;
+    // null means there is no such place to read; a read that fails throws, so the caller can tell the two apart
+    const at = doc ? await from.locate(dealId, doc) : null;
+    if (!doc || !at) return null;
+    if (/\.csv$/i.test(at)) return csvCell(at, loc);
+    if (!from.paged(doc.name)) return cellText(await keptRead(sheetsKept, doc.docId, () => from.sheetsOf(at)), loc);
+    const page = pageOf(loc);
+    if (page === null) return null;
+    if (usesWordQuoteText(doc.name)) {
+      return await keptRead(wordsKept, docId, () => readWordText(at, doc.name, from.wordTextOf));
     }
+    return (await pagesOf(dealId, doc, at))[page - 1] ?? null;
   };
 }

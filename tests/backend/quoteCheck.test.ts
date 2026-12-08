@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
 import { confirmQuotes } from '../../src/backend/quoteCheck';
+import { control } from '../../src/control';
 import { Source } from '../../src/domain/model';
 
 const page = (doc: number, n: number) => `Document ${doc}, page ${n}: the lender may accrue interest at SOFR + ${n}%.`;
@@ -31,6 +32,8 @@ describe('confirmQuotes', () => {
       source(0, 2, { docId: 'doc_unreadable' }),
     ], 'd1', pageText);
     expect(none.map((s) => s.quoteUnconfirmed)).toEqual([true, true, undefined, undefined]);
+    // a page that gives no text is marked unchecked, not left looking as if nothing was asked of it
+    expect(none.map((s) => s.quoteUnchecked)).toEqual([undefined, undefined, undefined, true]);
   });
   it('flags a blackline reading with no quote without reading its text', async () => {
     const { asked, pageText } = reads();
@@ -100,5 +103,22 @@ describe('confirmQuotes', () => {
     const checked = await confirmQuotes(sources, 'd1', pageText);
     expect(checked.map((s) => s.quoteConfirmed === true)).toEqual(sources.map((_, i) => i % 10 !== 0));
     expect(asked.length).toBe(new Set(asked).size);
+  });
+  it('marks citations on pages that cannot be read unchecked, with each error told, at scale', async () => {
+    const asked: string[] = [];
+    const pageText = async (_deal: string, docId: string, loc: string) => {
+      asked.push(`${docId}|${loc}`);
+      if (Number(/\d+/.exec(loc)![0]) % 2 === 0) throw new Error(`busy ${docId} ${loc}`);
+      return page(Number(docId.slice(4)), Number(/\d+/.exec(loc)![0]));
+    };
+    const cited = Array.from({ length: 500 }, (_, i) => source(1 + (i % 10), 1 + (i % 50)));
+    const told: string[] = [];
+    const out = await confirmQuotes(cited, 'd1', pageText, (_source, error) => told.push(String(error)));
+    expect(out.filter((x) => x.quoteUnchecked)).toHaveLength(250);
+    expect(out.filter((x) => x.quoteUnchecked).every((x) => !x.quoteConfirmed && !x.quoteUnconfirmed)).toBe(true);
+    expect(told).toHaveLength(5 * (control.limits.aiRetries + 1));
+    expect(told[0]).toContain('busy');
+    // a Word document is read once for all its citations; the 5 failing ones are asked again up to the retry limit
+    expect(asked).toHaveLength(5 * (control.limits.aiRetries + 1) + 5);
   });
 });

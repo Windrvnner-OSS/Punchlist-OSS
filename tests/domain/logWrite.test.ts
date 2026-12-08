@@ -211,7 +211,7 @@ describe('a log that writes its cells its own way', () => {
 });
 
 describe('every column of the log', () => {
-  const cols = ['#', 'Submitted by', 'Question', 'Received', 'Status', 'Response', 'Date'];
+  const cols = ['#', 'Submitted by', 'Question', 'Received', 'Status', 'Response', 'Date responded'];
   const m = suggestMapping(cols);
   const T = (rows: string[][]) => ({ columns: cols, cols: cols.map((_, i) => i), rows, lines: rows.map((_, i) => i + 2), lastRow: rows.length + 1 });
   it('fills each column of a new row the app has a value for, and leaves the others empty', () => {

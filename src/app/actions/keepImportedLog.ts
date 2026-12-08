@@ -3,7 +3,7 @@ import { fail, ok, rejected } from '../../domain/result';
 import { defineAction } from '../action';
 import { keepImportedLog, logChoice } from '../qaLog';
 import { intakeSource } from '../intakeFile';
-import { readImportFile } from '../transfer';
+import { readImportFile, settleLayout } from '../transfer';
 import { ImportPath } from './importParts';
 import { loadedDeal } from './loadedDeal';
 import { mappedQaColumns, qaPathRefusal } from './qaImportPath';
@@ -28,12 +28,15 @@ export const KeepImportedLog = defineAction({
     }
     const read = await readImportFile(store, intakeSource(input));
     if (!read.ok) return read;
-    const mapping = mappedQaColumns(read.value, {});
+    const settledRead = await settleLayout(store, read.value);
+    if (!settledRead.ok) return settledRead;
+    const mapping = mappedQaColumns(settledRead.value, {});
     if (!mapping.ok) return mapping;
     if (!logChoice(store, dealId, path)) {
       return fail(rejected('This file cannot be kept as the deal’s Q&A log'));
     }
-    const kept = await keepImportedLog(store, dealId, { ...read.value, path, mapping: mapping.value, make: true });
+    const table = { ...settledRead.value, path, mapping: mapping.value, make: true };
+    const kept = await keepImportedLog(store, dealId, table);
     return kept.ok ? ok({ path }) : kept;
   },
 });

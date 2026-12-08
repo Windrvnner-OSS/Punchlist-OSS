@@ -6,6 +6,7 @@
  */
 import { findingsToExport, questionsToExport, type FindingRowsFilter, type QuestionExportFilter } from './exportRows';
 import type { Store } from './store';
+import { recordFailure } from './failureLog';
 import { settled } from './settled';
 import type { SheetPreview } from '../ports';
 import { describeCellChange } from '../domain/importedCells';
@@ -13,7 +14,7 @@ import { IMPORT_FIELDS } from '../domain/importExport';
 import { type State, dealQuestions } from './state';
 import type { Question } from '../domain/model';
 import {
-  questionsSheet, findingsSheet, fitCells, suggestMapping, sameText, sameWords,
+  questionsSheet, findingsSheet, bareDateColumns, fitCells, suggestMapping, sameText, sameWords,
   type Mapping, type ImportRow,
 } from '../domain/importExport';
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
@@ -75,6 +76,8 @@ export interface ImportTable {
   previews: SheetPreview[];
   /** The layout shown came from the model. */
   proposedByAi?: boolean;
+  /** A Date column the model could not place, with the service's own error; the import goes on without it. */
+  unplaced?: string;
 }
 
 type ImportLocation = { sheet?: string; headerRow?: number };
@@ -146,7 +149,11 @@ export interface ImportPreview {
   /** rows that matched nothing, and the question each could be: shown, never applied unless accepted */
   suggestions: Suggestion[];
 }
-const PREVIEW_FIELDS: [keyof Question, string][] = [['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'], ['priority', 'Priority'], ['status', 'Status'], ['response', 'Response'], ['respondedBy', 'Responded by'], ['responded', 'Date']];
+const PREVIEW_FIELDS: [keyof Question, string][] = [
+  ['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'],
+  ['priority', 'Priority'], ['status', 'Status'], ['response', 'Response'], ['respondedBy', 'Responded by'],
+  ['responded', 'Date responded'],
+];
 
 /**
  * Runs the import's own plan without committing it, and reports what it would do: how many questions it adds,
@@ -237,6 +244,69 @@ function importChanges(was: Question, next: Question): ImportChange[] {
     const to = String(next[key] ?? '');
     return from === to ? [] : [{ n: next.n, field, from, to, ...(sameWords(from, to) ? { spacing: true } : {}) }];
   });
+}
+
+/** the date fields a bare "Date" heading can stand for (`bareDateColumns`) */
+const DATE_FIELDS = ['received', 'responded'] as const;
+
+/**
+ * Settle the columns headed only "Date" from the sheet's contents: the model is shown the sheet and says which of the
+ * date fields each is. Its answer is a proposal checked against the file: a field is taken only when the heading it
+ * names is a bare "Date" column of this table and the field has no column yet. The sheet and heading row stay as read.
+ */
+export async function settleDateColumns(store: Store, table: ImportTable): Promise<Result<ImportTable>> {
+  const layout = store.services.ai.layout;
+  if (!layout) return fail({ kind: 'rejected', message: 'The backend does not offer this' });
+  const shown = table.previews.filter((preview) => preview.name === table.sheet);
+  const r = await layout({ fileName: table.name, bytes: table.bytes, sheets: shown, fields: [...DATE_FIELDS] });
+  if (!r.ok) return r;
+  // an answer about another table of the sheet says nothing about this one
+  if (r.value.sheet !== table.sheet || r.value.headerRow !== table.headerRow) return ok(table);
+  const bare = bareDateColumns(table.columns);
+  const mapping = { ...table.mapping };
+  const [receivedSaid, respondedSaid] = DATE_FIELDS.map((field) => r.value.fields?.[field]);
+  // one heading named for both fields cannot say which; none is placed
+  if (receivedSaid !== undefined && receivedSaid === respondedSaid) return ok(table);
+  for (const field of DATE_FIELDS) {
+    const said = r.value.fields?.[field];
+    const named = (index: number) => typeof said === 'string' && table.columns[index].trim() === said.trim();
+    const column = bare.find(named);
+    // one column, one field: a column already placed, by a rule or for the other date field, is not placed again
+    const taken = Object.values(mapping).includes(column ?? null);
+    if (column !== undefined && mapping[field] === null && !taken) mapping[field] = column;
+  }
+  const placed = DATE_FIELDS.some((field) => mapping[field] !== table.mapping[field]);
+  return ok({ ...table, mapping, ...(placed ? { proposedByAi: true } : {}) });
+}
+
+/**
+ * Whether the model has a date to settle: one column headed only "Date" and a date field with no column yet. With
+ * two such columns the heading cannot say which is meant, so none is placed and `mapping` names it.
+ */
+const needsDateSettled = (table: ImportTable) =>
+  bareDateColumns(table.columns).length === 1 && DATE_FIELDS.some((field) => table.mapping[field] === null);
+
+/**
+ * What the model settles when the person chose nothing: where the table is, when no question column is recognised, and
+ * which date a column headed only "Date" holds. Without a question column, a failure fails with the service's own
+ * error. A Date column the model cannot place is left unplaced, its error kept in the failure log and in `unplaced`,
+ * so a model that is down does not stop a file that otherwise reads. The Q&A import and keeping a file as the
+ * deal's log both read a file this way.
+ */
+export async function settleLayout(store: Store, table: ImportTable): Promise<Result<ImportTable>> {
+  if (!store.get().can.layout) return ok(table);
+  let read = table;
+  if (read.mapping.text === null) {
+    const proposal = await settled(() => proposeLayout(store, read));
+    if (!proposal.ok) return proposal;
+    read = proposal.value;
+  }
+  if (!needsDateSettled(read)) return ok(read);
+  const dates = await settled(() => settleDateColumns(store, read));
+  if (dates.ok) return dates;
+  const cause = `Column "Date" was not placed: ${dates.error.message}`;
+  recordFailure(store.services.failures, { at: store.services.clock.now(), what: 'date column', id: read.name, cause });
+  return ok({ ...read, unplaced: cause });
 }
 
 /**

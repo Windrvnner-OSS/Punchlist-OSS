@@ -49,7 +49,8 @@ const Record = z.object({
  * is a sheet and cell ("Revenue!D14"). `quote` is the short passage the backend used to confirm the page;
  * the app stores it untouched and returns it with the citation. `quoteConfirmed` marks an exact match in the
  * checked text.
- * `quoteUnconfirmed` marks a missing quote or a failed match. `dealId` is needed only on answers that
+ * `quoteUnconfirmed` marks a missing quote or a failed match. `quoteUnchecked` marks a quote whose page could not be
+ * read, so it was neither matched nor missed. `dealId` is needed only on answers that
  * range across deals, so the page can be fetched from the right one. `reading` marks a page of a blackline: what it
  * shows of a change is the model's reading, to be checked on the page.
  * `draftCitationPrefixLength` counts the non-whitespace characters of a Q&A draft's quoted responses.
@@ -63,6 +64,7 @@ export const Source = z.object({
   quote: z.string().max(32_767).optional().describe('The short passage that confirmed the page'),
   quoteConfirmed: z.literal(true).optional().describe('True when the quote exactly matches the checked text'),
   quoteUnconfirmed: z.literal(true).optional().describe('True when the quote is missing or fails a match'),
+  quoteUnchecked: z.literal(true).optional().describe('True when the cited page could not be read to check the quote'),
   dealId: z.string().optional().describe('The deal the document is in, when the answer ranges across deals'),
   reading: z.literal(true).optional().describe('True when the page is a blackline and the text is a reading of it'),
   draftCitationPrefixLength: z.number().int().nonnegative().optional()

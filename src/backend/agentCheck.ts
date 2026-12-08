@@ -8,8 +8,21 @@ import type { Source } from '../domain/model';
 import { asRecord, asRecords, ID_ON_MARKERS } from './documentData';
 import type { Checked, CheckQuestion } from './agentCheckLoop';
 
+/**
+ * a checklist item's words as the check lists them under its id: its section and subsection headings in brackets when
+ * it has them, then its words (#1162). The headings are part of what the item asks.
+ */
+export const checkText = (it: { text: string; heads?: string }) => (it.heads ? `[${it.heads}] ${it.text}` : it.text);
+
+/** an item as a record the model is shown: its id, and its words with their headings */
+const headed = (it: CheckedItemText) => ({ id: it.id, text: checkText(it) });
+
+/** what the model is told about the headings in brackets that `checkText` puts before an item's words */
+export const HEADINGS_NOTE = 'An item may name its section and subsection in square brackets before its words; '
+  + 'they are part of what the item asks.';
+
 /** a checklist item as the check needs it */
-type CheckedItemText = { id: string; text: string };
+type CheckedItemText = { id: string; text: string; heads?: string };
 
 /** what one batch is run through: the agent, the model it works on, and the deal */
 interface CheckRun {
@@ -27,8 +40,8 @@ export type BatchResult =
   | { kind: 'gap'; need?: string; trail: Trail; read: string[]; closed?: string[]; unread?: string[] }
   | { kind: 'weak'; why: string };
 
-const ASK = `Check each of these checklist items against the data room. ${ID_ON_MARKERS} Find the documents that `
-  + 'settle each one yourself, and read a document before you cite it.';
+const ASK = `Check each of these checklist items against the data room. ${ID_ON_MARKERS} ${HEADINGS_NOTE} `
+  + 'Find the documents that settle each one yourself, and read a document before you cite it.';
 const FAILED = 'The documents could not be searched.';
 /** the failure's words, with the service's own text beside them when the run kept it */
 const failedWhy = (done: Checked) => (done.cause ? `${FAILED} (${done.cause})` : FAILED);
@@ -39,7 +52,7 @@ const questionFor = (run: CheckRun, items: CheckedItemText[]): CheckQuestion => 
   deals: [run.dealId],
   withDeal: false,
   model: run.model,
-  message: `${ASK}\n\n${asRecords(items)}${run.scope ? `\n\n${run.scope}` : ''}`,
+  message: `${ASK}\n\n${asRecords(items.map(headed))}${run.scope ? `\n\n${run.scope}` : ''}`,
   about: '',
   history: '',
   must: {},
