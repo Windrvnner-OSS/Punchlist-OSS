@@ -14,7 +14,7 @@ import { fail, ok, resultValue } from '../../src/domain/result';
 import { createFolderRuntime, hostServices, type FolderRuntime } from '../../src/host/runtime';
 import { MemoryLocal } from '../adapters/local';
 import { gate } from '../fixtures/gate';
-import { processTimeout, waitedTestTimeout } from './hostLifecycleHarness';
+import { waitedTestTimeout } from './hostLifecycleHarness';
 
 async function lookupWithTarget(backend: Backend, dealId: string) {
   const [doc] = resultValue(await backend.docs.list!(dealId));
@@ -52,14 +52,21 @@ function refuseFinishedWrite(backend: Backend) {
 }
 
 /** Observe the deal the host hands off to the real first pass, without replacing the check. */
-function recordFirstPassHandoffs({ backend, store }: FolderRuntime): Deal[] {
+function recordFirstPassHandoffs({ backend, store }: FolderRuntime) {
   const released: Deal[] = [];
+  const waiters: { count: number; done: () => void }[] = [];
   const original = backend.beforeIndexedFirstPass!;
   backend.beforeIndexedFirstPass = async (dealId) => {
     await original(dealId);
     released.push(store.get().deals[dealId]);
+    for (const waiter of waiters.filter((entry) => released.length >= entry.count)) waiter.done();
   };
-  return released;
+  /** Settles once `count` handoffs have been recorded, whether or not they already have. */
+  const handedOff = (count: number) => new Promise<void>((done) => {
+    if (released.length >= count) done();
+    else waiters.push({ count, done });
+  });
+  return { released, handedOff };
 }
 
 it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) => {
@@ -80,14 +87,16 @@ it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) =
   if (end === 'poll error') refuseFinishedPoll(backend);
   if (end === 'write refusal') refuseFinishedWrite(backend);
   const release = gate<void>();
+  const looked = gate<void>();
   const lookup = vi.spyOn(backend.ai, 'keyInformation').mockImplementation(async (dealId) => {
+    looked.resolve();
     await release.promise;
     if (end === 'failure') return fail({ kind: 'failed', message: 'Lookup unavailable' });
     if (end === 'empty') return ok({ sent: 0, parties: [], details: '' });
     return lookupWithTarget(backend, dealId);
   });
   const runtime = createFolderRuntime(root, backend, { ...hostServices(backend), local: new MemoryLocal() });
-  const released = recordFirstPassHandoffs(runtime);
+  const { released, handedOff } = recordFirstPassHandoffs(runtime);
   try {
     resultValue(await runtime.ready());
     const { store } = runtime;
@@ -98,16 +107,19 @@ it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) =
     await beginIndexing(store, dealId, store.get().deals[dealId].folders);
     if (end === 'new documents') {
       // An empty room has nothing to look up and still reaches the first pass.
-      await vi.waitFor(() => expect(released.map((deal) => deal.id)).toEqual([dealId]), { timeout: processTimeout });
+      await handedOff(1);
+      expect(released.map((deal) => deal.id)).toEqual([dealId]);
       expect(lookup).not.toHaveBeenCalled();
       released.length = 0;
       addDocument();
       expect(await freshenOutcome(store, dealId)).toBe('finished');
     }
-    await vi.waitFor(() => expect(lookup).toHaveBeenCalledOnce(), { timeout: processTimeout });
+    await looked.promise;
+    expect(lookup).toHaveBeenCalledOnce();
     expect(released).toEqual([]);
     release.resolve();
-    await vi.waitFor(() => expect(released.map((deal) => deal.id)).toEqual([dealId]), { timeout: processTimeout });
+    await handedOff(1);
+    expect(released.map((deal) => deal.id)).toEqual([dealId]);
     await backend.idle();
     const [dealAtFirstPass] = released;
     if (end === 'failure') expect(dealAtFirstPass?.keyInfoError).toBe('Lookup unavailable');
