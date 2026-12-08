@@ -4674,11 +4674,16 @@ export function nodeAi(o: AiOptions) {
     const text = affectsPrompt(attached.dealId, part, findings, items, attached);
     // each try's reply as it came, to be kept if its impact names what was not shown
     let lastReply: string | undefined;
-    const unusable = (reply: string) => { lastReply = reply; return false; };
+    const unusable = (reply: string) => {
+      lastReply = reply;
+      return false;
+    };
     const input = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, files: attached.files, unusable };
     const asked = await askCombined(input, attached);
     if (!asked?.reply) return undefined;
     const { reply, cut } = asked;
+    // a reply cut off is kept as it was cut, not as the reader rebuilt it
+    const arrived = asked.text ?? lastReply;
     const described = listOf(reply.descriptions);
     saveDescriptions(attached, cut ? described.slice(0, -1) : described);
     if (!('affected' in reply)) return undefined;
@@ -4689,7 +4694,7 @@ export function nodeAi(o: AiOptions) {
     if (shownOnly(whole, these, part)) return affectedPart(part, these, whole, impactCut);
     // the impact named what was not shown: kept with the reply and why, before it is asked again without the files
     const named = idsNotGiven(unknownInPairs(whole, these.map((t) => t.id), part.map((r) => r.docId)));
-    keptRejection('rejected reply', 'affects', model, lastReply ?? JSON.stringify(reply), named || true);
+    keptRejection('rejected reply', 'affects', model, arrived ?? JSON.stringify(reply), named || true);
     attached.refused = named || undefined;
     return undefined;
   }
@@ -4697,7 +4702,7 @@ export function nodeAi(o: AiOptions) {
   /** the reply to a question that carries files, as far as it was written; undefined if it failed, the service apart */
   async function askCombined(
     input: Ask, attached: Attached,
-  ): Promise<{ reply: Combined | null; cut: boolean } | undefined> {
+  ): Promise<{ reply: Combined | null; cut: boolean; text?: string } | undefined> {
     try {
       const reply = await askJson<Combined>(input, ['descriptions', 'affected']);
       attached.replied = true;
@@ -4705,7 +4710,8 @@ export function nodeAi(o: AiOptions) {
     } catch (e) {
       if (unreachable(e)) throw e;
       if (!isCutOff(e)) return undefined;
-      return { reply: (e as { partial?: Combined | null }).partial ?? null, cut: true };
+      const { partial, text } = e as { partial?: Combined | null; text?: string };
+      return { reply: partial ?? null, cut: true, text };
     }
   }
   /** whether impact pairs name only the targets and arrivals the question showed */

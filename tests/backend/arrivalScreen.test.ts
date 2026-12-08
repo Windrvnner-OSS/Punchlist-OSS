@@ -84,6 +84,21 @@ describe('descriptions during arrival screening (#1442)', () => {
     expect(kept[0].reply).toContain('i_unknown N1');
   });
 
+  it('keeps a cut-off reply as it was cut when its impact names an id that was not shown', async () => {
+    const failures = new MemoryFailures();
+    const { s, recs } = await settledDeal({
+      failures,
+      affects: (c) => (c.files.length
+        ? '{"affected": ["i_unknown N1"], "descriptions": [{"docId": "cut off here'
+        : affectedAs(c, 'C1 N1')),
+    });
+    recs.d1.push(arrival(30));
+    val(await s.ai.firstPass('d1'));
+    const kept = failures.lines.filter((line) => line.what === 'rejected reply');
+    expect(kept).toHaveLength(1);
+    expect(kept[0].reply).toBe('{"affected": ["i_unknown N1"], "descriptions": [{"docId": "cut off here')
+  });
+
   it('sends the lists as a shared prefix beside the files, and reads the descriptions', async () => {
     const describesOnly = (c: Call) => ({
       descriptions: affectsShown(c).docs.map((id) => ({ docId: id, summary: 'A notice.' })),
