@@ -329,7 +329,8 @@ Q&A import, and a waiting `chat` (it answers from what it has through the existi
 unaffected). `Draft all` stops its batch with its caller: workers start nothing new, drafts in flight end as ended, not
 failed, finished drafts stay, and the next run drafts the rest. `check everything` ends the caller's batch calls and
 waits, gives up its turn in the deal's lane when the stop comes first (`stoppableTurn`, `src/backend/laneTurn.ts`)
-without interrupting the work ahead, releases its claims and busy state, and records no failed check; the background round carries on by itself and
+and its wait for the deal's key-information lookup (`IndexedFirstPass`), without interrupting the work ahead or the
+lookup, releases its claims and busy state, and records no failed check; the background round carries on by itself and
 only `stop host` ends it. `index deal` and `scan docs` end only the caller's wait; the start and the look go on.
 
 Commands that end only on `stop host` are fire-and-forget command effects, which outlive the receipt and the caller's
@@ -608,7 +609,9 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   failed, whose error is thrown, and nothing after it is placed; a failed run starts no new run; a `place` that throws (a
   stale batch) throws at once. Each connector reports a busy reply
   to the gate (`modelGate.throttled`), which halves its limit once per burst and holds new starts for the retry wait; 25 runs
-  with no busy reply raise it by one, at most once a minute. Claims, the per-deal lane and the round guard are unchanged.
+  with no busy reply raise it by one, at most once a minute. A run whose request's stop fires while it waits for a
+  permit leaves the queue at once, even during that hold, takes no slot and fails with the stop's cut (#2009).
+  Claims, the per-deal lane and the round guard are unchanged.
   The standard model's reads (`settleOwn`) share per-model sizing state, so they stay serial inside `place`.
   The first agent run of a check is asked alone, so what it finds out (a model that takes no tool calls, a folder
   that opens) is known to the runs that follow, as when runs go one at a time. A folder that opens while later runs
