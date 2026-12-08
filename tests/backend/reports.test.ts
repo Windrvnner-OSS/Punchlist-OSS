@@ -29,7 +29,8 @@ import {
   room, where, ISSUES, SCOPE, reportId, sortReply, readReply, kit, raisedTitles, all, checklist, recs, script,
   setupReports,
 } from './reportsFixtures';
-import { deal, val, Mem, clauseChanges, wasLines, NOT_GIVEN, type Call } from './reviewKit';
+import { deal, val, Mem, clauseChanges, wasLines, NOT_GIVEN, recordsIn, type Call } from './reviewKit';
+import { asRecord } from '../../src/backend/documentData';
 import { reportCandidates } from '../../src/backend/reportsKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
@@ -697,7 +698,7 @@ describe('third-party reports at deal scale', () => {
       ['f_closed', { id: 'f_closed', title: 'Two lease parcels lack recorded memoranda', closed: true }],
     ]);
     const answer = ({ kind, prompt }: { kind: string; prompt: string }) => {
-      const raisedBefore = /^(.*?): Lease parcels unrecorded$/m.exec(prompt)?.[1];
+      const raisedBefore = recordsIn(prompt).find((r) => r.text === 'Lease parcels unrecorded')?.tag;
       return kind === 'report'
         ? {
             advisor: 'Counsel',
@@ -1123,8 +1124,8 @@ describe('a report read names the deal\'s findings by their ids (#1162)', () => 
     const { k, calls } = kit(docs(), { findings: known() });
     await sweep(k);
     const prompt = calls.find((c) => c.kind === 'report')!.prompt;
-    expect(prompt).toContain('\nf_open: PPA assignment needs offtaker consent not yet given\n'
-      + 'f_closed: Two lease parcels lack recorded memoranda (closed)\n');
+    expect(prompt).toContain(`\n${asRecord('f_open', 'PPA assignment needs offtaker consent not yet given')}\n`
+      + `${asRecord('f_closed', 'Two lease parcels lack recorded memoranda (closed)')}\n`);
     expect(prompt).not.toMatch(/^F\d+: /m);
     expect(prompt).toContain('already covers is given as {"covered": "<finding id>"}');
     expect(prompt).toContain('with "earlier": "<finding id>".');

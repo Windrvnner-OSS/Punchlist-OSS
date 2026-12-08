@@ -2,7 +2,8 @@
 // The model's reading of which open question a chat answer addresses (#1120), for the suggested open question card.
 import { describe, it, expect } from 'vitest';
 import { expectFencedEvidence } from './fence';
-import { setup, val, Mem, qid, type Call } from './reviewKit';
+import { asRecord } from '../../src/backend/documentData';
+import { setup, val, Mem, qid, recordsIn, type Call } from './reviewKit';
 
 const questions = (n: number) =>
   Array.from({ length: n }, (_, k) => ({ id: qid(k + 1), text: `Please provide document ${k + 1} for the lenders` }));
@@ -11,7 +12,7 @@ const opts = { shared: new Mem(), installId: 'pc' };
 describe('the open question an answer addresses', () => {
   const isSuggest = (c: Call) => c.prompt.includes('Which one of these open questions does the answer address');
   /** the ids a call shows, each on its own line */
-  const shown = (c: Call) => [...c.prompt.matchAll(/^(q_[0-9A-Z]{26}): /gm)].map((m) => m[1]);
+  const shown = (c: Call) => recordsIn(c.prompt).map((r) => r.tag).filter((tag) => /^q_[0-9A-Z]{26}$/.test(tag));
   const answer = 'The base case follows the technical advisor at 98% availability, as in Q3 2027.';
 
   it('shows each question by its permanent id, never its number, and returns the id the reply names', async () => {
@@ -24,7 +25,8 @@ describe('the open question an answer addresses', () => {
     expect(val(await s.ai.suggestQuestion!({ dealId: 'd1', answer, questions: asked }))).toEqual([qid(9)]);
     const call = s.calls.filter(isSuggest)[0];
     expect(shown(call)).toEqual([qid(7), qid(9)]);
-    expectFencedEvidence(call.prompt, injection, asked.map(({ id, text }) => `${id}: ${text}`).join('\n'));
+    expectFencedEvidence(call.prompt, injection, asked[0].text);
+    expect(call.prompt).toContain(asRecord(qid(9), asked[1].text));
     expect(call.prompt).not.toMatch(/\bA\d+:/);
     expect(call.prompt).toContain(answer);
     expect(call.files).toEqual([]);

@@ -73,9 +73,9 @@ export function replyCorrection(prompt: string, previous: string, said: string):
 }
 
 /** what is asked of the model to group a deal's open findings into risks; `rows` list the findings */
-export function riskGroupsPrompt(rows: string[], titleWords: number) {
-  return 'These are the open findings on a deal, each with its workstream and risk rating:\n'
-    + `${asData(rows.join('\n'))}\n\nGroup them into the deal's risks for a memo to a senior banker. A risk is one `
+export function riskGroupsPrompt(rows: { id: string; text: string }[], titleWords: number) {
+  return 'These are the open findings on a deal, each with its workstream and risk rating. '
+    + `${ID_ON_MARKERS}\n${asRecords(rows)}\n\nGroup them into the deal's risks for a memo to a senior banker. A risk is one `
     + 'underlying problem for the deal; findings that are evidence of the same problem, or that bear on the '
     + 'same term, figure or approval, go together, even across workstreams. A finding unlike any other is a '
     + 'risk on its own. Put every finding in exactly one risk. Give each risk a short plain title of your own '
@@ -114,10 +114,10 @@ export function highRiskInstructions(lines: string[]): string {
 }
 
 /** what one `phrase` call asks, each point named by its record id */
-export const phrasePrompt = (lines: string, firstId: string) => [
+export const phrasePrompt = (points: { id: string; text: string }[], firstId: string) => [
   'These are unresolved points in the due diligence of a project-finance deal: checklist items no document'
-    + ' settles yet ("gap"), and open findings ("finding"). Each starts with its id.',
-  asData(lines),
+    + ` settles yet ("gap"), and open findings ("finding"). ${ID_ON_MARKERS}`,
+  asRecords(points),
   '',
   'Write one question for the counterparty for each point, asking plainly for the document or confirmation that'
     + ' would settle it. One or two sentences each, polite and specific, in the deal team\'s voice; keep every name'
@@ -206,17 +206,19 @@ export function reassessPrompt(title: string, body: string[], responses: string,
 }
 
 export function highlightsPrompt(open: { id: string; workstream: string; title: string; body: string[] }[]): string {
-  const evidence = open.map((f) => `${f.id} (${f.workstream}): ${f.title}. ${withoutMarks(f.body.join(' '))}`);
-  return `These are the open findings on a deal:\n${asData(evidence.join('\n'))}\n\n`
+  const evidence = open.map((f) => ({
+    id: f.id, text: `(${f.workstream}): ${f.title}. ${withoutMarks(f.body.join(' '))}`,
+  }));
+  return `These are the open findings on a deal. ${ID_ON_MARKERS}\n${asRecords(evidence)}\n\n`
     + 'Write two short paragraphs for someone opening the deal: what matters most and why. '
     + 'To point at a finding, write {a few of your own words|its id}. Never write an id anywhere else.\n'
     + 'Reply as JSON: {"paragraphs": ["…", "…"]}';
 }
 
-export function memoRatingsPrompt(d: RiskDefinitions, lines: string): string {
+export function memoRatingsPrompt(d: RiskDefinitions, findings: { id: string; text: string }[]): string {
   return 'Rate each of these open findings on a deal as High, Medium or Low '
     + `risk, by these definitions and nothing else:\nHigh: ${d.high}.\nMedium: ${d.medium}.\nLow: ${d.low}.\n\n`
-    + `${asData(lines)}\n\n`
+    + `${ID_ON_MARKERS}\n${asRecords(findings)}\n\n`
     + 'Reply as JSON, with every finding above once: '
     + '{"ratings": [{"id": "its id", "rating": "High" | "Medium" | "Low"}]}';
 }
@@ -235,10 +237,10 @@ export function addressesPrompt(question: string, answer: string, whyWords: numb
 const GIVES_WHAT_ASKED = 'does it give what the question asks for?';
 /** the prompt showing open questions by their permanent ids, never their numbers, to match an answer to one (#1120) */
 export function suggestPrompt(answer: string, questions: { id: string; text: string }[]) {
-  const listed = questions.map((q) => `${q.id}: ${foldWhitespace(q.text)}`).join('\n');
-  // the stable fence keeps this list's prefix identical from call to call, as it was before it was fenced (#1721)
+  const listed = asRecords(questions.map((q) => ({ id: q.id, text: foldWhitespace(q.text) })));
+  // an id's block is the same from call to call, so the list's prefix stays identical (#1721)
   return [
-    `These open questions were asked on a project-finance deal, each with its id:\n${asStableData(listed)}\n`,
+    `These open questions were asked on a project-finance deal. ${ID_ON_MARKERS}\n${listed}\n`,
     `${answerFromDocs(answer)}\n`,
     `Which one of these open questions does the answer address: for which ${GIVES_WHAT_ASKED} Name the one it`
       + ' addresses most fully by its id, or "none" if it addresses none of them.',
@@ -247,10 +249,10 @@ export function suggestPrompt(answer: string, questions: { id: string; text: str
 }
 
 export function issuesListPrompt(
-  findingsHead: string, shown: string[], pointsHead: string, pointLines: string[], asked: string,
+  findingsHead: string, shown: { id: string; text: string }[], pointsHead: string, pointLines: string[], asked: string,
   workstreams: readonly string[],
 ): string {
-  return `${findingsHead}:\n${asData(shown.join('\n') || '(none)')}\n\n`
+  return `${findingsHead}. ${ID_ON_MARKERS}\n${shown.length ? asRecords(shown) : '(none)'}\n\n`
     + `${pointsHead}:\n${asData(pointLines.join('\n'))}\n\n`
     + `For each of ${asked}: "workstream": one of ${workstreams.join(', ')}; `
     + '"same": the id of the finding, or the earlier point (P2), that raises the same issue, so that settling '

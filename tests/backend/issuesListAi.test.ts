@@ -41,7 +41,7 @@ function sorter(o: { cutSortOver?: number; skip?: number } = {}) {
     // a finding the call does not show (another share's) is not named (#1162)
     const sameAs = (p: number) => {
       const said = SAME.get(p - 1) ?? '';
-      return /^f\d/.test(said) && !c.prompt.includes(`\n${said}: `) ? '' : said;
+      return /^f\d/.test(said) && !c.prompt.includes(`BEGIN DOCUMENT TEXT ${said}\n`) ? '' : said;
     };
     const workstream = (p: number) => (p % 2 ? 'légal' : 'Financial');
     const row = (p: number) => ({ p, title: `Point ${p} title`, workstream: workstream(p), same: sameAs(p) });
@@ -103,7 +103,7 @@ describe('reading an issues list', () => {
     expect(out.points[60].same).toEqual({ point: 25 });
     expect(out.points[141].same).toEqual({ point: 112 });
     // citation markers left out
-    expect(s.calls.filter(isSort)[0].prompt).toContain('f0: Finding 0 on the credit agreement: What finding 0 says.');
+    expect(s.calls.filter(isSort)[0].prompt).toContain('BEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says.\nEND DOCUMENT TEXT f0');
     expect(s.calls.filter(isSort)[0].prompt).not.toContain('"title"');   // the sorter is not asked for a title
   });
   it('asks for each point in the list\'s own words, never reworded', async () => {
@@ -304,7 +304,7 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
 
   it('lists each finding by its id and asks for the id of the finding a point repeats', async () => {
     const { sorts } = await sortWith(repeats(() => ''));
-    expect(sorts[0].prompt).toContain('\nf0: Finding 0 on the credit agreement: What finding 0 says.\nf1: ');
+    expect(sorts[0].prompt).toContain('\nBEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says.\nEND DOCUMENT TEXT f0\nBEGIN DOCUMENT TEXT f1\n');
     expect(sorts[0].prompt).not.toMatch(/^F\d+: /m);
     expect(sorts[0].prompt).toContain('"same": the id of the finding, or the earlier point (P2), that raises');
   });
@@ -364,7 +364,7 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
     const sorts = s.calls.filter(isSort);
     expect(val(r).points.length).toBe(10);
     expect(sorts.length).toBeGreaterThan(1);
-    expect(sorts[0].prompt).toMatch(/^These are the findings already raised on a deal, \d+ of 2000, by their titles:/);
+    expect(sorts[0].prompt).toMatch(/^These are the findings already raised on a deal, \d+ of 2000, by their titles\./);
     for (const c of sorts) expect(tokensOf(c.prompt)).toBeLessThanOrEqual(LIMIT * 0.6);
   });
 });

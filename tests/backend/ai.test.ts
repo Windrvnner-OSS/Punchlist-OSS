@@ -1405,7 +1405,7 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
       'The {lock-up mismatch|f_1} matters most.', 'Also {something else|f_1}.', 'A third paragraph.',
       'A fourth.', 'A fifth.', 'A sixth, with {a late one|f_200}.',
     ]);
-    expect(s.calls[0].model).toBe('standard'); expect(s.calls[0].files).toEqual([]); expect(s.calls[0].prompt).toContain('f_1 (Legal): Lock-up differs'); expect(s.calls[0].prompt).not.toContain('Closed already');
+    expect(s.calls[0].model).toBe('standard'); expect(s.calls[0].files).toEqual([]); expect(s.calls[0].prompt).toContain('BEGIN DOCUMENT TEXT f_1\n(Legal): Lock-up differs'); expect(s.calls[0].prompt).not.toContain('Closed already');
     val(await s.ai.dealBrief('d1'));
     expect(s.calls).toHaveLength(1);
     val(await s.repo.transaction({ writes: [{ kind: 'finding', id: 'f_1', data: { id: 'f_1', dealId: 'd1', title: 'Lock-up differs', workstream: 'Legal', status: 'open', body: ['Rewritten.'], sources: [] }, expectedRev: 1 }] }));
@@ -1560,7 +1560,7 @@ async function setupMemoReplies(
   byId.delete(testPeriod.id);
   const standIn = setup((call) => {
     if (call.prompt.startsWith('Rate each of these open findings')) {
-      const ids = [...call.prompt.matchAll(/^(f_\w+) \(/gm)].map((match) => match[1]);
+      const ids = recordMatches(call.prompt).map((match) => match[1]);
       const ratings = ids.filter((id) => byId.has(id)).map((id) => ({ id, rating: byId.get(id) }));
       // The model omits this rating on the first pass and supplies it when asked again.
       if (ids.includes(testPeriod.id)) byId.set(testPeriod.id, 'Medium');

@@ -8,7 +8,7 @@ import type { DocRecord } from './documents';
 import type { Cited } from './agent';
 import { keepsSourcePlaces } from '../domain/cite';
 import type { Source } from '../domain/model';
-import { asData } from './documentData';
+import { asData, asRecords, ID_ON_MARKERS } from './documentData';
 import { overlongText } from './overlongText';
 import { list as listOf, readJson, isObject, strings, tagNumber, prose, PARAGRAPH_SEAM } from './lenient';
 import { unknownValuesReason } from './recordIds';
@@ -48,14 +48,14 @@ function issuesAsk(k: ReportKit, id: string) {
 function knownAsk(id: string, known: Known[]) {
   if (!known.length) return '';
   const mark = (f: Known) => (f.deleted ? ' (deleted)' : f.closed ? ' (closed)' : '');
-  const listed = known.map((f) => `${f.id}: ${f.title}${mark(f)}`).join('\n');
+  const listed = asRecords(known.map((f) => ({ id: f.id, text: `${f.title}${mark(f)}` })));
   const rule = sentences(
     'An issue an open finding, or one marked (deleted), already covers is given as {"covered": "<finding id>"}',
     `with its "sources", the page of ${id} where it is raised, and nothing else.`,
     'An issue only a finding marked (closed) covers is written up in full like any other,',
     'with "earlier": "<finding id>".',
   );
-  return `\n\nThese findings are already on the deal:\n${asData(listed)}\n${rule}`;
+  return `\n\nThese findings are already on the deal. ${ID_ON_MARKERS}\n${listed}\n${rule}`;
 }
 
 /** Which of the other drafts raised which listed issues, an empty read included (#1802). */

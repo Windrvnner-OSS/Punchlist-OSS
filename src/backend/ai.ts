@@ -912,7 +912,7 @@ export function nodeAi(o: AiOptions) {
   const phraseLine = (x: PhrasePoint) =>
     `[${x.kind}] ${foldWhitespace(x.what)}${x.need ? ` — needed: ${foldWhitespace(x.need)}` : ''}`;
   /** a point as a `phrase` call lists it: by its record id, never a per-prompt label, so parts count the id (#1162) */
-  const phrasePromptLine = (x: PhrasePoint) => `${x.id}: ${phraseLine(x)}`;
+  const phrasePromptLine = (x: PhrasePoint) => ({ id: x.id, text: phraseLine(x) });
   /** what `reword` asks for a part of a checklist (#1162) */
   const rewordAsk = (model: string, part: string[]): Ask =>
     ({ kind: 'reword', split: true, model, system: JSON_ONLY, unusable: overlongText, prompt: rewordPrompt(part) });
@@ -978,7 +978,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function askPhrase(model: string, points: PhrasePoint[]) {
     const ids = points.map((x) => x.id);
-    const prompt = phrasePrompt(points.map(phrasePromptLine).join('\n'), points[0].id);
+    const prompt = phrasePrompt(points.map(phrasePromptLine), points[0].id);
     const unusable = phraseUnusable(ids);
     let raw = '';
     let cut = false;
@@ -3004,8 +3004,8 @@ export function nodeAi(o: AiOptions) {
         // a rating of a finding by an id the part did not show is a failed reply, asked again (#1162)
         const rateUnusable = (fs: typeof open) => memoUnusable(fs.map((f) => f.id), ratedIds);
         /** a finding as the ratings prompt lists it, its id counted (#1162) */
-        const rateLine = (f: (typeof open)[number]) => `${f.id} (${f.workstream}): ${plain(f)}`;
-        const ratePrompt = (fs: typeof open) => memoRatingsPrompt(d, fs.map(rateLine).join('\n'));
+        const rateLine = (f: (typeof open)[number]) => ({ id: f.id, text: `(${f.workstream}): ${plain(f)}` });
+        const ratePrompt = (fs: typeof open) => memoRatingsPrompt(d, fs.map(rateLine));
         const ask = (model: string, fs: typeof open) => askJson<{ ratings?: unknown }>({ kind: 'memoRatings',
           split: true, model, system: JSON_ONLY, unusable: rateUnusable(fs), prompt: ratePrompt(fs) }, ['ratings']);
         let rateRoom = Infinity;                                                   // the part size a cut-off has shown, carried to the next model's pass
@@ -3016,7 +3016,7 @@ export function nodeAi(o: AiOptions) {
           // after a cut-off, keeping the ratings that came whole (parts.ts). One left unrated is asked again by the next model.
           const fit = partSize({
             cap: control.limits.memoRateBatch, out: control.limits.ratingReplyTokens, outLimit: outLimit(model),
-            in: tokensEach(fs.map(rateLine)), inLimit: inLimit(model),
+            in: tokensEach(fs.map((f) => asRecord(f.id, rateLine(f).text))), inLimit: inLimit(model),
           });
           const size = Math.min(rateRoom, fit);
           const done = await inParts(fs, size, async (part) => {
@@ -3045,7 +3045,9 @@ export function nodeAi(o: AiOptions) {
       let groups: RiskGroup[] = [];
       if (open.length > 1) {
         try {
-          const rows = open.map((f) => `${f.id} (${f.workstream || 'no workstream'}, ${ratings[f.id] ?? 'unrated'}): ${f.title}`);
+          const rows = open.map((f) => ({
+            id: f.id, text: `(${f.workstream || 'no workstream'}, ${ratings[f.id] ?? 'unrated'}): ${f.title}`,
+          }));
           // a risk naming a finding by an id it was not shown is a failed reply, asked again (#1162)
           const unusable = memoUnusable([...ids], groupedIds);
           const prompt = riskGroupsPrompt(rows, control.memo.riskTitleWords);
@@ -3264,7 +3266,7 @@ export function nodeAi(o: AiOptions) {
       const run = phraseRunFor(i.dealId, i.items);
       const size = partSize({
         cap: control.limits.checklistBatch, out: control.limits.phraseReplyTokens, outLimit: outLimit(fast),
-        in: tokensEach(i.items.map(phrasePromptLine)), inLimit: inLimit(fast),
+        in: tokensEach(i.items.map((x) => asRecord(x.id, phraseLine(x)))), inLimit: inLimit(fast),
       });
       for (let list = run.queue.shift(); list; list = run.queue.shift()) {
         const done = await inParts(list, size, (part) => askPhrasePart(run, fast, part));
@@ -3392,7 +3394,7 @@ export function nodeAi(o: AiOptions) {
       const promptOf = (mine: number[], level: number, share?: Share) => {
         const upto = mine[mine.length - 1] + 1; const own = new Set(mine);
         // each finding by its id (#1162)
-        const byId = (t: string, k: number) => `${i.findings[k].id}: ${t}`;
+        const byId = (t: string, k: number) => ({ id: i.findings[k].id, text: t });
         const shown = level >= 3
           ? titles.slice(share![0], share![1]).map((t, k) => byId(t, share![0] + k))
           : (level >= 2 ? titles : fs).map(byId);
@@ -3408,7 +3410,7 @@ export function nodeAi(o: AiOptions) {
         return issuesListPrompt(findingsHead, shown, pointsHead, pointLines, asked, i.workstreams);
       };
       // a finding's line in a share, counted with the id it is shown by (#1162)
-      const lineTokens = (f: number) => tokensOf(`${i.findings[f].id}: ${titles[f]}\n`);
+      const lineTokens = (f: number) => tokensOf(`${asRecord(i.findings[f].id, titles[f])}\n`);
       // the points whose "same" came from a call that showed either side shorter than it is: each is confirmed below
       const loose = new Set<number>();
       // `from`: the fullest form still to try, raised when the service refused a fuller one as too long though it was
