@@ -24,6 +24,14 @@ A terminal and a script use the same command names, inputs and defaults.
 - `--format json` writes the structured result. It includes permanent identifiers and revisions where the command
   returns them. Scripts should use those, not match text output.
 - Exit status: `0` success, `1` refusal or failure, `2` invalid usage, `3` approval required.
+- Streams: results, and every `--format json` envelope, go to stdout. Failures and refusals in text, prompts, and
+  progress lines go to stderr. A command that is interrupted prints `Interrupted.` on stderr and exits `130` (Ctrl-C)
+  or `143` (terminate).
+- A reader that closes the pipe (`punchlist ... | head`) ends the command quietly with the exit status the command
+  had. A write that fails for another reason (a full disk) prints one line with the system's error text and exits `1`;
+  the command itself had already run.
+- A flag is `--name`, `--name=value` or, for the few short ones, one letter (`-f`). A single dash before several
+  letters (`-format`) is refused. `--version` works beside any other words.
 - `conflicts` without a selected deal lists firm checklist conflicts. With a deal, it lists that deal's conflicts
   too.
 - Finding reads and `items --standing` show linked questions in `asked`, with their IDs, numbers and statuses.

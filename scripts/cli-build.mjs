@@ -22,7 +22,8 @@ const outsideAccessOn = {
     if (!id.endsWith('/src/control.ts')) return;
     const anchor = 'outsideAccess = flag(false';
     if (!source.includes(anchor)) throw new Error('control.ts no longer declares outsideAccess as expected');
-    return source.replace(anchor, 'outsideAccess = flag(true');
+    // the replacement stays on its line, so the existing map still holds (`map: null` says so)
+    return { code: source.replace(anchor, 'outsideAccess = flag(true'), map: null };
   },
 };
 
@@ -40,13 +41,14 @@ const scriptedStandIn = (script) => ({
     if (id.endsWith('/src/control.ts')) {
       const anchor = 'meaningSearch: flag(true';
       if (!source.includes(anchor)) throw new Error('control.ts no longer declares meaningSearch as expected');
-      return source.replace(anchor, 'meaningSearch: flag(false');
+      return { code: source.replace(anchor, 'meaningSearch: flag(false'), map: null };
     }
     if (!id.endsWith('/src/host/hostModel.ts')) return;
     const anchor = "new StandInService(() => '', '')";
     if (!source.includes(anchor)) throw new Error('hostModel.ts no longer builds the stand-in as expected');
     const use = `import { standInScript } from ${JSON.stringify(script)};\n`;
-    return use + source.replace(anchor, "new StandInService(standInScript, '')");
+    // test builds only: the added import line shifts this one file by a line
+    return { code: use + source.replace(anchor, "new StandInService(standInScript, '')"), map: null };
   },
 });
 

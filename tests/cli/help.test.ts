@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
+import { describeCatalog } from '../../src/app/catalog';
 import { commandHelp, topHelp, type EntryDescription } from '../../src/cli/help';
 import type { TypedRow } from '../../src/cli/resolve';
 
@@ -136,4 +137,9 @@ test('help prints each alternative set of required flags on its own usage line',
   const text = commandHelp(row, [entry], { RemoveIssuesList: ['list'] }, 25);
   expect(text).toContain('Usage: punchlist remove issues <list>\n');
   expect(text).toContain(': punchlist remove issues --doc <text>\n');
+});
+
+test('no catalog description carries an API-style example that command help would print', () => {
+  const withExample = describeCatalog().filter((entry) => /Example: [{]/.test(entry.description));
+  expect(withExample.map((entry) => entry.name)).toEqual([]);
 });
