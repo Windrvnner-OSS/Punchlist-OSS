@@ -138,6 +138,7 @@ import { askInOrder } from './askInOrder';
 import type { ModelGate } from './modelGate';
 import { checkBatch, checkText, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
+import { dealOverlap, type DealOverlap } from './dealOverlap';
 import { treeKit } from './agentTreeKit';
 import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
@@ -440,13 +441,6 @@ interface Owed extends MarkEvidence {
 interface Heard { question: string; said: string; findings: string[]; against?: string[] }
 /** That everything on a deal was checked: by the first pass getting to the end for the first time, or by a check of everything, quick or deep. */
 interface FullCheck { mode: 'first' | 'quick' | 'deep'; items: number; findings: number; sample?: { size: number; overturned: number } }
-/**
- * a deal shows another deal as holding its documents from `ALSO_LEAST` of them and `SHARE` of them, the `ALSO_MAX`
- * best, worked out again after `ALSO_MS`; a document `SHARED_BY` other deals hold is shared, not counted
- */
-const ALSO_LEAST = 10, SHARE = 0.6, SHARED_BY = 3, ALSO_MS = 10 * 60_000, ALSO_MAX = 2;
-/** a folder holding less than this part of this deal's documents is not judged on its own */
-const FOLDER_PART = 0.25;
 const UNSAVED = 'The finding it raised could not be saved.';
 /** the spot check, when more than `limits.deepOfferPercent` of it was overturned: a check of everything is offered */
 export const deeper = (f: FullCheck | undefined, percent = control.limits.deepOfferPercent) => (
@@ -1979,33 +1973,29 @@ export function nodeAi(o: AiOptions) {
   const fitConfirmed = confirming(fit, o.docs.pageText, (s, e) => keptFailure('quote check', s.docId, e));
   const dealIds = async (): Promise<string[]> => resultValue(await o.repo.list('deal', '_')).map(({ id }) => id);
   /**
-   * The other deals that hold most of this deal's documents: the same files, by content, in another deal's data room,
-   * found as this deal's folders are indexed. Documents `SHARED_BY` or more other deals hold too, such as a folder many
-   * deals read, are left out: what is counted is this
-   * deal's own (`of`). Another deal must hold at least `ALSO_LEAST` of them and `SHARE` of them, and `SHARE` of each of this
-   * deal's folders large enough to judge (`ALSO_LEAST` documents and `FOLDER_PART` of them), so one folder shared with a
-   * single deal does not make the two look alike, while a small folder of the team's own does not hide a copy. The `ALSO_MAX` best. Worked out again only when this deal's documents
-   * change in number, or after `ALSO_MS`, since it reads every deal's documents.
+   * The other deals that hold some of this deal's documents: the same files, by content, in another deal's data room
+   * (see `dealOverlap`; `limits.dealOverlap*` set when it is raised). Worked out again only when this deal's documents
+   * change, or after `limits.dealOverlapMinutes`, since it reads every deal's documents.
    */
-  type Also = { dealId: string; docs: number; of: number };
-  const alsoMemo = new Map<string, { n: number; at: number; deals: Also[] }>();
-  async function alsoIn(dealId: string, mine: { docId: string; folder: string }[]): Promise<Also[]> {
-    const had = alsoMemo.get(dealId); if (had && had.n === mine.length && Date.now() - had.at < ALSO_MS) return had.deals;
-    const deals: Also[] = [];
-    if (mine.length >= ALSO_LEAST) {
-      const ids = new Set(mine.map((r) => r.docId)); const held = new Map<string, Set<string>>();   // other deal → which of this deal's documents it holds
-      for (const id of await dealIds()) if (id !== dealId) { const h = new Set<string>(); for (const r of o.docs.records(id)) if (ids.has(r.docId)) h.add(r.docId); if (h.size >= ALSO_LEAST) held.set(id, h); }
-      const times = new Map<string, number>(); for (const h of held.values()) for (const d of h) times.set(d, (times.get(d) ?? 0) + 1);
-      const own = mine.filter((r) => (times.get(r.docId) ?? 0) < SHARED_BY);
-      const folders = new Map<string, string[]>(); for (const r of own) (folders.get(r.folder) ?? folders.set(r.folder, []).get(r.folder)!).push(r.docId);
-      for (const [id, h] of held) {
-        const docs = own.filter((r) => h.has(r.docId)).length;
-        const each = [...folders.values()].every((f) => f.length < ALSO_LEAST || f.length < own.length * FOLDER_PART || f.filter((d) => h.has(d)).length >= f.length * SHARE);
-        if (docs >= ALSO_LEAST && docs >= own.length * SHARE && each) deals.push({ dealId: id, docs, of: own.length });
-      }
+  const alsoMemo = new Map<string, { held: string; at: number; also: DealOverlap | null }>();
+  async function alsoIn(dealId: string, mine: { docId: string }[]): Promise<DealOverlap | null> {
+    const had = alsoMemo.get(dealId);
+    const held = createHash('sha256').update(mine.map((r) => r.docId).sort().join('\n')).digest('hex');
+    const fresh = had && had.held === held && Date.now() - had.at < control.limits.dealOverlapMinutes * 60_000;
+    if (fresh) return had.also;
+    const ids = new Set(mine.map((r) => r.docId));
+    const others = new Map<string, Set<string>>();
+    // fewer documents than the flag needs: nothing to read in the other deals
+    for (const id of ids.size < control.limits.dealOverlapLeast ? [] : await dealIds()) {
+      if (id !== dealId) others.set(id, new Set(o.docs.records(id).map((r) => r.docId).filter((d) => ids.has(d))));
     }
-    deals.sort((a, b) => b.docs - a.docs); deals.splice(ALSO_MAX);
-    alsoMemo.set(dealId, { n: mine.length, at: Date.now(), deals }); return deals;
+    const also = dealOverlap(mine.map((r) => r.docId), others, {
+      percent: control.limits.dealOverlapPercent,
+      commonIn: control.limits.dealOverlapCommonIn,
+      least: control.limits.dealOverlapLeast,
+    });
+    alsoMemo.set(dealId, { held, at: Date.now(), also });
+    return also;
   }
   const record = async <T>(kind: 'finding' | 'question', id: string): Promise<T | null> => {
     const row = resultValue(await o.repo.get(kind, id));
@@ -4891,7 +4881,14 @@ export function nodeAi(o: AiOptions) {
         }
         const has = new Set(o.docs.records(dealId).map((r) => r.docId)); const items = (await shownItems(dealId, latest, done)).map(({ id }) => { const l = latest.get(id); return unmoored(l, (d) => has.has(d)) ? 'unsettled' : l?.result; }); const count = (r: Outcome) => items.filter((x) => x === r).length;
         const also = await alsoIn(dealId, o.docs.records(dealId));
-        return ok({ folders: [...folders.values()], ...(also.length ? { alsoIn: also } : {}), checklist: { items: items.length, satisfied: count('ok'), findings: count('finding'), gaps: count('gap'), unsettled: items.length - count('ok') - count('finding') - count('gap') } });
+        const unsettled = items.length - count('ok') - count('finding') - count('gap');
+        return ok({
+          folders: [...folders.values()],
+          ...(also ? { alsoIn: also } : {}),
+          checklist: {
+            items: items.length, satisfied: count('ok'), findings: count('finding'), gaps: count('gap'), unsettled,
+          },
+        });
     }),
     /**
      * Every checklist item of a deal and how it stands, from what is recorded: no model is asked. The items are the ones
