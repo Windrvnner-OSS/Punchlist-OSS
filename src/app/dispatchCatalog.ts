@@ -12,7 +12,7 @@ import {
   prepareFindingDelete, prepareChatResponse, prepareListRemoval, prepareConflict, previewDealDeletion,
   previewDraftBatch, prepareDraftAcceptance,
 } from './confirmationPolicy';
-import { runStoppable } from '../backend/signInToken';
+import { runStoppableResult } from '../backend/stopped';
 import { actionParseFailure } from './action';
 import { loadedDeal } from './actions/loadedDeal';
 import { prepareHostedUnresolved } from './actions/unresolved';
@@ -322,12 +322,12 @@ async function guardHostedRequest(
   const handler = guardedWorkflows.get(entry.name);
   if (!handler) return fail(notFound('Catalog entry not found', entry.name));
   const prepare = () => handler(store, input, submissionId, base === undefined ? undefined : { base });
-  const prepared = await (stoppable ? runStoppable(prepare) : prepare());
+  const prepared = await (stoppable ? runStoppableResult(prepare) : prepare());
   if (!prepared.ok) return prepared;
   if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
   if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
   const { confirms, affected, impact, run } = prepared.value;
-  if (!confirms) return stoppable ? runStoppable(run) : run();
+  if (!confirms) return stoppable ? runStoppableResult(run) : run();
   // #1773: Changing accepted matches prepares a fresh receipt for this deal.
   const replace = entry.name === 'ApplyQaImport' ? `ApplyQaImport:${(input as { dealId: string }).dealId}` : undefined;
   return receipts.publish('approve', affected, run, impact, undefined, replace);

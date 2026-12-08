@@ -1,4 +1,4 @@
-import { currentStopSignal } from './signInToken';
+import { currentStopSignal, runStoppable } from './signInToken';
 import { errorText, fail, type Result } from '../domain/result';
 
 /** The failure a stopped command returns: it keeps the real reason the signal aborted with (#2009). */
@@ -31,3 +31,21 @@ export function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefine
     work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
   });
 }
+
+/**
+ * The result of a request that was stopped, as its caller sees it (#2009): a model call the stop cut reads as the
+ * service not reached, so that failure becomes the stopped failure with the stop's reason, and the connector's text
+ * stays as its cause. Any other result, and every result of a request that was not stopped, is kept as it is.
+ */
+function stopNotOutage<T>(result: Result<T>): Result<T> {
+  const stop = currentStopSignal();
+  if (result.ok || result.error.kind !== 'unreachable' || !stop?.aborted) return result;
+  const cause = result.error.cause ?? result.error.message;
+  return fail({ kind: 'failed', message: errorText(stop.reason), cause });
+}
+
+/** Runs foreground work that returns a result under its request's stop (`runStoppable`), reporting a stop as one. */
+export const runStoppableResult = <T,>(
+  run: () => Result<T> | Promise<Result<T>>, connection?: AbortSignal,
+): Promise<Result<T>> =>
+  runStoppable(async () => stopNotOutage(await run()), connection);

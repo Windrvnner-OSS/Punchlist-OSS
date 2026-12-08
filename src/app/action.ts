@@ -4,7 +4,7 @@
  * as data. Commands and actions share one catalog (catalog.ts). The public catalog returns the result to its caller.
  */
 import type { z } from 'zod';
-import { runStoppable } from '../backend/signInToken';
+import { runStoppableResult } from '../backend/stopped';
 import { fail, notFound, type Result } from '../domain/result';
 import { closestIssues } from './parseIssues';
 import { settled } from './settled';
@@ -31,8 +31,8 @@ export interface Action<I = unknown, In = I, D = unknown> {
 
 export const defineAction = <I, In, D>(action: Omit<Action<I, In, D>, 'kind' | 'runParsed'>): Action<I, In, D> => {
   // #2009: a stoppable action runs under the stop scope of the request that calls it
-  const inScope = <T,>(run: () => T, connection?: AbortSignal) =>
-    action.stoppable ? runStoppable(run, connection) : run();
+  const inScope = (run: () => Promise<Result<D>>, connection?: AbortSignal) =>
+    action.stoppable ? runStoppableResult(run, connection) : run();
   return {
     ...action,
     kind: 'action',

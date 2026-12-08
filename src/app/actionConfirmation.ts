@@ -1,4 +1,4 @@
-import { runStoppable } from '../backend/signInToken';
+import { runStoppableResult } from '../backend/stopped';
 import { samePerson } from '../domain/names';
 import { sameConfirmationValue } from './confirmationValues';
 import { z } from 'zod';
@@ -112,7 +112,7 @@ export function confirmationRegistry(
 export const stoppableReceipts = (registry: ConfirmationRegistry): ConfirmationRegistry => ({
   ...registry,
   publish: (stage, affected, perform, ...rest) =>
-    registry.publish(stage, affected, () => runStoppable(perform), ...rest),
+    registry.publish(stage, affected, () => runStoppableResult(perform), ...rest),
 });
 
 export type Observation = {

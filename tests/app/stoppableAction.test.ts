@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { z } from 'zod';
 import { defineAction } from '../../src/app/action';
 import { currentStopSignal, tokenHolder, withoutStopSignal } from '../../src/backend/signInToken';
-import { ok, resultValue } from '../../src/domain/result';
+import { fail, ok, resultValue } from '../../src/domain/result';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { fixture } from '../host/hostLifecycleHarness';
@@ -78,4 +78,40 @@ it('clears the stop signal for work started under withoutStopSignal', async () =
   } finally {
     await host.close();
   }
+});
+
+/** A model call cut by its request's stop: the connector reports the service not reached, as the backend passes on. */
+const CutCall = defineAction({
+  name: 'CutCall', description: 'waits on a model call that only its stop ends', confirms: false, input: z.object({}),
+  stoppable: true,
+  run: async () => {
+    const stop = currentStopSignal();
+    await new Promise((settle) => stop?.addEventListener('abort', settle, { once: true }));
+    return fail({ kind: 'unreachable', message: 'Intelligence could not be reached.', cause: 'This call was aborted' });
+  },
+});
+
+it('reports a stopped request as stopped with its reason, never as the service not reached', async () => {
+  const { host } = await started();
+  const connection = new AbortController();
+  const running = host.accept((runtime) => CutCall.run(runtime.store, {}, 'hosted', connection.signal),
+    connection.signal);
+  await Promise.resolve();
+  connection.abort(new Error('The caller went away'));
+  expect(await running).toEqual({
+    ok: false, error: { kind: 'failed', message: 'The caller went away', cause: 'This call was aborted' },
+  });
+  await host.close();
+});
+
+it('keeps an unreachable service as it is when the request was not stopped', async () => {
+  const { host } = await started();
+  const Unreachable = defineAction({
+    name: 'Unreachable', description: 'the service is down', confirms: false, input: z.object({}), stoppable: true,
+    run: async () => fail({ kind: 'unreachable', message: 'Intelligence could not be reached.' }),
+  });
+  const result = await host.accept((runtime) => Unreachable.run(runtime.store, {}, 'hosted'),
+    new AbortController().signal);
+  expect(result).toEqual({ ok: false, error: { kind: 'unreachable', message: 'Intelligence could not be reached.' } });
+  await host.close();
 });
