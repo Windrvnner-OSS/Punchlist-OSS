@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 
 /** The permissions of the app's own folders and files: the owner only (Windows applies the folder's own rules). */
 export const PRIVATE_FOLDER_MODE = 0o700;
@@ -50,4 +51,14 @@ export function placeWithoutReplacing(temporary, target) {
     fs.rmSync(target, { force: true });
     throw error;
   }
+}
+
+/**
+ * A folder for working copies, made inside `parent` and named after the process that made it, so that the next start can
+ * tell it was left behind by a process that is gone (`leftovers.ts`). `owner` names the install when `parent` is the
+ * shared folder, where other PCs' folders are never touched.
+ */
+export function makeStagingFolder(parent, owner = '') {
+  fs.mkdirSync(parent, { recursive: true });
+  return fs.mkdtempSync(path.join(parent, `punchlist-staging-${owner ? `${owner}.` : ''}${process.pid}-`));
 }

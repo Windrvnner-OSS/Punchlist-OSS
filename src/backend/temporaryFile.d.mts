@@ -9,3 +9,4 @@ export function replaceFile(target: string, data: string | Uint8Array, options?:
   mode?: number;
 }): void;
 export function placeWithoutReplacing(temporary: string, target: string): void;
+export function makeStagingFolder(parent: string, owner?: string): string;
