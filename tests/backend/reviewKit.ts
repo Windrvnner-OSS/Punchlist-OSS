@@ -371,7 +371,8 @@ export function expectAskedAgainNaming(first: string, again: string, ...named: s
   expect(again.startsWith(first)).toBe(true);
   const reason = again.slice(first.length);
   const told = new RegExp('^\\n\\nYour last reply named .+, which you were not given\\. '
-    + 'Name only the ids on the lines that open and close each item of the request\\.$');
+    + 'Name only the ids you were shown: those on the lines that open and close each item of the request, and '
+    + 'those listed beside the documents\\.$');
   expect(reason).not.toContain('BEGIN DOCUMENT TEXT');
   expect(reason).toMatch(told);
   for (const id of named) expect(reason).toContain(id);
@@ -380,7 +381,7 @@ export function expectAskedAgainNaming(first: string, again: string, ...named: s
 /** the retry reason naming exactly these ids, as written, in quotes (#1665) */
 export const namedUngiven = (...ids: string[]) => new RegExp(
   `Your last reply named ${escaped(ids.map((id) => `"${id}"`).join(', '))}, which you were not given\\. `
-  + 'Name only the ids on the lines',
+  + 'Name only the ids you were shown',
 );
 
 /** what a reply that names an id it was not given is told (#1665) */

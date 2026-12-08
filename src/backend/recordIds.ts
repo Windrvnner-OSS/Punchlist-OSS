@@ -63,14 +63,16 @@ const oneLineQuote = (text: string): string => text.replace(
 
 /**
  * What a retry tells a model whose reply named things it was not given (#1665): each one as written, once, in
- * quotes, and that it names only the ids on the lines that open and close each item of the request, which the retry
- * carries again. False when nothing was named. The quoted values are plain text on one line, not a data block.
+ * quotes, and that it names only the ids it was shown: those on the lines that open and close each item of the
+ * request, which the retry carries again, and those listed beside the documents. False when nothing was named. The
+ * quoted values are plain text on one line, not a data block.
  */
 export const idsNotGiven = (offenders: readonly unknown[]): string | false => {
   const named = quotedValues(offenders);
   if (!named.length) return false;
   return `\n\nYour last reply named ${named.join(', ')}, which you were not given. `
-    + 'Name only the ids on the lines that open and close each item of the request.';
+    + 'Name only the ids you were shown: those on the lines that open and close each item of the request, and '
+    + 'those listed beside the documents.';
 };
 
 /** the values a send-back says were not given, as written, once each: ` (not given: "Q3")`, or nothing (#1665) */
