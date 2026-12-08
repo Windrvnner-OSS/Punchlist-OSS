@@ -845,7 +845,7 @@ export function nodeAi(o: AiOptions) {
    * (Decision: a failure keeps its reason). `said` is what the call's `Unusable` answered, `true` for an empty reply.
    */
   const keptRejection = (what: string, kind: string, model: string, reply: string, said: boolean | string) =>
-    keptFailure(what, kind, rejectedReply(model, reply, said));
+    keptFailure(what, kind, rejectedReply(model, reply, said, reply.trim() ? '' : 'The reply was empty.'));
   /**
    * A reply that was read but has nothing the app can use, such as no paragraphs or a text over the target: kept as it
    * came with why (Decision: a failure keeps its reason). Returns the error that says so.
@@ -1374,9 +1374,10 @@ export function nodeAi(o: AiOptions) {
       }
       return out(f, fixed, f.tokens ?? r.tokens);
     } catch (e) {
+      // the reply that needed repair is kept even when the repair call could not be made
+      const original = unread(String(r.text ?? ''), 'unreadable reply');
       if (unreachable(e)) throw e;
       keptFailure('json reply retry', input.kind, e);
-      const original = unread(String(r.text ?? ''), 'unreadable reply');
       // a refusal of the repaired reply (ids it was not given) goes up with its reason, so the kept conversation is
       // asked again in full and told what it named (#2018)
       if ((e as { reason?: unknown } | null)?.reason) throw e;
@@ -2552,6 +2553,16 @@ export function nodeAi(o: AiOptions) {
    * Throws when the service fails. With `redo`, send each item back with what was wrong with its first reply.
    * The caller says whether this is the fast model's quick look (#43).
    */
+  /** whether the whole rows before a cut must be refused, as a whole response would be; kept with why (#1162) */
+  function cutRowsRefused(
+    unusable: (text: string) => boolean | string, rows: unknown[], cutText: string | undefined,
+    kind: string, model: string,
+  ): boolean {
+    const prefix = JSON.stringify({ items: rows });
+    const said = unusable(prefix);
+    if (said) keptRejection('rejected reply (cut off)', kind, model, cutText ?? prefix, said);
+    return !!said;
+  }
   async function check(
     items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix, shared, scope }: CheckHow,
   ): Promise<Checked> {
@@ -2583,13 +2594,7 @@ export function nodeAi(o: AiOptions) {
     if (!reply || !reply.items || typeof reply.items !== 'object') return out;
     const all = checkRows(reply.items);
     const rows = cut ? all.slice(0, -1) : all;                                     // the last item before a cut may itself be cut short
-    // Complete rows before a cut must meet the same reply checks as a whole response (#1162).
-    const prefix = JSON.stringify({ items: rows });
-    const said = cut && unusable(prefix);
-    if (said) {
-      keptRejection('rejected reply (cut off)', quick ? 'glance' : 'check', model, cutText ?? prefix, said);
-      return out;
-    }
+    if (cut && cutRowsRefused(unusable, rows, cutText, quick ? 'glance' : 'check', model)) return out;
     for (const r of rows) {
       const it = items.find((x) => x.id === r?.id);
       if (!it || out.has(it.id)) continue;
@@ -4451,7 +4456,7 @@ export function nodeAi(o: AiOptions) {
   function askArrivals(dealId: string, part: DocRecord[], targets: Target[], model: string) {
     return withDescribed(dealId, part, (attached) => {
       let files = attached;
-      return inParts(targets, affectsSize(dealId, part, targets, model), (these) => {
+      return inParts(targets, affectsSize(dealId, part, targets, model, attached), (these) => {
         const sent = files;
         files = undefined;
         return askAffected(dealId, currentOf(dealId, part), these, model, sent);
@@ -4472,11 +4477,16 @@ export function nodeAi(o: AiOptions) {
    * have a reply that fits the output limit when each is named with one arrival, as the ids are written (#1162). A
    * target named with more is a longer reply: cut off, it is asked again in smaller parts, keeping what came whole.
    */
-  function affectsSize(dealId: string, part: DocRecord[], targets: Target[], model: string): number {
+  function affectsSize(
+    dealId: string, part: DocRecord[], targets: Target[], model: string, attached?: Attached,
+  ): number {
     const share = control.limits.partShare / 100;
-    // Two empty blocks reserve room for the fences around the findings and the settled items.
-    const room = Math.max(1, inLimit(model)
-      - Math.ceil(tokensOf(fencedArrivals(arrivalLines(dealId, part)) + fencedArrivals([]).repeat(2)) / share));
+    // the prompt as it is sent with no targets in it: the arrivals, the question and the attached listing, if any
+    const fixed = documentImpactPrompt(
+      fencedArrivals(arrivalLines(dealId, part)), [], false, [],
+      attached && { listing: attached.listing, descriptionFields: describeFields() },
+    );
+    const room = Math.max(1, inLimit(model) - Math.ceil(tokensOf(`${fixed.shared}${fixed.prompt}`) / share));
     return partSize({
       cap: targets.length, out: tokensEach(targets.map((t) => `"${t.id} ${part[0].docId}", `)),
       outLimit: outLimit(model), in: tokensEach(targets.map((t) => asRecord(t.id, t.text))), inLimit: room,

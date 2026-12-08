@@ -12,13 +12,15 @@ type Redo = Map<string, { why: string; said?: unknown }>;
 /** a second look names each item whose first reply could not be used, with why and what was sent */
 function secondLook(items: CheckPromptItem[], redo?: Redo) {
   if (!redo) return '';
-  const fixes = items.map((it) => {
+  // each item under its own id again, what was wrong and what was sent inside, so no second code sits beside the id
+  const fixes = asRecords(items.flatMap((it) => {
     const r = redo.get(it.id);
-    if (!r) return '';
-    const previous = r.said !== undefined ? ` You sent: ${asData(JSON.stringify(r.said))}` : '';
-    return `${it.id}: ${r.why}${previous}`;
-  }).filter(Boolean).join('\n');
-  return `\n\nThis is a second look. Your first replies on these items could not be used. Put each right:\n${fixes}`;
+    if (!r) return [];
+    const previous = r.said !== undefined ? ` You sent: ${JSON.stringify(r.said)}` : '';
+    return [{ id: it.id, text: `${r.why}${previous}` }];
+  }));
+  return '\n\nThis is a second look. Your first replies on these items could not be used. '
+    + `Put each right. ${ID_ON_MARKERS}\n${fixes}`;
 }
 
 type CheckPromptItem = { id: string; text: string; heads?: string };

@@ -49,8 +49,14 @@ const QUOTED_AT_MOST = 100;
 /** a value a reply named, as written and in quotes, cut when long; once each */
 const quotedValues = (values: readonly unknown[]): string[] => [...new Set(values.map((value) => {
   const text = JSON.stringify(value) ?? 'undefined';
-  return text.length > QUOTED_AT_MOST ? `${text.slice(0, QUOTED_AT_MOST)}…` : text;
+  if (text.length <= QUOTED_AT_MOST) return oneLineQuote(text);
+  // cut before quoting, at a whole character, so the closing quote is always there
+  const raw = typeof value === 'string' ? value : text;
+  return `${oneLineQuote(JSON.stringify(Array.from(raw).slice(0, QUOTED_AT_MOST).join('')))}…`;
 }))];
+
+/** a quoted value on one line: the two Unicode line separators JSON leaves as they are are written out */
+const oneLineQuote = (text: string): string => text.replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
 /**
  * What a retry tells a model whose reply named things it was not given (#1665): each one as written, once, in

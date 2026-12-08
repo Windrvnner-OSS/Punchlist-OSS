@@ -2149,15 +2149,12 @@ describe('the first pass', () => {
     // the second turn is not a blind rerun: each item goes back with what was wrong with it and what was sent
     const retry = s.calls[1].prompt;
     const rejected = JSON.stringify({ id: 's2', ...usualFor('s2', s.calls[0]) });
-    const echoed = retry.match(fenced(rejected))?.[0];
-    expect(echoed).toBeDefined();
-    expect(retry.replace(echoed ?? '', '')).not.toContain(unusableSizingText);
-    expect(s.calls[1].prompt).toContain(
-      'This is a second look. Your first replies on these items could not be used. Put each right:\ns2: As a finding '
-        + 'it needs at least one citation naming a document you were given, by its id, and a page that document has '
-        + `(or a sheet and cell for a spreadsheet), and none of yours do. You sent: ${echoed}`,
-    );
-    expect(s.calls[1].prompt).toContain('\ns3: It was missing from your reply.');
+    const why = 'As a finding it needs at least one citation naming a document you were given, by its id, and a page '
+      + 'that document has (or a sheet and cell for a spreadsheet), and none of yours do.';
+    expect(retry).toContain('This is a second look. Your first replies on these items could not be used.');
+    expect(retry).toContain(asRecord('s2', `${why} You sent: ${rejected}`));
+    expect(retry.replace(asRecord('s2', `${why} You sent: ${rejected}`), '')).not.toContain(unusableSizingText);
+    expect(retry).toContain(asRecord('s3', 'It was missing from your reply.'));
     expect(sentNames(s.calls[1])).toEqual(sentNames(s.calls[0]));
     expect(s.calls[2].prompt).not.toContain('second look');
     expect(s.calls[0].prompt).toContain(`one of ${WORKSTREAMS.join(' | ')}, or "" when unsure`);
