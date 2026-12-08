@@ -8,10 +8,10 @@ import { withStopSignal } from './signInToken';
 import { ownerStop, WorkOwners } from './workOwners';
 
 export interface CheckOwnership {
-  /** this code's owner: the stop of the command it serves, or none for host work (see `ownerStop`) */
+  /** the stop of the command the code now running serves, or none for host work: only command code asks */
   ownerStop(): AbortSignal | undefined;
-  /** the code now running waits on the round; `stopped` runs once when its last owner is stopped */
-  join(roundId: string, stopped: () => void): void;
+  /** `owner`, a command's stop, waits on the round (none: the app owns it); `stopped` runs if its last owner stops */
+  join(roundId: string, stopped: () => void, owner?: AbortSignal): void;
   /** the command that stopped waiting for its own reasons: a round with no owner left carries on by itself */
   finish(stop: AbortSignal): void;
   /** the round `from` was merged into `to`: its owners wait on `to` */
@@ -38,7 +38,7 @@ export function checkOwnership(host: AbortSignal | undefined): CheckOwnership {
   const mine = () => ownerStop(host);
   return {
     ownerStop: mine,
-    join: (roundId, stopped) => entryFor(roundId, stopped).join(mine()),
+    join: (roundId, stopped, owner) => entryFor(roundId, stopped).join(owner),
     finish(stop) {
       for (const work of rounds.values()) work.finish(stop);
     },
@@ -53,7 +53,8 @@ export function checkOwnership(host: AbortSignal | undefined): CheckOwnership {
       rounds.delete(roundId);
     },
     run(roundId, work) {
-      const owned = rounds.get(roundId)?.signal;
+      const entry = rounds.get(roundId);
+      const owned = entry && !entry.adopted ? entry.signal : undefined;      // the app's work has no stop but the host's
       const stops = [host, owned].filter((stop) => stop !== undefined);
       return withStopSignal(stops.length > 1 ? AbortSignal.any(stops) : stops[0], work);
     },

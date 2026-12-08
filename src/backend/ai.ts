@@ -5272,11 +5272,11 @@ export function nodeAi(o: AiOptions) {
     await say(dealId, { member: { round: R.def.id, pc: me, ...whoAmI(), epoch: st.epoch, ok: needs.every((id) => have.has(id)) } });
   }
   /**
-   * #2009: the code now running owns this PC's work on R if a command runs it; host work adopts it. The host
-   * stopping is no command's stop: `close` leaves the round, which stays open to be taken up again.
+   * #2009: `owner`, the stop of the command that joins, owns this PC's work on R; a join with none (the watchers)
+   * adopts it. The host stopping is no command's stop: `close` leaves the round, which stays open to be taken up again.
    */
-  function ownRound(dealId: string, R: RoundState) {
-    ownership.join(R.def.id, () => { if (!halted()) void leaveRound(dealId, R.def.id); });
+  function ownRound(dealId: string, R: RoundState, owner?: AbortSignal) {
+    ownership.join(R.def.id, () => { if (!halted()) void leaveRound(dealId, R.def.id); }, owner);
   }
   /** #2009: this PC moves on from the round `st` was in: merged into R, its owners wait on R; else it is over */
   function moveOwnership(st: Mine, R: RoundState, merged: boolean) {
@@ -5285,10 +5285,10 @@ export function nodeAi(o: AiOptions) {
     else ownership.drop(st.round);
   }
   /** this PC in round R; `merged`: the round it was in has just been merged into R, which `R.ids` may not show yet */
-  async function join(dealId: string, R: RoundState, merged = false) {
+  async function join(dealId: string, R: RoundState, merged = false, owner?: AbortSignal) {
     if (halted()) return;
     const st = mine.get(dealId);
-    ownRound(dealId, R);
+    ownRound(dealId, R, owner);
     if (st && st.round === R.def.id && !st.left) { if (st.rejoin) await renew(dealId, R); return; }
     if (st?.timer) clearInterval(st.timer);
     // until its member line is written, the next look writes it
@@ -5746,7 +5746,9 @@ export function nodeAi(o: AiOptions) {
       await say(dealId, { plan: def });
       // #2009: stopped meanwhile, nobody is in this round yet: write it off (the catch below) rather than leave it open
       if (stoppedNow()) throw stopCut(undefined, currentStopSignal()?.reason);
-      const made = (await look(dealId)).v.rounds.get(id); if (made) await join(dealId, made);   // a member at once, so no PC (this one included) takes the round for one nobody is in
+      // a member at once, so no PC (this one included) takes the round for one nobody is in
+      const made = (await look(dealId)).v.rounds.get(id);
+      if (made) await join(dealId, made, false, ownership.ownerStop());
       return { round: id };
     } catch (e) { await say(dealId, { abandoned: { round: id } }).catch(() => undefined); throw e; }
     finally { clearInterval(timer); preparing.delete(id); }
@@ -5901,7 +5903,9 @@ export function nodeAi(o: AiOptions) {
   };
   /** how a check finds its round and works its share (checkRoundJoin.ts) */
   const rounds: CheckRoundPort<Ctx, Mine> = {
-    look, buryDead, holds, liveOpening, join, begin, inLane, share, failedShare, say, me, whoAmI, poll, outTooLong,
+    look, buryDead, holds, liveOpening, begin,
+    join: (dealId, R) => join(dealId, R, false, ownership.ownerStop()),
+    inLane, share, failedShare, say, me, whoAmI, poll, outTooLong,
     keepNote, endedNow, mineOf: (dealId) => mine.get(dealId)!, waitDone: (dealId) => waitingOn.delete(dealId),
     waitFor: (dealId, by) => waitingOn.set(dealId, someone(by, [whoAmI().who, by.who])),
     messages: { notStarted: NOT_STARTED, couldNot: COULD_NOT, nothingToCheck: nothingToCheckMessage },
@@ -5976,7 +5980,7 @@ export function nodeAi(o: AiOptions) {
         return fail(st.signedOut ? signedOut(SIGNED_OUT) : rejected(SERVICE_AWAY));
       }
       if (outTooLong() && othersIn(dealId, R, ob)) { keepNote(dealId, { round: id, kind }); return fail({ kind: 'rejected', message: NOT_SYNCING }); }
-      if (!st || st.round !== id) await join(dealId, R);
+      if (!st || st.round !== id) await join(dealId, R, false, ownership.ownerStop());
       await sleepUnlessStopped(poll, false);
     }
   }
