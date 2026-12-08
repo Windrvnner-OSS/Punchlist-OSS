@@ -1,7 +1,8 @@
 // @vitest-environment node
 // #2009: a check of everything stops with the request that waits on it. The request ends at once with the stop's
-// reason; its batch in flight ends and lets go of only this PC's claims; what was written stays; the round itself goes
-// on, by this PC's watcher and by any other PC in it. A backend that is stopping ends its rounds' calls and waits.
+// reason; its batch in flight ends and lets go of only this PC's claims; what was written stays; the round the check
+// began ends with it (checkLeave.test.ts), and any other PC in it goes on. A backend that is stopping ends its rounds'
+// calls and waits.
 import { createGate, type ModelGate } from '../../src/backend/modelGate';
 import { afterEach, expect, it, vi } from 'vitest';
 import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
@@ -13,7 +14,7 @@ afterEach(closeRooms);
 const lines = (shared: Mem) => checkLines(shared);
 const resultsBy = (shared: Mem, pc: string) => lines(shared).filter((l) => l.item && l.result && l.pc === pc).length;
 
-it(`a stopped check of ${ITEMS} items ends at once, lets go of its claims and the round goes on`, async () => {
+it(`a stopped check of ${ITEMS} items ends at once, lets go of its claims and keeps what it wrote`, async () => {
   const shared = new Mem();
   const a = await room('office', shared);
   await deal(a.repo);
@@ -34,16 +35,14 @@ it(`a stopped check of ${ITEMS} items ends at once, lets go of its claims and th
   stop.abort(new Error('The caller went away'));
   const r = await check;
   expect(r).toEqual({ ok: false, error: { kind: 'failed', reason: 'stopped', message: 'The caller went away' } });
-  // what the two answered batches wrote stays; the held batch let go of its claim; nobody left or wrote it off
+  // what the two answered batches wrote stays; the held batch let go of its claim; the round the check began ended
+  a.model.state.hold = false;
   expect(written).toBeGreaterThan(before);
   expect(resultsBy(shared, 'office')).toBe(written);
   const log = lines(shared);
   const released = log.filter((l) => l.release).flatMap((l) => l.release.keys);
   expect(released).toEqual(expect.arrayContaining(claimed));
-  expect(log.some((l) => l.left || l.abandoned)).toBe(false);
-  // the round carries on in the background, outside the stopped request, and gets to its end
-  a.model.state.hold = false;
-  await vi.waitFor(() => expect(lines(shared).some((l) => l.done?.round)).toBe(true), { timeout: 5000 });
+  expect(log.filter((l) => l.abandoned)).toHaveLength(1);
 });
 
 it('a second PC in the round still gets its result when the first PC\'s request stops', async () => {
@@ -83,13 +82,7 @@ it('a backend that is stopping ends a round\'s calls and waits, and starts no ne
   expect(log.filter((l) => l.release).length).toBe(log.filter((l) => l.claim).length);
 });
 
-/** The deal's check state while its round goes on: whether this PC is waiting to try its share again. */
-async function retrying(a: Awaited<ReturnType<typeof room>>) {
-  const state = val(await a.ai.checked('d1'));
-  return state.checking?.retryUntil;
-}
-
-/** A stopped check whose third model call is held until the stop; `land` runs as the held call ends. */
+/** A stopped check whose third model call is held until the stop; `land` runs as the held call ends: its result. */
 async function stoppedMidShare(shared: Mem, land: (a: Awaited<ReturnType<typeof room>>) => void) {
   const a = await room('office', shared);
   await deal(a.repo);
@@ -113,29 +106,32 @@ async function stoppedMidShare(shared: Mem, land: (a: Awaited<ReturnType<typeof 
   const check = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
   await vi.waitFor(() => expect(held).toBe(1));
   stop.abort(new Error('The caller went away'));
-  expect(await check).toMatchObject({ ok: false, error: { reason: 'stopped', message: 'The caller went away' } });
-  return a;
+  return check;
 }
 
-it('keeps a share failure that lands as the stop fires: the share is tried again after its wait', async () => {
+/** A failed check that keeps what its share's own failure said, rather than ending as its stop. */
+const failedWith = (said: string) => ({ ok: false, error: { kind: 'failed', cause: expect.stringContaining(said) } });
+
+it('keeps a share failure that lands as the stop fires: the check that left its round says what failed', async () => {
   const shared = new Tearing();
   // the reply comes in as the stop fires, and writing its result fails: a real failure, not the stop's
-  const a = await stoppedMidShare(shared, () => { shared.tear = 0; });
-  expect(await retrying(a)).toEqual(expect.any(String));
+  const r = await stoppedMidShare(shared, () => { shared.tear = 0; });
+  expect(r).toMatchObject(failedWith('ENOSPC'));
+  expect(r).not.toMatchObject({ error: { reason: 'stopped' } });
 });
 
-it('a share the stop cut is no failure: the round\'s watcher takes it up with no retry wait', async () => {
-  const a = await stoppedMidShare(new Mem(), (held) => { held.model.state.hold = true; });
-  expect(await retrying(a)).toBeUndefined();
+it('a share the stop cut is no failure: the check ends as its stop', async () => {
+  const r = await stoppedMidShare(new Mem(), (held) => { held.model.state.hold = true; });
+  expect(r).toEqual({ ok: false, error: { kind: 'failed', reason: 'stopped', message: 'The caller went away' } });
 });
 
-it('keeps a share whose service is still busy as the stop fires: the share is tried again after its wait', async () => {
+it('keeps a share whose service is still busy as the stop fires: the check says the service was busy', async () => {
   // the service answers busy (an outage, not the stop's cut) just as the stop fires
   const busy = () => {
     throw Object.assign(new Error('The model service is busy (503): overloaded'), { code: 'unreachable' });
   };
-  const a = await stoppedMidShare(new Mem(), busy);
-  expect(await retrying(a)).toEqual(expect.any(String));
+  const r = await stoppedMidShare(new Mem(), busy);
+  expect(r).toMatchObject(failedWith('busy (503): overloaded'));
 });
 
 /** A shared folder whose write of a round's opening fails just as `stop` fires: a real failure, not the stop's. */

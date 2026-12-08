@@ -63,6 +63,7 @@ import {
 } from './signInToken';
 import { stopNotOutage, stoppedNow } from './stopped';
 import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
+import { failedOnLeave, leaveIfStopped, leaveRound, leaveStoppedRound, markBegan, type LeavePort } from './checkLeave';
 import { refusedCheck, type CheckRefusalPort } from './checkRefusal';
 import { describeQueue, descriptionClaim, type DescriptionPort } from './descriptionRound';
 import type { UsageRun } from '../ports/usage';
@@ -4775,6 +4776,9 @@ export function nodeAi(o: AiOptions) {
     /** what the last failed share said, kept for the check's refusal when this PC leaves */
     lastCause?: string;
     left: boolean;
+    /** this PC's check began the round; another user on this PC joined it (checkLeave.ts, #2009) */
+    began: boolean;
+    shared: boolean;
     /** this round was merged into another: the entry, and the epoch, this PC went on with there (#795) */
     merged?: { st: Mine; epoch: number };
   }
@@ -4979,12 +4983,16 @@ export function nodeAi(o: AiOptions) {
   async function join(dealId: string, R: RoundState, merged = false) {
     if (halted()) return;
     const st = mine.get(dealId);
-    if (st && st.round === R.def.id && !st.left) { if (st.rejoin) await renew(dealId, R); return; }
+    if (st && st.round === R.def.id && !st.left) {
+      st.shared = true;                                    // another user on this PC is in the round too (#2009)
+      if (st.rejoin) await renew(dealId, R);
+      return;
+    }
     if (st?.timer) clearInterval(st.timer);
     // until its member line is written, the next look writes it
     const next: Mine = {
       round: R.def.id, epoch: (st?.epoch ?? 0) + 1, lastRenew: nowMs(), rejoin: true,
-      timer: null, running: null, ticking: false, tries: 0, left: false,
+      timer: null, running: null, ticking: false, tries: 0, left: false, began: false, shared: false,
     };
     if (st && (merged || R.ids.has(st.round))) linkMerged(st, next);
     mine.set(dealId, next);
@@ -5001,8 +5009,16 @@ export function nodeAi(o: AiOptions) {
   function linkMerged(st: Mine, next: Mine) {
     if (nowMs() - st.lastRenew > T.lapse) st.epoch++;
     st.merged = { st: next, epoch: next.epoch };
+    next.began = st.began;
+    next.shared = st.shared;
   }
-  function stopWatch(dealId: string) { const st = mine.get(dealId); if (st?.timer) clearInterval(st.timer); mine.delete(dealId); }
+  /** stops watching the deal's round; with `only`, only while that is still this PC's part in it (#2009) */
+  function stopWatch(dealId: string, only?: Mine) {
+    const st = mine.get(dealId);
+    if (only && st !== only) return;
+    if (st?.timer) clearInterval(st.timer);
+    mine.delete(dealId);
+  }
   /** This PC's share of a round: batch after batch of what it owns, until it owns nothing undone. Runs in the deal's lane. */
   async function share(dealId: string, roundId: string, foreground = true): Promise<'done' | 'ended' | 'out'> {
     // Signed out mid-check: fail and let go of the pieces, not hold them.
@@ -5110,7 +5126,10 @@ export function nodeAi(o: AiOptions) {
         return;
       }
       if (R.end) { stopWatch(dealId); afterEnd(dealId, v, R, ob); return; }
-      if (st.left) { if (!othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: R.def.id } }); stopWatch(dealId); return; }
+      if (st.left) {
+        await leaveRound(leaving, dealId, R, ob, st);
+        return;
+      }
       if (st.rejoin || nowMs() - st.lastRenew >= T.renew) await renew(dealId, R);
       // two rounds of the same kind open at once: the lower id is kept, and this one is merged into it, its own pieces with it
       const sameKind = (y: RoundState) => y.def.kind === R.def.kind && R.def.kind !== 'items';   // rechecks never merge
@@ -5402,6 +5421,7 @@ export function nodeAi(o: AiOptions) {
       };
       await say(dealId, { plan: def });
       const made = (await look(dealId)).v.rounds.get(id); if (made) await join(dealId, made);   // a member at once, so no PC (this one included) takes the round for one nobody is in
+      if (made) markBegan(mine.get(dealId), made);
       return { round: id };
     } catch (e) { await say(dealId, { abandoned: { round: id } }).catch(() => undefined); throw e; }
     finally { clearInterval(timer); preparing.delete(id); }
@@ -5560,7 +5580,10 @@ export function nodeAi(o: AiOptions) {
     keepNote, endedNow, mineOf: (dealId) => mine.get(dealId)!, waitDone: (dealId) => waitingOn.delete(dealId),
     waitFor: (dealId, by) => waitingOn.set(dealId, someone(by, [whoAmI().who, by.who])),
     messages: { notStarted: NOT_STARTED, couldNot: COULD_NOT, nothingToCheck: nothingToCheckMessage },
+    shareEnded: (st) => leaveIfStopped(st, o.stopping),
   };
+  /** how a check its caller stopped leaves the round it began (checkLeave.ts, #2009) */
+  const leaving: LeavePort<Mine> = { look, say, othersIn, stopWatch, current: (dealId) => mine.get(dealId), me };
   /**
    * A person's check of everything. It joins an open round that serves it; behind a round of another kind it writes
    * `wanted` and waits; otherwise it starts one. Then this PC works its share, and the request waits, outside the lane,
@@ -5593,10 +5616,15 @@ export function nodeAi(o: AiOptions) {
       return withCheckContext(dealId, x, async () => {
         const round = await roundFor(rounds, dealId, kind, { x, n: n0 }, chosen);
         if (!round.ok) return round;
-        const ended = endedNow();
-        if (ended) return ended;
-        await workShare(rounds, dealId, round.value);
-        return waitEnd(dealId, round.value, kind, mark);
+        const part = mine.get(dealId);
+        let share: Awaited<ReturnType<typeof workShare>>;
+        const work = async () => {
+          share = await workShare(rounds, dealId, round.value);
+          return waitEnd(dealId, round.value, kind, mark);
+        };
+        const result = endedNow() ?? await work();
+        if (part) await leaveStoppedRound(leaving, dealId, part, o.stopping);
+        return failedOnLeave(part, share, COULD_NOT) ?? result;
       });
     });
   }
