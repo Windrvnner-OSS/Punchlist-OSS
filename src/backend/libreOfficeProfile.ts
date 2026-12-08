@@ -117,7 +117,7 @@ function freeSlot(all: Owned[]): number {
 /** removes a folder of an ended process, once every LibreOffice process still running with it has ended */
 async function removeEnded(dead: Owned, stillEnded: (entry: Owned) => boolean): Promise<void> {
   await endLeftovers(dead.folder);
-  // another call may have removed and taken this folder during the wait; checked with nothing awaited before the removal
+  // another call may have removed and taken this folder during the wait; checked with no await before the removal
   if (!stillEnded(dead)) return;
   // a few tries: on Windows a virus scanner or indexer may hold a file for a moment
   fs.rmSync(dead.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: LOOK_EVERY_MS });
