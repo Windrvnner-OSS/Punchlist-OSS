@@ -26,6 +26,8 @@ export function installErrorNotes(next: Sink | undefined): void {
 
 /** An error ignored on purpose. It is recorded, never thrown away, and recording it never throws. */
 export function noted(error: unknown, what: string): void {
+  // a call a stop ended is no failure (src/backend/stopCut.ts), as VS Code's error handler skips a cancellation
+  if ((error as { stopCut?: unknown } | null)?.stopCut === true) return;
   const note = { what, text: errorChainText(error) };
   try {
     sink(note);

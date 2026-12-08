@@ -12,19 +12,35 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SERVICE } from '../control';
+import { expected } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 import { endedForStop, markCut } from './stopCut';
 
 /** true for a token shaped like a JWT: three base64url parts, the first two JSON (a header with `alg`, and a payload) */
 export function isJwt(token: string): boolean {
   const parts = token.split('.');
   if (parts.length !== 3 || !parts.every((p) => /^[A-Za-z0-9_-]+$/.test(p))) return false;
-  try { const head = JSON.parse(b64url(parts[0])); JSON.parse(b64url(parts[1])); return typeof head?.alg === 'string'; } catch { return false; }
+  try {
+    const head = JSON.parse(b64url(parts[0]));
+    JSON.parse(b64url(parts[1]));
+    return typeof head?.alg === 'string';
+  } catch (error) {
+    // a token whose parts are not JSON is not a JWT
+    expected(error, SyntaxError);
+    return false;
+  }
 }
 
 /** a JWT's expiry in milliseconds since 1970, or null when it has none or is not a JWT */
 export function jwtExpiry(token: string): number | null {
   if (!isJwt(token)) return null;
-  try { const exp = JSON.parse(b64url(token.split('.')[1])).exp; return typeof exp === 'number' ? exp * 1000 : null; } catch { return null; }
+  try {
+    const exp = JSON.parse(b64url(token.split('.')[1])).exp;
+    return typeof exp === 'number' ? exp * 1000 : null;
+  } catch (error) {
+    expected(error, SyntaxError);
+    return null;
+  }
 }
 
 const b64url = (s: string) => Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
@@ -218,7 +234,7 @@ export const withoutSignInRequest = <T,>(run: () => T): T =>
 
 /** Starts background work outside any sign-in wait and keeps it in `pending` until it settles. */
 export function trackBackground(pending: Set<Promise<unknown>>, go: () => Promise<unknown>) {
-  const work = withoutSignInRequest(go).catch(() => undefined);
+  const work = withoutSignInRequest(go).catch((error: unknown) => noted(error, 'Background work failed'));
   pending.add(work);
   void work.finally(() => pending.delete(work));
 }

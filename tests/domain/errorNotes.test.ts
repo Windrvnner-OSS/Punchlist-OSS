@@ -12,6 +12,13 @@ describe('noted', () => {
     expect(notes).toEqual([{ what: 'tidying a temp file', text: 'outer: inner' }]);
   });
 
+  it('does not record a call a stop ended, as it is no failure', () => {
+    const notes: unknown[] = [];
+    installErrorNotes((note) => notes.push(note));
+    noted(Object.assign(new Error('stopped'), { stopCut: true }), 'tidying a temp file');
+    expect(notes).toEqual([]);
+  });
+
   it('writes one line to stderr when no sink is installed', () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     noted(new Error('boom'), 'tidying a temp file');
