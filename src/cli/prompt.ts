@@ -35,9 +35,9 @@ async function readTerminal(input: SecretInput, output: PromptSink, prompt: stri
   const capture = (error: Error) => { early ??= error; };
   input.on('error', capture);
   const shown = await output.delivered?.();
-  input.off('error', capture);
   if (shown === false) return canceled('Sign-in canceled: the prompt could not be shown');
-  if (early) return canceled(`Sign-in canceled: ${errorChainText(early)}`);
+  const failed = early ?? input.errored;
+  if (failed) return canceled(`Sign-in canceled: ${errorChainText(failed)}`);
   if (input.readableEnded || input.destroyed) return canceled('Sign-in canceled: the terminal closed');
   try {
     input.setRawMode?.(true);
@@ -79,6 +79,8 @@ async function readTerminal(input: SecretInput, output: PromptSink, prompt: stri
     input.on('end', ended);
     input.on('close', ended);
     input.on('error', broke);
+    // the listeners above now cover errors; an early-return path keeps `capture` so a late error is never unhandled
+    input.off('error', capture);
   });
 }
 
