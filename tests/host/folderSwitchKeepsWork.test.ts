@@ -2,7 +2,6 @@
 // #2009: only a caller's disconnect and `stop host` stop work. A folder switch lets the requests in flight and the
 // work the old folder already started (a draft's model call) finish, as the folder keeper's change wait expects, and
 // `stop host` still ends them, also on a folder whose backend is still opening.
-import { stopCut } from '../../src/backend/stopCut';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -30,7 +29,7 @@ function heldWork() {
     await new Promise<void>((done, refuse) => {
       const end = () => {
         seen.stopped = true;
-        refuse(stopCut(undefined, stop?.reason));
+        refuse(Object.assign(new Error(String(stop?.reason?.message)), { code: 'unreachable' }));
       };
       if (stop?.aborted) end();
       stop?.addEventListener('abort', end, { once: true });

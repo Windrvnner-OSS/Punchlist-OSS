@@ -99,8 +99,10 @@ describe('draft all stopped by its request', { timeout: 120_000 }, () => {
     const made = make({ ai: { draft } });
     const dealId = await largeDeal(made);
     const batch = await approvedBatch(made, dealId);
-    batch.connection.abort();
-    expect((await batch.confirm()).ok).toBe(true);
+    batch.connection.abort(new Error('The connection closed'));
+    // #2009: a batch whose caller already stopped is not admitted: the stopped failure, and no draft is asked for
+    expect(await batch.confirm())
+      .toEqual({ ok: false, error: { kind: 'failed', reason: 'stopped', message: 'The connection closed' } });
     expect(model.started).toBe(0);
     expect(made.store.get().activity.batch).toBeNull();
     expect(draftsOf(made, dealId, 'pending')).toHaveLength(0);
