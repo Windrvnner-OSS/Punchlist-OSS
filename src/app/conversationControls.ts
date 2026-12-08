@@ -1,3 +1,5 @@
+import { currentRequestSignal } from '../backend/signInToken';
+import { onStop } from '../backend/stopped';
 import { samePerson } from '../domain/names';
 import { fail, notFound, ok, rejected, signedOut, type Result } from '../domain/result';
 import { stopAnswer } from './chatResearch';
@@ -95,12 +97,21 @@ async function resumeReply(
   if (!stillOwnsReply()) return retryUnavailable(store);
   const done = answer(store, scope, pending.id, question.text, question.attached ?? [], reply.model, stillOwnsReply);
   if (!wait) return ok(undefined);
-  const result = await done;
+  const result = await stoppingAnswerOnStop(store, key, pending.id, () => done);
   return store.readOnly() ? retryUnavailable(store) : result;
 }
 
 function retryUnavailable(store: Store) {
   return store.readOnly() ? fail(signedOut('Sign in to retry the answer. Run login.')) : unavailable();
+}
+
+/**
+ * #2009: a chat that waits for its answer, new or retried, ends the answer as Stop does (`ai.stop` answers from what
+ * the agent has found) when its request ends: its caller's connection closes or the host starts to close.
+ */
+export function stoppingAnswerOnStop<T>(store: Store, key: string, messageId: string, wait: () => Promise<T>) {
+  const release = onStop(currentRequestSignal(), () => void stopConversation(store, key, messageId));
+  return wait().finally(release);
 }
 
 export async function stopConversation(

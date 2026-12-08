@@ -1,12 +1,12 @@
 import { z } from 'zod';
 import { samePerson } from '../../domain/names';
 import { fail, ok, rejected, signedOut, type Result } from '../../domain/result';
-import { currentRequestSignal } from '../../backend/signInToken';
-import { onStop } from '../../backend/stopped';
 import { defineAction } from '../action';
 import { chatNumbers, chatRows, resolveChat } from '../chatRows';
 import { answerWork } from '../conversationAnswer';
-import { latestReply, retryConversation, runningReply, stopConversation } from '../conversationControls';
+import {
+  latestReply, retryConversation, runningReply, stopConversation, stoppingAnswerOnStop,
+} from '../conversationControls';
 import { queueConversation } from '../conversationIntake';
 import { convKey, newConv, scopeOfKey, type Scope } from '../conversationScope';
 import type { State } from '../state';
@@ -159,10 +159,7 @@ async function submitReply(store: Store, scope: Scope, input: ChatInput, live: (
   if (!accepted.ok) return accepted;
   if (input.wait !== false) {
     const { key, messageId } = accepted.value.receipt;
-    // #2009: a waiting chat ends its answer, as Stop does (`ai.stop` answers from what the agent has found), when its
-    // request ends: its caller's connection closes or the host starts to close
-    const release = onStop(currentRequestSignal(), () => void stopConversation(store, key, messageId));
-    const saved = await accepted.value.done.finally(release);
+    const saved = await stoppingAnswerOnStop(store, key, messageId, () => accepted.value.done);
     if (!saved.ok) return saved;
   }
   if (!live()) return fail(signedOut('Sign-in changed. Run login.'));

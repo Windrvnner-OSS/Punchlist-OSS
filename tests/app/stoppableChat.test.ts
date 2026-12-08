@@ -4,7 +4,7 @@
 // request.
 import { describe, expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { ok, resultValue } from '../../src/domain/result';
+import { fail, ok, resultValue } from '../../src/domain/result';
 import { make } from './conversationsKit';
 import { inRequest } from './stopStandIn';
 
@@ -94,6 +94,54 @@ describe('a chat stopped by its request', () => {
     connection.abort();
     model.release();
     await vi.waitFor(() => expect(model.answer).toHaveBeenCalled());
+    expect(model.stop).not.toHaveBeenCalled();
+  });
+});
+
+/** A model whose first answer fails at the provider; the retry's answer is held as `heldAnswer`'s is. */
+function failingThenHeld() {
+  const model = heldAnswer();
+  const held = model.answer.getMockImplementation()!;
+  model.answer.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'The provider said 500' }));
+  model.answer.mockImplementation(held);
+  return model;
+}
+
+const retry = (wait: boolean) => ({ name: 'Chat', input: { allDeals: true, retry: true, wait } });
+
+describe('a chat retry stopped by its request', () => {
+  it('ends a waiting retry through ai.stop and keeps the partial reply when the connection closes', async () => {
+    const model = failingThenHeld();
+    const dispatch = await chatting(model);
+    expect(resultValue(await dispatch(ask))).toMatchObject({ data: { state: 'failed' } });
+    const connection = new AbortController();
+    const reply = inRequest(connection, () => dispatch(retry(true)));
+    await vi.waitFor(() => expect(model.answer).toHaveBeenCalledTimes(2));
+    connection.abort();
+    expect(resultValue(await reply)).toMatchObject({ data: { state: 'done', text: 'Partial answer.' } });
+    expect(model.stopped).toHaveLength(1);
+  });
+
+  it('ends a waiting retry when the connection closed before the retry started', async () => {
+    const model = failingThenHeld();
+    const dispatch = await chatting(model);
+    expect(resultValue(await dispatch(ask))).toMatchObject({ data: { state: 'failed' } });
+    const connection = new AbortController();
+    connection.abort();
+    const reply = await inRequest(connection, () => dispatch(retry(true)));
+    expect(resultValue(reply)).toMatchObject({ data: { state: 'done', text: 'Partial answer.' } });
+    expect(model.stopped).toHaveLength(1);
+  });
+
+  it('does not stop a --no-wait retry when its connection closes', async () => {
+    const model = failingThenHeld();
+    const dispatch = await chatting(model);
+    expect(resultValue(await dispatch(ask))).toMatchObject({ data: { state: 'failed' } });
+    const connection = new AbortController();
+    expect((await inRequest(connection, () => dispatch(retry(false)))).ok).toBe(true);
+    connection.abort();
+    await vi.waitFor(() => expect(model.answer).toHaveBeenCalledTimes(2));
+    model.release();
     expect(model.stop).not.toHaveBeenCalled();
   });
 });
