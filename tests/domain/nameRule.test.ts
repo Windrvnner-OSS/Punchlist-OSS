@@ -78,7 +78,8 @@ it('agrees on identity for every pair of 2,100 Latin person names', () => {
     });
     expect(mismatch, `Identity disagreement for "${name}" and "${people[mismatch]}"`).toBe(-1);
   }
-});
+  // About 2.2 million pairs, each compared twice: 2.6 s on an idle CPU, so a loaded runner passes the 5 s default.
+}, 30_000);
 
 it('shares Home file IDs across spellings of the same name', () => {
   expect(ownFilesId('Jose')).toBe(ownFilesId('José'));
