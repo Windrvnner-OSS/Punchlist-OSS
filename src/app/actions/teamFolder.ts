@@ -4,7 +4,7 @@ import { defineAction } from '../action';
 
 export const TeamFolder = defineAction({
   name: 'TeamFolder',
-  description: 'Read or switch the Punchlist folder on this PC. Example: {}.',
+  description: 'Read or switch the Punchlist folder on this PC.',
   confirms: false,
   input: z.strictObject({
     folder: z.string().min(1).optional().describe(
