@@ -27,8 +27,12 @@ export async function endProcess(pid: number, waitMs: number): Promise<void> {
   if (!alive(pid)) return;
   try {
     process.kill(pid, 'SIGKILL');
-  } catch { /* gone in between */ }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
+    throw error;
+  }
   // A killed process normally vanishes at once; one the kernel cannot reap is not waited on forever.
   const killedBy = Date.now() + waitMs;
   while (alive(pid) && Date.now() < killedBy) await sleep(50);
+  if (alive(pid)) throw new Error(`Process ${pid} was still running after SIGKILL and ${waitMs} ms`);
 }

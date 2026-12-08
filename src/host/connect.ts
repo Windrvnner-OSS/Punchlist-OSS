@@ -266,7 +266,9 @@ function bootstrap(child: ChildProcess): Promise<unknown> {
   const waitMs = startingMs();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      child.off('disconnect', lost); // the end we are about to cause is not a surprise disconnect
+      // The end we are about to cause is no surprise disconnect, and a hello now no longer counts.
+      child.off('disconnect', lost);
+      child.off('message', receive);
       void endChild(child).then((outcome) => {
         error(new Error(`The Punchlist host did not say hello within ${waitMs} ms and was told to end${outcome}`));
       });

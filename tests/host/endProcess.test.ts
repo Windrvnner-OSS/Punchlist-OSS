@@ -49,3 +49,24 @@ it('reports a process it may not signal instead of treating it as gone', async (
     kill.mockRestore();
   }
 });
+
+it('reports a process that is still running after SIGKILL', async () => {
+  const kill = vi.spyOn(process, 'kill').mockImplementation(() => true); // every signal "works", the process stays
+  try {
+    await expect(endProcess(4243, 100)).rejects.toThrow(/still running after SIGKILL/);
+  } finally {
+    kill.mockRestore();
+  }
+});
+
+it('reports a SIGKILL it may not send', async () => {
+  const kill = vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
+    if (signal === 'SIGKILL') throw Object.assign(new Error('kill not permitted'), { code: 'EPERM' });
+    return true;
+  });
+  try {
+    await expect(endProcess(4244, 100)).rejects.toThrow('kill not permitted');
+  } finally {
+    kill.mockRestore();
+  }
+});

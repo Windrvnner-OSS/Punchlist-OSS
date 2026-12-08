@@ -40,9 +40,9 @@ function boundedDrain({ process: host, log, stopMs }: Pick<LifecycleOptions, 'pr
     clearTimeout(timer);
     host.exit(code);
   };
-  /** Start the deadline: past it the host exits 1 and its log names the step it was in. */
+  /** Start the one deadline of a stop (a second call keeps it): past it the host exits 1, its log naming the step. */
   function arm() {
-    clearTimeout(timer);
+    if (timer) return;
     timer = setTimeout(() => {
       log.event('stopTimeout', { step: pending, afterMs: stopMs });
       leave(1);

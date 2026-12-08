@@ -164,38 +164,60 @@ export function startFailureText(started: HostLogFile, message: string): string 
   return `${message}${shown}\nThe host's log files are in ${started.folder}, as host.<id>.log.`;
 }
 
-const STARTING_FILE = 'host.starting.json';
+const STARTING_PREFIX = 'host.starting.';
+const startingFile = (folder: string, pid: number) => path.join(folder, `${STARTING_PREFIX}${pid}.json`);
 
-/** The host is starting and not yet ready: written before it owns its endpoint, removed when it is ready. */
-export function markStarting(folder: string, now: Date): void {
+/**
+ * The host owns its endpoint and is not yet ready: its own file `host.starting.<pid>.json`, removed when it is ready.
+ * One file per host, so no host ever overwrites or removes another's mark.
+ */
+export function markStarting(folder: string, now: Date, pid = process.pid): void {
   mkdirSync(folder, { recursive: true });
-  writeFileSync(path.join(folder, STARTING_FILE), JSON.stringify({ pid: process.pid, at: now.toISOString() }));
+  writeFileSync(startingFile(folder, pid), JSON.stringify({ pid, at: now.toISOString() }));
 }
 
-/** Remove the mark, but only the one `pid` wrote: a replacement host may already have written its own. */
 export function clearStarting(folder: string, pid: number): void {
-  const file = path.join(folder, STARTING_FILE);
+  remove(startingFile(folder, pid));
+}
+
+interface StartMark {
+  pid: number;
+  at: number;
+}
+
+/** The start marks in `folder`; the mark of a host that is gone is deleted as it is found. */
+function liveMarks(folder: string, alive: (pid: number) => boolean): StartMark[] {
+  let names: string[];
   try {
-    if ((JSON.parse(readFileSync(file, 'utf8')) as { pid?: number }).pid !== pid) return;
+    names = readdirSync(folder).filter((name) => name.startsWith(STARTING_PREFIX) && name.endsWith('.json'));
   } catch {
-    return;
+    return [];
   }
-  remove(file);
+  return names.flatMap((name) => {
+    const pid = Number(name.slice(STARTING_PREFIX.length, -'.json'.length));
+    if (!Number.isInteger(pid)) return [];
+    if (!alive(pid)) {
+      remove(path.join(folder, name));
+      return [];
+    }
+    try {
+      const marked = JSON.parse(readFileSync(path.join(folder, name), 'utf8')) as { at?: string };
+      return [{ pid, at: Date.parse(marked.at ?? '') }];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /**
  * The pid of a host whose start has outlasted `maxAgeMs` without becoming ready, or null. Only a start that never
- * reached ready leaves the file, so a ready host that is slow to answer is never named here.
+ * reached ready leaves its file, so a ready host that is slow to answer is never named here. A pid is trusted as
+ * the marked host's (Turborepo's connector checks the pid file's lock owner; Node has no such lock), which holds
+ * unless a host died mid-start and its pid was reused before the next launcher looked.
  */
 export function wedgedStart(
   folder: string, now: Date, maxAgeMs: number, alive: (pid: number) => boolean = processAlive,
 ): number | null {
-  try {
-    const marker = JSON.parse(readFileSync(path.join(folder, STARTING_FILE), 'utf8')) as { pid?: number; at?: string };
-    const age = now.getTime() - Date.parse(marker.at ?? '');
-    const old = Number.isFinite(age) && age > maxAgeMs;
-    return old && typeof marker.pid === 'number' && alive(marker.pid) ? marker.pid : null;
-  } catch {
-    return null;
-  }
+  const old = liveMarks(folder, alive).filter(({ at }) => Number.isFinite(at) && now.getTime() - at > maxAgeMs);
+  return old[0]?.pid ?? null;
 }

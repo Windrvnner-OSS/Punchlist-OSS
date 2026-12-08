@@ -118,10 +118,18 @@ describe('a start that never became ready', () => {
     expect(wedgedStart(folder, now, 60_000, () => true)).toBeNull();
   });
 
-  it('is cleared only by the host that wrote it', () => {
+  it('is cleared only by the host that wrote it, and a replacement host keeps its own mark', () => {
     const folder = setup();
-    markStarting(folder, new Date('2026-12-08T20:00:00Z'));
-    clearStarting(folder, process.pid + 1);
-    expect(wedgedStart(folder, now, 60_000, () => true)).toBe(process.pid);
+    markStarting(folder, new Date('2026-12-08T20:00:00Z'), 111);
+    markStarting(folder, new Date('2026-12-08T20:00:00Z'), 222);
+    clearStarting(folder, 111);
+    expect(wedgedStart(folder, now, 60_000, () => true)).toBe(222);
+  });
+
+  it('forgets the mark of a host that is gone', () => {
+    const folder = setup();
+    markStarting(folder, new Date('2026-12-08T20:00:00Z'), 333);
+    expect(wedgedStart(folder, now, 60_000, () => false)).toBeNull();
+    expect(readdirSync(folder).filter((name) => name.startsWith('host.starting'))).toEqual([]);
   });
 });

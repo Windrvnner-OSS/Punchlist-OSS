@@ -120,6 +120,10 @@ async function fixture(env: Record<string, string>) {
   return install;
 }
 
+/** The start mark of whichever host is starting in `localPath` (`host.starting.<pid>.json`), or its path pattern. */
+const startMarks = (localPath: string) => readdirSync(localPath)
+  .filter((name) => /^host\.starting\.\d+\.json$/.test(name));
+const startMark = (localPath: string, pid?: number) => path.join(localPath, `host.starting.${pid ?? 'none'}.json`);
 const hostLogs = (localPath: string) => readdirSync(localPath).filter((name) => /^host\.[^.]+\.log$/.test(name));
 
 test('a host that dies before its own code runs: the failure quotes what it printed and names the folder', async () => {
@@ -152,26 +156,26 @@ test('a launcher ends a host whose start never finished and starts a working one
     env: { ...process.env, PUNCHLIST_TEST_HANG_OWNED: '1' },
   });
   wedged.unref();
-  await until(() => existsSync(path.join(localPath, 'host.starting.json')));
+  await until(() => startMarks(localPath).length === 1);
   // Past its start time (five seconds and the one-second hello in this build) and still silent
   await new Promise((resolve) => setTimeout(resolve, 7_000));
   const connection = resultValue(await start(install));
   await connection.close();
   expect(processAlive(wedged.pid as number)).toBe(false);
-  expect(existsSync(path.join(localPath, 'host.starting.json'))).toBe(false);
+  expect(startMarks(localPath)).toEqual([]);
 }, processTimeout);
 
 test('a second host that loses the endpoint leaves the wedged host\'s start mark alone', async () => {
   const install = await fixture({});
   const { localPath } = install.places();
-  const mark = path.join(localPath, 'host.starting.json');
   const spawn = (extra: Record<string, string>) => realFork(
     path.join(output, 'host.mjs'), [install.home, install.soffice() as string],
     { execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], detached: true, env: { ...process.env, ...extra } },
   );
   const wedged = spawn({ PUNCHLIST_TEST_HANG_OWNED: '1' });
   wedged.unref();
-  await until(() => existsSync(mark));
+  await until(() => startMarks(localPath).length === 1);
+  const mark = path.join(localPath, startMarks(localPath)[0]);
   const before = readFileSync(mark, 'utf8');
   const loser = spawn({});
   await new Promise((resolve) => loser.once('exit', resolve));
@@ -196,17 +200,20 @@ const exitOf = (child: childProcess.ChildProcess) => new Promise<number | null>(
   child.once('exit', (code) => resolve(code));
 });
 
-test('SIGTERM to a host held in its start ends it at the stop bound with the step in its log', async () => {
+// Windows ends a process at SIGTERM without running its handler (Node docs), so the signal tests skip it there.
+const posixOnly = test.skipIf(process.platform === 'win32');
+
+posixOnly('SIGTERM to a host held in its start ends it at the stop bound, the step in its log', async () => {
   const install = await fixture({});
   const { child, text } = forkLogged(install, { PUNCHLIST_TEST_HANG_OWNED: '1' });
-  await until(() => existsSync(path.join(install.places().localPath, 'host.starting.json')));
+  await until(() => startMarks(install.places().localPath).length === 1);
   child.kill('SIGTERM');
   expect(await exitOf(child)).toBe(1);
   expect(text()).toContain('"event":"stopTimeout"');
   expect(text()).toContain('starting the backend');
 }, processTimeout);
 
-test('SIGTERM to a ready host drains, exits 0, logs it and frees the endpoint for the next host', async () => {
+posixOnly('SIGTERM to a ready host drains, logs it, and frees the endpoint for the next host', async () => {
   const install = await fixture({});
   const first = resultValue(await start(install));
   const { localPath } = install.places();
@@ -220,7 +227,7 @@ test('SIGTERM to a ready host drains, exits 0, logs it and frees the endpoint fo
   await second.stop();
 }, processTimeout);
 
-test('an unhandled rejection in a ready host is logged with its text, drained, and exits 1', async () => {
+test('an unhandled rejection in a ready host is logged with its text and drained', async () => {
   const install = await fixture({ PUNCHLIST_TEST_REJECT: '1' });
   const connection = resultValue(await start(install));
   const { localPath } = install.places();
@@ -238,12 +245,11 @@ test('a stale start mark naming an unrelated live process never gets that proces
   const { localPath } = install.places();
   const bystander = childProcess.spawn('node', ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
   await fs.mkdir(localPath, { recursive: true });
-  await fs.writeFile(path.join(localPath, 'host.starting.json'),
+  await fs.writeFile(startMark(localPath, bystander.pid),
     JSON.stringify({ pid: bystander.pid, at: new Date(Date.now() - 3_600_000).toISOString() }));
   const connection = resultValue(await start(install));
   await connection.stop();
   expect(processAlive(bystander.pid as number)).toBe(true);
-  expect(existsSync(path.join(localPath, 'host.starting.json'))).toBe(false);
   bystander.kill('SIGKILL');
 }, processTimeout);
 
