@@ -20,7 +20,11 @@ describe('a sample spread evenly over a list', () => {
       expect(new Set(got).size).toBe(25);
       expect(got[0]).toBe(0);
       expect(got[24]).toBeGreaterThanOrEqual(n - Math.ceil(n / 25));
+      expect(got).toEqual([...got].sort((a, b) => a - b));
     }
+  });
+  it('is the first item for a sample of one', () => {
+    expect(evenSample(numbers(9), 1)).toEqual([0]);
   });
   it('picks the same ones from the same list every time', () => {
     expect(evenSample(numbers(74), 25)).toEqual(evenSample(numbers(74), 25));

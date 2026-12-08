@@ -434,7 +434,7 @@ const ALSO_LEAST = 10, SHARE = 0.6, SHARED_BY = 3, ALSO_MS = 10 * 60_000, ALSO_M
 /** a folder holding less than this part of this deal's documents is not judged on its own */
 const FOLDER_PART = 0.25;
 const UNSAVED = 'The finding it raised could not be saved.';
-/** the spot check, when more than `limits.deepOfferPercent` of it was overturned and a check of everything is offered */
+/** the spot check, when more than `limits.deepOfferPercent` of it was overturned: a check of everything is offered */
 export const deeper = (f: FullCheck | undefined, percent = control.limits.deepOfferPercent) => (
   f?.mode === 'quick' && f.sample && f.sample.size > 0 && f.sample.overturned * 100 > f.sample.size * percent
     ? f.sample : null
