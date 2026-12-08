@@ -144,7 +144,8 @@ export async function holdFolder(profile: string): Promise<{ folder: string; fre
   }
   // looked at again after the waits, with nothing awaited from here to `holding.add`: two runs never get one folder
   const all = ownedFolders(profile);
-  const idle = all.filter((entry) => entry.pid === process.pid && !holding.has(entry.folder))
+  // only a folder this process made can be idle: one it did not make, whose removal failed, is an earlier process's
+  const idle = all.filter((entry) => made.has(entry.folder) && !holding.has(entry.folder))
     .sort((a, b) => a.slot - b.slot)[0];
   const folder = idle?.folder ?? slotFolder(profile, freeSlot(all));
   fs.mkdirSync(folder, { recursive: true });

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { endLeftovers, holdFolder, processesUsing } from '../../src/backend/libreOfficeProfile';
 
 const roots: string[] = [];
@@ -153,6 +153,32 @@ describe.skipIf(process.platform !== 'linux')('leftover LibreOffice processes of
     expect(replacement?.signalCode).toBeNull();
     first.free();
     second.free();
+  });
+
+  it('a folder that could not be removed is never handed out as idle', async () => {
+    const profile = scratch();
+    const stale = named(profile, process.pid, 1);
+    fs.mkdirSync(stale, { recursive: true });
+    const otherDead = named(profile, deadPid(), 1);
+    fs.mkdirSync(otherDead, { recursive: true });
+    carrying(`-env:UserInstallation=${pathToFileURL(stale).href}`);
+    carrying(`-env:UserInstallation=${pathToFileURL(otherDead).href}`);
+    await running(pathToFileURL(stale).href, 1);
+    const real = fs.rmSync;
+    const refuse = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+      if (String(target) === stale) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return real(target, options);
+    });
+    try {
+      const [first, second] = await Promise.allSettled([holdFolder(profile), holdFolder(profile)]);
+      expect(first.status).toBe('rejected');
+      if (second.status === 'fulfilled') {
+        expect(second.value.folder).not.toBe(stale);
+        second.value.free();
+      }
+    } finally {
+      refuse.mockRestore();
+    }
   });
 
   it('finds only processes whose command line has the exact profile argument', async () => {
