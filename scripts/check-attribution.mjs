@@ -4,6 +4,7 @@
 // embedded Office metadata. It also reads the text branch commits add, even text a later commit removed.
 // Without branch commits it reads the messages of the latest 200 commits. Without main it fails.
 import { git, gitBytes } from './allowance.mjs';
+import { isAllowedIdentity } from './allowed-identities.mjs';
 import { aiAttributionIn } from './aiAttribution.mjs';
 import { addedText, branchRange } from './branch-commits.mjs';
 import { personAttributionIn } from './personAttribution.mjs';
@@ -66,9 +67,27 @@ function commitProblems(range) {
   });
 }
 
+// The author and the committer of every commit this branch adds must be an allowed identity. The report names the
+// commit and the field, never the identity.
+function identityProblems(range) {
+  const log = git(cwd, 'log', range, '--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x01');
+  return log.split('\x01').map((record) => record.trim()).filter(Boolean).flatMap((record) => {
+    const [sha, authorName, authorEmail, committerName, committerEmail] = record.split('\0');
+    const fields = [];
+    if (!isAllowedIdentity(authorName, authorEmail)) fields.push('author');
+    if (!isAllowedIdentity(committerName, committerEmail)) fields.push('committer');
+    return fields.map((field) => `commit ${sha.slice(0, 10)} has an identity that is not allowed as ${field}`);
+  });
+}
+
 function allProblems() {
   const range = branchRange(cwd);
-  return [...fileProblems(), ...(range ? addedProblems(range) : []), ...commitProblems(range)];
+  return [
+    ...fileProblems(),
+    ...(range ? addedProblems(range) : []),
+    ...(range ? identityProblems(range) : []),
+    ...commitProblems(range),
+  ];
 }
 
 let problems;
