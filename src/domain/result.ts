@@ -39,7 +39,7 @@ export interface VersionConflict {
 
 /** A typed outcome. Ports and commands return these instead of throwing. */
 export type Failure =
-  | { kind: 'invalid'; message: string; fields?: Record<string, string>; reason?: 'malformedKey' }
+  | { kind: 'invalid'; message: string; fields?: Record<string, string>; reason?: 'malformedKey' | 'canceled' }
   | {
     kind: 'conflict'; message: string; recordId?: string; expected?: number; actual?: number; reason?: Reason;
     stale?: StaleValues; versionConflict?: VersionConflict;

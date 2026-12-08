@@ -19,6 +19,7 @@ import { refusal } from './refusal';
 import { endLeftovers, holdFolder, sweepCopies } from './libreOfficeProfile';
 import { run, StillRunning } from './officeProcess';
 import { publishStagedPdf } from './stagedPdf';
+import { makeStagingFolder } from './temporaryFile.mjs';
 
 /**
  * a file's extension in lower case, for a copy made under a short name; '' when it has none a file could have
@@ -230,7 +231,7 @@ const isoDate = (v: string) => v.replace(/^(\d{2})\/(\d{2})\/(\d{4})(?=$| )/, '$
  */
 function readSheets(session: Session) {
   return (file: string, asShown = false, formulas = false) => session.one(async (): Promise<Sheet[]> => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-sheets-'));
+    const dir = makeStagingFolder(os.tmpdir());
     try {
       const src = path.join(dir, `in${path.extname(file).toLowerCase()}`);
       fs.copyFileSync(file, src);
@@ -257,7 +258,7 @@ function readSheets(session: Session) {
 async function exportWorkbook(
   start: (...args: string[]) => Promise<void>, extension: string, stageInput: (file: string) => void,
 ): Promise<Uint8Array> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-export-'));
+  const dir = makeStagingFolder(os.tmpdir());
   try {
     const file = path.join(dir, `export${extension}`);
     stageInput(file);
@@ -273,7 +274,7 @@ function editWorkbook(session: Session) {
   return (file: string, sheet: string, steps: SheetEdit[]) => session.one(async (): Promise<Uint8Array> => {
     if (!looksRight(file)) throw new Error('the file is not what its name says');
     await session.ready();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-edit-'));
+    const dir = makeStagingFolder(os.tmpdir());
     try {
       const copy = path.join(dir, `log${path.extname(file).toLowerCase()}`);
       fs.copyFileSync(file, copy); // the file itself is never opened for writing here
@@ -295,7 +296,7 @@ function editWorkbook(session: Session) {
 
 function readText(session: Session) {
   return (file: string) => session.one(async (): Promise<string> => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-text-'));
+    const dir = makeStagingFolder(os.tmpdir());
     try {
       const src = path.join(dir, `in${path.extname(file).toLowerCase()}`);
       fs.copyFileSync(file, src);
@@ -311,7 +312,7 @@ function readText(session: Session) {
 
 function exportDocument(session: Session) {
   return (fodt: string) => session.one(async (): Promise<{ docx: Uint8Array; pdf: Uint8Array }> => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-memo-'));
+    const dir = makeStagingFolder(os.tmpdir());
     try {
       const file = path.join(dir, 'memo.fodt');
       fs.writeFileSync(file, fodt);

@@ -32,7 +32,8 @@ it('shows every offer, approval and retry point, then confirms the batch once', 
   expect(await cli.go('add', 'unresolved', '--deal', 'd_a')).toBe(0);
   expect(cli.wrote(names[1])).toEqual([{ name: names[1], input: { dealId: 'd_a', ...data } }]);
   expect(cli.confirms).toEqual([{ receipt: 'one-receipt', answer: { kind: 'approve' } }]);
-  const shown = cli.out.join('');
+  // the list under the question is part of the prompt, so it is on stderr
+  const shown = cli.err.join('');
   for (const link of links) {
     expect(shown).toContain(link.questionId);
     expect(shown).toContain(link.fingerprint);
