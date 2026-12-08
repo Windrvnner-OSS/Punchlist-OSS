@@ -2,6 +2,7 @@
 // #2009: a check of everything stops with the request that waits on it. The request ends at once with the stop's
 // reason; its batch in flight ends and lets go of only this PC's claims; what was written stays; the round itself goes
 // on, by this PC's watcher and by any other PC in it. A backend that is stopping ends its rounds' calls and waits.
+import { createGate, type ModelGate } from '../../src/backend/modelGate';
 import { stopCut } from '../../src/backend/stopCut';
 import { afterEach, expect, it, vi } from 'vitest';
 import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
@@ -244,4 +245,29 @@ it('a stop ends a check waiting behind another PC\'s round of another kind; it n
   expect(val(await a.ai.checked('d1')).checking).toBeUndefined();
   b.model.state.hold = false;
   await quick;
+});
+
+it('stop host ends a share waiting for model capacity while a busy reply holds starts back', async () => {
+  const stopping = new AbortController();
+  const shared = createGate({ max: () => 4 });
+  let waiting = 0;
+  const gate: ModelGate = {
+    acquire: (stop) => {
+      waiting += 1;
+      return shared.acquire(stop);
+    },
+    throttled: (after) => shared.throttled(after),
+    limit: () => shared.limit(),
+  };
+  const a = await room('office', new Mem(), { stopping: stopping.signal, gate });
+  await deal(a.repo);
+  // a busy reply holds every new start back for the longest wait the service may name
+  shared.throttled(60_000);
+  const check = a.ai.checkAll({ dealId: 'd1' });
+  await vi.waitFor(() => expect(waiting).toBeGreaterThan(0));
+  stopping.abort(new Error('The host is stopping'));
+  expect((await check).ok).toBe(false);
+  const drained = a.ai.settled().then(() => true);
+  const late = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2000));
+  expect(await Promise.race([drained, late])).toBe(true);
 });
