@@ -170,3 +170,13 @@ test('a failure shows its cause, in JSON and in text, and none when it has none'
   expect(json(plain).error).not.toHaveProperty('cause');
   expect(render('draft', deal, plain, 'text').text).not.toContain('Cause:');
 });
+
+test('the fix line for a bad input names the command that was run, never a placeholder', () => {
+  const failure = fail({ kind: 'invalid', message: 'The key was not accepted.' });
+  const named = render('login', null, failure, 'text').text;
+  expect(named).toContain('punchlist login --help');
+  expect(named).not.toContain('<command>');
+  const bare = render('', null, failure, 'text').text;
+  expect(bare).toContain('punchlist --help');
+  expect(bare).not.toContain('<command>');
+});

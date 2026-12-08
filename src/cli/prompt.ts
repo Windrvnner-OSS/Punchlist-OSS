@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import { fail, invalid, ok, type Result } from '../domain/result';
+import { errorChainText, fail, invalid, ok, type Result } from '../domain/result';
 import type { TextSink } from './terminal';
 
 type SecretInput = Readable & { isTTY?: boolean; setRawMode?: (raw: boolean) => unknown };
@@ -7,9 +7,13 @@ type SecretInput = Readable & { isTTY?: boolean; setRawMode?: (raw: boolean) => 
 const ENTER = ['\r', '\n'];
 const BACKSPACE = ['\u007f', '\b'];
 const CTRL_C = '\u0003';
+const CTRL_D = '\u0004';
 
 const required = (key: string): Result<string> =>
   key === '' ? fail(invalid('No key was given. Pipe the key in or type it at the prompt.')) : ok(key);
+
+/** A prompt the person left (Ctrl-C, Ctrl-D, a closed terminal): typed, so it gets its own fix line. */
+const canceled = (why: string): Result<string> => fail({ kind: 'invalid', message: why, reason: 'canceled' });
 
 function readTerminal(input: SecretInput, output: TextSink, prompt: string): Promise<Result<string>> {
   output.write(prompt);
@@ -19,6 +23,9 @@ function readTerminal(input: SecretInput, output: TextSink, prompt: string): Pro
     let key = '';
     const finish = (result: Result<string>) => {
       input.off('data', receive);
+      input.off('end', ended);
+      input.off('close', ended);
+      input.off('error', broke);
       input.setRawMode?.(false);
       input.pause();
       output.write('\n');
@@ -26,12 +33,22 @@ function readTerminal(input: SecretInput, output: TextSink, prompt: string): Pro
     };
     const receive = (chunk: Buffer | string) => {
       for (const character of String(chunk)) {
-        if (character === CTRL_C) return finish(fail(invalid('Sign-in canceled')));
+        if (character === CTRL_C) return finish(canceled('Sign-in canceled'));
+        // at a terminal prompt Ctrl-D is end of input only on an empty line
+        if (character === CTRL_D) {
+          if (key === '') return finish(canceled('Sign-in canceled'));
+          continue;
+        }
         if (ENTER.includes(character)) return finish(required(key));
         key = BACKSPACE.includes(character) ? key.slice(0, -1) : key + character;
       }
     };
+    const ended = () => finish(canceled('Sign-in canceled: the terminal closed'));
+    const broke = (error: Error) => finish(canceled(`Sign-in canceled: ${errorChainText(error)}`));
     input.on('data', receive);
+    input.on('end', ended);
+    input.on('close', ended);
+    input.on('error', broke);
   });
 }
 

@@ -12,7 +12,6 @@ export type Format = 'text' | 'json';
 export const EXIT = { done: 0, failed: 1, usage: 2, confirm: 3 } as const;
 
 const FIXES: Record<string, string> = {
-  invalid: 'Check the arguments with `punchlist <command> --help`.',
   notFound: 'List what exists first, for example `punchlist deals`, then pass its number or id.',
   memoryTopic: 'Run `punchlist memory` to list topics.',
   conflict: 'Read the record again with its list command, then repeat the change.',
@@ -22,11 +21,13 @@ const FIXES: Record<string, string> = {
   rejected: 'Run `punchlist status` to see why, then try again.',
   ambiguous: 'Pass the deal\'s number from `punchlist deals`, or its id.',
   signedOut: 'Run `punchlist login`.',
+  canceled: 'Run `punchlist login` again when you are ready.',
 };
 
-function fixFor(error: Failure): string {
+function fixFor(error: Failure, command: string): string {
   const reason = 'reason' in error ? error.reason : undefined;
-  return (reason && FIXES[reason]) || FIXES[error.kind];
+  const help = command === '' ? 'punchlist --help' : `punchlist ${command} --help`;
+  return (reason && FIXES[reason]) || FIXES[error.kind] || `Check the arguments with \`${help}\`.`;
 }
 
 /** Hosted validation preserves the schema path, including the row and field inside a JSON flag. */
@@ -40,8 +41,8 @@ function failureMessage(error: Failure): string {
   return `--${flag}${detail}: ${error.fields[path]}`;
 }
 
-function failureBody(error: Failure, fix?: string) {
-  const body: Record<string, unknown> = { code: error.kind, message: failureMessage(error), fix: fix ?? fixFor(error) };
+function failureBody(error: Failure, command: string, fix?: string) {
+  const body: Record<string, unknown> = { code: error.kind, message: failureMessage(error), fix: fix ?? fixFor(error, command) };
   if ('cause' in error && error.cause) body.cause = error.cause;
   if ('reason' in error && error.reason) body.reason = error.reason;
   if ('matches' in error && error.matches) body.matches = error.matches;
@@ -136,12 +137,12 @@ export function render(
   if (format === 'json') {
     const body = outcome.ok
       ? { ok: true, command, deal, data: dataOf(outcome.value, undoable) }
-      : { ok: false, command, deal, error: failureBody(outcome.error, fix) };
+      : { ok: false, command, deal, error: failureBody(outcome.error, command, fix) };
     return { text: JSON.stringify(body), code };
   }
   const head = deal ? [singleLineDisplayText(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];
   if (!outcome.ok) {
-    const body = failureBody(outcome.error, fix) as { message: string; fix: string; cause?: string };
+    const body = failureBody(outcome.error, command, fix) as { message: string; fix: string; cause?: string };
     // Decision: a failure keeps its reason: the service's own words, with the provider and model id, are shown
     const cause = body.cause ? [`Cause: ${body.cause}`] : [];
     const lines = [body.message, ...cause, body.fix].map(singleLineDisplayText);
