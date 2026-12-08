@@ -12,3 +12,19 @@ export function serialPerKey(): <R>(key: string, go: () => Promise<R>) => Promis
     return run;
   };
 }
+
+/**
+ * Wraps a job so that at most one run per key waits in the queue at a time: a run asked for while one is queued or
+ * running is skipped (#2009).
+ */
+export function onePerKey(
+  queue: ReturnType<typeof serialPerKey>,
+  job: (key: string) => Promise<void>,
+): (key: string) => Promise<void> {
+  const waiting = new Set<string>();
+  return (key) => {
+    if (waiting.has(key)) return Promise.resolve();
+    waiting.add(key);
+    return queue(key, () => job(key)).finally(() => waiting.delete(key));
+  };
+}

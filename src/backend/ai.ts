@@ -63,7 +63,7 @@ import {
 } from './signInToken';
 import { stopNotOutage, stoppedNow } from './stopped';
 import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
-import { serialPerKey } from './serialPerKey';
+import { onePerKey, serialPerKey } from './serialPerKey';
 import {
   carryLeave, holdsRound, leaveRound, markShared, runLeaving, stopWatching, type LeavePort, type RoundPart,
 } from './checkLeave';
@@ -5269,13 +5269,8 @@ export function nodeAi(o: AiOptions) {
    */
   const membership = serialPerKey();
   const join = (dealId: string, R: RoundState, merged = false) => membership(dealId, () => joinNow(dealId, R, merged));
-  /** One tick per deal waits in the queue at a time: a tick asked for while one is queued or running is skipped. */
-  const ticksQueued = new Set<string>();
-  const tick = (dealId: string) => {
-    if (ticksQueued.has(dealId)) return Promise.resolve();
-    ticksQueued.add(dealId);
-    return membership(dealId, () => tickNow(dealId)).finally(() => ticksQueued.delete(dealId));
-  };
+  /** One tick per deal waits in the queue at a time. */
+  const tick = onePerKey(membership, (dealId) => tickNow(dealId));
   /** this PC in round R; `merged`: the round it was in has just been merged into R, which `R.ids` may not show yet */
   async function joinNow(dealId: string, R: RoundState, merged = false) {
     if (halted()) return;

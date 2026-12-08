@@ -1,7 +1,7 @@
 // @vitest-environment node
 // #2009: the jobs for one key never overlap, a failed job does not block the next, and keys do not wait for each other.
 import { expect, it } from 'vitest';
-import { serialPerKey } from '../../src/backend/serialPerKey';
+import { onePerKey, serialPerKey } from '../../src/backend/serialPerKey';
 
 const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -30,4 +30,16 @@ it('another key does not wait for a slow job', async () => {
   const slow = serial('d1', () => later(50));
   expect(await serial('d2', async () => 'at once')).toBe('at once');
   await slow;
+});
+
+it('onePerKey skips a run asked for while one is waiting, and runs again once it ends', async () => {
+  const runs: string[] = [];
+  const tick = onePerKey(serialPerKey(), async (key) => {
+    runs.push(key);
+    await later(5);
+  });
+  await Promise.all([tick('d1'), tick('d1'), tick('d1'), tick('d2')]);
+  expect(runs).toEqual(['d1', 'd2']);
+  await tick('d1');
+  expect(runs).toEqual(['d1', 'd2', 'd1']);
 });
