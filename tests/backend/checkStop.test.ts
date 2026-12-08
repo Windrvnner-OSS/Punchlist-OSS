@@ -3,54 +3,12 @@
 // reason; its batch in flight ends and lets go of only this PC's claims; what was written stays; the round itself goes
 // on, by this PC's watcher and by any other PC in it. A backend that is stopping ends its rounds' calls and waits.
 import { createGate, type ModelGate } from '../../src/backend/modelGate';
-import { stopCut } from '../../src/backend/stopCut';
 import { afterEach, expect, it, vi } from 'vitest';
 import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
-import { checkLines, deal, doc, itemsIn, Mem, OK, setup, Tearing, val, type Call } from './reviewKit';
+import { checkLines, deal, Mem, Tearing, val } from './reviewKit';
+import { closeRooms, ITEMS, room } from './checkStopKit';
 
-const ITEMS = 120;
-const items = Array.from({ length: ITEMS }, (_, i) => ({
-  id: `c${i + 1}`, text: `Checklist point ${i + 1} on the loan`,
-}));
-const timing = { watch: 20, renew: 20, lapse: 1000 };
-const opened: { close(): Promise<void> }[] = [];
-afterEach(async () => { await Promise.all(opened.splice(0).map((ai) => ai.close())); });
-
-/** A model whose calls answer at once until `hold` is set; a held call ends only when its stop aborts. */
-function heldModel() {
-  const state = { hold: false, held: 0 };
-  const wrap = (answer: (c: Call) => string | Promise<string>) => async (c: Call) => {
-    if (!state.hold) return answer(c);
-    state.held++;
-    const stop = currentStopSignal();
-    await new Promise<void>((done) => {
-      if (stop?.aborted) done();
-      stop?.addEventListener('abort', () => done(), { once: true });
-      // a call outside any stop is let go once the hold is lifted, as a slow reply that comes in
-      const lifted = setInterval(() => {
-        if (state.hold) return;
-        clearInterval(lifted);
-        done();
-      }, 5);
-    });
-    // a real connector marks a call its stop cut as the stop's
-    if (stop?.aborted) throw stopCut(undefined, stop.reason);
-    return answer(c);
-  };
-  return { state, wrap };
-}
-
-async function room(installId: string, shared: Mem, extra: object = {}) {
-  const recs = { d1: [doc(1, 'Credit Agreement.pdf')] };
-  const reply = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) });
-  const s = setup(reply, recs, {
-    shared, installId, timing, batch: 10, checklist: () => ({ broad: items, product: [], sector: [] }), ...extra,
-  });
-  opened.push(s.ai);
-  const model = heldModel();
-  s.svc.script = model.wrap(s.svc.script);
-  return { ...s, model };
-}
+afterEach(closeRooms);
 
 const lines = (shared: Mem) => checkLines(shared);
 const resultsBy = (shared: Mem, pc: string) => lines(shared).filter((l) => l.item && l.result && l.pc === pc).length;
