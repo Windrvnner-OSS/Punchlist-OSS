@@ -418,3 +418,43 @@ test('an unknown short flag given a value keeps its typed form', async () => {
   expect(await go('deals', '-V', 'x')).toBe(2);
   expect(err.join('')).toContain('Unknown flag -V.');
 });
+
+test('with stderr redirected the question is asked on stdout when that is the terminal', async () => {
+  const { go, out, err, confirms } = setup({
+    tty: true, stderrTty: false, stdoutTty: true, stdin: 'y\n', reply: askFirst,
+    confirm: () => ok({ kind: 'canceled' }),
+  });
+  expect(await go('delete', 'questions', 'q_1', '--deal', '2')).toBe(0);
+  expect(out.join('')).toContain('Approve? [y/N]');
+  expect(err.join('')).not.toContain('Approve?');
+  expect(confirms).toHaveLength(1);
+});
+
+test('with no terminal to show it on, nothing is asked: the receipt is printed and the exit is 3', async () => {
+  const { go, confirms, err } = setup({
+    tty: true, stderrTty: false, stdoutTty: false, stdin: 'y\n', reply: askFirst,
+  });
+  expect(await go('delete', 'questions', 'q_1', '--deal', '2')).toBe(3);
+  expect(confirms).toHaveLength(0);
+  expect(err.join('')).not.toContain('Approve?');
+});
+
+test('a deal delete with no terminal to show its questions on is refused', async () => {
+  const { go, err } = setup({ tty: true, stderrTty: false, stdoutTty: false });
+  expect(await go('delete', 'deals', '2')).toBe(1);
+  expect(err.join('')).toContain('needs you at a terminal');
+});
+
+test('an unknown flag keeps the dashes it was typed with', async () => {
+  const { go, err } = setup();
+  expect(await go('deals', '--V', 'x')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag --V.');
+  err.length = 0;
+  expect(await go('deals', '-V', 'x')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag -V.');
+});
+
+function askFirst(request: CatalogRequest): Result<ActionOutcome> | undefined {
+  return request.name === 'DeleteQuestion'
+    ? ok({ kind: 'confirmation', receipt: 'R9', stage: 'approve', affected: [] }) : undefined;
+}

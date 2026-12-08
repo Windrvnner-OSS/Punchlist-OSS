@@ -14,6 +14,8 @@ export type WriteFailure =
 
 /** A sink that can say whether what was written reached its reader (a question nobody saw must not be answered). */
 export interface DeliverySink extends TextSink {
+  /** Whether the stream is a terminal. */
+  isTTY: boolean;
   delivered(): Promise<boolean>;
 }
 
@@ -31,7 +33,7 @@ export interface Terminal {
  * and an event with no listener throws out of the program. The first error is kept and later writes are dropped
  * (nothing can be delivered).
  */
-function guarded(stream: Writable, name: WriteFailure['stream']) {
+function guarded(stream: Writable & { isTTY?: boolean }, name: WriteFailure['stream']) {
   let pending = 0;
   let broken = false;
   let failure: WriteFailure | undefined;
@@ -45,6 +47,7 @@ function guarded(stream: Writable, name: WriteFailure['stream']) {
   };
   stream.on('error', keep);
   const sink: DeliverySink = {
+    isTTY: Boolean(stream.isTTY),
     async delivered() {
       return (await settled()) === undefined;
     },

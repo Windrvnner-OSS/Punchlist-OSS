@@ -18,6 +18,8 @@ export interface Parsed {
   flags: Map<string, string[]>;
   /** The boolean flags that were present. */
   booleans: Set<string>;
+  /** Each flag's long name with the first spelling the person typed (`-V`, `--V`), for messages. */
+  typed?: Map<string, string>;
 }
 
 /** `--version` anywhere before `--` asks for the version. */
@@ -100,7 +102,7 @@ function record(parsed: Parsed, name: string, value: string, isBoolean: boolean)
 
 /** Words before flags is the usual order, but a flag may appear anywhere; `--` ends flags (#1739). */
 export function parseArgv(argv: string[], options: ArgvOptions): Result<Parsed> {
-  const parsed: Parsed = { words: [], flags: new Map(), booleans: new Set() };
+  const parsed: Parsed = { words: [], flags: new Map(), booleans: new Set(), typed: new Map() };
   let at = 0;
   while (at < argv.length) {
     const token = argv[at];
@@ -116,6 +118,7 @@ export function parseArgv(argv: string[], options: ArgvOptions): Result<Parsed> 
     const read = readFlag(argv, at, options);
     if (!read.ok) return read;
     const { name, value, next } = read.value;
+    parsed.typed?.set(name, parsed.typed.get(name) ?? splitAssigned(argv[at])[0]);
     record(parsed, name, value as string, options.booleans.has(name));
     at = next;
   }

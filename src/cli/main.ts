@@ -25,6 +25,9 @@ import { hostedIntakeRequired } from '../app/intakeFile';
 import { EXIT, type DealLabel } from './output';
 import { runStopHost } from './stopHost';
 import type { TextSink } from './terminal';
+
+type TtyInput = Readable & { isTTY?: boolean };
+type Output = TextSink & { isTTY?: boolean };
 import { login } from './login';
 import { reporter, wantsJson, type Reporter } from './report';
 import { indexRows, resolveWords, type TypedRow } from './resolve';
@@ -47,7 +50,7 @@ interface Deps {
   descriptions: readonly EntryDescription[];
   /** The property names each catalog entry's typed words fill, in order. */
   positionals: Readonly<Record<string, readonly string[]>>;
-  io: { stdin: Readable & { isTTY?: boolean }; stdout: TextSink; stderr: TextSink };
+  io: { stdin: TtyInput; stdout: Output; stderr: Output };
   connect(onSignInWait: () => void): Promise<Result<CatalogClient>>;
   stopHost?(restart: boolean): Promise<Result<HostStopOutcome>>;
 }
@@ -95,14 +98,17 @@ function selectorFlags(deps: Deps, rows: readonly TypedRow[]): Set<string> {
   return names;
 }
 
-/** A flag as typed: one letter is a short flag (`-V`), anything longer takes two dashes. */
-const flagLabel = (name: string) => (name.length === 1 ? `-${name}` : `--${name}`);
-
 /** Whether the command takes the flag: an input of one of its entries, one of its selectors, or a global flag. */
 function takesFlag(deps: Deps, row: TypedRow, name: string): boolean {
   const allowed = allowedFlagNames(row.entries.map((entry) => schemaOf(deps, entry)));
   for (const selector of selectorFlags(deps, [row])) allowed.add(selector);
   return allowed.has(name) || GLOBAL_FLAGS.includes(name);
+}
+
+/** The refusal for a flag the command does not take, spelled as it was typed (`-V`, `--V`). */
+function unknownFlagMessage(row: TypedRow, parsed: Parsed, name: string): string {
+  const typed = parsed.typed?.get(name) ?? `--${name}`;
+  return `Unknown flag ${typed}. Run \`punchlist ${row.name} --help\` for its flags.`;
 }
 
 function unknownFlag(deps: Deps, row: TypedRow, parsed: Parsed): string | undefined {
@@ -255,10 +261,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   if (!resolved.ok) return report.usage(words[0], resolved.error.message);
   const { row, rest, preset } = resolved.value;
   const stray = unknownFlag(deps, row, parsed.value);
-  if (stray) {
-    const fix = `Run \`punchlist ${row.name} --help\` for its flags.`;
-    return report.usage(row.name, `Unknown flag ${flagLabel(stray)}. ${fix}`);
-  }
+  if (stray) return report.usage(row.name, unknownFlagMessage(row, parsed.value, stray));
   // An entry with its own `base` input takes `--base` as that input, not as a revision.
   const ownsBase = allowedFlagNames(row.entries.map((name) => schemaOf(deps, name))).has('base');
   const global = GLOBAL_FLAGS.filter((name) => !(ownsBase && name === 'base'));
@@ -346,12 +349,20 @@ function chosenDeal(
   return resolveDealArg(arg, deals);
 }
 
-const interactive = (context: Context) => Boolean(context.deps.io.stdin.isTTY) && context.report.format === 'text';
+/** Where a question can be shown: stderr, else stdout when only that is a terminal (as Python's getpass falls back). */
+function promptSink({ io }: Deps): TextSink | undefined {
+  if (io.stderr.isTTY) return io.stderr;
+  return io.stdout.isTTY ? io.stdout : undefined;
+}
+
+/** A person answers only when stdin is a terminal and there is a terminal that shows the question. */
+const interactive = (context: Context) => Boolean(context.deps.io.stdin.isTTY) && context.report.format === 'text'
+  && promptSink(context.deps) !== undefined;
 
 async function finish(context: Context, outcome: Result<ActionOutcome>): Promise<Result<ActionOutcome>> {
   if (!outcome.ok || outcome.value.kind !== 'confirmation' || !interactive(context)) return outcome;
   const { client, deps } = context;
-  return confirmHere(client, outcome.value as ConfirmationPreview, deps.io.stdin, deps.io.stderr);
+  return confirmHere(client, outcome.value as ConfirmationPreview, deps.io.stdin, promptSink(deps) as TextSink);
 }
 
 /** Each deal in a page of `deals` carries its number in the whole list, so it can be typed as `--deal <number>`. */
