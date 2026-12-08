@@ -117,7 +117,7 @@ it('the Store drain waits for a shared unresolved phrasing run its caller stoppe
   await drainWaitsFor(store, work, () => PreviewUnresolved.run(store, { dealId }));
 });
 
-it('a shared preview read whose token is refused waits for the new token, though the caller that started it left', async () => {
+it('a shared preview read whose token is refused waits for a new one, though its first caller left', async () => {
   const { store, dealId } = await stoppingDeal();
   const holder = tokenHolder({ token: 'old' });
   let reads = 0;
