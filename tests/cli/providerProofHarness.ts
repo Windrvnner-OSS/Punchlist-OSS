@@ -80,6 +80,23 @@ function serverFor(local: () => string, provider: Provider, serve: Serve, failur
   });
 }
 
+/** Ask the host to end and wait until it has: it drains on SIGTERM, and the folder must not change under rm. */
+async function endHost(pid: number) {
+  try {
+    process.kill(pid);
+  } catch {
+    return; // The host has already stopped.
+  }
+  for (let waited = 0; waited < 10_000; waited += 50) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 export async function providerProof(
   provider: Provider, serve: Serve,
   work: (cli: ProofCli) => Promise<void>,
@@ -126,11 +143,7 @@ export async function providerProof(
   } finally {
     const pids = await readFile(path.join(home, 'pids'), 'utf8').catch(() => '');
     for (const pid of pids.trim().split(/\s+/).filter(Boolean)) {
-      try {
-        process.kill(Number(pid));
-      } catch {
-        // The host has already stopped.
-      }
+      await endHost(Number(pid));
     }
     server.closeAllConnections();
     server.close();
