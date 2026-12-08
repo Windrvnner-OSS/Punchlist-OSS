@@ -37,6 +37,7 @@ import {
 import { modelGate } from './modelGate';
 import { doubled } from './retry';
 import { retryWaitFor } from './sleep';
+import { cutIfStopped } from './stopped';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 
@@ -192,7 +193,7 @@ export function northService(o: NorthOptions): NorthService {
           await waitFor(doubled(REQUEST_RETRY_FIRST_MS, dropped - 1), method);
           continue;
         }
-        throw unreachable((error as Error).message);
+        throw cutIfStopped(unreachable((error as Error).message), init.signal);
       }
       if (credentialRefused(reply.status)) {
         void reply.body?.cancel().catch(() => undefined);
@@ -349,7 +350,7 @@ async function failure(r: Response, signal: AbortSignal): Promise<NorthError> {
   } catch (error) {
     // A busy status or permission refusal is already known even when its error body times out (#1886).
     if (!isBusy && !denied && (signal.aborted || requestAborted(error))) {
-      throw unreachable((error as Error).message);
+      throw cutIfStopped(unreachable((error as Error).message), signal);
     }
     // When the body is missing or not North's shape, the status says enough.
   }

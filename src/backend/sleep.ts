@@ -1,4 +1,5 @@
 import { currentStopSignal } from './signInToken';
+import { stopCut } from './stopCut';
 
 /**
  * `sleep` that ends at once when the command it serves is stopped (#2009). Only for the wait before a retry, whose next
@@ -21,11 +22,19 @@ export function sleepUnlessStopped(ms: number, ref = true): Promise<void> {
 }
 
 /**
- * The wait before a retry. A stop ends it, except for a cleanup DELETE: that still goes out after a stop, with its full
- * waits, so a stopped upload is removed (#2009). A test can inject its own wait.
+ * The wait before a connector's retry. A stop ends it, and the call with it: the wait saw the stop, so it throws the
+ * stop's cut (`stopCut`) and no attempt follows. A cleanup DELETE is not stopped: it still goes out after a stop, with
+ * its full waits, so a stopped upload is removed (#2009). A test can inject its own wait.
  */
 export const retryWaitFor = (method?: string, injected?: (ms: number) => Promise<void>) =>
-  injected ?? (method === 'DELETE' ? sleep : sleepUnlessStopped);
+  injected ?? (method === 'DELETE' ? sleep : retryUnlessStopped);
+
+/** Waits `ms` before a retry, unless the stop in force ends the wait: then it throws the stop's cut. */
+async function retryUnlessStopped(ms: number): Promise<void> {
+  await sleepUnlessStopped(ms);
+  const stop = currentStopSignal();
+  if (stop?.aborted) throw stopCut(undefined, stop.reason);
+}
 
 /** Wait on the global clock without holding the process open when ref is false. */
 export function sleep(ms: number, ref = true): Promise<void> {

@@ -12,10 +12,9 @@
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { withJoinedShared, type ModelService, type ReportUse } from './service';
 import { callSignal, currentStopSignal, type SignInToken } from './signInToken';
-import { untilStopped } from './stopped';
+import { stopCut, untilStopped } from './stopped';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
-import { errorText } from '../domain/result';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import { modelGate } from './modelGate';
 import { busy, requestAborted, retryAfterMs, retryDroppedRequest } from './requestRetry';
@@ -162,7 +161,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   // stopped (callSignal does the same for its request).
   const raceStop = <T,>(work: Promise<T>, stoppable: boolean) =>
     untilStopped(work, stoppable ? currentStopSignal() : undefined, (reason) => {
-      throw unreachable(new Error(errorText(reason)));
+      throw stopCut(undefined, reason);
     });
   /** The SDK client for this key, made again when the key changes. */
   function clientFor(key: string): Anthropic {

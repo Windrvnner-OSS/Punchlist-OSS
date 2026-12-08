@@ -37,6 +37,7 @@ import { modelGate } from './modelGate';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
 import { retryWaitFor } from './sleep';
+import { cutIfStopped } from './stopped';
 
 interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
@@ -132,7 +133,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
     } catch (e) {
       const problem = response ? 'stopped answering' : 'could not be reached';
       const message = `${SERVICE} ${problem}: ${(e as Error).message}`;
-      if (!canRetryConnection(e, init.method ?? 'GET', signal, inference, response)) throw away(message);
+      if (!canRetryConnection(e, init.method ?? 'GET', signal, inference, response)) {
+        throw cutIfStopped(away(message), signal);
+      }
       return { kind: 'retry', problem: message };
     }
   }
