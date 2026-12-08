@@ -30,8 +30,12 @@ export const chained = (what: string, cause: unknown): ChainedError =>
  * Resolves when `promise` has settled, however it settled, and never rejects. For work that must wait for an earlier
  * step to end: the error stays with whoever awaits that step, so it is not thrown away here.
  */
-export const whenSettled = (promise: Promise<unknown>): Promise<void> =>
-  Promise.allSettled([promise]).then(() => undefined);
+export const whenSettled = (promise: Promise<unknown>): Promise<void> => {
+  // the one place a rejection is dropped on purpose: whoever awaits `promise` itself still gets it. It takes the same
+  // number of ticks as `.catch(() => undefined)`, which queues and ordering code relies on.
+  const settled = (): void => undefined;
+  return promise.then(settled, settled);
+};
 
 /**
  * Returns when `error` is the kind the caller expects: its `code` is one of `kinds`, or it is an instance of a class in
