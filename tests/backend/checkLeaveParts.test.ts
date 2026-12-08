@@ -3,7 +3,7 @@
 // this PC in it, is left; a merge carries that on to the kept round; only the caller's stop counts, never the host's.
 import { expect, it } from 'vitest';
 import {
-  latestOf, leaveIfStopped, leaveStoppedRound, mayLeave, stoppedByCaller, type LeavePort, type RoundPart,
+  latestOf, leaveIfStopped, leaveRound, leaveStoppedRound, mayLeave, stoppedByCaller, type LeavePort, type RoundPart,
 } from '../../src/backend/checkLeave';
 import { Observer, view, type RLine } from '../../src/backend/rounds';
 import { withStopSignal } from '../../src/backend/signInToken';
@@ -59,13 +59,18 @@ function leavePort(st: RoundPart, ended = false) {
   const said: object[] = [];
   const state = {
     current: st as RoundPart | undefined, afterLook: st as RoundPart | undefined, stopped: [] as object[],
+    /** the part a join puts in this PC's place while the `left` line is written */
+    afterLeft: undefined as RoundPart | undefined,
   };
   const port: LeavePort<RoundPart> = {
     look: async () => {
       state.current = state.afterLook;
       return { v: view(lines), ob: new Observer(() => 0) };
     },
-    say: async (_dealId, line) => { said.push(line); },
+    say: async (_dealId, line) => {
+      said.push(line);
+      if ('left' in line && state.afterLeft) state.current = state.afterLeft;
+    },
     othersIn: () => false,
     stopWatch: (_dealId, part) => { if (state.current === part) state.stopped.push(part); },
     current: () => state.current,
@@ -92,6 +97,27 @@ it('a join that took this PC\'s place in the round while the leave looked is nei
     const joined = part();
     state.afterLook = joined;
     await callerStopped(() => leaveStoppedRound(port, 'd1', st, undefined));
+    expect(said).toEqual([]);
+    expect(state.stopped).toEqual([]);
+  });
+
+it('a join that took this PC\'s place while the `left` line was written keeps its round: no `abandoned` line',
+  async () => {
+    const st = part({ began: true });
+    const { port, said, state } = leavePort(st);
+    state.afterLeft = part();
+    await callerStopped(() => leaveStoppedRound(port, 'd1', st, undefined));
+    expect(said).toEqual([{ left: { round: 'r_1', pc: 'office' } }]);
+    expect(state.stopped).toEqual([]);
+  });
+
+it('the watcher, finding a join in this PC\'s place by the time it leaves, writes nothing for the left part',
+  async () => {
+    const st = part({ began: true, left: true });
+    const { port, said, state } = leavePort(st);
+    const { v, ob } = await port.look('d1');
+    state.current = part();
+    await leaveRound(port, 'd1', v.rounds.get('r_1')!, ob, st);
     expect(said).toEqual([]);
     expect(state.stopped).toEqual([]);
   });

@@ -75,20 +75,23 @@ export async function leaveStoppedRound<S extends RoundPart>(
   at.left = true;
   const { v, ob } = await port.look(dealId);
   const R = v.rounds.get(at.round);
-  if (R && !R.end && port.current(dealId) === at) await leaveRound(port, dealId, R, ob, at);
+  if (R && !R.end) await leaveRound(port, dealId, R, ob, at);
   else port.stopWatch(dealId, at);
 }
 
 /**
  * This PC, whose part `st` is marked left, leaves the open round `R`: the `left` line, `abandoned` when no other PC is
  * live in the round to finish it, then it stops watching the round. The round's watcher does the same when it sees
- * the part left first.
+ * the part left first. A join that took this PC's place has taken the round up again: nothing is written for the
+ * left part once it has, so the round is not written off under the join.
  */
 export async function leaveRound<S extends RoundPart>(
   port: LeavePort<S>, dealId: string, R: RoundState, ob: Observer, st: S,
 ): Promise<void> {
+  if (port.current(dealId) !== st) return;
   await port.say(dealId, { left: { round: R.def.id, pc: port.me } });
-  if (!port.othersIn(dealId, R, ob)) await port.say(dealId, { abandoned: { round: R.def.id } });
+  const stillMine = port.current(dealId) === st;
+  if (stillMine && !port.othersIn(dealId, R, ob)) await port.say(dealId, { abandoned: { round: R.def.id } });
   port.stopWatch(dealId, st);
 }
 
