@@ -41,7 +41,8 @@ export async function confirmHere(
       const answer = await answerTo(preview);
       // anything but a typed name or a yes cancels, including a terminal that closed
       const result = await client.confirm(preview.receipt, answer ?? { kind: 'cancel' });
-      if (!answer) return ok({ kind: 'canceled' });
+      // a cancel the host could not record is its error, not a quiet success
+      if (!answer) return result.ok ? ok({ kind: 'canceled' }) : result;
       if (!result.ok || result.value.kind !== 'confirmation') return result;
       preview = result.value;
     }

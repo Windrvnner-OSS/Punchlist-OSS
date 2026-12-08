@@ -7,7 +7,7 @@ import type { Page } from '../domain/page';
 import { entryFor, type Use } from '../app/typedNames';
 import { fail, invalid, ok, rejected, type Failure, type Result } from '../domain/result';
 import { resolveQuestionInput } from './questionReferences';
-import { parseArgv, type Parsed } from './argv';
+import { flagWord, parseArgv, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
 import { findingEditCliSchema, prepareFindingEdit } from './editFinding';
@@ -24,7 +24,7 @@ import { stageFileAtPath } from '../host/stageFile';
 import { hostedIntakeRequired } from '../app/intakeFile';
 import { EXIT, type DealLabel } from './output';
 import { runStopHost } from './stopHost';
-import type { TextSink } from './terminal';
+import { promptSinkOf, type TextSink } from './terminal';
 
 type TtyInput = Readable & { isTTY?: boolean };
 type Output = TextSink & { isTTY?: boolean };
@@ -107,8 +107,7 @@ function takesFlag(deps: Deps, row: TypedRow, name: string): boolean {
 
 /** The refusal for a flag the command does not take, spelled as it was typed (`-V`, `--V`). */
 function unknownFlagMessage(row: TypedRow, parsed: Parsed, name: string): string {
-  const typed = parsed.typed?.get(name) ?? `--${name}`;
-  return `Unknown flag ${typed}. Run \`punchlist ${row.name} --help\` for its flags.`;
+  return `Unknown flag ${flagWord(parsed, name)}. Run \`punchlist ${row.name} --help\` for its flags.`;
 }
 
 function unknownFlag(deps: Deps, row: TypedRow, parsed: Parsed): string | undefined {
@@ -218,12 +217,11 @@ function withoutCommand(
   }
   const unknown = strayWithoutCommand(parsed);
   if (!asked && unknown) {
-    const typed = parsed.typed?.get(unknown) ?? `--${unknown}`;
-    return report.usage('', `Unknown flag ${typed}. Run \`punchlist --help\` for the commands.`);
+    return report.usage('', `Unknown flag ${flagWord(parsed, unknown)}. Run \`punchlist --help\` for the commands.`);
   }
   const scoped = ['deal', 'base', 'file'].find((name) => flag(parsed, name) !== undefined);
   if (receipt !== undefined && !asked && scoped) {
-    return report.usage('', `--approve takes only the receipt: --${scoped} does not apply to it`);
+    return report.usage('', `--approve takes only the receipt: ${flagWord(parsed, scoped)} does not apply to it`);
   }
   if (receipt !== undefined && !asked) return { kind: 'approve', receipt };
   return { kind: 'topHelp' };
@@ -350,20 +348,14 @@ function chosenDeal(
   return resolveDealArg(arg, deals);
 }
 
-/** Where a question can be shown: stderr, else stdout when only that is a terminal (as Python's getpass falls back). */
-function promptSink({ io }: Deps): TextSink | undefined {
-  if (io.stderr.isTTY) return io.stderr;
-  return io.stdout.isTTY ? io.stdout : undefined;
-}
-
 /** A person answers only when stdin is a terminal and there is a terminal that shows the question. */
 const interactive = (context: Context) => Boolean(context.deps.io.stdin.isTTY) && context.report.format === 'text'
-  && promptSink(context.deps) !== undefined;
+  && promptSinkOf(context.deps.io) !== undefined;
 
 async function finish(context: Context, outcome: Result<ActionOutcome>): Promise<Result<ActionOutcome>> {
   if (!outcome.ok || outcome.value.kind !== 'confirmation' || !interactive(context)) return outcome;
   const { client, deps } = context;
-  return confirmHere(client, outcome.value as ConfirmationPreview, deps.io.stdin, promptSink(deps) as TextSink);
+  return confirmHere(client, outcome.value as ConfirmationPreview, deps.io.stdin, promptSinkOf(deps.io) as TextSink);
 }
 
 /** Each deal in a page of `deals` carries its number in the whole list, so it can be typed as `--deal <number>`. */

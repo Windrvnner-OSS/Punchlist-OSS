@@ -464,3 +464,16 @@ test('an unknown flag typed before any command keeps its typed form', async () =
   expect(await go('-V', 'x')).toBe(2);
   expect(err.join('')).toContain('Unknown flag -V.');
 });
+
+test('--approve with a short flag names the flag as typed', async () => {
+  const { go, err } = setup();
+  expect(await go('--approve', 'R1', '-f', 'a.pdf')).toBe(2);
+  expect(err.join('')).toContain('-f does not apply');
+});
+
+test('a login key prompt that no terminal can show is refused, not asked blind', async () => {
+  const { go, err, calls } = setup({ tty: true, stderrTty: false, stdoutTty: false, stdin: 'sk-x\n' });
+  expect(await go('login')).toBe(2);
+  expect(err.join('')).toContain('No terminal can show the prompt');
+  expect(calls.some((call) => (call.input as { key?: string }).key !== undefined)).toBe(false);
+});

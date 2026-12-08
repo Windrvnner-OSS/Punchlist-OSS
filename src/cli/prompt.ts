@@ -2,6 +2,9 @@ import type { Readable } from 'node:stream';
 import { errorChainText, fail, invalid, ok, type Result } from '../domain/result';
 import type { TextSink } from './terminal';
 
+/** Where the prompt goes; a sink that reports delivery lets a prompt nobody saw be canceled. */
+type PromptSink = TextSink & { delivered?: () => Promise<boolean> };
+
 type SecretInput = Readable & { isTTY?: boolean; setRawMode?: (raw: boolean) => unknown };
 
 const ENTER = ['\r', '\n'];
@@ -25,13 +28,14 @@ function applyKey(key: string, character: string): Keystroke {
   return { key: BACKSPACE.includes(character) ? key.slice(0, -1) : key + character };
 }
 
-function readTerminal(input: SecretInput, output: TextSink, prompt: string): Promise<Result<string>> {
+async function readTerminal(input: SecretInput, output: PromptSink, prompt: string): Promise<Result<string>> {
   output.write(prompt);
+  if ((await output.delivered?.()) === false) return canceled('Sign-in canceled: the prompt could not be shown');
   try {
     input.setRawMode?.(true);
   } catch (error) {
     // a terminal that hung up before the prompt began
-    return Promise.resolve(canceled(`Sign-in canceled: ${errorChainText(error)}`));
+    return canceled(`Sign-in canceled: ${errorChainText(error)}`);
   }
   input.resume();
   return new Promise((resolve) => {
@@ -58,7 +62,11 @@ function readTerminal(input: SecretInput, output: TextSink, prompt: string): Pro
       }
     };
     const ended = () => finish(canceled('Sign-in canceled: the terminal closed'));
-    const broke = (error: Error) => finish(canceled(`Sign-in canceled: ${errorChainText(error)}`));
+    const broke = (error: Error) => {
+      // after the prompt ended (restoring a hung-up terminal) the error is still said, not dropped
+      if (finished) output.write(`Terminal error: ${errorChainText(error)}\n`);
+      else finish(canceled(`Sign-in canceled: ${errorChainText(error)}`));
+    };
     input.on('data', receive);
     input.on('end', ended);
     input.on('close', ended);
@@ -73,6 +81,6 @@ async function readPiped(input: Readable): Promise<Result<string>> {
 }
 
 /** Read a secret without echoing it: typed at a terminal prompt, or piped in when there is no terminal (#1739). */
-export function readSecret(input: SecretInput, output: TextSink, prompt: string): Promise<Result<string>> {
+export function readSecret(input: SecretInput, output: PromptSink, prompt: string): Promise<Result<string>> {
   return input.isTTY ? readTerminal(input, output, prompt) : readPiped(input);
 }

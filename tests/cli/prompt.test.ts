@@ -112,3 +112,29 @@ test('a terminal that cannot enter raw mode cancels the prompt with the real err
     ok: false, error: { reason: 'canceled', message: expect.stringContaining('setRawMode EIO') },
   });
 });
+
+test('an error restoring the terminal after the prompt ended is written out, not dropped', async () => {
+  const input = Object.assign(new PassThrough(), { isTTY: true });
+  Object.assign(input, {
+    setRawMode: (raw: boolean) => {
+      if (!raw) setImmediate(() => input.emit('error', new Error('setRawMode EIO while restoring terminal')));
+      return input;
+    },
+  });
+  const output = new PassThrough();
+  const written: string[] = [];
+  output.on('data', (chunk) => written.push(String(chunk)));
+  const reading = readSecret(input, output, 'Key: ');
+  input.end();
+  await reading;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(written.join('')).toContain('setRawMode EIO while restoring terminal');
+});
+
+test('a key prompt whose text never reached the person is canceled, not answered', async () => {
+  const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode: () => input });
+  const unseen = { write: () => true, delivered: async () => false };
+  const reading = readSecret(input, unseen, 'Key: ');
+  input.write('sk-typed-blind\r');
+  expect(await reading).toMatchObject({ ok: false, error: { reason: 'canceled' } });
+});

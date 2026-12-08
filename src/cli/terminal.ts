@@ -70,6 +70,12 @@ function guarded(stream: Writable & { isTTY?: boolean }, name: WriteFailure['str
   return { sink, settled };
 }
 
+/** Where a question can be shown: stderr, else stdout when only that is a terminal (as Python's getpass falls back). */
+export function promptSinkOf<T extends { isTTY?: boolean }>(io: { stdout: T; stderr: T }): T | undefined {
+  if (io.stderr.isTTY) return io.stderr;
+  return io.stdout.isTTY ? io.stdout : undefined;
+}
+
 export function ownTerminal(streams: { stdout: Writable; stderr: Writable }): Terminal {
   const out = guarded(streams.stdout, 'stdout');
   const err = guarded(streams.stderr, 'stderr');

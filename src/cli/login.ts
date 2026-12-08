@@ -1,5 +1,6 @@
 import { fail, invalid } from '../domain/result';
 import { readSecret } from './prompt';
+import { promptSinkOf } from './terminal';
 import type { Context } from './main';
 
 /** `login`: the key, or the pasted sign-in address, comes from a hidden prompt or a pipe, never an argument (#1739). */
@@ -29,7 +30,12 @@ export async function login(context: Context): Promise<number> {
 
 async function submitSignInSecret({ deps, client, report, row }: Context, callback: boolean): Promise<number> {
   const label = callback ? 'Sign-in address: ' : 'API key: ';
-  const secret = await readSecret(deps.io.stdin, deps.io.stderr, label);
+  const prompt = promptSinkOf(deps.io);
+  // a hidden key typed where nothing shows the prompt would be typed blind
+  if (deps.io.stdin.isTTY && !prompt) {
+    return report.usage(row.name, 'No terminal can show the prompt: pipe the key in, or run this at a terminal.');
+  }
+  const secret = await readSecret(deps.io.stdin, prompt ?? deps.io.stderr, label);
   if (!secret.ok) return report.show(row.name, null, secret);
   const input = callback ? { callback: secret.value } : { key: secret.value };
   const result = await client.dispatch({ name: row.entries[0], input });

@@ -36,6 +36,9 @@ function singleDashWord(token: string): string | undefined {
   return `${token} is not a flag. Long flags start with two dashes (--${name}); short flags are one letter.`;
 }
 
+/** A flag as the person typed it (`-f`, `--file`), for messages. */
+export const flagWord = (parsed: Parsed, name: string) => parsed.typed?.get(name) ?? `--${name}`;
+
 function longName(token: string, options: ArgvOptions): string {
   if (token.startsWith('--')) return token.slice(2);
   return options.short[token.slice(1)] ?? token.slice(1);
@@ -60,7 +63,7 @@ type Flag = { name: string; value?: string };
 /** Why a flag has no value: a flag no command takes is unknown, any other needs its value. */
 function missingValue(typed: string, name: string, options: ArgvOptions): string {
   if (options.known && !options.known(name)) return `Unknown flag ${typed}. Run \`punchlist --help\`.`;
-  return `--${name} needs a value`;
+  return `${typed} needs a value`;
 }
 
 /** Read the flag at `argv[at]`: its long name and value (from `=` or the next word), and where reading goes on. */

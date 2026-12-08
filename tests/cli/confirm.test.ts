@@ -117,3 +117,14 @@ test('a question that could not be shown is never answered: the confirmation is 
   expect(result).toEqual(ok({ kind: 'canceled' }));
   expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
 });
+
+test('a cancel the host could not record is reported with its real error, not as canceled', async () => {
+  const { stdin } = terminal('n\n');
+  const client: CatalogClient = {
+    ...dealDelete([]),
+    confirm: async () => fail({ kind: 'unreachable', message: 'Host disconnected while canceling receipt' }),
+  };
+  expect(await confirmHere(client, preview('approve', 'R1'), stdin, new PassThrough())).toMatchObject({
+    ok: false, error: { message: 'Host disconnected while canceling receipt' },
+  });
+});

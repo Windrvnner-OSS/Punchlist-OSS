@@ -110,3 +110,12 @@ test('-f=x tells how to give a short flag its value, not a nonsense long name', 
     ok: false, error: { message: expect.stringContaining('-f <value>') },
   });
 });
+
+test('a flag with no value is named as it was typed', () => {
+  expect(parseArgv(['questions', '-f'], options)).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('-f needs a value') },
+  });
+  expect(parseArgv(['questions', '--from'], options)).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('--from needs a value') },
+  });
+});
