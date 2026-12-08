@@ -743,7 +743,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
 - **Q&A import** reads a typed path and uses `src/app/transfer.ts` to read and propose the worksheet layout. The
   model sees every row, column and cell of each sheet. A column headed only "Date" is placed by no rule: the model
   names it the date received or the date responded from the sheet's contents (`settleDateColumns`), a `mapping` choice
-  overrides it, and the app's own export names its response date column "Date responded".
+  overrides it, and the app's own export names its response date column "Date responded". When the model cannot place
+  the column, the import goes on without it and the preview's unread list carries the service's own error, which also
+  goes to the failure log.
   `PreviewQaImport` pages the import plan without writing and returns an identity for its prepared rows and choices.
   `ApplyQaImport` confirms the plan before dispatching `ImportQuestions`. Conflicted rows wait while the rest import.
   An Answered cell without a response is reported as unread and leaves the question's status alone.

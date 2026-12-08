@@ -68,10 +68,18 @@ describe('a Q&A log with a column headed only "Date"', () => {
     expect((result as any).value.data.items[0].input).toMatchObject({ received: '', responded: '2026-03-01' });
   });
 
-  it('fails the preview with the service\'s own error when the model cannot be reached', async () => {
-    const result = await preview(async () => fail({ kind: 'failed', message: 'provider says: overloaded' }));
-    expect(result).toMatchObject({ ok: false });
-    expect(JSON.stringify(result)).toContain('provider says: overloaded');
+  it('goes on without the date, keeping the service\'s own error in the unread list, when the model fails', async () => {
+    const failing: Layout = async () => fail({ kind: 'failed', message: 'provider says: overloaded' });
+    const rows = await preview(failing);
+    expect(rows).toMatchObject({ ok: true, value: { data: { total: QUESTIONS } } });
+    expect((rows as any).value.data.items[0].input).toMatchObject({ received: '', responded: '' });
+    const unread = await preview(failing, { list: 'unread' });
+    expect((unread as any).value.data.items).toContain('Column "Date" was not placed: provider says: overloaded');
+  });
+
+  it('ignores an answer about another table of the sheet', async () => {
+    const result = await preview(async () => ok({ sheet: 'Log', headerRow: 7, fields: { received: 'Date' } }));
+    expect((result as any).value.data.items[0].input).toMatchObject({ received: '', responded: '' });
   });
 
   it('is settled the same way when the file is kept as the deal\'s log', async () => {
@@ -95,12 +103,12 @@ describe('a Q&A log with a column headed only "Date"', () => {
     }
   });
 
-  it('is never placed for both fields, or on a column another field already holds', async () => {
+  it('places no date when the model names the one heading for both fields', async () => {
     const fields = { received: 'Date', responded: 'Date' };
     const both: Layout = async () => ok({ sheet: 'Log', headerRow: 1, fields });
     const result = await preview(both);
     const input = (result as any).value.data.items[0].input;
-    expect(input).toMatchObject({ received: '2026-03-01', responded: '' });
+    expect(input).toMatchObject({ received: '', responded: '' });
   });
 });
 
@@ -125,5 +133,6 @@ describe('a Date column the model has nothing to settle', () => {
     SHEETS[0].grid = original;
     expect(asked).toBe(0);
     expect(result).toMatchObject({ ok: true });
+    expect((result as any).value.data.items[0].input).toMatchObject({ received: '', responded: '' });
   });
 });

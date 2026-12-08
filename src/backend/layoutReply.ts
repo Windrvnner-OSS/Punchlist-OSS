@@ -9,11 +9,16 @@ function layoutFields(reply: unknown, headings: string[], requested: string[]): 
   const fields: Record<string, string> = {};
   if (!reply || typeof reply !== 'object') return fields;
   // the model is shown each heading with its white space folded (spreadsheetLayoutPrompt), so it names it that way
-  const present = new Map(headings.map((heading) => [oneLine(heading), heading.trim()]));
+  const present = new Map<string, string | null>();
+  for (const heading of headings) {
+    const folded = oneLine(heading);
+    // two headings that fold to the same words cannot be told apart by the name the model gave
+    present.set(folded, present.has(folded) ? null : heading.trim());
+  }
   for (const [field, value] of Object.entries(reply)) {
     if (!requested.includes(field) || typeof value !== 'string') continue;
     const heading = present.get(oneLine(value));
-    if (heading !== undefined) fields[field] = heading;
+    if (heading) fields[field] = heading;
   }
   return fields;
 }

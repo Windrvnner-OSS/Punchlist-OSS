@@ -60,3 +60,11 @@ it('accepts a heading the model names with its white space folded, as the layout
   const none = validatedLayout({ ...reply, fields: {} }, sheets, ['received']);
   expect(none).toMatchObject({ ok: true, value: { fields: {} } });
 });
+
+it('places no field on a heading that two headings fold to', async () => {
+  const { validatedLayout } = await import('../../src/backend/layoutReply');
+  const sheets = [{ name: 'Log', first: 1, rows: [['Response  details', 'Response details']] }];
+  const reply = { sheet: 'Log', headerRow: 1, fields: { response: 'Response details' } };
+  const placed = validatedLayout(reply, sheets, ['response']);
+  expect(placed.ok && placed.value.fields).toEqual({});
+});
