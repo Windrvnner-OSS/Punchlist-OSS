@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ownedCommand } from './ownedCommand';
+import { makeStagingFolder } from './temporaryFile.mjs';
 
 /** The program could not be confirmed ended, so the settings folder it may still be using must not be handed on. */
 export class StillRunning extends Error {}
@@ -48,7 +49,7 @@ export function run(cmd: string, args: string[], timeoutMs: number): Promise<voi
   return new Promise((done, failed) => {
     // what the program says on its error stream goes to a file, so a child it leaves running cannot hold this open,
     // and is shown if it fails (Decision: No error is thrown away)
-    const errors = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-')), 'stderr.txt');
+    const errors = path.join(makeStagingFolder(os.tmpdir()), 'stderr.txt');
     const errorFd = fs.openSync(errors, 'w');
     // read once, whichever ending comes first, and the file is removed with it
     let spoken: string | null = null;
