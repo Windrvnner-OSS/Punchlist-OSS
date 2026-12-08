@@ -106,7 +106,7 @@ describe('a Q&A log with a column headed only "Date"', () => {
 
 describe('a Date column the model has nothing to settle', () => {
   const withColumns = (columns: string[]) => {
-    SHEETS[0].grid = SHEETS[0].grid.map((row, i) => (i === 0 ? columns : row.slice(0, 1).concat(row.slice(1, columns.length))));
+    SHEETS[0].grid = SHEETS[0].grid.map((row, i) => (i === 0 ? columns : row.slice(0, columns.length)));
   };
   const original = SHEETS[0].grid;
   it('is not asked about when both date fields already have a column', async () => {
