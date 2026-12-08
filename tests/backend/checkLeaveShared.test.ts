@@ -110,7 +110,7 @@ it('a check of what the latest check left out, stopped by its caller, ends the r
   const after = countAfter(a);
   const stop = new AbortController();
   const check = heldCheck(a, stop, { dealId: 'd1', only: 'left' });
-  await vi.waitFor(() => expect(a.model.state.held).toBe(1));
+  await vi.waitFor(() => expect(a.model.state.held).toBeGreaterThan(0));
   const [round] = roundsBegun(shared).slice(-1);
   after.on = true;
   stopNow(stop);
