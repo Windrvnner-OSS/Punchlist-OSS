@@ -4527,7 +4527,10 @@ export function nodeAi(o: AiOptions) {
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
     const text = affectsPrompt(dealId, part, findings, items);
-    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, unusable, strict: true };
+    const why: Why = {};
+    const input: Ask = {
+      kind: 'affects', split: true, model, system: JSON_ONLY, ...text, unusable, strict: true, why,
+    };
     let reply: { affected?: unknown } | null;
     let cut = false;
     let cutText: string | undefined;
@@ -4539,7 +4542,9 @@ export function nodeAi(o: AiOptions) {
       cutText = (e as { text?: string }).text;
       reply = (e as { partial?: { affected?: unknown } | null }).partial ?? null;
     }
-    if (!reply || !('affected' in reply)) throw unreadBecause('The reply had no "affected" list.');
+    if (!reply || !('affected' in reply)) {
+      throw unreadBecause(why.error ? causeOf(why.error) : 'The reply had no "affected" list.');
+    }
     const pairs = strings(reply.affected);
     const whole = cut ? pairs.slice(0, -1) : pairs;
     const prefix = JSON.stringify({ affected: whole });

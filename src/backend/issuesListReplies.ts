@@ -1,11 +1,11 @@
 import type { Ask } from './agentKit';
 import { issuesListPairsPrompt } from './fencedPrompts';
 import { int, readJson } from './lenient';
-import { unreadBecause } from './aiFailure';
+import { causeOf, unreadBecause } from './aiFailure';
 import { isCutOff } from './limits';
 import type { PartReply } from './parts';
 
-type IssueAsk = Pick<Ask, 'model' | 'prompt' | 'files' | 'unusable'> & { strict?: boolean };
+type IssueAsk = Pick<Ask, 'model' | 'prompt' | 'files' | 'unusable' | 'why'> & { strict?: boolean };
 type AskJson = (input: IssueAsk, keys: string[]) => Promise<Record<string, unknown> | null>;
 type IssueArrayField = 'points' | 'same';
 type IssueCutoff = { text?: string; partial?: Record<string, unknown> | null };
@@ -45,9 +45,11 @@ export function issuesListReplies(
 ) {
   async function askIssueArray<Row>(input: IssueAsk, field: IssueArrayField): Promise<Row[]> {
     const unusable = (text: string) => !issueArray(readJson(text, [field]), field) || input.unusable?.(text) || false;
-    const reply = await askJson({ ...input, unusable, strict: true }, [field]);
+    const why: { error?: Error } = {};
+    const reply = await askJson({ ...input, unusable, strict: true, why }, [field]);
     const rows = issueArray<Row>(reply, field);
-    if (!rows) throw unreadBecause(`The reply had no usable "${field}" list.`);
+    // a reply refused or unreadable says so, with the provider and model; only a missing list gets these words
+    if (!rows) throw unreadBecause(why.error ? causeOf(why.error) : `The reply had no usable "${field}" list.`);
     return rows;
   }
 

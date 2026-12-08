@@ -315,6 +315,15 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
     expect(sorts[0].prompt).toContain('"same": the id of the finding, or the earlier point (P2), that raises');
   });
 
+  it('says why when every sort reply names an id it was not shown, not that the list was missing', async () => {
+    const { r } = await sortWith(repeats(() => 'f_never_shown'));
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    const text = JSON.stringify(r.error);
+    expect(text).not.toContain('no usable');
+    expect(text).toMatch(/\S+ \(.+\): .*The reply could not be used\./);
+  });
+
   it('maps a finding named by its id back to that finding', async () => {
     const { r, sorts } = await sortWith(repeats(() => 'f5'));
     expect(sorts.length).toBe(1);
