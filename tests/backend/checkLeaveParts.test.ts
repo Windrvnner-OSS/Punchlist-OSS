@@ -69,9 +69,10 @@ class OnePart extends Map<string, RoundPart> {
 }
 
 /** A round log holding one open round `r_1`, or one that has ended; a port that records what a leave writes. */
-function leavePort(st: RoundPart, ended = false) {
+function leavePort(st: RoundPart, ended: boolean | 'merged' = false) {
   const plan = { id: 'r_1', kind: 'deep', by: 'office', docs: 'h', docList: [], block: 10, pieces: [] };
-  const lines = [{ plan }, ...(ended ? [{ abandoned: { round: 'r_1' } }] : [])] as unknown as RLine[];
+  const lines = [{ plan }, ...(ended === 'merged' ? [{ merged: { round: 'r_1', into: 'r_0', extra: [] } }]
+    : ended ? [{ abandoned: { round: 'r_1' } }] : [])] as unknown as RLine[];
   const said: object[] = [];
   const state = {
     current: st as RoundPart | undefined, afterLook: st as RoundPart | undefined, stopped: [] as object[],
@@ -179,4 +180,13 @@ it('a failed write of the leave keeps the share failure that came before it, bes
   const run = { ended: () => undefined, share: async () => ({ failed }), wait: async () => ok(1) };
   const rejected = callerStopped(() => runLeaving(port, 'd1', st, run));
   await expect(rejected).rejects.toThrow(/read-only.*share had failed: .*model service is down/);
+});
+
+it('a round the log records as merged is left to the watcher, which follows it: the part is not removed', async () => {
+  const st = part({ began: true });
+  const { port, said, state } = leavePort(st, 'merged');
+  await callerStopped(() => leaveStoppedRound(port, 'd1', st));
+  expect(st.left).toBe(true);
+  expect(said).toEqual([]);
+  expect(state.stopped).toEqual([]);
 });

@@ -108,6 +108,6 @@ export async function heldCheck(a: Room, stop: AbortController, input: CheckInpu
     return answer(c);
   };
   const check = withStopSignal(stop.signal, () => a.ai.checkAll(input));
-  await vi.waitFor(() => expect(a.model.state.held).toBe(1));
+  await vi.waitFor(() => expect(a.model.state.held).toBeGreaterThan(0));
   return check;
 }

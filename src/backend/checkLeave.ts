@@ -131,7 +131,8 @@ export async function leaveStoppedRound<S extends RoundPart>(port: LeavePort<S>,
   const { v } = await port.look(dealId);
   const R = v.rounds.get(at.round);
   if (R && !R.end) await leaveRound(port, dealId, R, at);
-  else port.stopWatch(dealId, at);
+  // a merge the log records is followed by the watcher, which carries the left mark to the kept round
+  else if (R?.end?.kind !== 'merged') port.stopWatch(dealId, at);
 }
 
 /**
