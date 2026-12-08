@@ -115,18 +115,7 @@ export class KeptConversation {
     if (fresh) await this.keepTranscript();
     const message = this.message(turn, fresh, now);
     const system = this.mode !== 'inline' ? `${turn.native}\n\n${kit.rules}` : turn.system;
-    const input: TalkAsk = {
-      kind: 'answer',
-      model: question.model,
-      ...(fresh ? { system } : { conversation: this.id }),
-      prompt: message.prompt,
-      ...(message.files.length ? { files: message.files } : {}),
-      ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
-      ...(message.results ? { results: message.results } : {}),
-      ...(tried ? { tried } : {}),
-      ...(reason ? { reason } : {}),
-      unusable: turn.unusable,
-    };
+    const input = this.talkAsk(turn, message, fresh ? { system } : { conversation: this.id }, tried, reason);
     try {
       const talked = await kit.talk!(input, turn.keys, turn.shape);
       this.id = talked.conversation;
@@ -141,6 +130,25 @@ export class KeptConversation {
     } catch (e) {
       return this.afterFailure(e, turn, fresh, !!message.results, tried);
     }
+  }
+
+  /** what one turn asks of the model service: the message, the tools and results it carries, and its try and reason */
+  private talkAsk(
+    turn: Turn, message: Message, where: { system: string } | { conversation: string | undefined }, tried: number,
+    reason: string,
+  ): TalkAsk {
+    return {
+      kind: 'answer',
+      model: this.run.question.model,
+      ...where,
+      prompt: message.prompt,
+      ...(message.files.length ? { files: message.files } : {}),
+      ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
+      ...(message.results ? { results: message.results } : {}),
+      ...(tried ? { tried } : {}),
+      ...(reason ? { reason } : {}),
+      unusable: turn.unusable,
+    };
   }
 
   /** the conversation as the answer leaves it, for the next question to carry on; none where the service keeps none */
