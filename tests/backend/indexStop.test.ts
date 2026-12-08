@@ -54,3 +54,26 @@ it(`a stopping host ends an index run of ${FILES} files at a file boundary and k
   expect(next.converted).toHaveLength(FILES - HELD_AT);
   expect(val(await next.docs.poll('d1'))).toMatchObject({ done: true });
 }, 60_000);
+
+// LibreOffice conversions are time-bounded and not stoppable: the stop does not cut the conversion running, but every
+// call a stopped command makes returns at once and never waits for it (#2009).
+it('a stop returns the reads and starts of a command while a conversion is still running', async () => {
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  for (let i = 1; i <= HELD_AT + 1; i++) put(vdr, `Doc ${String(i).padStart(3, '0')}.doc`, `contract text ${i}`);
+  const stopping = new AbortController();
+  const held = heldConverter();
+  const first = pc(root, 'office', undefined, { convert: held.convert, stopping: stopping.signal });
+  val(await first.docs.index('d1', [folder(vdr)]));
+  await vi.waitFor(() => expect(held.gate.reached).toBe(true));
+  stopping.abort(new Error('The host is stopping'));
+  const never = Symbol('waited');
+  const within = (work: Promise<unknown>) => Promise.race([work, new Promise((r) => setTimeout(() => r(never), 1000))]);
+  expect(await within(first.docs.poll('d1'))).not.toBe(never);
+  expect(await within(first.docs.index('d1', [folder(vdr)]))).not.toBe(never);
+  // the conversion itself was not cut, and still finishes
+  expect(held.calls).toHaveLength(HELD_AT - 1);
+  held.gate.release();
+  await first.docs.drainIndexing();
+  expect(held.calls).toHaveLength(HELD_AT);
+}, 60_000);

@@ -11,9 +11,11 @@
  */
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { withJoinedShared, type ModelService, type ReportUse } from './service';
-import { callSignal, type SignInToken } from './signInToken';
+import { callSignal, currentStopSignal, type SignInToken } from './signInToken';
+import { untilStopped } from './stopped';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
+import { errorText } from '../domain/result';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import { modelGate } from './modelGate';
 import { busy, requestAborted, retryAfterMs, retryDroppedRequest } from './requestRetry';
@@ -155,7 +157,14 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   // without streaming (unset, it refuses a reply that could take longer than ten minutes)
   const timeout = o.timeoutMs ?? control.timings.modelCall;
   let client: Anthropic | null = null, clientKey = '';
-  async function call<T>(run: (c: Anthropic) => Promise<T>): Promise<T> {
+  // A caller's stop ends the whole SDK call, including the SDK's own sleeps between attempts (#2009). The abandoned
+  // attempt is refused by the middleware's deadline signal, so it sends nothing more. A DELETE is cleanup and is not
+  // stopped (callSignal does the same for its request).
+  const raceStop = <T,>(work: Promise<T>, stoppable: boolean) =>
+    untilStopped(work, stoppable ? currentStopSignal() : undefined, (reason) => {
+      throw unreachable(new Error(errorText(reason)));
+    });
+  async function call<T>(run: (c: Anthropic) => Promise<T>, stoppable = true): Promise<T> {
     for (;;) {
       const key = typeof o.key === 'string' ? o.key : await o.key.get();
       if (!client || key !== clientKey) {
@@ -165,7 +174,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
         });
         clientKey = key;
       }
-      try { return await run(client); }
+      try { return await raceStop(run(client), stoppable); }
       catch (e) { if (typeof o.key !== 'string' && e instanceof Anthropic.AuthenticationError) { o.key.refused(key); continue; } throw e; }
     }
   }
@@ -289,7 +298,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     async remove(fileId) {
       if (o.transport) return o.transport.remove(fileId);
-      try { await call((c) => c.files.delete(fileId)); } catch (e) { if (!(e instanceof Anthropic.NotFoundError)) failed(e); }   // already gone is not an error
+      try { await call((c) => c.files.delete(fileId), false); } catch (e) { if (!(e instanceof Anthropic.NotFoundError)) failed(e); }   // already gone is not an error
       names.delete(fileId); use.uploaded = use.uploaded.filter((x) => x !== fileId);
     },
     async list() {
