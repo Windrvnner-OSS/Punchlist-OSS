@@ -6,25 +6,25 @@ export interface TextSink {
   write(text: string): unknown;
 }
 
-export interface WriteFailure {
-  stream: 'stdout' | 'stderr';
-  /** The error's own text, with its causes. */
-  message: string;
-}
+export type WriteFailure =
+  /** The reader closed the pipe (EPIPE): not an error, the reader left on purpose. */
+  | { stream: 'stdout' | 'stderr'; closed: true }
+  /** Any other failed write, with the error's own text and causes. */
+  | { stream: 'stdout' | 'stderr'; closed: false; message: string };
 
 export interface Terminal {
   /** The primary output: results and JSON. */
   out: TextSink;
   /** Messages, prompts and errors. */
   err: TextSink;
-  /** Wait for every write to finish, then return the first write failure that is not a closed pipe. */
+  /** Wait for every write to finish, then return the first write failure (a closed pipe or a real error). */
   settle(): Promise<WriteFailure | undefined>;
 }
 
 /**
  * Own one output stream: Node ignores SIGPIPE, so a closed pipe or a full disk arrives as a stream `error` event,
- * and an event with no listener throws out of the program. The first error is kept, later writes are dropped (nothing
- * can be delivered), and a closed pipe is not a failure: the reader left on purpose.
+ * and an event with no listener throws out of the program. The first error is kept and later writes are dropped
+ * (nothing can be delivered).
  */
 function guarded(stream: Writable, name: WriteFailure['stream']) {
   let pending = 0;
@@ -34,7 +34,9 @@ function guarded(stream: Writable, name: WriteFailure['stream']) {
   const keep = (error: Error | null | undefined) => {
     if (!error || broken) return;
     broken = true;
-    if ((error as { code?: string }).code !== 'EPIPE') failure = { stream: name, message: errorChainText(error) };
+    failure = (error as { code?: string }).code === 'EPIPE'
+      ? { stream: name, closed: true }
+      : { stream: name, closed: false, message: errorChainText(error) };
   };
   stream.on('error', keep);
   const sink: TextSink = {

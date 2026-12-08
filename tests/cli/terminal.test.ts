@@ -23,13 +23,13 @@ test('a closed pipe on stdout is quiet and later writes are dropped', async () =
   const terminal = ownTerminal({ stdout: failing('EPIPE', 'write EPIPE'), stderr: new PassThrough() });
   terminal.out.write('one\n');
   terminal.out.write('two\n');
-  expect(await terminal.settle()).toBeUndefined();
+  expect(await terminal.settle()).toEqual({ stream: 'stdout', closed: true });
 });
 
 test('any other write error on stdout is reported with its code and text', async () => {
   const terminal = ownTerminal({ stdout: failing('ENOSPC', 'no space left on device'), stderr: new PassThrough() });
   terminal.out.write('result\n');
-  expect(await terminal.settle()).toEqual({ stream: 'stdout', message: 'no space left on device' });
+  expect(await terminal.settle()).toEqual({ stream: 'stdout', closed: false, message: 'no space left on device' });
 });
 
 test('settle waits for a slow write to finish', async () => {
@@ -60,14 +60,14 @@ test('a write error on stdout ends the run as one failure line that says the com
   expect(stderr.lines.join('')).toContain('The command itself ran');
 });
 
-test('a closed pipe keeps the command\'s own exit code and prints nothing', async () => {
+test('a closed pipe on stdout ends the run quietly with exit 0, as ripgrep and gh do', async () => {
   const stderr = collecting();
   const terminal = ownTerminal({ stdout: failing('EPIPE', 'write EPIPE'), stderr: stderr.stream });
   const code = await finishRun(terminal, [], async () => {
     terminal.out.write('help\n');
     return 3;
   });
-  expect(code).toBe(3);
+  expect(code).toBe(0);
   expect(stderr.lines).toEqual([]);
 });
 
@@ -118,6 +118,6 @@ test('a reader leaving partway through a 2,000-row page loses nothing deliverabl
   });
   const terminal = ownTerminal({ stdout: leaving, stderr: new PassThrough() });
   for (let row = 1; row <= 2000; row += 1) terminal.out.write(`row ${row}\n`);
-  expect(await terminal.settle()).toBeUndefined();
+  expect(await terminal.settle()).toMatchObject({ closed: true });
   expect(accepted).toBeGreaterThanOrEqual(1500);
 });

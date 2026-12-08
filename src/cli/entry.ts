@@ -14,7 +14,8 @@ function reportUnexpected(terminal: Terminal, argv: string[], error: unknown): n
 
 /**
  * Run the program and return its exit code. Nothing escapes unrendered, and a failed write of the result (a full
- * disk) is said once on stderr, because the command itself already ran. A closed pipe is quiet (Node convention).
+ * disk) is said once on stderr, because the command itself already ran. A closed stdout ends quietly with exit 0,
+ * as ripgrep (`main.rs`) and gh (`ghcmd`, `ErrClosedPagerPipe`) do.
  */
 export async function finishRun(terminal: Terminal, argv: string[], work: () => Promise<number>): Promise<number> {
   let code: number;
@@ -25,6 +26,7 @@ export async function finishRun(terminal: Terminal, argv: string[], work: () => 
   }
   const failure = await terminal.settle();
   if (failure?.stream !== 'stdout') return code;
+  if (failure.closed) return EXIT.done;
   terminal.err.write(`Could not write the result to standard output: ${failure.message}. The command itself ran.\n`);
   await terminal.settle();
   return EXIT.failed;

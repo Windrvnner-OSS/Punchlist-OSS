@@ -56,10 +56,14 @@ export function profile(
     const child = spawn('node', ['-r', preload, file, ...argv], options);
     const waiting = [...answers];
     let out = '';
-    child.stdout.on('data', (chunk) => {
+    let asked = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    // questions are written to stderr, so a redirected stdout cannot hide them
+    child.stderr.on('data', (chunk) => {
       out += chunk;
+      asked += chunk;
       // a question ends in a colon or a choice, then waits for the line
-      if (/(: |\[y\/N\] )$/.test(out) && waiting.length > 0) child.stdin.write(`${waiting.shift()}\n`);
+      if (/(: |\[y\/N\] )$/.test(asked) && waiting.length > 0) child.stdin.write(`${waiting.shift()}\n`);
     });
     const giveUp = setTimeout(() => child.kill(), 30000);
     child.on('close', (code) => {
