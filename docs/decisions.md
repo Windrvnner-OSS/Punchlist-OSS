@@ -521,8 +521,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   shared model interface says so, and a document's text a connector places in a message is fenced by markers; the
   document itself is sent unchanged. The one file the rule leaves out is a compacted chat's conversation file, which
   holds the person's own requests (#1667).
+- A saved record a model must name (a question, finding, document or checklist item) is shown once, between a begin
+  line and an end line whose code is the record's own permanent id: the record has no second name, and no id is shown
+  under a random code (#1162, #1667).
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
-  reply and is asked again, and the new request names the ids it was not given (#1105, #1162, #1665). In a chat, the
+  reply and is asked again with the first request, and the new request quotes what it named and tells it to name only
+  the ids on the lines that open and close each item, whatever the number of items (#1105, #1162, #1665). In a chat, the
   documents it opened and the questions its searches showed, kept with the conversation, are the ones given.
 - A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call
   did not show fails the reply as a whole reply naming one does, and none of it is kept (#1162).

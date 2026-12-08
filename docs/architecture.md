@@ -201,7 +201,9 @@ reports a lost connection, timeout, rate limit, or server error as `unreachable`
 `withDataRule` in `src/backend/documentData.ts` tells the model to treat source text as data. Kept conversations
 retain that system rule from their first turn. Each call to `asData` draws a fresh code and uses it in both
 markers. `asStableData` gives the same text the same code, so a shared prompt prefix stays cacheable. The rule
-identifies the matching end marker by its code, so a message can contain several fenced blocks.
+identifies the matching end marker by its code, so a message can contain several fenced blocks. A saved record the
+model must name goes through `asRecord` instead: its begin and end lines carry the record's own permanent id as the
+code, so the id is shown once and a reply cannot name a second, random code (#1162).
 
 Inline text, document descriptions, tracked changes, comments, speaker notes, imported rows, saved question text,
 earlier replies, and excerpts from search and folder reads use the same fence. Search and folder tools fence the
@@ -218,7 +220,7 @@ Filenames convey no transcript provenance.
 
 When new documents arrive, the fast model checks which findings and settled items they could affect. Each part sends
 its target lists first as a shared prefix, followed by the arrivals and question.
-The target lists are fenced with a code that stays the same for the same text while the app runs, so the cached prefix
+The target lists show each finding and item under its own id, which is the same on every call, so the cached prefix
 stays byte for byte the same (#1721).
 The direct Claude connector marks the prefix for caching and places it before any attached documents. Other routes
 join the prefix and question into one text prompt. Check and response draft calls use the same shared prefix path
