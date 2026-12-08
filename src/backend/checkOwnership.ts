@@ -4,7 +4,7 @@
  * itself) is the app's and ends only with the host. One entry per round, so a first pass and a check that waits
  * behind it never share an owner.
  */
-import { withStopSignal } from './signInToken';
+import { withHostSignIn, withStopSignal } from './signInToken';
 import { ownerStop, WorkOwners } from './workOwners';
 
 export interface CheckOwnership {
@@ -14,8 +14,8 @@ export interface CheckOwnership {
   join(roundId: string, stopped: () => void, owner?: AbortSignal): void;
   /** the command that stopped waiting for its own reasons: a round with no owner left carries on by itself */
   finish(stop: AbortSignal): void;
-  /** the round `from` was merged into `to`: its owners wait on `to` */
-  merge(from: string, to: string): void;
+  /** the round `from` was merged into `to`: its owners wait on `to`, and its work ends with `to`'s */
+  merge(from: string, to: string, stopped: () => void): void;
   /** whether the round's owners have all been stopped, so the work on it has ended */
   stopped(roundId: string): boolean;
   /** the round is over: no entry is kept */
@@ -42,10 +42,10 @@ export function checkOwnership(host: AbortSignal | undefined): CheckOwnership {
     finish(stop) {
       for (const work of rounds.values()) work.finish(stop);
     },
-    merge(from, to) {
+    merge(from, to, stopped) {
       const gone = rounds.get(from);
       rounds.delete(from);
-      if (gone) rounds.get(to)?.absorb(gone);
+      if (gone) entryFor(to, stopped).absorb(gone);
     },
     stopped: (roundId) => !!rounds.get(roundId)?.signal.aborted,
     drop(roundId) {
@@ -54,9 +54,12 @@ export function checkOwnership(host: AbortSignal | undefined): CheckOwnership {
     },
     run(roundId, work) {
       const entry = rounds.get(roundId);
-      const owned = entry && !entry.adopted ? entry.signal : undefined;      // the app's work has no stop but the host's
+      // the app's work has no stop but the host's
+      const owned = entry && !entry.adopted ? entry.signal : undefined;
       const stops = [host, owned].filter((stop) => stop !== undefined);
-      return withStopSignal(stops.length > 1 ? AbortSignal.any(stops) : stops[0], work);
+      const stop = stops.length > 1 ? AbortSignal.any(stops) : stops[0];
+      // the sign-in wait is the round's too: one command leaving cannot end the wait the other commands are in
+      return withStopSignal(stop, () => withHostSignIn(stop, work));
     },
   };
 }

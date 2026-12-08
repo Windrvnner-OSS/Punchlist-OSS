@@ -93,9 +93,10 @@ it(`a stopped check of ${ITEMS} items ends its round: calls end, claims are let 
   expect(afterTwo).toBe(calls);
   expect(lines(shared).filter((l) => l.done?.round).length).toBe(doneBefore);
   expect(resultsBy(shared, 'office')).toBe(written);
-  // a member line never follows this PC's `left`
-  const leftAt = log.findIndex((l) => l.left);
-  expect(log.slice(leftAt).some((l) => l.member && l.pc === 'office')).toBe(false);
+  // a member line never follows this PC's `left`, however long the watcher runs on
+  const after = lines(shared);
+  const leftAt = after.findIndex((l) => l.left);
+  expect(after.slice(leftAt).some((l) => l.member && l.pc === 'office')).toBe(false);
 });
 
 it('stopping one of two commands waiting on a round ends only that command; stopping both ends the round', async () => {
@@ -408,4 +409,36 @@ it('the host stopping while a command waits on a round does not write the round 
   await a.ai.settled();
   await new Promise((resolve) => setTimeout(resolve, timing.watch * 5));
   expect(lines(shared).some((l) => l.abandoned)).toBe(false);
+});
+
+/** A shared folder whose first write that writes a round off fails: the one thing a leave needs after `left`. */
+class FailsToWriteOff extends Mem {
+  failed = 0;
+  append(n: string, t: string) {
+    if (this.failed === 0 && t.includes('"abandoned"')) {
+      this.failed = 1;
+      throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+    }
+    return super.append(n, t);
+  }
+}
+
+it('a round whose write-off failed is not taken up again by this PC\'s watcher', async () => {
+  const shared = new FailsToWriteOff();
+  const a = await room('office', shared);
+  await deal(a.repo);
+  val(await a.ai.firstPass('d1'));
+  a.ai.watchDeals();
+  a.model.state.hold = true;
+  const stop = new AbortController();
+  const check = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await vi.waitFor(() => expect(a.model.state.held).toBeGreaterThan(0));
+  stop.abort(new Error('The caller went away'));
+  expect((await check).ok).toBe(false);
+  await vi.waitFor(() => expect(shared.failed).toBe(1));
+  const held = a.model.state.held;
+  a.model.state.hold = false;
+  await new Promise((resolve) => setTimeout(resolve, timing.watch * 15));
+  expect(a.model.state.held).toBe(held);
+  expect(lines(shared).filter((l) => l.done?.round).length).toBe(1);
 });

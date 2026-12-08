@@ -55,13 +55,23 @@ export class WorkOwners {
     if (this.owners.size === 0 && !this.signal.aborted) this.adopt();
   }
 
-  /** The work of a merged round joins this one: its owners wait here, and adopted stays adopted. */
+  /**
+   * The work of a merged round joins this one: its owners wait here, adopted stays adopted, and it ends when this ends,
+   * so a batch still out in the merged round ends with the stop that ends the kept one.
+   */
   absorb(other: WorkOwners): void {
     if (other.appOwned) this.adopt();
     for (const stop of other.owners.keys()) {
       other.release(stop);
       this.join(stop);
     }
+    if (this.signal.aborted) other.cancel(this.signal.reason);
+    else this.signal.addEventListener('abort', () => other.cancel(this.signal.reason), { once: true });
+  }
+
+  /** Ends the work now, for a reason. */
+  cancel(reason: unknown): void {
+    if (!this.controller.signal.aborted) this.controller.abort(reason);
   }
 
   /** The work is over or merged away: lets go of every owner without ending anything. */

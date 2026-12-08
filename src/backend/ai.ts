@@ -5047,6 +5047,7 @@ export function nodeAi(o: AiOptions) {
   const NOT_STARTED = 'This PC is not syncing with the Punchlist folder, so the check has not started yet. It starts once syncing resumes.';
   const COULD_NOT = 'The check could not finish';
   const RELEASE_FAILED = 'releasing a check claim';
+  const WRITE_OFF_FAILED = 'writing off a round that could not begin';
   const STOPPED_SHARE_FAILED = 'a check share that failed as its command was stopped';
   const refusedClosing = () => fail({ kind: 'failed', message: COULD_NOT });
   const SERVICE_AWAY = `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back.`;
@@ -5276,19 +5277,22 @@ export function nodeAi(o: AiOptions) {
    * adopts it. The host stopping is no command's stop: `close` leaves the round, which stays open to be taken up again.
    */
   function ownRound(dealId: string, R: RoundState, owner?: AbortSignal) {
-    ownership.join(R.def.id, () => { if (!halted()) void leaveRound(dealId, R.def.id); }, owner);
+    ownership.join(R.def.id, leaveOnStop(dealId, R.def.id), owner);
   }
+  const leaveOnStop = (dealId: string, roundId: string) => () => { if (!halted()) void leaveRound(dealId, roundId); };
   /** #2009: this PC moves on from the round `st` was in: merged into R, its owners wait on R; else it is over */
-  function moveOwnership(st: Mine, R: RoundState, merged: boolean) {
+  function moveOwnership(dealId: string, st: Mine, R: RoundState, merged: boolean) {
     if (st.round === R.def.id) return;
-    if (merged || R.ids.has(st.round)) ownership.merge(st.round, R.def.id);
+    if (merged) ownership.merge(st.round, R.def.id, leaveOnStop(dealId, R.def.id));
     else ownership.drop(st.round);
   }
   /** this PC in round R; `merged`: the round it was in has just been merged into R, which `R.ids` may not show yet */
   async function join(dealId: string, R: RoundState, merged = false, owner?: AbortSignal) {
     if (halted()) return;
     const st = mine.get(dealId);
-    ownRound(dealId, R, owner);
+    // a merge moves the owners the round had (`moveOwnership`); it adds none, and a watcher's merge adopts nothing
+    const moved = !!st && st.round !== R.def.id && (merged || R.ids.has(st.round));
+    if (!moved || owner) ownRound(dealId, R, owner);
     if (st && st.round === R.def.id && !st.left) { if (st.rejoin) await renew(dealId, R); return; }
     if (st?.timer) clearInterval(st.timer);
     // until its member line is written, the next look writes it
@@ -5296,9 +5300,9 @@ export function nodeAi(o: AiOptions) {
       round: R.def.id, epoch: (st?.epoch ?? 0) + 1, lastRenew: nowMs(), rejoin: true,
       timer: null, running: null, ticking: false, tries: 0, left: false,
     };
-    if (st && (merged || R.ids.has(st.round))) linkMerged(st, next);
+    if (moved) linkMerged(st, next);
     mine.set(dealId, next);
-    if (st) moveOwnership(st, R, merged);
+    if (st) moveOwnership(dealId, st, R, moved);
     await renew(dealId, R);
     if (mine.get(dealId) !== next) return;
     // a stop that came while this PC was joining left nothing to leave then (`leaveRound`): leave now
@@ -5331,6 +5335,7 @@ export function nodeAi(o: AiOptions) {
     const st = mine.get(dealId);
     if (!st || st.round !== roundId || st.left) return;
     st.left = true;
+    leftHere.add(roundId);
     try {
       // `left` first: from here no batch writes for this round (`guard`) and no member line follows (`renew`)
       await say(dealId, { left: { round: roundId, pc: me } });
@@ -5750,7 +5755,10 @@ export function nodeAi(o: AiOptions) {
       const made = (await look(dealId)).v.rounds.get(id);
       if (made) await join(dealId, made, false, ownership.ownerStop());
       return { round: id };
-    } catch (e) { await say(dealId, { abandoned: { round: id } }).catch(() => undefined); throw e; }
+    } catch (e) {
+      await say(dealId, { abandoned: { round: id } }).catch((again) => keptFailure(WRITE_OFF_FAILED, id, again));
+      throw e;
+    }
     finally { clearInterval(timer); preparing.delete(id); }
   }
   /** the result of a first pass, from the log as it stands: what this call wrote (lines after `since`), and the gaps and unsettled items as they are */
@@ -5855,6 +5863,8 @@ export function nodeAi(o: AiOptions) {
   let looking = false;
   /** deals this PC has indexed: a first pass runs once a deal's folders are indexed, so these are the deals it has run for */
   const indexed = new Set<string>();
+  /** the rounds this PC left when their commands were stopped: the watcher never takes them up again (#2009) */
+  const leftHere = new Set<string>();
   async function looseEnds() {
     if (looking || outTooLong() || halted()) return;
     looking = true;
@@ -5867,6 +5877,7 @@ export function nodeAi(o: AiOptions) {
         const ready = indexed.has(dealId) && !o.docs.indexing?.(dealId);              // not while indexing: the documents may be known, but not yet searchable here
         for (const R of openRounds(v)) {
           if (liveIn(dealId, R, ob).length) continue;                              // someone is on it
+          if (leftHere.has(R.def.id)) continue;            // this PC left it: only a command joins it again (#2009)
           if (holds(dealId, R) && !ready) continue;      // taken over once this PC has indexed the deal
           // any PC with the deal finishes it, when it holds every document the round was set up on: what it has besides
           // is noted as `due`, as for a PC that joins part-way, and a first pass follows it once the round is done (`afterEnd`)
