@@ -4,8 +4,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const SRC = path.join(__dirname, '..', '..', 'src');
-/** the helper itself, and the converter whose child-process work is its own change (it names its own folders) */
-const ALLOWED = new Set(['backend/temporaryFile.mjs', 'backend/libreOfficeConverter.ts']);
+/** the helper itself */
+const ALLOWED = new Set(['backend/temporaryFile.mjs']);
 
 function sources(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

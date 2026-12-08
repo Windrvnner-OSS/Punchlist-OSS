@@ -1,7 +1,7 @@
-import type { Writable } from 'node:stream';
 import { SERVICE } from '../control';
 import type { ActionOutcome } from '../app/dispatchCatalog';
 import { fail, invalid, type Failure, type Result } from '../domain/result';
+import type { TextSink } from './terminal';
 import { EXIT, render, type DealLabel, type Format, type RenderOptions } from './output';
 
 /** Whether the person asked for JSON, read before the arguments are understood so that even a mistake answers in it. */
@@ -15,6 +15,11 @@ export function wantsJson(argv: string[]): boolean {
   return named.at(-1) === 'json';
 }
 
+/** The help to read after a usage mistake: the command's own page when one was named. */
+export const usageFix = (command: string) => command === ''
+  ? 'Run `punchlist --help` for the commands.'
+  : `Run \`punchlist ${command} --help\` for its flags, or \`punchlist --help\` for the commands.`;
+
 export interface Reporter {
   format: Format;
   signInWait(): void;
@@ -27,14 +32,14 @@ export interface Reporter {
 }
 
 /** One path for every result and every refusal: results and JSON go to stdout, text refusals to stderr. */
-export function reporter(io: { stdout: Writable; stderr: Writable }, format: Format): Reporter {
+export function reporter(io: { stdout: TextSink; stderr: TextSink }, format: Format): Reporter {
   const show: Reporter['show'] = (command, label, outcome, options) => {
     const { text, code } = render(command, label, outcome, format, options);
     (outcome.ok || format === 'json' ? io.stdout : io.stderr).write(`${text}\n`);
     return code;
   };
   const usage: Reporter['usage'] = (command, message) => show(command, null, fail(invalid(message)), {
-    code: EXIT.usage, fix: 'Run `punchlist --help` for the commands and `punchlist <command> --help` for one.',
+    code: EXIT.usage, fix: usageFix(command),
   });
   return {
     format,
