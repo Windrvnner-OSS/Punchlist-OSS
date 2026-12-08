@@ -54,7 +54,7 @@ function stuckDrainPlugin(): Plugin {
       }
       if (id.endsWith('/src/host/main.ts')) {
         // A start that holds the endpoint and then never finishes
-        const start = 'return startBackend({ install, soffice, setupMode, real, machine, holder, signin });';
+        const start = 'return await startBackend({ install, soffice, setupMode, real, machine, holder, signin });';
         return replace(normalizeFixtureSource(source), start,
           `if (process.env.PUNCHLIST_TEST_HANG_OWNED) await new Promise(() => setInterval(() => undefined, 1000));
     return startBackend({ install, soffice, setupMode, real, machine, holder, signin });`);
@@ -152,6 +152,25 @@ test('a launcher ends a host whose start never finished and starts a working one
   await connection.close();
   expect(processAlive(wedged.pid as number)).toBe(false);
   expect(existsSync(path.join(localPath, 'host.starting.json'))).toBe(false);
+}, processTimeout);
+
+test('a second host that loses the endpoint leaves the wedged host\'s start mark alone', async () => {
+  const install = await fixture({});
+  const { localPath } = install.places();
+  const mark = path.join(localPath, 'host.starting.json');
+  const spawn = (extra: Record<string, string>) => realFork(
+    path.join(output, 'host.mjs'), [install.home, install.soffice() as string],
+    { execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], detached: true, env: { ...process.env, ...extra } },
+  );
+  const wedged = spawn({ PUNCHLIST_TEST_HANG_OWNED: '1' });
+  wedged.unref();
+  await until(() => existsSync(mark));
+  const before = readFileSync(mark, 'utf8');
+  const loser = spawn({});
+  await new Promise((resolve) => loser.once('exit', resolve));
+  expect(readFileSync(mark, 'utf8')).toBe(before);
+  expect(JSON.parse(before).pid).toBe(wedged.pid);
+  process.kill(wedged.pid as number, 'SIGKILL');
 }, processTimeout);
 
 test('a drain that never ends is abandoned at the stop time and stop host says it ended unconfirmed', async () => {

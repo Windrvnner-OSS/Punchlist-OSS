@@ -221,8 +221,6 @@ async function main() {
   });
   const { log, lifecycle } = ownLifecycle();
   lifecycle.begin();
-  // A host that never becomes ready leaves this file, so the next launcher can end it (`wedgedStart`).
-  markStarting(install.places().localPath, new Date());
   const local = {
     kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: randomUUID(),
   } satisfies Hello;
@@ -237,8 +235,16 @@ async function main() {
   const rejectPeer = (peer: Duplex) => { peer.destroy(); };
   let accept = rejectPeer;
   lifecycle.step('starting the backend');
+  const localFolder = install.places().localPath;
   const { value: host, owner } = await startOwned(install, async () => {
-    return startBackend({ install, soffice, setupMode, real, machine, holder, signin });
+    // Only a host that owns the endpoint marks it; one that never becomes ready leaves the mark (`wedgedStart`).
+    markStarting(localFolder, new Date());
+    try {
+      return await startBackend({ install, soffice, setupMode, real, machine, holder, signin });
+    } catch (error) {
+      clearStarting(localFolder);
+      throw error;
+    }
   }, (peer) => accept(peer));
   // Only the host that owns this install renews, so two starting hosts never spend one rotating refresh token.
   renewSaved();
@@ -265,13 +271,16 @@ async function main() {
     bindBootstrap(() => lifecycle.shutdown(0, 'message'));
     // Ready whether or not the launcher is still there to hear the hello: a detached host may outlive it.
     lifecycle.ready();
-    clearStarting(install.places().localPath);
+    clearStarting(localFolder);
     if (process.connected) {
       process.send(local, (error) => { if (error) log.event('helloNotSent', { cause: errorChainText(error) }); });
     }
   } catch (error) {
     // #1739: Release ownership before reporting the original setup failure.
-    await teardown(() => undefined).catch(() => undefined);
+    clearStarting(localFolder);
+    await teardown(() => undefined).catch((teardownError) => {
+      log.event('teardownFailed', { cause: errorChainText(teardownError) });
+    });
     throw error;
   }
 }

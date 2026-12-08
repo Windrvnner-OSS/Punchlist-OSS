@@ -5,7 +5,9 @@
  * `daemon-<pid>.out.log`, each host has a file of its own, so no two processes write one file.
  */
 import { randomUUID } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 interface EventLogOptions {
@@ -49,12 +51,26 @@ export function hostLogText(file: string): string {
 
 /** The pid the host's first line records, or null when the file holds none. */
 function recordedPid(file: string): number | null {
-  const [first = ''] = hostLogText(file).split('\n');
+  const [first = ''] = firstChunk(file).split('\n');
   try {
     const pid = (JSON.parse(first) as { pid?: unknown }).pid;
     return typeof pid === 'number' ? pid : null;
   } catch {
     return null;
+  }
+}
+
+/** The start of a log file: its first line is the host's pid, so the rest is never read here. */
+function firstChunk(file: string): string {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, 'r');
+    const buffer = Buffer.alloc(512);
+    return buffer.toString('utf8', 0, readSync(fd, buffer, 0, buffer.length, 0));
+  } catch {
+    return '';
+  } finally {
+    if (fd !== undefined) closeHostLog(fd);
   }
 }
 
@@ -78,7 +94,7 @@ export function pruneHostLogs({ folder, cap, alive, startingMs, own }: PruneOpti
     .filter((name) => name.startsWith(LOG_PREFIX) && name.endsWith(LOG_SUFFIX))
     .map((name) => path.join(folder, name))
     .filter((file) => file !== own)
-    .map((file) => ({ file, size: statSync(file).size, at: statSync(file).mtimeMs, pid: recordedPid(file) }))
+    .flatMap((file) => describe(file))
     .sort((first, second) => first.at - second.at);
   // A file with no pid yet may belong to a host another launcher is starting: it is only a dead host's once it is old.
   const hostGone = ({ pid, at }: (typeof files)[number]) => pid === null ? Date.now() - at > startingMs : !alive(pid);
@@ -89,6 +105,16 @@ export function pruneHostLogs({ folder, cap, alive, startingMs, own }: PruneOpti
   const older = gone.filter(({ size }) => size > 0);
   const total = () => older.reduce((sum, { size }) => sum + size, 0) + kept;
   while (older.length > 0 && total() > cap) remove((older.shift() as (typeof older)[number]).file);
+}
+
+/** A log file's size, time and recorded pid; nothing when another launcher deleted it meanwhile. */
+function describe(file: string) {
+  try {
+    const { size, mtimeMs } = statSync(file);
+    return [{ file, size, at: mtimeMs, pid: recordedPid(file) }];
+  } catch {
+    return [];
+  }
 }
 
 /** A file that cannot be deleted now is deleted by a later launch. */

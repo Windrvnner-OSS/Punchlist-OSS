@@ -701,12 +701,13 @@ decisions. Beyond it, these rules apply:
   they end with the request that runs the batch. A stopped effect writes no failure (#2009).
 - Decision: the host ends the same way for `stop host`, SIGTERM, SIGINT, SIGHUP and a fatal error: replies in flight
   finish, then the runtime closes and the endpoint is released.
-- Decision: a clean stop exits 0; a fatal error, a second signal or a missed deadline exits 1. A fatal error runs the same
-  drain, so a token renewal already sent still saves its token.
+- Decision: a clean stop exits 0; a fatal error, a second signal or a missed deadline exits 1. A fatal error
+  runs the same drain, so a token renewal already sent still saves its token.
 - Decision: the drain is bounded by `timings.modelWait` plus `timings.hostStopGrace`; work still running then is
   abandoned and the host's log names the step.
-- Decision: a launcher waits `timings.hostStart` plus `timings.hostHello` for a starting host, then sends it SIGTERM and,
-  after the same stop wait, SIGKILL. A launcher that finds a host that never became ready, past that time, ends it.
+- Decision: a launcher waits `timings.hostStart` plus `timings.hostHello` for a starting host, then sends it
+  SIGTERM and, after the same stop wait, SIGKILL. A launcher that finds a host that never
+  became ready, past that time, ends it.
 - Decision: each host start writes its output, events and errors to its own `host.<id>.log` in this PC's local folder;
   the files of hosts that are gone are deleted oldest first past `debug.hostLogBytes`.
 - Decision: a failure is a stop's only when the connector or wait that saw the stop end its call marks it. A real
