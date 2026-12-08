@@ -91,7 +91,8 @@ describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner',
     const dir = scratch();
     const pids = path.join(dir, 'pids.txt');
     const fake = path.join(dir, 'soffice');
-    fs.writeFileSync(fake, launcherSource(pids, ''), { mode: 0o755 });
+    const withDiagnostic = launcherSource(pids, '').replace('\n', `\nconsole.error('diagnostic from the program');\n`);
+    fs.writeFileSync(fake, withDiagnostic, { mode: 0o755 });
     const real = process.kill;
     let refused = false;
     const refuse = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
@@ -103,7 +104,9 @@ describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner',
     });
     try {
       const { profile, result } = await convertA(fake, dir, 1000);
-      await expect(result).rejects.toMatchObject({ cause: { message: expect.stringMatching(/could not be stopped/) } });
+      await expect(result).rejects.toMatchObject({
+        cause: { message: expect.stringMatching(/could not be stopped: diagnostic from the program/) },
+      });
       const again = await convertA(fake, dir, 1000);
       await expect(again.result).rejects.toThrow();
       const folders = fs.readdirSync(dir).filter((name) => name.startsWith('lo-'));

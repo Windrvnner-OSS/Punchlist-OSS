@@ -50,19 +50,24 @@ export function run(cmd: string, args: string[], timeoutMs: number): Promise<voi
     // and is shown if it fails (Decision: No error is thrown away)
     const errors = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-')), 'stderr.txt');
     const errorFd = fs.openSync(errors, 'w');
-    const said = () => {
+    // read once, whichever ending comes first, and the file is removed with it
+    let spoken: string | null = null;
+    const said = () => spoken ??= (() => {
       try { return fs.readFileSync(errors, 'utf8').trim(); } catch { return ''; } finally {
         fs.rmSync(path.dirname(errors), { recursive: true, force: true });   // `force` ignores a folder already gone
       }
-    };
+    })();
     const owned = ownedCommand(cmd, args);
     const child = spawn(owned.file, owned.args, {
       stdio: ['ignore', 'ignore', errorFd], windowsHide: true, detached: owned.detached,
     });
     fs.closeSync(errorFd);
     let killed: Promise<Error | null> | null = null;
-    const unstoppable = (problem: Error) =>
-      failed(new StillRunning('it took too long and could not be stopped', { cause: problem }));
+    const unstoppable = (problem: Error) => {
+      const text = said();
+      const reason = `it took too long and could not be stopped${text ? `: ${text}` : ''}`;
+      failed(new StillRunning(reason, { cause: problem }));
+    };
     const stop = setTimeout(() => {
       killed = killTree(child.pid as number);
       void killed.then((problem) => problem && unstoppable(problem));
