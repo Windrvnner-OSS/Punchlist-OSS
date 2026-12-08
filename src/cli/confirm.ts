@@ -27,9 +27,9 @@ export async function confirmHere(
     prompt.write(question);
     // the list and the question must have reached the person before an answer counts
     if ((await prompt.delivered?.()) === false) return undefined;
-    // an answer typed before the terminal went away is not an answer to a question the person left
-    if (stdin.destroyed && !ended) return undefined;
-    return (await lines.next()).value as string | undefined;
+    const line = (await lines.next()).value as string | undefined;
+    // an answer typed just before the terminal went away is not an answer from a person who is still there
+    return stdin.destroyed && !ended ? undefined : line;
   };
   const answerTo = async (preview: ConfirmationPreview): Promise<ConfirmationAnswer | undefined> => {
     for (const record of preview.affected) {

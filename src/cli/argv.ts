@@ -29,13 +29,15 @@ export function asksVersion(argv: string[]): boolean {
 }
 
 /** A single dash before several letters (`-format`, `-hx`, `-f=x`): POSIX short flags are one letter. */
-function singleDashWord(token: string): string | undefined {
+function singleDashWord(token: string, options: ArgvOptions): string | undefined {
   if (token.startsWith('--') || token.length <= 2) return undefined;
   const name = token.slice(1).split('=')[0];
-  if (name.length === 1) {
-    return `${token} is not a flag. A short flag never takes "=": type -${name} alone, or -${name} <value>.`;
+  if (name.length > 1) {
+    return `${token} is not a flag. Long flags start with two dashes (--${name}); short flags are one letter.`;
   }
-  return `${token} is not a flag. Long flags start with two dashes (--${name}); short flags are one letter.`;
+  const takesNoValue = options.booleans.has(options.short[name] ?? name);
+  const advice = takesNoValue ? `type -${name} alone` : `give the value as the next word: -${name} <value>`;
+  return `${token} is not a flag. A short flag never takes "=": ${advice}.`;
 }
 
 /** A flag as the person typed it (`-f`, `--file`), for messages. */
@@ -71,7 +73,7 @@ function missingValue(typed: string, name: string, options: ArgvOptions): string
 
 /** Read the flag at `argv[at]`: its long name and value (from `=` or the next word), and where reading goes on. */
 function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag & { next: number }> {
-  const refused = singleDashWord(argv[at]);
+  const refused = singleDashWord(argv[at], options);
   if (refused) return fail(invalid(refused));
   const [typed, assigned] = splitAssigned(argv[at]);
   const name = longName(typed, options);

@@ -208,13 +208,19 @@ function exited(child: ReturnType<typeof spawn>) {
   });
 }
 
-test('a reader that closed the pipe ends the program quietly, even for a command that failed', async () => {
+/** Run the built program with its output piped into `reader`, reporting the program's own exit status. */
+function throughPipe(reader: string, ...argv: string[]) {
+  const file = path.join(program as string, 'punchlist.mjs');
+  const script = `set -o pipefail; node "$0" "$@" | ${reader}`;
+  const env = { ...process.env, PUNCHLIST_HOME: fixture().home };
+  return exited(spawn('bash', ['-c', script, file, ...argv], { env, stdio: ['ignore', 'ignore', 'pipe'] }));
+}
+
+test.skipIf(process.platform === 'win32')('a reader that closed the pipe ends the program with exit 0', async () => {
   const argv = ['deals', '--no-such-flag', '--format', 'json'];
-  const failing = spawnProgram(fixture().home, ['ignore', 'pipe', 'pipe'], ...argv);
-  expect((await exited(failing)).code).toBe(2);
-  const child = spawnProgram(fixture().home, ['ignore', 'pipe', 'pipe'], ...argv);
-  child.stdout?.destroy();
-  expect(await exited(child)).toEqual({ code: 0, stderr: '' });
+  // the same command with a reader that stays: the program's own failure status
+  expect((await throughPipe('cat >/dev/null', ...argv)).code).toBe(2);
+  expect(await throughPipe('true', ...argv)).toEqual({ code: 0, stderr: '' });
 }, processTimeout);
 
 test.skipIf(process.platform === 'win32')('a full disk is one error line with the real cause and exit 1', async () => {

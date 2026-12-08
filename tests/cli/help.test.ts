@@ -145,6 +145,6 @@ test('no catalog description carries an API-style example that command help woul
     ...Object.values((entry.inputSchema as { properties?: Record<string, { description?: string }> }).properties ?? {})
       .map((property) => property.description ?? ''),
   ];
-  const withExample = describeCatalog().filter((entry) => texts(entry).some((text) => /Example:\s*[{["]/i.test(text)));
+  const withExample = describeCatalog().filter((entry) => texts(entry).some((text) => /Example:\s*[`{["]/i.test(text)));
   expect(withExample.map((entry) => entry.name)).toEqual([]);
 });

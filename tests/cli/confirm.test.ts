@@ -156,3 +156,18 @@ test('an answer typed before the terminal closed during delivery is not approved
   expect(result).toEqual(ok({ kind: 'canceled' }));
   expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
 });
+
+test('a hang-up right after the answer was typed, while the question is open, is not an approval', async () => {
+  const answers: { receipt: string; answer: ConfirmationAnswer }[] = [];
+  const { stdin } = terminal('', false);
+  const shown = {
+    write: () => true,
+    delivered: async () => {
+      setImmediate(() => { stdin.write('y\n'); stdin.destroy(); });
+      return true;
+    },
+  };
+  const result = await confirmHere(dealDelete(answers), preview('approve', 'R1'), stdin, shown);
+  expect(result).toEqual(ok({ kind: 'canceled' }));
+  expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
+});

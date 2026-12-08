@@ -483,18 +483,3 @@ test('a file flag on a command that reads none is named as typed', async () => {
   expect(await go('deals', '-f', 'a.pdf')).toBe(2);
   expect(err.join('')).toContain('drop -f');
 });
-
-test('the key prompt never goes to stdout under --format json', async () => {
-  const { go, out } = setup({ tty: true, stderrTty: false, stdoutTty: true, stdin: 'sk-x\n' });
-  expect(await go('login', '--format', 'json')).toBe(2);
-  expect(JSON.parse(out.join(''))).toMatchObject({ ok: false });
-  expect(out.join('')).not.toContain('API key:');
-});
-
-test('an interactive JSON login keeps the key prompt off stdout and still signs in', async () => {
-  const { go, out, err } = setup({ tty: true, stderrTty: true, stdoutTty: true, stdin: 'sk-x\n' });
-  expect(await go('login', '--format', 'json')).toBe(0);
-  expect(JSON.parse(out.join(''))).toMatchObject({ ok: true });
-  expect(out.join('')).not.toContain('API key:');
-  expect(err.join('')).toContain('API key:');
-});

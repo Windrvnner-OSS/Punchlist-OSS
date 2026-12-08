@@ -125,8 +125,15 @@ test('a flag typed twice is named by the spelling typed first', () => {
   expect(parsed.ok && flagWord(parsed.value, 'file')).toBe('-f');
 });
 
-test('-h=true is told apart from a valued short flag: a short flag never takes "="', () => {
-  expect(parseArgv(['deals', '-h=true'], options)).toMatchObject({
-    ok: false, error: { message: expect.stringContaining('-h alone, or -h <value>') },
+test('a short flag with "=" is told how to be typed: alone if it takes no value, with a value if it does', () => {
+  const withHelp = {
+    booleans: new Set([...options.booleans, 'help']),
+    short: { ...options.short, h: 'help' },
+  };
+  const alone = parseArgv(['deals', '-h=true'], withHelp);
+  expect(alone).toMatchObject({ ok: false, error: { message: expect.stringContaining('type -h alone') } });
+  expect(!alone.ok && alone.error.message).not.toContain('<value>');
+  expect(parseArgv(['deals', '-f=x'], withHelp)).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('-f <value>') },
   });
 });
