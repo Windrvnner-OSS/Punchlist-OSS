@@ -63,7 +63,9 @@ import {
 } from './signInToken';
 import { stopNotOutage, stoppedNow } from './stopped';
 import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
-import { carryLeave, holdsRound, leaveRound, markShared, runLeaving, stopWatching, type LeavePort, type RoundPart } from './checkLeave';
+import {
+  carryLeave, holdsRound, leaveRound, markShared, runLeaving, stopWatching, type LeavePort, type RoundPart,
+} from './checkLeave';
 import { refusedCheck, type CheckRefusalPort } from './checkRefusal';
 import { describeQueue, descriptionClaim, type DescriptionPort } from './descriptionRound';
 import type { UsageRun } from '../ports/usage';
