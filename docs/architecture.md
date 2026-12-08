@@ -309,8 +309,8 @@ stopped command's model calls end instead of running to their limit.
 - **Guarded workflows** (`DraftAll`, `ApplyQaImport`) get the same scope: `stoppableReceipts`
   (`src/app/actionConfirmation.ts`) wraps each receipt run, and `guardHostedRequest` runs the prepare phase under it.
 - **Shared work outlives its first caller.** A shared read, lookup, phrasing run or round (`previewReads`, the issues
-  list attachment, the folder look, automatic key information, the indexing start and watcher) is created under
-  `withoutStopSignal`, or under the host's stop alone (`store.detached`) for work that only `stop host` should end.
+  list attachment, the unresolved phrasing run, the folder look, automatic key information, the indexing start and
+  watcher) is created under the host's stop alone (`store.detached`), so only `stop host` ends it.
   Each caller waits with `waitUnlessStopped` on its own signal, so one caller's stop never ends another's wait or the
   work itself. A failed shared read is dropped, never kept.
 - **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
@@ -337,7 +337,7 @@ stops finishes its conversion), and the SDK's backoff timer between retries, whi
 the call itself has ended.
 
 To add a command that makes model calls, set `stoppable: true` on its `defineAction`. Create any shared or background
-work it starts under `withoutStopSignal` (or `store.detached`), and give a command effect no stop scope of its own.
+work it starts under `store.detached`, and give a command effect no stop scope of its own.
 
 For a ChatGPT or configured North account, `login --sso` starts a pending authorization and returns its link. A newer
 browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host saves the ChatGPT

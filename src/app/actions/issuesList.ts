@@ -10,7 +10,6 @@ import {
 } from '../issuesList';
 import { fail, ok, rejected } from '../../domain/result';
 import { intakeSource, selectedIntake } from '../intakeFile';
-import { withoutStopSignal } from '../../backend/signInToken';
 import { settled } from '../settled';
 import { waitUnlessStopped } from '../../backend/stopped';
 import { dealFindings } from '../state';
@@ -172,14 +171,14 @@ async function applyList(store: Store, dealId: string, list: ReadIssuesList, sep
 }
 
 /**
- * #2009: The attachment is shared with the next apply, so it never takes the stop of the caller that started it. A
- * failed attachment is dropped here, whichever caller is still waiting, so the next apply attaches again.
+ * #2009: The attachment is shared with the next apply, so it never takes the stop of the caller that started it, only
+ * the host's. A failed attachment is dropped here, whichever caller is still waiting, so the next apply attaches again.
  */
 type Retained = NonNullable<ReturnType<typeof previews.get>>;
 
 function sharedAttachment(store: Store, dealId: string, preview: Retained, file: IssuesPreview['file']) {
   if (preview.extra.attachment) return preview.extra.attachment;
-  const attachment: ReturnType<Store['services']['docs']['attach']> = withoutStopSignal(
+  const attachment: ReturnType<Store['services']['docs']['attach']> = store.detached(
     () => settled(() => store.services.docs.attach(dealId, file)),
   ).then((result) => {
     if (!result.ok && preview.extra.attachment === attachment) preview.extra.attachment = undefined;

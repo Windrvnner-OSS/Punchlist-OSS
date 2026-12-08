@@ -8,7 +8,6 @@ import { unresolvedPoints, unresolvedTargets, type State, type Unresolved } from
 import { searchUnresolved, type SearchProgress } from './searchUnresolved';
 import { settled } from './settled';
 import { stoppedNow, waitUnlessStopped } from '../backend/stopped';
-import { withoutStopSignal } from '../backend/signInToken';
 import { unreadChecklist } from './settledView';
 import type { Store } from './store';
 import {
@@ -61,8 +60,8 @@ async function askPhrasing(
 
 /**
  * A reopened preview waits for the current run and only asks for points without a kept question. #2009: the run is
- * shared, so it never takes the stop of the caller that started it and keeps what it phrased when that caller stops;
- * each caller waits on it with its own stop.
+ * shared, so it never takes the stop of the caller that started it, only the host's, and keeps what it phrased when
+ * that caller stops; each caller waits on it with its own stop.
  */
 async function phrasePoints(store: Store, dealId: string, points: Unresolved[]): Promise<Result<(string | null)[]>> {
   const ai = store.services.ai;
@@ -75,7 +74,7 @@ async function phrasePoints(store: Store, dealId: string, points: Unresolved[]):
   }
   const missing = points.filter((p) => !phrasing.text.has(phraseKey(p)));
   if (missing.length) {
-    const run = withoutStopSignal(() => askPhrasing(ai, phrasing, dealId, missing)).finally(() => {
+    const run = store.detached(() => askPhrasing(ai, phrasing, dealId, missing)).finally(() => {
       delete phrasing.run;
     });
     phrasing.run = run;
