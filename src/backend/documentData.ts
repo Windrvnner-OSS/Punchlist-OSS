@@ -41,6 +41,9 @@ export function asStableData(text: string): string {
  * item. The id is the app's record id, which the text inside cannot contain (a hash of it, or assigned by the app).
  */
 export function asRecord(id: string, text: string): string {
+  // Text that already holds this record's end line could close the fence early: fence it by a fresh code instead,
+  // with the id as its label, so the text still cannot name the closing marker.
+  if (text.includes(`END DOCUMENT TEXT ${id}`)) return asData(text, id);
   return `BEGIN DOCUMENT TEXT ${id}\n${text}\nEND DOCUMENT TEXT ${id}`;
 }
 
