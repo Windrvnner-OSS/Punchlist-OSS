@@ -98,21 +98,24 @@ The master checklist is a set of lists, not one file. Each list belongs to a lay
 | Sector (`sector`) | One per sector | Deals set to that sector |
 | Technology (`technology`) | One per technology | Deals set to that technology |
 
-A deal is checked against the General list plus at most one list from each of the other three layers, so a deal
-draws on up to four lists. A deal gets its items when you set its structure, sector or technology, and again
-when a list is brought in. A deal's items are only ever added, never removed. You can turn an item off.
+A deal takes its items from the General list and from at most one list in each of the other three layers, so up to
+four lists feed it. It gets them when you create it, when you set its structure, sector or technology, and when a
+matching list is brought in. A check covers every item that is on. A deal's items are only ever added, never removed.
+You can turn an item off. Changing a deal's structure, sector or technology adds the new list's items and keeps the
+old ones on, unless you pass `--swap`.
 
 ```sh
 punchlist import items -f Checklist.xlsx --layer broad --preview                  # review the General list
 punchlist import items -f Retail.xlsx --layer sector --name Retail --preview      # review the list for one sector
-punchlist import items --preview-handle <handle>                                  # bring the reviewed list in
+punchlist import items --preview-handle "<preview handle>"                        # bring the reviewed list in
 punchlist export items --layer sector --name Retail --to /data/Retail.xlsx        # write one list to Excel
 punchlist edit deals --product "Share purchase" --sector Retail                   # choose a deal's lists
 punchlist status                                                                  # list every list the firm holds
 ```
 
-Names match without regard to capitals or accents. Bringing in a list again replaces that list and adds the new items to
-every deal that uses it. `undo imports --checklist` reverses it.
+Replace `<preview handle>` with the handle the preview printed. Names match without regard to capitals or accents.
+Bringing in a list again replaces that list and adds its new items to every deal that uses it, except deals in the
+Closed group. To reverse an import, run `undo imports --checklist "<import handle>"` with the handle the import printed.
 
 Punchlist does not include default lists yet. You bring in your own.
 
