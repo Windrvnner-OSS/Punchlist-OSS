@@ -363,7 +363,10 @@ export interface CheckSummary {
    */
   unread?: string[];
 }
-/** `at` is null until everything has been checked once. `offerDeep` is the spot check that overturned more than one in five, if the last check was a quick one and it did. */
+/**
+ * `at` is null until everything has been checked once. `offerDeep` is the spot check that overturned more than
+ * `limits.deepOfferPercent`, if the last check was a quick one and it did.
+ */
 /**
  * Another PC working on a deal, as the person is told of it: the person signed in at it (`who`, as the model service's
  * whoami gives it, such as "jdoe") and the PC's own name (`pc`, its device id). `same` says another PC in the check,
