@@ -384,3 +384,13 @@ test('-format json is refused, so a script cannot silently get text', async () =
   expect(err.join('')).toContain('-format is not a flag');
   expect(out.join('')).toBe('');
 });
+
+test('a usage mistake points to the named command\'s help, with no placeholder in the line', async () => {
+  const { go, err } = setup();
+  expect(await go('deals', '--bogus', 'x')).toBe(2);
+  expect(err.join('')).toContain('punchlist deals --help');
+  expect(err.join('')).not.toContain('<command>');
+  err.length = 0;
+  expect(await go('--bogus=x')).toBe(2);
+  expect(err.join('')).not.toContain('<command>');
+});

@@ -140,11 +140,7 @@ function strayWithoutCommand(parsed: Parsed): string | undefined {
   return names[0];
 }
 
-/**
- * Flag types differ between entries (`--on` is on or off for one and a list for another), so the command is found
- * first, leniently, and the flags are then read strictly with the types of that command's entries (#1739).
- */
-/** Every flag name any command takes, a command's selectors and the global flags (#2036). */
+/** Every flag name any command takes, a command's selectors and the global flags. */
 function knownFlag(deps: Deps): (name: string) => boolean {
   const names = new Set([
     ...allowedFlagNames(deps.descriptions.map((entry) => entry.inputSchema)),
@@ -154,6 +150,10 @@ function knownFlag(deps: Deps): (name: string) => boolean {
   return (name) => names.has(name);
 }
 
+/**
+ * Flag types differ between entries (`--on` is on or off for one and a list for another), so the command is found
+ * first, leniently, and the flags are then read strictly with the types of that command's entries (#1739).
+ */
 function parseFor(deps: Deps): Result<Parsed> {
   const known = knownFlag(deps);
   const everyBoolean = new Set([

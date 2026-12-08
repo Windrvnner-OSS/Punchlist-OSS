@@ -104,3 +104,9 @@ test('asksVersion finds --version anywhere before --', () => {
   expect(asksVersion(['answer', '--', '--version'])).toBe(false);
   expect(asksVersion(['deals'])).toBe(false);
 });
+
+test('-f=x tells how to give a short flag its value, not a nonsense long name', () => {
+  expect(parseArgv(['deals', '-f=x'], options)).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('-f <value>') },
+  });
+});

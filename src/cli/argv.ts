@@ -26,10 +26,11 @@ export function asksVersion(argv: string[]): boolean {
   return (stop < 0 ? argv : argv.slice(0, stop)).includes('--version');
 }
 
-/** A single dash before several letters (`-format`, `-hx`, `-f=x`): POSIX short flags are one letter (#2036). */
+/** A single dash before several letters (`-format`, `-hx`, `-f=x`): POSIX short flags are one letter. */
 function singleDashWord(token: string): string | undefined {
   if (token.startsWith('--') || token.length <= 2) return undefined;
   const name = token.slice(1).split('=')[0];
+  if (name.length === 1) return `${token} is not a flag. Give a short flag's value as the next word: -${name} <value>.`;
   return `${token} is not a flag. Long flags start with two dashes (--${name}); short flags are one letter.`;
 }
 
@@ -54,7 +55,7 @@ function booleanValue(argv: string[], at: number, name: string, assigned: string
 
 type Flag = { name: string; value?: string };
 
-/** Why a flag has no value: a flag no command takes is unknown, any other needs its value (#2036). */
+/** Why a flag has no value: a flag no command takes is unknown, any other needs its value. */
 function missingValue(typed: string, name: string, options: ArgvOptions): string {
   if (options.known && !options.known(name)) return `Unknown flag ${typed}. Run \`punchlist --help\`.`;
   return `--${name} needs a value`;

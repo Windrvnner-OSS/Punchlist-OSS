@@ -30,7 +30,7 @@ function guarded(stream: Writable, name: WriteFailure['stream']) {
   let pending = 0;
   let broken = false;
   let failure: WriteFailure | undefined;
-  let idle: (() => void) | undefined;
+  const waiting: (() => void)[] = [];
   const keep = (error: Error | null | undefined) => {
     if (!error || broken) return;
     broken = true;
@@ -46,13 +46,13 @@ function guarded(stream: Writable, name: WriteFailure['stream']) {
       stream.write(text, (error) => {
         keep(error);
         pending -= 1;
-        if (pending === 0) idle?.();
+        if (pending === 0) for (const wake of waiting.splice(0)) wake();
       });
     },
   };
   // the error event follows the write callback, so wait one more turn before reading the outcome
   const settled = async () => {
-    if (pending > 0) await new Promise<void>((resolve) => void (idle = resolve));
+    if (pending > 0) await new Promise<void>((resolve) => void waiting.push(resolve));
     await new Promise<void>((resolve) => setImmediate(resolve));
     return failure;
   };

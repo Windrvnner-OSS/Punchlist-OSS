@@ -41,7 +41,8 @@ export function interruptHandler(deps: {
   return async (signalNumber) => {
     deps.terminal.err.write('Interrupted.\n');
     await deps.terminal.settle();
-    await deps.close();
+    // a connection that will not close cleanly must not keep the person's Ctrl-C from ending the program
+    await deps.close().catch(() => undefined);
     deps.exit(128 + signalNumber);
   };
 }

@@ -15,6 +15,11 @@ export function wantsJson(argv: string[]): boolean {
   return named.at(-1) === 'json';
 }
 
+/** The help to read after a usage mistake: the command's own page when one was named. */
+export const usageFix = (command: string) => command === ''
+  ? 'Run `punchlist --help` for the commands.'
+  : `Run \`punchlist ${command} --help\` for its flags, or \`punchlist --help\` for the commands.`;
+
 export interface Reporter {
   format: Format;
   signInWait(): void;
@@ -34,7 +39,7 @@ export function reporter(io: { stdout: TextSink; stderr: TextSink }, format: For
     return code;
   };
   const usage: Reporter['usage'] = (command, message) => show(command, null, fail(invalid(message)), {
-    code: EXIT.usage, fix: 'Run `punchlist --help` for the commands and `punchlist <command> --help` for one.',
+    code: EXIT.usage, fix: usageFix(command),
   });
   return {
     format,

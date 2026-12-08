@@ -121,3 +121,21 @@ test('a reader leaving partway through a 2,000-row page loses nothing deliverabl
   expect(await terminal.settle()).toMatchObject({ closed: true });
   expect(accepted).toBeGreaterThanOrEqual(1500);
 });
+
+test('two settle calls waiting at once both finish', async () => {
+  const slow = new Writable({ write: (_chunk, _encoding, done) => void setTimeout(done, 20) });
+  const terminal = ownTerminal({ stdout: new PassThrough(), stderr: slow });
+  terminal.err.write('Interrupted.\n');
+  const both = await Promise.all([terminal.settle(), terminal.settle()]);
+  expect(both).toEqual([undefined, undefined]);
+});
+
+test('an interrupt still exits when the connection will not close', async () => {
+  const terminal = ownTerminal({ stdout: new PassThrough(), stderr: new PassThrough() });
+  const exits: number[] = [];
+  const handle = interruptHandler({
+    terminal, close: async () => Promise.reject(new Error('socket stuck')), exit: (code) => void exits.push(code),
+  });
+  await handle(15);
+  expect(exits).toEqual([143]);
+});
