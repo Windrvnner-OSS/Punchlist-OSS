@@ -68,7 +68,7 @@ describe('a Q&A log with a column headed only "Date"', () => {
     expect((result as any).value.data.items[0].input).toMatchObject({ received: '', responded: '2026-03-01' });
   });
 
-  it('goes on without the date, keeping the service\'s own error in the unread list, when the model fails', async () => {
+  it('goes on without the date, keeping the service\'s own error as unread, when the model fails', async () => {
     const failing: Layout = async () => fail({ kind: 'failed', message: 'provider says: overloaded' });
     const rows = await preview(failing);
     expect(rows).toMatchObject({ ok: true, value: { data: { total: QUESTIONS } } });
