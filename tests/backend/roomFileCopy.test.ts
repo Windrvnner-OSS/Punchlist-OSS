@@ -55,7 +55,7 @@ describe('bringing a data room file across', () => {
     await bringFile(port, 'd1', room(Buffer.from('terms')), into, tally());
     expect(opened).toHaveLength(1);
     expect(opened[0]).not.toBe(target);
-    expect(opened[0]).toMatch(/punchlist\.\d+-[0-9a-f-]{36}\.tmp$/);
+    expect(opened[0]).toMatch(/Term sheet\.pdf\.\d+-[0-9a-f-]{36}\.tmp$/);
   });
 
   it('leaves no file under the final name when it cannot be moved into place', async () => {

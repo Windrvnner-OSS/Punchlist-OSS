@@ -145,3 +145,16 @@ test('a destination another program holds for a moment is tried again', async ()
   vi.restoreAllMocks();
   expect(await readFile(path, 'utf8')).toBe('new');
 });
+
+test('saves a file whose name is as long as the file system allows', async () => {
+  const path = join(folder, `${'n'.repeat(250)}.xlsx`);
+  expect(await writeFileAtPath(path, bytes)).toEqual({ ok: true, value: { path } });
+  expect(await readFile(path, 'utf8')).toBe('new');
+  expect(await readdir(folder)).toEqual([`${'n'.repeat(250)}.xlsx`]);
+});
+
+test('a long name made of two-byte letters is cut between letters, not inside one', async () => {
+  const path = join(folder, `${'é'.repeat(120)}.xlsx`);
+  expect(await writeFileAtPath(path, bytes)).toEqual({ ok: true, value: { path } });
+  expect(await readdir(folder)).toEqual([`${'é'.repeat(120)}.xlsx`]);
+});

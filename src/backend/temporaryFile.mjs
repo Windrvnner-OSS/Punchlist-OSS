@@ -11,13 +11,29 @@ export function makePrivateFolder(folder) {
   fs.mkdirSync(folder, { recursive: true, mode: PRIVATE_FOLDER_MODE });
 }
 
+/** The longest a file name may be on the file systems the app runs on (bytes on Linux, characters on Windows). */
+const NAME_LIMIT = 255;
+
+/** `text` cut to at most `bytes` bytes of UTF-8, never inside a character. */
+function cutToBytes(text, bytes) {
+  let kept = '';
+  for (const character of text) {
+    if (Buffer.byteLength(kept + character) > bytes) break;
+    kept += character;
+  }
+  return kept;
+}
+
 /**
- * Make a unique working filename in the target's folder, keeping the requested suffix. The name does not repeat the
- * target's own, so a target with a very long name still has room for it; it carries the pid of the process that made
- * it so that the next start can tell when that process is gone (`leftovers.ts`).
+ * Make a unique working filename in the target's folder, keeping the requested suffix. It starts with the target's
+ * own name (cut when the whole would pass the name limit, so a target with a very long name still has room for it) and
+ * carries the pid of the process that made it, so that the next start can tell when that process is gone
+ * (`leftovers.ts`).
  */
 export function temporaryFileName(target, extension = '.tmp') {
-  return path.join(path.dirname(target), `punchlist.${process.pid}-${randomUUID()}${extension}`);
+  const ending = `.${process.pid}-${randomUUID()}${extension}`;
+  const base = cutToBytes(path.basename(target), NAME_LIMIT - Buffer.byteLength(ending));
+  return path.join(path.dirname(target), `${base}${ending}`);
 }
 
 /** Flush a unique working file beside the target before placing it there (#213, #217). */
