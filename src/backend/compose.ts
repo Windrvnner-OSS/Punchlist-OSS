@@ -139,7 +139,7 @@ function familyLinksNow(repo: LogRepository, dealId: string): LinkRead[] | null 
 export function composeBackend(o: BackendOptions): Backend {
   assertControl();                                                                 // a value out of range in the control file stops the backend before it starts
   const clock = o.clock ?? (() => new Date().toISOString());
-  const shared = nodeFolder(o.sharedPath), local = nodeFolder(o.localPath);
+  const shared = nodeFolder(o.sharedPath, undefined, 'shared'), local = nodeFolder(o.localPath);
   // the shared folder as one name, however it was reached (a mapped drive, a link; Windows paths ignore case): another one has an install id of its own
   let real = path.resolve(o.sharedPath); try { real = fs.realpathSync.native(o.sharedPath); } catch { /* not there yet: as given */ }
   const place = process.platform === 'win32' ? real.toLowerCase() : real;

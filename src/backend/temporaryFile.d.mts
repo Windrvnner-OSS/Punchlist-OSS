@@ -1,3 +1,6 @@
+export const PRIVATE_FOLDER_MODE: number;
+export const PRIVATE_FILE_MODE: number;
+export function makePrivateFolder(folder: string): void;
 export function temporaryFileName(target: string, extension?: string): string;
 export function replaceFile(target: string, data: string, options?: {
   place?: (temporary: string, target: string) => void;
