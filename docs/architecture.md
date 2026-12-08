@@ -311,17 +311,22 @@ stopped command's model calls end instead of running to their limit.
   stopped is not admitted: it returns that failure and starts nothing.
 - **Guarded workflows** flagged `stoppable` (`DraftAll`, `ApplyQaImport`) get the same scope: `stoppableReceipts`
   (`src/app/actionConfirmation.ts`) wraps each receipt run, and `guardHostedRequest` runs the prepare phase under it.
-- **Shared work outlives its first caller.** Background work a request starts (the folder look, automatic key
-  information, the indexing start and watcher, a check round) is created under the host's stop alone
-  (`store.detached`), so only `stop host` ends it. It runs outside the request's sign-in wait: background work never
-  waits for sign-in, so a refused or expired token fails it as the service not reached. A shared read that later
-  callers join (`previewReads`, the issues list attachment, the unresolved phrasing run) is created under the host's
-  stop alone too (`store.shared`), and only it gets a sign-in wait the host owns (`withHostSignIn`): a refused or
-  expired token still waits for its replacement, but the caller that started the read cannot end that wait by
-  leaving. That caller still gets the one pause notice. A chat answer outlives its request under the host's stop
-  too, but keeps its caller's sign-in wait. The Store tracks the work through its cleanup, so the host's drain waits
-  for it. Each caller waits with `waitUnlessStopped` on its own signal, so one caller's stop never ends another's
-  wait or the work itself. A failed shared read is dropped, never kept.
+- **Work belongs to the commands waiting on it.** Shared work (a check round on this PC, a preview read, the
+  unresolved phrasing run) is owned by the commands waiting on it (`WorkOwners`, `src/backend/workOwners.ts`). It ends
+  when the last of them is stopped, and goes on while another still waits; a caller's own stop always ends its own wait
+  at once (`waitUnlessStopped`, `untilStopped`). Finished results are kept. A check round is owned per round
+  (`checkOwnership.ts`): when its last owner is stopped, this PC's batch ends, writes `left` (and `abandoned` when no
+  other PC is in the round) and stops watching; other PCs take its pieces as for any PC that left. A command that
+  asked for a check waiting behind another round withdraws it (`unwanted`). Shared reads run through `store.shared`
+  with their owners' stop (`sharedRead.ts`); their sign-in wait is the host's, so a refused token still waits for its
+  replacement. A failed shared read is dropped, never kept.
+- **Work no command waits on is the app's.** A takeover of a round nobody is in, a check the host starts (the poll
+  check), a round that carries on by itself after its request gave up, indexing, descriptions, the owed first pass and
+  background watchers are created under the host's stop alone (`store.detached`), so only `stop host` ends them.
+  They run outside the request's sign-in wait: background work never waits for sign-in, so a refused or expired token
+  fails it as the service not reached. A chat answer outlives its request under the host's stop too, but keeps its
+  caller's sign-in wait. The issues list attachment is a file write that a stop does not touch, so it is shared under
+  the host's stop alone. The Store tracks all of it through its cleanup, so the host's drain waits for it.
 - **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
   Store, drains work or drains the backend, so a command still connected ends and the drain completes.
 
@@ -333,8 +338,9 @@ waiting for an earlier one in its chat asks no model and its reply fails for Ret
 failed, finished drafts stay, and the next run drafts the rest. `check everything` ends the caller's batch calls and
 waits, gives up its turn in the deal's lane when the stop comes first (`stoppableTurn`, `src/backend/laneTurn.ts`)
 and its wait for the deal's key-information lookup (`IndexedFirstPass`), without interrupting the work ahead or the
-lookup, releases its claims and busy state, and records no failed check; the background round carries on by itself and
-only `stop host` ends it. `index deal` and `scan docs` end only the caller's wait; the start and the look go on.
+lookup, releases its claims and busy state, and records no failed check. When it is the last command waiting on its
+round, the stop ends the round's work and this PC leaves it (`left`, and `abandoned` when no other PC is in it); a
+round another command waits on, or the app owns, carries on. `index deal` and `scan docs` end only the caller's wait; the start and the look go on.
 
 Commands that end only on `stop host` are fire-and-forget command effects, which outlive the receipt and the caller's
 connection: `RequestDraft` (draft questions), `Reassess` and the key-information look up. An effect keeps the stop of
@@ -344,7 +350,7 @@ finding stays as it was. Only a call the stop cut counts as stopped: the connect
 for the stop marks the error (`stopCut`, `src/backend/stopCut.ts`), and the failure carries the reason `stopped`
 (`cutByStop`, `src/backend/stopped.ts`). A provider's own failure, or a service still busy after its retries, that
 lands as the stop fires has no mark and is kept and logged as any other. The same rule holds wherever a failure might be the stop's (`endedByStop`): a suggestion check
-is marked failed, a check of everything is recorded as failed, a check share waits to be tried again, a checklist
+is marked failed, a check of everything is recorded as failed, a check share's failure is kept in the failure log, a checklist
 review keeps the failure in its preview, and an unresolved point search logs it.
 Index jobs end at a file boundary on `stop host`: the file being read finishes, earlier files stay recorded. A
 background description round also ends with the host, never with the read that queued it, and lets go of its claims

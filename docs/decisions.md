@@ -692,13 +692,17 @@ decisions. Beyond it, these rules apply:
   With `--restart` it starts the current build or uses a compatible replacement already running. Both forms are
   no-ops when no host is running or a stop is already in progress (#1739).
 - Decision: a command that makes model calls is stoppable: stopping it ends its model calls, frees its busy state and
-  keeps finished work. Work shared with other callers or started for the host is created outside the caller's stop
-  (#2009).
+  keeps finished work. Work belongs to the commands waiting on it: it ends when its last waiting command is stopped
+  and goes on while another still waits (#2009).
 - Decision: `stop host` fires the host's stopping signal before it waits for replies, effects and background work, so
   commands still connected end and the drain completes (#2009).
-- Decision: fire-and-forget command effects (question drafts, reassessment, key-information look up) and the
-  background check round end only on `stop host`, never with their caller. Draft all's drafts are the one exception:
-  they end with the request that runs the batch. A stopped effect writes no failure (#2009).
+- Decision: work no command waits on (fire-and-forget command effects such as question drafts, reassessment and
+  key-information look up; indexing; descriptions; a round the app takes over or promised to finish) ends only on
+  `stop host`. Draft all's drafts are the one exception: they end with the request that runs the batch. A stopped
+  effect writes no failure (#2009).
+- Decision: a stopped check leaves its round. A round ends when its last waiting command is stopped: this PC writes
+  `left`, writes the round off when no other PC is in it, and a check that waited behind another round withdraws what
+  it asked for (#2009).
 - Decision: a failure is a stop's only when the connector or wait that saw the stop end its call marks it. A real
   outage or provider failure that lands as the stop fires is kept and logged (#2009).
 - Decision: `keep text <target> <text>` saves unsent text on this PC, `texts [target]` reads it in full with whether its
