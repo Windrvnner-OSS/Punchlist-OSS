@@ -476,6 +476,16 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 - **A local copy guards against sync loss.** Each PC keeps its own files outside the synced folder, and restores any lines that the shared copy loses, even when the shared folder lost all of them and the PC lost its install files too.
 - **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.
 - **Files are written safely.** A file that is replaced in full is written beside the old file, flushed, and then moved over it. When a sync client or virus scanner holds a file, the app waits briefly for it.
+  `src/backend/temporaryFile.mjs` is the one place that does it, for every file the app keeps for itself (records, state,
+  the saved sign-in, the host key, exports). Folders the app makes for itself are readable by their owner only (0700,
+  files 0600; Windows applies the folder's own access rules); the shared team folder keeps the default modes because
+  the sync client owns it. An export is placed without replacing anything: linked into place, or on a file system that
+  cannot link, the name is claimed first and the finished file moved over the claim. Working folders for document
+  copies come from `makeStagingFolder`, and a data room copy is written under a working name and moved into place
+  whole. A working file or staging folder carries the pid of the process that made it, and when the backend starts
+  `src/backend/startSweep.ts` removes those whose process is gone, in this PC's folders, the temp folder and this
+  install's part of the team folder. Nothing else is removed, and a leftover that cannot be removed is written to the
+  failure log.
 - **A copied install is detected**, and it stops writing.
 - At startup, the app reads the list of deals first and each deal's files in the background. A deal that a person opens moves to the front of the queue.
 

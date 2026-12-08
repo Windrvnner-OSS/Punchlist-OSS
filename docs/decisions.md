@@ -501,6 +501,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   folder. One that leads out of it is a file that is not there: it is not read, opened, listed, written, deleted or
   counted as a match (#1156).
 
+- Decision: Every file the app keeps for itself is replaced whole through one helper (a working file beside it, flushed, moved over it); an export is placed without replacing anything, and a stop never leaves a half file under the final name (#2040).
+- Decision: Folders the app makes for itself are readable by their owner only (0700, files 0600 on POSIX); the shared team folder keeps default modes (#2040).
+- Decision: When the backend starts, working files and staging folders named for a process that is gone are removed; a name must match the app's own pattern exactly and the process must not be running, and a leftover that cannot be removed goes to the failure log (#2040).
+
 ## AI and models
 
 - Decision: Usage records the token counts the model service returns for each call, by kind of call and model,

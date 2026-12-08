@@ -15,7 +15,7 @@ export interface StartSweepOptions {
 }
 
 /**
- * Remove what a process that is gone left in the places the app writes (#2036): this PC's own folders, the program's
+ * Remove what a process that is gone left in the places the app writes (#2040): this PC's own folders, the program's
  * home (its saved state and deal numbers), the system temp folder, and this install's staging folders in the team
  * folder. Another PC's, a person's files and a running command's working files are never touched (`leftovers.ts`).
  * A leftover that cannot be removed is written to the failure log with its real error; the start goes on.

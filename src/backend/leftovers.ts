@@ -35,7 +35,7 @@ function leftoverPid(entry: fs.Dirent, owner: string | undefined): number | null
 }
 
 /**
- * Remove what a process that is gone left behind under `root`: its working files and its staging folders (#2036).
+ * Remove what a process that is gone left behind under `root`: its working files and its staging folders (#2040).
  * A name must match the app's own pattern exactly and name a pid that is not running, so a file of a person's, a
  * file another command is writing right now and anything half-matching are never touched. Links are not followed.
  * Returns how many were removed.
