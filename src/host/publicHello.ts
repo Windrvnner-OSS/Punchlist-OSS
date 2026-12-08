@@ -7,7 +7,9 @@ export type PublicProofHost = Pick<PublicHostHello, 'installId' | 'epoch'> & { k
 type ReadKey = (signal: AbortSignal) => Promise<Buffer>;
 
 const timeoutError = () => Object.assign(new Error('Socket hello timed out'), { code: 'ETIMEDOUT' });
-const invalidProof = () => new Error('Invalid public host proof.');
+/** The proof refusal keeps what stopped the check (an unreadable key, or the deadline) as its cause. */
+const invalidProof = (cause?: unknown) =>
+  new Error('Invalid public host proof.', cause === undefined ? undefined : { cause });
 
 async function withinHelloDeadline<T>(
   exchange: (signal: AbortSignal) => Promise<T>,
@@ -75,10 +77,10 @@ export function receivePublicHello(
     if (remote.kind !== 'publicHostHello') throw new Error('Expected a public host hello.');
     validateHelloIdentity(remote, installId, lifecycle === true);
     verifying = true;
-    const key = await readKey(signal).catch(() => { throw invalidProof(); });
+    const key = await readKey(signal).catch((error: unknown) => { throw invalidProof(error); });
     const proof = Buffer.from(remote.proof, 'hex');
     const expected = proofFor(key, challenge, remote);
     if (proof.length !== expected.length || !timingSafeEqual(proof, expected)) throw invalidProof();
     return remote;
-  }, () => verifying ? invalidProof() : timeoutError());
+  }, () => verifying ? invalidProof(timeoutError()) : timeoutError());
 }
