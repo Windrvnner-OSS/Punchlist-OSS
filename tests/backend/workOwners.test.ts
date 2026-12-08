@@ -105,3 +105,13 @@ it('a watcher timer made by a command has no stop of its own, so a join it makes
   });
   expect(seen).toBeUndefined();
 });
+
+it('a join with no stop leaves work a command owns as it is, and only the first join decides who owns it', () => {
+  const work = new WorkOwners();
+  const a = owner();
+  work.join(a.signal);
+  work.join(undefined);
+  expect(work.adopted).toBe(false);
+  a.abort(new Error('a'));
+  expect(work.signal.aborted).toBe(true);
+});

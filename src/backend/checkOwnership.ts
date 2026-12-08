@@ -5,7 +5,7 @@
  * behind it never share an owner.
  */
 import { withHostSignIn, withStopSignal } from './signInToken';
-import { ownerStop, WorkOwners } from './workOwners';
+import { ownerStop, runAsWork, WorkOwners } from './workOwners';
 
 export interface CheckOwnership {
   /** the stop of the command the code now running serves, or none for host work: only command code asks */
@@ -59,7 +59,7 @@ export function checkOwnership(host: AbortSignal | undefined): CheckOwnership {
       const stops = [host, owned].filter((stop) => stop !== undefined);
       const stop = stops.length > 1 ? AbortSignal.any(stops) : stops[0];
       // the sign-in wait is the round's too: one command leaving cannot end the wait the other commands are in
-      return withStopSignal(stop, () => withHostSignIn(stop, work));
+      return runAsWork(() => withStopSignal(stop, () => withHostSignIn(stop, work)));
     },
   };
 }

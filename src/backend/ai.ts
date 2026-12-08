@@ -5293,6 +5293,7 @@ export function nodeAi(o: AiOptions) {
     // a merge moves the owners the round had (`moveOwnership`); it adds none, and a watcher's merge adopts nothing
     const moved = !!st && st.round !== R.def.id && (merged || R.ids.has(st.round));
     if (!moved || owner) ownRound(dealId, R, owner);
+    if (owner) leftHere.delete(R.def.id);
     if (st && st.round === R.def.id && !st.left) { if (st.rejoin) await renew(dealId, R); return; }
     if (st?.timer) clearInterval(st.timer);
     // until its member line is written, the next look writes it
@@ -5341,7 +5342,9 @@ export function nodeAi(o: AiOptions) {
       await say(dealId, { left: { round: roundId, pc: me } });
       await st.running;
       const { v, ob } = await look(dealId); const R = v.rounds.get(roundId);
-      if (R && !R.end && !othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: roundId } });
+      // a command that joined the round meanwhile keeps it: only a round this PC still has left is written off
+      const rejoined = mine.get(dealId) !== st;
+      if (R && !R.end && !rejoined && !othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: roundId } });
     } catch (e) { keptFailure('leaving a check round', roundId, e); }
     if (mine.get(dealId) === st) stopWatch(dealId);
   }

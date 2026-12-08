@@ -52,3 +52,22 @@ it('host work is no command: its stop is the host\'s', () => {
   const caller = command();
   expect(withStopSignal(caller.signal, () => ownership.ownerStop())).toBe(caller.signal);
 });
+
+it('code running a round\'s work is no command, whatever stop it runs under', () => {
+  const host = command();
+  const ownership = checkOwnership(host.signal);
+  const caller = command();
+  ownership.join('A', vi.fn(), caller.signal);
+  const seen = withStopSignal(caller.signal, () => ownership.run('A', () => ownership.ownerStop()));
+  expect(seen).toBeUndefined();
+});
+
+it('the app\'s work stays the app\'s when a round a command owns is merged into it, and the reverse keeps owners', () => {
+  const ownership = checkOwnership(undefined);
+  const caller = command();
+  ownership.join('A', vi.fn(), undefined);
+  ownership.join('B', vi.fn(), caller.signal);
+  ownership.merge('A', 'B', vi.fn());
+  caller.abort(new Error('stopped'));
+  expect(ownership.stopped('B')).toBe(false);
+});

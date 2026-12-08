@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { currentStopSignal } from './signInToken';
 
 /**
@@ -10,6 +11,7 @@ export class WorkOwners {
   private readonly controller = new AbortController();
   private readonly owners = new Map<AbortSignal, () => void>();
   private appOwned = false;
+  private started = false;
 
   /** Aborts when the last owner is stopped; never, for adopted work. */
   get signal(): AbortSignal {
@@ -27,15 +29,19 @@ export class WorkOwners {
   }
 
   /**
-   * A command starts waiting on this work, with its stop. A caller with no stop (host work) adopts it. A joiner of
-   * adopted work is not an owner. A stop that has already come ends the work at once.
+   * Who owns the work is decided once, by whoever creates it (the first join): a command's stop makes it that
+   * command's; no stop (host work: a watcher) makes it the app's. Later joins only add commands to work a command
+   * owns; a join with no stop changes nothing, and a command joining the app's work is not an owner. A stop that has
+   * already come ends the work at once.
    */
   join(stop: AbortSignal | undefined): void {
-    if (!stop || this.appOwned) {
-      this.adopt();
+    const created = !this.started;
+    this.started = true;
+    if (!stop) {
+      if (created) this.adopt();
       return;
     }
-    if (this.owners.has(stop)) return;
+    if (this.appOwned || this.owners.has(stop)) return;
     const stopped = () => this.stopped(stop);
     if (stop.aborted) {
       this.owners.set(stop, () => undefined);
@@ -56,8 +62,9 @@ export class WorkOwners {
   }
 
   /**
-   * The work of a merged round joins this one: its owners wait here, adopted stays adopted, and it ends when this ends,
-   * so a batch still out in the merged round ends with the stop that ends the kept one.
+   * The work of a merged round joins this one: its owners wait here, the app's stays the app's (work the app promised
+   * to finish is not lost to a merge), and it ends when this ends, so a batch still out in the merged round ends with
+   * the stop that ends the kept one. A merge never makes work the app's that nobody had made so.
    */
   absorb(other: WorkOwners): void {
     if (other.appOwned) this.adopt();
@@ -104,6 +111,12 @@ export class WorkOwners {
  * host (`host` is the host's own stop): host work adopts what it joins.
  */
 export function ownerStop(host: AbortSignal | undefined): AbortSignal | undefined {
+  if (insideWork.getStore()) return undefined;
   const stop = currentStopSignal();
   return stop === host ? undefined : stop;
 }
+
+const insideWork = new AsyncLocalStorage<true>();
+
+/** Runs shared work, in which no code is a command: nothing in it asks for an owner (`ownerStop`). */
+export const runAsWork = <T,>(work: () => T): T => insideWork.run(true, work);

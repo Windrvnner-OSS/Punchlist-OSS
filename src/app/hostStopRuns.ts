@@ -3,6 +3,7 @@
  * the host's (`stopping`, aborted when the host stops). The Store runs its detached and shared work through these.
  */
 import { withHostSignIn, withHostStop, withoutSignInRequest, withStopSignal } from '../backend/signInToken';
+import { runAsWork } from '../backend/workOwners';
 
 /**
  * Runs background work a request starts that must outlive it (an index start or watcher, a folder look, an automatic
@@ -23,7 +24,7 @@ export function detachedRun<T>(stopping: AbortSignal | undefined, run: () => T):
 export function sharedRun<T>(stopping: AbortSignal | undefined, run: () => T, owned?: AbortSignal): T {
   const stops = [stopping, owned].filter((stop) => stop !== undefined);
   const stop = stops.length > 1 ? AbortSignal.any(stops) : stops[0];
-  return withStopSignal(stop, () => withHostSignIn(stop, run));
+  return runAsWork(() => withStopSignal(stop, () => withHostSignIn(stop, run)));
 }
 
 /**
