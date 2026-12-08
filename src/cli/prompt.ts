@@ -16,7 +16,7 @@ const required = (key: string): Result<string> =>
   key === '' ? fail(invalid('No key was given. Pipe the key in or type it at the prompt.')) : ok(key);
 
 /** A prompt the person left (Ctrl-C, Ctrl-D, a closed terminal): typed, so it gets its own fix line. */
-const canceled = (why: string): Result<string> => fail({ kind: 'invalid', message: why, reason: 'canceled' });
+const canceled = <T = string>(why: string): Result<T> => fail({ kind: 'invalid', message: why, reason: 'canceled' });
 
 type Keystroke = { done: Result<string> } | { key: string };
 
@@ -28,23 +28,34 @@ function applyKey(key: string, character: string): Keystroke {
   return { key: BACKSPACE.includes(character) ? key.slice(0, -1) : key + character };
 }
 
-async function readTerminal(input: SecretInput, output: PromptSink, prompt: string): Promise<Result<string>> {
-  output.write(prompt);
-  // the terminal may close or fail while the prompt is being delivered, before the listeners below exist
-  let early: Error | undefined;
-  const capture = (error: Error) => { early ??= error; };
-  input.on('error', capture);
-  const shown = await output.delivered?.();
-  if (shown === false) return canceled('Sign-in canceled: the prompt could not be shown');
-  const failed = early ?? input.errored;
-  if (failed) return canceled(`Sign-in canceled: ${errorChainText(failed)}`);
-  if (input.readableEnded || input.destroyed) return canceled('Sign-in canceled: the terminal closed');
+/**
+ * Turn echo off first, then show the prompt, so nothing typed or pasted while it is delivered is ever displayed. A
+ * terminal that fails or closes meanwhile, or a prompt that was not delivered, ends the prompt as a cancel and puts
+ * the terminal back. The error listener stays: a later error from the same terminal is never unhandled.
+ */
+async function showPrompt(input: SecretInput, output: PromptSink, prompt: string): Promise<Result<void>> {
   try {
     input.setRawMode?.(true);
   } catch (error) {
     // a terminal that hung up before the prompt began
     return canceled(`Sign-in canceled: ${errorChainText(error)}`);
   }
+  let early: Error | undefined;
+  input.on('error', (error: Error) => { early ??= error; });
+  output.write(prompt);
+  const shown = await output.delivered?.();
+  const failed = early ?? input.errored;
+  const closed = input.readableEnded || input.destroyed;
+  if (!failed && shown !== false && !closed) return ok(undefined);
+  const unshown = shown === false ? 'the prompt could not be shown' : 'the terminal closed';
+  const why = failed ? errorChainText(failed) : unshown;
+  input.setRawMode?.(false);
+  return canceled(`Sign-in canceled: ${why}`);
+}
+
+async function readTerminal(input: SecretInput, output: PromptSink, prompt: string): Promise<Result<string>> {
+  const shown = await showPrompt(input, output, prompt);
+  if (!shown.ok) return fail(shown.error);
   input.resume();
   return new Promise((resolve) => {
     let key = '';
@@ -79,8 +90,6 @@ async function readTerminal(input: SecretInput, output: PromptSink, prompt: stri
     input.on('end', ended);
     input.on('close', ended);
     input.on('error', broke);
-    // the listeners above now cover errors; an early-return path keeps `capture` so a late error is never unhandled
-    input.off('error', capture);
   });
 }
 

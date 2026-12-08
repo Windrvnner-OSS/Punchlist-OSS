@@ -144,3 +144,47 @@ test('a terminal that closed while the prompt was being delivered cancels instea
   const output = { write: () => true, delivered: async () => { input.destroy(); return true; } };
   expect(await readSecret(input, output, 'Key: ')).toMatchObject({ ok: false, error: { reason: 'canceled' } });
 });
+
+test('echo is switched off before the prompt is shown, so a fast paste is never displayed', async () => {
+  const order: string[] = [];
+  const input = Object.assign(new PassThrough(), {
+    isTTY: true,
+    setRawMode: (raw: boolean) => {
+      order.push(`raw ${raw}`);
+      return input;
+    },
+  });
+  const output = { write: () => void order.push('prompt') };
+  const reading = readSecret(input, output, 'Key: ');
+  input.write('sk-pasted\r');
+  await reading;
+  expect(order.slice(0, 2)).toEqual(['raw true', 'prompt']);
+});
+
+test('a read error that arrives with a failed prompt delivery is the reason given', async () => {
+  const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode: () => input });
+  const output = {
+    write: () => true,
+    delivered: async () => {
+      input.destroy(new Error('terminal read EIO'));
+      await new Promise((resolve) => setImmediate(resolve));
+      return false;
+    },
+  };
+  expect(await readSecret(input, output, 'Key: ')).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('terminal read EIO') },
+  });
+});
+
+test('the terminal goes back to normal when the prompt could not be shown', async () => {
+  const raw: boolean[] = [];
+  const input = Object.assign(new PassThrough(), {
+    isTTY: true,
+    setRawMode: (on: boolean) => {
+      raw.push(on);
+      return input;
+    },
+  });
+  await readSecret(input, { write: () => true, delivered: async () => false }, 'Key: ');
+  expect(raw).toEqual([true, false]);
+});

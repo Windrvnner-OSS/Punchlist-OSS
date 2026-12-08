@@ -16,6 +16,8 @@ export async function confirmHere(
   client: CatalogClient, first: ConfirmationPreview, stdin: Readable, prompt: PromptSink,
 ): Promise<Result<ActionOutcome>> {
   const reader = createInterface({ input: stdin, terminal: false });
+  // readline ends on `end`, not on `close`: a terminal that is destroyed without ending would leave a question waiting
+  stdin.once('close', () => reader.close());
   const lines = reader[Symbol.asyncIterator]();
   const ask = async (question: string) => {
     prompt.write(question);

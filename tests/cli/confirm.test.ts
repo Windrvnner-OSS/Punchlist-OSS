@@ -128,3 +128,12 @@ test('a cancel the host could not record is reported with its real error, not as
     ok: false, error: { message: 'Host disconnected while canceling receipt' },
   });
 });
+
+test('a terminal that closes without an end event cancels the confirmation instead of waiting', async () => {
+  const answers: { receipt: string; answer: ConfirmationAnswer }[] = [];
+  const { stdin } = terminal('', false);
+  const shown = { write: () => true, delivered: async () => { stdin.destroy(); return true; } };
+  const result = await confirmHere(dealDelete(answers), preview('approve', 'R1'), stdin, shown);
+  expect(result).toEqual(ok({ kind: 'canceled' }));
+  expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
+});
