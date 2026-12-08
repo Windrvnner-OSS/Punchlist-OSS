@@ -65,6 +65,7 @@ import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot, needsNativeParentTraversal, physicalFolderRoot } from './insideRoot';
 import { checkFolderPaths, folderPlacement, isDir } from './folderPlacement';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
+import { evenSample } from './evenSample';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
 
 /**
@@ -815,12 +816,12 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   /**
-   * Is this folder on this PC the folder the deal has under that name? Up to 25 of the documents recorded there are looked
-   * for at the same place inside it, with the same contents. Nothing recorded yet means nothing to check against (0 of 0).
+   * Is this folder on this PC the folder the deal has under that name? Up to `limits.sameFolderSample` of the documents
+   * recorded there, spread evenly through it, are looked for at the same place inside it, with the same contents. Nothing recorded yet means nothing to check against (0 of 0).
    */
   function compare(dealId: string, folder: string, candidate: string): FolderMatch {
     const recs = [...records(dealId).values()].filter((d) => d.folder === folder).sort((a, b) => (a.rel < b.rel ? -1 : 1));
-    const step = Math.max(1, Math.floor(recs.length / 25)); const sample = recs.filter((_, i) => i % step === 0).slice(0, 25); let matched = 0;
+    const sample = evenSample(recs, control.limits.sameFolderSample); let matched = 0;
     for (const d of sample) {
       const at = insideRoot(candidate, d.rel);
       try {
