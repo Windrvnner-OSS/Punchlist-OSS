@@ -146,7 +146,11 @@ export interface ImportPreview {
   /** rows that matched nothing, and the question each could be: shown, never applied unless accepted */
   suggestions: Suggestion[];
 }
-const PREVIEW_FIELDS: [keyof Question, string][] = [['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'], ['priority', 'Priority'], ['status', 'Status'], ['response', 'Response'], ['respondedBy', 'Responded by'], ['responded', 'Date responded']];
+const PREVIEW_FIELDS: [keyof Question, string][] = [
+  ['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'],
+  ['priority', 'Priority'], ['status', 'Status'], ['response', 'Response'], ['respondedBy', 'Responded by'],
+  ['responded', 'Date responded'],
+];
 
 /**
  * Runs the import's own plan without committing it, and reports what it would do: how many questions it adds,
@@ -257,7 +261,8 @@ export async function settleDateColumns(store: Store, table: ImportTable): Promi
   const mapping = { ...table.mapping };
   for (const field of DATE_FIELDS) {
     const said = r.value.fields?.[field];
-    const column = typeof said === 'string' ? bare.find((index) => table.columns[index].trim() === said.trim()) : undefined;
+    const named = (index: number) => typeof said === 'string' && table.columns[index].trim() === said.trim();
+    const column = bare.find(named);
     if (column !== undefined && mapping[field] === null) mapping[field] = column;
   }
   const settled = DATE_FIELDS.some((field) => mapping[field] !== table.mapping[field]);

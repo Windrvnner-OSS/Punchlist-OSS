@@ -91,7 +91,7 @@ function marksQuoteMiss(source: Source): boolean {
 }
 
 function withQuoteResult(source: Source, confirmed: boolean): Source {
-  const { quoteConfirmed: _confirmed, quoteUnconfirmed: _unconfirmed, quoteUnchecked: _unchecked, ...citation } = source;
+  const { quoteConfirmed: _a, quoteUnconfirmed: _b, quoteUnchecked: _c, ...citation } = source;
   return confirmed ? { ...citation, quoteConfirmed: true } : { ...citation, quoteUnconfirmed: true };
 }
 

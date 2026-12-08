@@ -10,7 +10,18 @@ import { isRealDate } from './model';
 import { AI_LABEL, control } from '../control';
 import { oneLine } from './whitespace';
 
-export const IMPORT_FIELDS = [['n', 'Number'], ['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'], ['priority', 'Priority'], ['response', 'Response'], ['respondedBy', 'Responded by'], ['responded', 'Date responded'], ['status', 'Status']] as const;
+export const IMPORT_FIELDS = [
+  ['n', 'Number'],
+  ['text', 'Question'],
+  ['askedBy', 'Submitted by'],
+  ['received', 'Received'],
+  ['workstream', 'Workstream'],
+  ['priority', 'Priority'],
+  ['response', 'Response'],
+  ['respondedBy', 'Responded by'],
+  ['responded', 'Date responded'],
+  ['status', 'Status'],
+] as const;
 export type ImportField = typeof IMPORT_FIELDS[number][0];
 export type Mapping = Record<ImportField, number | null>;
 
@@ -40,13 +51,25 @@ export const bareDateColumns = (columns: string[]): number[] =>
   columns.flatMap((heading, index) => (headingKey(heading) === 'date' ? [index] : []));
 
 export function suggestMapping(columns: string[]): Mapping {
-  const find = (...keys: string[]) => { const i = columns.findIndex((c) => keys.includes(headingKey(c))); return i < 0 ? null : i; };
+  const find = (...keys: string[]) => {
+    const i = columns.findIndex((c) => keys.includes(headingKey(c)));
+    return i < 0 ? null : i;
+  };
+  const respondedBy = [
+    'respondedby', 'answeredby', 'respondent', 'responder', 'repliedby', 'responseby', 'responsefrom', 'answerby',
+    'answerfrom', 'replyby', 'replyfrom', 'respondingparty', 'respondingfirm', 'respondentfirm', 'responderfirm',
+  ];
   return {
-    n: find('#', 'no', 'number', 'num', 'q', 'qno', 'ref', 'id'), text: find('question', 'questions', 'questiontext', 'query', 'request', 'item'),
-    askedBy: find('submittedby', 'from', 'firm', 'askedby', 'raisedby', 'requester', 'source'), received: find('received', 'datereceived', 'dateraised', 'raised', 'asked'),
-    workstream: find('workstream', 'category', 'area', 'topic'), priority: find('priority', 'prio', 'urgency'),
-    response: find('response', 'answer', 'reply', 'sponsorresponse'), respondedBy: find('respondedby', 'answeredby', 'respondent', 'responder', 'repliedby', 'responseby', 'responsefrom', 'answerby', 'answerfrom', 'replyby', 'replyfrom', 'respondingparty', 'respondingfirm', 'respondentfirm', 'responderfirm'),
-    responded: find('dateresponded', 'responded', 'dateanswered', 'answered', 'responsedate'), status: find('status', 'state'),
+    n: find('#', 'no', 'number', 'num', 'q', 'qno', 'ref', 'id'),
+    text: find('question', 'questions', 'questiontext', 'query', 'request', 'item'),
+    askedBy: find('submittedby', 'from', 'firm', 'askedby', 'raisedby', 'requester', 'source'),
+    received: find('received', 'datereceived', 'dateraised', 'raised', 'asked'),
+    workstream: find('workstream', 'category', 'area', 'topic'),
+    priority: find('priority', 'prio', 'urgency'),
+    response: find('response', 'answer', 'reply', 'sponsorresponse'),
+    respondedBy: find(...respondedBy),
+    responded: find('dateresponded', 'responded', 'dateanswered', 'answered', 'responsedate'),
+    status: find('status', 'state'),
   };
 }
 
@@ -327,7 +350,11 @@ export function responseOrigin(question: Question): string {
  * is carried as usual.
  */
 export function questionsSheet(rows: Question[]): (string | number)[][] {
-  return [['#', 'Workstream', 'Priority', 'Submitted by', 'Question', 'Received', 'Status', 'Response', 'Responded by', 'Date responded', 'Response origin'],
+  const header = [
+    '#', 'Workstream', 'Priority', 'Submitted by', 'Question', 'Received', 'Status', 'Response', 'Responded by',
+    'Date responded', 'Response origin',
+  ];
+  return [header,
     ...rows.map((q) => {
       const response = q.provenance?.origin === 'ai'
         ? withoutAbsentMarkers(q.response, q.provenance.sources)

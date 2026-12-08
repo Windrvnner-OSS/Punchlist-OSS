@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
-import { bareDateColumns, prepareImport, suggestMapping, questionsSheet, findingsSheet } from '../../src/domain/importExport';
+import {
+  bareDateColumns, prepareImport, suggestMapping, questionsSheet, findingsSheet,
+} from '../../src/domain/importExport';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
 import { Finding, Question } from '../../src/domain/model';
@@ -92,7 +94,10 @@ describe('prepareImport', () => {
     const p = prepareImport([['2', 'Datum', 'High', 'Closed', '2026-11-01', ''], ['', 'Coho', 'urgent', 'weird', 'Feb 31, 2026', 'April 31, 2026'], ['', '', '', '', '', '']], m);
     expect(p.rows.length).toBe(2); expect(p.skipped).toBe(1); expect(p.badDates).toBe(2); expect(p.unknownValues).toBe(2);
     // and says which, by row (the heading is row 1) and column
-    expect(p.unread).toEqual(['Row 3 Priority: urgent', 'Row 3 Status: weird', 'Row 3 Received: Feb 31, 2026', 'Row 3 Date responded: April 31, 2026']);
+    expect(p.unread).toEqual([
+      'Row 3 Priority: urgent', 'Row 3 Status: weird', 'Row 3 Received: Feb 31, 2026',
+      'Row 3 Date responded: April 31, 2026',
+    ]);
     expect(p.rows[0]).toMatchObject({ n: 2, priority: 'High', status: 'closed', received: '2026-11-01' });
     expect(p.rows[1]).toMatchObject({ n: null, priority: '', status: '', received: '', responded: '' });
   });
