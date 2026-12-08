@@ -27,7 +27,8 @@ describe('the LibreOffice check', () => {
   });
 
   it.skipIf(process.platform !== 'linux')('after a timeout ends what has the profile and nothing else', async () => {
-    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'office-check-'));
+    // a dot and a plus in the name are regex characters the process match must treat as plain text
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'office.check+'));
     const argument = `-env:UserInstallation=${pathToFileURL(profile).href}`;
     const idle = ['-e', 'setInterval(() => {}, 1000)', '--'];
     const leftover = spawn(process.execPath, [...idle, argument], { stdio: 'ignore' });

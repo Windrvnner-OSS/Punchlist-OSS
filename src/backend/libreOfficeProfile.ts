@@ -114,13 +114,20 @@ function freeSlot(all: Owned[]): number {
   return slot;
 }
 
-/** removes a folder of an ended process, once every LibreOffice process still running with it has ended */
-async function removeEnded(dead: Owned, stillEnded: (entry: Owned) => boolean): Promise<void> {
-  await endLeftovers(dead.folder);
-  // another call may have removed and taken this folder during the wait; checked with no await before the removal
-  if (!stillEnded(dead)) return;
-  // a few tries: on Windows a virus scanner or indexer may hold a file for a moment
-  fs.rmSync(dead.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: LOOK_EVERY_MS });
+/**
+ * Removes a folder of an ended process, once every LibreOffice process still running with it has ended. The folder is
+ * claimed (`holding`) before anything is awaited, so no other call can take it while its leftovers are being ended: a
+ * process started in it by another call would otherwise be ended too (Decision: Child processes are owned, #2047).
+ */
+async function removeEnded(dead: Owned): Promise<void> {
+  holding.add(dead.folder);
+  try {
+    await endLeftovers(dead.folder);
+    // a few tries: on Windows a virus scanner or indexer may hold a file for a moment
+    fs.rmSync(dead.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: LOOK_EVERY_MS });
+  } finally {
+    holding.delete(dead.folder);
+  }
 }
 
 /**
@@ -131,7 +138,10 @@ async function removeEnded(dead: Owned, stillEnded: (entry: Owned) => boolean): 
 export async function holdFolder(profile: string): Promise<{ folder: string; free: () => void }> {
   fs.mkdirSync(path.dirname(profile), { recursive: true });
   const ended = (entry: Owned) => entry.pid === process.pid ? !made.has(entry.folder) : !isRunning(entry.pid);
-  for (const dead of ownedFolders(profile).filter(ended)) await removeEnded(dead, ended);
+  for (const dead of ownedFolders(profile)) {
+    // looked at again for each folder: another call may have claimed it, or taken it, during an earlier wait
+    if (ended(dead) && !holding.has(dead.folder)) await removeEnded(dead);
+  }
   // looked at again after the waits, with nothing awaited from here to `holding.add`: two runs never get one folder
   const all = ownedFolders(profile);
   const idle = all.filter((entry) => entry.pid === process.pid && !holding.has(entry.folder))

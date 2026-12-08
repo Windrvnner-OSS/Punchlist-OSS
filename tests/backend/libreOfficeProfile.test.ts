@@ -25,7 +25,9 @@ const deadPid = (): number => {
 /** waits until the processes carrying the profile argument are running */
 const running = async (url: string, count: number) => {
   const end = Date.now() + 10000;
-  while (processesUsing(url).length < count && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 20));
+  while (processesUsing(url).length < count && Date.now() < end) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   expect(processesUsing(url)).toHaveLength(count);
 };
 /** a process whose command line carries `argument`, as LibreOffice's carries its profile */
@@ -129,6 +131,26 @@ describe.skipIf(process.platform !== 'linux')('leftover LibreOffice processes of
     expect(first.folder).not.toBe(second.folder);
     expect(fs.existsSync(first.folder)).toBe(true);
     expect(fs.existsSync(second.folder)).toBe(true);
+    first.free();
+    second.free();
+  });
+
+  it('a folder being cleaned is not handed to another call, so its new process is never killed', async () => {
+    const profile = scratch();
+    const earlier = named(profile, process.pid, 1);
+    fs.mkdirSync(earlier, { recursive: true });
+    carrying(`-env:UserInstallation=${pathToFileURL(earlier).href}`);
+    await running(pathToFileURL(earlier).href, 1);
+    let replacement: ChildProcess | undefined;
+    const cleaning = holdFolder(profile);
+    const other = holdFolder(profile).then((held) => {
+      replacement = carrying(`-env:UserInstallation=${pathToFileURL(held.folder).href}`);
+      return held;
+    });
+    const [first, second] = await Promise.all([cleaning, other]);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(replacement?.exitCode).toBeNull();
+    expect(replacement?.signalCode).toBeNull();
     first.free();
     second.free();
   });
