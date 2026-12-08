@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { tokenHolder, withSignInCap } from '../../src/backend/signInToken';
+import { tokenHolder, withHostSignIn, withSignInCap } from '../../src/backend/signInToken';
 import { readSignIn } from '../../src/app/actions/signIn';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { ok } from '../../src/domain/result';
@@ -111,6 +111,31 @@ it('notifies the waiting caller once, even if it has to wait again', async () =>
       holder.refused(await holder.get());
       await holder.get();
     }
+  }, () => { pauses++; });
+  const completion = Promise.allSettled([request]);
+  try {
+    for (const replacement of ['second-token', 'third-token']) {
+      await expect.poll(() => holder.waiting()).toBe(true);
+      expect(pauses).toBe(1);
+      holder.set(replacement);
+    }
+    expect(await completion).toEqual([{ status: 'fulfilled', value: undefined }]);
+  } finally {
+    holder.giveUp();
+  }
+});
+
+it('notifies the waiting caller once when its wait runs in work the host owns', async () => {
+  const { holder } = session();
+  let pauses = 0;
+  const waitAgain = async () => {
+    holder.refused(await holder.get());
+    await holder.get();
+  };
+  // #2009: a chat answer runs as host-owned work, yet its caller still waits for it and needs the pause notice
+  const request = holder.withRequest(new AbortController().signal, async () => {
+    await withHostSignIn(new AbortController().signal, waitAgain);
+    await waitAgain();
   }, () => { pauses++; });
   const completion = Promise.allSettled([request]);
   try {
