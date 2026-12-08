@@ -34,12 +34,9 @@ export interface LeavePort<S extends RoundPart> {
   me: string;
 }
 
-/**
- * Marks the part a check's own `begin` made in round `R` as begun by it. A first pass is no check: its round is
- * never left by a caller's stop.
- */
-export function markBegan(st: RoundPart | undefined, R: RoundState): void {
-  if (st && st.round === R.def.id && R.def.kind !== 'first') st.began = true;
+/** Marks this PC's part in round `roundId` as begun by its check: a check's own `begin` made the round. */
+export function markBegan(st: RoundPart | undefined, roundId: string): void {
+  if (st && st.round === roundId) st.began = true;
 }
 
 /** The part a batch's or a check's part now counts for, through any merges since. */

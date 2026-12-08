@@ -52,6 +52,8 @@ export interface CheckRoundPort<X, S> {
   /** keeps a note of a check wanted while out of touch, told once back in touch */
   keepNote(dealId: string, n: { wanted: string; kind: RoundKind }): void;
   messages: { notStarted: string; couldNot: string; nothingToCheck(kind: RoundKind): string };
+  /** this check's own `begin` made the round: a stop of the check ends it (#2009) */
+  began(dealId: string, roundId: string): void;
   /** a share has ended, in its turn in the lane: a share its caller stopped leaves the round it began (#2009) */
   shareEnded(st: S): void;
 }
@@ -111,7 +113,10 @@ async function beginInTurn<X>(
   } catch (e) {
     return (isStopCut(e) ? stoppedNow() : undefined) ?? failure(e, port.messages.couldNot);
   }
-  if (b.round) return ok(b.round);
+  if (b.round) {
+    port.began(dealId, b.round);
+    return ok(b.round);
+  }
   // with no piece at all, there is nothing to do
   if (b.empty) return fail({ kind: 'rejected', message: port.messages.nothingToCheck(kind) });
   return ok(undefined);

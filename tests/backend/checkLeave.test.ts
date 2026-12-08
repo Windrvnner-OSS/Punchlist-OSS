@@ -76,3 +76,122 @@ it(`a caller's stop mid-share ends the round the check began: no model call afte
     expect(next.itemsInRound).toBe(ITEMS);
     expect(roundsBegun(shared).slice(-1)[0]).not.toBe(round);
   }, 30_000);
+
+it('another PC live in the round: the stopped PC writes `left` only, and the other PC finishes the round', async () => {
+  const shared = new Mem();
+  const a = await checkedDeal(shared);
+  const b = await room('home', shared, { repo: a.repo });
+  const stop = new AbortController();
+  const check = heldCheck(a, stop);
+  await vi.waitFor(() => expect(a.model.state.held).toBe(1));
+  const [round] = roundsBegun(shared).slice(-1);
+  const other = b.ai.checkAll({ dealId: 'd1', deep: true });
+  await vi.waitFor(() => expect(checkLines(shared).some((l) => l.member?.round === round && l.member.pc === 'home'))
+    .toBe(true));
+  stop.abort(new Error('The caller went away'));
+  expect(await check).toEqual(STOPPED);
+  a.model.state.hold = false;
+  expect(val(await other).itemsInRound).toBe(ITEMS);
+  expect(linesOf(shared, 'left', round)).toHaveLength(1);
+  expect(linesOf(shared, 'abandoned', round)).toEqual([]);
+  expect(checkLines(shared).some((l) => l.done?.round === round)).toBe(true);
+}, 30_000);
+
+it('a check that only joined a round another PC began stops alone: the round goes on and ends', async () => {
+  const shared = new Mem();
+  const a = await checkedDeal(shared);
+  const b = await room('home', shared, { repo: a.repo });
+  b.model.state.hold = true;
+  const other = b.ai.checkAll({ dealId: 'd1', deep: true });
+  await vi.waitFor(() => expect(b.model.state.held).toBeGreaterThan(0));
+  const [round] = roundsBegun(shared).slice(-1);
+  const stop = new AbortController();
+  const joined = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await vi.waitFor(() => expect(checkLines(shared).some((l) => l.member?.round === round && l.member.pc === 'office'))
+    .toBe(true));
+  stop.abort(new Error('The caller went away'));
+  expect(await joined).toEqual(STOPPED);
+  b.model.state.hold = false;
+  expect(val(await other).itemsInRound).toBe(ITEMS);
+  expect(linesOf(shared, 'left', round)).toEqual([]);
+  expect(linesOf(shared, 'abandoned', round)).toEqual([]);
+}, 30_000);
+
+it('the first pass joined the round on this PC: the stopped check leaves it to the first pass, which ends it',
+  async () => {
+    const shared = new Mem();
+    const a = await checkedDeal(shared);
+    const stop = new AbortController();
+    const check = heldCheck(a, stop);
+    await vi.waitFor(() => expect(a.model.state.held).toBe(1));
+    const [round] = roundsBegun(shared).slice(-1);
+    const pass = a.ai.firstPass('d1');
+    await pause(100);
+    stop.abort(new Error('The caller went away'));
+    expect(await check).toEqual(STOPPED);
+    a.model.state.hold = false;
+    expect((await pass).ok).toBe(true);
+    expect(linesOf(shared, 'left', round)).toEqual([]);
+    expect(linesOf(shared, 'abandoned', round)).toEqual([]);
+    expect(checkLines(shared).some((l) => l.done?.round === round)).toBe(true);
+  }, 30_000);
+
+it('a recheck of chosen items its caller stopped ends its round too', async () => {
+  const shared = new Mem();
+  const a = await checkedDeal(shared);
+  const after = countAfter(a);
+  const chosen = Array.from({ length: 40 }, (_, i) => `c${i + 1}`);
+  const stop = new AbortController();
+  let calls = 0;
+  const answer = a.svc.script;
+  a.svc.script = async (c) => {
+    calls += 1;
+    if (calls === 2) a.model.state.hold = true;
+    return answer(c);
+  };
+  const check = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', items: chosen }));
+  await vi.waitFor(() => expect(a.model.state.held).toBe(1));
+  const [round] = roundsBegun(shared).slice(-1);
+  after.on = true;
+  stop.abort(new Error('The caller went away'));
+  expect(await check).toEqual(STOPPED);
+  a.model.state.hold = false;
+  await pause(300);
+  expect(after.calls).toBe(0);
+  expect(linesOf(shared, 'abandoned', round)).toHaveLength(1);
+}, 30_000);
+
+it('a host stop leaves the round resumable, even when the caller stopped as well', async () => {
+  const shared = new Mem();
+  const stopping = new AbortController();
+  const a = await checkedDeal(shared, 'office', { stopping: stopping.signal });
+  const stop = new AbortController();
+  const check = heldCheck(a, stop);
+  await vi.waitFor(() => expect(a.model.state.held).toBe(1));
+  const [round] = roundsBegun(shared).slice(-1);
+  stopping.abort(new Error('The host is stopping'));
+  stop.abort(new Error('The caller went away'));
+  expect((await check).ok).toBe(false);
+  a.model.state.hold = false;
+  await a.ai.close();
+  expect(linesOf(shared, 'abandoned', round)).toEqual([]);
+  expect(linesOf(shared, 'left', round)).toHaveLength(1);
+}, 30_000);
+
+it('a check stopped while it waits behind another PC\'s round leaves nothing: that round goes on', async () => {
+  const shared = new Mem();
+  const a = await checkedDeal(shared);
+  const b = await room('home', shared, { repo: a.repo });
+  b.model.state.hold = true;
+  const quick = b.ai.checkAll({ dealId: 'd1', deep: false });
+  await vi.waitFor(() => expect(b.model.state.held).toBeGreaterThan(0));
+  const [round] = roundsBegun(shared).slice(-1);
+  const stop = new AbortController();
+  const deep = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await vi.waitFor(() => expect(checkLines(shared).some((l) => l.wanted)).toBe(true));
+  stop.abort(new Error('The caller went away'));
+  expect(await deep).toEqual(STOPPED);
+  b.model.state.hold = false;
+  expect((await quick).ok).toBe(true);
+  expect(checkLines(shared).some((l) => l.left || l.abandoned?.round === round)).toBe(false);
+}, 30_000);

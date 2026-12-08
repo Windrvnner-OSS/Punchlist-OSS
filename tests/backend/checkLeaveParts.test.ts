@@ -2,7 +2,10 @@
 // #2009: what decides whether a stopped check leaves its round. Only a round the check began, with no other user on
 // this PC in it, is left; a merge carries that on to the kept round; only the caller's stop counts, never the host's.
 import { expect, it } from 'vitest';
-import { latestOf, leaveIfStopped, mayLeave, stoppedByCaller } from '../../src/backend/checkLeave';
+import {
+  latestOf, leaveIfStopped, leaveStoppedRound, mayLeave, stoppedByCaller, type LeavePort, type RoundPart,
+} from '../../src/backend/checkLeave';
+import { Observer, view, type RLine } from '../../src/backend/rounds';
 import { withStopSignal } from '../../src/backend/signInToken';
 
 const part = (extra: object = {}) => ({ round: 'r_1', left: false, began: false, shared: false, ...extra });
@@ -47,4 +50,58 @@ it('a share that was not stopped, a host stop, or a round shared on this PC is n
   const shared = part({ began: true, shared: true });
   withStopSignal(stopped(), () => leaveIfStopped(shared, undefined));
   expect([going.left, hostStopped.left, shared.left]).toEqual([false, false, false]);
+});
+
+/** A round log holding one open round `r_1`, or one that has ended; a port that records what a leave writes. */
+function leavePort(st: RoundPart, ended = false) {
+  const plan = { id: 'r_1', kind: 'deep', by: 'office', docs: 'h', docList: [], block: 10, pieces: [] };
+  const lines = [{ plan }, ...(ended ? [{ abandoned: { round: 'r_1' } }] : [])] as unknown as RLine[];
+  const said: object[] = [];
+  const state = { current: st as RoundPart | undefined, afterLook: st as RoundPart | undefined, stopped: [] as object[] };
+  const port: LeavePort<RoundPart> = {
+    look: async () => {
+      state.current = state.afterLook;
+      return { v: view(lines), ob: new Observer(() => 0) };
+    },
+    say: async (_dealId, line) => { said.push(line); },
+    othersIn: () => false,
+    stopWatch: (_dealId, part) => { if (state.current === part) state.stopped.push(part); },
+    current: () => state.current,
+    me: 'office',
+  };
+  return { port, said, state };
+}
+
+const callerStopped = <T,>(run: () => T) => withStopSignal(stopped(), run);
+
+it('a stopped check leaves its open round: the left line, written off with no other PC, and no more watching',
+  async () => {
+    const st = part({ began: true });
+    const { port, said, state } = leavePort(st);
+    await callerStopped(() => leaveStoppedRound(port, 'd1', st, undefined));
+    expect(said).toEqual([{ left: { round: 'r_1', pc: 'office' } }, { abandoned: { round: 'r_1' } }]);
+    expect(state.stopped).toEqual([st]);
+  });
+
+it('a join that took this PC\'s place in the round while the leave looked is neither written off nor deleted',
+  async () => {
+    const st = part({ began: true });
+    const { port, said, state } = leavePort(st);
+    const joined = part();
+    state.afterLook = joined;
+    await callerStopped(() => leaveStoppedRound(port, 'd1', st, undefined));
+    expect(said).toEqual([]);
+    expect(state.stopped).toEqual([]);
+  });
+
+it('a round that has already ended, or a part the backend\'s close has taken, is not written to again', async () => {
+  const ended = part({ began: true });
+  const afterEnd = leavePort(ended, true);
+  await callerStopped(() => leaveStoppedRound(afterEnd.port, 'd1', ended, undefined));
+  const closed = part({ began: true });
+  const afterClose = leavePort(closed);
+  afterClose.state.current = undefined;
+  await callerStopped(() => leaveStoppedRound(afterClose.port, 'd1', closed, undefined));
+  expect([afterEnd.said, afterClose.said]).toEqual([[], []]);
+  expect(afterEnd.state.stopped).toEqual([ended]);
 });

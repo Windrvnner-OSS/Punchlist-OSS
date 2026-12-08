@@ -5421,7 +5421,6 @@ export function nodeAi(o: AiOptions) {
       };
       await say(dealId, { plan: def });
       const made = (await look(dealId)).v.rounds.get(id); if (made) await join(dealId, made);   // a member at once, so no PC (this one included) takes the round for one nobody is in
-      if (made) markBegan(mine.get(dealId), made);
       return { round: id };
     } catch (e) { await say(dealId, { abandoned: { round: id } }).catch(() => undefined); throw e; }
     finally { clearInterval(timer); preparing.delete(id); }
@@ -5580,6 +5579,7 @@ export function nodeAi(o: AiOptions) {
     keepNote, endedNow, mineOf: (dealId) => mine.get(dealId)!, waitDone: (dealId) => waitingOn.delete(dealId),
     waitFor: (dealId, by) => waitingOn.set(dealId, someone(by, [whoAmI().who, by.who])),
     messages: { notStarted: NOT_STARTED, couldNot: COULD_NOT, nothingToCheck: nothingToCheckMessage },
+    began: (dealId, roundId) => markBegan(mine.get(dealId), roundId),
     shareEnded: (st) => leaveIfStopped(st, o.stopping),
   };
   /** how a check its caller stopped leaves the round it began (checkLeave.ts, #2009) */
