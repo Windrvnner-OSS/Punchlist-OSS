@@ -14,8 +14,6 @@ export interface CheckOwnership {
   join(roundId: string, stopped: () => void, owner?: AbortSignal): void;
   /** the command that stopped waiting for its own reasons: a round with no owner left carries on by itself */
   finish(stop: AbortSignal): void;
-  /** the round `from` was merged into `to`: its owners wait on `to`, and its work ends with `to`'s */
-  merge(from: string, to: string, stopped: () => void): void;
   /** whether the round's owners have all been stopped, so the work on it has ended */
   stopped(roundId: string): boolean;
   /** the round is over: no entry is kept */
@@ -41,11 +39,6 @@ export function checkOwnership(host: AbortSignal | undefined): CheckOwnership {
     join: (roundId, stopped, owner) => entryFor(roundId, stopped).join(owner),
     finish(stop) {
       for (const work of rounds.values()) work.finish(stop);
-    },
-    merge(from, to, stopped) {
-      const gone = rounds.get(from);
-      rounds.delete(from);
-      if (gone) entryFor(to, stopped).absorb(gone);
     },
     stopped: (roundId) => !!rounds.get(roundId)?.signal.aborted,
     drop(roundId) {

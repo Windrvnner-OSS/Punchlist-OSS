@@ -66,24 +66,6 @@ it('ends at once when it is joined by an owner that has already stopped', () => 
   expect((work.signal.reason as Error).message).toBe('already');
 });
 
-it('absorbs the owners of work merged into it, adopted when either was', () => {
-  const kept = new WorkOwners();
-  const other = new WorkOwners();
-  const [a, b] = [owner(), owner()];
-  kept.join(a.signal);
-  other.join(b.signal);
-  kept.absorb(other);
-  a.abort(new Error('a'));
-  expect(kept.signal.aborted).toBe(false);
-  b.abort(new Error('b'));
-  expect(kept.signal.aborted).toBe(true);
-  const app = new WorkOwners();
-  app.join(undefined);
-  const mine = new WorkOwners();
-  mine.absorb(app);
-  expect(mine.adopted).toBe(true);
-});
-
 it('holds no listener on a stopped owner after it finished or the work ended', () => {
   const work = new WorkOwners();
   const a = owner();

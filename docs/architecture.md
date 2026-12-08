@@ -315,7 +315,7 @@ stopped command's model calls end instead of running to their limit.
   unresolved phrasing run) is owned by the commands waiting on it (`WorkOwners`, `src/backend/workOwners.ts`). It ends
   when the last of them is stopped, and goes on while another still waits; a caller's own stop always ends its own wait
   at once (`waitUnlessStopped`, `untilStopped`). Finished results are kept. A check round is owned per round
-  (`checkOwnership.ts`): when its last owner is stopped, this PC's batch ends, writes `left` (and `abandoned` when no
+  (`checkOwnership.ts`; a round that ends for an older one drops its owners, and its commands join the older round as its owners): when its last owner is stopped, this PC's batch ends, writes `left` (and `abandoned` when no
   other PC is in the round) and stops watching; other PCs take its pieces as for any PC that left. A command that
   asked for a check waiting behind another round withdraws it (`unwanted`). Shared reads run through `store.shared`
   with their owners' stop (`sharedRead.ts`); their sign-in wait is the host's, so a refused token still waits for its
@@ -701,17 +701,15 @@ sampled item's later line replaces its pass.
 A deep check skips the look and has the standard model judge every item.
 A recheck of chosen items is a round of its own kind, `items`: its pieces are the chosen items at `check` (an item
 with a finding contributes that finding), so it skips the look and the spot check as a deep check does. It is never the
-check of everything: it serves no request and no round serves it, it never merges with another round, it writes no
+check of everything: it serves no request and no round serves it, it never ends for another round, it writes no
 full-check line, leaves out the documents of its `done` line, and `leftOf` skips it, so the last check, its date, the
 offer to check in depth and what the last check left out stay as they were. It waits behind any open round without
 leaving a `wanted` line.
-A merged check's held batch is dropped once a recheck began after that check (`recheckedSince`), so it cannot replace
-the recheck's results, even while that check is still running: its remaining results are not written, as when a later
-full check supersedes it (#795). A finding the recheck raises is set against earlier responses on its own: no
+A finding the recheck raises is set against earlier responses on its own: no
 other finding is marked and no mark owed is paid. Chosen items with nothing left to read (a deleted finding) are
 refused before any line is written.
 
-Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Two PCs that open a round of the same kind while out of sync merge them into the round with the lower id; a batch still running in the merged round writes its results for the kept round, even once that has ended, unless a later round has begun.
+Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Rounds never combine. Every look, a PC whose round has an older open round of the same kind (the lower round id, a recheck of chosen items never counting) ends its own with `abandoned` naming the older one, and the commands waiting on it join the older one as its owners; what the ended round wrote stays in the log, and a batch still out in it writes nothing more.
 
 New documents or responses go to the fast model, which says what they could change (and, for the latest drafts among
 new documents, describes them in the same reply), with the standard model confirming any doubts, before a finding is

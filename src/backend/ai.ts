@@ -153,10 +153,9 @@ import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } fro
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
   findingIdFor, docsHash, isItem,
-  itemOf, findingOf, counts, keptRound, resultGroups, Observer,
+  itemOf, findingOf, counts, Observer,
   type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem,
 } from './rounds';
-import { isLatestCheck, recheckedSince } from './checkOrder';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, collectOwnBatch, finishHandfuls, groupOwnChunks, indexedOwnDocs, isWideOwn, markCutItems,
@@ -2503,14 +2502,23 @@ export function nodeAi(o: AiOptions) {
    * of two lines on the same item, the one that counts is the same on every PC (see `counts`), so a late duplicate
    * changes nothing unless it carries an effect.
    */
-  const keep = (latest: Map<string, CheckLine>, l: CheckLine, group: (id?: string) => string | undefined = (id) => id) => { if (!l.item || !l.result) return; const cur = latest.get(l.item); latest.set(l.item, cur && cur.round && group(cur.round) === group(l.round) ? counts(cur, l, (y) => y.result === 'finding') : l); };
+  const keep = (latest: Map<string, CheckLine>, l: CheckLine) => {
+    if (!l.item || !l.result) return;
+    const cur = latest.get(l.item);
+    const sameRound = cur && cur.round && cur.round === l.round;
+    latest.set(l.item, sameRound ? counts(cur, l, (y) => y.result === 'finding') : l);
+  };
   /** the latest outcome of each item, and the items of the last run that got to the end */
   async function outcomes(dealId: string, all?: CheckLine[]) {
     const latest = new Map<string, CheckLine>(); let done: string[] | undefined; let known: string[] | undefined; let full: (FullCheck & { at: string; round?: string }) | undefined;
     const rows = all ?? await lines(dealId);
-    const group = resultGroups(rows);
     let fullPc: string | undefined;
-    for (const l of rows) { if (l.full) { if (!(full && l.full.round && full.round === l.full.round && (fullPc ?? '') <= (l.pc ?? ''))) { full = { ...l.full, at: l.full.done ?? l.at }; fullPc = l.pc; } } else if (l.done) { done = l.done.items; known = l.done.docs ?? known; } else keep(latest, l, group); }
+    for (const l of rows) {
+      if (l.full) {
+        const kept = full && l.full.round && full.round === l.full.round && (fullPc ?? '') <= (l.pc ?? '');
+        if (!kept) { full = { ...l.full, at: l.full.done ?? l.at }; fullPc = l.pc; }
+      } else if (l.done) { done = l.done.items; known = l.done.docs ?? known; } else keep(latest, l);
+    }
     return { latest, done, known, full };
   }
   const gapsOf = (latest: Map<string, CheckLine>, done: string[] | undefined) => (done ?? [...latest.keys()]).map((id) => latest.get(id)).filter((l): l is CheckLine => l?.result === 'gap').map((l) => ({ title: l.text ?? '' }));
@@ -3772,7 +3780,14 @@ export function nodeAi(o: AiOptions) {
     let m: Awaited<ReturnType<typeof models>>; let latest: Map<string, CheckLine>; let done: string[] | undefined; let known: string[] | undefined;
     let everChecked = false;
     let prior = new Map<string, CheckLine>();
-    try { m = await models(); const all = await lines(dealId); const was = await outcomes(dealId, all); ({ latest, done, known } = was); everChecked = !!was.full; prior = round ? (await outcomes(dealId, all.filter((l) => !(l.round && round.ids.has(l.round))))).latest : latest; } catch (e) { return failure(e, 'The check could not start'); }
+    try {
+      m = await models();
+      const all = await lines(dealId);
+      const was = await outcomes(dealId, all);
+      ({ latest, done, known } = was);
+      everChecked = !!was.full;
+      prior = round ? (await outcomes(dealId, all.filter((l) => l.round !== round.def.id))).latest : latest;
+    } catch (e) { return failure(e, 'The check could not start'); }
     // An item whose id has changed but whose wording has not (the checklist was brought in again) is the same item. What was
     // recorded under the old id is carried to the new one, without asking anything, so that it is not checked again and
     // cannot raise its finding a second time. Only an old id that is no longer on the list is carried from.
@@ -3872,7 +3887,7 @@ export function nodeAi(o: AiOptions) {
       const fixed = round ? findingIdFor(dealId, round.def.docs, it.id) : undefined;
       if (fixed) {
         const mine = latest.get(it.id);
-        if (mine?.result === 'finding' && mine.finding && mine.round && round!.ids.has(mine.round)) {
+        if (mine?.result === 'finding' && mine.finding && mine.round && round!.def.id === mine.round) {
           return note(it, 'finding', mine.finding);
         }
         const had = checkedRecords(await settled(() => o.repo.get('finding', fixed)));
@@ -4854,10 +4869,9 @@ export function nodeAi(o: AiOptions) {
         const read = new Set<string>();
         const latest = new Map<string, CheckLine>();
         let done: string[] | undefined;
-        const group = resultGroups(all);
         for (const line of all) {
           if (line.item) {
-            keep(latest, line, group);
+            keep(latest, line);
             if (line.result && line.result !== 'unsettled') {
               for (const id of line.docs ?? []) read.add(id);
             }
@@ -4901,8 +4915,7 @@ export function nodeAi(o: AiOptions) {
     checklist: unreadChecks(async (dealId: string): Promise<Result<ChecklistRow[]>> => {
         const latest = new Map<string, CheckLine>(); let done: string[] | undefined;
         const all = await lines(dealId);
-        const group = resultGroups(all);
-        for (const l of all) { if (l.item) keep(latest, l, group); else if (l.done) done = l.done.items; }
+        for (const l of all) { if (l.item) keep(latest, l); else if (l.done) done = l.done.items; }
         const recs = o.docs.records(dealId); const name = new Map(recs.map((r) => [r.docId, r.name]));
         // a document the service rejected on every try, or whose file would not open, was given but not read (#1661)
         const unreadable = new Set(recs.filter((r) => unreadableMark(r)).map((r) => r.docId));
@@ -5069,8 +5082,6 @@ export function nodeAi(o: AiOptions) {
     /** what the last failed share said, kept for the check's refusal when this PC leaves */
     lastCause?: string;
     left: boolean;
-    /** this round was merged into another: the entry, and the epoch, this PC went on with there (#795) */
-    merged?: { st: Mine; epoch: number };
   }
   const mine = new Map<string, Mine>();
   /** who owns this PC's work on each round: the commands waiting on it, or the app (#2009) */
@@ -5081,17 +5092,6 @@ export function nodeAi(o: AiOptions) {
   const halted = () => closing || !!o.stopping?.aborted;
   /** how a check ends now: its request stopped, or the backend is closing or stopping; nothing to go on (#2009) */
   const endedNow = () => stoppedNow() ?? (halted() ? refusedClosing() : undefined);
-  /** this PC's own heartbeat, to tell a sleep from a long wait on the model: when it last beat, and last woke */
-  const awake = { beat: nowMs(), woke: Number.NEGATIVE_INFINITY };
-  /** a beat; a gap longer than a lapse since the last one was a sleep */
-  function beat() {
-    const now = nowMs();
-    if (now - awake.beat > T.lapse) awake.woke = now;
-    awake.beat = now;
-    return now;
-  }
-  const heart = setInterval(beat, T.watch);
-  (heart as { unref?: () => void }).unref?.();
   const preparing = new Set<string>();                                           // openings this PC is preparing now
   const background = new Set<Promise<unknown>>();
   // #2009: background work ends with the host
@@ -5223,44 +5223,12 @@ export function nodeAi(o: AiOptions) {
     }
     await say(dealId, { verified: { round: R.def.id, stage: nd === 'fast' ? 'fast' : 'standard', findings: [{ finding: f.id, stands: v ? v.stands : null, marked }] } });
   }
-  /**
-   * Before anything from a batch is written: has this PC slept, or rejoined, since it took the batch? A merge of its
-   * round into another is neither: the batch's lines count for the kept round, so they are written (#795).
-   */
-  async function guard(dealId: string, took: Mine, epoch: number, takenAt: number) {
-    const { st, want } = followMerges(took, epoch);
-    if (closing || st.left) throw STALE;                   // this PC has left the round (it closed, or gave up)
-    if (mine.get(dealId) !== st) {                         // the round has ended, or this PC has moved on from it
-      // it slept since it took the batch (it no longer renews there), or a later round began
-      beat();
-      const slept = awake.woke > takenAt;
-      if (took === st || slept || st.epoch !== want || !await lastRound(dealId, st.round)) throw STALE;
-      return;
-    }
-    if (nowMs() - st.lastRenew > T.lapse) { st.epoch++; st.rejoin = true; }
-    if (st.epoch !== want) throw STALE;
-  }
-  /** the entry a batch's lines now count for, through any merges since it was taken, and the epoch it must have */
-  function followMerges(took: Mine, epoch: number) {
-    let st = took;
-    let want = epoch;
-    for (; st.merged; st = st.merged.st) {
-      if (st.epoch !== want) throw STALE;                  // it slept, or rejoined, before the merge
-      want = st.merged.epoch;
-    }
-    return { st, want };
-  }
-  /**
-   * Whether the round a merged batch's lines count for, once it has ended, is still the deal's latest: the batch is
-   * written then, and not once a later round has begun, whose results it would otherwise take the place of (#795).
-   */
-  async function lastRound(dealId: string, roundId: string) {
-    const roundView = view(await lines(dealId));
-    const kept = keptRound(roundView, roundId);
-    // an opening of a recheck of chosen items does not stand in the way of another check's batch (#1739)
-    const waiting = ([id, op]: [string, { ended: boolean; kind: RoundKind }]) => !op.ended && !roundView.rounds.has(id);
-    const opening = [...roundView.openings].some((entry) => waiting(entry) && entry[1].kind !== 'items');
-    return !!kept && !opening && isLatestCheck(roundView, kept.def.id) && !recheckedSince(roundView, kept.def.id);
+  /** Before anything from a batch is written: has this PC slept, or rejoined, since it took the batch? */
+  function guard(dealId: string, took: Mine, epoch: number) {
+    if (closing || took.left) throw STALE;                 // this PC has left the round (it closed, or gave up)
+    if (mine.get(dealId) !== took) throw STALE;            // the round has ended, or this PC has moved on from it
+    if (nowMs() - took.lastRenew > T.lapse) { took.epoch++; took.rejoin = true; }
+    if (took.epoch !== epoch) throw STALE;
   }
   /** say this PC is still in the round; after a gap longer than a lapse (it slept) that is a new epoch */
   async function renew(dealId: string, R: RoundState) {
@@ -5280,19 +5248,11 @@ export function nodeAi(o: AiOptions) {
     ownership.join(R.def.id, leaveOnStop(dealId, R.def.id), owner);
   }
   const leaveOnStop = (dealId: string, roundId: string) => () => { if (!halted()) void leaveRound(dealId, roundId); };
-  /** #2009: this PC moves on from the round `st` was in: merged into R, its owners wait on R; else it is over */
-  function moveOwnership(dealId: string, st: Mine, R: RoundState, merged: boolean) {
-    if (st.round === R.def.id) return;
-    if (merged) ownership.merge(st.round, R.def.id, leaveOnStop(dealId, R.def.id));
-    else ownership.drop(st.round);
-  }
-  /** this PC in round R; `merged`: the round it was in has just been merged into R, which `R.ids` may not show yet */
-  async function join(dealId: string, R: RoundState, merged = false, owner?: AbortSignal) {
+  /** this PC in round R */
+  async function join(dealId: string, R: RoundState, owner?: AbortSignal) {
     if (halted()) return;
     const st = mine.get(dealId);
-    // a merge moves the owners the round had (`moveOwnership`); it adds none, and a watcher's merge adopts nothing
-    const moved = !!st && st.round !== R.def.id && (merged || R.ids.has(st.round));
-    if (!moved || owner) ownRound(dealId, R, owner);
+    ownRound(dealId, R, owner);
     if (owner) leftHere.delete(R.def.id);
     if (st && st.round === R.def.id && !st.left) { if (st.rejoin) await renew(dealId, R); return; }
     if (st?.timer) clearInterval(st.timer);
@@ -5301,9 +5261,8 @@ export function nodeAi(o: AiOptions) {
       round: R.def.id, epoch: (st?.epoch ?? 0) + 1, lastRenew: nowMs(), rejoin: true,
       timer: null, running: null, ticking: false, tries: 0, left: false,
     };
-    if (moved) linkMerged(st, next);
     mine.set(dealId, next);
-    if (st) moveOwnership(dealId, st, R, moved);
+    if (st && st.round !== R.def.id) ownership.drop(st.round);          // #2009: that round's work here is over
     await renew(dealId, R);
     if (mine.get(dealId) !== next) return;
     // a stop that came while this PC was joining left nothing to leave then (`leaveRound`): leave now
@@ -5312,16 +5271,10 @@ export function nodeAi(o: AiOptions) {
     (timer as { unref?: () => void }).unref?.();
     next.timer = timer;
   }
-  /**
-   * A batch still out in a round merged into another writes there (#795), unless this PC slept first: then that is a
-   * new epoch, as `renew` would make it, and the batch is stale.
-   */
-  function linkMerged(st: Mine, next: Mine) {
-    if (nowMs() - st.lastRenew > T.lapse) st.epoch++;
-    st.merged = { st: next, epoch: next.epoch };
-  }
-  function stopWatch(dealId: string) {
+  /** this PC stops watching `roundId`: nothing happens when it has moved on to another round meanwhile */
+  function stopWatch(dealId: string, roundId: string) {
     const st = mine.get(dealId);
+    if (st?.round !== roundId) return;
     if (st?.timer) clearInterval(st.timer);
     if (st) ownership.drop(st.round);
     mine.delete(dealId);
@@ -5346,7 +5299,7 @@ export function nodeAi(o: AiOptions) {
       const rejoined = mine.get(dealId) !== st;
       if (R && !R.end && !rejoined && !othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: roundId } });
     } catch (e) { keptFailure('leaving a check round', roundId, e); }
-    if (mine.get(dealId) === st) stopWatch(dealId);
+    if (mine.get(dealId) === st) stopWatch(dealId, st.round);       // not an entry a command made by rejoining
   }
   /** This PC's share of a round: batch after batch of what it owns, until it owns nothing undone. Runs in the deal's lane. */
   async function share(dealId: string, roundId: string, foreground = true): Promise<'done' | 'ended' | 'out'> {
@@ -5355,17 +5308,14 @@ export function nodeAi(o: AiOptions) {
     return ownership.run(roundId, () => withSignInCap(T.giveUp, () => shareRun(dealId, roundId, foreground)));
   }
   async function shareRun(dealId: string, roundId: string, foreground: boolean): Promise<'done' | 'ended' | 'out'> {
-    // Reopen when a merge changes the pieces. A background run then rereads both the deal and checklist.
     let x: Ctx | undefined;
-    let xFor = -1;
     while (!halted()) {
-      // Account for a wake before reading the batch's view of the round (#823).
-      const takenAt = beat();
       const { v, ob, touch } = await look(dealId); const R = v.rounds.get(roundId); if (!R || R.end) return 'ended';
       const st = mine.get(dealId); if (!st || st.round !== roundId || st.left) return 'ended';
       if (st.rejoin) await renew(dealId, R);
       if (!touch && outTooLong() && othersIn(dealId, R, ob)) return 'out';
       const { facts, todo, owners } = myWork(dealId, v, R, ob);
+      if (await yieldToOlder(dealId, v, ob, R)) return 'ended';       // the work goes on in the older round
       if (!todo.length) {
         await finishIfDone(dealId, v, R, foreground);
         return 'done';
@@ -5374,11 +5324,10 @@ export function nodeAi(o: AiOptions) {
       await claim(dealId, units);
       const epoch = st.epoch;
       try {
-        if (!x || xFor !== R.pieces.length) {
+        if (!x) {
           x = checkedRecords(await settled(() => open(dealId, R, foreground)));
-          xFor = R.pieces.length;
         }
-        guards.set(dealId, () => guard(dealId, st, epoch, takenAt));
+        guards.set(dealId, async () => guard(dealId, st, epoch));
         await runBatch(dealId, R, ts, x, facts);
         serviceAnswered(st);
       } catch (e) { if (e !== STALE) throw e; }
@@ -5454,26 +5403,19 @@ export function nodeAi(o: AiOptions) {
     st.ticking = true;
     try {
       const { v, ob, touch } = await look(dealId); const R = v.rounds.get(st.round); if (!R) return;
-      if (R.end?.kind === 'merged') {
-        const W = v.rounds.get(R.end.into);
-        if (W && !W.end) await join(dealId, W, true);
-        else stopWatch(dealId);
-        return;
-      }
-      if (R.end) { stopWatch(dealId); afterEnd(dealId, v, R, ob); return; }
+      if (R.end) { stopWatch(dealId, R.def.id); afterEnd(dealId, v, R, ob); return; }
       if (st.left) return;                                                      // `leaveRound` is ending it (#2009)
       if (st.rejoin || nowMs() - st.lastRenew >= T.renew) await renew(dealId, R);
-      // two rounds of the same kind open at once: the lower id is kept, and this one is merged into it, its own pieces with it
-      const sameKind = (y: RoundState) => y.def.kind === R.def.kind && R.def.kind !== 'items';   // rechecks never merge
-      const W = openRounds(v).find((y) => y !== R && sameKind(y) && y.def.id < R.def.id);
-      if (W && (R.def.by === me || !ob.live(R.def.by, T.lapse))) {
-        const extra = R.pieces.filter((p) => !W.pieces.some((q) => q.key === p.key));
-        await say(dealId, { merged: { round: R.def.id, into: W.def.id, extra } });
-        await join(dealId, W, true);
+      if (await yieldToOlder(dealId, v, ob, R)) return;
+      // a round no member that holds its documents can work, for a lapse, is abandoned
+      if (!ownersIn(dealId, R, ob).length) {
+        st.noOwnerSince ??= nowMs();
+        if (nowMs() - st.noOwnerSince >= T.lapse) {
+          await say(dealId, { abandoned: { round: R.def.id } });
+          stopWatch(dealId, R.def.id);
+        }
         return;
       }
-      // a round no member that holds its documents can work, for a lapse, is abandoned
-      if (!ownersIn(dealId, R, ob).length) { st.noOwnerSince ??= nowMs(); if (nowMs() - st.noOwnerSince >= T.lapse) { await say(dealId, { abandoned: { round: R.def.id } }); stopWatch(dealId); } return; }
       st.noOwnerSince = undefined;
       if (await finishIfDone(dealId, v, R, false)) return;
       if (st.running || (st.nextTry && nowMs() < st.nextTry) || (!touch && outTooLong())) return;
@@ -5567,7 +5509,9 @@ export function nodeAi(o: AiOptions) {
   /** What a person who asked is told when the round has ended. */
   async function summaryOf(dealId: string, v: View, R: RoundState): Promise<CheckSummary> {
     // two PCs may both write `full` for a round: the one that counts is the same on every PC, as for any line written twice
-    const t = tally(dealId, R, factsOf(v, R)); const full = (v.lines as CheckLine[]).filter((l) => l.full && l.full.round && R.ids.has(l.full.round)).reduce<CheckLine | undefined>((a, l) => (!a || (l.pc ?? '') < (a.pc ?? '') ? l : a), undefined);
+    const t = tally(dealId, R, factsOf(v, R));
+    const full = (v.lines as CheckLine[]).filter((l) => l.full && l.full.round === R.def.id)
+      .reduce<CheckLine | undefined>((a, l) => (!a || (l.pc ?? '') < (a.pc ?? '') ? l : a), undefined);
     const kind = R.def.kind === 'deep' ? 'deep' : 'quick';
     const unread = full ? [] : o.docs.unread?.(dealId) ?? [];                      // what kept it from being complete, when that was a closed folder
     const sampleArg = t.sample ? { sample: t.sample } : {};
@@ -5591,16 +5535,53 @@ export function nodeAi(o: AiOptions) {
   }
   /** a `wanted` is met by a round of a kind that serves it, started after it was written */
   const met = (v: View, w: View['wanted'][number]) => [...v.rounds.values()].some((r) => r.n > w.n && serves(r.def.kind, w.kind));
-  /** a live opening or open round of the same kind as `id`'s, with a lower id: the one to join instead */
+  /**
+   * An open round of the same kind, or a lower-id opening of it, that appeared while a check was preparing: the one it
+   * joins instead of planning its own. Nothing is combined: this check has written no round yet.
+   */
   const rivalOf = (dealId: string, v: View, ob: Observer, kind: RoundKind, id: string, known: Set<string>) => {
     // a recheck of chosen items is never the same work as another: the items differ (#1739)
     if (kind === 'items') return undefined;
-    for (const R of openRounds(v)) if (R.def.kind === kind && R.def.id < id && liveIn(dealId, R, ob).length) return R.def.id;
+    for (const R of openRounds(v)) if (R.def.kind === kind && liveIn(dealId, R, ob).length) return R.def.id;
     for (const [oid, op] of v.openings) if (!op.ended && !v.rounds.has(oid) && op.kind === kind && oid < id && op.by !== me && ob.live(op.by, T.lapse)) return oid;
-    // one opened by another PC at the same time as this one, already ended by its round line or its `done`: it did what this one is preparing to do
-    for (const [oid, op] of v.openings) if (!known.has(oid) && op.kind === kind && oid < id && op.by !== me && (v.rounds.has(oid) || v.lines.some((l) => l.done?.opening === oid))) return oid;
+    // one opened by another PC at the same time as this one that has already ended, by its round line or its `done`:
+    // it did what this one is preparing to do
+    for (const [oid, op] of v.openings) {
+      const ended = v.rounds.has(oid) || v.lines.some((l) => l.done?.opening === oid);
+      if (!known.has(oid) && op.kind === kind && oid < id && op.by !== me && ended) return oid;
+    }
     return undefined;
   };
+  /**
+   * Two rounds of one kind open at once (a recheck of chosen items never counts): the older, by round id, goes on, and
+   * the newer ends here, written as `abandoned` with `to`. This PC's waiting commands ask again and join the older one
+   * as its owners; nothing moves between the rounds and nothing is combined (#2009). What the newer round had written
+   * stays in the log; a batch still out in it writes nothing more (`guard`). True when this PC's round ended.
+   */
+  async function yieldToOlder(dealId: string, v: View, ob: Observer, R: RoundState) {
+    if (R.def.kind === 'items') return false;
+    const olderOpen = (y: RoundState) =>
+      y.def.kind === R.def.kind && y.def.id < R.def.id && liveIn(dealId, y, ob).length;
+    const older = openRounds(v).find(olderOpen);
+    if (!older || !(R.def.by === me || !ob.live(R.def.by, T.lapse))) return false;
+    if (mine.get(dealId)?.round !== R.def.id) return false;            // this PC has moved on from the round meanwhile
+    await say(dealId, { abandoned: { round: R.def.id, to: older.def.id } });
+    yielded.add(R.def.id);
+    stopWatch(dealId, R.def.id);
+    // a first pass nobody waits on goes on in the older round, with the documents it did not cover, as after any round;
+    // a first pass call that waits on it follows by itself
+    if (R.def.kind === 'first' && !passing.has(dealId)) later(() => entries.firstPass(dealId));
+    return true;
+  }
+  /** the rounds this PC ended for an older one: the first pass that waits on one goes on in the older round */
+  const yielded = new Set<string>();
+  /** the deals a first pass call is running on now: it follows a yield itself */
+  const passing = new Set<string>();
+  /** the deal's open round: the one this PC is in, else the oldest, so a PC never moves between open rounds (#2009) */
+  function ownOpenRound(dealId: string, v: View) {
+    const open = openRounds(v).filter((r) => !r.end);
+    return open.find((r) => r.def.id === mine.get(dealId)?.round) ?? open[0];
+  }
   /** Arrivals named during screening, and targets the agent must look at when screening could not answer. */
   async function affectedPieces(dealId: string, x: Ctx, marked: string[]) {
     const settledItems = x.list.filter((it) => !x.hasFinding(it) && x.why(it) !== 'new' && !!x.latest.get(it.id));
@@ -5710,8 +5691,14 @@ export function nodeAi(o: AiOptions) {
     dealId: string, kind: RoundKind, given?: { x: Ctx; n: number }, chosen?: string[],
   ): Promise<{ round?: string; yielded?: string; empty?: true; mine?: boolean; busy?: true }> {
     // taking its turn in the lane, it looks once more: a round or an opening that appeared meanwhile is for the caller to join or wait on
-    let known: Set<string>;                                                        // the openings this PC had seen when it began: any other is one opened at the same time
-    { const { v, ob } = await look(dealId); await buryDead(dealId, v, ob); if (openRounds(v).some((r) => !r.end) || liveOpening(v)) return { busy: true }; known = new Set(v.openings.keys()); }
+    // the openings this PC had seen when it began: any other was opened at the same time as its own
+    let known: Set<string>;
+    {
+      const { v, ob } = await look(dealId);
+      await buryDead(dealId, v, ob);
+      if (openRounds(v).some((r) => !r.end) || liveOpening(v)) return { busy: true };
+      known = new Set(v.openings.keys());
+    }
     if (given && (seen.get(dealId) ?? 0) !== given.n) given = undefined;          // the state read earlier is used only if nothing has been written since
     // a first pass with nothing to do (no document has arrived, no item is new or touched, nothing is owed) writes nothing at all
     if (kind === 'first') {
@@ -5730,7 +5717,10 @@ export function nodeAi(o: AiOptions) {
       // An opening can outlive close while its model call is in flight (#1609).
       if (halted()) throw STALE;
       const rival = rivalOf(dealId, v, ob, kind, id, known);
-      if (rival) { await say(dealId, { merged: { round: id, into: rival, extra: [] } }); return { yielded: rival, mine: pieces.length > 0 }; }
+      if (rival) {
+        await say(dealId, { abandoned: { round: id } });
+        return { yielded: rival, mine: pieces.length > 0 };
+      }
       if (!pieces.length && !marked.length) {
         // a recheck of chosen items covers no documents: it leaves them out of its `done` line (#1739)
         const covered = kind === 'items' ? {} : { docs: x.here };
@@ -5756,7 +5746,7 @@ export function nodeAi(o: AiOptions) {
       if (stoppedNow()) throw stopCut(undefined, currentStopSignal()?.reason);
       // a member at once, so no PC (this one included) takes the round for one nobody is in
       const made = (await look(dealId)).v.rounds.get(id);
-      if (made) await join(dealId, made, false, ownership.ownerStop());
+      if (made) await join(dealId, made, ownership.ownerStop());
       return { round: id };
     } catch (e) {
       await say(dealId, { abandoned: { round: id } }).catch((again) => keptFailure(WRITE_OFF_FAILED, id, again));
@@ -5766,7 +5756,9 @@ export function nodeAi(o: AiOptions) {
   }
   /** the result of a first pass, from the log as it stands: what this call wrote (lines after `since`), and the gaps and unsettled items as they are */
   async function passResult(dealId: string, R: RoundState | undefined, elsewhere?: string, since = 0) {
-    const all = await lines(dealId); const { latest, done } = await outcomes(dealId, all); const ids = R?.ids ?? new Set<string>();
+    const all = await lines(dealId);
+    const { latest, done } = await outcomes(dealId, all);
+    const ids = new Set(R ? [R.def.id] : []);
     const ours = all.filter((l) => (l.n ?? 0) > since && l.pc === me);
     const written = [...new Set(ours.flatMap((l) => (l.item && l.result === 'finding' && l.finding && l.round && ids.has(l.round) && l.finding === findingIdFor(dealId, R!.def.docs, l.item) ? [l.finding] : [])))];
     const marked = [...new Set([...ours.flatMap((l) => (l.plan && ids.has(l.plan.id) ? l.plan.marked ?? [] : [])), ...ours.flatMap((l) => (l.verified && ids.has(l.verified.round) ? l.verified.findings.filter((x) => x.marked).map((x) => x.finding) : []))])];
@@ -5804,6 +5796,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function pass(dealId: string) {
     indexed.add(dealId);
+    passing.add(dealId);
     return logged('firstPass', dealId, async () => {
       const c0 = await open(dealId); if (!c0.ok) return c0; const n0 = seen.get(dealId) ?? 0; if (!c0.value.recs.length || (!c0.value.list.length && !c0.value.findings.length)) return ok({ written: [] as string[], gaps: [] as { title: string }[], unsettled: [] as string[], marked: [] as string[] });
       let first = true;                                                          // the state read at the start is used to prepare, unless the pass has had to wait
@@ -5821,8 +5814,12 @@ export function nodeAi(o: AiOptions) {
         // itself, is not written off here
         const resume = (R: RoundState) => holds(dealId, R);
         const { v, ob } = await look(dealId); await buryDead(dealId, v, ob, resume);
-        let R = openRounds(v).find((r) => !r.end);
-        if (R && !liveIn(dealId, R, ob).some((pc) => pc !== me) && !resume(R)) { await say(dealId, { abandoned: { round: R.def.id } }); if (mine.get(dealId)?.round === R.def.id) stopWatch(dealId); R = undefined; }
+        let R: RoundState | undefined = ownOpenRound(dealId, v);
+        if (R && !liveIn(dealId, R, ob).some((pc) => pc !== me) && !resume(R)) {
+          await say(dealId, { abandoned: { round: R.def.id } });
+          stopWatch(dealId, R.def.id);
+          R = undefined;
+        }
         // a recheck of chosen items is no first pass: the first pass goes on once it ends (#1739)
         if (R?.def.kind === 'items') { await sleep(poll); continue; }
         if (R) {
@@ -5830,6 +5827,7 @@ export function nodeAi(o: AiOptions) {
           const mineNow = o.docs.records(dealId).map((r) => r.docId); if (mineNow.some((id) => !R.def.docList.includes(id))) await say(dealId, { due: { round: R.def.id, by: me, docs: docsHash(mineNow) } });
           const refused = await shareOrRefuse(dealId, R.def.id);
           if (refused) return refused;
+          if (yielded.has(R.def.id)) continue;
           const elsewhere = R.def.by !== me ? R.def.label ?? 'another PC' : undefined;
           if (await doneShort(dealId, R)) {
             keepEarlier(before, await passResult(dealId, R, elsewhere, since), elsewhere);
@@ -5851,9 +5849,10 @@ export function nodeAi(o: AiOptions) {
         const R2 = (await look(dealId)).v.rounds.get(b.round!)!;
         const refused = await shareOrRefuse(dealId, R2.def.id);
         if (refused) return refused;
+        if (yielded.has(R2.def.id)) continue;
         return result(R2);
       } });
-    });
+    }).finally(() => passing.delete(dealId));
   }
   /**
    * Loose ends on the deals this PC has, while the app is open: a checklist round that every PC in it has left or
@@ -5917,8 +5916,8 @@ export function nodeAi(o: AiOptions) {
   };
   /** how a check finds its round and works its share (checkRoundJoin.ts) */
   const rounds: CheckRoundPort<Ctx, Mine> = {
-    look, buryDead, holds, liveOpening, begin,
-    join: (dealId, R) => join(dealId, R, false, ownership.ownerStop()),
+    look, buryDead, holds, ownOpenRound, liveOpening, begin,
+    join: (dealId, R) => join(dealId, R, ownership.ownerStop()),
     inLane, share, failedShare, say, me, whoAmI, poll, outTooLong,
     keepNote, endedNow, mineOf: (dealId) => mine.get(dealId)!, waitDone: (dealId) => waitingOn.delete(dealId),
     waitFor: (dealId, by) => waitingOn.set(dealId, someone(by, [whoAmI().who, by.who])),
@@ -5927,8 +5926,10 @@ export function nodeAi(o: AiOptions) {
   /**
    * A person's check of everything. It joins an open round that serves it; behind a round of another kind it writes
    * `wanted` and waits; otherwise it starts one. Then this PC works its share, and the request waits, outside the lane,
-   * for the round to end: `done` gives the summary, `merged` is followed, `abandoned` says the check could not finish.
+   * for the round to end: `done` gives the summary, `abandoned` says the check could not finish.
    */
+  /** how a request's round ended: written off (`stalled`), and for an older round (`yielded`) */
+  type CheckMark = { stalled: boolean; yielded: boolean };
   async function request(
     dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items?: string[], restarts = 0,
   ): Promise<Result<CheckSummary>> {
@@ -5943,19 +5944,21 @@ export function nodeAi(o: AiOptions) {
   async function requestRun(
     dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items?: string[], restarts = 0,
   ): Promise<Result<CheckSummary>> {
-    const mark = { stalled: false }; const r = await checkOnce(dealId, kind, mark, items);
+    const mark = { stalled: false, yielded: false }; const r = await checkOnce(dealId, kind, mark, items);
     // #2009: a stopped request ends with its stop's reason, and is not asked again. A failure the stop did not cause
     // (`stopNotOutage`), even one that lands as it fires, is kept with what was said.
     if (!r.ok && currentStopSignal()?.aborted) return stopNotOutage(r);
     // a round that stalled under a check the person is still waiting on carries on by itself, as the first pass does, rather than
     // ending "could not finish" for the person to press again, by the same rule as the first pass; twice at most, so a check that cannot finish ends
     // it is asked again as it was asked: "the rest" stays the rest, and is refused as usual if the documents have changed since
+    // a round that ended for an older one is no stall: the check asks again there, and the ids only fall, so it ends
+    if (!r.ok && mark.stalled && mark.yielded) return request(dealId, kind, items, restarts);
     if (!r.ok && mark.stalled && restarts < 2) return request(dealId, kind, items, restarts + 1);
     return r;
   }
-  /** `mark.stalled` is set when the request ends because its round was written off, one mark per request */
+  /** `mark.stalled` is set when the request ends because its round was written off; `yielded`, for an older round */
   async function checkOnce(
-    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', mark: { stalled: boolean }, chosen?: string[],
+    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', mark: CheckMark, chosen?: string[],
   ): Promise<Result<CheckSummary>> {
     return logged('checkAll', dealId, async () => {
       const c = await open(dealId);
@@ -5974,15 +5977,22 @@ export function nodeAi(o: AiOptions) {
       });
     });
   }
-  async function waitEnd(dealId: string, roundId: string, kind: RoundKind, mark?: { stalled: boolean }): Promise<Result<CheckSummary>> {
-    let id = roundId;
+  async function waitEnd(
+    dealId: string, roundId: string, kind: RoundKind, mark?: CheckMark,
+  ): Promise<Result<CheckSummary>> {
+    const id = roundId;
     for (;;) {
       const ended = endedNow();
       if (ended) return ended;
       const { v, ob } = await look(dealId); const R = v.rounds.get(id);
-      if (R?.end?.kind === 'merged') { id = R.end.into; continue; }
       if (R?.end?.kind === 'done') return ok(await summaryOf(dealId, v, R));
-      if (!R || R.end?.kind === 'abandoned') { if (mark) mark.stalled = true; return fail({ kind: 'failed', message: COULD_NOT }); }
+      if (!R || R.end?.kind === 'abandoned') {
+        if (mark) {
+          mark.stalled = true;
+          mark.yielded = R?.end?.kind === 'abandoned' && !!R.end.to;
+        }
+        return fail({ kind: 'failed', message: COULD_NOT });
+      }
       const st = mine.get(dealId);
       if (st?.left && st.round === id) {
         if (!othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: id } });
@@ -5994,7 +6004,7 @@ export function nodeAi(o: AiOptions) {
         return fail(st.signedOut ? signedOut(SIGNED_OUT) : rejected(SERVICE_AWAY));
       }
       if (outTooLong() && othersIn(dealId, R, ob)) { keepNote(dealId, { round: id, kind }); return fail({ kind: 'rejected', message: NOT_SYNCING }); }
-      if (!st || st.round !== id) await join(dealId, R, false, ownership.ownerStop());
+      if (!st || st.round !== id) await join(dealId, R, ownership.ownerStop());
       await sleepUnlessStopped(poll, false);
     }
   }
@@ -6012,7 +6022,9 @@ export function nodeAi(o: AiOptions) {
       forget();
       return n.kind === 'first' || n.kind === 'items' ? undefined : { restart: n.kind };
     }
-    const R = keptRound(v, id);
+    let R = id === undefined ? undefined : v.rounds.get(id);
+    // ended for an older round: told of that one
+    while (R?.end?.kind === 'abandoned' && R.end.to) R = v.rounds.get(R.end.to);
     if (!R?.end) return undefined;
     // the summary is built before the note is cleared: a read that fails leaves the notice to be told on the next poll
     const told = R.end.kind === 'done' ? { summary: await summaryOf(dealId, v, R) } : { failed: COULD_NOT };
@@ -6071,7 +6083,6 @@ export function nodeAi(o: AiOptions) {
       if (watchAll) { clearInterval(watchAll); watchAll = null; }
       reportSweeps.close();
       closing = true;                          // nothing more from a batch still out, whichever round it counts for
-      clearInterval(heart);
       const said: Promise<unknown>[] = [];
       for (const [dealId, st] of [...mine]) {
         if (st.timer) clearInterval(st.timer);

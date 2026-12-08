@@ -1,24 +1,21 @@
 // @vitest-environment node
-// #2009: who owns this PC's work on a check round, through a merge of rounds.
+// #2009: who owns this PC's work on a check round.
 import { expect, it, vi } from 'vitest';
 import { checkOwnership } from '../../src/backend/checkOwnership';
 import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
 
 const command = () => new AbortController();
 
-it('a round merged into another keeps its owners, and ends with the kept round', () => {
+it('a batch out on a round ends with the stop that ends the round', () => {
   const ownership = checkOwnership(undefined);
-  const [leftA, leftB] = [vi.fn(), vi.fn()];
+  const left = vi.fn();
   const caller = command();
-  ownership.join('A', leftA, caller.signal);
+  ownership.join('A', left, caller.signal);
   let batchOnA: AbortSignal | undefined;
   ownership.run('A', () => { batchOnA = currentStopSignal(); });
-  // the watcher merges A into B: it joins B with no owner of its own, and that must not make B the app's
-  ownership.merge('A', 'B', leftB);
   caller.abort(new Error('stopped'));
-  expect(ownership.stopped('B')).toBe(true);
-  expect(leftB).toHaveBeenCalledTimes(1);
-  // a batch still out in A ends with the stop that ended B
+  expect(ownership.stopped('A')).toBe(true);
+  expect(left).toHaveBeenCalledTimes(1);
   expect(batchOnA?.aborted).toBe(true);
 });
 
@@ -62,12 +59,3 @@ it('code running a round\'s work is no command, whatever stop it runs under', ()
   expect(seen).toBeUndefined();
 });
 
-it('the app\'s work stays the app\'s when a round a command owns is merged into it, and the reverse keeps owners', () => {
-  const ownership = checkOwnership(undefined);
-  const caller = command();
-  ownership.join('A', vi.fn(), undefined);
-  ownership.join('B', vi.fn(), caller.signal);
-  ownership.merge('A', 'B', vi.fn());
-  caller.abort(new Error('stopped'));
-  expect(ownership.stopped('B')).toBe(false);
-});

@@ -12,7 +12,7 @@ import { sleepUnlessStopped } from './sleep';
 import { currentStopSignal } from './signInToken';
 import { stopCut } from './stopCut';
 import { isStopCut, stoppedNow, untilStopped } from './stopped';
-import { openRounds, serves, type Observer, type RLine, type RoundKind, type RoundState, type View } from './rounds';
+import { serves, type Observer, type RLine, type RoundKind, type RoundState, type View } from './rounds';
 
 /** the check context read when the check started, and how many lines the deal's log had then */
 type Given<X> = { x: X; n: number };
@@ -24,6 +24,8 @@ export interface CheckRoundPort<X, S> {
   look(dealId: string): Promise<{ v: View; ob: Observer }>;
   /** writes off the rounds and openings nobody is working, unless `spare` keeps one for this PC to take over */
   buryDead(dealId: string, v: View, ob: Observer, spare?: (R: RoundState) => boolean): Promise<void>;
+  /** the deal's open round: the one this PC is in, else the oldest; a PC never moves between open rounds (#2009) */
+  ownOpenRound(dealId: string, v: View): RoundState | undefined;
   /** whether every document the round was set up on is still on the deal */
   holds(dealId: string, R: RoundState): boolean;
   liveOpening(v: View): [string, Opening] | undefined;
@@ -105,12 +107,12 @@ async function lookOnce<X>(port: AnyRoundPort<X>, looking: Looking<X>): Promise<
   const begun = await beginInTurn(port, dealId, kind, looking.first ? looking.given : undefined, chosen);
   looking.first = false;
   if (!begun.ok) return begun;
-  // nothing when it yielded to another PC's round of the same kind: look again
+  // nothing when it joined another PC's round of the same kind instead: look again
   return begun.value ? ok(begun.value) : undefined;
 }
 /**
- * Begins a round in this check's turn in the deal's lane: its id, nothing when it yielded to another PC's round of
- * the same kind, or how it ended. A turn the stop took before it came ends as the stop (`stoppableTurn`).
+ * Begins a round in this check's turn in the deal's lane: its id, nothing when it joins another PC's round of
+ * the same kind instead, or how it ended. A turn the stop took before it came ends as the stop (`stoppableTurn`).
  */
 async function beginInTurn<X>(
   port: AnyRoundPort<X>, dealId: string, kind: RoundKind, given: Given<X> | undefined, chosen?: string[],
@@ -130,7 +132,7 @@ async function beginInTurn<X>(
 async function openRound(port: AnyRoundPort, dealId: string, kind: RoundKind): Promise<{ v: View; R?: RoundState }> {
   const { v, ob } = await port.look(dealId);
   await port.buryDead(dealId, v, ob, (R) => serves(R.def.kind, kind) && port.holds(dealId, R));
-  return { v, R: openRounds(v).find((r) => !r.end) };
+  return { v, R: port.ownOpenRound(dealId, v) };
 }
 /** Joins the open round that serves this check: its id. */
 async function joinRound(port: AnyRoundPort, dealId: string, R: RoundState): Promise<Result<string>> {

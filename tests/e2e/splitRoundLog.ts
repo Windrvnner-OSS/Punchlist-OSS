@@ -32,8 +32,9 @@ export function expectFirstPassLog(lines: ReturnType<typeof logOf>, sampleSize: 
 }
 
 export function expectOpenRound(rounds: ReturnType<typeof roundsOf>) {
-  // Both PCs can publish a plan before seeing each other's plans. A merged plan leaves one round to finish.
-  const remaining = [...rounds.values()].filter((round) => round.end?.kind !== 'merged');
+  // Both PCs can publish a plan before seeing each other's plans. The newer round ends for the older one,
+  // which leaves one round to finish.
+  const remaining = [...rounds.values()].filter((round) => round.end?.kind !== 'abandoned');
   expect(remaining).toHaveLength(1);
   expect(remaining[0].end).toBeNull();
   return remaining[0].def.id;

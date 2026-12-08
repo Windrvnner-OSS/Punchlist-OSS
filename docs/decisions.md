@@ -487,8 +487,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
 - `discard` asks before discarding an interrupted operation and names that operation (#1055).
 - A deal's analysis is split between the PCs that have the deal open, in rounds (a round is one shared run of checks on the deal, split into pieces of work) that any PC can take over. A requested check that an abandoned round doesn't cover writes that round off.
-- Two rounds of one kind open at once become the one with the lower id, except rechecks of chosen items, which never
-  merge. A batch still running in the other counts for the kept round, unless a later check has begun (#795, #1739).
+- Rounds never combine. Two rounds of one kind open at once (rechecks of chosen items never count) are noticed at every
+  look: the one with the lower id goes on, the other ends with `abandoned` naming it, and the commands waiting on it join
+  the lower one. What the ended round wrote stays in the log; a batch still out in it writes nothing more (#795, #1739).
 - A deal's status names who is working on its check.
 - A check waiting on the model service says so after 2 minutes and resumes by itself; a check waiting on a sign-in says that instead.
 - Attachments are kept in the shared folder under their document's id. A file attached on Home is kept with the person's conversations.

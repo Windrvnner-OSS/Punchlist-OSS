@@ -51,7 +51,10 @@ it('keeps a read a second caller joined when the first caller stops (the second 
   expect((await firstRun).ok).toBe(false);
   answer.resolve(ok({ points }));
   expect(resultValue(await secondRun).doc.doc).toBeTruthy();
-  expect(seenStop).toEqual([undefined]);
+  // the read runs under its callers' shared stop, not the first caller's own, so it was not ended with it
+  expect(seenStop).toHaveLength(1);
+  expect(seenStop[0]).not.toBe(first.signal);
+  expect((seenStop[0] as AbortSignal).aborted).toBe(false);
 });
 
 it('does not keep a failed read after its first caller stopped', async () => {

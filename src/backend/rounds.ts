@@ -94,8 +94,8 @@ export interface RLine {
   verified?: { round: string; stage: 'fast' | 'standard'; findings: VerifiedFinding[] };
   sample?: { round: string; key: string; before?: Outcome; after?: Outcome };
   skipped?: { round: string; key: string; why: string };
-  merged?: { round: string; into: string; extra: Piece[] };
-  abandoned?: { round: string };
+  /** `to`: the round ended because an older round of the same kind is running, and its waiters join that one */
+  abandoned?: { round: string; to?: string };
   due?: { round: string; by: string; docs: string };
   wanted?: { id: string; kind: RoundKind; by: string; label?: string; who?: string };
   /** the check that asked for `wanted` was stopped: nobody runs it (#2009) */
@@ -135,15 +135,14 @@ export const isItem = (p: Piece) => p.key.startsWith('item:');
 export const itemOf = (p: Piece) => p.key.slice(5);
 export const findingOf = (p: Piece) => p.key.slice(8);
 
-/** A round as the lines show it. `ids` are this round and any merged into it: their lines count for it. */
+/** A round as the lines show it. */
 export interface RoundState {
   def: RoundDef;
   n: number;
-  ids: Set<string>;
   pieces: Piece[];
   members: Map<string, { label?: string; who?: string; epoch: number; ok: boolean; n: number }>;
   left: Set<string>;
-  end: null | { kind: 'done'; at: string; line: RLine } | { kind: 'merged'; into: string } | { kind: 'abandoned' };
+  end: null | { kind: 'done'; at: string; line: RLine } | { kind: 'abandoned'; to?: string };
 }
 export interface View {
   rounds: Map<string, RoundState>;
@@ -153,56 +152,15 @@ export interface View {
   lines: RLine[];
 }
 
-type Merges = Map<string, { sources: Set<string>; extra: Map<string, Piece> }>;
-
-function isLowerRoundId(target: unknown, source: unknown): boolean {
-  return typeof target === 'string' && typeof source === 'string' && target < source;
-}
-
-/** Recorded merges identify one check, including when the same round was merged into two destinations (#1457). */
-export function resultGroups(lines: RLine[]) {
-  const parents = new Map<string, string>();
-  function root(id: string) {
-    let kept = id;
-    while (parents.has(kept)) kept = parents.get(kept)!;
-    while (id !== kept) {
-      const parent = parents.get(id)!;
-      parents.set(id, kept);
-      id = parent;
-    }
-    return kept;
-  }
-  for (const { merged } of lines) {
-    if (!merged || !isLowerRoundId(merged.into, merged.round)) continue;
-    const source = root(merged.round);
-    const target = root(merged.into);
-    // Join both groups under the lower ID. Parent links always descend, so no link can form a cycle.
-    if (source < target) parents.set(target, source);
-    else if (target < source) parents.set(source, target);
-  }
-  return (id?: string) => id === undefined ? undefined : root(id);
-}
-
-/** Follow the recorded end of each round when checking whether a held batch can still write (#1457). */
-export function keptRound(v: View, id?: string): RoundState | undefined {
-  let round = id === undefined ? undefined : v.rounds.get(id);
-  while (round?.end?.kind === 'merged') {
-    round = v.rounds.get(round.end.into);
-  }
-  return round;
-}
-
 /** the state of every round, from the deal's lines in order */
 export function view(lines: RLine[]): View {
   const out: View = { rounds: new Map(), openings: new Map(), wanted: [], dues: [], lines };
-  const merges: Merges = new Map();
-  for (const line of lines) readRoundLine(out, line, merges);
-  readMergedWork(out.rounds, merges);
+  for (const line of lines) readRoundLine(out, line);
   return out;
 }
 
 /** What one line says about the rounds. A line says one thing: the first of these it has is the one read. */
-function readRoundLine(out: View, line: RLine, merges: Merges) {
+function readRoundLine(out: View, line: RLine) {
   const n = line.n ?? 0;
   if (line.opening) {
     if (!out.openings.has(line.opening.id)) out.openings.set(line.opening.id, { ...line.opening, n, ended: false });
@@ -212,12 +170,10 @@ function readRoundLine(out: View, line: RLine, merges: Merges) {
     readMember(out, line.member, n);
   } else if (line.left) {
     out.rounds.get(line.left.round)?.left.add(line.left.pc);
-  } else if (line.merged) {
-    readMerged(out, line.merged, merges);
   } else if (line.abandoned) {
     endOpening(out, line.abandoned.round);
     const round = out.rounds.get(line.abandoned.round);
-    if (round && !round.end) round.end = { kind: 'abandoned' };
+    if (round && !round.end) round.end = { kind: 'abandoned', ...yieldedTo(line.abandoned) };
   } else if (line.done) {
     readDone(out, line, line.done);
   } else if (line.wanted) {
@@ -227,6 +183,11 @@ function readRoundLine(out: View, line: RLine, merges: Merges) {
   } else if (line.due) {
     out.dues.push({ ...line.due, n });
   }
+}
+
+/** `to` counts only when it names a lower round id: a damaged line cannot send a waiter round and round (#1457) */
+function yieldedTo({ round, to }: { round: string; to?: string }): { to?: string } {
+  return typeof to === 'string' && typeof round === 'string' && to < round ? { to } : {};
 }
 
 const endOpening = (out: View, id: string) => {
@@ -240,7 +201,6 @@ function readPlan(out: View, plan: RoundDef, n: number) {
   const round: RoundState = {
     def: plan,
     n,
-    ids: new Set([plan.id]),
     pieces: [...plan.pieces],
     members: new Map(),
     left: new Set(),
@@ -255,50 +215,6 @@ function readMember(out: View, member: NonNullable<RLine['member']>, n: number) 
   const { label, who, epoch, ok } = member;
   round.members.set(member.pc, { label, who, epoch, ok, n });
   round.left.delete(member.pc);
-}
-
-/** a round merged into another: its lines count for that one, and its extra pieces join that one's list */
-function readMerged(out: View, merged: NonNullable<RLine['merged']>, merges: Merges) {
-  // A record into a higher or equal ID breaks the lower-ID rule: it ends nothing, and every reader of merges
-  // skips it (#1457).
-  if (!isLowerRoundId(merged.into, merged.round)) return;
-  endOpening(out, merged.round);
-  const round = out.rounds.get(merged.round);
-  if (round && !round.end) round.end = { kind: 'merged', into: merged.into };
-  let work = merges.get(merged.into);
-  if (!work) {
-    work = { sources: new Set(), extra: new Map() };
-    merges.set(merged.into, work);
-  }
-  work.sources.add(merged.round);
-  addMergePieces(work.extra, merged.extra ?? []);
-}
-
-function addMergePieces(extra: Map<string, Piece>, pieces: Iterable<Piece>) {
-  for (const piece of pieces) {
-    if (!extra.has(piece.key)) extra.set(piece.key, piece);
-  }
-}
-
-/** A round merges into a lower ID. Read its sources first, regardless of merge line order (#466). */
-function readMergedWork(rounds: View['rounds'], merges: Merges) {
-  for (const targetId of [...merges.keys()].sort().reverse()) {
-    const { sources, extra } = merges.get(targetId)!;
-    for (const sourceId of [...sources]) {
-      const source = merges.get(sourceId);
-      if (!source) continue;
-      for (const inheritedId of source.sources) sources.add(inheritedId);
-      addMergePieces(extra, source.extra.values());
-    }
-    const round = rounds.get(targetId);
-    if (!round) continue;
-    for (const sourceId of sources) round.ids.add(sourceId);
-    if (!extra.size) continue;
-    const planned = new Set(round.pieces.map((piece) => piece.key));
-    for (const [key, piece] of extra) {
-      if (!planned.has(key)) round.pieces.push(piece);
-    }
-  }
 }
 
 function readDone(out: View, line: RLine, done: NonNullable<RLine['done']>) {
@@ -354,17 +270,17 @@ export function factsOf(v: View, r: RoundState): Map<string, PieceFacts> {
  * What one line of the round says about its pieces. A line says one thing: the first of these it has is the one read.
  */
 function readFacts(line: RLine, r: RoundState, factsFor: (key: string) => PieceFacts) {
-  if (line.item && line.result && line.round && r.ids.has(line.round)) {
+  if (line.item && line.result && line.round && line.round === r.def.id) {
     const facts = factsFor(`item:${line.item}`);
     facts.result = facts.result ? counts(facts.result, line, (y) => y.result === 'finding') : line;
-  } else if (line.looked && r.ids.has(line.looked.round)) {
+  } else if (line.looked && line.looked.round === r.def.id) {
     readLooks(line, line.looked.items, factsFor);
-  } else if (line.verified && r.ids.has(line.verified.round)) {
+  } else if (line.verified && line.verified.round === r.def.id) {
     readVerified(line, line.verified, factsFor);
-  } else if (line.sample && r.ids.has(line.sample.round)) {
+  } else if (line.sample && line.sample.round === r.def.id) {
     const facts = factsFor(line.sample.key);
     facts.sample = facts.sample ? counts(facts.sample, line, () => false) : line;
-  } else if (line.skipped && r.ids.has(line.skipped.round)) {
+  } else if (line.skipped && line.skipped.round === r.def.id) {
     const facts = factsFor(line.skipped.key);
     facts.skipped ??= line;
   }
@@ -416,14 +332,14 @@ export function finishedAt(v: View, r: RoundState): string | undefined {
 
 /** the steps of the round's pieces a line took, each named by its stage and piece */
 function stepsOf(line: RLine, r: RoundState): string[] {
-  if (line.item && line.result && line.round && r.ids.has(line.round)) return [`item:${line.item}`];
-  if (line.looked && r.ids.has(line.looked.round)) return line.looked.items.map((g) => `look:${g.item}`);
-  if (line.verified && r.ids.has(line.verified.round)) {
+  if (line.item && line.result && line.round && line.round === r.def.id) return [`item:${line.item}`];
+  if (line.looked && line.looked.round === r.def.id) return line.looked.items.map((g) => `look:${g.item}`);
+  if (line.verified && line.verified.round === r.def.id) {
     const stage = line.verified.stage;
     return line.verified.findings.map((g) => `${stage}:${g.finding}`);
   }
-  if (line.sample && r.ids.has(line.sample.round)) return [`sample:${line.sample.key}`];
-  if (line.skipped && r.ids.has(line.skipped.round)) return [`skipped:${line.skipped.key}`];
+  if (line.sample && line.sample.round === r.def.id) return [`sample:${line.sample.key}`];
+  if (line.skipped && line.skipped.round === r.def.id) return [`skipped:${line.skipped.key}`];
   return [];
 }
 
@@ -463,9 +379,8 @@ export function sampled(r: RoundState, facts: Map<string, PieceFacts>, key: stri
 /**
  * What is worked out once for a round and its facts and kept with them: `need` asks for every piece on every pass, and
  * working it out each time (hashing the whole pool for the sample, counting every look) took minutes at 2,000 items.
- * Facts are never changed once `factsOf` has made them, and a merge adds pieces only inside `view`, before any facts
- * exist; a kept answer is still checked against the round and its pieces, in case a caller passes another round or
- * changes them.
+ * Facts are never changed once `factsOf` has made them; a kept answer is still checked against the round and its
+ * pieces, in case a caller passes another round or changes them.
  */
 type Kept<T> = { r: RoundState; pieces: Piece[]; count: number; value: T };
 function keptFor<T>(cache: WeakMap<Map<string, PieceFacts>, Kept<T>>, r: RoundState, facts: Map<string, PieceFacts>,
