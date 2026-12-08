@@ -1975,12 +1975,13 @@ export function nodeAi(o: AiOptions) {
   /**
    * The other deals that hold some of this deal's documents: the same files, by content, in another deal's data room
    * (see `dealOverlap`; `limits.dealOverlap*` set when it is raised). Worked out again only when this deal's documents
-   * change in number, or after `limits.dealOverlapMinutes`, since it reads every deal's documents.
+   * change, or after `limits.dealOverlapMinutes`, since it reads every deal's documents.
    */
-  const alsoMemo = new Map<string, { n: number; at: number; also: DealOverlap | null }>();
+  const alsoMemo = new Map<string, { held: string; at: number; also: DealOverlap | null }>();
   async function alsoIn(dealId: string, mine: { docId: string }[]): Promise<DealOverlap | null> {
     const had = alsoMemo.get(dealId);
-    const fresh = had && had.n === mine.length && Date.now() - had.at < control.limits.dealOverlapMinutes * 60_000;
+    const held = createHash('sha256').update(mine.map((r) => r.docId).sort().join('\n')).digest('hex');
+    const fresh = had && had.held === held && Date.now() - had.at < control.limits.dealOverlapMinutes * 60_000;
     if (fresh) return had.also;
     const ids = new Set(mine.map((r) => r.docId));
     const others = new Map<string, Set<string>>();
@@ -1993,7 +1994,7 @@ export function nodeAi(o: AiOptions) {
       commonIn: control.limits.dealOverlapCommonIn,
       least: control.limits.dealOverlapLeast,
     });
-    alsoMemo.set(dealId, { n: mine.length, at: Date.now(), also });
+    alsoMemo.set(dealId, { held, at: Date.now(), also });
     return also;
   }
   const record = async <T>(kind: 'finding' | 'question', id: string): Promise<T | null> => {

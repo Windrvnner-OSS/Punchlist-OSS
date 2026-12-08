@@ -311,4 +311,17 @@ describe('other deals holding this deal’s documents', () => {
     records.d1 = room(21, 900);
     expect(val(await s.ai.progress('d1')).alsoIn).toBeUndefined();
   });
+  it('is worked out again when the same number of documents are other ones', async () => {
+    const records: Record<string, ReturnType<typeof doc>[]> = { d1: room(20), d2: room(20) };
+    const s = setup(script, records, { shared: new Mem(), installId: 'pc' });
+    for (const id of ['d1', 'd2']) await deal(s.repo, id);
+    expect(val(await s.ai.progress('d1')).alsoIn).toBeDefined();
+    records.d1 = room(20, 900);
+    expect(val(await s.ai.progress('d1')).alsoIn).toBeUndefined();
+  });
+  it('is raised by two shared documents out of five, the least that raises it', async () => {
+    const mine = room(5);
+    expect(await alsoOf({ d1: mine, d2: [...mine.slice(0, 2), ...room(3, 500)] }, 'd1'))
+      .toEqual({ docs: 2, of: 5, deals: [{ dealId: 'd2', docs: 2 }] });
+  });
 });

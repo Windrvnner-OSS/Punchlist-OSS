@@ -411,8 +411,8 @@ const SPEC = {
       + 'and is not counted as shared.',
       2),
     dealOverlapLeast: count(2,
-      'The fewest shared documents that show other deals as holding documents of this one, so a single shared file '
-      + 'never does.',
+      'The fewest shared documents that show other deals as holding documents of this one (shipped at 2, so a '
+      + 'single shared file never does).',
       1),
     dealOverlapMinutes: count(10,
       'Minutes before which the other deals holding documents of this one are worked out again, '
