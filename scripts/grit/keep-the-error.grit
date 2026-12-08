@@ -87,7 +87,7 @@ or {
     $body <: not contains $name,
     register_diagnostic(
       span = $handler,
-      message = "The error a rejection handler receives is never used: keep it with chained(), expected() or noted() (src/domain/errors.ts).",
+      message = "The error a rejection handler gets is never used: use chained(), expected() or noted() (errors.ts).",
       severity = "error"
     )
   },
