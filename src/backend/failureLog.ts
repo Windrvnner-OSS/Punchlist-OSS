@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { control } from '../control';
 import { fail, ok, type Result } from '../domain/result';
 import type { FailureLine, FailureLog } from '../ports/failures';
-import { numberedLog, type NumberedFolder } from './numberedLog';
+import { framedLine, numberedLog, type NumberedFolder } from './numberedLog';
 
 const lineSchema = z.object({
   at: z.string(), what: z.string(), id: z.string(), cause: z.string(), reply: z.string().optional(),
@@ -62,7 +62,7 @@ export function failureLog(local: NumberedFolder): FailureLog {
       const newest = fitted(line, control.debug.failureLogBytes - FRAMING_BYTES);
       if (!newest) return fail({ kind: 'failed', message: 'The failure details do not fit in the log' });
       try {
-        files.append(`\n${JSON.stringify(newest)}\n`);
+        files.append(framedLine(JSON.stringify(newest)));
         return ok(undefined);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

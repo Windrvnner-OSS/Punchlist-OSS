@@ -9,6 +9,9 @@ export type NumberedFolder = Pick<Folder, 'append' | 'read' | 'list' | 'size'>
 // `unreadable` is why the file could not be read; the other files are still returned.
 export interface NumberedText { name: string; text: string; where: string; unreadable?: string }
 
+/** One JSON line as a log adds it: after a newline, so a torn line another process left stays apart, ending with one. */
+export const framedLine = (json: string) => `\n${json}\n`;
+
 /** Where a line goes, and what to do once it has been added. */
 interface Placement { target: string; afterAdding?: () => void }
 
@@ -24,8 +27,9 @@ interface Placement { target: string; afterAdding?: () => void }
  * and a line that cannot be added deletes nothing. Nothing is rewritten. A folder that cannot create exclusively or
  * remove keeps one growing file.
  *
- * One host runs per install (a second one finds the first's pipe taken, `src/host/connect.ts`), and every add in it is
- * synchronous, so no two processes add to these logs at once; the rotation takes no lock.
+ * One host owns an install at a time (a second one finds the first's pipe taken, `src/host/connect.ts`), and every add
+ * in it is synchronous. A host that is stopping and the one that replaces it can add for a moment together; the
+ * exclusive creation above settles that, so the rotation takes no lock.
  */
 export function numberedLog(local: NumberedFolder, prefix: string, cap: () => number) {
   const generationFile = new RegExp(`^${prefix}\\.(\\d+)\\.jsonl$`);
