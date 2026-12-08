@@ -2,7 +2,7 @@ import { fail } from '../domain/result';
 import type { Question } from '../domain/model';
 import { recordFailure } from './failureLog';
 import { settled } from './settled';
-import { stoppedNow } from '../backend/stopped';
+import { cutByStop, stoppedNow } from '../backend/stopped';
 import type { Unresolved } from './state';
 import type { Store } from './store';
 import type { UnresolvedLink } from './unresolvedLinks';
@@ -55,8 +55,9 @@ async function searchedQuestion(
     ? await settled(() => search({ dealId, point: text, questions }))
     : fail({ kind: 'failed', message: 'Questions can’t be searched here' });
   if (result.ok && (result.value === null || byId.has(result.value))) return result.value;
-  // #2009: a search a stop ended is not a provider failure, and its point goes back out to be tried again
-  if (stoppedNow()) return;
+  // #2009: a search a stop cut is not a provider failure, and its point goes back out to be tried again; a provider
+  // failure that lands as the stop fires is logged, and its point goes out too
+  if (cutByStop(result)) return;
   const cause = result.ok ? 'The search named a question outside the eligible pool'
     : ('cause' in result.error && result.error.cause) || result.error.message;
   const id = point.itemId ?? point.findingId ?? point.key;

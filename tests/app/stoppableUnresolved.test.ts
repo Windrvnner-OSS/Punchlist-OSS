@@ -6,9 +6,10 @@ import { PreviewUnresolved, RetryUnresolved } from '../../src/app/actions/unreso
 import { readFailures } from '../../src/app/failureLog';
 import { ok, resultValue } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
+import { MemoryFailures } from '../adapters/failures';
 import { deferred } from '../fixtures/deferred';
 import { largeDeal, make } from './dealKit';
-import { hungModel, inRequest } from './stopStandIn';
+import { failingAtStop, hungModel, inRequest } from './stopStandIn';
 
 const phrased = (what: string) => `Please provide the evidence for this point: ${what}`;
 
@@ -26,6 +27,7 @@ it('ends a preview stuck in its search when the caller stops, logs no failure an
   const { store, dealId } = await unresolvedDeal();
   const hung = hungModel();
   store.services.ai.askedAlready = hung.call as never;
+  store.services.failures = new MemoryFailures();
   const caller = new AbortController();
   const stopped = inRequest(caller, () => PreviewUnresolved.run(store, { dealId }));
   await vi.waitFor(() => expect(hung.calls).toBeGreaterThan(0));
@@ -34,6 +36,21 @@ it('ends a preview stuck in its search when the caller stops, logs no failure an
   expect(readFailures(store.services.failures)).toEqual([]);
   store.services.ai.askedAlready = async () => ok(null);
   expect(resultValue(await PreviewUnresolved.run(store, { dealId })).points.length).toBeGreaterThan(100);
+});
+
+it('logs a search\'s provider failure that lands as the caller stops', async () => {
+  const { store, dealId } = await unresolvedDeal();
+  const failing = failingAtStop('The model service said 500: internal error');
+  store.services.ai.askedAlready = failing.call as never;
+  store.services.failures = new MemoryFailures();
+  const caller = new AbortController();
+  const stopped = inRequest(caller, () => PreviewUnresolved.run(store, { dealId }));
+  await vi.waitFor(() => expect(failing.calls).toBeGreaterThan(0));
+  caller.abort(new Error('The connection closed'));
+  expect((await stopped).ok).toBe(false);
+  const failures = readFailures(store.services.failures);
+  expect(failures).toHaveLength(failing.calls);
+  expect(failures[0]).toMatchObject({ what: 'asked', cause: 'The model service said 500: internal error' });
 });
 
 it('ends a preview stuck in phrasing when the caller stops, and keeps no unfinished phrasing', async () => {
