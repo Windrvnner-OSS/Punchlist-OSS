@@ -43,3 +43,24 @@ it('onePerKey skips a run asked for while one is waiting, and runs again once it
   await tick('d1');
   expect(runs).toEqual(['d1', 'd2', 'd1']);
 });
+
+// #2009: a cleanup queued for one part of a deal's round must not remove the part that replaced it while it waited.
+it('stopWatching with a named part leaves a replacement part and its timer alone', async () => {
+  const { stopWatching } = await import('../../src/backend/checkLeave');
+  const cleared: unknown[] = [];
+  const realClear = globalThis.clearInterval;
+  globalThis.clearInterval = ((timer: unknown) => { cleared.push(timer); }) as typeof clearInterval;
+  try {
+    const old = { timer: 1 as never };
+    const replacement = { timer: 2 as never };
+    const parts = new Map([['d1', replacement]]);
+    stopWatching(parts, 'd1', old);
+    expect(parts.get('d1')).toBe(replacement);
+    expect(cleared).toEqual([]);
+    stopWatching(parts, 'd1', replacement);
+    expect(parts.has('d1')).toBe(false);
+    expect(cleared).toEqual([2]);
+  } finally {
+    globalThis.clearInterval = realClear;
+  }
+});

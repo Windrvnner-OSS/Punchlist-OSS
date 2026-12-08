@@ -5764,7 +5764,10 @@ export function nodeAi(o: AiOptions) {
         let R = openRounds(v).find((r) => !r.end);
         if (R && !liveIn(dealId, R, ob).some((pc) => pc !== me) && !resume(R)) {
           await say(dealId, { abandoned: { round: R.def.id } });
-          if (mine.get(dealId)?.round === R.def.id) await membership(dealId, async () => stopWatch(dealId));
+          // the part is named here and checked again when its turn in the queue comes: a watcher that follows a merge
+          // meanwhile installs another part, which this write-off of the old round must leave alone (#2009)
+          const writtenOff = mine.get(dealId);
+          if (writtenOff?.round === R.def.id) await membership(dealId, async () => stopWatch(dealId, writtenOff));
           R = undefined;
         }
         // a recheck of chosen items is no first pass: the first pass goes on once it ends (#1739)
