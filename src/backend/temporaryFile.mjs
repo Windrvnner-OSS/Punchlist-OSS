@@ -29,28 +29,21 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
   }
 }
 
-/** What a file system answers when it cannot make a hard link (FAT, exFAT and some network shares). */
-const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'ENOSYS']);
-
 /**
- * Place a finished working file at a name nothing holds, never replacing anything: it is linked there, or where the
- * file system cannot link, the name is first claimed with an empty file (an existing file fails the claim with EEXIST)
- * and the working file is moved over the claim. The claim is given up only if that move fails.
+ * Place a finished working file at a name nothing holds, never replacing anything: it is linked there, and where that
+ * fails for any reason but the name being taken (FAT, exFAT and some network shares cannot link), it is moved there
+ * after a check that the name is free, as git does for its object files. The name is never claimed with an empty file
+ * first, so a stop between the steps leaves no half file under it.
  */
 export function placeWithoutReplacing(temporary, target) {
   try {
     fs.linkSync(temporary, target);
     return;
   } catch (error) {
-    if (!NO_HARD_LINKS.has(error?.code)) throw error;
+    if (error?.code === 'EEXIST') throw error;
   }
-  fs.closeSync(fs.openSync(target, 'wx'));
-  try {
-    fs.renameSync(temporary, target);
-  } catch (error) {
-    fs.rmSync(target, { force: true });
-    throw error;
-  }
+  if (fs.existsSync(target)) throw Object.assign(new Error(`EEXIST: file already exists, move '${target}'`), { code: 'EEXIST' });
+  fs.renameSync(temporary, target);
 }
 
 /**

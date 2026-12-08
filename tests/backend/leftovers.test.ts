@@ -71,4 +71,16 @@ describe('sweeping what a run that ended left behind', () => {
   it('reads a missing folder as nothing to do', async () => {
     expect(await sweepLeftovers(path.join(root, 'nothing'), { alive })).toBe(0);
   });
+  it('leaves what another user made, which it could not remove anyway', async () => {
+    const theirs = put(left('a.json')); const mine = put(left('b.json'));
+    const real = fs.promises.lstat;
+    fs.promises.lstat = (async (p: fs.PathLike) => { const st = await real(p); return String(p) === theirs ? Object.assign(st, { uid: (process.getuid?.() ?? 0) + 1 }) : st; }) as typeof fs.promises.lstat;
+    try { expect(await sweepLeftovers(root, { alive })).toBe(1); } finally { fs.promises.lstat = real; }
+    expect(fs.existsSync(theirs)).toBe(true); expect(fs.existsSync(mine)).toBe(false);
+  });
+  it('does not enter a folder it was told to skip', async () => {
+    const shared = put(`shared/${left('x.json')}`); put(left('y.json'));
+    expect(await sweepLeftovers(root, { alive, skip: [path.join(root, 'shared')] })).toBe(1);
+    expect(fs.existsSync(shared)).toBe(true);
+  });
 });

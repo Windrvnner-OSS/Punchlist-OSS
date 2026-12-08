@@ -13,6 +13,8 @@ export interface SweepOptions {
   depth?: number;
   /** whether a process with this pid is running (default: signal 0 reaches it) */
   alive?: (pid: number) => boolean;
+  /** folders (and what is inside them) the sweep neither enters nor removes, such as the team folder */
+  skip?: readonly string[];
   /** told of a leftover that could not be removed, with the error as it came; the sweep goes on */
   report?: (path: string, error: unknown) => void;
 }
@@ -34,6 +36,16 @@ function leftoverPid(entry: fs.Dirent, owner: string | undefined): number | null
   return staging && staging[1] === owner ? Number(staging[2]) : null;
 }
 
+/** Whether the user running the app made this (the temp folder of a shared machine holds other users' leftovers too). */
+async function isMine(at: string): Promise<boolean> {
+  if (process.getuid === undefined) return true;
+  try {
+    return (await fs.promises.lstat(at)).uid === process.getuid();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Remove what a process that is gone left behind under `root`: its working files and its staging folders (#2040).
  * A name must match the app's own pattern exactly and name a pid that is not running, so a file of a person's, a
@@ -41,7 +53,7 @@ function leftoverPid(entry: fs.Dirent, owner: string | undefined): number | null
  * Returns how many were removed.
  */
 export async function sweepLeftovers(root: string, options: SweepOptions = {}): Promise<number> {
-  const { owner, depth = Infinity, alive = running, report } = options;
+  const { owner, depth = Infinity, alive = running, report, skip = [] } = options;
   let removed = 0;
   async function visit(folder: string, levels: number): Promise<void> {
     let entries: fs.Dirent[];
@@ -53,10 +65,11 @@ export async function sweepLeftovers(root: string, options: SweepOptions = {}): 
     }
     for (const entry of entries) {
       const at = path.join(folder, entry.name);
+      if (skip.some((kept) => at === kept)) continue;
       const pid = leftoverPid(entry, owner);
       if (pid === null) {
         if (entry.isDirectory() && levels > 1) await visit(at, levels - 1);
-      } else if (!alive(pid)) {
+      } else if (!alive(pid) && await isMine(at)) {
         try {
           await fs.promises.rm(at, { recursive: true, force: true });
           removed++;

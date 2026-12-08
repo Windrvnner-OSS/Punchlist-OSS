@@ -35,7 +35,7 @@ export const writeFileAtPath: NonNullable<FileSystem['writePath']> = async (path
   if (!checked.ok) return checked;
   try {
     // A working file beside the destination is placed without replacing anything, so a stop part way leaves no
-    // half-written file under the final name (a leftover working file is swept at the next host start).
+    // half-written file under the final name. A stop can leave the working file itself beside the destination.
     replaceFile(path, bytes, { place: placeWithoutReplacing, attempt: (step) => retryWhenBusy(step) });
     return ok({ path });
   } catch (error) {

@@ -58,7 +58,7 @@ import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
-import { makeStagingFolder } from './temporaryFile.mjs';
+import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
 import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot, needsNativeParentTraversal, physicalFolderRoot } from './insideRoot';
@@ -446,7 +446,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (!work || !out) throw new Error(`${d.name} has an id that is not a file name`);
     // #1766: The conversion and publication run in one queue, using a staging path discard cannot reach.
     if (retained) return oneConversion(() => retainDocumentPdf(out, make));
-    fs.mkdirSync(work, { recursive: true });
+    makePrivateFolder(work);
     if (fs.existsSync(out) && !info) return out;
     return oneConversion(() => make(work));
   }

@@ -69,6 +69,7 @@ test('a write that fails part way leaves no file at the final name and keeps its
 test('a move into place that fails removes the working file and says why', async () => {
   const path = join(folder, 'file.xlsx');
   vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw refused('EIO'); });
+  vi.spyOn(fs, 'renameSync').mockImplementation(() => { throw refused('EIO'); });
   const result = await writeFileAtPath(path, bytes);
   vi.restoreAllMocks();
   expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('EIO') } });
@@ -85,7 +86,7 @@ test('a file that appears after the check is never replaced', async () => {
   expect(await readdir(folder)).toEqual(['file.xlsx']);
 });
 
-test.each(['EPERM', 'ENOTSUP', 'EXDEV', 'EOPNOTSUPP', 'ENOSYS'])(
+test.each(['EPERM', 'ENOTSUP', 'EXDEV', 'EOPNOTSUPP', 'ENOSYS', 'EINVAL'])(
   'saves where the destination cannot link a file (%s), still without replacing anything', async (code) => {
     const path = join(folder, 'file.xlsx');
     vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw refused(code); });
@@ -94,6 +95,26 @@ test.each(['EPERM', 'ENOTSUP', 'EXDEV', 'EOPNOTSUPP', 'ENOSYS'])(
     expect(await readFile(path, 'utf8')).toBe('new');
     expect(await readdir(folder)).toEqual(['file.xlsx']);
   });
+
+test('where it cannot link, nothing is at the final name until the finished file is moved there', async () => {
+  const path = join(folder, 'file.xlsx');
+  const real = fs.renameSync; const seen: boolean[] = [];
+  vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw refused('EPERM'); });
+  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => { seen.push(fs.existsSync(to)); return real(from, to); });
+  await writeFileAtPath(path, bytes);
+  vi.restoreAllMocks();
+  expect(seen).toEqual([false]);
+});
+
+test('a stop before the move leaves the working file only: the retry is not refused', async () => {
+  const path = join(folder, 'file.xlsx');
+  vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw refused('EPERM'); });
+  vi.spyOn(fs, 'renameSync').mockImplementation(() => { throw refused('EIO'); });
+  expect(await writeFileAtPath(path, bytes)).toMatchObject({ ok: false });
+  vi.restoreAllMocks();
+  expect(await readdir(folder)).toEqual([]);
+  expect(await checkExportPath(path)).toEqual({ ok: true, value: undefined });
+});
 
 test('where it cannot link, a file that appears is still never replaced', async () => {
   const path = join(folder, 'file.xlsx');

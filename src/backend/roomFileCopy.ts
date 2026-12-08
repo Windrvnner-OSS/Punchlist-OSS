@@ -11,7 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { docIdFor } from '../domain/documentId';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Listed } from './documents';
-import { temporaryFileName } from './temporaryFile.mjs';
+import { makePrivateFolder, PRIVATE_FILE_MODE, temporaryFileName } from './temporaryFile.mjs';
 
 /** What a file of a run came to: its fingerprint and local copy, or why it was left out or broke the run. */
 export interface RoomBytes {
@@ -93,7 +93,7 @@ async function copyAcross(
   let side: 'room' | 'pc' | null = null;
   try {
     try {
-      await fs.promises.mkdir(path.dirname(local), { recursive: true });
+      makePrivateFolder(path.dirname(local));
     } catch (e) {
       side = 'pc';
       throw e;
@@ -103,7 +103,7 @@ async function copyAcross(
     const from = fs.createReadStream(f.abs, { highWaterMark: 1 << 20 });
     // written under a working name and moved into place when whole, so a stop part way never leaves a half copy named like a whole one
     const staged = temporaryFileName(local);
-    const to = fs.createWriteStream(staged);
+    const to = fs.createWriteStream(staged, { mode: PRIVATE_FILE_MODE });
     from.once('error', () => { side ??= 'room'; });
     to.once('error', () => { side ??= 'pc'; });
     const fingerprint = new Transform({

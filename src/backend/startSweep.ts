@@ -20,15 +20,24 @@ export interface StartSweepOptions {
  * folder. Another PC's, a person's files and a running command's working files are never touched (`leftovers.ts`).
  * A leftover that cannot be removed is written to the failure log with its real error; the start goes on.
  */
+/** Whether `folder` is `parent` or lies inside it. */
+const inside = (folder: string, parent: string) => {
+  const relative = path.relative(parent, folder);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+};
+
 export async function sweepAtStart(o: StartSweepOptions): Promise<void> {
   const note = (where: string, error: unknown) => {
     o.failures.record({ at: o.clock(), what: 'sweep leftovers', id: where, cause: errorText(error) });
   };
+  // the team folder holds other PCs' files: only this install's staging folders there are ever removed
+  const skip = [path.resolve(o.sharedPath)];
   const places: [string, Parameters<typeof sweepLeftovers>[1]][] = [
-    [o.localPath, {}], [o.workPath, {}], [path.dirname(o.localPath), { depth: 2 }], [os.tmpdir(), { depth: 1 }],
-    [path.join(o.sharedPath, 'attachments'), { owner: o.installId }],
+    [o.localPath, { skip }], [o.workPath, { skip }], [path.dirname(o.localPath), { depth: 2, skip }],
+    [os.tmpdir(), { depth: 1 }], [path.join(o.sharedPath, 'attachments'), { owner: o.installId }],
   ];
   for (const [folder, options] of places) {
+    if (inside(path.resolve(folder), skip[0]) && options?.owner === undefined) continue;
     try {
       await sweepLeftovers(folder, { ...options, report: note });
     } catch (error) {

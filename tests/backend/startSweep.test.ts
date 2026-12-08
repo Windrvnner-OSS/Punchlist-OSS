@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); process.env.TMPDIR = before; fs.rmSync(root, { recursive: true, force: true }); });
 const start = () => composeBackend({
-  sharedPath: path.join(root, 'home', 'shared'), localPath: path.join(root, 'home', 'local'), workPath: path.join(root, 'home'),
+  sharedPath: path.join(root, 'home', 'shared'), localPath: path.join(root, 'home', 'local'), workPath: path.join(root, 'home', 'work'),
   label: 'This PC', user: () => 'adoe', service: new StandInService(),
 });
 
@@ -54,6 +54,14 @@ describe('starting the backend', () => {
     try {
       await vi.waitFor(() => expect(backend.failures.read().map((line) => line.cause).join('\n')).toContain('EBUSY: resource busy or locked'));
       expect(fs.existsSync(stuck)).toBe(true);
+    } finally { await backend.close(); }
+  });
+  it('never sweeps inside the team folder, even when the install home holds it', async () => {
+    const theirs = put(gone(path.join(root, 'home', 'shared', 'journal.jsonl')));
+    const backend = start();
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(fs.existsSync(theirs)).toBe(true);
     } finally { await backend.close(); }
   });
 });
