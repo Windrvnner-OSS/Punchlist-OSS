@@ -120,3 +120,23 @@ test('a waiting stop that cannot be answered is kept in the host error output', 
     for (const socket of [client, server, brokenServer]) socket.destroy();
   }
 });
+
+test('a first stopper whose answer cannot be written does not keep a waiting stop from its answer', async () => {
+  const [client, server] = duplexPair();
+  const [second, otherServer] = duplexPair();
+  const stop = hostStopPeer(async () => {}, () => false);
+  try {
+    await stop.request(server, request);
+    expect((await readFrames(client).next()).value).toMatchObject({ payload: null });
+    await stop.request(otherServer, request);
+    server.write = ((_chunk: unknown, callback: (error: Error) => void) => {
+      callback(new Error('pipe closed'));
+      return false;
+    }) as never;
+    const answer = readFrames(second).next();
+    await expect(stop.finish(ok(undefined))).rejects.toThrow('pipe closed');
+    expect((await answer).value).toMatchObject({ payload: { ok: true, value: 'alreadyStopping' } });
+  } finally {
+    for (const socket of [client, server, second, otherServer]) socket.destroy();
+  }
+});

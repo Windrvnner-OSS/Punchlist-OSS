@@ -49,7 +49,8 @@ export function hostStopPeer(shutdown: () => Promise<void>, closing: () => boole
       finished = true;
       // the first stopper hears first and its connection ends first: a later stop is answered once the endpoint's
       // last connection is gone, and with the failure the shutdown ended in
-      await answerStopper(result);
+      let stopperFailure: { error: unknown } | undefined;
+      await answerStopper(result).catch((error) => { stopperFailure = { error }; });
       for (const [socket, answers] of waiting) {
         for (const answer of answers) {
           try {
@@ -62,6 +63,8 @@ export function hostStopPeer(shutdown: () => Promise<void>, closing: () => boole
         socket.end();
       }
       waiting.clear();
+      // the first stopper's failed answer is still the host's to report, after the others were answered
+      if (stopperFailure) throw stopperFailure.error;
     },
   };
   async function answerStopper(result: Result<void>) {
