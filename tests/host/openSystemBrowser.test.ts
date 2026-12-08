@@ -1,5 +1,4 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { errorChainText } from '../../src/domain/result';
 import { openSystemBrowser } from '../../src/host/openSystemBrowser';
 
 const { execFile } = vi.hoisted(() => ({ execFile: vi.fn() }));
@@ -32,9 +31,14 @@ it('rejects non-web schemes before starting a process', async () => {
   expect(execFile).not.toHaveBeenCalled();
 });
 
-it('does not repeat the authorization URL from the OS launch error', async () => {
+it('keeps the launcher\'s own error but never repeats the authorization URL', async () => {
   const address = 'https://example.com/authorize?state=example';
-  execFile.mockImplementation((_file, _args, _options, done) => done(new Error(`Command failed: xdg-open ${address}`)));
-  const failure = await openSystemBrowser(address).catch((error: unknown) => error);
-  expect(errorChainText(failure)).toBe('The system browser could not be opened: Command failed: xdg-open ***');
+  const text = `Command failed: xdg-open ${address}\nxdg-open: no method available`;
+  const failure = Object.assign(new Error(text), { code: 'ENOENT' });
+  execFile.mockImplementation((_file, _args, _options, done) => done(failure));
+  const error = (await openSystemBrowser(address).catch((caught: Error) => caught)) as Error;
+  const redacted = 'Command failed: xdg-open [address]\nxdg-open: no method available';
+  expect(error.message).toBe(`The system browser could not be opened: ${redacted}`);
+  expect(error.cause).toMatchObject({ message: redacted, code: 'ENOENT' });
+  expect(JSON.stringify([error.message, (error.cause as Error).message])).not.toContain(address);
 });

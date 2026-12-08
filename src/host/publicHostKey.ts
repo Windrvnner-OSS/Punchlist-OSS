@@ -1,11 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
-import { open, realpath, rename, rm } from 'node:fs/promises';
+import { open, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { temporaryFileName } from '../backend/temporaryFile.mjs';
+import { PRIVATE_FILE_MODE, replaceFile } from '../backend/temporaryFile.mjs';
 import type { Install } from './install';
 import { MAX_PROTECTED_KEY_BYTES, windowsHostKey } from './windowsHostKey';
-import { noted } from '../ports/errorNotes';
 
 const KEY_BYTES = 32;
 
@@ -13,20 +12,9 @@ async function recordPath(install: Install) {
   return join(await realpath(install.home), 'public-host-key');
 }
 
-async function replaceRecord(target: string, bytes: Buffer) {
-  const temporary = temporaryFileName(target);
-  const file = await open(temporary, 'wx', 0o600);
-  try {
-    try {
-      await file.writeFile(bytes);
-    } finally {
-      await file.close();
-    }
-    await rename(temporary, target);
-  } catch (error) {
-    await rm(temporary, { force: true }).catch((error) => noted(error, 'removing the temporary key file'));
-    throw error;
-  }
+// The 32-byte key is replaced whole and private: written, flushed and moved over by the app's one safe-write helper.
+function replaceRecord(target: string, bytes: Buffer) {
+  replaceFile(target, bytes, { mode: PRIVATE_FILE_MODE });
 }
 
 // #1884: Check the opened file itself even if the parent directory is shared.
@@ -55,7 +43,7 @@ async function readRecord(target: string, windows: boolean): Promise<Buffer> {
 export async function publishPublicHostKey(install: Install, installId: string): Promise<Buffer> {
   const key = randomBytes(KEY_BYTES);
   const bytes = install.platform === 'win32' ? await windowsHostKey('Protect', installId, key) : key;
-  await replaceRecord(await recordPath(install), bytes);
+  replaceRecord(await recordPath(install), bytes);
   return key;
 }
 

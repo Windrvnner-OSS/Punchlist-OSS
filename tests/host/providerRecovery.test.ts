@@ -176,6 +176,7 @@ it.each(waitEnds)('a refused provider call admitted by the host ends on %s', asy
     const prompt = 'Do not drop this request';
     const pending = host.accept(async () => ok(await service.complete({ model: 'fast', prompt })), first.signal);
     void pending.catch((error) => noted(error, 'a failure this test lets happen'));
+    // the wait state is read through the host's status command; the service raises no event for it
     await vi.waitFor(async () => {
       expect(await signIn({ status: true })).toMatchObject({
         value: { ok: true, value: { data: { signedIn: false, waiting: true } } },

@@ -1,8 +1,8 @@
 /** A folder on disk. An append is forced to the disk before it returns, so a line the app was told is saved is saved. */
 import fs from 'node:fs'; import path from 'node:path';
 import type { LockableFolder } from './folder';
-import { replaceFile } from './temporaryFile.mjs';
 import { notedUnless } from '../ports/errorNotes';
+import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
 
 /**
  * A file another program holds for a moment (a sync client uploading the line just written, a virus scanner on the journal)
@@ -18,6 +18,20 @@ export const REST_MS = 10_000;
 const busy = (e: any) => e?.code === 'EBUSY' || e?.code === 'EPERM' || e?.code === 'EACCES';
 /** wait without giving up the thread: the folder's calls return their result, they do not promise it */
 export const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+
+/** Do `step`, tried again after each wait while a file another program holds refuses it; the last refusal is thrown. */
+export function retryWhenBusy<T>(step: () => T, waits = BUSY_WAITS): T {
+  const left = [...waits];
+  for (;;) {
+    try {
+      return step();
+    } catch (error) {
+      const ms = left.shift();
+      if (!busy(error) || ms === undefined) throw error;
+      pause(ms);
+    }
+  }
+}
 
 /**
  * Write all of `text`: a nearly full disk may take only part of one write without an error, and the rest is written
@@ -50,8 +64,16 @@ function syncFolder(dir: string) {
   }
 }
 
-export function nodeFolder(dir: string, waits = BUSY_WAITS): NodeFolder {
-  fs.mkdirSync(dir, { recursive: true });
+/**
+ * `private` (the default) is this PC's own app folder: made and written for its owner only. `shared` is the team folder
+ * the person's sync client owns: made and written with the default modes, as any other file of theirs.
+ */
+export type FolderAccess = 'private' | 'shared';
+
+export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess = 'private'): NodeFolder {
+  const mode = access === 'private' ? PRIVATE_FILE_MODE : undefined;
+  if (access === 'private') makePrivateFolder(dir);
+  else fs.mkdirSync(dir, { recursive: true });
   const resting = new Map<string, number>();                                // file name → until when it is tried once per write
   /** The waits one write may use: its steps share them, so a write holds the process for one wait in all, not one per step. */
   const budget = (name: string) => (Date.now() < (resting.get(name) ?? 0) ? [] : [...waits]);
@@ -71,12 +93,12 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): NodeFolder {
 
   const stageAndPlace = (name: string, text: string, place?: (temporary: string, target: string) => void) => {
     const left = budget(name);
-    replaceFile(at(name), text, { place, attempt: (step) => whenFree(name, left, step) });
+    replaceFile(at(name), text, { place, attempt: (step) => whenFree(name, left, step), mode });
   };
   return {
     publishExclusive: (name, text) => { stageAndPlace(name, text, fs.linkSync); syncFolder(dir); },
     modifiedAt: (name) => fs.statSync(at(name)).mtimeMs,
-    createExclusive: (name) => fs.writeFileSync(at(name), '', { flag: 'wx' }),
+    createExclusive: (name) => fs.writeFileSync(at(name), '', { flag: 'wx', mode }),
     remove: (name, retryBusy = false) => {
       const remove = () => fs.rmSync(at(name), { force: true });
       if (retryBusy) whenFree(name, budget(name), remove);
@@ -89,7 +111,7 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): NodeFolder {
     read: (name) => { try { return fs.readFileSync(at(name), 'utf8'); } catch (e: any) { if (e?.code === 'ENOENT') return null; throw e; } },
     // only the opening is tried again: a write that fails part way may have left part of the line, which the caller deals with
     append: (name, text) => {
-      const fd = whenFree(name, budget(name), () => fs.openSync(at(name), 'a'));
+      const fd = whenFree(name, budget(name), () => fs.openSync(at(name), 'a', mode));
       try {
         writeAll(fd, text);
         fs.fsyncSync(fd);

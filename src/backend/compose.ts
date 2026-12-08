@@ -20,6 +20,7 @@ import { nodeSession } from './session';
 import { usageLog } from './usageLog';
 import { failureLog } from './failureLog';
 import { nodeFolder } from './nodeFolder';
+import { sweepAtStart } from './startSweep';
 import { StoreKeeper } from './storeKeeper';
 import { conversationLog } from './conversationLog';
 import type { ModelService } from './service';
@@ -141,7 +142,7 @@ function familyLinksNow(repo: LogRepository, dealId: string): LinkRead[] | null 
 export function composeBackend(o: BackendOptions): Backend {
   assertControl();                                                                 // a value out of range in the control file stops the backend before it starts
   const clock = o.clock ?? (() => new Date().toISOString());
-  const shared = nodeFolder(o.sharedPath), local = nodeFolder(o.localPath);
+  const shared = nodeFolder(o.sharedPath, undefined, 'shared'), local = nodeFolder(o.localPath);
   // the shared folder as one name, however it was reached (a mapped drive, a link; Windows paths ignore case): another one has an install id of its own
   let real = path.resolve(o.sharedPath); try { real = fs.realpathSync.native(o.sharedPath); }
   catch (error) { noted(error, 'resolving the Punchlist folder'); /* not there yet: as given */ }
@@ -201,6 +202,9 @@ export function composeBackend(o: BackendOptions): Backend {
   };
   const conversations = conversationLog({ shared, local, installId, user: () => person ?? o.user(), clock });
   indexedPass.start();
+  // what a process that is gone left behind is removed in the background; the sweep never throws
+  const sweepEnds = new AbortController();   // also ends when this backend is closed
+  void sweepAtStart({ ...o, installId, failures, clock, stop: AbortSignal.any([stopping.signal, sweepEnds.signal]) });
   ai.watchDeals(); // a checklist round a PC left unfinished is picked up by another that has the deal open
 
   const backend: Backend = {
@@ -215,6 +219,7 @@ export function composeBackend(o: BackendOptions): Backend {
       await indexedPass.idle();
     },
     async close() {
+      sweepEnds.abort();
       indexedPass.close();
       conversations.close();
       await Promise.all([ai.close(), repo.close(), meaning?.close()]);

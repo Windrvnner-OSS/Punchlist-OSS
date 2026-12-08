@@ -435,6 +435,8 @@ Set these in the control file:
 
 1. Install Node.js 22. LibreOffice is used from the copy bundled in the install home when there is one. Otherwise
    install LibreOffice at its standard path (on Windows `C:\Program Files\LibreOffice`) or put `soffice` on PATH.
+   On Linux `setpriv` (util-linux 2.33 or later: Debian 10, Ubuntu 20.04, RHEL 9) must be installed; it ends
+   LibreOffice when the app ends.
 2. Set `firm.name` and the model configuration in `src/control.ts`.
 3. Run `npm ci`, then `npm run cli:build`.
 4. Run `npm install -g .` to put the `punchlist` command on your PATH, then `punchlist --help` to check the build.

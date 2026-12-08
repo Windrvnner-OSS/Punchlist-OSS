@@ -7,6 +7,7 @@ import { commentLine } from './commentLines';
 import type { Converter } from './convert';
 import { COMMENT_WORKBOOK, sheetComments } from './sheetComments';
 import { expected } from '../domain/errors';
+import { makeStagingFolder } from './temporaryFile.mjs';
 
 type DocumentFile = { name: string; bytes: Uint8Array };
 
@@ -16,7 +17,7 @@ export const isStorableWorkbook = (name: string): boolean => /\.(xlsx|xlsm|xlsb|
 /** A spreadsheet grid, with one line per row and cells split by tabs, followed by cell comments. */
 async function sheetText(convert: Converter, file: DocumentFile): Promise<string> {
   if (!convert.sheets) throw new Error(`${file.name} is a spreadsheet, and this converter cannot read one`);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-model-document-'));
+  const dir = makeStagingFolder(os.tmpdir());
   try {
     const at = path.join(dir, path.basename(file.name));
     fs.writeFileSync(at, file.bytes);
