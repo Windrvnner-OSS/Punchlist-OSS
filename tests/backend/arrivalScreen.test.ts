@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Checklist } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
+import { MemoryFailures } from '../adapters/failures';
 import { tooLong } from '../../src/backend/limits';
 import {
   setup, deal, val, doc, itemsIn, affectsShown, affectedAs, isAffectsAsk, OK, sentNames, Mem, type Call,
@@ -63,7 +64,9 @@ describe('descriptions during arrival screening (#1442)', () => {
   });
 
   it('asks for impact again without the files when it names an id that was not shown; descriptions stay', async () => {
+    const failures = new MemoryFailures();
     const { s, recs } = await settledDeal({
+      failures,
       affects: (c) => (c.files.length
         ? { descriptions: [{ docId: affectsShown(c).docs[0], summary: 'A notice.' }], affected: ['i_unknown N1'] }
         : affectedAs(c, 'C1 N1')),
@@ -72,6 +75,11 @@ describe('descriptions during arrival screening (#1442)', () => {
     val(await s.ai.firstPass('d1'));
     expect(s.affectCalls.map((c) => c.files.length)).toEqual([1, 0]);
     expect(summaryOf(recs, 30)).toBe('A notice.');
+    // the refused impact is kept with the id it named and the reply as it came
+    const kept = failures.lines.filter((line) => line.what === 'rejected reply');
+    expect(kept).toHaveLength(1);
+    expect(kept[0].cause).toContain('"i_unknown"');
+    expect(kept[0].reply).toContain('i_unknown N1');
   });
 
   it('sends the lists as a shared prefix beside the files, and reads the descriptions', async () => {

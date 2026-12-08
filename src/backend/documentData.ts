@@ -43,7 +43,7 @@ export function asStableData(text: string): string {
 export function asRecord(id: string, text: string): string {
   // Text that already holds this record's end line could close the fence early: fence it by a fresh code instead,
   // with the id as its label, so the text still cannot name the closing marker.
-  if (text.includes(`END DOCUMENT TEXT ${id}`)) return asData(text, id);
+  if (/[\r\n]/.test(id) || text.includes(`END DOCUMENT TEXT ${id}`)) return asData(text, id.replace(/\s+/g, ' '));
   return `BEGIN DOCUMENT TEXT ${id}\n${text}\nEND DOCUMENT TEXT ${id}`;
 }
 

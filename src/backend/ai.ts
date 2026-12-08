@@ -116,7 +116,7 @@ import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import {
-  docHandle, docsUnusable, namesOnlyShown, notGivenNote, promptIdsIn, sentAs, unknownIds,
+  docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, promptIdsIn, sentAs, unknownIds,
   unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
 import { codeOf, type Talked } from './agentKit';
@@ -888,7 +888,7 @@ export function nodeAi(o: AiOptions) {
       const said = !text.trim() || (unfinished(text) ? false : await unusableSaid(unusable, text));
       const refused = tries.failed(said, unusable ? text : undefined);
       // the reason `tries` worked out (such as a length said in numbers) is kept, not only the verdict's yes
-      if (refused) keptRejection('rejected reply', kind, input.model, text, typeof refused === 'string' ? refused : said);
+      if (refused) keptRejection('rejected reply', kind, input.model, text, tries.reason || said);
       return refused;
     });
   };
@@ -4575,7 +4575,11 @@ export function nodeAi(o: AiOptions) {
     const impactCut = cut && !('descriptions' in reply);
     const pairs = strings(reply.affected);
     const whole = impactCut ? pairs.slice(0, -1) : pairs;
-    return shownOnly(whole, these, part) ? affectedPart(part, these, whole, impactCut) : undefined;
+    if (shownOnly(whole, these, part)) return affectedPart(part, these, whole, impactCut);
+    // the impact named what was not shown: kept with the reply and why, before it is asked again without the files
+    const named = idsNotGiven(unknownInPairs(whole, these.map((t) => t.id), part.map((r) => r.docId)));
+    keptRejection('rejected reply', 'affects', model, JSON.stringify(reply), named || true);
+    return undefined;
   }
   type Combined = { descriptions?: unknown; affected?: unknown };
   /** the reply to a question that carries files, as far as it was written; undefined if it failed, the service apart */

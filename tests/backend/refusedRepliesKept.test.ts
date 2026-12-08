@@ -3,6 +3,7 @@
 // the failure log can say why a call failed. A reword call stands in for any call that reads JSON.
 import { describe, expect, it } from 'vitest';
 import { setup, Mem, type Call } from './reviewKit';
+import { OVER_TARGET_REASON } from '../../src/backend/overlongText';
 import { MemoryFailures } from '../adapters/failures';
 
 const reword = async (script: (c: Call) => unknown) => {
@@ -17,7 +18,14 @@ describe('replies that cannot be used', () => {
     const { failures, result } = await reword(() => '');
     expect(result.ok).toBe(false);
     expect(failures.map((line) => line.what)).toEqual(['rejected reply', 'rejected reply', 'rejected reply']);
-    expect(failures.every((line) => line.reply === '' && /^\S+ \(.+\): /.test(line.cause))).toBe(true);
+    expect(failures.every((line) => line.reply === '' && /^\S+ \(.+\): The reply could not be used\./.test(line.cause))).toBe(true);
+  });
+
+  it('keeps the reason of an overlong reply, not only that it was refused', async () => {
+    const over = JSON.stringify({ items: [{ n: 1, text: 'x'.repeat(40_000) }] });
+    const { failures } = await reword(() => over);
+    expect(failures.length).toBeGreaterThan(0);
+    expect(failures.every((line) => line.cause.includes(OVER_TARGET_REASON.trim().slice(0, 30)))).toBe(true);
   });
 
   it('keeps a reply that is not JSON as it came, and what repair gave, with the model', async () => {
