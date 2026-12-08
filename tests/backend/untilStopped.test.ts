@@ -2,7 +2,7 @@
 // #2009: the one helper that races a caller's own wait against its stop signal.
 import { expect, it } from 'vitest';
 import { fail, ok, type Result } from '../../src/domain/result';
-import { stoppedFailure, untilStopped } from '../../src/backend/stopped';
+import { onStop, stoppedFailure, untilStopped } from '../../src/backend/stopped';
 
 const never = () => new Promise<Result<string>>(() => undefined);
 const stopped = (reason: unknown) => fail({ kind: 'failed', message: `stopped: ${String(reason)}` });
@@ -34,4 +34,20 @@ it('names the abort reason in the stopped failure the shared builder makes', () 
   const stop = new AbortController();
   stop.abort(new Error('The connection closed'));
   expect(stoppedFailure(stop.signal.reason)).toEqual(fail({ kind: 'failed', message: 'The connection closed' }));
+});
+
+it('runs a stop action once when the signal aborts, at once when it already had, and never after its release', () => {
+  const calls: string[] = [];
+  const later = new AbortController();
+  onStop(later.signal, () => calls.push('later'));
+  later.abort();
+  later.abort();
+  const before = new AbortController();
+  before.abort();
+  onStop(before.signal, () => calls.push('before'));
+  const released = new AbortController();
+  onStop(released.signal, () => calls.push('released'))();
+  released.abort();
+  expect(onStop(undefined, () => calls.push('none'))).toBeTypeOf('function');
+  expect(calls).toEqual(['later', 'before']);
 });

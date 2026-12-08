@@ -18,18 +18,29 @@ export function stoppedNow(): Result<never> | undefined {
 export function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined, stopped: (reason: unknown) => T) {
   if (!signal) return work;
   return new Promise<T>((resolve, reject) => {
-    const stop = () => {
+    const release = onStop(signal, () => {
       try {
         resolve(stopped(signal.reason));
       } catch (error) {
         reject(error);
       }
-    };
-    signal.addEventListener('abort', stop, { once: true });
-    // a stop that landed while the work was starting has already fired
-    if (signal.aborted) stop();
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+    });
+    work.then(resolve, reject).finally(release);
   });
+}
+
+/**
+ * Runs `stop` once when `signal` aborts, or at once when it already has (a stop that landed while the work was
+ * starting) (#2009). Returns the release, which removes the listener once the work it guards is over.
+ */
+export function onStop(signal: AbortSignal | undefined, stop: () => void): () => void {
+  if (!signal) return () => undefined;
+  if (signal.aborted) {
+    stop();
+    return () => undefined;
+  }
+  signal.addEventListener('abort', stop, { once: true });
+  return () => signal.removeEventListener('abort', stop);
 }
 
 /**

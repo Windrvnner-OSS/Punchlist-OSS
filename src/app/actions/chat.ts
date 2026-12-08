@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { samePerson } from '../../domain/names';
 import { fail, ok, rejected, signedOut, type Result } from '../../domain/result';
 import { currentRequestSignal } from '../../backend/signInToken';
+import { onStop } from '../../backend/stopped';
 import { defineAction } from '../action';
 import { chatNumbers, chatRows, resolveChat } from '../chatRows';
 import { answerWork } from '../conversationAnswer';
@@ -151,19 +152,6 @@ async function controlReply(store: Store, scope: Scope, input: ChatInput) {
   return result.ok ? replyResult(store, scope, target.messageId) : result;
 }
 
-/**
- * #2009: a chat that waits for its answer ends the answer, as Stop does (`ai.stop`, which answers from what the agent
- * has found), when its request ends: its caller's connection closes or the host starts to close. Returns the release.
- */
-function stopWithRequest(store: Store, key: string, messageId: string): () => void {
-  const request = currentRequestSignal();
-  if (!request) return () => undefined;
-  const stop = () => void stopConversation(store, key, messageId);
-  if (request.aborted) stop();
-  request.addEventListener('abort', stop, { once: true });
-  return () => request.removeEventListener('abort', stop);
-}
-
 async function submitReply(store: Store, scope: Scope, input: ChatInput, live: () => boolean) {
   const text = input.message!;
   const { attachments, model } = input;
@@ -171,7 +159,10 @@ async function submitReply(store: Store, scope: Scope, input: ChatInput, live: (
   if (!accepted.ok) return accepted;
   if (input.wait !== false) {
     const { key, messageId } = accepted.value.receipt;
-    const saved = await accepted.value.done.finally(stopWithRequest(store, key, messageId));
+    // #2009: a waiting chat ends its answer, as Stop does (`ai.stop` answers from what the agent has found), when its
+    // request ends: its caller's connection closes or the host starts to close
+    const release = onStop(currentRequestSignal(), () => void stopConversation(store, key, messageId));
+    const saved = await accepted.value.done.finally(release);
     if (!saved.ok) return saved;
   }
   if (!live()) return fail(signedOut('Sign-in changed. Run login.'));
