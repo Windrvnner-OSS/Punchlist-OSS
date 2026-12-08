@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
-import { checkKey } from '../../src/backend/keyCheck';
+import { checkKey, validateKey } from '../../src/backend/keyCheck';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { hostModel } from '../../src/host/hostModel';
 
@@ -52,4 +52,16 @@ it('does not create a conversation while signed out', async () => {
   await expect(service.converse(input)).rejects.toMatchObject({ signedOut: true });
   holder.set(canary);
   await expect(service.converse(input)).resolves.toMatchObject({ conversation: 'conv_1' });
+});
+
+it('keeps what the check said as the failure’s cause, without the key', async () => {
+  const probe = () => ({
+    async checkSignIn() {
+      throw new Error(`Incorrect API key provided: ${canary}`);
+    },
+  });
+  const result = await validateKey(canary, probe);
+  expect(result).toMatchObject({ ok: false, error: { kind: 'unreachable', reason: 'keyUnchecked' } });
+  const cause = (result as { error: { cause?: string } }).error.cause;
+  expect(cause).toBe('Incorrect API key provided: ***');
 });
