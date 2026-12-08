@@ -1,5 +1,5 @@
 import { duplexPair } from 'node:stream';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { fail, invalid, ok } from '../../src/domain/result';
 import { readFrames } from '../../src/host/socketFrames';
 import { hostStopPeer } from '../../src/host/stopPeer';
@@ -79,5 +79,44 @@ test('a waiting stop hears the failure the shutdown ended in, after the first st
     expect(await later).toMatchObject({ payload: { ok: false } });
   } finally {
     for (const socket of [client, server, second, otherServer]) socket.destroy();
+  }
+});
+
+test('every stop a connection sends while another stop is under way is answered', async () => {
+  const [client, server] = duplexPair();
+  const [second, otherServer] = duplexPair();
+  const stop = hostStopPeer(async () => {}, () => false);
+  try {
+    await stop.request(server, request);
+    expect((await readFrames(client).next()).value).toMatchObject({ payload: null });
+    await stop.request(otherServer, { ...request, id: 'one' });
+    await stop.request(otherServer, { ...request, id: 'two' });
+    const frames = readFrames(second);
+    await stop.finish(ok(undefined));
+    const ids = [(await frames.next()).value, (await frames.next()).value].map((frame) => frame?.id);
+    expect(ids).toEqual(['one', 'two']);
+  } finally {
+    for (const socket of [client, server, second, otherServer]) socket.destroy();
+  }
+});
+
+test('a waiting stop that cannot be answered is kept in the host error output', async () => {
+  const [client, server] = duplexPair();
+  const [, brokenServer] = duplexPair();
+  const written = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  const stop = hostStopPeer(async () => {}, () => false);
+  try {
+    await stop.request(server, request);
+    expect((await readFrames(client).next()).value).toMatchObject({ payload: null });
+    await stop.request(brokenServer, request);
+    brokenServer.write = ((_chunk: unknown, callback: (error: Error) => void) => {
+      callback(new Error('pipe closed'));
+      return false;
+    }) as never;
+    await stop.finish(ok(undefined));
+    expect(written.mock.calls.join('')).toContain('pipe closed');
+  } finally {
+    written.mockRestore();
+    for (const socket of [client, server, brokenServer]) socket.destroy();
   }
 });

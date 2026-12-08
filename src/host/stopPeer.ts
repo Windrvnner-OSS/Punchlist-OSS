@@ -1,5 +1,5 @@
 import type { Duplex } from 'node:stream';
-import { fail, invalid, ok, type Result } from '../domain/result';
+import { errorText, fail, invalid, ok, type Result } from '../domain/result';
 import { catalogJson } from './catalogPeer';
 import { writeFrame, type WireFrame } from './socketFrames';
 
@@ -15,7 +15,8 @@ export function hostStopPeer(shutdown: () => Promise<void>, closing: () => boole
   let stopper: Duplex | undefined;
   let complete: ((result: Result<void>) => Promise<void>) | undefined;
   let finished = false;
-  const waiting = new Map<Duplex, (result: Result<void>) => Promise<void>>();
+  // every stop request a connection sent while another stop was under way, each answered by its own id
+  const waiting = new Map<Duplex, ((result: Result<void>) => Promise<void>)[]>();
   return {
     socket: () => stopper,
     /** a peer that asked to stop the host and is kept until the endpoint is released */
@@ -31,7 +32,8 @@ export function hostStopPeer(shutdown: () => Promise<void>, closing: () => boole
       if (payload !== null || bytes !== undefined) return reply(fail(invalid('Host stop takes no input.')));
       if (finished || (!stopper && closing())) return reply(ok('alreadyStopping'));
       if (stopper) {
-        waiting.set(socket, (result) => reply(result.ok ? ok('alreadyStopping') : result));
+        const answer = (result: Result<void>) => reply(result.ok ? ok('alreadyStopping') : result);
+        waiting.set(socket, [...(waiting.get(socket) ?? []), answer]);
         return;
       }
       stopper = socket;
@@ -48,14 +50,16 @@ export function hostStopPeer(shutdown: () => Promise<void>, closing: () => boole
       // the first stopper hears first and its connection ends first: a later stop is answered once the endpoint's
       // last connection is gone, and with the failure the shutdown ended in
       await answerStopper(result);
-      for (const [socket, answer] of waiting) {
-        try {
-          if (!socket.destroyed) await answer(result);
-        } catch {
-          // a waiting peer that is gone must not keep the others from their answers
-        } finally {
-          socket.end();
+      for (const [socket, answers] of waiting) {
+        for (const answer of answers) {
+          try {
+            if (!socket.destroyed) await answer(result);
+          } catch (error) {
+            // a waiting peer that is gone must not keep the others from their answers; what failed is kept
+            process.stderr.write(`A waiting host stop could not be answered: ${errorText(error)}\n`);
+          }
         }
+        socket.end();
       }
       waiting.clear();
     },
