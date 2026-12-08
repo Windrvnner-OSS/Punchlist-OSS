@@ -9,7 +9,7 @@ import type { State } from '../state';
 import type { Store } from '../store';
 import { readChecklistRows } from './checklistStanding';
 import { currentStopSignal } from '../../backend/signInToken';
-import { stoppedNow, untilStopped } from '../../backend/stopped';
+import { endedByStop, stoppedNow, untilStopped } from '../../backend/stopped';
 
 export const CHECK_RUNNING = 'A check is already running for this deal';
 
@@ -88,7 +88,8 @@ export const CheckEverything = defineAction({
     const run = runCheck(store, input);
     if (!run.ok) return run;
     const result = await run.value;
-    if (!result.ok && stoppedNow()) {
+    // #2009: a check its stop ended did not fail; a provider failure that lands as the stop fires is a failed check
+    if (endedByStop(result)) {
       store.checkStopped(input.dealId, !!input.items);
       return result;
     }

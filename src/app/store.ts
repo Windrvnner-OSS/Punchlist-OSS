@@ -85,7 +85,7 @@ import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
 import { unsavedDraftWhy } from './commands/drafts';
-import { stoppedNow } from '../backend/stopped';
+import { endedByStop } from '../backend/stopped';
 import { withHostStop, withStopSignal } from '../backend/signInToken';
 
 type Listener = (s: State) => void;
@@ -1978,7 +1978,8 @@ export class Store {
     const run = runCheck(this, { dealId, deep, onlyLeft });
     if (!run.ok) return;
     const result = await run.value;
-    if (!result.ok && stoppedNow()) this.checkStopped(dealId);
+    // #2009: only a check its stop ended is stopped; a provider failure that lands as the stop fires is told
+    if (endedByStop(result)) this.checkStopped(dealId);
     else this.checkEnded(dealId, result);
   }
   /**
