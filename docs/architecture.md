@@ -325,8 +325,9 @@ stopped command's model calls end instead of running to their limit.
 
 Commands that stop with their caller: `MakeDealMemo`, `DealBrief`, `CheckAnswer`, `CheckSuggestion`
 (a stop frees its pair and does not mark it failed), the issues list, checklist and unresolved previews and retries,
-Q&A import, and a waiting `chat` (it answers from what it has through the existing `ai.stop`; `--no-wait` is
-unaffected). `Draft all` stops its batch with its caller: workers start nothing new, drafts in flight end as ended, not
+Q&A import, and a waiting `chat` (it answers from what it has through the existing `ai.stop`; an answer still
+waiting for an earlier one in its chat asks no model and its reply fails for Retry, while the earlier answer runs on;
+`--no-wait` is unaffected). `Draft all` stops its batch with its caller: workers start nothing new, drafts in flight end as ended, not
 failed, finished drafts stay, and the next run drafts the rest. `check everything` ends the caller's batch calls and
 waits, gives up its turn in the deal's lane when the stop comes first (`stoppableTurn`, `src/backend/laneTurn.ts`)
 and its wait for the deal's key-information lookup (`IndexedFirstPass`), without interrupting the work ahead or the
