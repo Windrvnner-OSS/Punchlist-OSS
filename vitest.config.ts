@@ -1,5 +1,6 @@
 import { defineConfig, configDefaults } from 'vitest/config';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { insideGate } from './scripts/gate-dir.mjs';
 import { excludedByEnv, isAiCheck, isLive, liveExclude, releaseTests, testInclude } from './scripts/vitest-files.mjs';
 import { RunningTestFiles } from './scripts/vitest-running-files.ts';
@@ -18,6 +19,7 @@ const serialFiles = [
   'tests/host/localSocket.test.ts',
 ];
 export default defineConfig({ envDir: false, test: { environment: 'node',
+  setupFiles: [fileURLToPath(new URL('./tests/setup/waitFor.ts', import.meta.url))],
   ...(gateDir ? { cache: false, projects: [
     {
       extends: true,
