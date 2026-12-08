@@ -996,7 +996,11 @@ export function nodeAi(o: AiOptions) {
     const said = namesUnshown(reply, cut, unusable);
     // a whole reply was kept by `complete`, try by try; one cut off never reached its check, so it is kept here
     if (said && cut) keptRejection('rejected reply (cut off)', 'phrase', model, raw, said);
-    if (said) return { got: none, cut: false, why: phraseWhy(false, null) };
+    // what the model named without being shown goes with the fixed words, so the failure says which ids (#2018)
+    if (said) {
+      const named = typeof said === 'string' ? ` (${said.trim()})` : '';
+      return { got: none, cut: false, why: `${phraseWhy(false, null)}${named}` };
+    }
     const got = phraseGot(phraseEntries(reply, ids), cut);
     return { got, cut, why: got.size ? '' : phraseWhy(cut, reply) };
   }

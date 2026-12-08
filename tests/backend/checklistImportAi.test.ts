@@ -215,7 +215,10 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
     // a stray item under an id the part did not show makes every reply unusable: nothing is kept (#1162)
     const withUnshown = (c: Call) => ({ items: [{ id: 'zzz', text: 'Thank you' }, ...answer(c).items] });
     const unshown = setup((c) => (!isPhrase(c) ? {} : withUnshown(c)), {}, stand);
-    expect((await unshown.ai.phrase!({ dealId: 'd', items: points(3) })).ok).toBe(false);
+    const refused = await unshown.ai.phrase!({ dealId: 'd', items: points(3) });
+    expect(refused.ok).toBe(false);
+    // the failure says which id it named without being shown it
+    if (!refused.ok) expect(refused.error.message).toContain('"zzz"');
     // an id is matched exactly (#1162): one in capitals or with spaces is not its point's, and no question is placed
     const mangled = (c: Call) => answer(c).items.map((x) => ({ ...x, id: ` ${x.id.toUpperCase()} ` }));
     const m = setup((c) => (!isPhrase(c) ? {} : { items: mangled(c) }), {}, { shared: new Mem(), installId: 'pc' });
