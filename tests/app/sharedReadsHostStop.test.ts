@@ -1,7 +1,7 @@
 // @vitest-environment node
 // #2009: work that callers share (the issues list preview read and its attachment, the unresolved phrasing run) never
-// takes the stop of the caller that started it, but `stop host` ends it, as it ends the other work a request starts
-// for the host (`store.detached`).
+// takes the stop of the caller that started it, but `stop host` ends it (`store.shared`), as it ends the background
+// work a request starts (`store.detached`).
 import { expect, it, vi } from 'vitest';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { PreviewUnresolved } from '../../src/app/actions/unresolved';

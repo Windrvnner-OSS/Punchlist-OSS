@@ -179,7 +179,7 @@ type Retained = NonNullable<ReturnType<typeof previews.get>>;
 
 function sharedAttachment(store: Store, dealId: string, preview: Retained, file: IssuesPreview['file']) {
   if (preview.extra.attachment) return preview.extra.attachment;
-  const attachment: ReturnType<Store['services']['docs']['attach']> = store.track(store.detached(
+  const attachment: ReturnType<Store['services']['docs']['attach']> = store.track(store.shared(
     () => settled(() => store.services.docs.attach(dealId, file)),
   ).then((result) => {
     if (!result.ok && preview.extra.attachment === attachment) preview.extra.attachment = undefined;

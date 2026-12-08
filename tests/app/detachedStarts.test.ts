@@ -7,7 +7,7 @@ import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals
 import { freshenOutcome } from '../../src/app/folderWatch';
 import { indexCommittedFolders, watchIndexing } from '../../src/app/indexing';
 import { startAutomaticKeyInformation } from '../../src/app/actions/lookUpKeyInformation';
-import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
+import { currentStopSignal, tokenHolder, withStopSignal } from '../../src/backend/signInToken';
 import { ok } from '../../src/domain/result';
 import { make } from './dealKit';
 
@@ -104,4 +104,48 @@ it('starts the check round that a finished check triggers under the host\'s stop
   underStoppedCaller(() => polling.restart(store, dealId, 'deep', undefined));
   await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
   expect(seen).toEqual([host.signal]);
+});
+
+/**
+ * #1739, #2009: background work never waits for sign-in. A token refused inside work that a signed-in request started
+ * fails it as the service not reached, as for any background call, and leaves no sign-in wait behind.
+ */
+function refusedInBackground() {
+  const holder = tokenHolder({ waitMs: 0, token: 'k' });
+  const outcomes: string[] = [];
+  const read = async () => {
+    holder.refused('k');
+    try {
+      await holder.get();
+      outcomes.push('signed in');
+    } catch (error) {
+      outcomes.push((error as { code?: string }).code ?? 'other');
+    }
+  };
+  const startIn = (start: () => unknown) => holder.withRequest(new AbortController().signal, async () => { start(); });
+  return { holder, outcomes, read, startIn };
+}
+
+it('fails a check round whose token is refused as unreachable, without waiting for sign-in', async () => {
+  const { store, dealId } = await indexedDeal({});
+  const background = refusedInBackground();
+  vi.spyOn(store, 'checkEverything').mockImplementation(async () => {
+    await background.read();
+    return ok(undefined) as never;
+  });
+  await background.startIn(() => new CheckPolling().restart(store, dealId, 'deep', undefined));
+  await vi.waitFor(() => expect(background.outcomes).toEqual(['unreachable']));
+  expect(background.holder.waiting()).toBe(false);
+});
+
+it('fails an index watcher whose token is refused as unreachable, without waiting for sign-in', async () => {
+  const background = refusedInBackground();
+  const poll = async () => {
+    if (!background.outcomes.length) await background.read();
+    return ok(progress);
+  };
+  const { store, dealId } = await readyDeal({ docs: { poll } });
+  await background.startIn(() => watchIndexing(store, dealId));
+  await vi.waitFor(() => expect(background.outcomes).toEqual(['unreachable']));
+  expect(background.holder.waiting()).toBe(false);
 });

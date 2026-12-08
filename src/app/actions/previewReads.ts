@@ -22,7 +22,7 @@ export function previewReads<T, Extra extends object = object>() {
       // #2009: later callers join this read, so it never takes the stop of the caller that started it, only the
       // host's; each caller waits on it with its own stop. A failed read is dropped here, whichever caller still waits.
       // The Store tracks it through that cleanup, so the host's drain waits for it.
-      const pending: Promise<Result<T>> = store.track(store.detached(load).then((result) => {
+      const pending: Promise<Result<T>> = store.track(store.shared(load).then((result) => {
         if (!result.ok && byDeal.get(dealId)?.pending === pending) byDeal.delete(dealId);
         return result;
       }));

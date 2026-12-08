@@ -30,8 +30,9 @@ export function answer(
   const token = JSON.stringify([key, messageId]);
   const before = work.get(key);
   // #2009: an answer outlives its request (a waiting chat ends it through Stop); it ends when the host stops. It is
-  // its caller's own work, not shared work, so it keeps its caller's sign-in wait (`store.detached` would give it the
-  // host's): the caller hears of a pause, and leaving releases the wait (decisions.md, #1739).
+  // its caller's own work, neither background work nor a shared read, so it keeps its caller's sign-in wait
+  // (`store.detached` would drop it, `store.shared` would give it the host's): the caller hears of a pause, and
+  // leaving releases the wait (decisions.md, #1739).
   const done = store.track(withStopSignal(store.stopping, async () => {
     if (before) await before.catch(() => undefined);
     if (!live()) return ok(undefined);

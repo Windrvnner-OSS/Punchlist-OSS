@@ -86,7 +86,7 @@ import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
 import { unsavedDraftWhy } from './commands/drafts';
 import { endedByStop } from '../backend/stopped';
-import { withHostSignIn, withHostStop, withStopSignal } from '../backend/signInToken';
+import { withHostSignIn, withHostStop, withoutSignInRequest, withStopSignal } from '../backend/signInToken';
 
 type Listener = (s: State) => void;
 
@@ -278,11 +278,19 @@ export class Store {
   /** aborted when the host stops: the work that outlives a request ends with it (#2009) */
   readonly stopping?: AbortSignal;
   /**
-   * #2009: runs work a request starts that must outlive it (an index run, a folder look, a lookup, a check round, a
-   * shared read): it never takes the request's stop, only the host's, and a sign-in wait inside it ends only with
-   * the host, never with the caller that started it (`withHostSignIn`).
+   * #2009: runs background work a request starts that must outlive it (an index start or watcher, a folder look, an
+   * automatic lookup, a check round): it never takes the request's stop, only the host's. Background work never waits
+   * for sign-in (#1739), so it runs outside the request's sign-in wait too.
    */
   detached<T>(run: () => T): T {
+    return withoutSignInRequest(() => withStopSignal(this.stopping, run));
+  }
+  /**
+   * #2009: runs a shared read that later callers join (a preview read, the issues list attachment, the phrasing run)
+   * under the host's stop only, and with a sign-in wait the host owns (`withHostSignIn`): a refused or expired token
+   * still waits for its replacement, and the caller that started the read cannot end that wait by leaving.
+   */
+  shared<T>(run: () => T): T {
     return withStopSignal(this.stopping, () => withHostSignIn(this.stopping, run));
   }
   constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
