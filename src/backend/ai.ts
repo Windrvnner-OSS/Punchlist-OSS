@@ -4773,8 +4773,6 @@ export function nodeAi(o: AiOptions) {
     /** the last batch failed because nobody is signed in to the model service, not because it is out of reach */
     signedOut?: boolean;
     noOwnerSince?: number;
-    /** what the last failed share said, kept for the check's refusal when this PC leaves */
-    lastCause?: string;
     left: boolean;
     /** this PC's check began the round; another user on this PC joined it (checkLeave.ts, #2009) */
     began: boolean;
@@ -5079,7 +5077,6 @@ export function nodeAi(o: AiOptions) {
    * wait counts: the request ends now rather than after two minutes more.
    */
   async function failedShare(_dealId: string, st: Mine, e?: unknown) {
-    if (e !== undefined) st.lastCause = causeOf(e);
     const now = nowMs(); st.tries++; st.signedOut = signedOutErr(e); st.failingSince ??= st.signedOut ? now - T.giveUp : now;
     st.nextTry = now - st.failingSince < T.giveUp ? Math.min(now + Math.min(T.retryFirst * 2 ** (st.tries - 1), T.retryMax), st.failingSince + T.giveUp) : now + T.retryEvery;
     // signed out with no other PC working the round: try again soon rather than after the long wait, backing off from five seconds to
@@ -5637,10 +5634,6 @@ export function nodeAi(o: AiOptions) {
       if (R?.end?.kind === 'done') return ok(await summaryOf(dealId, v, R));
       if (!R || R.end?.kind === 'abandoned') { if (mark) mark.stalled = true; return fail({ kind: 'failed', message: COULD_NOT }); }
       const st = mine.get(dealId);
-      if (st?.left && st.round === id) {
-        if (!othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: id } });
-        return fail({ kind: 'failed', message: COULD_NOT, ...(st.lastCause ? { cause: st.lastCause } : {}) });
-      }
       // the model service has been out of reach for two minutes: the person is not kept waiting; the check carries on by itself, and how it ended is told then
       if (st && st.round === id && awayLong(st)) {
         keepNote(dealId, { round: id, kind });
