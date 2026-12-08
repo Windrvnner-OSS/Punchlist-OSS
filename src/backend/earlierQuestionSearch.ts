@@ -31,7 +31,7 @@ const searched = (answer: EarlierAnswer) => answer.research.steps.some((step) =>
 type Refusal = { said: boolean | string; why: string };
 
 function refusal(answer: EarlierAnswer, ids: Set<string>, gap: boolean): Refusal {
-  const unknown = idsNotGiven(answer.named.filter((id) => !ids.has(id)), [...ids]);
+  const unknown = idsNotGiven(answer.named.filter((id) => !ids.has(id)));
   if (unknown) return { said: unknown, why: 'It named a question it was not given.' };
   if (!searched(answer)) return { said: true, why: 'It answered before searching the Q&A log.' };
   if (gap) {

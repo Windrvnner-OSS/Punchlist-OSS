@@ -3,7 +3,7 @@ import { OVER_TARGET_REASON } from '../../src/backend/overlongText';
 import { idsNotGiven } from '../../src/backend/recordIds';
 import { reasonedTries } from '../../src/backend/retryReason';
 
-const reason = idsNotGiven(['q_X'], ['q_A', 'q_B']) as string;
+const reason = idsNotGiven(['q_X']) as string;
 
 describe('the reason a call that is asked again gives (#1665)', () => {
   it('sends the first try as it is, and the next with the reason the last reply gave', () => {

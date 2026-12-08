@@ -28,6 +28,7 @@ import { hasOffice, soffice } from './officePrerequisites';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { scaleMemoInput } from '../fixtures/memoScale';
 import type { DocRecord } from '../../src/backend/documents';
+import { asRecord } from '../../src/backend/documentData';
 import { signedOut } from '../../src/backend/signInToken';
 import { SERVICE } from '../../src/control';
 import {
@@ -2619,8 +2620,8 @@ describe('when something changes', () => {
     const notice = 'vdr/Notes/Offtake termination notice.pdf — Notice terminating the offtake agreement.';
     expect(s.affectCalls[0].prompt).toContain(notice);
     const lockUp = 'Lock-up ratio differs between the credit agreement and the term sheet';
-    expect(s.affectCalls[0].prompt).toContain(`${f1}: ${lockUp}`);
-    expect(s.affectCalls[0].prompt).toContain('i2: Point 2 of the finance documents is in order');
+    expect(s.affectCalls[0].prompt).toContain(`BEGIN DOCUMENT TEXT ${f1}\n${lockUp}\nEND DOCUMENT TEXT ${f1}`);
+    expect(s.affectCalls[0].prompt).toContain('BEGIN DOCUMENT TEXT i2\nPoint 2 of the finance documents is in order\nEND DOCUMENT TEXT i2');
     // an item with a finding is the finding's business
     expect(s.affectCalls[0].prompt).not.toContain('The lock-up ratio is the same');
     // i8: no word in common with the notice, but the fast model saw the link. It still comes out satisfied, so it is
@@ -2772,8 +2773,8 @@ describe('when something changes', () => {
     expect(val(await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' }))).toEqual({
       body, sources: [quoted({ doc: FA.name, loc: 'p. 14', docId: FA.docId })],
     });
-    expect(s.calls[0].prompt).toMatch(fenced([
-      'q_12: Which lock-up ratio was agreed?',
+    expect(s.calls[0].prompt).toContain(asRecord('q_12', [
+      'Which lock-up ratio was agreed?',
       'Response to q_12 from Sponsor counsel, 2026-11-10: The agreed ratio is 1.25x; the term sheet is out of date.',
     ].join('\n')));
     expect(s.calls[0].prompt).toContain(
@@ -2820,7 +2821,7 @@ describe('when something changes', () => {
     const kept = 'Revenue fell, per the response to Q3; the tariff is R1.2 billion and capex R50 million. [1]';
     expect(reassessed.body).toEqual([kept]);
     const prompt = s.calls[0].prompt;
-    expect(prompt).toContain(`${revenue}: How did revenue move?\nResponse to ${revenue}: Revenue fell in Q3 2026.`);
+    expect(prompt).toContain(asRecord(revenue, `How did revenue move?\nResponse to ${revenue}: Revenue fell in Q3 2026.`));
     expect(prompt).not.toMatch(/^[QR]\d+:|Response to [QR]\d/m);
   });
 
@@ -2904,12 +2905,11 @@ describe('when something changes', () => {
     // one question to the fast model, with no documents: the two responses tied to nothing, and the open findings
     expect(s.hearCalls.length).toBe(1); expect(s.hearCalls[0].model).toBe('fast'); expect(s.hearCalls[0].files).toEqual([]);
     expect(s.hearCalls[0].prompt).toContain([
-      'q_12: Which lock-up ratio was agreed?',
-      'Response to q_12 from Sponsor counsel, 2026-11-10: The agreed ratio is 1.25x; the term sheet is out of date.',
-      'q_15: Has the board approved the hedging?',
-      'Response to q_15: Not yet.\n',
+      asRecord('q_12', 'Which lock-up ratio was agreed?\n'
+        + 'Response to q_12 from Sponsor counsel, 2026-11-10: The agreed ratio is 1.25x; the term sheet is out of date.'),
+      asRecord('q_15', 'Has the board approved the hedging?\nResponse to q_15: Not yet.'),
     ].join('\n'));
-    expect(s.hearCalls[0].prompt).toContain('f_1: Lock-up differs\nf_2: Hedging not approved\n');
+    expect(s.hearCalls[0].prompt).toContain(`${asRecord('f_1', 'Lock-up differs')}\n${asRecord('f_2', 'Hedging not approved')}\n`);
     expect(s.hearCalls[0].prompt).toContain('Reply as JSON: {"affected": ["<finding id> <question id>"]}');
     expect(s.hearCalls[0].prompt).not.toMatch(/Q\d|Tied to a finding|Closed already/);
     // each finding it named was looked at with its response beside it, by the fast model first; only the one that doubted went to the standard model
@@ -2998,7 +2998,7 @@ describe('when something changes', () => {
     expect(val(await none.ai.responses('d1'))).toEqual({ heard: [], marked: [] }); expect(none.svc.calls.length).toBe(1);
     // a finding raised afterwards: the same response is put to the fast model again, against that finding only
     await finding(none.repo, 'f_2', 'Hedging not approved'); expect(val(await none.ai.responses('d1')).heard).toEqual(['q_12']); expect(none.hearCalls.length).toBe(2);
-    expect(none.hearCalls[1].prompt).toContain('f_2: Hedging not approved');
+    expect(none.hearCalls[1].prompt).toContain(asRecord('f_2', 'Hedging not approved'));
     expect(none.hearCalls[1].prompt).not.toContain('Lock-up differs');
     expect(val(await none.ai.responses('d1')).heard).toEqual([]);
     // the fast model doubts, the standard model does not: nothing is marked

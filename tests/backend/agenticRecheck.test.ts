@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Checklist } from '../../src/backend/ai';
 import {
-  setup, deal, finding, question, val, doc, agentReads, itemsIn, OK, sentNames, Mem, checkLines, type Call, recordMatches } from './reviewKit';
+  setup, deal, finding, question, val, doc, agentReads, itemsIn, OK, sentNames, Mem, checkLines, type Call, recordMatches, recordsIn } from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
 import { agentThatReads, CREDIT, isRecheck, NOTICE, SOURCES, TITLE, WORDY } from './recheckFixtures';
 
@@ -126,7 +126,7 @@ describe('what a recheck reads, in order and across tries', () => {
     let reads = [CREDIT.name];
     const s = setup(() => ({}), recs, {
       shared: new Mem(), installId: 'pc', agent: agentThatReadsNow(recs, () => reads),
-      hears: (c) => ({ affected: [`f_1 ${/^(q_\w+)/m.exec(c.prompt)![1]}`] }), verify: () => ({ stands: true }),
+      hears: (c) => ({ affected: [`f_1 ${recordsIn(c.prompt)[0].tag}`] }), verify: () => ({ stands: true }),
     });
     await deal(s.repo);
     await finding(s.repo, 'f_1', TITLE, { sources: [] });

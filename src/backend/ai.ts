@@ -153,7 +153,7 @@ import {
   type OwnReader, type Seen,
 } from './ownReads';
 import { retrier, type RetryOptions } from './retry';
-import { asData, asRecord, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
+import { asData, asRecord, asRecords, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
 import { scopeRule } from './partyScope';
 import { citedLabels, scopeVerdict, UNLABELED_REASONS } from './partyScopeVerdict';
@@ -3494,10 +3494,9 @@ export function nodeAi(o: AiOptions) {
   const saidOf = (q: Asked) =>
     createHash('sha256').update(oneLine(String(q.response ?? ''))).digest('hex').slice(0, 16);
   /** the questions with their responses, each labeled by its id, never its number (#1105) */
-  const responseLines = (qs: Asked[]) => qs.map((q) => {
-    const asked = `${q.id}: ${oneLine(String(q.text ?? ''))}`;
-    return `${asked}\n${responseHeader(q)}: ${oneLine(q.response!)}`;
-  }).join('\n');
+  const responseLines = (qs: Asked[]) => asRecords(qs.map((q) => ({
+    id: q.id, text: `${oneLine(String(q.text ?? ''))}\n${responseHeader(q)}: ${oneLine(q.response!)}`,
+  })));
   /** A deal's answered questions, by number, for a deal whose findings were already read. */
   async function answered(dealId: string): Promise<Asked[]> {
     const rows = resultValue(await o.repo.list('question', dealId));
@@ -4405,7 +4404,7 @@ export function nodeAi(o: AiOptions) {
   /** what `affects` found: what the arrivals touch, and the targets (by id) the model gave no answer on */
   type Affected = { findings: Map<string, DocRecord[]>; items: Map<string, DocRecord[]>; unsaid: Set<string> };
   /** a finding or a settled item an affects call may name: its id, the line that lists it, and what it is */
-  type Target = { id: string; line: string; finding?: Raised; item?: ChecklistItem };
+  type Target = { id: string; text: string; finding?: Raised; item?: ChecklistItem };
   /**
    * Which of a deal's open findings and settled items some new documents could affect, and for each finding which of
    * the new documents it is: the fast model's view, knock-on effects included. `limits.arrivals` documents
@@ -4420,8 +4419,8 @@ export function nodeAi(o: AiOptions) {
     if (!arrived.length || (!findings.length && !items.length)) return out;
     const fast = (await models()).fast;
     const targets: Target[] = [
-      ...findings.map((f) => ({ id: f.id, line: findingLine(f), finding: f })),
-      ...items.map((it) => ({ id: it.id, line: itemLine(it), item: it })),
+      ...findings.map((f) => ({ id: f.id, text: findingLine(f).text, finding: f })),
+      ...items.map((it) => ({ id: it.id, text: itemLine(it).text, item: it })),
     ];
     let failed = false;
     for (let at = 0; at < arrived.length; at += control.limits.arrivals) {
@@ -4450,12 +4449,12 @@ export function nodeAi(o: AiOptions) {
     });
   }
   /** the new documents an affects prompt lists, one line each, by docId */
-  function arrivalLines(dealId: string, part: DocRecord[]): string[] {
+  function arrivalLines(dealId: string, part: DocRecord[]): { id: string; text: string }[] {
     const path = whereIn(dealId);
     return part.map((rec) => {
       const detail = rec.summary ? ` — ${foldWhitespace(rec.summary)}`
         : rec.words?.length ? ` — words: ${rec.words.join(', ')}` : '';
-      return `${rec.docId}: ${path(rec)}${detail}`;
+      return { id: rec.docId, text: `${path(rec)}${detail}` };
     });
   }
   /**
@@ -4470,15 +4469,15 @@ export function nodeAi(o: AiOptions) {
       - Math.ceil(tokensOf(fencedArrivals(arrivalLines(dealId, part)) + fencedArrivals([]).repeat(2)) / share));
     return partSize({
       cap: targets.length, out: tokensEach(targets.map((t) => `"${t.id} ${part[0].docId}", `)),
-      outLimit: outLimit(model), in: tokensEach(targets.map((t) => t.line)), inLimit: room,
+      outLimit: outLimit(model), in: tokensEach(targets.map((t) => asRecord(t.id, t.text))), inLimit: room,
     });
   }
   /** the values an affects reply gives under "affected" */
   const affectedIn = (text: string) => listOf(json<{ affected?: unknown }>(text, 'affected')?.affected);
   /** a finding as the affects prompt lists it: by its id, with its title */
-  const findingLine = (f: Raised) => `${f.id}: ${f.title}${f.closed ? ' (closed)' : ''}`;
+  const findingLine = (f: Raised) => ({ id: f.id, text: `${f.title}${f.closed ? ' (closed)' : ''}` });
   /** a settled checklist item as the affects prompt lists it: by its id, with its words */
-  const itemLine = (it: ChecklistItem) => `${it.id}: ${it.text}`;
+  const itemLine = (it: ChecklistItem) => ({ id: it.id, text: it.text });
   /** the affects prompt for some arrivals, findings and items, each listed by its permanent id (#1162) */
   function affectsPrompt(
     dealId: string, part: DocRecord[], findings: Raised[], items: ChecklistItem[], attached?: Attached,
@@ -4830,7 +4829,7 @@ export function nodeAi(o: AiOptions) {
    * Each question is named by its id, never by its number (#1105), and each finding by its id (#1162).
    */
   async function askAffects(group: Asked[], listed: Raised[]): Promise<{ affected?: unknown } | null> {
-    const open = listed.map((f) => `${f.id}: ${f.title}`).join('\n');
+    const open = asRecords(listed.map((f) => ({ id: f.id, text: f.title })));
     const prompt = responseImpactPrompt(responseLines(group), open);
     const model = (await models()).fast;
     // a reply naming a question or finding id it was not shown is a failed reply, asked again (#1105, #1162)

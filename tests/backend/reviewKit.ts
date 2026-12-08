@@ -58,11 +58,11 @@ let t = 0; export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, t
 export const isEarlierAsk = (c: { system?: string }) => !!c.system?.includes('looking through a deal\'s Q&A log');
 export const isFixAsk = (c: { prompt: string }) => c.prompt.includes('It cannot be read as written');
 export const isAffectsAsk = (c: { prompt: string }) => c.prompt.includes('Which of them could the new documents change?');
+/** the records an affects prompt lists in its block headed by `head`, in order (#1162) */
+const affectsRecords = (c: { prompt: string }, head: string) =>
+  recordsIn(c.prompt.split('\n\n').find((b) => b.startsWith(head)) ?? '');
 /** the ids an affects prompt lists in its block headed by `head`, in order (#1162) */
-const affectsBlock = (c: { prompt: string }, head: string) =>
-  (c.prompt.split('\n\n').find((b) => b.startsWith(head))?.split('\n').slice(1) ?? [])
-    .filter((line) => line.includes(': '))
-    .map((line) => line.slice(0, line.indexOf(': ')));
+const affectsBlock = (c: { prompt: string }, head: string) => affectsRecords(c, head).map((r) => r.tag);
 /** the ids an affects prompt shows: its new documents, findings and settled checklist items (#1162) */
 export const affectsShown = (c: { prompt: string }) => ({
   docs: affectsBlock(c, 'These documents have just arrived'),
@@ -76,9 +76,8 @@ export const affectsShown = (c: { prompt: string }) => ({
 export function affectedMatching(c: { prompt: string }, pattern: RegExp) {
   const [doc] = affectsShown(c).docs;
   const heads = ["These are the deal's open findings", 'These are the checklist items already settled'];
-  const blocks = c.prompt.split('\n\n').filter((b) => heads.some((h) => b.startsWith(h)));
-  const lines = blocks.flatMap((b) => b.split('\n').slice(1));
-  return { affected: lines.filter((l) => pattern.test(l)).map((l) => `${l.slice(0, l.indexOf(': '))} ${doc}`) };
+  const found = heads.flatMap((head) => affectsRecords(c, head)).filter((r) => pattern.test(r.text));
+  return { affected: found.map((r) => `${r.tag} ${doc}`) };
 }
 /** a look at responses whose pairs name the nth finding its prompt lists (F1) by that finding's id (#1162) */
 export function heardAs(c: { prompt: string }, ...pairs: string[]) {
@@ -99,7 +98,7 @@ const CHECK_ITEMS = `Check each of these checklist items against the documents. 
 export const recordMatches = (text: string) => recordsIn(text).map((m) => [m.text, m.tag, m.text]);
 const RANDOM_CODE = /^[0-9a-f-]{32,36}$/;
 export const recordsIn = (text: string) =>
-  [...text.matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n(.*)\nEND DOCUMENT TEXT \1$/gm)]
+  [...text.matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n([\s\S]*?)\nEND DOCUMENT TEXT \1$/gm)]
     .filter((m) => !RANDOM_CODE.test(m[1])) // a block of other data (the deal parties) is fenced by a random code
     .map((m) => ({ tag: m[1], text: m[2] }));
 export const isDescribeAsk = (c: { prompt: string }) => c.prompt.startsWith('Describe the document ');
@@ -367,7 +366,7 @@ export const thingsIn = (c: Call) => thingsAsked(c).map((t) => t.tag);
 export function expectAskedAgainNaming(first: string, again: string, ...named: string[]): void {
   expect(again.startsWith(first)).toBe(true);
   const reason = again.slice(first.length);
-  const told = /^\n\nYour last reply named .+, which you were not given\. (?:The ids you were given are.+|You were given no ids\.) Name only ids you were given\.$/;
+  const told = /^\n\nYour last reply named .+, which you were not given\. Name only the ids on the lines that open and close each item of the request\.$/;
   expect(reason).not.toContain('BEGIN DOCUMENT TEXT');
   expect(reason).toMatch(told);
   for (const id of named) expect(reason).toContain(id);
@@ -376,7 +375,7 @@ export function expectAskedAgainNaming(first: string, again: string, ...named: s
 /** the retry reason naming exactly these ids, as written, in quotes (#1665) */
 export const namedUngiven = (...ids: string[]) => new RegExp(
   `Your last reply named ${escaped(ids.map((id) => `"${id}"`).join(', '))}, which you were not given\\. `
-  + '(?:The ids you were given are|You were given no ids)',
+  + 'Name only the ids on the lines',
 );
 
 /** what a reply that names an id it was not given is told (#1665) */

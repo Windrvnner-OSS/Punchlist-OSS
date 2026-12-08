@@ -290,11 +290,11 @@ export function findingResponsesPrompt(lines: string): string {
   const heading = '\n\nResponses received on the questions asked about this finding:';
   const named = 'A response is not a document: refer to it as "response <id>", with the id its question is shown '
     + 'by, and give it no [n] marker.';
-  return `${heading}\n${asData(lines)}\nTake these into account. ${named}`;
+  return `${heading} ${ID_ON_MARKERS}\n${lines}\nTake these into account. ${named}`;
 }
 
-export function fencedArrivals(lines: string[]): string {
-  return asData(lines.join('\n'));
+export function fencedArrivals(documents: { id: string; text: string }[]): string {
+  return asRecords(documents);
 }
 
 /** Reply fields shared by the individual and batched description reads (#1799). */
@@ -302,11 +302,12 @@ export const DESCRIPTION_SHAPE = '"summary": "…", "keywords": ["…"], "versio
 
 /** the affects question: the lists every call of it repeats as `shared`, then the arrivals and the question */
 export function documentImpactPrompt(
-  arrivals: string, findingLines: string[], hasClosed: boolean, itemLines: string[],
+  arrivals: string, findings: { id: string; text: string }[], hasClosed: boolean, items: { id: string; text: string }[],
   attached: { listing: string; descriptionFields: string } | undefined,
 ): { shared: string; prompt: string } {
-  const shared = sharedLists(findingLines, itemLines, hasClosed);
-  const documents = `These documents have just arrived in the data room of a project-finance deal:\n${arrivals}`;
+  const shared = sharedLists(findings, items, hasClosed);
+  const documents = 'These documents have just arrived in the data room of a project-finance deal. '
+    + `${ID_ON_MARKERS}\n${arrivals}`;
   const question = 'Which of them could the new documents change? Think of knock-on effects, not only of matching '
     + 'words: a contract that ends changes everything that rested on it. Name each by its id, with the id of the new '
     + 'document that could change it.';
@@ -327,7 +328,7 @@ export function responseImpactPrompt(responses: string, open: string): string {
     + 'None of the questions is tied to a finding.';
   const question = 'Which findings could a response change? Think of knock-on effects, not only of matching words. '
     + 'Pair each finding with the question whose response bears on it; if no finding is touched, give an empty list.';
-  return `${intro}\n${asData(responses)}\n\n`
-    + `These are open findings on the deal:\n${asData(open)}\n\n${question}\n`
+  return `${intro} ${ID_ON_MARKERS}\n${responses}\n\n`
+    + `These are open findings on the deal:\n${open}\n\n${question}\n`
     + 'Reply as JSON: {"affected": ["<finding id> <question id>"]}';
 }
