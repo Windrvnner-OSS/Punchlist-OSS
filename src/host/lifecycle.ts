@@ -33,6 +33,11 @@ export interface RunningHost {
   /** Send a reply, then return the outcome of any folder switch the reply acknowledged (#1739). */
   withReply(send: () => Promise<boolean>): Promise<Result<void>>;
   changeFolder(path: string): Promise<Result<void>>;
+  /**
+   * The host's stop fires (#2009): requests end, and so does the active runtime's long work, without waiting for
+   * either. `stop host` calls it before it waits for the replies in flight; `close` fires it too.
+   */
+  stop(): void;
   close(): Promise<void>;
 }
 
@@ -115,6 +120,10 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   if (!started.ok) return started;
   const closing = new AbortController();
   const accept = scopedAccept(requests.accept, options.holder, closing.signal);
+  const stop = () => {
+    closing.abort();
+    keeper.backend()?.backend.stop();
+  };
   return ok<RunningHost>({
     active,
     place,
@@ -122,9 +131,10 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
     accept,
     withReply: requests.withReply,
     changeFolder: keeper.use,
+    stop,
     close() {
       stopping = true;
-      closing.abort();
+      stop();
       return keeper.drain();
     },
   });

@@ -222,6 +222,8 @@ async function main() {
     // A renewal already sent finishes and saves its token before ownership passes to the next host.
     await takeTurn(session, async () => undefined);
     if (!stop.socket()) accept = rejectPeer;
+    // #2009: the stop fires before the wait for replies, so a request waiting on the model ends instead of holding it
+    host.stop();
     // A socket stop must finish replies too: a TeamFolder reply can commit its folder after sending success.
     if (stop.socket()) await Promise.all(replies);
     const drained = await host.close().then(ok, requestFailed);

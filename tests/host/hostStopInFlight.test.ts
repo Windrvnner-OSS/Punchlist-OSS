@@ -87,3 +87,16 @@ it('stop host completes with an index run, a draft and a stoppable request in fl
   expect(held.calls).toHaveLength(HELD_AT);
   expect(store.get().questions[questionId].draft).toMatchObject({ status: 'failed', error: DRAFT_ENDED });
 }, 30_000);
+
+it('the host stop ends a waiting request and the runtime work before the host waits for its replies', async () => {
+  const setup = fixture();
+  const holder = tokenHolder({ waitMs: 0 });
+  const host = resultValue(await startHost({ ...setup, holder, storeServices: hostServices }));
+  const runtime = host.active()!;
+  const waiting = host.accept((active) => Waiting.run(active.store, {}, 'hosted'), new AbortController().signal);
+  // `stop host` waits for the replies in flight before it closes the host (src/host/main.ts), so the stop comes first
+  host.stop();
+  expect((await waiting).ok).toBe(false);
+  expect(runtime.stopping.aborted).toBe(true);
+  await host.close();
+});
