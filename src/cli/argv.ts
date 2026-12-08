@@ -7,7 +7,7 @@ interface ArgvOptions {
   short: Readonly<Record<string, string>>;
   /** A boolean flag given `=text` is read as a valued flag, to find the command before its flags are typed. */
   lenient?: boolean;
-  /** Every flag name some command takes: a flag with no value that is not one of them is unknown, not "needs a value". */
+  /** Every flag name some command takes: a valueless flag not in it is unknown, not "needs a value". */
   known?: (name: string) => boolean;
 }
 
@@ -54,6 +54,12 @@ function booleanValue(argv: string[], at: number, name: string, assigned: string
 
 type Flag = { name: string; value?: string };
 
+/** Why a flag has no value: a flag no command takes is unknown, any other needs its value (#2036). */
+function missingValue(typed: string, name: string, options: ArgvOptions): string {
+  if (options.known && !options.known(name)) return `Unknown flag ${typed}. Run \`punchlist --help\`.`;
+  return `--${name} needs a value`;
+}
+
 /** Read the flag at `argv[at]`: its long name and value (from `=` or the next word), and where reading goes on. */
 function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag & { next: number }> {
   const refused = singleDashWord(argv[at]);
@@ -71,8 +77,7 @@ function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag
   const value = assigned ?? argv[at + 1];
   // a value that starts like a flag is the next flag: type --name=value to give such text as the value
   if (value === undefined || (assigned === undefined && value.startsWith('-') && value !== '-')) {
-    if (options.known && !options.known(name)) return fail(invalid(`Unknown flag ${typed}. Run \`punchlist --help\`.`));
-    return fail(invalid(`--${name} needs a value`));
+    return fail(invalid(missingValue(typed, name, options)));
   }
   return ok({ name, value, next: assigned === undefined ? at + 2 : at + 1 });
 }

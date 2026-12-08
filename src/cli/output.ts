@@ -42,7 +42,8 @@ function failureMessage(error: Failure): string {
 }
 
 function failureBody(error: Failure, command: string, fix?: string) {
-  const body: Record<string, unknown> = { code: error.kind, message: failureMessage(error), fix: fix ?? fixFor(error, command) };
+  const message = failureMessage(error);
+  const body: Record<string, unknown> = { code: error.kind, message, fix: fix ?? fixFor(error, command) };
   if ('cause' in error && error.cause) body.cause = error.cause;
   if ('reason' in error && error.reason) body.reason = error.reason;
   if ('matches' in error && error.matches) body.matches = error.matches;

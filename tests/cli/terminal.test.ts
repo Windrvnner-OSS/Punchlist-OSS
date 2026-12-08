@@ -108,7 +108,7 @@ test('an interrupt says so first, closes the connection, then exits with 128 plu
   expect(steps).toEqual(['closed after Interrupted.\n', 'exit 130']);
 });
 
-test('a reader that leaves after most of a 2,000-row page loses nothing that was deliverable and raises no error', async () => {
+test('a reader leaving partway through a 2,000-row page loses nothing deliverable and raises no error', async () => {
   let accepted = 0;
   const leaving = new Writable({
     write(_chunk, _encoding, done) {

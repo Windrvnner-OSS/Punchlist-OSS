@@ -73,7 +73,7 @@ test('the last word about a boolean flag wins, whichever way it was given', () =
   expect(on.flags.has('preview')).toBe(false);
 });
 
-test.each(['-format', '-hx', '-f=x'])('a single dash before several letters (%s) is refused, never read as a long flag', (token) => {
+test.each(['-format', '-hx', '-f=x'])('a single dash before letters (%s) is refused', (token) => {
   expect(parseArgv(['deals', token, 'json'], options)).toMatchObject({
     ok: false, error: { kind: 'invalid', message: expect.stringContaining(`${token} is not a flag`) },
   });

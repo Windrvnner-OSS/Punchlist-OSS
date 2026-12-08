@@ -15,6 +15,16 @@ const required = (key: string): Result<string> =>
 /** A prompt the person left (Ctrl-C, Ctrl-D, a closed terminal): typed, so it gets its own fix line. */
 const canceled = (why: string): Result<string> => fail({ kind: 'invalid', message: why, reason: 'canceled' });
 
+type Keystroke = { done: Result<string> } | { key: string };
+
+/** One typed character applied to the key so far: Ctrl-D is end of input only on an empty line. */
+function applyKey(key: string, character: string): Keystroke {
+  if (character === CTRL_C || (character === CTRL_D && key === '')) return { done: canceled('Sign-in canceled') };
+  if (character === CTRL_D) return { key };
+  if (ENTER.includes(character)) return { done: required(key) };
+  return { key: BACKSPACE.includes(character) ? key.slice(0, -1) : key + character };
+}
+
 function readTerminal(input: SecretInput, output: TextSink, prompt: string): Promise<Result<string>> {
   output.write(prompt);
   input.setRawMode?.(true);
@@ -33,14 +43,9 @@ function readTerminal(input: SecretInput, output: TextSink, prompt: string): Pro
     };
     const receive = (chunk: Buffer | string) => {
       for (const character of String(chunk)) {
-        if (character === CTRL_C) return finish(canceled('Sign-in canceled'));
-        // at a terminal prompt Ctrl-D is end of input only on an empty line
-        if (character === CTRL_D) {
-          if (key === '') return finish(canceled('Sign-in canceled'));
-          continue;
-        }
-        if (ENTER.includes(character)) return finish(required(key));
-        key = BACKSPACE.includes(character) ? key.slice(0, -1) : key + character;
+        const next = applyKey(key, character);
+        if ('done' in next) return finish(next.done);
+        key = next.key;
       }
     };
     const ended = () => finish(canceled('Sign-in canceled: the terminal closed'));

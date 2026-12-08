@@ -74,7 +74,9 @@ test('a terminal read error cancels and keeps the error text', async () => {
   const { input, output } = streams(true);
   const reading = readSecret(input, output, 'Key: ');
   input.destroy(new Error('read EIO'));
-  expect(await reading).toMatchObject({ ok: false, error: { reason: 'canceled', message: expect.stringContaining('read EIO') } });
+  expect(await reading).toMatchObject({
+    ok: false, error: { reason: 'canceled', message: expect.stringContaining('read EIO') },
+  });
 });
 
 test('Ctrl-C cancels with the same reason', async () => {
