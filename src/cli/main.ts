@@ -218,7 +218,8 @@ function withoutCommand(
   }
   const unknown = strayWithoutCommand(parsed);
   if (!asked && unknown) {
-    return report.usage('', `Unknown flag --${unknown}. Run \`punchlist --help\` for the commands.`);
+    const typed = parsed.typed?.get(unknown) ?? `--${unknown}`;
+    return report.usage('', `Unknown flag ${typed}. Run \`punchlist --help\` for the commands.`);
   }
   const scoped = ['deal', 'base', 'file'].find((name) => flag(parsed, name) !== undefined);
   if (receipt !== undefined && !asked && scoped) {

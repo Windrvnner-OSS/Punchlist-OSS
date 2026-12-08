@@ -458,3 +458,9 @@ function askFirst(request: CatalogRequest): Result<ActionOutcome> | undefined {
   return request.name === 'DeleteQuestion'
     ? ok({ kind: 'confirmation', receipt: 'R9', stage: 'approve', affected: [] }) : undefined;
 }
+
+test('an unknown flag typed before any command keeps its typed form', async () => {
+  const { go, err } = setup();
+  expect(await go('-V', 'x')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag -V.');
+});

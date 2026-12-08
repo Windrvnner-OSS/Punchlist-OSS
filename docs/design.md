@@ -28,8 +28,8 @@ A terminal and a script use the same command names, inputs and defaults.
   progress lines go to stderr.
 - A command asks a question (a confirmation, a typed deal name) only when stdin is a terminal and a terminal can show
   it: on stderr, or on stdout when only that is a terminal. Otherwise it prints the receipt and exits `3`; deleting a
-  deal, which needs the question, is refused. A command that is interrupted prints `Interrupted.` on stderr and exits `130` (Ctrl-C)
-  or `143` (terminate).
+  deal, which needs the question, is refused.
+- A command that is interrupted prints `Interrupted.` on stderr and exits `130` (Ctrl-C) or `143` (terminate).
 - A reader that closes the pipe (`punchlist ... | head`) ends the command quietly with exit status `0`. A write that
   fails for another reason (a full disk) prints one line with the system's error text and exits `1`; the command
   itself had already run.
