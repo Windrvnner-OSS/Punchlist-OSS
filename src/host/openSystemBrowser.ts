@@ -1,7 +1,5 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { chained, withoutSecrets } from '../domain/errors';
-import { errorChainText } from '../domain/result';
 
 const run = promisify(execFile);
 
@@ -16,8 +14,11 @@ export async function openSystemBrowser(address: string): Promise<void> {
   try {
     await run(file, args, { windowsHide: true });
   } catch (error) {
-    // the launch error names the command line, which holds the authorization address: that is removed
-    const said = withoutSecrets(errorChainText(error), [address, url.href]);
-    throw chained('The system browser could not be opened', new Error(said));
+    // the launcher's own error is kept as the cause (Decision: No error is thrown away); the address carries the
+    // sign-in state, so it is replaced in the text
+    const failure = error as NodeJS.ErrnoException;
+    const text = String(failure.message).replaceAll(url.href, '[address]').replaceAll(address, '[address]');
+    const cause = Object.assign(new Error(text), { code: failure.code });
+    throw new Error(`The system browser could not be opened: ${text}`, { cause });
   }
 }

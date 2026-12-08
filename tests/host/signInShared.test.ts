@@ -130,6 +130,7 @@ test('the socket sets the model and switches to another Punchlist folder', async
     await dispatch({ name: 'SignIn', input: { key: canary } });
     // the host looks at the sign-in every 2 seconds, on its own clock, and then the models come in
     await host.command('advance', 2000);
+    // the host is another process: its state is readable only through the socket, so poll until the models arrive
     await vi.waitFor(async () => {
       expect(await dispatch({ name: 'Model', input: { model: 'thorough' } }))
         .toMatchObject(action({ default: 'standard', using: 'thorough' }));
@@ -137,6 +138,7 @@ test('the socket sets the model and switches to another Punchlist folder', async
     expect(await dispatch({ name: 'TeamFolder', input: { folder: replacement } }))
       .toMatchObject(action({ path: replacement }));
     // The reply is sent before the folder replacement starts accepting requests.
+    // another process again: the folder replacement is visible only through the socket
     await vi.waitFor(async () => {
       expect(await dispatch({ name: 'TeamFolder', input: {} })).toMatchObject(action({ path: replacement }));
     }, { timeout: processTimeout });
@@ -157,6 +159,7 @@ test.each(['login', 'disconnect', 'shutdown'] as const)('a refused socket reques
     try {
       expect(await dispatch({ name: 'SignIn', input: { key: canary } })).toMatchObject({ ok: true });
       const pending = caller.catalog.dispatch(check);
+      // the host's wait state is readable only through the socket
       await vi.waitFor(async () => {
         expect(await dispatch(status)).toMatchObject(action({ signedIn: false, waiting: true }));
       }, { timeout: processTimeout });
@@ -174,6 +177,7 @@ test.each(['login', 'disconnect', 'shutdown'] as const)('a refused socket reques
         expect(await pending).toMatchObject({ ok: false });
         return;
       }
+      // the host's wait state is readable only through the socket
       await vi.waitFor(async () => {
         expect(await dispatch(status)).toMatchObject(action({ waiting: false }));
       }, { timeout: processTimeout });

@@ -1,4 +1,4 @@
-import { chmodSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { dealsMatchingReference } from '../app/dealReference';
 import { nodeFolder } from '../backend/nodeFolder';
@@ -72,7 +72,6 @@ function readState(home: string): Result<State> {
 function writeState(home: string, state: State): Result<void> {
   try {
     nodeFolder(home).write(STATE_FILE, JSON.stringify(state));
-    if (process.platform !== 'win32') chmodSync(path.join(home, STATE_FILE), 0o600);
     return ok(undefined);
   } catch (error) {
     return fail(invalid(`${STATE_FILE} could not be saved: ${(error as Error).message}`));

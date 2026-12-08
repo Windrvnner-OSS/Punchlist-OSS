@@ -11,60 +11,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { spawn } from 'node:child_process';
 import { control } from '../control';
 import { parseCsv, type Sheet, type SheetEdit } from '../domain/sheets';
 import type { ChangeList, Converter, ConvertInfo } from './convert';
 import { editJob, MACRO, readChangeList } from './officeMacro';
 import { refusal } from './refusal';
+import { endLeftovers, holdFolder, sweepCopies } from './libreOfficeProfile';
+import { run, StillRunning } from './officeProcess';
 import { publishStagedPdf } from './stagedPdf';
-
-/** stops a program and everything it started */
-function killTree(pid: number | undefined): void {
-  try {
-    if (process.platform === 'win32') {
-      spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-    } else {
-      process.kill(-(pid as number), 'SIGKILL');
-    }
-  } catch { /* already gone */ }
-}
-
-/** run a program and wait; when it overruns, it and everything it started are stopped */
-function run(cmd: string, args: string[], timeoutMs: number): Promise<void> {
-  return new Promise((done, failed) => {
-    // what the program says on its error stream goes to a file, so a child it leaves running cannot hold this open,
-    // and is shown if it fails (Decision: No error is thrown away)
-    const errors = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-')), 'stderr.txt');
-    const errorFd = fs.openSync(errors, 'w');
-    const said = () => {
-      try { return fs.readFileSync(errors, 'utf8').trim(); } catch { return ''; } finally {
-        fs.rmSync(path.dirname(errors), { recursive: true, force: true });   // `force` ignores a folder already gone
-      }
-    };
-    const child = spawn(cmd, args, {
-      stdio: ['ignore', 'ignore', errorFd], windowsHide: true, detached: process.platform !== 'win32',
-    });
-    fs.closeSync(errorFd);
-    const stop = setTimeout(() => {
-      killTree(child.pid);
-      const text = said();
-      failed(new Error(text ? `it took too long: ${text}` : 'it took too long'));
-    }, timeoutMs);
-    child.on('error', (error) => {
-      clearTimeout(stop);
-      said();
-      failed(error);
-    });
-    child.on('exit', (code, signal) => {
-      clearTimeout(stop);
-      const text = said();
-      if (code === 0) return done();
-      const how = signal ? `stopped by ${signal}` : `exit ${code}`;
-      failed(new Error(text ? `${how}: ${text}` : how));
-    });
-  });
-}
 
 /**
  * a file's extension in lower case, for a copy made under a short name; '' when it has none a file could have
@@ -103,79 +57,6 @@ function looksRight(file: string): boolean {
   return true;
 }
 
-/** takes the lock file for a settings folder, naming this process; false when another run holds it */
-function takeLock(lock: string): boolean {
-  try {
-    fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
-    throw error;
-  }
-}
-
-/** true when a lock names a process that is gone (the app was stopped mid-run) */
-function lockIsStale(lock: string): boolean {
-  let pid = 0;
-  try {
-    pid = Number(fs.readFileSync(lock, 'utf8'));
-  } catch { /* freed meanwhile, or not yet written */ }
-  if (!(pid > 0)) return false;
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== 'EPERM';
-  }
-}
-
-/**
- * A settings folder for one run of LibreOffice that no other run is using, so two runs at once (another converter, or
- * another copy of the app on the same folder) never read each other's job or overwrite each other's settings. It is the
- * first free one of `profile`, `profile-2`, `profile-3` and so on, held by a lock file beside it that names this
- * process until `free`. A lock whose process is gone (the app was stopped mid-run) is taken over. Folders are kept for
- * next time, since LibreOffice takes a few seconds to set one up.
- */
-export function holdFolder(profile: string): { folder: string; free: () => void } {
-  fs.mkdirSync(path.dirname(profile), { recursive: true });
-  for (let n = 1; ; n++) {
-    const folder = n === 1 ? profile : `${profile}-${n}`;
-    const lock = `${folder}.lock`;
-    let got = takeLock(lock);
-    if (!got && lockIsStale(lock)) {
-      fs.rmSync(lock, { force: true });
-      got = takeLock(lock);
-    }
-    if (got) return { folder, free: () => fs.rmSync(lock, { force: true }) };
-  }
-}
-
-/** removes the copies of documents left in a settings folder's `user`; one that cannot be removed stays */
-function sweepCopies(dir: string): void {
-  let names: string[] = [];
-  try {
-    names = fs.readdirSync(dir);
-  } catch { /* not made yet */ }
-  for (const name of names.filter((entry) => entry.startsWith('punchlist-in'))) {
-    try {
-      fs.rmSync(path.join(dir, name), { recursive: true, force: true });
-    } catch { /* still held */ }
-  }
-}
-
-/** the settings folders beside `profile`: `profile`, `profile-2`, … */
-function siblingFolders(profile: string): string[] {
-  const parent = path.dirname(profile);
-  const base = path.basename(profile);
-  let names: string[] = [];
-  try {
-    names = fs.readdirSync(parent);
-  } catch { return []; }
-  const isOurs = (name: string) =>
-    name === base || (name.startsWith(`${base}-`) && /^\d+$/.test(name.slice(base.length + 1)));
-  return names.filter(isOurs).map((name) => path.join(parent, name));
-}
-
 /** One way to run LibreOffice in a settings folder of its own, one piece of work at a time. */
 interface Session {
   /** one run of LibreOffice with these arguments, in the settings folder the current work holds */
@@ -200,33 +81,33 @@ function installMacro(lib: string, list: string): void {
 
 function openSession(soffice: string, timeoutMs: number, profile: string): Session {
   let folder = profile; // the settings folder this work holds, set by `one`
-  let swept = false;
   let queue: Promise<unknown> = Promise.resolve();
   const user = () => path.join(folder, 'user');
+  // whether the last run could not be confirmed ended: its folder is then never handed on
+  let unconfirmed = false;
   const start = (...args: string[]) => run(
     soffice,
     [`-env:UserInstallation=${pathToFileURL(folder).href}`, '--headless', '--norestore', '--nologo', ...args],
     timeoutMs,
-  );
-  // once per session the settings folders with no lock beside them are cleared of copies too; one whose lock a
-  // stopped app left is cleared when a run next takes it
-  const sweepAll = () => {
-    if (swept) return;
-    swept = true;
-    for (const dir of siblingFolders(profile)) {
-      // checked just before each sweep, so a run that takes the folder meanwhile keeps its copy
-      if (!fs.existsSync(`${dir}.lock`)) sweepCopies(path.join(dir, 'user'));
-    }
-  };
+  ).catch(async (error: unknown) => {
+    unconfirmed ||= error instanceof StillRunning;
+    // a run that failed or overran leaves no LibreOffice process using the folder when the next run takes it; if one
+    // cannot be ended, both reasons are kept
+    await endLeftovers(folder).catch((leftover: unknown) => {
+      unconfirmed = true;
+      throw new Error(`${(leftover as Error).message} (after: ${(error as Error).message})`, { cause: error });
+    });
+    throw error;
+  });
   const one = <T>(work: () => Promise<T>): Promise<T> => {
     const next = queue.then(async () => {
-      sweepAll();
-      const held = holdFolder(profile);
+      const held = await holdFolder(profile);
       folder = held.folder;
       try {
         return await work();
       } finally {
-        held.free();
+        if (!unconfirmed) held.free();
+        unconfirmed = false;
       }
     });
     queue = next.catch(() => undefined);
@@ -237,7 +118,13 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
     const list = path.join(lib, 'script.xlb');
     // first use: LibreOffice makes its settings folder
     let startError: unknown;
-    if (!fs.existsSync(list)) await start('--terminate_after_init').catch((error: unknown) => { startError = error; });
+    if (!fs.existsSync(list)) {
+      await start('--terminate_after_init').catch((error: unknown) => {
+        // a run that could not be confirmed ended still holds the folder: no further run starts in it
+        if (unconfirmed) throw error;
+        startError = error;
+      });
+    }
     if (!fs.existsSync(list)) {
       // why it did not start is kept (Decision: No error is thrown away)
       throw new Error('LibreOffice did not start', startError === undefined ? undefined : { cause: startError });
