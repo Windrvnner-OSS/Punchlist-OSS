@@ -5,7 +5,7 @@
 You need Node.js 22, npm and LibreOffice.
 
 - The program finds LibreOffice with the search in `src/backend/soffice.ts`.
-- On Linux the test suite expects LibreOffice at `/usr/bin/soffice`.
+- On Linux the test suite expects LibreOffice at `/usr/bin/soffice` and `setpriv` (util-linux 2.33 or later).
 - The full gate also needs LibreOffice Impress and Calibri or Carlito.
 - A plain test run skips the tests that need LibreOffice if it is missing.
 - The full gate first proves it can convert a workbook, then requires the LibreOffice tests to run.
