@@ -41,7 +41,12 @@ async function showPrompt(input: SecretInput, output: PromptSink, prompt: string
     return canceled(`Sign-in canceled: ${errorChainText(error)}`);
   }
   let early: Error | undefined;
-  input.on('error', (error: Error) => { early ??= error; });
+  let canceledPrompt = false;
+  input.on('error', (error: Error) => {
+    // after a cancel the answer is already given, so a terminal error from restoring it is said, not dropped
+    if (canceledPrompt) output.write(`Terminal error: ${errorChainText(error)}\n`);
+    else early ??= error;
+  });
   output.write(prompt);
   const shown = await output.delivered?.();
   const failed = early ?? input.errored;
@@ -49,6 +54,7 @@ async function showPrompt(input: SecretInput, output: PromptSink, prompt: string
   if (!failed && shown !== false && !closed) return ok(undefined);
   const unshown = shown === false ? 'the prompt could not be shown' : 'the terminal closed';
   const why = failed ? errorChainText(failed) : unshown;
+  canceledPrompt = true;
   input.setRawMode?.(false);
   return canceled(`Sign-in canceled: ${why}`);
 }

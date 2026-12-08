@@ -137,3 +137,13 @@ test('a terminal that closes without an end event cancels the confirmation inste
   expect(result).toEqual(ok({ kind: 'canceled' }));
   expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
 });
+
+test('a terminal that was already closed when the question came up cancels at once', async () => {
+  const answers: { receipt: string; answer: ConfirmationAnswer }[] = [];
+  const { stdin } = terminal('', false);
+  stdin.destroy();
+  await new Promise((resolve) => stdin.once('close', resolve));
+  const result = await confirmHere(dealDelete(answers), preview('approve', 'R1'), stdin, new PassThrough());
+  expect(result).toEqual(ok({ kind: 'canceled' }));
+  expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
+});

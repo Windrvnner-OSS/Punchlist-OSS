@@ -188,3 +188,18 @@ test('the terminal goes back to normal when the prompt could not be shown', asyn
   await readSecret(input, { write: () => true, delivered: async () => false }, 'Key: ');
   expect(raw).toEqual([true, false]);
 });
+
+test('an error restoring the terminal after a prompt that could not be shown is written out', async () => {
+  const input = Object.assign(new PassThrough(), { isTTY: true });
+  Object.assign(input, {
+    setRawMode: (raw: boolean) => {
+      if (!raw) setImmediate(() => input.emit('error', new Error('setRawMode EIO while restoring terminal')));
+      return input;
+    },
+  });
+  const written: string[] = [];
+  const output = { write: (text: string) => void written.push(text), delivered: async () => false };
+  await readSecret(input, output, 'Key: ');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(written.join('')).toContain('setRawMode EIO while restoring terminal');
+});

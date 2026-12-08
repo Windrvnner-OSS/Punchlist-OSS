@@ -19,6 +19,7 @@ export async function confirmHere(
   // readline ends on `end`, not on `close`: a terminal that is destroyed without ending would leave a question waiting
   stdin.once('close', () => reader.close());
   const lines = reader[Symbol.asyncIterator]();
+  if (stdin.destroyed || stdin.readableEnded) reader.close();
   const ask = async (question: string) => {
     prompt.write(question);
     // the list and the question must have reached the person before an answer counts
