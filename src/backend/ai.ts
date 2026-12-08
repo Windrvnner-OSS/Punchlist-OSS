@@ -785,7 +785,7 @@ export function nodeAi(o: AiOptions) {
   type Why = { error?: Error };
   /** `strict`: a read that gives no reply throws, saying why, instead of returning null */
   type Ask = Parameters<ModelService['complete']>[0]
-    & { kind: string; split?: boolean; unusable?: Unusable; strict?: boolean; why?: Why };
+    & { kind: string; split?: boolean; unusable?: Unusable; strict?: boolean; why?: Why; first?: string };
   /** the most tokens one reply from this model may hold, and one call to it may send, as the service says (limits.ts) */
   const outLimit = (model: string) => o.service.outputLimit?.(model) ?? control.limits.outputTokens;
   const inLimit = (model: string) => o.service.inputLimit?.(model) ?? control.limits.inputTokens;
@@ -861,11 +861,11 @@ export function nodeAi(o: AiOptions) {
   /** where a check run keeps why it carried on after an error */
   const keptCheck = (dealId: string) => (cause: string) => keptFailure('check', dealId, cause);
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
-  const complete = async ({ kind, split: _split, unusable, ...input }: Ask): Promise<string> => {
+  const complete = async ({ kind, split: _split, unusable, first, ...input }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
     // a call whose last reply failed says why when it asks again: ids it was not given, or text over the target (#1665)
-    const tries = reasonedTries();
+    const tries = reasonedTries(first);
     return retried(async () => {
       spend(b);
       const asked = withDataRule(tries.prompted(input));
@@ -4530,6 +4530,7 @@ export function nodeAi(o: AiOptions) {
     const why: Why = {};
     const input: Ask = {
       kind: 'affects', split: true, model, system: JSON_ONLY, ...text, unusable, strict: true, why,
+      ...(attached?.refused ? { first: attached.refused } : {}),
     };
     let reply: { affected?: unknown } | null;
     let cut = false;
@@ -4573,7 +4574,11 @@ export function nodeAi(o: AiOptions) {
     return { got, ...(cut ? { cut: these.map((_, k) => k).filter((k) => !got.has(k)) } : {}) };
   }
   /** documents attached to an affects question so the same reply describes them (#1442) */
-  type Attached = { dealId: string; listing: string; files: string[]; docs: DocRecord[]; replied: boolean };
+  type Attached = {
+    dealId: string; listing: string; files: string[]; docs: DocRecord[]; replied: boolean;
+    /** what the impact named without being shown, for the call that asks for it again without the files */
+    refused?: string;
+  };
   /**
    * The affects answer from a call that carries the arrivals' files, the impact first so that a reply cut off inside
    * the descriptions still has all of it (the reader keeps what is written before the cut, `lenient.ts`). Each usable
@@ -4587,7 +4592,10 @@ export function nodeAi(o: AiOptions) {
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
     const text = affectsPrompt(attached.dealId, part, findings, items, attached);
-    const input = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, files: attached.files };
+    // each try's reply as it came, to be kept if its impact names what was not shown
+    let lastReply: string | undefined;
+    const unusable = (reply: string) => { lastReply = reply; return false; };
+    const input = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, files: attached.files, unusable };
     const asked = await askCombined(input, attached);
     if (!asked?.reply) return undefined;
     const { reply, cut } = asked;
@@ -4601,7 +4609,8 @@ export function nodeAi(o: AiOptions) {
     if (shownOnly(whole, these, part)) return affectedPart(part, these, whole, impactCut);
     // the impact named what was not shown: kept with the reply and why, before it is asked again without the files
     const named = idsNotGiven(unknownInPairs(whole, these.map((t) => t.id), part.map((r) => r.docId)));
-    keptRejection('rejected reply', 'affects', model, JSON.stringify(reply), named || true);
+    keptRejection('rejected reply', 'affects', model, lastReply ?? JSON.stringify(reply), named || true);
+    attached.refused = named || undefined;
     return undefined;
   }
   type Combined = { descriptions?: unknown; affected?: unknown };

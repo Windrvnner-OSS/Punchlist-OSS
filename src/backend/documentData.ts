@@ -32,9 +32,9 @@ const STABLE_KEY = randomBytes(32);
  * prefix stays byte for byte the same from call to call and can be cached (#1721). The code depends on a key no text
  * can know, so the text cannot name its own closing marker.
  */
-export function asStableData(text: string): string {
+export function asStableData(text: string, label?: string): string {
   const code = createHmac('sha256', STABLE_KEY).update(text).digest('hex').slice(0, 32);
-  return `BEGIN DOCUMENT TEXT ${code}\n${text}\nEND DOCUMENT TEXT ${code}`;
+  return `BEGIN DOCUMENT TEXT ${code}${label ? ` (${label})` : ''}\n${text}\nEND DOCUMENT TEXT ${code}`;
 }
 
 /**
@@ -42,9 +42,11 @@ export function asStableData(text: string): string {
  * item. The id is the app's record id, which the text inside cannot contain (a hash of it, or assigned by the app).
  */
 export function asRecord(id: string, text: string): string {
-  // Text that already holds this record's end line could close the fence early: fence it by a fresh code instead,
-  // with the id as its label, so the text still cannot name the closing marker.
-  if (/[\r\n]/.test(id) || text.includes(`END DOCUMENT TEXT ${id}`)) return asData(text, id.replace(/\s+/g, ' '));
+  // Text that already holds this record's end line could close the fence early: fence it by a code no text can know
+  // instead (the same code for the same text, so a shared prompt prefix stays the same), with the id as its label.
+  if (/[\r\n]/.test(id) || text.includes(`END DOCUMENT TEXT ${id}`)) {
+    return asStableData(text, id.replace(/\s+/g, ' '));
+  }
   return `BEGIN DOCUMENT TEXT ${id}\n${text}\nEND DOCUMENT TEXT ${id}`;
 }
 

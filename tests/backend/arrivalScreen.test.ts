@@ -75,6 +75,8 @@ describe('descriptions during arrival screening (#1442)', () => {
     val(await s.ai.firstPass('d1'));
     expect(s.affectCalls.map((c) => c.files.length)).toEqual([1, 0]);
     expect(summaryOf(recs, 30)).toBe('A notice.');
+    // the call without the files is told what the combined reply named without being shown
+    expect(s.affectCalls[1].prompt).toContain('Your last reply named "i_unknown"');
     // the refused impact is kept with the id it named and the reply as it came
     const kept = failures.lines.filter((line) => line.what === 'rejected reply');
     expect(kept).toHaveLength(1);

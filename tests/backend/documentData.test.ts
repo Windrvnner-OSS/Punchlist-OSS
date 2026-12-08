@@ -114,5 +114,7 @@ describe('asRecord', () => {
     expect(begin).not.toBe('i_one');
     expect(fenced.split('\n')[0]).toContain('(i_one)');
     expect(fenced.endsWith(`END DOCUMENT TEXT ${begin}`)).toBe(true);
+    // the same text gives the same fence, so a shared prompt prefix is the same from call to call
+    expect(asRecord('i_one', forged)).toBe(fenced);
   });
 });
