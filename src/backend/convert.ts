@@ -7,6 +7,7 @@
  * does not show or send those pages, since they could break in different places.
  */
 import type { Sheet, SheetEdit } from '../domain/sheets';
+import { evenSample } from './evenSample';
 import type { ChangeList } from './officeMacro';
 
 /** The converter ID records which converter produced the document’s page count. */
@@ -58,9 +59,7 @@ export async function pdfLook(
   const doc = await openPdf(bytes);
   try {
     const n = doc.numPages;
-    const which = n <= sample
-      ? Array.from({ length: n }, (_, i) => i + 1)
-      : Array.from({ length: sample }, (_, i) => 1 + Math.floor((i * n) / sample));
+    const which = evenSample(Array.from({ length: n }, (_, i) => i + 1), sample);
     const text: string[] = [];
     for (const i of which) {
       try {

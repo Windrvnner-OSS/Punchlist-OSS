@@ -440,8 +440,6 @@ interface Owed extends MarkEvidence {
 interface Heard { question: string; said: string; findings: string[]; against?: string[] }
 /** That everything on a deal was checked: by the first pass getting to the end for the first time, or by a check of everything, quick or deep. */
 interface FullCheck { mode: 'first' | 'quick' | 'deep'; items: number; findings: number; sample?: { size: number; overturned: number } }
-/** more than this share of a spot check overturned, and a check of everything by the standard model is offered */
-const OVERTURNED = 0.2;
 /**
  * a deal shows another deal as holding its documents from `ALSO_LEAST` of them and `SHARE` of them, the `ALSO_MAX`
  * best, worked out again after `ALSO_MS`; a document `SHARED_BY` other deals hold is shared, not counted
@@ -450,7 +448,11 @@ const ALSO_LEAST = 10, SHARE = 0.6, SHARED_BY = 3, ALSO_MS = 10 * 60_000, ALSO_M
 /** a folder holding less than this part of this deal's documents is not judged on its own */
 const FOLDER_PART = 0.25;
 const UNSAVED = 'The finding it raised could not be saved.';
-const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample && f.sample.size > 0 && f.sample.overturned / f.sample.size > OVERTURNED ? f.sample : null);
+/** the spot check, when more than `limits.deepOfferPercent` of it was overturned: a check of everything is offered */
+export const deeper = (f: FullCheck | undefined, percent = control.limits.deepOfferPercent) => (
+  f?.mode === 'quick' && f.sample && f.sample.size > 0 && f.sample.overturned * 100 > f.sample.size * percent
+    ? f.sample : null
+);
 /** `weak` is a reply on an item that cannot be used: `why` says what is wrong with it, in words fit to send back, and `said` is what was sent */
 /** `where` are the places an "ok" rests on (none when the fast model was only asked whether an item still stands). On a weak reply, `why` is what the model is told and `reason` what a person is told if the item ends up not settled. */
 const JSON_ONLY = 'Reply with one JSON object and nothing else.';
@@ -4827,8 +4829,8 @@ export function nodeAi(o: AiOptions) {
      * before anything changes: an item gets its full check, and a finding is marked for a person to reassess if the
      * standard model agrees it no longer stands. Then a sample of what the fast model passed, the share set by
      * `control.limits.samplePercent` (at least `sampleLeast`), is checked by the standard model too. Where they
-     * disagree the standard model's answer stands; and if it overturns more than one in five of the sample,
-     * `offerDeep` says so. Every open gap is searched for again on every check, outside the sample.
+     * disagree the standard model's answer stands; and if it overturns more than `limits.deepOfferPercent` of the
+     * sample, `offerDeep` says so. Every open gap is searched for again on every check, outside the sample.
      *
      * The deep check (`deep`): the standard model on everything, no sample.
      *

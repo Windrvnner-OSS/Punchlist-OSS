@@ -551,9 +551,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   steps, and an item the agent has not answered is a gap, never dropped.
 - The first pass checks the documents against the checklist in batches; a run never stops to ask a person. It runs
   the check loop above.
-- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of the ok items, and searches again for every open gap, and offers **Check Again in Depth** when too much is overturned. It runs the check loop above on every item.
+- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of the ok items, and searches again for every open gap, and offers **Check Again in Depth** when more than `limits.deepOfferPercent` (20) percent of the spot check is overturned. It runs the check loop above on every item.
 - Every check rechecks every open gap: it is searched for again even when the documents have not changed. The standard model's spot-check of the other passes (ok items) is a flat 5 of them (all when fewer),
   set by `limits.samplePercent` (0) and `limits.sampleLeast` (5) in the control file (#1553).
+- A folder found on a PC is taken as the deal's folder without a person only when every recorded document is there at its recorded size; a sample of them, spread evenly through the folder in path order (`limits.sameFolderSample`, 25), must also match by content hash. Matching is by size and content hash; a modified time only lets a PC skip reading again a file it has already hashed.
 - `check <item>...` checks only the chosen checklist items again, in full, as a deep check does (an item with a finding
   is its finding's recheck). It leaves every other item, the date of the last check and the offer to check in depth as
   they were, and the result lists the chosen items' rows (#1739).
