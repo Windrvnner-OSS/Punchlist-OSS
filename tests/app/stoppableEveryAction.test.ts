@@ -1,9 +1,11 @@
 // @vitest-environment node
 // #2009: every action flagged `stoppable` is stopped by its caller at the two edges: a stop that lands before it
-// starts ends it without work, and a stop after it finished changes nothing and leaves the next run working. The
+// starts ends it with the stopped result and no model call, and a stop after it finished changes nothing and leaves
+// the next run working. Which actions are stoppable is checked against an inventory of the AI port's model paths. The
 // stop in the middle of a call is tested with each action's own fixtures.
 import { describe, expect, it } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
+import { ACTIONS } from '../../src/app/actions/all';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { PreviewChecklistImport } from '../../src/app/actions/checklistImport';
 import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
@@ -14,6 +16,7 @@ import { sha256Bytes } from '../../src/domain/checklist';
 import { docIdFor } from '../../src/domain/documentId';
 import type { LineRead } from '../../src/domain/listRead';
 import { ok, type Result } from '../../src/domain/result';
+import type { AiService } from '../../src/ports';
 import { largeDeal, make } from './dealKit';
 import { recoveryApp } from './recoveryKit';
 import { hungModel, inRequest } from './stopStandIn';
@@ -96,11 +99,89 @@ const TESTED_ELSEWHERE = [
   'CheckEverything', 'IndexDeal', 'LookForNewDocuments', 'DraftAll',
 ];
 
+/**
+ * How each method of the AI port is stopped, classified per method apart from the `stoppable` flags (#2009): by the
+ * request of the public actions that wait on it, by a waiting chat (through `ai.stop`), only by `stop host` (command
+ * effects and background work, by decision), or not at all because it makes no model call. A new method of the port
+ * does not type-check here until it is classified.
+ */
+type StoppedBy =
+  | { by: 'its request'; actions: string[] }
+  | { by: 'a waiting chat'; actions: string[] }
+  | { by: 'stop host'; what: string }
+  | { by: 'no model call' };
+const NO_MODEL: StoppedBy = { by: 'no model call' };
+const MODEL_PATHS = {
+  usageLog: [NO_MODEL],
+  rankDocuments: [NO_MODEL],
+  research: [NO_MODEL],
+  stop: [NO_MODEL],
+  gaps: [NO_MODEL],
+  checked: [NO_MODEL],
+  progress: [NO_MODEL],
+  checklist: [NO_MODEL],
+  answer: [{ by: 'a waiting chat', actions: ['Chat'] }],
+  suggestQuestion: [{ by: 'stop host', what: 'the suggested question after a chat answer' }],
+  keyInformation: [{ by: 'stop host', what: 'the key-information look up, a command effect' }],
+  reassess: [{ by: 'stop host', what: 'a reassessment, a command effect' }],
+  responses: [{ by: 'stop host', what: 'hearing Q&A responses, background work' }],
+  draft: [
+    { by: 'its request', actions: ['DraftAll'] }, { by: 'stop host', what: 'a question draft, a command effect' },
+  ],
+  checkAll: [{ by: 'its request', actions: ['CheckEverything'] }, { by: 'stop host', what: 'the background round' }],
+  dealBrief: [{ by: 'its request', actions: ['DealBrief'] }],
+  memo: [{ by: 'its request', actions: ['MakeDealMemo'] }],
+  addresses: [{ by: 'its request', actions: ['CheckAnswer', 'CheckSuggestion'] }],
+  askedAlready: [{ by: 'its request', actions: ['PreviewUnresolved', 'RetryUnresolved'] }],
+  phrase: [{ by: 'its request', actions: ['PreviewUnresolved', 'RetryUnresolved'] }],
+  layout: [{ by: 'its request', actions: ['PreviewQaImport', 'ApplyQaImport'] }],
+  readList: [{ by: 'its request', actions: ['ReadChecklistImport', 'PreviewChecklistImport'] }],
+  reword: [{ by: 'its request', actions: ['PreviewChecklistImport', 'ReviewChecklistImport'] }],
+  matchWorkstreams: [{ by: 'its request', actions: ['PreviewChecklistImport', 'ReviewChecklistImport'] }],
+  sameMeaning: [{ by: 'its request', actions: ['PreviewChecklistImport', 'ReviewChecklistImport'] }],
+  issuesList: [{ by: 'its request', actions: ['PreviewIssuesList', 'ApplyIssuesList'] }],
+} satisfies Record<keyof AiService, StoppedBy[]>;
+
+/** The public actions that wait on a model call and end with their request, by the inventory above. */
+const waitingOnTheModel = [...new Set(Object.values(MODEL_PATHS).flat()
+  .flatMap((path) => (path.by === 'its request' ? path.actions : [])))];
+
+// these wait on index runs and folder looks, not on a model call; each has its own test file
+const WAITING_ON_INDEXING = ['IndexDeal', 'LookForNewDocuments'];
+
+const STOPPED = { ok: false, error: { kind: 'failed', reason: 'stopped', message: 'The connection closed' } };
+
 const flagged = CATALOG.filter((entry) => entry.kind === 'action' && entry.stoppable).map((entry) => entry.name);
 
 describe('every action flagged stoppable', () => {
+  it('includes every public action the model inventory says ends with its request, and no other', () => {
+    expect(waitingOnTheModel.filter((name) => !flagged.includes(name))).toEqual([]);
+    expect(flagged.filter((name) => !waitingOnTheModel.includes(name) && !WAITING_ON_INDEXING.includes(name)))
+      .toEqual([]);
+  });
+
   it('has a case here or a named test of its own', () => {
     expect(flagged.filter((name) => !(name in CASES) && !TESTED_ELSEWHERE.includes(name))).toEqual([]);
+  });
+
+  it.each(flagged)('%s is not admitted once its caller has stopped: no model call, the stopped result', async (name) => {
+    const made = make();
+    await largeDeal(made);
+    const calls: string[] = [];
+    // every method of the AI port records that it was reached
+    made.store.services.ai = new Proxy(made.store.services.ai, {
+      get: (target, method) => (...args: unknown[]) => {
+        calls.push(String(method));
+        return (target as unknown as Record<string, (...a: unknown[]) => unknown>)[String(method)]?.(...args);
+      },
+    });
+    type Runs = { runParsed(store: unknown, input: unknown, mode: 'hosted'): Promise<Result<unknown>> };
+    const action = ACTIONS.find((entry) => entry.name === name) as unknown as Runs;
+    const caller = new AbortController();
+    caller.abort(new Error('The connection closed'));
+    const result = await inRequest(caller, () => action.runParsed(made.store, {} as never, 'hosted'));
+    expect(result).toEqual(STOPPED);
+    expect(calls).toEqual([]);
   });
 
   describe.each(Object.entries(CASES))('%s', (_name, build) => {
@@ -110,8 +191,8 @@ describe('every action flagged stoppable', () => {
       const caller = new AbortController();
       caller.abort(new Error('The connection closed'));
       const result = await inRequest(caller, made.run);
-      expect(result.ok).toBe(false);
-      expect(model.calls).toBeLessThanOrEqual(1);
+      expect(result).toEqual(STOPPED);
+      expect(model.calls).toBe(0);
     });
 
     it('keeps its result when its caller stops after it finished, and runs again', async () => {

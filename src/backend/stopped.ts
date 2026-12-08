@@ -89,11 +89,14 @@ export const untilCut = <T,>(work: Promise<T>): Promise<T> =>
 export const endedByStop = (result: Result<unknown>): boolean =>
   !result.ok && ((result.error.kind === 'failed' && result.error.reason === 'stopped') || !!cutByStop(result));
 
-/** Runs foreground work that returns a result under its request's stop (`runStoppable`), reporting a stop as one. */
+/**
+ * Runs foreground work that returns a result under its request's stop (`runStoppable`), reporting a stop as one. Work
+ * whose request has already stopped is not admitted: it ends with the stop's reason and starts nothing (#2009).
+ */
 export const runStoppableResult = <T,>(
   run: () => Result<T> | Promise<Result<T>>, connection?: AbortSignal,
 ): Promise<Result<T>> =>
-  runStoppable(async () => stopNotOutage(await run()), connection);
+  runStoppable(async () => stoppedNow() ?? stopNotOutage(await run()), connection);
 
 /** A caller's wait on shared work, ended with a stopped failure when the request it runs in is stopped (#2009). */
 export const waitUnlessStopped = <T,>(work: Promise<Result<T>>): Promise<Result<T>> =>
