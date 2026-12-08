@@ -125,7 +125,8 @@ function flagsOf(entries: readonly EntryDescription[], words: readonly string[])
 }
 
 /**
- * The flags that only choose an entry (for example `--checklist` or `--preview`) and are no property of any entry's input.
+ * The flags that only choose an entry (for example `--checklist` or `--preview`) and are no property of an entry's
+ * input.
  * Usage shows them, so the Flags table lists each with what its entry does.
  */
 function choosingFlagRows(
