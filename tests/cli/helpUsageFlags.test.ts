@@ -16,6 +16,8 @@ test('every flag in a usage line has a row in the Flags table of that command he
     const lines = commandHelp(row, descriptions, POSITIONALS, 25).split('\n');
     const table = lines.slice(lines.indexOf('Flags:') + 1).map((line) => line.trim().split(/\s/)[0]);
     const usage = lines.filter((line) => /^(Usage|\s+): punchlist/.test(line));
+    const repeated = table.filter((flag, at) => flag.startsWith('--') && table.indexOf(flag) !== at);
+    for (const flag of repeated) disagreements.push(`${row.name}: ${flag} listed twice`);
     for (const flag of flagsIn(usage.join('\n'))) {
       if (!table.includes(flag)) disagreements.push(`${row.name}: ${flag}`);
     }
