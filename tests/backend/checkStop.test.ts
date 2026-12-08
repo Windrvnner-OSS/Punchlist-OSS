@@ -25,7 +25,11 @@ function heldModel() {
       if (stop?.aborted) done();
       stop?.addEventListener('abort', () => done(), { once: true });
       // a call outside any stop is let go once the hold is lifted, as a slow reply that comes in
-      const lifted = setInterval(() => { if (!state.hold) { clearInterval(lifted); done(); } }, 5);
+      const lifted = setInterval(() => {
+        if (state.hold) return;
+        clearInterval(lifted);
+        done();
+      }, 5);
     });
     if (stop?.aborted) throw Object.assign(new Error(String(stop.reason?.message)), { code: 'unreachable' });
     return answer(c);
@@ -57,7 +61,11 @@ it(`a stopped check of ${ITEMS} items ends at once, lets go of its claims and th
   const stop = new AbortController();
   let afterTwo = 0;
   const answer = a.svc.script;
-  a.svc.script = async (c) => { if (++afterTwo === 3) a.model.state.hold = true; return answer(c); };
+  a.svc.script = async (c) => {
+    afterTwo += 1;
+    if (afterTwo === 3) a.model.state.hold = true;
+    return answer(c);
+  };
   const check = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
   await vi.waitFor(() => expect(a.model.state.held).toBe(1));
   const written = resultsBy(shared, 'office');

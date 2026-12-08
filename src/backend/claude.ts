@@ -164,18 +164,26 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     untilStopped(work, stoppable ? currentStopSignal() : undefined, (reason) => {
       throw unreachable(new Error(errorText(reason)));
     });
+  /** The SDK client for this key, made again when the key changes. */
+  function clientFor(key: string): Anthropic {
+    if (!client || key !== clientKey) {
+      client = new Anthropic({
+        apiKey: key, authToken: null, maxRetries: o.maxRetries ?? control.limits.aiRetries, timeout,
+        middleware: [requestRetries(timeout)], ...(o.fetch ? { fetch: o.fetch } : {}),
+      });
+      clientKey = key;
+    }
+    return client;
+  }
   async function call<T>(run: (c: Anthropic) => Promise<T>, stoppable = true): Promise<T> {
     for (;;) {
       const key = typeof o.key === 'string' ? o.key : await o.key.get();
-      if (!client || key !== clientKey) {
-        client = new Anthropic({
-          apiKey: key, authToken: null, maxRetries: o.maxRetries ?? control.limits.aiRetries, timeout,
-          middleware: [requestRetries(timeout)], ...(o.fetch ? { fetch: o.fetch } : {}),
-        });
-        clientKey = key;
+      try {
+        return await raceStop(run(clientFor(key)), stoppable);
+      } catch (e) {
+        if (!(typeof o.key !== 'string' && e instanceof Anthropic.AuthenticationError)) throw e;
+        o.key.refused(key);
       }
-      try { return await raceStop(run(client), stoppable); }
-      catch (e) { if (typeof o.key !== 'string' && e instanceof Anthropic.AuthenticationError) { o.key.refused(key); continue; } throw e; }
     }
   }
   const send = (input: Anthropic.MessageCreateParamsNonStreaming) =>
@@ -298,7 +306,12 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     async remove(fileId) {
       if (o.transport) return o.transport.remove(fileId);
-      try { await call((c) => c.files.delete(fileId), false); } catch (e) { if (!(e instanceof Anthropic.NotFoundError)) failed(e); }   // already gone is not an error
+      try {
+        await call((c) => c.files.delete(fileId), false);
+      } catch (e) {
+        // already gone is not an error
+        if (!(e instanceof Anthropic.NotFoundError)) failed(e);
+      }
       names.delete(fileId); use.uploaded = use.uploaded.filter((x) => x !== fileId);
     },
     async list() {

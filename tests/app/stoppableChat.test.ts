@@ -1,6 +1,7 @@
 // @vitest-environment node
-// #2009: a chat that waits for its answer ends the answer, as Stop does (`ai.stop(runId)`), when its caller's connection
-// closes or the host starts to close, and keeps what the agent had found. A --no-wait chat outlives its request.
+// #2009: a chat that waits for its answer ends the answer, as Stop does (`ai.stop(runId)`), when its caller's
+// connection closes or the host starts to close, and keeps what the agent had found. A --no-wait chat outlives its
+// request.
 import { describe, expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { ok, resultValue } from '../../src/domain/result';
@@ -32,7 +33,8 @@ async function chatting(model: ReturnType<typeof heldAnswer>) {
 
 const ask = { name: 'Chat', input: { allDeals: true, message: 'What changed?' } };
 const noWait = { name: 'Chat', input: { allDeals: true, message: 'What changed?', wait: false } };
-const answerStarted = (model: ReturnType<typeof heldAnswer>) => vi.waitFor(() => expect(model.answer).toHaveBeenCalled());
+const answerStarted = (model: ReturnType<typeof heldAnswer>) =>
+  vi.waitFor(() => expect(model.answer).toHaveBeenCalled());
 
 describe('a chat stopped by its request', () => {
   it('ends a waiting answer through ai.stop and keeps the partial reply when the connection closes', async () => {

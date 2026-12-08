@@ -46,7 +46,10 @@ async function indexedDeal(overrides: Parameters<typeof make>[0]) {
 
 it('leaves an index watcher a caller started running after the caller stops', async () => {
   const seen: unknown[] = [];
-  const poll = async () => { seen.push(currentStopSignal()); return ok(progress); };
+  const poll = async () => {
+    seen.push(currentStopSignal());
+    return ok(progress);
+  };
   const { store, dealId } = await readyDeal({ docs: { poll } });
   underStoppedCaller(() => watchIndexing(store, dealId));
   await vi.waitFor(() => expect(store.get().deals[dealId].stage).toBe('ready'));
@@ -56,7 +59,10 @@ it('leaves an index watcher a caller started running after the caller stops', as
 
 it('starts indexing a caller committed under the host\'s stop only', async () => {
   const seen: unknown[] = [];
-  const index = async () => { seen.push(currentStopSignal()); return ok(undefined); };
+  const index = async () => {
+    seen.push(currentStopSignal());
+    return ok(undefined);
+  };
   const { store, dealId } = await readyDeal({ docs: { index } });
   underStoppedCaller(() => indexCommittedFolders(store, dealId, [folder.path]));
   await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
@@ -77,7 +83,10 @@ it('runs the automatic key-information lookup under the host\'s stop only', asyn
 
 it('runs a folder look a caller started under the host\'s stop only', async () => {
   const seen: unknown[] = [];
-  const freshen = async () => { seen.push(currentStopSignal()); return ok('same' as const); };
+  const freshen = async () => {
+    seen.push(currentStopSignal());
+    return ok('same' as const);
+  };
   const { store, dealId } = await indexedDeal({ docs: { freshen } });
   underStoppedCaller(() => void freshenOutcome(store, dealId));
   await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));

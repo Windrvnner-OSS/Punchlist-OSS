@@ -39,7 +39,7 @@ async function draftingDeal() {
   return { calls, connections, host, confirm };
 }
 
-it('stops a draft all confirmed on a second connection when that connection closes, not when the first does', async () => {
+it('stops a draft all confirmed on a second connection when it closes, not when the first does', async () => {
   const { calls, connections, confirm } = await draftingDeal();
   const confirmed = confirm();
   const stop = (await calls.promise)!;
@@ -61,7 +61,7 @@ it('stops a confirmed draft all when the host starts to close', async () => {
 });
 
 
-it('runs any receipt a stoppable registry publishes under the confirming request, and others with no stop', async () => {
+it('runs a receipt a stoppable registry publishes under the confirming request, others with no stop', async () => {
   const seen: (AbortSignal | undefined)[] = [];
   const perform = async () => {
     seen.push(currentStopSignal());

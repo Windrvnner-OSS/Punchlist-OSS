@@ -82,7 +82,10 @@ describe('draft all stopped by its request', { timeout: 120_000 }, () => {
     const eligible = dealQuestions(made.store.get(), dealId).filter(eligibleForDraft).length;
     expect(eligible).toBe(2000 - FINISHED_BEFORE_STOP);
     let again = 0;
-    made.store.services.ai.draft = (async () => { again++; return found(); }) as never;
+    made.store.services.ai.draft = (async () => {
+      again++;
+      return found();
+    }) as never;
     const second = await approvedBatch(made, dealId);
     expect((await second.confirm()).ok).toBe(true);
     expect(again).toBe(eligible);

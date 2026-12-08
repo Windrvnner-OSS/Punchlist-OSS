@@ -80,7 +80,10 @@ it('runs a first pass a stopped check owed with no stop scope (#2009)', async ()
   const seen: unknown[] = [];
   const ai = {
     checkAll: async () => undefined,
-    firstPass: async () => { seen.push(currentStopSignal()); return undefined; },
+    firstPass: async () => {
+      seen.push(currentStopSignal());
+      return undefined;
+    },
     settled: async () => undefined,
   } as never;
   const pass = new IndexedFirstPass(memoryFolder(), () => ai, () => undefined);

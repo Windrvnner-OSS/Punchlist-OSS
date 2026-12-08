@@ -5092,7 +5092,9 @@ export function nodeAi(o: AiOptions) {
   }
   /** The watcher: every few seconds, outside the lane. */
   async function tick(dealId: string) {
-    const st = mine.get(dealId); if (!st || st.ticking || halted()) return; st.ticking = true;
+    const st = mine.get(dealId);
+    if (!st || st.ticking || halted()) return;
+    st.ticking = true;
     try {
       const { v, ob, touch } = await look(dealId); const R = v.rounds.get(st.round); if (!R) return;
       if (R.end?.kind === 'merged') {
@@ -5484,7 +5486,8 @@ export function nodeAi(o: AiOptions) {
   /** deals this PC has indexed: a first pass runs once a deal's folders are indexed, so these are the deals it has run for */
   const indexed = new Set<string>();
   async function looseEnds() {
-    if (looking || outTooLong() || halted()) return; looking = true;
+    if (looking || outTooLong() || halted()) return;
+    looking = true;
     try {
       for (const dealId of await dealIds()) {
         // once a run of the app, each deal's reports are swept
@@ -5594,7 +5597,11 @@ export function nodeAi(o: AiOptions) {
       }
       if (halted()) return refusedClosing();
       const st = mine.get(dealId)!;
-      try { await inLane(dealId, () => share(dealId, roundId!)); } catch (e) { await shareStopped(dealId, st, e); }
+      try {
+        await inLane(dealId, () => share(dealId, roundId!));
+      } catch (e) {
+        await shareStopped(dealId, st, e);
+      }
       return waitEnd(dealId, roundId!, kind, mark);
       });
     });

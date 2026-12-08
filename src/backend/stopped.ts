@@ -11,9 +11,9 @@ export function stoppedNow(): Result<never> | undefined {
 }
 
 /**
- * Settles with `stopped(reason)` (or rejects, when `stopped` throws) as soon as `signal` aborts, whether or not `work` ever settles (#2009). A caller of a
- * shared read, lookup or round waits with this on its own signal, so a stop ends its wait and never the shared work
- * that other callers joined. The abandoned work keeps running.
+ * Settles with `stopped(reason)` (or rejects, when `stopped` throws) as soon as `signal` aborts, whether or not
+ * `work` ever settles (#2009). A caller of a shared read, lookup or round waits with this on its own signal, so a
+ * stop ends its wait and never the shared work that other callers joined. The abandoned work keeps running.
  */
 export function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined, stopped: (reason: unknown) => T) {
   if (!signal) return work;

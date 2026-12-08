@@ -53,7 +53,10 @@ it('a stop during the folder look before the check ends the wait, and the look g
   let lookEnded = false;
   let endLook = () => {};
   store.services.docs.freshen = (() => new Promise((done) => {
-    endLook = () => { lookEnded = true; done(ok('same')); };
+    endLook = () => {
+      lookEnded = true;
+      done(ok('same'));
+    };
   })) as never;
   const hung = hungModel();
   store.services.ai.checkAll = hung.call as never;

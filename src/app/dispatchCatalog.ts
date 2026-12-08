@@ -4,7 +4,8 @@ import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
 import {
-  confirmationRegistry, stoppableReceipts, type ConfirmationPreview, type ConfirmationRegistry, type GuardedOptions, type ReceiptLifetime,
+  confirmationRegistry, stoppableReceipts, type ConfirmationPreview, type ConfirmationRegistry, type GuardedOptions,
+  type ReceiptLifetime,
 } from './actionConfirmation';
 import {
   prepareHostedFolderAddition, prepareHostedCreation, prepareMembership, prepareEdit,

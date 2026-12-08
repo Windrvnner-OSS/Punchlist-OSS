@@ -38,7 +38,10 @@ function heldCall<T>(answer: T) {
   const held = { calls: 0, ended: false, release: () => {} };
   const call = () => new Promise<T>((done) => {
     held.calls++;
-    held.release = () => { held.ended = true; done(answer); };
+    held.release = () => {
+      held.ended = true;
+      done(answer);
+    };
   });
   return { held, call };
 }

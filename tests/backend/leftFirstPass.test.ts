@@ -164,7 +164,10 @@ describe('a left round the watcher takes over, started while a stoppable request
     const shared = new Mem();
     const d1 = doc(1, 'Credit Agreement.pdf');
     const seen: unknown[] = [];
-    const reply = (c: Call) => { seen.push(currentStopSignal()); return allOk(c); };
+    const reply = (c: Call) => {
+      seen.push(currentStopSignal());
+      return allOk(c);
+    };
     const recs = { d1: [] as ReturnType<typeof doc>[] };
     const s = setup(reply, recs, { shared, installId: 'pc', checklist: listOf(items), timing: { watch: 20 } });
     await deal(s.repo);

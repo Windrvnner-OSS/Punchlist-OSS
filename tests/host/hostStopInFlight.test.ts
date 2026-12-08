@@ -52,7 +52,10 @@ function heldConverter() {
 const Waiting = defineAction({
   name: 'Waiting', description: 'waits on a model call that never answers', confirms: false, input: z.object({}),
   stoppable: true,
-  run: async () => { await untilStop(); return ok(undefined); },
+  run: async () => {
+    await untilStop();
+    return ok(undefined);
+  },
 });
 
 it('stop host completes with an index run, a draft and a stoppable request in flight', async () => {
@@ -64,7 +67,10 @@ it('stop host completes with an index run, a draft and a stoppable request in fl
   }
   const held = heldConverter();
   const drafts = { calls: 0 };
-  const service = new StandInService(() => { drafts.calls++; return untilStop(); }, 'Test user');
+  const service = new StandInService(() => {
+    drafts.calls++;
+    return untilStop();
+  }, 'Test user');
   const base = setup.backendOptions.getMockImplementation()!;
   const options = (sharedPath: string) => ({ ...base(sharedPath), service, convert: held.convert });
   setup.backendOptions.mockImplementation(options);
