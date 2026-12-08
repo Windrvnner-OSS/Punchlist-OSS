@@ -1176,7 +1176,10 @@ export function nodeAi(o: AiOptions) {
     if (!fix) return keptUnread(input, raw, why);
     const fixed = await repairedText(input, keys, shape, raw, why);
     if (typeof fixed !== 'string') return null;
-    if (unfinished(fixed)) throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
+    if (unfinished(fixed)) {
+      keptUnread(input, raw);   // the reply that needed repair, though its repair was cut off
+      throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
+    }
     return readRepaired<T>(input, keys, raw, fixed, why);
   }
   /** what repair gave for a reply that is not JSON, or null (with `why`) when the repair call itself failed */

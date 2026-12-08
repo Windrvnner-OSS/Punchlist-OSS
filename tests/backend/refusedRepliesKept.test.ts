@@ -65,6 +65,17 @@ describe('replies that cannot be used', () => {
   });
 });
 
+describe('a repair cut off at its end', () => {
+  it('keeps the original unreadable reply', async () => {
+    const failures = new MemoryFailures();
+    const s = setup(() => ({}), {}, { shared: new Mem(), installId: 'pc', failures });
+    s.svc.complete = async (input) => (input.prompt.includes('Send it again as valid JSON')
+      ? '{"items": [{"n": 1, "text": "Item 1 is' : 'Prose, no JSON.');
+    await s.ai.reword!({ items: ['Item 1 is in place'] });
+    expect(failures.lines.some((line) => line.reply === 'Prose, no JSON.')).toBe(true);
+  });
+});
+
 describe('a reply that cannot be read says why in the failure', () => {
   it('names the model and why when a reworded reply has no items', async () => {
     const { result } = await reword(() => ({ other: [] }));
