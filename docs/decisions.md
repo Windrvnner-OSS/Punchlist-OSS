@@ -66,7 +66,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: No error is thrown away. Only UI screens, never the CLI, may show a tidier, simpler message in its place.
 - Decision: A caught error is wrapped only with `chained`, which keeps it as the `cause`; it is ignored only through
   `expected` (the one named code or class) or `noted` (recorded in the failure log). A lint rule fails the build on a
-  catch that names no error, never uses it, or throws a new error without it, in each area that is clean.
+  catch that names no error, never uses it, or throws a new error without it, in `src`, `tests` and `scripts`.
 - Decision: `debug.failureLog` is on by default and keeps reported service error text verbatim on this PC for
   `punchlist failures`. The log drops the oldest entries first at `debug.failureLogBytes` (20 MB of UTF-8 by default,
   the same byte limit as the usage log) and shortens error text at code-point boundaries if one entry cannot fit.
