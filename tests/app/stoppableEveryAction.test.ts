@@ -164,7 +164,7 @@ describe('every action flagged stoppable', () => {
     expect(flagged.filter((name) => !(name in CASES) && !TESTED_ELSEWHERE.includes(name))).toEqual([]);
   });
 
-  it.each(flagged)('%s is not admitted once its caller has stopped: no model call, the stopped result', async (name) => {
+  it.each(flagged)('%s is not admitted once its caller stopped: no model call, the stopped result', async (name) => {
     const made = make();
     await largeDeal(made);
     const calls: string[] = [];

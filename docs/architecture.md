@@ -305,14 +305,17 @@ stopped command's model calls end instead of running to their limit.
   folder keeper's change wait.
 - **`stoppable: true` on `defineAction`** (`src/app/action.ts`) runs the action under the request signal
   (`runStoppable`). A stop is reported as a stopped failure with the real reason and the reason `stopped`, never as
-  the service not reached (`runStoppableResult`, `src/backend/stopped.ts`).
+  the service not reached (`runStoppableResult`, `src/backend/stopped.ts`). An action whose request has already
+  stopped is not admitted: it returns that failure and starts nothing.
 - **Guarded workflows** flagged `stoppable` (`DraftAll`, `ApplyQaImport`) get the same scope: `stoppableReceipts`
   (`src/app/actionConfirmation.ts`) wraps each receipt run, and `guardHostedRequest` runs the prepare phase under it.
 - **Shared work outlives its first caller.** A shared read, lookup, phrasing run or round (`previewReads`, the issues
   list attachment, the unresolved phrasing run, the folder look, automatic key information, the indexing start and
-  watcher) is created under the host's stop alone (`store.detached`), so only `stop host` ends it.
-  Each caller waits with `waitUnlessStopped` on its own signal, so one caller's stop never ends another's wait or the
-  work itself. A failed shared read is dropped, never kept.
+  watcher) is created under the host's stop alone (`store.detached`), so only `stop host` ends it. Its sign-in wait
+  belongs to the host too (`withHostSignIn`): a refused or expired token still waits for its replacement, but the
+  caller that started the work cannot end that wait by leaving. The Store tracks the work through its cleanup, so the
+  host's drain waits for it. Each caller waits with `waitUnlessStopped` on its own signal, so one caller's stop never
+  ends another's wait or the work itself. A failed shared read is dropped, never kept.
 - **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
   Store, drains work or drains the backend, so a command still connected ends and the drain completes.
 
@@ -321,7 +324,8 @@ Commands that stop with their caller: `MakeDealMemo`, `DealBrief`, `CheckAnswer`
 Q&A import, and a waiting `chat` (it answers from what it has through the existing `ai.stop`; `--no-wait` is
 unaffected). `Draft all` stops its batch with its caller: workers start nothing new, drafts in flight end as ended, not
 failed, finished drafts stay, and the next run drafts the rest. `check everything` ends the caller's batch calls and
-waits, releases its claims and busy state, and records no failed check; the background round carries on by itself and
+waits, gives up its turn in the deal's lane when the stop comes first (`stoppableTurn`, `src/backend/laneTurn.ts`)
+without interrupting the work ahead, releases its claims and busy state, and records no failed check; the background round carries on by itself and
 only `stop host` ends it. `index deal` and `scan docs` end only the caller's wait; the start and the look go on.
 
 Commands that end only on `stop host` are fire-and-forget command effects, which outlive the receipt and the caller's
@@ -334,7 +338,9 @@ for the stop marks the error (`stopCut`, `src/backend/stopCut.ts`), and the fail
 lands as the stop fires has no mark and is kept and logged as any other. The same rule holds wherever a failure might be the stop's (`endedByStop`): a suggestion check
 is marked failed, a check of everything is recorded as failed, a check share waits to be tried again, a checklist
 review keeps the failure in its preview, and an unresolved point search logs it.
-Index jobs end at a file boundary on `stop host`: the file being read finishes, earlier files stay recorded.
+Index jobs end at a file boundary on `stop host`: the file being read finishes, earlier files stay recorded. A
+background description round also ends with the host, never with the read that queued it, and lets go of its claims
+once every document in a group has settled.
 
 Not stoppable: LibreOffice conversions and the meaning worker (both time-bounded, so a file being read when the host
 stops finishes its conversion), and the SDK's backoff timer between retries, which runs out in the background after
