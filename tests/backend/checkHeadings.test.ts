@@ -17,7 +17,8 @@ it('lists an item with its headings in brackets, and one without as before', () 
 
 it('puts the headings in the quick-check, deep-check and affects prompts', () => {
   expect(checkPrompt('documents', [AMENDED], false)).toContain('[Material Contracts / Offtake] Latest version');
-  const affects = documentImpactPrompt('arrivals', [], false, [{ id: AMENDED.id, text: checkText(AMENDED) }], undefined);
+  const listed = [{ id: AMENDED.id, text: checkText(AMENDED) }];
+  const affects = documentImpactPrompt('arrivals', [], false, listed, undefined);
   expect(`${affects.shared}${affects.prompt}`).toContain('[Material Contracts / Offtake] Latest version');
 });
 
