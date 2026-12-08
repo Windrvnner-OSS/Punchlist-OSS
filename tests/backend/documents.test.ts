@@ -1743,17 +1743,36 @@ describe('deal folders on a PC where they are somewhere else', () => {
     const office = machine(root, 'office', by); val(await office.index('Datum', [folder(late)])); await office.settled('Datum');
     const here = path.join(root, 'server', 'deals', '2026', 'Project Datum', 'Data Room');
     fs.mkdirSync(path.dirname(here), { recursive: true }); fs.renameSync(late, here);
-    // since it was read, one document was taken out of the data room and one replaced, both past the 25 checked by content
-    fs.rmSync(path.join(here, 'doc-030.pdf')); fs.writeFileSync(path.join(here, 'doc-029.pdf'), pdf('datum 29, revised'));
+    // since it was read, one document was taken out of the data room and one replaced,
+    // both not among the 25 checked by content
+    fs.rmSync(path.join(here, 'doc-030.pdf'));
+    fs.writeFileSync(path.join(here, 'doc-024.pdf'), pdf('datum 24, revised'));
     const home = machine(root, 'home', by);
     expect(val(await home.findFolders(['Datum']))).toMatchObject({ placed: 0, missing: 1 });              // not taken without a person
     const found = val(await home.locateTop(['Datum'], path.join(root, 'N', 'Deals', '2026'), path.join(root, 'server', 'deals', '2026')));
     expect(found).toEqual([{ dealId: 'Datum', folder: late, local: here }]);
     expect(val(await home.placeFolders(found))).toBe(1);
     // read again on this PC: the replaced document is read as it is now (one taken out is gone once every PC that saw it says so)
-    const was = office.records('Datum').find((r) => r.name === 'doc-029.pdf')!.hash;
+    const was = office.records('Datum').find((r) => r.name === 'doc-024.pdf')!.hash;
     val(await home.index('Datum', [folder(late)])); await home.settled('Datum');
-    expect(home.records('Datum').some((r) => r.name === 'doc-029.pdf' && r.hash !== was)).toBe(true);
+    expect(home.records('Datum').some((r) => r.name === 'doc-024.pdf' && r.hash !== was)).toBe(true);
+  });
+
+  it('a folder is not taken when a changed document near its end is among those checked', async () => {
+    const { root, by } = await made();
+    const late = path.join(root, 'N', 'Deals', '2026', 'Project Datum', 'Data Room'); by.Datum = [late];
+    for (let i = 1; i <= 30; i++) put(late, `doc-${String(i).padStart(3, '0')}.pdf`, pdf(`datum ${i}`));
+    const office = machine(root, 'office', by);
+    val(await office.index('Datum', [folder(late)]));
+    await office.settled('Datum');
+    const here = path.join(root, 'server', 'deals', '2026', 'Project Datum', 'Data Room');
+    fs.mkdirSync(path.dirname(here), { recursive: true });
+    fs.renameSync(late, here);
+    // the 29th of 30 is checked: the 25 are spread through the folder, not the first 25
+    fs.writeFileSync(path.join(here, 'doc-029.pdf'), pdf('datum 29, someone else’s'));
+    const home = machine(root, 'home', by);
+    const years = [path.join(root, 'N', 'Deals', '2026'), path.join(root, 'server', 'deals', '2026')] as const;
+    expect(val(await home.locateTop(['Datum'], ...years))).toEqual([]);
   });
 });
 
