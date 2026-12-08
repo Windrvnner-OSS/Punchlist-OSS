@@ -238,12 +238,14 @@ interface FailureRelease {
 
 /** #1739: Release ownership before the original setup failure is reported. */
 async function releaseAfterFailure({ localFolder, lifecycle, log, teardown }: FailureRelease) {
+  // A shutdown already draining (a signal raced this failure) releases the endpoint itself. The mark stays until
+  // the endpoint is released, so a release that stalls can still be recovered by the next launcher.
+  if (!lifecycle.stopping()) {
+    await teardown(() => undefined).catch((teardownError) => {
+      log.event('teardownFailed', { cause: errorChainText(teardownError) });
+    });
+  }
   clearStarting(localFolder, process.pid);
-  // A shutdown already draining (a signal raced this failure) releases the endpoint itself.
-  if (lifecycle.stopping()) return;
-  await teardown(() => undefined).catch((teardownError) => {
-    log.event('teardownFailed', { cause: errorChainText(teardownError) });
-  });
 }
 
 /** The install the launcher named in the host's arguments. */

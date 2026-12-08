@@ -71,6 +71,16 @@ it('reports a SIGKILL it may not send', async () => {
   }
 });
 
+it('sends nothing when the pid is already not the process it was asked to end', async () => {
+  const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+  try {
+    await endProcess(4246, 100, () => false);
+    expect(kill).not.toHaveBeenCalled();
+  } finally {
+    kill.mockRestore();
+  }
+});
+
 it('does not send SIGKILL once the pid is no longer the process it was asked to end', async () => {
   const sent: unknown[] = [];
   const kill = vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {

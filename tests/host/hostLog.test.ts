@@ -67,7 +67,7 @@ describe('the host log files', () => {
     logFile(folder, 'host.live.log', text(111), 80);
     logFile(folder, 'host.mid.log', text(333), 70);
     const own = logFile(folder, 'host.new.log', text(444), 0);
-    pruneHostLogs({ folder, cap: 1_500, alive, startingMs, own });
+    pruneHostLogs({ folder, cap: 500, alive, startingMs, own });
     expect(readdirSync(folder).sort()).toEqual(['host.live.log', 'host.mid.log', 'host.new.log']);
   });
 
@@ -105,7 +105,7 @@ describe('a start that never became ready', () => {
   it('is named once it is past its start time and its process is alive', () => {
     const folder = setup();
     markStarting(folder, new Date('2026-12-08T20:00:00Z'));
-    expect(wedgedStart(folder, now, 60_000, () => true)).toBe(process.pid);
+    expect(wedgedStart(folder, now, 60_000, () => true)).toMatchObject({ pid: process.pid });
   });
 
   it('is not named while young, once its process is gone, or once the host is ready', () => {
@@ -123,7 +123,7 @@ describe('a start that never became ready', () => {
     markStarting(folder, new Date('2026-12-08T20:00:00Z'), 111, 'S');
     markStarting(folder, new Date('2026-12-08T20:00:00Z'), 222, 'S');
     clearStarting(folder, 111);
-    expect(wedgedStart(folder, now, 60_000, () => true, () => 'S')).toBe(222);
+    expect(wedgedStart(folder, now, 60_000, () => true, () => 'S')).toMatchObject({ pid: 222, start: 'S' });
   });
 
   it('is not named when its pid now belongs to another process, and its mark is dropped', () => {
@@ -136,7 +136,7 @@ describe('a start that never became ready', () => {
   it('is named when the pid still has the start time the host recorded', () => {
     const folder = setup();
     markStarting(folder, new Date('2026-12-08T20:00:00Z'), 555, 'started-at-A');
-    expect(wedgedStart(folder, now, 60_000, () => true, () => 'started-at-A')).toBe(555);
+    expect(wedgedStart(folder, now, 60_000, () => true, () => 'started-at-A')).toMatchObject({ pid: 555 });
   });
 
   it('is never named when either start time is unknown', () => {

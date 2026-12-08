@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { expect, it } from 'vitest';
-import { processStartTime } from '../../src/host/processIdentity';
+import { parseProcStat, processStartTime } from '../../src/host/processIdentity';
 
 it('gives this process the same start time every time', () => {
   const first = processStartTime(process.pid);
@@ -24,4 +24,12 @@ it('tells two different processes apart', async () => {
 
 it('has no start time for a pid that does not exist', () => {
   expect(processStartTime(2 ** 22 + 54321)).toBeNull();
+});
+
+it('reads the start time and state from a stat line whose command name holds parentheses', () => {
+  const fields = Array.from({ length: 30 }, (_, index) => String(index));
+  const line = `123 (odd) name) Z ${fields.slice(1).join(' ')}`;
+  const stat = parseProcStat(line);
+  expect(stat.state).toBe('Z');
+  expect(stat.start).toBe(fields[19]);
 });

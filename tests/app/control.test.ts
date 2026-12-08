@@ -7,6 +7,14 @@ const edited = (change: (c: Record<string, Record<string, unknown>>) => void): C
   const c = structuredClone(control) as unknown as Record<string, Record<string, unknown>>; change(c); return c as unknown as Control;
 };
 
+describe('the host timers', () => {
+  const MAX = 2 ** 31 - 1;
+  it('are refused when a sum the host waits for no longer fits a timer', () => {
+    expect(checkControl(edited((c) => { c.timings.hostStart = MAX; }))[0]).toMatch(/hostStart.*hostHello/);
+    expect(checkControl(edited((c) => { c.timings.hostStopGrace = MAX; }))[0]).toMatch(/modelWait.*hostStopGrace/);
+  });
+});
+
 describe('the control file', () => {
   it('enables the failure log with a 20 MB cap by default', () => {
     expect(control.debug).toMatchObject({ failureLog: true, failureLogBytes: 20_000_000, hostLogBytes: 20_000_000 });

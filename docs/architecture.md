@@ -275,8 +275,7 @@ is a no-op.
 
 The host owns its own life (`src/host/processLifecycle.ts`). `stop host`, SIGTERM, SIGINT, SIGHUP (and SIGBREAK on
 Windows), a launcher `shutdown` message and a fatal error (`uncaughtException`, `unhandledRejection`) all go through one
-shutdown: model work stops, replies in flight finish (not for the launcher message, which closes the runtime at
-once), the runtime closes, and the endpoint is released. The host then logs `stopped` and exits: 0 after a stop or
+shutdown: model work stops, replies in flight finish, the runtime closes, and the endpoint is released. The host then logs `stopped` and exits: 0 after a stop or
 signal, 1 after a fatal error, a second signal or a drain that outlasts `timings.modelWait` plus
 `timings.hostStopGrace`, which the host logs with the step it was waiting on. A signal during start waits until the
 host owns its endpoint.

@@ -775,6 +775,12 @@ const ACROSS: ((c: Control) => string | null)[] = [
   (c) => c.picker.fast || c.picker.standard || c.picker.thorough ? null : 'picker.fast, picker.standard and picker.thorough cannot all be off: the model picker needs one',
   (c) => c.signIn.sso || c.signIn.apiKey ? null : 'signIn.sso and signIn.apiKey cannot both be off, or nobody could sign in',
   cloudProblem,
+  // The host waits these sums on one timer each (`connect.ts`, `main.ts`), and a timer cannot hold more.
+  (c) => c.timings.hostStart + c.timings.hostHello <= TIMER_MAX ? null
+    : 'timings.hostStart plus timings.hostHello must not pass the longest timer, 2,147,483,647 ms',
+  (c) => c.timings.modelWait + c.timings.hostStopGrace + c.timings.hostHello <= TIMER_MAX ? null
+    : 'timings.modelWait plus timings.hostStopGrace plus timings.hostHello must not pass the longest timer, '
+      + '2,147,483,647 ms',
   // Direct services without account sign-in still require a key.
   (c) => c.models.service !== 'chatgpt' || !c.signIn.apiKey ? null
     : "signIn.apiKey must be off with models.service 'chatgpt': it signs in with the account",

@@ -302,7 +302,7 @@ async function stopIncompatibleChild(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = once(child, 'exit');
   // The host drains before it exits, which its own bound limits; a child that outlasts it is killed.
-  await endProcess(child.pid as number, stopWaitMs());
+  await endProcess(child.pid as number, stopWaitMs(), () => child.exitCode === null && child.signalCode === null);
   await exited;
 }
 
@@ -387,10 +387,12 @@ const isBusy = (result: Result<unknown> | null) =>
 /** End a host whose start has outlasted its time without becoming ready; true when there was one. */
 async function endWedgedStart(install: Install): Promise<boolean> {
   const folder = install.places().localPath;
-  const pid = wedgedStart(folder, new Date(), startingMs());
-  if (pid === null) return false;
-  const start = processStartTime(pid);
+  const wedged = wedgedStart(folder, new Date(), startingMs());
+  if (wedged === null) return false;
+  const { pid, start } = wedged;
   await endProcess(pid, stopWaitMs(), () => processStartTime(pid) === start);
+  // The mark is the only record of a host that still holds the endpoint, so it goes only once that host is gone.
+  if (processStartTime(pid) === start) throw new Error(`The Punchlist host (pid ${pid}) did not end when told to`);
   clearStarting(folder, pid);
   return true;
 }

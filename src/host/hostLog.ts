@@ -103,10 +103,8 @@ export function pruneHostLogs({ folder, cap, alive, startingMs, own }: PruneOpti
   const hostGone = ({ pid, at }: (typeof files)[number]) => pid === null ? Date.now() - at > startingMs : !alive(pid);
   const gone = files.filter(hostGone);
   for (const { file } of gone.filter(({ size }) => size === 0)) remove(file);
-  const live = files.filter((entry) => !hostGone(entry));
-  const kept = live.reduce((sum, { size }) => sum + size, 0) + statSync(own).size;
   const older = gone.filter(({ size }) => size > 0);
-  const total = () => older.reduce((sum, { size }) => sum + size, 0) + kept;
+  const total = () => older.reduce((sum, { size }) => sum + size, 0);
   while (older.length > 0 && total() > cap) remove((older.shift() as (typeof older)[number]).file);
 }
 
@@ -173,10 +171,17 @@ const startingFile = (folder: string, pid: number) => path.join(folder, `${START
  * One file per host, so no host ever overwrites or removes another's mark.
  */
 export function markStarting(
-  folder: string, now: Date, pid = process.pid, start: string | null = processStartTime(pid),
+  folder: string, now: Date, pid = process.pid, start?: string | null,
 ): void {
   mkdirSync(folder, { recursive: true });
-  writeFileSync(startingFile(folder, pid), JSON.stringify({ pid, at: now.toISOString(), start }));
+  let startError: string | undefined;
+  try {
+    start ??= processStartTime(pid);
+  } catch (error) {
+    startError = errorChainText(error); // kept in the mark: this host cannot be ended by a later launcher
+  }
+  const mark = { pid, at: now.toISOString(), start: start ?? null, startError };
+  writeFileSync(startingFile(folder, pid), JSON.stringify(mark));
 }
 
 export function clearStarting(folder: string, pid: number): void {
@@ -224,11 +229,11 @@ function liveMarks(folder: string, alive: (pid: number) => boolean): StartMark[]
 export function wedgedStart(
   folder: string, now: Date, maxAgeMs: number, alive: (pid: number) => boolean = processAlive,
   startOf: (pid: number) => string | null = processStartTime,
-): number | null {
+): { pid: number; start: string } | null {
   const old = liveMarks(folder, alive).filter(({ at }) => Number.isFinite(at) && now.getTime() - at > maxAgeMs);
   for (const { pid, start } of old) {
     const current = startOf(pid);
-    if (current !== null && start !== null && current === start) return pid;
+    if (current !== null && start !== null && current === start) return { pid, start };
     if (current !== null && start !== null) clearStarting(folder, pid); // another process now has this pid
   }
   return null;
