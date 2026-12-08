@@ -12,11 +12,16 @@ export type WriteFailure =
   /** Any other failed write, with the error's own text and causes. */
   | { stream: 'stdout' | 'stderr'; closed: false; message: string };
 
+/** A sink that can say whether what was written reached its reader (a question nobody saw must not be answered). */
+export interface DeliverySink extends TextSink {
+  delivered(): Promise<boolean>;
+}
+
 export interface Terminal {
   /** The primary output: results and JSON. */
-  out: TextSink;
+  out: DeliverySink;
   /** Messages, prompts and errors. */
-  err: TextSink;
+  err: DeliverySink;
   /** Wait for every write to finish, then return the first write failure (a closed pipe or a real error). */
   settle(): Promise<WriteFailure | undefined>;
 }
@@ -39,7 +44,10 @@ function guarded(stream: Writable, name: WriteFailure['stream']) {
       : { stream: name, closed: false, message: errorChainText(error) };
   };
   stream.on('error', keep);
-  const sink: TextSink = {
+  const sink: DeliverySink = {
+    async delivered() {
+      return (await settled()) === undefined;
+    },
     write(text) {
       if (broken) return;
       pending += 1;

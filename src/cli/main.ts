@@ -95,6 +95,9 @@ function selectorFlags(deps: Deps, rows: readonly TypedRow[]): Set<string> {
   return names;
 }
 
+/** A flag as typed: one letter is a short flag (`-V`), anything longer takes two dashes. */
+const flagLabel = (name: string) => (name.length === 1 ? `-${name}` : `--${name}`);
+
 /** Whether the command takes the flag: an input of one of its entries, one of its selectors, or a global flag. */
 function takesFlag(deps: Deps, row: TypedRow, name: string): boolean {
   const allowed = allowedFlagNames(row.entries.map((entry) => schemaOf(deps, entry)));
@@ -253,7 +256,8 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   const { row, rest, preset } = resolved.value;
   const stray = unknownFlag(deps, row, parsed.value);
   if (stray) {
-    return report.usage(row.name, `Unknown flag --${stray}. Run \`punchlist ${row.name} --help\` for its flags.`);
+    const fix = `Run \`punchlist ${row.name} --help\` for its flags.`;
+    return report.usage(row.name, `Unknown flag ${flagLabel(stray)}. ${fix}`);
   }
   // An entry with its own `base` input takes `--base` as that input, not as a revision.
   const ownsBase = allowedFlagNames(row.entries.map((name) => schemaOf(deps, name))).has('base');

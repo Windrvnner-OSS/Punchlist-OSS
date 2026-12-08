@@ -412,3 +412,9 @@ test('an unknown trailing flag keeps what was typed and the command, also as JSO
   expect(await go('deals', '--format', 'json', '--from')).toBe(2);
   expect(JSON.parse(out.join('')).command).toBe('deals');
 });
+
+test('an unknown short flag given a value keeps its typed form', async () => {
+  const { go, err } = setup();
+  expect(await go('deals', '-V', 'x')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag -V.');
+});

@@ -108,3 +108,12 @@ test('untrusted labels and impact stay on their own lines without changing the c
     'Type the deal\'s exact name to delete it: ', '  deal: Project Atlas\n', 'Approve? [y/N] ',
   ]);
 });
+
+test('a question that could not be shown is never answered: the confirmation is canceled', async () => {
+  const answers: { receipt: string; answer: ConfirmationAnswer }[] = [];
+  const { stdin } = terminal('y\n');
+  const unseen = { write: () => true, delivered: async () => false };
+  const result = await confirmHere(dealDelete(answers), preview('approve', 'R1'), stdin, unseen);
+  expect(result).toEqual(ok({ kind: 'canceled' }));
+  expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
+});

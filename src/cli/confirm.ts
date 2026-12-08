@@ -8,14 +8,19 @@ import type { CatalogClient } from './main';
 import { textJson } from './output';
 import type { TextSink } from './terminal';
 
+/** Where questions go; a sink that can report delivery lets an unseen question be canceled, not answered. */
+type PromptSink = TextSink & { delivered?: () => Promise<boolean> };
+
 /** Answer a big action's stages at a terminal, on the connection that described it, so its receipt is still live. */
 export async function confirmHere(
-  client: CatalogClient, first: ConfirmationPreview, stdin: Readable, prompt: TextSink,
+  client: CatalogClient, first: ConfirmationPreview, stdin: Readable, prompt: PromptSink,
 ): Promise<Result<ActionOutcome>> {
   const reader = createInterface({ input: stdin, terminal: false });
   const lines = reader[Symbol.asyncIterator]();
   const ask = async (question: string) => {
     prompt.write(question);
+    // the list and the question must have reached the person before an answer counts
+    if ((await prompt.delivered?.()) === false) return undefined;
     return (await lines.next()).value as string | undefined;
   };
   const answerTo = async (preview: ConfirmationPreview): Promise<ConfirmationAnswer | undefined> => {

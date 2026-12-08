@@ -131,7 +131,7 @@ test('two settle calls waiting at once both finish', async () => {
   expect(both).toEqual([undefined, undefined]);
 });
 
-test('an interrupt still exits when the connection will not close', async () => {
+test('an interrupt still exits when closing the connection fails', async () => {
   const terminal = ownTerminal({ stdout: new PassThrough(), stderr: new PassThrough() });
   const exits: number[] = [];
   const handle = interruptHandler({
@@ -163,4 +163,13 @@ test('a real pipe whose reader leaves early ends quietly after megabytes of rows
     if (at % 50 === 0) await new Promise((resolve) => setImmediate(resolve));
   }
   expect(await terminal.settle()).toMatchObject({ stream: 'stdout', closed: true });
+});
+
+test('delivered tells whether everything written so far reached the reader', async () => {
+  const open = ownTerminal({ stdout: new PassThrough(), stderr: new PassThrough() });
+  open.err.write('Approve? ');
+  expect(await open.err.delivered()).toBe(true);
+  const closed = ownTerminal({ stdout: new PassThrough(), stderr: failing('EPIPE', 'write EPIPE') });
+  closed.err.write('Approve? ');
+  expect(await closed.err.delivered()).toBe(false);
 });
