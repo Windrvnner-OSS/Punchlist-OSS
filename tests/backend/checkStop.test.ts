@@ -225,3 +225,27 @@ it('stop host ends a share waiting for model capacity while a busy reply holds s
   const late = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2000));
   expect(await Promise.race([drained, late])).toBe(true);
 });
+
+it('a share that failed well before the stop: the check ends as its stop, and keeps what the failure said', async () => {
+  const a = await room('office', new Mem());
+  await deal(a.repo);
+  val(await a.ai.firstPass('d1'));
+  const answer = a.svc.script;
+  let calls = 0;
+  // from its third call on, the service is busy (an outage) under the check: its share fails and waits to be retried
+  a.svc.script = async (c) => {
+    calls += 1;
+    if (calls < 3 || !currentStopSignal()) return answer(c);
+    throw Object.assign(new Error('The model service is busy (503): overloaded'), { code: 'unreachable' });
+  };
+  const stop = new AbortController();
+  const check = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await vi.waitFor(async () => expect(val(await a.ai.checked('d1')).checking?.retryUntil).toEqual(expect.any(String)));
+  stop.abort(new Error('The caller went away'));
+  expect(await check).toEqual({
+    ok: false,
+    error: {
+      kind: 'failed', reason: 'stopped', message: 'The caller went away', cause: expect.stringContaining('busy (503)'),
+    },
+  });
+});

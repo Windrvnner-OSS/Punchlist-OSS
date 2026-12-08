@@ -8,6 +8,7 @@
 import { fail, type Result } from '../domain/result';
 import { causeOf } from './aiFailure';
 import { currentStopSignal } from './signInToken';
+import { stoppedFailure } from './stopped';
 import type { Observer, RLine, RoundState, View } from './rounds';
 
 /** This PC's part in a deal's round (ai.ts `Mine`), as far as a leave needs it. */
@@ -29,9 +30,47 @@ export interface LeavePort<S extends RoundPart> {
   othersIn(dealId: string, R: RoundState, ob: Observer): boolean;
   /** stops watching the deal's round, only while `st` is still this PC's part in it */
   stopWatch(dealId: string, st: S): void;
-  /** this PC's part in the deal's round now */
-  current(dealId: string): S | undefined;
+  /** this PC's part in each deal's round now, by deal */
+  parts: ReadonlyMap<string, S>;
   me: string;
+  /** the host's stop: a check it stopped never leaves its round */
+  host: AbortSignal | undefined;
+  /** what a check that could not finish says */
+  couldNot: string;
+}
+
+/** How a check runs once it has its round: how it has ended already, its share, then its wait for the round. */
+export interface CheckRun<T> {
+  ended(): Result<T> | undefined;
+  share(): Promise<{ failed: unknown } | undefined>;
+  wait(): Promise<Result<T>>;
+}
+
+/** A share that failed for a reason of its own; `withStop`: the caller's stop had fired by the time it failed. */
+interface ShareFailed {
+  failed: unknown;
+  withStop: boolean;
+}
+
+/** Runs the check's share and its wait, unless it has ended already; with any failure of the share. */
+async function shareThenWait<T>(run: CheckRun<T>): Promise<{ result: Result<T>; share?: ShareFailed }> {
+  const ended = run.ended();
+  if (ended) return { result: ended };
+  const failed = await run.share();
+  const share = failed && { failed: failed.failed, withStop: !!currentStopSignal()?.aborted };
+  return { result: await run.wait(), share };
+}
+
+/**
+ * Runs a check in the round `part` is this PC's part in, and leaves the round once its caller stops it (#2009). A
+ * check that left its round returns what its failed share said, since no retry of the share is left to keep it.
+ */
+export async function runLeaving<S extends RoundPart, T>(
+  port: LeavePort<S>, dealId: string, part: S | undefined, run: CheckRun<T>,
+): Promise<Result<T>> {
+  const { result, share } = await shareThenWait(run);
+  if (part) await leaveStoppedRound(port, dealId, part);
+  return failedOnLeave(part, share, port.couldNot) ?? result;
 }
 
 /** Marks this PC's part in round `roundId` as begun by its check: a check's own `begin` made the round. */
@@ -58,11 +97,9 @@ export const stoppedByCaller = (host: AbortSignal | undefined): boolean =>
  * the round, then stops watching it. A part that another join, or the backend's close, has since replaced is left
  * alone, so a new membership is never deleted or written off.
  */
-export async function leaveStoppedRound<S extends RoundPart>(
-  port: LeavePort<S>, dealId: string, st: S, host: AbortSignal | undefined,
-): Promise<void> {
+export async function leaveStoppedRound<S extends RoundPart>(port: LeavePort<S>, dealId: string, st: S): Promise<void> {
   const at = latestOf(st);
-  if (!stoppedByCaller(host) || !mayLeave(at) || port.current(dealId) !== at) return;
+  if (!stoppedByCaller(port.host) || !mayLeave(at) || port.parts.get(dealId) !== at) return;
   at.left = true;
   const { v, ob } = await port.look(dealId);
   const R = v.rounds.get(at.round);
@@ -79,20 +116,24 @@ export async function leaveStoppedRound<S extends RoundPart>(
 export async function leaveRound<S extends RoundPart>(
   port: LeavePort<S>, dealId: string, R: RoundState, ob: Observer, st: S,
 ): Promise<void> {
-  if (port.current(dealId) !== st) return;
+  if (port.parts.get(dealId) !== st) return;
   await port.say(dealId, { left: { round: R.def.id, pc: port.me } });
-  const stillMine = port.current(dealId) === st;
+  const stillMine = port.parts.get(dealId) === st;
   if (stillMine && !port.othersIn(dealId, R, ob)) await port.say(dealId, { abandoned: { round: R.def.id } });
   port.stopWatch(dealId, st);
 }
 
 /**
- * The result of a check that left its round while its share failed for a reason of its own, landing as the stop
- * fired: the failure, with what it said, since no retry of the share is left to keep it (#2009). Else nothing.
+ * The result of a check that left its round while its share had failed for a reason of its own (#2009). A failure
+ * that landed as the stop fired (the stop had fired by the time the share failed) is the check's failure, with what
+ * it said. A failure from before the stop, which the check had gone on waiting past, is kept as the cause of the
+ * stop's own result. Else nothing.
  */
 export function failedOnLeave(
-  st: RoundPart | undefined, share: { failed: unknown } | undefined, couldNot: string,
+  st: RoundPart | undefined, share: ShareFailed | undefined, couldNot: string,
 ): Result<never> | undefined {
   if (!st || !share || !latestOf(st).left) return undefined;
-  return fail({ kind: 'failed', message: couldNot, cause: causeOf(share.failed) });
+  const cause = causeOf(share.failed);
+  if (share.withStop) return fail({ kind: 'failed', message: couldNot, cause });
+  return stoppedFailure(currentStopSignal()?.reason, cause);
 }

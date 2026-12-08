@@ -63,7 +63,7 @@ import {
 } from './signInToken';
 import { stopNotOutage, stoppedNow } from './stopped';
 import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
-import { failedOnLeave, leaveRound, leaveStoppedRound, markBegan, type LeavePort } from './checkLeave';
+import { leaveRound, markBegan, runLeaving, type LeavePort } from './checkLeave';
 import { refusedCheck, type CheckRefusalPort } from './checkRefusal';
 import { describeQueue, descriptionClaim, type DescriptionPort } from './descriptionRound';
 import type { UsageRun } from '../ports/usage';
@@ -5579,7 +5579,9 @@ export function nodeAi(o: AiOptions) {
     began: (dealId, roundId) => markBegan(mine.get(dealId), roundId),
   };
   /** how a check its caller stopped leaves the round it began (checkLeave.ts, #2009) */
-  const leaving: LeavePort<Mine> = { look, say, othersIn, stopWatch, current: (dealId) => mine.get(dealId), me };
+  const leaving: LeavePort<Mine> = {
+    look, say, othersIn, stopWatch, parts: mine, me, host: o.stopping, couldNot: COULD_NOT,
+  };
   /**
    * A person's check of everything. It joins an open round that serves it; behind a round of another kind it writes
    * `wanted` and waits; otherwise it starts one. Then this PC works its share, and the request waits, outside the lane,
@@ -5612,15 +5614,10 @@ export function nodeAi(o: AiOptions) {
       return withCheckContext(dealId, x, async () => {
         const round = await roundFor(rounds, dealId, kind, { x, n: n0 }, chosen);
         if (!round.ok) return round;
-        const part = mine.get(dealId);
-        let share: Awaited<ReturnType<typeof workShare>>;
-        const work = async () => {
-          share = await workShare(rounds, dealId, round.value);
-          return waitEnd(dealId, round.value, kind, mark);
-        };
-        const result = endedNow() ?? await work();
-        if (part) await leaveStoppedRound(leaving, dealId, part, o.stopping);
-        return failedOnLeave(part, share, COULD_NOT) ?? result;
+        return runLeaving(leaving, dealId, mine.get(dealId), {
+          ended: endedNow, share: () => workShare(rounds, dealId, round.value),
+          wait: () => waitEnd(dealId, round.value, kind, mark),
+        });
       });
     });
   }

@@ -39,20 +39,32 @@ it('a check its caller stopped leaves the round it began, followed through a mer
   const kept = part({ began: true });
   const first = part({ round: 'r_2', began: true, merged: { st: kept, epoch: 2 } });
   const { port, said } = leavePort(kept);
-  await callerStopped(() => leaveStoppedRound(port, 'd1', first, undefined));
+  await callerStopped(() => leaveStoppedRound(port, 'd1', first));
   expect(kept.left).toBe(true);
   expect(said[0]).toEqual({ left: { round: 'r_1', pc: 'office' } });
 });
 
 it('a check that was not stopped, a host stop, or a round shared on this PC leaves nothing', async () => {
   const going = part({ began: true });
-  await leaveStoppedRound(leavePort(going).port, 'd1', going, undefined);
+  await leaveStoppedRound(leavePort(going).port, 'd1', going);
   const hostStopped = part({ began: true });
-  await callerStopped(() => leaveStoppedRound(leavePort(hostStopped).port, 'd1', hostStopped, stopped()));
+  const hostPort = leavePort(hostStopped).port;
+  hostPort.host = stopped();
+  await callerStopped(() => leaveStoppedRound(hostPort, 'd1', hostStopped));
   const shared = part({ began: true, shared: true });
-  await callerStopped(() => leaveStoppedRound(leavePort(shared).port, 'd1', shared, undefined));
+  await callerStopped(() => leaveStoppedRound(leavePort(shared).port, 'd1', shared));
   expect([going.left, hostStopped.left, shared.left]).toEqual([false, false, false]);
 });
+
+/** This PC's part in deal d1's round, as the test has it now. */
+class OnePart extends Map<string, RoundPart> {
+  constructor(private readonly now: () => RoundPart | undefined) {
+    super();
+  }
+  get() {
+    return this.now();
+  }
+}
 
 /** A round log holding one open round `r_1`, or one that has ended; a port that records what a leave writes. */
 function leavePort(st: RoundPart, ended = false) {
@@ -75,8 +87,10 @@ function leavePort(st: RoundPart, ended = false) {
     },
     othersIn: () => false,
     stopWatch: (_dealId, part) => { if (state.current === part) state.stopped.push(part); },
-    current: () => state.current,
+    parts: new OnePart(() => state.current),
     me: 'office',
+    host: undefined,
+    couldNot: 'The check could not finish',
   };
   return { port, said, state };
 }
@@ -87,7 +101,7 @@ it('a stopped check leaves its open round: the left line, written off with no ot
   async () => {
     const st = part({ began: true });
     const { port, said, state } = leavePort(st);
-    await callerStopped(() => leaveStoppedRound(port, 'd1', st, undefined));
+    await callerStopped(() => leaveStoppedRound(port, 'd1', st));
     expect(said).toEqual([{ left: { round: 'r_1', pc: 'office' } }, { abandoned: { round: 'r_1' } }]);
     expect(state.stopped).toEqual([st]);
   });
@@ -98,7 +112,7 @@ it('a join that took this PC\'s place in the round while the leave looked is nei
     const { port, said, state } = leavePort(st);
     const joined = part();
     state.afterLook = joined;
-    await callerStopped(() => leaveStoppedRound(port, 'd1', st, undefined));
+    await callerStopped(() => leaveStoppedRound(port, 'd1', st));
     expect(said).toEqual([]);
     expect(state.stopped).toEqual([]);
   });
@@ -108,7 +122,7 @@ it('a join that took this PC\'s place while the `left` line was written keeps it
     const st = part({ began: true });
     const { port, said, state } = leavePort(st);
     state.afterLeft = part();
-    await callerStopped(() => leaveStoppedRound(port, 'd1', st, undefined));
+    await callerStopped(() => leaveStoppedRound(port, 'd1', st));
     expect(said).toEqual([{ left: { round: 'r_1', pc: 'office' } }]);
     expect(state.stopped).toEqual([]);
   });
@@ -127,11 +141,11 @@ it('the watcher, finding a join in this PC\'s place by the time it leaves, write
 it('a round that has already ended, or a part the backend\'s close has taken, is not written to again', async () => {
   const ended = part({ began: true });
   const afterEnd = leavePort(ended, true);
-  await callerStopped(() => leaveStoppedRound(afterEnd.port, 'd1', ended, undefined));
+  await callerStopped(() => leaveStoppedRound(afterEnd.port, 'd1', ended));
   const closed = part({ began: true });
   const afterClose = leavePort(closed);
   afterClose.state.current = undefined;
-  await callerStopped(() => leaveStoppedRound(afterClose.port, 'd1', closed, undefined));
+  await callerStopped(() => leaveStoppedRound(afterClose.port, 'd1', closed));
   expect([afterEnd.said, afterClose.said]).toEqual([[], []]);
   expect(afterEnd.state.stopped).toEqual([ended]);
 });
