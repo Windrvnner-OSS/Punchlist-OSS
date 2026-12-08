@@ -197,7 +197,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - An abandoned first pass over fewer documents than the deal now holds is finished like any left round,
   not started afresh.
 - The master checklist has four layers: general, structure, sector, and technology. There is always a general list.
-- The app includes default checklists (#1754). None ship yet (#3).
+- The app is to include default checklists (#1754). None ship yet (#3).
 - Decision: `import items --preview` returns a paged review. Apply with `--preview-handle` and no second confirmation.
   Only a successful apply consumes the handle. The apply does not keep an unfinished review (#1739).
 - Decision: `undo imports --checklist` uses the one handle the checklist apply returns for the list and every

@@ -72,11 +72,6 @@ A firm holds many checklist lists: one General list, and one list for each struc
 get items from the General list and from one matching list in each other layer, so from up to four lists. `edit deals`
 sets the matching names with `--product`, `--sector` and `--technology`.
 
-A firm holds many checklist lists: one General list, and one list for each structure, sector and technology.
-`import items` and `export items` work on one list, chosen by `--layer` and, outside General, `--name`. A deal draws
-on the General list and the list its structure, sector and technology name, so up to four lists. `edit deals` sets
-them with `--product`, `--sector` and `--technology`.
-
 ## Deal memory
 
 `memory` reads every topic in the selected deal. `memory <topic>` reads one topic.
