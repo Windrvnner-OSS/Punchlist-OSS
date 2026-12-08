@@ -326,7 +326,10 @@ only `stop host` ends it. `index deal` and `scan docs` end only the caller's wai
 
 Commands that end only on `stop host` are fire-and-forget command effects, which outlive the receipt and the caller's
 connection: `RequestDraft` (draft questions), `Reassess` and the key-information look up. A stopped effect writes no
-failure and no provider log line: a draft ends as ended, a look up stays due, and a reassessed finding stays as it was.
+failure and no provider log line: a draft ends as ended with the stop's reason, a look up stays due, and a reassessed
+finding stays as it was. Only a call the stop cut, which a connector reports as the service not reached, counts as
+stopped (`cutByStop`, `src/backend/stopped.ts`); a provider's own failure that lands as the stop fires is kept and
+logged as any other.
 Index jobs end at a file boundary on `stop host`: the file being read finishes, earlier files stay recorded.
 
 Not stoppable: LibreOffice conversions and the meaning worker (both time-bounded, so a file being read when the host

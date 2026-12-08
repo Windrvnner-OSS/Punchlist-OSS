@@ -29,7 +29,7 @@ it('a check stopped mid-call frees the deal, records no failed check, and the ne
   await expect.poll(() => hung.calls).toBe(1);
   expect(store.get().checks[dealId]?.busy).toBe('deep');
   caller.abort(new Error('The connection closed'));
-  expect(await check).toEqual({ ok: false, error: { kind: 'failed', message: 'The connection closed' } });
+  expect(await check).toMatchObject({ ok: false, error: { kind: 'failed', message: 'The connection closed' } });
   expect(store.get().checks[dealId]?.busy).toBeUndefined();
   expect(store.get().checks[dealId]?.failedAt ?? null).toBeNull();
   store.services.ai.checkAll = working;

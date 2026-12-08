@@ -8,7 +8,7 @@ import { settled } from '../settled';
 import type { State } from '../state';
 import { EditDeal } from './deals';
 import { keyInformationMemory } from './keyInformationMemory';
-import { stoppedNow } from '../../backend/stopped';
+import { cutByStop } from '../../backend/stopped';
 
 export const lookupTarget = z.object({ dealId: DealId.describe('The deal whose key information to look up') });
 
@@ -44,7 +44,7 @@ async function readKeyInformation(
   const result = await settled(() => ai.keyInformation?.(dealId)
     ?? Promise.resolve(fail({ kind: 'failed', message: 'Key information lookup is unavailable' })));
   if (result.ok) return result;
-  if (stoppedNow()) return STOPPED;
+  if (cutByStop(result)) return STOPPED;
   const { error } = result;
   const message = 'cause' in error && error.cause ? `${error.message} (${error.cause})` : error.message;
   recordFailure(services.failures, { at: services.clock.now(), what: 'key information', id: dealId, cause: message });

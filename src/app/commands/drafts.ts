@@ -12,11 +12,11 @@ import { z } from 'zod';
 import { define } from '../command';
 import { Question, QuestionId, DealId, Source, wordingHash , localYmd, Finding } from '../../domain/model';
 import { setResponse, setQuestionStatus, isDraftStale } from '../../domain/transitions';
-import { failureText, ok, fail, notFound, rejected } from '../../domain/result';
+import { errorText, failureText, ok, fail, notFound, rejected } from '../../domain/result';
 import { changedElsewhere } from '../changedElsewhere';
 import { DRAFT_ENDED, endedError } from '../draftEnded';
 import { recordFailure } from '../failureLog';
-import { currentStopSignal } from '../../backend/signInToken';
+import { cutByStop } from '../../backend/stopped';
 import type { Services } from '../../ports';
 
 const TOO_LONG = 'The drafted response is longer than one cell holds, so it was not kept';
@@ -39,11 +39,14 @@ export function unsavedDraftWhy(services: Services, reply: { cmd: { name: string
 }
 
 /**
- * #2009: a draft the caller's stop ended (a draft all stopped with its request) is not a provider failure: nothing is
- * logged, and the question shows the draft as ended, so the next draft all asks for it again.
+ * #2009: a draft its stop ended (a draft all stopped with its request, or `stop host`) is not a provider failure:
+ * nothing is logged, and the question shows the draft as ended with the stop's reason, so the next draft all asks for
+ * it again.
  */
-const endedByStop = (input: { dealId: string; questionId: string; requestOpId: string }) =>
-  ({ command: 'ApplyDraft', input: { ...input, result: { status: 'failed' as const, error: DRAFT_ENDED } } });
+const endedByStop = (input: { dealId: string; questionId: string; requestOpId: string }, reason: unknown) => {
+  const error = `${DRAFT_ENDED}: ${errorText(reason)}`;
+  return { command: 'ApplyDraft', input: { ...input, result: { status: 'failed' as const, error } } };
+};
 
 const Target = z.object({ dealId: DealId, questionId: QuestionId });
 
@@ -81,7 +84,8 @@ export const RequestDraft = define({
       audit: [],
       effect: async (services) => {
         const r = await settled(() => services.ai.draft({ dealId, questionId, questionText: text }));
-        if (!r.ok && currentStopSignal()?.aborted) return endedByStop({ dealId, questionId, requestOpId });
+        const stop = cutByStop(r);
+        if (stop) return endedByStop({ dealId, questionId, requestOpId }, stop.reason);
         const cause = r.ok ? (r.value.text.length > TEXT_MAX ? TOO_LONG : null)
           : failureText(r.error);
         const logUnwritten = cause ? logDraftFailure(services, questionId, cause) : '';

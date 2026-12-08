@@ -92,7 +92,9 @@ it('stop host completes with an index run, a draft and a stoppable request in fl
   await closing;
   expect((await waiting).ok).toBe(false);
   expect(held.calls).toHaveLength(HELD_AT);
-  expect(store.get().questions[questionId].draft).toMatchObject({ status: 'failed', error: DRAFT_ENDED });
+  expect(store.get().questions[questionId].draft).toMatchObject({
+    status: 'failed', error: `${DRAFT_ENDED}: ${HOST_STOPPING}`,
+  });
 }, 30_000);
 
 it('the host stop ends a waiting request and the runtime work before the host waits for its replies', async () => {

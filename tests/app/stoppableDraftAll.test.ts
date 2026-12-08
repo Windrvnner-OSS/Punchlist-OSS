@@ -26,7 +26,8 @@ function modelFinishing(finishing: number) {
     if (++model.held === 4) model.heldFour.resolve();
     await new Promise<void>((done) => stop.addEventListener('abort', () => done(), { once: true }));
     model.stoppedBy = stop.reason;
-    return fail({ kind: 'failed', message: 'The model call was aborted' });
+    // a real connector reports a call its stop cut as the service not reached
+    return fail({ kind: 'unreachable', message: 'The model call was aborted' });
   };
   return { model, draft };
 }
@@ -58,13 +59,14 @@ describe('draft all stopped by its request', { timeout: 120_000 }, () => {
       const confirmed = batch.confirm();
       await model.heldFour.promise;
       expect(made.store.get().activity.batch?.done).toBe(FINISHED_BEFORE_STOP);
-      (closing === 'connection' ? batch.connection : batch.host).abort();
+      (closing === 'connection' ? batch.connection : batch.host).abort(new Error(`The ${closing} closed`));
       expect((await confirmed).ok).toBe(true);
       expect(model.started).toBe(FINISHED_BEFORE_STOP + 4);
       expect(draftsOf(made, dealId, 'found')).toHaveLength(FINISHED_BEFORE_STOP);
       const ended = draftsOf(made, dealId, 'failed');
       expect(ended).toHaveLength(4);
-      expect(ended.every((question) => question.draft?.error === DRAFT_ENDED)).toBe(true);
+      const reason = `${DRAFT_ENDED}: The ${closing} closed`;
+      expect(ended.every((question) => question.draft?.error === reason)).toBe(true);
       expect(failures.read()).toEqual([]);
       expect(made.store.get().activity.batch).toBeNull();
     });

@@ -44,13 +44,24 @@ export function onStop(signal: AbortSignal | undefined, stop: () => void): () =>
 }
 
 /**
+ * The stop that ended this failed result, or nothing (#2009). A connector reports a call its stop cut as the service
+ * not reached, so only that failure, once the stop has fired, is the stop's. Any other failure (the provider's own
+ * refusal or error) stays a provider failure even when it lands as the stop fires.
+ */
+export function cutByStop(result: Result<unknown>): AbortSignal | undefined {
+  const stop = currentStopSignal();
+  if (result.ok || result.error.kind !== 'unreachable' || !stop?.aborted) return undefined;
+  return stop;
+}
+
+/**
  * The result of a request that was stopped, as its caller sees it (#2009): a model call the stop cut reads as the
  * service not reached, so that failure becomes the stopped failure with the stop's reason, and the connector's text
  * stays as its cause. Any other result, and every result of a request that was not stopped, is kept as it is.
  */
 function stopNotOutage<T>(result: Result<T>): Result<T> {
-  const stop = currentStopSignal();
-  if (result.ok || result.error.kind !== 'unreachable' || !stop?.aborted) return result;
+  const stop = cutByStop(result);
+  if (!stop || result.ok || result.error.kind !== 'unreachable') return result;
   const cause = result.error.cause ?? result.error.message;
   return fail({ kind: 'failed', message: errorText(stop.reason), cause });
 }
