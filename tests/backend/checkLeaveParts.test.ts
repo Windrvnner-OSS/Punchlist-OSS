@@ -57,7 +57,9 @@ function leavePort(st: RoundPart, ended = false) {
   const plan = { id: 'r_1', kind: 'deep', by: 'office', docs: 'h', docList: [], block: 10, pieces: [] };
   const lines = [{ plan }, ...(ended ? [{ abandoned: { round: 'r_1' } }] : [])] as unknown as RLine[];
   const said: object[] = [];
-  const state = { current: st as RoundPart | undefined, afterLook: st as RoundPart | undefined, stopped: [] as object[] };
+  const state = {
+    current: st as RoundPart | undefined, afterLook: st as RoundPart | undefined, stopped: [] as object[],
+  };
   const port: LeavePort<RoundPart> = {
     look: async () => {
       state.current = state.afterLook;
