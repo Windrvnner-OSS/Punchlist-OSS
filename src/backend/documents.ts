@@ -1136,6 +1136,10 @@ export function nodeDocuments(o: DocumentsOptions) {
   /** #2009: the host is stopping: the run ends between two files, and every file before stays indexed */
   class Stopped extends Error {}
   const stoppingNow = () => !!o.stopping?.aborted;
+  /** #2009: a run ends between two files once the host is stopping */
+  const stopIfStopping = () => {
+    if (stoppingNow()) throw new Stopped(errorText(o.stopping?.reason));
+  };
   const jobs = new Map<string, Job>();
   /** starts that wait for the run under way: together they make one run, of every folder any of them asked for */
   const next = new Map<string, { folders: Map<string, DealFolder>; started: Promise<void> }>();
@@ -1187,6 +1191,17 @@ export function nodeDocuments(o: DocumentsOptions) {
     known: (abs) => prints.get(abs), cached: cachedRoomBytes, hashOf: (abs, st) => hashOf(abs, st), learned,
     folderThere: (dealId, folder) => isDir(localOf(dealId, folder)), away: AWAY,
   };
+  /** Why an index start cannot begin: a folder this PC cannot open, or (#2009) the host stopping. */
+  function refusedStart(dealId: string, folders: DealFolder[]): Result<never> | undefined {
+    for (const f of folders) {
+      const message = `${f.path} could not be opened on this PC`;
+      if (!isDir(localOf(dealId, f.path))) return fail({ kind: 'notFound', message });
+    }
+    // if the shared folder cannot be read, say so now rather than part-way
+    all(dealId);
+    if (stoppingNow()) return fail({ kind: 'failed', message: errorText(o.stopping?.reason) });
+    return undefined;
+  }
   async function run(dealId: string, job: Job) {
     const found = await foldersForRun(dealId, job.folders);
     for (const f of job.folders) (stoppedAt[dealId] ??= {})[f.path] = { ...f };                       // from here on, a run that ends early is remembered: nothing indexed yet
@@ -1217,7 +1232,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const coming: ReturnType<typeof bring>[] = []; const unreadAt = new Set<string>();   // files that are there but could not be read in this run
     try {
       for (let i = 0; i < list.length; i++) {
-        if (stoppingNow()) throw new Stopped(errorText(o.stopping?.reason));
+        stopIfStopping();
         while (coming.length < list.length && coming.length < i + atOnce) coming.push(bring(coming.length));
         const { folder, f } = list[i];
         const { hash, local, broke, read, size: bytesRead, unreadableId } = await coming[i];
@@ -1582,9 +1597,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       // A folder asked for again is no longer finished, whatever an earlier run made of it; one left part-way keeps where it had got to.
       for (const f of folders) { const was = stoppedAt[dealId]?.[f.path]; if (!was || was.finished) (stoppedAt[dealId] ??= {})[f.path] = { ...f, indexed: 0, reviewed: 0 }; }
       saveStopped();
-      for (const f of folders) if (!isDir(localOf(dealId, f.path))) return fail({ kind: 'notFound', message: `${f.path} could not be opened on this PC` });
-      all(dealId);                                                          // if the shared folder cannot be read, say so now rather than part-way
-      if (stoppingNow()) return fail({ kind: 'failed', message: errorText(o.stopping?.reason) });
+      const refused = refusedStart(dealId, folders);
+      if (refused) return refused;
       // One run per deal at a time. A start for folders the run under way already covers adds nothing. Any other start
       // waits for that run, and the starts that wait make one run between them, of every folder any of them asked for.
       const start = (list: DealFolder[]) => {
