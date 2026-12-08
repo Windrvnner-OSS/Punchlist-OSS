@@ -1,3 +1,5 @@
+import { currentStopSignal } from './signInToken';
+
 /**
  * Who owns a piece of shared work (#2009). The work belongs to the commands waiting on it: it ends when its last
  * waiting command is stopped, and keeps going while another still waits. Work no command waits on (a takeover, or a
@@ -80,4 +82,13 @@ export class WorkOwners {
     if (!this.release(stop) || this.appOwned || this.owners.size > 0) return;
     this.controller.abort(stop.reason);
   }
+}
+
+/**
+ * The stop of the command the code now running serves, as an owner of shared work (#2009), or none when it serves the
+ * host (`host` is the host's own stop): host work adopts what it joins.
+ */
+export function ownerStop(host: AbortSignal | undefined): AbortSignal | undefined {
+  const stop = currentStopSignal();
+  return stop === host ? undefined : stop;
 }

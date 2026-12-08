@@ -14,6 +14,7 @@ import { settled } from '../settled';
 import { waitUnlessStopped } from '../../backend/stopped';
 import { dealFindings } from '../state';
 import type { Store } from '../store';
+import { waitOnSharedRead } from '../sharedRead';
 import { hasWords, ImportPath, isPosition, NOT_IN_PREVIEW, recordedUndo } from './importParts';
 import { loadedDeal } from './loadedDeal';
 import { pageField, paged } from './reads';
@@ -192,7 +193,7 @@ function sharedAttachment(store: Store, dealId: string, preview: Retained, file:
 /** #1739: Reuse the exact file the preview read, including a consumed file grant. */
 async function attachPreview(store: Store, dealId: string, doc: ReadIssuesList['doc']) {
   const preview = previews.get(store, dealId);
-  const read = preview && await waitUnlessStopped(preview.pending);
+  const read = preview && await waitOnSharedRead(store, preview.read);
   if (preview && read?.ok && read.value.doc.docId === doc.docId && read.value.doc.doc === doc.doc) {
     return waitUnlessStopped(sharedAttachment(store, dealId, preview, read.value.file));
   }

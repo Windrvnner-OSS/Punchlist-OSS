@@ -4,8 +4,8 @@
  * itself) is the app's and ends only with the host. One entry per round, so a first pass and a check that waits
  * behind it never share an owner.
  */
-import { currentStopSignal, withStopSignal } from './signInToken';
-import { WorkOwners } from './workOwners';
+import { withStopSignal } from './signInToken';
+import { ownerStop, WorkOwners } from './workOwners';
 
 export interface CheckOwnership {
   /** this code's owner: the stop of the command it serves, or none for host work (see `ownerStop`) */
@@ -35,13 +35,10 @@ export function checkOwnership(host: AbortSignal | undefined): CheckOwnership {
     rounds.set(roundId, made);
     return made;
   };
-  const ownerStop = () => {
-    const stop = currentStopSignal();
-    return stop === host ? undefined : stop;
-  };
+  const mine = () => ownerStop(host);
   return {
-    ownerStop,
-    join: (roundId, stopped) => entryFor(roundId, stopped).join(ownerStop()),
+    ownerStop: mine,
+    join: (roundId, stopped) => entryFor(roundId, stopped).join(mine()),
     finish(stop) {
       for (const work of rounds.values()) work.finish(stop);
     },
