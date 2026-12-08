@@ -63,6 +63,7 @@ import {
 } from './signInToken';
 import { isStopCut, stopNotOutage, stoppedNow } from './stopped';
 import { stoppableTurn } from './laneTurn';
+import { describeQueue, descriptionClaim, type DescriptionPort } from './descriptionRound';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder, usageWhenOn } from './usageRecorder';
@@ -1279,8 +1280,6 @@ export function nodeAi(o: AiOptions) {
   const failed = new Map<string, { tries: number; at: string }>();               // failures seen by this run of the app, for when there is nowhere shared to count them
   const waiting = new Map<string, { ids: string[]; run: Promise<void> | null }>();
   const descriptionKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
-  /** the claim that keeps two PCs from describing one document at once */
-  const descriptionClaim = (docId: string) => `describe:${docId}`;
   /** whether a document may be described now: no description, not queued, and not resting after failed tries */
   function canDescribe(dealId: string, r: DocRecord, now: number): boolean {
     if (r.summary !== undefined || asked.has(descriptionKey(dealId, r.docId))) return false;
@@ -1295,49 +1294,13 @@ export function nodeAi(o: AiOptions) {
     failed.set(k, { tries: Math.max(failed.get(k)?.tries ?? 0, was?.undescribed?.tries ?? 0) + 1, at: clock() });
     try { o.docs.undescribed?.(dealId, id); } catch { /* counted here all the same */ }
   }
-  /**
-   * One group of a description round: the documents no other PC is describing are claimed, described at once, and let
-   * go of once every one has settled, described or not, so a failure never leaves this PC's claims behind. Throws the
-   * first failure that stops the round (the service cannot be reached, or a description could not be kept).
-   */
-  async function describeGroup(dealId: string, group: string[]) {
-    const at = new Map(o.docs.records(dealId).map((r) => [r.docId, r]));
-    // another PC may have described it meanwhile
-    const open = group.filter((id) => at.get(id) && at.get(id)!.summary === undefined);
-    // and another PC may be describing it now: it is left to that PC, and asked about again the next time it is read
-    const elsewhere = o.shared ? await claimedElsewhere(dealId, open.map(descriptionClaim)) : new Map<string, string>();
-    const todo = open.filter((id) => !elsewhere.has(descriptionClaim(id)));
-    if (o.shared) await claim(dealId, todo.map(descriptionClaim));
-    try {
-      const outcomes = await Promise.allSettled(todo.map((id) => describeOne(dealId, at.get(id)!)));
-      const stopped = outcomes.find((outcome) => outcome.status === 'rejected');
-      if (stopped) throw stopped.reason;
-    } finally {
-      if (o.shared) await release(dealId, todo.map(descriptionClaim)).catch(() => undefined);
-    }
-  }
-  /**
-   * Describes one document of a round and keeps what was said. A document that cannot be sent or read is a failed
-   * try for it alone; a service that cannot be reached throws, as it stops the round.
-   */
-  async function describeOne(dealId: string, rec: DocRecord) {
-    const id = rec.docId;
-    // could not be sent: a failed try for this one, and no other
-    const send = async () => (await o.keeper.ensure(await o.docs.wanted(dealId, [id])))[id];
-    const fileId = await triedForDescription(id, send);
-    const r = fileId ? await triedForDescription(id, () => review(rec, fileId)) : undefined;
-    if (r) o.docs.describe!(dealId, id, r); else missedDescription(dealId, id, rec);
-  }
-  /** One step of describing a document: its failure is kept as a failed try, unless the service cannot be reached. */
-  async function triedForDescription<T>(id: string, step: () => Promise<T>): Promise<T | undefined> {
-    try {
-      return await step();
-    } catch (e) {
-      if (unreachable(e)) throw e;
-      keptFailure('description', id, e);
-      return undefined;
-    }
-  }
+  /** what a description round's groups use of this backend (descriptionRound.ts) */
+  const describing: DescriptionPort = {
+    records: (dealId) => o.docs.records(dealId), shared: () => !!o.shared, claimedElsewhere, claim, release,
+    send: async (dealId, id) => (await o.keeper.ensure(await o.docs.wanted(dealId, [id])))[id],
+    review, describe: (dealId, id, r) => o.docs.describe!(dealId, id, r), missed: missedDescription, unreachable,
+    keptFailure,
+  };
   /**
    * Have these documents described, if they have not been: in the background, a few at a time, as a run of its own in
    * the usage log. Nothing waits for it unless it asks to (`described`).
@@ -1366,15 +1329,12 @@ export function nodeAi(o: AiOptions) {
     );
     q.run ??= round(async () => {
       await null;                                                                // so that `q.run` is set before anything below can clear it
-      try { while (q.ids.length) {
-        const group = q.ids.splice(0, control.limits.describeAtOnce);
-        try {
-          await describeGroup(dealId, group);
-          for (const id of group) asked.delete(key(id));
-        } catch {                                                                // the service cannot be reached, or a description could not be kept: stop here
-          for (const id of [...group, ...q.ids.splice(0)]) asked.delete(key(id)); break;
-        }
-      } } finally { q.run = null; }                                              // cleared in the same step as the queue is seen empty: a document queued after that starts a new round
+      try {
+        await describeQueue(describing, dealId, q.ids, (id) => asked.delete(key(id)));
+      } finally {
+        // cleared in the same step as the queue is seen empty: a document queued after that starts a new round
+        q.run = null;
+      }
     }).catch(() => undefined);
   }
   // ── third-party reports: every issue an outside advisor raises is a finding (reports.ts) ──
