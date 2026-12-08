@@ -85,13 +85,24 @@ const isTexts = (v: unknown): v is Record<string, string> => !!v && typeof v ===
  * (`"ids":{…}`) that is whole is kept, the rest is left out. A field of the wrong shape is left out too.
  */
 function readInstalled(text: string): { saved: Installed; damaged: boolean } {
-  let raw: unknown; try { raw = JSON.parse(text); } catch (error) { expected(error, SyntaxError); raw = undefined; }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    expected(error, SyntaxError);
+    raw = undefined;
+  }
   const parsed = !!raw && typeof raw === 'object' && !Array.isArray(raw);
   const saved: Installed = {}; let damaged = !parsed;
   const field = (k: keyof Installed): unknown => {
     if (parsed) return (raw as Record<string, unknown>)[k];
     const m = new RegExp(`"${k}"\\s*:\\s*("(?:[^"\\\\\\n]|\\\\.)*"|\\{(?:"(?:[^"\\\\\\n]|\\\\.)*"|[^{}"])*\\})`).exec(text);   // the first, as a parse would see the top-level one: it is written first
-    try { return m ? JSON.parse(m[1]) : undefined; } catch (error) { expected(error, SyntaxError); return undefined; }
+    try {
+      return m ? JSON.parse(m[1]) : undefined;
+    } catch (error) {
+      expected(error, SyntaxError);
+      return undefined;
+    }
   };
   for (const k of ['id', 'machine', 'place'] as const) { const v = field(k); if (isText(v)) saved[k] = v; else if (v !== undefined) damaged = true; }
   for (const k of ['ids', 'lastIds'] as const) { const v = field(k); if (isTexts(v)) saved[k] = v; else if (v !== undefined) damaged = true; }
@@ -493,7 +504,14 @@ export class LogRepository implements Repository {
     if (!whole && refused) throw refused;                               // will not open just now: nothing is taken for lost
     // kept aside before it is written over; a damaged spare of a whole install.json that cannot be kept just now (a full disk)
     // does not hold up the start, since install.json holds all of it (the spare is written first, so it is never behind)
-    for (const r of read) if (r?.damaged) { try { this.keepAside(r.name, r.text); } catch (e) { if (r.name !== SPARE || whole?.name !== INSTALL) throw e; } }
+    for (const r of read) {
+      if (!r?.damaged) continue;
+      try {
+        this.keepAside(r.name, r.text);
+      } catch (e) {
+        if (r.name !== SPARE || whole?.name !== INSTALL) throw e;
+      }
+    }
     if (whole) return { saved: whole.saved, lost: false, texts };
     // neither there, or nothing whole in either and no change files kept here (cut off at the very first write): a new install
     const kept = () => { try { return o.local.list().some((n) => CHANGE_FILE.test(n)); }

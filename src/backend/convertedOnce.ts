@@ -15,7 +15,10 @@ export function convertedOnce<T>(kept: number) {
     if (hit) return hit;
     const converting = convert();
     converted.set(key, converting);
-    converting.catch((error) => { converted.delete(key); noted(error, 'a conversion that failed'); });
+    converting.catch((error) => {
+      converted.delete(key);
+      noted(error, 'a conversion that failed');
+    });
     if (converted.size > kept) converted.delete(converted.keys().next().value as string);
     return converting;
   };
