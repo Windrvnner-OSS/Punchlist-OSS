@@ -29,13 +29,37 @@ function flatWorkbook() {
     + '</office:document>';
 }
 
+/**
+ * The timeout stops only the launcher; `soffice.bin` keeps running with the profile. On Linux every process that has
+ * the profile argument as a whole word of its command line is ended, and this waits until none is left (Windows ends
+ * the whole tree with the launcher). A problem ending them is returned as text, for the caller to add to its error.
+ */
+export function endLeftovers(profile) {
+  if (process.platform !== 'linux') return '';
+  const argument = `-env:UserInstallation=${pathToFileURL(profile).href}`;
+  const pattern = `(^| )${argument.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`;
+  const killed = spawnSync('pkill', ['-KILL', '-f', '--', pattern], { encoding: 'utf8' });
+  // pkill's status 1 means that nothing was left to end
+  if (killed.error || (killed.status ?? 2) > 1) {
+    return `; could not end LibreOffice: ${killed.error?.message ?? killed.stderr.trim()}`;
+  }
+  for (let look = 0; look < 100; look++) {
+    if (spawnSync('pgrep', ['-f', '--', pattern]).status !== 0) return '';
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+  return '; LibreOffice was still running after 10 s';
+}
+
 /** Runs the converter on a fresh profile; throws with the reason when it fails or takes longer than STEP_MS. */
 function run(soffice, dir, args) {
   const profile = fs.mkdtempSync(path.join(dir, 'profile-'));
   const result = spawnSync(soffice, [`-env:UserInstallation=${pathToFileURL(profile).href}`, ...args], {
     encoding: 'utf8', timeout: STEP_MS,
   });
-  if (result.error?.code === 'ETIMEDOUT') throw new Error(`no result within ${STEP_MS / 1000} s: ${args.join(' ')}`);
+  if (result.error?.code === 'ETIMEDOUT') {
+    const leftovers = endLeftovers(profile);
+    throw new Error(`no result within ${STEP_MS / 1000} s: ${args.join(' ')}${leftovers}`);
+  }
   if (result.error) throw new Error(`could not start: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`exit ${result.status}: ${(result.stderr || result.stdout).trim()}`);
   return result.stdout.trim();
