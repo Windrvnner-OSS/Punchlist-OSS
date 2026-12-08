@@ -4,10 +4,10 @@
 // asks of its kind answer (each noted as `passed`) before it holds the rest. A held ask answers once its file is taken
 // away, and honours the call's stop as a connector does: once the request's stop or the call's time limit fires, it
 // fails as the service not reached (noted as `ended`).
-import { cutIfStopped } from '../../../src/backend/stopped';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { control } from '../../../src/control';
-import { callSignal } from '../../../src/backend/signInToken';
+import { callSignal, currentStopSignal } from '../../../src/backend/signInToken';
+import { endedForStop, markCut } from '../../../src/backend/stopCut';
 import { standInScript as scripted } from './standIn';
 
 type Call = Parameters<typeof scripted>[0];
@@ -60,6 +60,8 @@ const LOOK_EVERY_MS = 100;
 function held(file: string, call: Call): Promise<string> {
   appendFileSync(file, 'asked\n');
   const signal = callSignal(control.timings.modelCall);
+  // the stop this call runs under, read now: the abort listener below runs outside the call's scope
+  const stop = currentStopSignal();
   return new Promise<string>((resolve, reject) => {
     const look = setInterval(() => {
       if (existsSync(file)) return;
@@ -74,7 +76,7 @@ function held(file: string, call: Call): Promise<string> {
       if (existsSync(file)) appendFileSync(file, 'ended\n');
       const away = Object.assign(new Error(`The stand-in could not be reached: ${reason}`), { code: 'unreachable' });
       // as a connector does, a call whose own signal ended for the stop is marked as the stop's cut
-      reject(cutIfStopped(away, signal));
+      reject(endedForStop(signal, stop) ? markCut(away) : away);
     };
     if (signal.aborted) end();
     else signal.addEventListener('abort', end, { once: true });
