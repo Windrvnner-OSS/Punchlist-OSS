@@ -9,6 +9,7 @@ import type { AiSignIn, SharedPlace } from '../ports';
 import { hostFolderRequests, hostPlace, teamFolderProblem } from './hostPlace';
 import type { Install } from './install';
 import { createFolderRuntime, type FolderRuntime, type StoreServices } from './runtime';
+import { onStop } from '../backend/stopped';
 
 interface HostOptions {
   install: Install;
@@ -62,16 +63,22 @@ async function openOrSetup(
 }
 
 /**
- * Runs a command's work inside its caller's sign-in wait, which host shutdown also releases (#1739), as does the
- * runtime closing on a folder switch (#2009).
+ * Runs a command's work inside its caller's sign-in wait, which host shutdown also releases (#1739). A folder switch
+ * does not: requests in flight finish on the folder they started on (#2009).
  */
 function scopedAccept(
   accept: RunningHost['accept'], holder: TokenHolder | undefined, closing: AbortSignal,
 ): RunningHost['accept'] {
   return (run, signal, onPause) => accept((runtime) => {
     if (!signal || !holder) return run(runtime);
-    return holder.withRequest(AbortSignal.any([signal, closing, runtime.stopping]), () => run(runtime), onPause);
+    return holder.withRequest(AbortSignal.any([signal, closing]), () => run(runtime), onPause);
   }, signal);
+}
+
+/** The runtime, letting go of `release` once it has closed (#2009). */
+function releasedOnClose(runtime: FolderRuntime, release: () => void): FolderRuntime {
+  const close = () => runtime.close().finally(release);
+  return { ...runtime, close };
 }
 
 export async function startHost(options: HostOptions): Promise<Result<RunningHost>> {
@@ -94,14 +101,18 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
     const path = requests.pendingFolder();
     return path ? { path } : keeper.state();
   }, selectTeamFolder);
+  // #2009: the host's stop: requests end, and so does the long work of every folder backend open or opening
+  const closing = new AbortController();
   const keeper = folderKeeper<FolderRuntime>({
     localPath: install.places().localPath,
     async startReady(folder, from) {
       const backend = composeBackend(backendOptions(folder, from?.backend.person() ?? null));
+      const release = onStop(closing.signal, () => backend.stop());
       try {
         const services = { ...storeServices(backend), ...(signin ? { signin } : {}), local, place };
-        return createFolderRuntime(folder, backend, services, time);
+        return releasedOnClose(createFolderRuntime(folder, backend, services, time), release);
       } catch (error) {
+        release();
         await backend.close().catch(() => undefined);
         startupError = error;
         throw error;
@@ -118,13 +129,9 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   });
   const started = await openOrSetup({ keeper, install, allowNoFolder, startupError: () => startupError });
   if (!started.ok) return started;
-  const closing = new AbortController();
   const accept = scopedAccept(requests.accept, options.holder, closing.signal);
-  const stop = () => {
-    // the requests' stop carries the same reason as the runtime's, so a stopped command says why (#2009)
-    closing.abort(new Error(HOST_STOPPING));
-    keeper.backend()?.backend.stop();
-  };
+  // the requests' stop carries the same reason as the backends', so a stopped command says why (#2009)
+  const stop = () => closing.abort(new Error(HOST_STOPPING));
   return ok<RunningHost>({
     active,
     place,

@@ -298,9 +298,11 @@ Every command that makes model calls stops through one scope, `withStopSignal` (
 connector takes its call's signal from `callSignal`, the call's time limit ended early when that signal aborts, so a
 stopped command's model calls end instead of running to their limit.
 
-- **The request signal.** `currentRequestSignal()` is the caller's connection joined with the host's stopping signal.
-  The host's `compose.ts` owns that signal; `backend.stop()` aborts it with the reason "The host is closing this
-  Punchlist folder", and a folder switch ends requests the same way.
+- **The request signal.** `currentRequestSignal()` is the caller's connection joined with the host's stop, which
+  carries the reason "The host is closing this Punchlist folder". The host's stop also calls `backend.stop()` on every
+  folder backend open or still opening (`compose.ts` owns each backend's stopping signal). Only a caller's disconnect
+  and `stop host` stop work: a folder switch lets requests in flight and the old folder's work finish, within the
+  folder keeper's change wait.
 - **`stoppable: true` on `defineAction`** (`src/app/action.ts`) runs the action under the request signal
   (`runStoppable`). A stop is reported as a stopped failure with the real reason, never as the service not reached
   (`runStoppableResult`, `src/backend/stopped.ts`).

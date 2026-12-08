@@ -42,8 +42,6 @@ export interface FolderRuntime {
   backend: Backend;
   store: Store;
   retired: AbortSignal;
-  /** aborted first thing when the runtime closes: requests and background work on it end (#2009) */
-  stopping: AbortSignal;
   ready(): Promise<Result<void>>;
   accept<T>(work: () => Promise<T>): Promise<T>;
   close(): Promise<void>;
@@ -111,8 +109,6 @@ export function createFolderRuntime(
   }
 
   async function teardown() {
-    // #2009: the stop fires before any wait below, so long work in flight ends instead of holding the close
-    backend.stop();
     store.retainHeartbeat();
     try {
       await readiness?.catch(() => undefined);
@@ -138,7 +134,7 @@ export function createFolderRuntime(
   }
 
   return {
-    folder, backend, store, accept, retired: retirement.signal, stopping: backend.stopping,
+    folder, backend, store, accept, retired: retirement.signal,
     ready: () => readiness ??= boot(),
     close: () => closing ??= teardown(),
   };
