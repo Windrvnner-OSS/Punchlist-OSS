@@ -5394,6 +5394,7 @@ export function nodeAi(o: AiOptions) {
     st.ticking = true;
     try {
       const { v, ob, touch } = await look(dealId); const R = v.rounds.get(st.round); if (!R) return;
+      if (mine.get(dealId) !== st) return;   // this part was replaced or left while the read waited (#2009)
       if (R.end?.kind === 'merged') {
         const W = v.rounds.get(R.end.into);
         if (W && !W.end) await join(dealId, W, true);
