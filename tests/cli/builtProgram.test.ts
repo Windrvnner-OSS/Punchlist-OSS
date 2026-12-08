@@ -208,8 +208,11 @@ function exited(child: ReturnType<typeof spawn>) {
   });
 }
 
-test('a reader that closed the pipe ends the program quietly with its own exit code', async () => {
-  const child = spawnProgram(fixture().home, ['ignore', 'pipe', 'pipe'], '--help');
+test('a reader that closed the pipe ends the program quietly, even for a command that failed', async () => {
+  const argv = ['deals', '--no-such-flag', '--format', 'json'];
+  const failing = spawnProgram(fixture().home, ['ignore', 'pipe', 'pipe'], ...argv);
+  expect((await exited(failing)).code).toBe(2);
+  const child = spawnProgram(fixture().home, ['ignore', 'pipe', 'pipe'], ...argv);
   child.stdout?.destroy();
   expect(await exited(child)).toEqual({ code: 0, stderr: '' });
 }, processTimeout);

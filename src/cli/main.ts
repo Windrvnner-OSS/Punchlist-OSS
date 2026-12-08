@@ -182,7 +182,7 @@ function parseFor(deps: Deps): Result<Parsed> {
     ...selectorFlags(deps, [found]),
     'help',
   ]);
-  const strict = parseArgv(deps.argv, { booleans: own, short: SHORT, known });
+  const strict = parseArgv(deps.argv, { booleans: own, short: SHORT });
   return strict.ok ? strict : unknownToCommand(deps, found, strict.error);
 }
 
@@ -383,7 +383,7 @@ async function runEntry(context: Context): Promise<number> {
   const deals = needsDeals ? await loadDeals(client, deps.home) : ok<NumberedDeal[]>([]);
   if (!deals.ok) return report.show(row.name, null, deals);
   if (context.deal !== undefined && !scoped && !dealWord) {
-    return report.usage(row.name, `${row.name} takes no deal: drop ${flagWord(context, 'deal')}`);
+    return report.usage(row.name, `${row.name} takes no deal: drop --deal`);
   }
   // an explicit all-deals question must not pick up the opened deal
   const useOpened = scoped && !dealWord && !allDealsByDefault(row.name) && !args.booleans.has('all-deals');

@@ -32,7 +32,9 @@ export function asksVersion(argv: string[]): boolean {
 function singleDashWord(token: string): string | undefined {
   if (token.startsWith('--') || token.length <= 2) return undefined;
   const name = token.slice(1).split('=')[0];
-  if (name.length === 1) return `${token} is not a flag. Give a short flag's value as the next word: -${name} <value>.`;
+  if (name.length === 1) {
+    return `${token} is not a flag. A short flag never takes "=": type -${name} alone, or -${name} <value>.`;
+  }
   return `${token} is not a flag. Long flags start with two dashes (--${name}); short flags are one letter.`;
 }
 

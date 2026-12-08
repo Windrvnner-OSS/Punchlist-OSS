@@ -19,11 +19,16 @@ export async function confirmHere(
   // readline ends on `end`, not on `close`: a terminal that is destroyed without ending would leave a question waiting
   stdin.once('close', () => reader.close());
   const lines = reader[Symbol.asyncIterator]();
+  // a stream that ended on its own is destroyed once read; one destroyed before it ended was hung up on
+  let ended = stdin.readableEnded;
+  stdin.once('end', () => { ended = true; });
   if (stdin.destroyed || stdin.readableEnded) reader.close();
   const ask = async (question: string) => {
     prompt.write(question);
     // the list and the question must have reached the person before an answer counts
     if ((await prompt.delivered?.()) === false) return undefined;
+    // an answer typed before the terminal went away is not an answer to a question the person left
+    if (stdin.destroyed && !ended) return undefined;
     return (await lines.next()).value as string | undefined;
   };
   const answerTo = async (preview: ConfirmationPreview): Promise<ConfirmationAnswer | undefined> => {

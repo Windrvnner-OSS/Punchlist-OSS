@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
-import { asksVersion, parseArgv } from '../../src/cli/argv';
+import { asksVersion, flagWord, parseArgv } from '../../src/cli/argv';
 
 const options = { booleans: new Set(['preview', 'all-deals']), short: { m: 'model', f: 'file', c: 'continue' } };
 const parse = (...argv: string[]) => {
@@ -117,5 +117,16 @@ test('a flag with no value is named as it was typed', () => {
   });
   expect(parseArgv(['questions', '--from'], options)).toMatchObject({
     ok: false, error: { message: expect.stringContaining('--from needs a value') },
+  });
+});
+
+test('a flag typed twice is named by the spelling typed first', () => {
+  const parsed = parseArgv(['import', '-f', 'a.xlsx', '--file', 'b.xlsx'], options);
+  expect(parsed.ok && flagWord(parsed.value, 'file')).toBe('-f');
+});
+
+test('-h=true is told apart from a valued short flag: a short flag never takes "="', () => {
+  expect(parseArgv(['deals', '-h=true'], options)).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('-h alone, or -h <value>') },
   });
 });

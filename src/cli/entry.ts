@@ -40,8 +40,8 @@ export function interruptHandler(deps: {
 }): (signalNumber: number) => Promise<void> {
   return async (signalNumber) => {
     deps.terminal.err.write('Interrupted.\n');
-    // no wait for the writes: a reader that stopped reading must not hold up the person's Ctrl-C
-    // a connection that will not close cleanly must not keep the person's Ctrl-C from ending the program
+    // no wait for the writes, and a connection that will not close cleanly is said, not waited on:
+    // neither may keep the person's Ctrl-C from ending the program
     await deps.close().catch((error) => {
       deps.terminal.err.write(`Could not close the connection to the host: ${errorChainText(error)}\n`);
     });

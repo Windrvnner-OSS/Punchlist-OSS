@@ -147,3 +147,12 @@ test('a terminal that was already closed when the question came up cancels at on
   expect(result).toEqual(ok({ kind: 'canceled' }));
   expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
 });
+
+test('an answer typed before the terminal closed during delivery is not approved', async () => {
+  const answers: { receipt: string; answer: ConfirmationAnswer }[] = [];
+  const { stdin } = terminal('y\n', false);
+  const shown = { write: () => true, delivered: async () => { stdin.destroy(); return true; } };
+  const result = await confirmHere(dealDelete(answers), preview('approve', 'R1'), stdin, shown);
+  expect(result).toEqual(ok({ kind: 'canceled' }));
+  expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
+});

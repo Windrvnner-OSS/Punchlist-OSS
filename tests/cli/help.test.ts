@@ -140,6 +140,11 @@ test('help prints each alternative set of required flags on its own usage line',
 });
 
 test('no catalog description carries an API-style example that command help would print', () => {
-  const withExample = describeCatalog().filter((entry) => /Example: [{]/.test(entry.description));
+  const texts = (entry: ReturnType<typeof describeCatalog>[number]) => [
+    entry.description,
+    ...Object.values((entry.inputSchema as { properties?: Record<string, { description?: string }> }).properties ?? {})
+      .map((property) => property.description ?? ''),
+  ];
+  const withExample = describeCatalog().filter((entry) => texts(entry).some((text) => /Example:\s*[{["]/i.test(text)));
   expect(withExample.map((entry) => entry.name)).toEqual([]);
 });

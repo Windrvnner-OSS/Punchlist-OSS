@@ -211,3 +211,19 @@ test('an error restoring the terminal after a prompt that could not be shown is 
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(written.join('')).toContain('setRawMode EIO while restoring terminal');
 });
+
+test('a terminal destroyed mid-prompt, with no end event, cancels instead of hanging', async () => {
+  const { input, output } = streams(true);
+  const reading = readSecret(input, output, 'Key: ');
+  await new Promise((resolve) => setImmediate(resolve));
+  input.destroy();
+  expect(await reading).toMatchObject({ ok: false, error: { kind: 'invalid', reason: 'canceled' } });
+});
+
+test('a terminal that ends mid-prompt without closing cancels instead of hanging', async () => {
+  const { input, output } = streams(true);
+  const reading = readSecret(input, output, 'Key: ');
+  await new Promise((resolve) => setImmediate(resolve));
+  input.emit('end');
+  expect(await reading).toMatchObject({ ok: false, error: { kind: 'invalid', reason: 'canceled' } });
+});
