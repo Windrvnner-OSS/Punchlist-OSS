@@ -32,6 +32,8 @@ describe('confirmQuotes', () => {
       source(0, 2, { docId: 'doc_unreadable' }),
     ], 'd1', pageText);
     expect(none.map((s) => s.quoteUnconfirmed)).toEqual([true, true, undefined, undefined]);
+    // a page that gives no text is marked unchecked, not left looking as if nothing was asked of it
+    expect(none.map((s) => s.quoteUnchecked)).toEqual([undefined, undefined, undefined, true]);
   });
   it('flags a blackline reading with no quote without reading its text', async () => {
     const { asked, pageText } = reads();
@@ -114,7 +116,7 @@ describe('confirmQuotes', () => {
     const out = await confirmQuotes(cited, 'd1', pageText, (_source, error) => told.push(String(error)));
     expect(out.filter((x) => x.quoteUnchecked)).toHaveLength(250);
     expect(out.filter((x) => x.quoteUnchecked).every((x) => !x.quoteConfirmed && !x.quoteUnconfirmed)).toBe(true);
-    expect(told).toHaveLength(250);
+    expect(told).toHaveLength(5 * (control.limits.aiRetries + 1));
     expect(told[0]).toContain('busy');
     // a Word document is read once for all its citations; the 5 failing ones are asked again up to the retry limit
     expect(asked).toHaveLength(5 * (control.limits.aiRetries + 1) + 5);

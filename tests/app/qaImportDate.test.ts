@@ -6,7 +6,9 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { fail, ok } from '../../src/domain/result';
 import { tableFrom, type Sheet } from '../../src/domain/sheets';
 import type { Store } from '../../src/app/store';
+import { logOf } from '../../src/app/qaLog';
 import { emptyDeal, make } from './dealKit';
+import { files, PATH } from './qaLogFixture';
 
 const QUESTIONS = 2000;
 const SHEETS: Sheet[] = [{ name: 'Log', grid: [
@@ -70,5 +72,33 @@ describe('a Q&A log with a column headed only "Date"', () => {
     const result = await preview(async () => fail({ kind: 'failed', message: 'provider says: overloaded' }));
     expect(result).toMatchObject({ ok: false });
     expect(JSON.stringify(result)).toContain('provider says: overloaded');
+  });
+
+  it('is settled the same way when the file is kept as the deal\'s log', async () => {
+    const read = async (_bytes: Uint8Array, _name: string, options?: { sheet?: string; headerRow?: number }) =>
+      ok(tableFrom(SHEETS, options)!);
+    const layout: Layout = async () => ok({ sheet: 'Log', headerRow: 1, fields: { received: 'Date' } });
+    const made = make({ read, ai: { layout } });
+    const dealId = await emptyDeal(made);
+    made.store.services.qaLogs = files().f;
+    const peer = createCatalogSession(made.store);
+    const staged = { name: 'log.xlsx', arrayBuffer: async () => new Uint8Array([0x50, 0x4b, 3, 4]).buffer };
+    try {
+      const kept = await peer.dispatch(
+        { name: 'KeepImportedLog', input: { dealId, path: PATH }, fileGrant: 'staged' }, () => ok(staged),
+      );
+      expect(kept).toMatchObject({ ok: true });
+      expect(logOf(made.store, dealId)?.mapping).toMatchObject({ received: 2, responded: null });
+    } finally {
+      peer.dispose();
+      await made.store.quiesce();
+    }
+  });
+
+  it('is never placed for both fields, or on a column another field already holds', async () => {
+    const both: Layout = async () => ok({ sheet: 'Log', headerRow: 1, fields: { received: 'Date', responded: 'Date' } });
+    const result = await preview(both);
+    const input = (result as any).value.data.items[0].input;
+    expect(input).toMatchObject({ received: '2026-03-01', responded: '' });
   });
 });

@@ -15,6 +15,10 @@ import type { Checked, CheckQuestion } from './agentCheckLoop';
 export const checkLine = (it: { id: string; text: string; heads?: string }) =>
   `${it.id}:${it.heads ? ` [${it.heads}]` : ''} ${it.text}`;
 
+/** what the model is told about the headings in brackets that `checkLine` puts before an item's words */
+export const HEADINGS_NOTE = 'An item may name its section and subsection in square brackets before its words; '
+  + 'they are part of what the item asks.';
+
 /** a checklist item as the check needs it */
 type CheckedItemText = { id: string; text: string; heads?: string };
 
@@ -34,9 +38,8 @@ export type BatchResult =
   | { kind: 'gap'; need?: string; trail: Trail; read: string[]; closed?: string[]; unread?: string[] }
   | { kind: 'weak'; why: string };
 
-const ASK = 'Check each of these checklist items, each with its id, against the data room. An item may name its '
-  + 'section and subsection in square brackets before its words; they are part of what the item asks. Find the '
-  + 'documents that settle each one yourself, and read a document before you cite it.';
+const ASK = 'Check each of these checklist items, each with its id, against the data room. '
+  + `${HEADINGS_NOTE} Find the documents that settle each one yourself, and read a document before you cite it.`;
 const FAILED = 'The documents could not be searched.';
 /** the failure's words, with the service's own text beside them when the run kept it */
 const failedWhy = (done: Checked) => (done.cause ? `${FAILED} (${done.cause})` : FAILED);

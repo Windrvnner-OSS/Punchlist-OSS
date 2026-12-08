@@ -11,7 +11,7 @@ import { usesWordQuoteText, WORD_XML } from './officeText';
 /** How a citation’s document, page, or cell text is read (`AiDocs.pageText`). */
 type PageText = (dealId: string, docId: string, loc: string) => Promise<string | null>;
 
-/** Told, for a citation whose page could not be read after every try, the error the read ended with. */
+/** Told of each failed try to read a citation's page, with the error that try ended with. */
 type ReadFailed = (source: Source, error: unknown) => void;
 
 /** The quote of a stored place, and whether it was confirmed, as fields to spread into a copy of it. */
@@ -95,48 +95,54 @@ function withQuoteResult(source: Source, confirmed: boolean): Source {
   return confirmed ? { ...citation, quoteConfirmed: true } : { ...citation, quoteUnconfirmed: true };
 }
 
-/** A page read that threw is asked again, up to `limits.aiRetries` times; the last error is thrown (#2020). */
-async function readAgain(read: () => Promise<string | null>): Promise<string | null> {
+/** A citation whose quote was neither matched nor missed: its page gave no text to compare it with. */
+const unchecked = (source: Source): Source => {
+  const { quoteConfirmed: _a, quoteUnconfirmed: _b, ...citation } = source;
+  return { ...citation, quoteUnchecked: true };
+};
+
+/**
+ * A page read that threw is asked again, up to `limits.aiRetries` times, `failed` being told of each try's error; the
+ * last error is thrown (#2020).
+ */
+async function readAgain(read: () => Promise<string | null>, failed?: (error: unknown) => void) {
   for (let tried = 0; ; tried++) {
     try {
       return await read();
     } catch (error) {
+      failed?.(error);
       if (tried >= control.limits.aiRetries) throw error;
     }
   }
 }
 
 /**
- * Check quote presence before matching the formats whose text is checked. A page that cannot be read is neither a
- * match nor a miss: its citation is marked `quoteUnchecked` and `unread` is told the error, so a read failure is never
- * mistaken for a citation that was left alone on purpose.
+ * Check quote presence before matching the formats whose text is checked. A page that gives no text, because it cannot
+ * be read or is not there, is neither a match nor a miss: its citation is marked `quoteUnchecked`, and `unread` is told
+ * the error of each failed read, so a citation never checked is never mistaken for one checked and left alone.
  */
 export async function confirmQuotes(
   sources: Source[], dealId: string, pageText?: PageText, unread?: ReadFailed,
 ): Promise<Source[]> {
-  const texts = new Map<string, Promise<{ text: string | null } | { error: unknown }>>();
+  const texts = new Map<string, Promise<string | null>>();
   const textOf = (source: Source, read: PageText) => {
     const deal = source.dealId ?? dealId;
     // Keep a single read per Word document for this batch, even if its citations are interleaved.
     const place = usesWordQuoteText(source.doc) ? '' : source.loc;
     const key = `${deal}|${source.docId}|${place}`;
     if (!texts.has(key)) {
-      texts.set(key, readAgain(() => read(deal, source.docId, source.loc))
-        .then((text) => ({ text }), (error: unknown) => ({ error })));
+      const attempt = () => read(deal, source.docId, source.loc);
+      // each try's error was told to `unread` as it happened, so the settled failure is only a page with no text
+      texts.set(key, readAgain(attempt, (error) => unread?.(source, error)).catch(() => null));
     }
     return texts.get(key)!;
   };
   const check = async (source: Source): Promise<Source> => {
     if (!source.quote?.trim()) return withQuoteResult(source, false);
     if (source.reading || !pageText || /\.(pdf|ppt[xm]?|ppsx?)$/i.test(source.doc)) return source;
-    const read = await textOf(source, pageText);
-    if ('error' in read) {
-      unread?.(source, read.error);
-      const { quoteConfirmed: _confirmed, quoteUnconfirmed: _unconfirmed, ...citation } = source;
-      return { ...citation, quoteUnchecked: true };
-    }
-    if (read.text === null) return source;
-    const found = findQuote(read.text, source.quote);
+    const text = await textOf(source, pageText);
+    if (text === null) return unchecked(source);
+    const found = findQuote(text, source.quote);
     return found || marksQuoteMiss(source) ? withQuoteResult(source, found) : source;
   };
   const checked: Source[] = [];

@@ -1,17 +1,19 @@
 import type { SheetPreview } from '../ports';
 import { fail, ok } from '../domain/result';
 import { findSheet } from '../domain/sheets';
+import { oneLine } from '../domain/whitespace';
 import { int } from './lenient';
 
 /** Only accept mappings to headings that are really in the cited row. */
 function layoutFields(reply: unknown, headings: string[], requested: string[]): Record<string, string> {
   const fields: Record<string, string> = {};
   if (!reply || typeof reply !== 'object') return fields;
-  const present = new Set(headings.map((heading) => heading.trim()));
+  // the model is shown each heading with its white space folded (spreadsheetLayoutPrompt), so it names it that way
+  const present = new Map(headings.map((heading) => [oneLine(heading), heading.trim()]));
   for (const [field, value] of Object.entries(reply)) {
     if (!requested.includes(field) || typeof value !== 'string') continue;
-    const heading = value.trim();
-    if (present.has(heading)) fields[field] = heading;
+    const heading = present.get(oneLine(value));
+    if (heading !== undefined) fields[field] = heading;
   }
   return fields;
 }

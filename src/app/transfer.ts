@@ -263,10 +263,29 @@ export async function settleDateColumns(store: Store, table: ImportTable): Promi
     const said = r.value.fields?.[field];
     const named = (index: number) => typeof said === 'string' && table.columns[index].trim() === said.trim();
     const column = bare.find(named);
-    if (column !== undefined && mapping[field] === null) mapping[field] = column;
+    // one column, one field: a column already placed, by a rule or for the other date field, is not placed again
+    const taken = Object.values(mapping).includes(column ?? null);
+    if (column !== undefined && mapping[field] === null && !taken) mapping[field] = column;
   }
-  const settled = DATE_FIELDS.some((field) => mapping[field] !== table.mapping[field]);
-  return ok({ ...table, mapping, ...(settled ? { proposedByAi: true } : {}) });
+  const placed = DATE_FIELDS.some((field) => mapping[field] !== table.mapping[field]);
+  return ok({ ...table, mapping, ...(placed ? { proposedByAi: true } : {}) });
+}
+
+/**
+ * What the model settles when the person chose nothing: where the table is, when no question column is recognised, and
+ * which date a column headed only "Date" holds. Either failing fails with the service's own error. The Q&A import
+ * and keeping a file as the deal's log both read a file this way.
+ */
+export async function settleLayout(store: Store, table: ImportTable): Promise<Result<ImportTable>> {
+  if (!store.get().can.layout) return ok(table);
+  let read = table;
+  if (read.mapping.text === null) {
+    const proposal = await settled(() => proposeLayout(store, read));
+    if (!proposal.ok) return proposal;
+    read = proposal.value;
+  }
+  if (!bareDateColumns(read.columns).length) return ok(read);
+  return settled(() => settleDateColumns(store, read));
 }
 
 /**

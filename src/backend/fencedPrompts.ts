@@ -1,7 +1,7 @@
 import { WORKSTREAMS } from '../domain/model';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sharedLists } from './affectsText';
-import { checkLine } from './agentCheck';
+import { checkLine, HEADINGS_NOTE } from './agentCheck';
 import { SENTENCE_CITATIONS } from './agentPrompts';
 import type { ChangeList } from './convert';
 import { asData, asStableData } from './documentData';
@@ -29,9 +29,6 @@ export function sharedParties(parties: string): string | undefined {
   return parties ? `Deal parties:\n${asStableData(parties)}\n\n` : undefined;
 }
 
-/** how an item's section headings are shown to the model (agentCheck.ts `checkLine`) */
-const HEADINGS_NOTE = 'An item may name its section and subsection in square brackets before its words; '
-  + 'they are part of what the item asks.';
 const LATEST_VERSION = 'Use the latest version of a document unless asked to look at an older one.';
 /** what the model is told when it checks checklist items against documents; `redo` holds why its last replies failed */
 export function checkPrompt(
@@ -314,9 +311,8 @@ export function documentImpactPrompt(
   const shared = sharedLists(findingLines, itemLines, hasClosed);
   const documents = `These documents have just arrived in the data room of a project-finance deal:\n${arrivals}`;
   const question = 'Which of them could the new documents change? Think of knock-on effects, not only of matching '
-    + 'words: a contract that ends changes everything that rested on it. A checklist item may name its section and '
-    + 'subsection in square brackets before its words. Name each by its id, with the id of the new '
-    + 'document that could change it.';
+    + `words: a contract that ends changes everything that rested on it. ${HEADINGS_NOTE} Name each by its id, `
+    + 'with the id of the new document that could change it.';
   const impact = '"affected": ["<finding or item id> <document id>"]';
   if (!attached) return { shared, prompt: `${documents}\n\n${question}\nReply as JSON: {${impact}}` };
   const describe = 'Describe each attached document, by its document id, in the same reply.\n'

@@ -49,3 +49,14 @@ it('tells the layout model what the two date fields mean and that a bare Date is
   expect(prompt).toMatch(/"responded" the date its response was given/);
   expect(prompt).toMatch(/says only "Date".*decide it from the cells/s);
 });
+
+it('accepts a heading the model names with its white space folded, as the layout prompt shows it', async () => {
+  const { validatedLayout } = await import('../../src/backend/layoutReply');
+  const sheets = [{ name: 'Log', first: 1, rows: [['Question', 'Date  received\n(sent)']] }];
+  const reply = { sheet: 'Log', headerRow: 1, fields: { received: 'Date received (sent)' } };
+  expect(validatedLayout(reply, sheets, ['received'])).toMatchObject({
+    ok: true, value: { fields: { received: 'Date  received\n(sent)' } },
+  });
+  const none = validatedLayout({ ...reply, fields: {} }, sheets, ['received']);
+  expect(none).toMatchObject({ ok: true, value: { fields: {} } });
+});

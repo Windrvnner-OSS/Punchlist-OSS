@@ -192,14 +192,15 @@ describe('Word quote checks through the file reader', () => {
     const result = await confirmQuotes([source, source], 'd1', docs.pageText, (_cited, error) => told.push(error));
     expect(result).toEqual([{ ...source, quoteUnchecked: true }, { ...source, quoteUnchecked: true }]);
     expect(text).toHaveBeenCalledTimes(control.limits.aiRetries + 1);
-    expect(told).toHaveLength(2);
+    // each try's error is told, once for the one read the two citations share
+    expect(told).toHaveLength(control.limits.aiRetries + 1);
     expect(String(told[0])).toContain('the file could not be read');
   });
 
-  it.each(['doc', 'rtf'])('leaves a .%s quote untouched without a converter text reader', async (extension) => {
+  it.each(['doc', 'rtf'])('marks a .%s quote unchecked without a converter text reader', async (extension) => {
     const { docs, locateQuote } = await legacyRoom(extension, false);
     const source = locateQuote(`converted from Agreement.${extension}, page 2`);
-    expect(await confirmQuotes([source], 'd1', docs.pageText)).toEqual([source]);
+    expect(await confirmQuotes([source], 'd1', docs.pageText)).toEqual([{ ...source, quoteUnchecked: true }]);
   });
 
   it.each(['non-ZIP bytes', 'truncated Word XML'])('retries a .docm with %s when it can be read', async (damage) => {
