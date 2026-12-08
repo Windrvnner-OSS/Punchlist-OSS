@@ -4,9 +4,8 @@
  * The list itself is one operation; each deal it adds items to is one more, since each deal's records are kept apart.
  * Undo restores the list first, then unchanged deal operations, and names any deal operations left in place.
  */
-import { currentStopSignal } from '../backend/signInToken';
 import { settled } from './settled';
-import { stoppedFailure } from '../backend/stopped';
+import { cutByStop, stoppedFailure } from '../backend/stopped';
 import type { Store } from './store';
 import {
   BringInList, AddDealItems, RegroupDealItems, dealsForBringIn, missingItems, regrouped, LIST_CHANGED_SINCE_REVIEW,
@@ -23,7 +22,7 @@ import {
   askedItems, planWorkstreams, withWorkstreams, type WorkstreamPlan, type WorkstreamReply,
 } from './checklistWorkstreams';
 import type { ChecklistChoices } from './checklistChoices';
-import { ok, fail, notFound, rejected, type Failure } from '../domain/result';
+import { ok, fail, failureText, notFound, rejected, type Failure, type Result } from '../domain/result';
 import type { Plan } from './command';
 import type { ListTarget } from './checklistReview';
 
@@ -284,12 +283,15 @@ async function requestChecklistReview(store: Store, plan: ReviewPlan) {
 type ReviewPlan = ReturnType<typeof checklistReviewPlan>;
 
 /**
- * #2009: A stop ends each model call with its own failure, which the review would report as partial errors. A review
- * with a failed reply that a stop caused is stopped, not kept.
+ * #2009: A stop ends each model call it cuts as the service not reached (`cutByStop`), which the review would report
+ * as partial errors. A review with a reply the stop cut is stopped, not kept, and what each failed reply said stays as
+ * its cause. A provider failure that lands as the stop fires is no cut: the review keeps it like any other.
  */
-function stoppedReview(replies: readonly ({ ok: boolean } | null)[]) {
-  const stop = currentStopSignal();
-  return stop?.aborted && replies.some((reply) => reply?.ok === false) ? stoppedFailure(stop.reason) : undefined;
+function stoppedReview(replies: readonly (Result<unknown> | null)[]) {
+  const stop = replies.map((reply) => reply && cutByStop(reply)).find(Boolean);
+  if (!stop) return undefined;
+  const said = replies.flatMap((reply) => (reply && !reply.ok ? [failureText(reply.error)] : []));
+  return stoppedFailure(stop.reason, said.join('; '));
 }
 
 export async function reviewChecklistPlan(store: Store, plan: ReviewPlan) {

@@ -7,7 +7,7 @@ import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
 import { ok } from '../../src/domain/result';
 import type { LineRead } from '../../src/domain/listRead';
 import { recoveryApp } from './recoveryKit';
-import { hungModel, inRequest } from './stopStandIn';
+import { failingAtStop, hungModel, inRequest } from './stopStandIn';
 
 const ITEMS = 300;
 const lines = Array.from({ length: ITEMS }, (_, index) => `Provide the executed agreement for item ${index}`);
@@ -55,4 +55,16 @@ it('still previews with the failed comparison reported when the model call fails
   const preview = () => PreviewChecklistImport.run(store, { layer: 'broad', text });
   const result = await inRequest(new AbortController(), preview);
   expect(result.ok).toBe(true);
+});
+
+it('keeps a comparison\'s provider failure that lands as the caller stops in the preview, not as the stop', async () => {
+  const store = await listApp();
+  const failing = failingAtStop('The model service said 500: internal error');
+  store.services.ai.sameMeaning = failing.call as never;
+  const caller = new AbortController();
+  const preview = inRequest(caller, () => PreviewChecklistImport.run(store, { layer: 'broad', text }));
+  await vi.waitFor(() => expect(failing.calls).toBe(1));
+  caller.abort(new Error('The connection closed'));
+  const result = await preview;
+  expect(result).toMatchObject({ ok: true, value: { errors: { same: { message: 'The model service said 500: internal error' } } } });
 });
