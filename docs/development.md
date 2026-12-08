@@ -171,6 +171,8 @@ Vitest keeps its default test and hook deadlines, with a few exceptions:
 - The issues-import undo proof waits up to 150 seconds for the import's follow-up work. That work took over 60
   seconds on a loaded runner.
 - The provider sign-in polls wait up to 30 seconds for a request to reach the service.
+- The 2,100-name pair test in `tests/domain/nameRule.test.ts` sets its own deadline. It makes about 2.2 million
+  comparisons and takes 2.6 seconds on an idle CPU.
 
 Run one `check:all` at a time on a shared runner. If CPU contention pushes a test past its deadline, retry that
 file with one worker on an idle runner.

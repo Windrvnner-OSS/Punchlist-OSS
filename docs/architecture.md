@@ -812,9 +812,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
   differences. The `import questions` receipt returns the handle that `undo imports` checks against the last import.
   A successful apply clears the paged preview. An explicitly restored response stands beside the file's response
   for a person to choose, and Undo leaves that question alone.
-- **The master checklist** is imported with `import items --preview` from a paste or a typed path. The model
-  reads text whole in one call (in halves through `parts.ts` when the service refuses it as too long or cuts
-  the reply off). The thorough model rereads unplaced lines, and the app accounts for each line
+- **A list in the master checklist** is imported one at a time with `import items --preview`, from a paste or a
+  path. The model reads text whole in one call (in halves through `parts.ts` when the service refuses it as too long
+  or cuts the reply off). The thorough model rereads unplaced lines, and the app accounts for each line
   (`src/app/listRead.ts`, `src/domain/listRead.ts`). A worksheet can be read with an explicit sheet, heading
   row, and column mapping. Manual mapping prepares the selected columns in code without a model read.
   Without explicit worksheet options, `import items` recognizes the exact headings written by `export items`.
