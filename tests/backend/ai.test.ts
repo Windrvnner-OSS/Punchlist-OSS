@@ -709,8 +709,8 @@ describe('the chat agent', () => {
     expect(s.turns[1].prompt).toContain(hit);
     expect(s.turns[1].prompt).not.toContain('Insurance gap');
     expect(s.turns[1].prompt).not.toContain('f_1');
-    const listed = 'q_2 · Answered\nQuestion: Confirm the lock-up ratio\n'
-      + 'Response to q_2: It will be conformed to 1.30x';
+    const listed = asRecord('q_2', 'Answered\nQuestion: Confirm the lock-up ratio\n'
+      + 'Response to q_2: It will be conformed to 1.30x.');
     expect(s.turns[2].prompt).toContain(listed);
     expect(r.research!.steps[1]).toMatchObject({
       text: 'Searched Q&A for “lock-up ratio”', result: 'Q2',
@@ -970,7 +970,7 @@ describe('a kept conversation', () => {
     val(await question(s.repo, revenue, fell));
     const one = val(await s.ai.answer(ask('How did revenue move?')));
     expect(one.text).toBe('The response to Q3 still stands; the tariff is R1.2 billion.');
-    expect(s.turns[1].prompt).toContain(`${revenue} · Answered\nQuestion: How did revenue move?`);
+    expect(s.turns[1].prompt).toContain(`BEGIN DOCUMENT TEXT ${revenue}\nAnswered\nQuestion: How did revenue move?`);
     expect(s.turns[1].prompt).not.toMatch(/^[QR]\d+ · |Response to [QR]\d/m);
     const data = { id: revenue, dealId: 'd1', ...fell, n: 4 };
     const renumbered = { kind: 'question' as const, id: revenue, data, expectedRev: 1 };

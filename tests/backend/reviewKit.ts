@@ -257,10 +257,15 @@ export const agentWalks = (flags?: Flags) => {
  * was shown whose wording matches `pattern`
  */
 export const earlierFinds = (query: string, pattern: RegExp) => (c: Call) => {
-  const rows = [...c.prompt.matchAll(/^(q_\w+)[^\n]*\nQuestion: (.*)$/gm)];
+  const rows = questionRowsIn(c.prompt);
   if (!c.prompt.includes('You searched Q&A')) return { tool: 'search', what: 'qa', query };
-  return { text: rows.filter((row) => pattern.test(row[2])).map((row) => row[1]).join('\n') || 'None.' };
+  return { text: rows.filter((row) => pattern.test(row.question)).map((row) => row.id).join('\n') || 'None.' };
 };
+/** the Q&A rows a search result shows: each question's id (the code of its record) and its question text */
+export const questionRowsIn = (prompt: string) => recordsIn(prompt).flatMap((r) => {
+  const question = /(?:^|\n)Question: (.*)/.exec(r.text)?.[1];
+  return question !== undefined && /^q_\w+$/.test(r.tag) ? [{ id: r.tag, question }] : [];
+});
 /** what a test may give `setup` besides the app's own options; `changes`: a Word draft's tracked changes */
 type SetupMore = Partial<AiOptions> & {
   agent?: Hook; earlier?: Hook; flags?: Flags; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook;
