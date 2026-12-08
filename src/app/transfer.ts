@@ -272,6 +272,13 @@ export async function settleDateColumns(store: Store, table: ImportTable): Promi
 }
 
 /**
+ * Whether the model has a date to settle: one column headed only "Date" and a date field with no column yet. With
+ * two such columns the heading cannot say which is meant, so none is placed and `mapping` names it.
+ */
+const needsDateSettled = (table: ImportTable) =>
+  bareDateColumns(table.columns).length === 1 && DATE_FIELDS.some((field) => table.mapping[field] === null);
+
+/**
  * What the model settles when the person chose nothing: where the table is, when no question column is recognised, and
  * which date a column headed only "Date" holds. Either failing fails with the service's own error. The Q&A import
  * and keeping a file as the deal's log both read a file this way.
@@ -284,8 +291,7 @@ export async function settleLayout(store: Store, table: ImportTable): Promise<Re
     if (!proposal.ok) return proposal;
     read = proposal.value;
   }
-  if (!bareDateColumns(read.columns).length) return ok(read);
-  return settled(() => settleDateColumns(store, read));
+  return needsDateSettled(read) ? settled(() => settleDateColumns(store, read)) : ok(read);
 }
 
 /**

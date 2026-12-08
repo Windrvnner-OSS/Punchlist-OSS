@@ -103,3 +103,27 @@ describe('a Q&A log with a column headed only "Date"', () => {
     expect(input).toMatchObject({ received: '2026-03-01', responded: '' });
   });
 });
+
+describe('a Date column the model has nothing to settle', () => {
+  const withColumns = (columns: string[]) => {
+    SHEETS[0].grid = SHEETS[0].grid.map((row, i) => (i === 0 ? columns : row.slice(0, 1).concat(row.slice(1, columns.length))));
+  };
+  const original = SHEETS[0].grid;
+  it('is not asked about when both date fields already have a column', async () => {
+    withColumns(['No.', 'Question', 'Received', 'Date responded', 'Date']);
+    let asked = 0;
+    const result = await preview(async () => { asked++; return ok({ sheet: 'Log', headerRow: 1, fields: {} }); });
+    SHEETS[0].grid = original;
+    expect(asked).toBe(0);
+    expect(result).toMatchObject({ ok: true });
+  });
+
+  it('is not asked about when two columns are headed Date: none is placed, and mapping names one', async () => {
+    withColumns(['No.', 'Question', 'Date', 'Date']);
+    let asked = 0;
+    const result = await preview(async () => { asked++; return ok({ sheet: 'Log', headerRow: 1, fields: {} }); });
+    SHEETS[0].grid = original;
+    expect(asked).toBe(0);
+    expect(result).toMatchObject({ ok: true });
+  });
+});
