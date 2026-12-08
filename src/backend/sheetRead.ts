@@ -10,6 +10,7 @@ import { convertedOnce } from './convertedOnce';
 import { sheetNames } from './xlsxParts';
 import { displayGridCells, joinDisplayText, readWorkbookSheet, type WorkbookSheet } from './xlsxPreview';
 import { readZip } from './zipParts';
+import { makeStagingFolder } from './temporaryFile.mjs';
 
 export function readCsvSheet(bytes: Uint8Array): WorkbookSheet {
   const grid = parseCsv(decodeText(bytes), undefined, { preserveLineBreaks: true });
@@ -155,7 +156,7 @@ function displayOnce(converter: Converter) {
 async function openWorkbook(
   bytes: Uint8Array, ext: string, options: SheetPreviewOptions, legacy: boolean, converter: Converter,
 ): Promise<Result<WorkbookSheet>> {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'punchlist-sheet-read-'));
+  const directory = makeStagingFolder(os.tmpdir());
   try {
     let staged = path.join(directory, `source${ext}`);
     await fs.writeFile(staged, bytes);
