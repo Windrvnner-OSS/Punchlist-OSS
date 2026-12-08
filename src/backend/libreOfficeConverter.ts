@@ -193,7 +193,10 @@ async function runMacroJob(
     fs.rmSync(done, { force: true });
     try {
       fs.rmSync(copy, { force: true });
-    } catch (error) { noted(error, 'removing a copied file'); /* a stopping LibreOffice can still hold the copy; the next run removes it */ }
+    } catch (error) {
+      noted(error, 'removing a copied file');
+      // a stopping LibreOffice can still hold the copy; the next run removes it
+    }
   }
   return readNote(note);
 }

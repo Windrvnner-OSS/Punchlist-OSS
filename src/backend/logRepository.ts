@@ -668,15 +668,23 @@ export class LogRepository implements Repository {
    */
   private restore() {
     const own = `changes-${this.id}-`;
-    let names: string[] = [];
+    let listed: string[];
     try {
-      names = this.o.local.list().filter(
-        (n) => CHANGE_FILE.test(n) && (n.startsWith(own) || this.o.shared.size(n) >= 0),
-      );
+      listed = this.o.local.list();
     } catch (error) {
       noted(error, 'listing the local change files');
       return;
     }
+    // a file of an earlier id counts only when this shared folder holds it too
+    const inThisFolder = (name: string) => {
+      try {
+        return this.o.shared.size(name) >= 0;
+      } catch (error) {
+        noted(error, 'measuring a shared change file');
+        return false;
+      }
+    };
+    const names = listed.filter((n) => CHANGE_FILE.test(n) && (n.startsWith(own) || inThisFolder(n)));
     for (const name of names) this.changes.heal(this.o.shared, name, true);
   }
   /**

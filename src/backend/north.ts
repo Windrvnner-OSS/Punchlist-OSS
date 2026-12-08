@@ -29,12 +29,12 @@ import {
 } from './service';
 import { callSignal, type SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
-import { expected } from '../domain/errors';
+import { expected, withoutSecrets } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import {
   busy, busyWait, credentialRefused, dropBody, permissionDenied, REQUEST_RETRY_FIRST_MS, requestAborted,
-  RETRY_AFTER_MAX_MS, retryAfterMs, retryDroppedRequest, unreachableError,
+  RETRY_AFTER_MAX_MS, retryAfterMs, retryDroppedRequest, unreachableError, unreadBody,
 } from './requestRetry';
 import { modelGate } from './modelGate';
 import { doubled } from './retry';
@@ -203,7 +203,7 @@ export function northService(o: NorthOptions): NorthService {
         o.token.refused(token);
         continue;
       }
-      const e = await failure(reply, init.signal);
+      const e = await failure(reply, init.signal, token);
       if (busy(reply.status)) modelGate.throttled(e.retryAfterMs);
       if (e.retryable && ++busyRetries < (o.busyTries ?? control.limits.busyTries)) {
         await waitFor(busyPause(busyRetries, e.retryAfterMs), method);
@@ -355,7 +355,7 @@ function northBody(raw: string): NorthBody {
 }
 
 /** a failed response as a NorthError, read from North's error shape where it is one */
-async function failure(r: Response, signal: AbortSignal): Promise<NorthError> {
+async function failure(r: Response, signal: AbortSignal, token: string): Promise<NorthError> {
   const { status } = r;
   const isBusy = busy(status);
   const denied = permissionDenied(status);
@@ -367,12 +367,15 @@ async function failure(r: Response, signal: AbortSignal): Promise<NorthError> {
     if (!isBusy && !denied && (signal.aborted || requestAborted(error))) {
       throw cutIfStopped(unreachable(error), signal);
     }
-    // The body could not be read: the status says what it can.
+    // The body could not be read: the status says what it can, and the error says why the rest is missing.
+    raw = unreadBody(error);
   }
   const b = northBody(raw);
   const code = b.error_code ?? r.headers.get('x-north-error-code') ?? '';
   const after = retryAfterMs(r.headers.get('retry-after')) ?? retryAfterMs(b.details?.retry_after_seconds);
   const retryable = !denied && (isBusy || b.is_retryable === true);
-  const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${b.message ?? (raw.trim() || r.statusText)}`;
+  // a service may echo the request back: the credential it carried is removed
+  const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}`, [token]);
+  const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${said}`;
   return new NorthError(message, status, code, retryable, after);
 }

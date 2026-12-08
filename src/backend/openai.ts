@@ -29,7 +29,7 @@ import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 import { SERVICE, control } from '../control';
-import { expected } from '../domain/errors';
+import { expected, withoutSecrets } from '../domain/errors';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
 import {
   busy, busyWait, credentialRefused, dropBody, readTextKeepingDenial, REQUEST_RETRY_FIRST_MS, retryAfterMs,
@@ -110,7 +110,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
       else headers.set('authorization', `Bearer ${token}`);
       const attempt = await send(path, { ...init, headers }, options);
       switch (attempt.kind) {
-        case 'reply': return attempt.reply;
+        // a service may echo the request back: the credential it carried is removed from what it said
+        case 'reply': return { ...attempt.reply, text: withoutSecrets(attempt.reply.text, [token]) };
         case 'signedOut':
           if (typeof o.key !== 'string') o.key.refused(token);
           break;

@@ -4,7 +4,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { control } from '../control';
-import { expected, whenSettled, withoutSecrets } from '../domain/errors';
+import { chained, expected, whenSettled, withoutSecrets } from '../domain/errors';
+import { errorText } from '../domain/result';
 import { accessToken } from './accessToken';
 import type { Credential } from '../backend/signInToken';
 
@@ -46,9 +47,24 @@ export function refusedRequest(
   const detail = typeof read === 'string' ? read.trim() : refusalDetail(read);
   const said = [control.models.service, `HTTP ${status}`, ...(detail ? [detail] : [])].join(', ');
   // the fields an OAuth client library keeps on its error (oauth4webapi `ResponseBodyError`), so callers read them
-  const fields = typeof read === 'object' && read !== null ? providerFields(read) : {};
   const known = secrets.filter((secret): secret is string => !!secret);
+  const fields = typeof read === 'object' && read !== null ? providerFields(read, known) : {};
   return Object.assign(new Error(withoutSecrets(`${what} (${said})`, known)), { status, ...fields });
+}
+
+/**
+ * A token reply's JSON. The reply is not JSON when a proxy answered, and Node's parse error quotes the start of the
+ * text, which can hold a token: the error keeps its own words with the request's `secrets` removed.
+ */
+export function parsedReply<T>(text: string, what: string, secrets: (string | undefined)[]): T {
+  try {
+    return JSON.parse(text) as T;
+  } catch (error) {
+    expected(error, SyntaxError);
+    const known = secrets.filter((secret): secret is string => !!secret);
+    const said = withoutSecrets(errorText(error), known);
+    throw chained(`${what} sent a reply that is not JSON`, new SyntaxError(said));
+  }
 }
 
 /** a reply's text as the JSON it holds, or as the text itself when it is not JSON (a proxy's page) */
@@ -62,11 +78,11 @@ function jsonOrText(text: string): unknown {
 }
 
 /** the `error` code and `error_description` of a refusal, when it names them as text */
-function providerFields(body: object) {
+function providerFields(body: object, secrets: string[]) {
   const { error, error_description: description } = body as { error?: unknown; error_description?: unknown };
   return {
-    ...(typeof error === 'string' ? { error } : {}),
-    ...(typeof description === 'string' ? { error_description: description } : {}),
+    ...(typeof error === 'string' ? { error: withoutSecrets(error, secrets) } : {}),
+    ...(typeof description === 'string' ? { error_description: withoutSecrets(description, secrets) } : {}),
   };
 }
 
@@ -105,7 +121,9 @@ export async function oauthSignIn(o: OAuthOptions, io: BrowserSignIn): Promise<C
   if (!reply.ok) {
     throw refusedRequest('The identity provider refused the authorization code', reply.status, said, [code, verifier]);
   }
-  const result = JSON.parse(said) as { access_token?: unknown; expires_in?: unknown; token_type?: unknown };
+  const result = parsedReply<{ access_token?: unknown; expires_in?: unknown; token_type?: unknown }>(
+    said, 'The identity provider', [code, verifier],
+  );
   // Microsoft Entra can return the lifetime in seconds as a JSON string.
   const lifetime = result.expires_in;
   const expires_in = typeof lifetime === 'string' && /^\d+$/.test(lifetime) ? Number(lifetime) : lifetime;

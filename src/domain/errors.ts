@@ -30,8 +30,12 @@ export const chained = (what: string, cause: unknown): ChainedError =>
  * Resolves when `promise` has settled, however it settled, and never rejects. For work that must wait for an earlier
  * step to end: the error stays with whoever awaits that step, so it is not thrown away here.
  */
-export const whenSettled = (promise: Promise<unknown>): Promise<void> =>
-  Promise.allSettled([promise]).then(() => undefined);
+export const whenSettled = (promise: Promise<unknown>): Promise<void> => {
+  // the one place a rejection is dropped on purpose: whoever awaits `promise` itself still gets it. It takes the same
+  // number of ticks as `.catch(() => undefined)`, which queues and ordering code relies on.
+  const settled = (): void => undefined;
+  return promise.then(settled, settled);
+};
 
 /**
  * Returns when `error` is the kind the caller expects: its `code` is one of `kinds`, or it is an instance of a class in
@@ -54,8 +58,12 @@ export function isKind(error: unknown, ...kinds: ErrorKind[]): boolean {
 export function withoutSecrets(text: string, secrets: string[]): string {
   // every stretch of the text that any secret covers is masked once, and stretches that run into each other are joined
   const covered: [number, number][] = [];
-  // an empty secret covers nothing, and would otherwise match at every position
-  for (const secret of secrets.filter(Boolean)) {
+  // an empty secret covers nothing, and would otherwise match at every position. A secret also hides in the forms a
+  // request or a reply carries it in: percent-encoded (a form body) and escaped (JSON).
+  const shapes = secrets.filter(Boolean).flatMap((secret) => [
+    secret, encodeURIComponent(secret), JSON.stringify(secret).slice(1, -1),
+  ]);
+  for (const secret of new Set(shapes)) {
     for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1)) {
       covered.push([at, at + secret.length]);
     }

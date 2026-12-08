@@ -127,6 +127,13 @@ export function errorChainText(error: unknown): string {
   return words.join(': ');
 }
 
+/** What the service said, with the provider and model id of the call when the error was tagged with them. */
+export function errorChainTextWithModel(error: unknown): string {
+  const text = errorChainText(error);
+  const tagged = error as { provider?: string; model?: string } | null;
+  return tagged?.provider ? `${tagged.provider} (${tagged.model}): ${text}` : text;
+}
+
 /** Keep a failed read on the exception path of a workflow that already handles throws. */
 export function resultValue<T>(result: Result<T>): T {
   if (!result.ok) {

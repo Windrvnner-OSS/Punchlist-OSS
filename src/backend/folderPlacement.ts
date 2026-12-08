@@ -6,7 +6,7 @@ import type { DealFolder, Rule } from '../domain/relink';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { FolderPlace, FolderSearch } from '../ports';
 import type { Folder } from './logRepository';
-import { noted } from '../ports/errorNotes';
+import { noted, notedUnless } from '../ports/errorNotes';
 
 interface FolderPlacementSource {
   folders(dealId: string): Promise<string[]>;
@@ -27,7 +27,7 @@ export function isDir(file: string | null): boolean {
   try {
     return file !== null && fs.statSync(file).isDirectory();
   } catch (error) {
-    noted(error, 'checking a folder');
+    notedUnless(error, 'checking a folder', 'ENOENT', 'ENOTDIR');
     return false;
   }
 }

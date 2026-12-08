@@ -1,4 +1,5 @@
 import { chained } from '../domain/errors';
+import { errorChainText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { doubled } from './retry';
 
@@ -15,8 +16,10 @@ export const unreachableError = (message: string, cause?: unknown): Error =>
  * TypeError), and that failure was reported when it was read; any other error is recorded.
  */
 export function dropBody(reply: Response): void {
+  const wasRead = reply.bodyUsed;
   reply.body?.cancel().catch((error: unknown) => {
-    if (!(error instanceof TypeError)) noted(error, 'canceling a reply body');
+    // a stream that failed while it was read repeats that failure (a TypeError) when cancelled
+    if (!(wasRead && error instanceof TypeError)) noted(error, 'canceling a reply body');
   });
 }
 
@@ -47,10 +50,13 @@ export async function readTextKeepingDenial(reply: Response): Promise<string> {
   try {
     return await reply.text();
   } catch (error) {
-    if (permissionDenied(reply.status)) return '';
+    if (permissionDenied(reply.status)) return unreadBody(error);
     throw error;
   }
 }
+
+/** What stands in a refusal's text when its body could not be read: the reason, so the error still carries it. */
+export const unreadBody = (error: unknown): string => `(the reply could not be read: ${errorChainText(error)})`;
 
 type RequestFailure = { name?: unknown; code?: unknown; cause?: unknown };
 
