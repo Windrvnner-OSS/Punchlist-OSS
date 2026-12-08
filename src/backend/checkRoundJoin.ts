@@ -7,6 +7,7 @@
 import { ulid } from 'ulid';
 import { fail, ok, type Result } from '../domain/result';
 import { failure } from './aiFailure';
+import { markBegan, type RoundPart } from './checkLeave';
 import { stoppableTurn } from './laneTurn';
 import { sleepUnlessStopped } from './sleep';
 import { isStopCut, stoppedNow } from './stopped';
@@ -52,12 +53,10 @@ export interface CheckRoundPort<X, S> {
   /** keeps a note of a check wanted while out of touch, told once back in touch */
   keepNote(dealId: string, n: { wanted: string; kind: RoundKind }): void;
   messages: { notStarted: string; couldNot: string; nothingToCheck(kind: RoundKind): string };
-  /** this check's own `begin` made the round: a stop of the check ends it (#2009) */
-  began(dealId: string, roundId: string): void;
 }
 
 /** A port as finding the round uses it, whatever this PC's part in the round is. */
-type AnyRoundPort<X = unknown> = CheckRoundPort<X, unknown>;
+type AnyRoundPort<X = unknown> = CheckRoundPort<X, RoundPart>;
 
 /** What a check looking for its round carries from look to look: the `wanted` it wrote, and its first look. */
 type Looking<X> = {
@@ -112,7 +111,8 @@ async function beginInTurn<X>(
     return (isStopCut(e) ? stoppedNow() : undefined) ?? failure(e, port.messages.couldNot);
   }
   if (b.round) {
-    port.began(dealId, b.round);
+    // this check's own `begin` made the round: a stop of the check ends it (#2009)
+    markBegan(port.mineOf(dealId), b.round);
     return ok(b.round);
   }
   // with no piece at all, there is nothing to do

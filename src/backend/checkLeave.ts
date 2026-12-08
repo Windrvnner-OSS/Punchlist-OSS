@@ -73,6 +73,22 @@ export async function runLeaving<S extends RoundPart, T>(
   return failedOnLeave(part, share, port.couldNot) ?? result;
 }
 
+/** Carries what a leave needs to know from a part merged into another round on to the part in the kept round. */
+export function carryLeave(st: RoundPart, next: RoundPart): void {
+  next.began = st.began;
+  next.shared = st.shared;
+}
+
+/** Stops watching a deal's round: its part's timer and the part go; with `only`, only while that is still the part. */
+export function stopWatching<S extends { timer: ReturnType<typeof setInterval> | null }>(
+  parts: Map<string, S>, dealId: string, only?: S,
+): void {
+  const st = parts.get(dealId);
+  if (only && st !== only) return;
+  if (st?.timer) clearInterval(st.timer);
+  parts.delete(dealId);
+}
+
 /** Marks this PC's part in round `roundId` as begun by its check: a check's own `begin` made the round. */
 export function markBegan(st: RoundPart | undefined, roundId: string): void {
   if (st && st.round === roundId) st.began = true;

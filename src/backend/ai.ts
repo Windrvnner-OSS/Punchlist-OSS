@@ -63,7 +63,7 @@ import {
 } from './signInToken';
 import { stopNotOutage, stoppedNow } from './stopped';
 import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
-import { leaveRound, markBegan, runLeaving, type LeavePort } from './checkLeave';
+import { carryLeave, leaveRound, runLeaving, stopWatching, type LeavePort, type RoundPart } from './checkLeave';
 import { refusedCheck, type CheckRefusalPort } from './checkRefusal';
 import { describeQueue, descriptionClaim, type DescriptionPort } from './descriptionRound';
 import type { UsageRun } from '../ports/usage';
@@ -4759,8 +4759,7 @@ export function nodeAi(o: AiOptions) {
   const refusedClosing = () => fail({ kind: 'failed', message: COULD_NOT });
   const SERVICE_AWAY = `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back.`;
   /** what this PC is doing in a deal's round */
-  interface Mine {
-    round: string;
+  interface Mine extends RoundPart {
     epoch: number;
     lastRenew: number;
     rejoin: boolean;
@@ -4773,10 +4772,6 @@ export function nodeAi(o: AiOptions) {
     /** the last batch failed because nobody is signed in to the model service, not because it is out of reach */
     signedOut?: boolean;
     noOwnerSince?: number;
-    left: boolean;
-    /** this PC's check began the round; another user on this PC joined it (checkLeave.ts, #2009) */
-    began: boolean;
-    shared: boolean;
     /** this round was merged into another: the entry, and the epoch, this PC went on with there (#795) */
     merged?: { st: Mine; epoch: number };
   }
@@ -4983,8 +4978,7 @@ export function nodeAi(o: AiOptions) {
     const st = mine.get(dealId);
     if (st && st.round === R.def.id && !st.left) {
       st.shared = true;                                    // another user on this PC is in the round too (#2009)
-      if (st.rejoin) await renew(dealId, R);
-      return;
+      return st.rejoin ? renew(dealId, R) : undefined;
     }
     if (st?.timer) clearInterval(st.timer);
     // until its member line is written, the next look writes it
@@ -5007,16 +5001,9 @@ export function nodeAi(o: AiOptions) {
   function linkMerged(st: Mine, next: Mine) {
     if (nowMs() - st.lastRenew > T.lapse) st.epoch++;
     st.merged = { st: next, epoch: next.epoch };
-    next.began = st.began;
-    next.shared = st.shared;
+    carryLeave(st, next);
   }
-  /** stops watching the deal's round; with `only`, only while that is still this PC's part in it (#2009) */
-  function stopWatch(dealId: string, only?: Mine) {
-    const st = mine.get(dealId);
-    if (only && st !== only) return;
-    if (st?.timer) clearInterval(st.timer);
-    mine.delete(dealId);
-  }
+  const stopWatch = (dealId: string, only?: Mine) => stopWatching(mine, dealId, only);
   /** This PC's share of a round: batch after batch of what it owns, until it owns nothing undone. Runs in the deal's lane. */
   async function share(dealId: string, roundId: string, foreground = true): Promise<'done' | 'ended' | 'out'> {
     // Signed out mid-check: fail and let go of the pieces, not hold them.
@@ -5123,10 +5110,7 @@ export function nodeAi(o: AiOptions) {
         return;
       }
       if (R.end) { stopWatch(dealId); afterEnd(dealId, v, R, ob); return; }
-      if (st.left) {
-        await leaveRound(leaving, dealId, R, ob, st);
-        return;
-      }
+      if (st.left) return await leaveRound(leaving, dealId, R, ob, st);
       if (st.rejoin || nowMs() - st.lastRenew >= T.renew) await renew(dealId, R);
       // two rounds of the same kind open at once: the lower id is kept, and this one is merged into it, its own pieces with it
       const sameKind = (y: RoundState) => y.def.kind === R.def.kind && R.def.kind !== 'items';   // rechecks never merge
@@ -5576,7 +5560,6 @@ export function nodeAi(o: AiOptions) {
     keepNote, endedNow, mineOf: (dealId) => mine.get(dealId)!, waitDone: (dealId) => waitingOn.delete(dealId),
     waitFor: (dealId, by) => waitingOn.set(dealId, someone(by, [whoAmI().who, by.who])),
     messages: { notStarted: NOT_STARTED, couldNot: COULD_NOT, nothingToCheck: nothingToCheckMessage },
-    began: (dealId, roundId) => markBegan(mine.get(dealId), roundId),
   };
   /** how a check its caller stopped leaves the round it began (checkLeave.ts, #2009) */
   const leaving: LeavePort<Mine> = {
