@@ -216,10 +216,11 @@ describe('the attribution check on binary files (#1383)', () => {
 describe('the pushed commits whose squash message carries the coding agent trailer (#1560)', () => {
   const trailer = ['Co-authored-by: Windrvnner-Cod', 'ex <a', '@', 'privaterelay.appleid.com>'].join('');
 
-  it('names exactly two commits, by full id', () => {
+  it('names exactly three commits, by full id', () => {
     expect([...PUSHED_AGENT_TRAILER_COMMITS].sort()).toEqual([
       '50f130476fec3a4929fc48b8bd799e3a8b815377',
       '7e48e9316072d1a75a8722b0b66e2a0b399d702d',
+      '98acffc347a65d4b939dcc59784decde1eac637f',
     ]);
   });
 
@@ -238,5 +239,28 @@ describe('the pushed commits whose squash message carries the coding agent trail
     expect(out.status).toBe(1);
     expect(out.stderr).toContain('an AI co-author trailer');
     expect(out.stderr).toContain('an email address');
+  });
+});
+
+describe('a branch commit written under a coding tool identity', () => {
+  const toolName = ['Cla', 'ude'].join('');
+  const toolEmail = ['noreply', '@', 'anthropic', '.com'].join('');
+
+  function branchWith(author: string) {
+    const r = repo();
+    r.commit('Base');
+    r.git('checkout', '-q', '-b', 'topic');
+    r.git('commit', '-q', '--allow-empty', '-m', 'Work', `--author=${author}`);
+    return r.check();
+  }
+
+  it('refuses a commit whose author is the coding tool', () => {
+    const out = branchWith(`${toolName} <${toolEmail}>`);
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain('a coding tool as author');
+  });
+
+  it('passes a commit authored by the contributor', () => {
+    expect(branchWith('Someone <1+someone@users.noreply.github.com>').status).toBe(0);
   });
 });
