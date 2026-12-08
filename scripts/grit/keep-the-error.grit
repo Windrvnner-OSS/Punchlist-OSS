@@ -1,0 +1,36 @@
+// Fails the build on code that throws a caught error away (Decision: No error is thrown away). The error is kept with
+// `chained` (src/domain/errors.ts), ignored only with `expected` or `noted`, and every catch names the error it catches.
+// A pattern needs its `try { }` wrapper; the `finally` forms are the same rules for a try that has one.
+or {
+  `try { $a } catch { $b }` as $try where {
+    register_diagnostic(span = $try, message = "A catch must name the error it catches and use it: keep it with chained(), expected() or noted() (src/domain/errors.ts).", severity = "error")
+  },
+  `try { $a } catch { $b } finally { $c }` as $try where {
+    register_diagnostic(span = $try, message = "A catch must name the error it catches and use it: keep it with chained(), expected() or noted() (src/domain/errors.ts).", severity = "error")
+  },
+  `try { $a } catch ($e) { $b }` as $try where {
+    $b <: not contains $e,
+    register_diagnostic(span = $try, message = "The caught error is never used: keep it with chained(), expected() or noted() (src/domain/errors.ts).", severity = "error")
+  },
+  `try { $a } catch ($e) { $b } finally { $c }` as $try where {
+    $b <: not contains $e,
+    register_diagnostic(span = $try, message = "The caught error is never used: keep it with chained(), expected() or noted() (src/domain/errors.ts).", severity = "error")
+  },
+  `try { $a } catch ($e) { $b }` where {
+    $b <: contains `throw new $err($args)` as $thrown where { $args <: not contains `cause` },
+    register_diagnostic(span = $thrown, message = "A new error thrown from a catch must keep the caught error as its cause: use chained() (src/domain/errors.ts).", severity = "error")
+  },
+  `$promise.catch(() => $v)` as $call where {
+    register_diagnostic(span = $call, message = "A .catch must name the error and keep it: use chained(), expected() or noted() (src/domain/errors.ts).", severity = "error")
+  },
+  `$promise.catch(function () { $v })` as $call where {
+    register_diagnostic(span = $call, message = "A .catch must name the error and keep it: use chained(), expected() or noted() (src/domain/errors.ts).", severity = "error")
+  },
+  `$promise.catch(($e) => $v)` as $call where {
+    $v <: not contains $e,
+    register_diagnostic(span = $call, message = "The error a .catch receives is never used: keep it with chained(), expected() or noted() (src/domain/errors.ts).", severity = "error")
+  },
+  `$promise.then($ok, () => $v)` as $call where {
+    register_diagnostic(span = $call, message = "A rejection handler must name the error and keep it: use chained(), expected() or noted() (src/domain/errors.ts).", severity = "error")
+  }
+}
