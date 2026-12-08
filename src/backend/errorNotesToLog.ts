@@ -1,0 +1,18 @@
+import { control } from '../control';
+import type { ErrorNote, FailureLog } from '../ports';
+
+/**
+ * Where `noted` errors go once a runtime exists (Decision: No error is thrown away): one line in the failure log, which
+ * keeps what the error said. With the failure log switched off the note goes to stderr instead, so it is never lost. A
+ * log that cannot be written throws, and `noted` then reports that on stderr beside the note.
+ */
+export function errorNotesTo(log: FailureLog, now: () => string = () => new Date().toISOString()) {
+  return ({ what, text }: ErrorNote): void => {
+    if (!control.debug.failureLog) {
+      process.stderr.write(`${what}: ${text}\n`);
+      return;
+    }
+    const kept = log.record({ at: now(), what, id: 'ignored', cause: text });
+    if (!kept.ok) throw new Error(kept.error.message);
+  };
+}
