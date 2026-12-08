@@ -4,7 +4,6 @@ import { currentStopSignal, withoutStopSignal } from './signInToken';
 import { stoppedFailure, untilStopped } from './stopped';
 import type { Result } from '../domain/result';
 import { noted } from '../ports/errorNotes';
-import { whenSettled } from '../domain/errors';
 
 type FirstPassAi = Pick<ReturnType<typeof nodeAi>, 'checkAll' | 'firstPass' | 'settled'>;
 type OwedPass = { checking: boolean; timer: ReturnType<typeof setTimeout>; ready?: Promise<unknown> };
@@ -60,7 +59,7 @@ export class IndexedFirstPass {
    * deal's and goes on, and a first pass the check owed still runs after it. Returns the stopped failure, if stopped.
    */
   private lookupOrStop(lookup: Promise<unknown> | undefined): Promise<Result<never> | undefined> {
-    const ended = whenSettled(Promise.resolve(lookup)) as Promise<undefined>;
+    const ended = Promise.resolve(lookup).then(() => undefined, (error) => noted(error, 'the lookup a check waited on') as undefined);
     return untilStopped<Result<never> | undefined>(ended, currentStopSignal(), (reason) => stoppedFailure(reason));
   }
 
