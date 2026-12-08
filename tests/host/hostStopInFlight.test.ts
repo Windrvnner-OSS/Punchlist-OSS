@@ -3,6 +3,7 @@
 // never answers, and a stoppable request waiting on its own model call. The host's stop fires before the runtime
 // waits for its work, so each ends: the run at a file boundary (the files it read stay indexed), the draft as ended,
 // the request with the stop's reason.
+import { stopCut } from '../../src/backend/stopCut';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -29,7 +30,7 @@ const HELD_AT = 40;
 function untilStop(): Promise<never> {
   const stop = currentStopSignal();
   return new Promise((_, refuse) => {
-    const end = () => refuse(Object.assign(new Error(String(stop?.reason?.message)), { code: 'unreachable' }));
+    const end = () => refuse(stopCut(undefined, stop?.reason));
     if (stop?.aborted) end();
     stop?.addEventListener('abort', end, { once: true });
   });

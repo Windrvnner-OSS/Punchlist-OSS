@@ -283,8 +283,8 @@ async function requestChecklistReview(store: Store, plan: ReviewPlan) {
 type ReviewPlan = ReturnType<typeof checklistReviewPlan>;
 
 /**
- * #2009: A stop ends each model call it cuts as the service not reached (`cutByStop`), which the review would report
- * as partial errors. A review with a reply the stop cut is stopped, not kept, and what each failed reply said stays as
+ * #2009: A stop ends each model call it cuts as the service not reached, marked as the stop's (`cutByStop`), which the
+ * review would report as partial errors. A review with a reply the stop cut is stopped, not kept, and what each failed reply said stays as
  * its cause. A provider failure that lands as the stop fires is no cut: the review keeps it like any other.
  */
 function stoppedReview(replies: readonly (Result<unknown> | null)[]) {

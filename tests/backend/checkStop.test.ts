@@ -2,6 +2,7 @@
 // #2009: a check of everything stops with the request that waits on it. The request ends at once with the stop's
 // reason; its batch in flight ends and lets go of only this PC's claims; what was written stays; the round itself goes
 // on, by this PC's watcher and by any other PC in it. A backend that is stopping ends its rounds' calls and waits.
+import { stopCut } from '../../src/backend/stopCut';
 import { afterEach, expect, it, vi } from 'vitest';
 import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
 import { checkLines, deal, doc, itemsIn, Mem, OK, setup, Tearing, val, type Call } from './reviewKit';
@@ -31,7 +32,8 @@ function heldModel() {
         done();
       }, 5);
     });
-    if (stop?.aborted) throw Object.assign(new Error(String(stop.reason?.message)), { code: 'unreachable' });
+    // a real connector marks a call its stop cut as the stop's
+    if (stop?.aborted) throw stopCut(undefined, stop.reason);
     return answer(c);
   };
   return { state, wrap };
@@ -166,6 +168,15 @@ it('keeps a share failure that lands as the stop fires: the share is tried again
 it('a share the stop cut is no failure: the round\'s watcher takes it up with no retry wait', async () => {
   const a = await stoppedMidShare(new Mem(), (held) => { held.model.state.hold = true; });
   expect(await retrying(a)).toBeUndefined();
+});
+
+it('keeps a share whose service is still busy as the stop fires: the share is tried again after its wait', async () => {
+  // the service answers busy (an outage, not the stop's cut) just as the stop fires
+  const busy = () => {
+    throw Object.assign(new Error('The model service is busy (503): overloaded'), { code: 'unreachable' });
+  };
+  const a = await stoppedMidShare(new Mem(), busy);
+  expect(await retrying(a)).toEqual(expect.any(String));
 });
 
 /** A shared folder whose write of a round's opening fails just as `stop` fires: a real failure, not the stop's. */

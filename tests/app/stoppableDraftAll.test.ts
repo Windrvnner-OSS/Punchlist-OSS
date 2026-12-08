@@ -26,8 +26,8 @@ function modelFinishing(finishing: number) {
     if (++model.held === 4) model.heldFour.resolve();
     await new Promise<void>((done) => stop.addEventListener('abort', () => done(), { once: true }));
     model.stoppedBy = stop.reason;
-    // a real connector reports a call its stop cut as the service not reached
-    return fail({ kind: 'unreachable', message: 'The model call was aborted' });
+    // a real connector reports a call its stop cut as the service not reached, marked as the stop's
+    return fail({ kind: 'unreachable', reason: 'stopped', message: 'The model call was aborted' });
   };
   return { model, draft };
 }

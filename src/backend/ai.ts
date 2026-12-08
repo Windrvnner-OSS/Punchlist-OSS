@@ -61,7 +61,7 @@ import type { ToolMode } from './agent';
 import {
   currentStopSignal, trackBackground, withHostStop, withoutSignInRequest, withoutStopSignal, withSignInCap,
 } from './signInToken';
-import { stopNotOutage, stoppedNow } from './stopped';
+import { isStopCut, stopNotOutage, stoppedNow } from './stopped';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder, usageWhenOn } from './usageRecorder';
@@ -5633,13 +5633,11 @@ export function nodeAi(o: AiOptions) {
   }
   /**
    * #2009: a foreground share that its request's stop cut is no outage: this PC's claims are already let go, and the
-   * round's watcher takes the share up on its next look, with no retry wait. As `cutByStop` decides for a result, a
-   * cut call throws as the service not reached once the stop has fired; any other failure, even one that lands as the
-   * stop fires, is a failed share.
+   * round's watcher takes the share up on its next look, with no retry wait. A cut is only what the connector or wait
+   * that saw the stop marked (`isStopCut`); any other failure, even one that lands as the stop fires, is a failed share.
    */
   async function shareStopped(dealId: string, st: Mine, e: unknown) {
-    const cut = !!currentStopSignal()?.aborted && unreachable(e);
-    if (!cut) await failedShare(dealId, st, e);
+    if (!isStopCut(e)) await failedShare(dealId, st, e);
   }
   /** How a request that ended out of touch came out, once this PC is back in touch; told once. */
   async function endedNote(dealId: string): Promise<CheckState['ended']> {

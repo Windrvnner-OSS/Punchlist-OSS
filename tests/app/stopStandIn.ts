@@ -16,8 +16,8 @@ export function hungModel() {
         if (stop?.aborted) done();
         stop?.addEventListener('abort', () => done(), { once: true });
       });
-      // a real connector reports a call its stop cut as the service not reached
-      return fail({ kind: 'unreachable', message: String(stop?.reason?.message ?? stop?.reason) });
+      // a real connector reports a call its stop cut as the service not reached, marked as the stop's
+      return fail({ kind: 'unreachable', reason: 'stopped', message: String(stop?.reason?.message ?? stop?.reason) });
     },
   };
   return model;
@@ -29,15 +29,18 @@ const holder = tokenHolder({ waitMs: 0, token: 'k' });
 export const inRequest = <T,>(caller: AbortController, run: () => Promise<T>): Promise<T> =>
   holder.withRequest(caller.signal, run);
 
-/** A model call that fails at the provider (not cut) just as the stop it runs under aborts (#2009). */
-export function failingAtStop(message: string) {
+/**
+ * A model call that fails at the provider (not cut) just as the stop it runs under aborts (#2009): with `unreachable`,
+ * as a service still busy after its retries, which a connector reports as the service not reached.
+ */
+export function failingAtStop(message: string, kind: 'failed' | 'unreachable' = 'failed') {
   const model = {
     calls: 0,
     async call() {
       model.calls++;
       const stop = currentStopSignal();
       await new Promise<void>((done) => stop?.addEventListener('abort', () => done(), { once: true }));
-      return fail({ kind: 'failed', message });
+      return fail(kind === 'failed' ? { kind, message } : { kind, message: 'Not reached', cause: message });
     },
   };
   return model;

@@ -17,9 +17,9 @@ import { failingAtStop, hungModel } from './stopStandIn';
 
 const PROVIDER_FAILURE = 'The model service said 500: internal error';
 
-async function stoppingHost(call: 'draft' | 'keyInformation' | 'reassess', provider?: 'fails') {
+async function stoppingHost(call: 'draft' | 'keyInformation' | 'reassess', provider?: 'fails' | 'busy') {
   const host = new AbortController();
-  const hung = provider ? failingAtStop(PROVIDER_FAILURE) : hungModel();
+  const hung = provider ? failingAtStop(PROVIDER_FAILURE, provider === 'busy' ? 'unreachable' : 'failed') : hungModel();
   const made = make({ ai: { [call]: hung.call }, stopping: host.signal });
   const failures = new MemoryFailures();
   made.store.services.failures = failures;
@@ -53,6 +53,14 @@ it('keeps and logs a provider failure of a draft that lands as the host stops', 
   const draft = await heldDraft(made);
   expect(draft).toMatchObject({ status: 'failed', error: PROVIDER_FAILURE });
   expect(made.failures.read()).toMatchObject([{ what: 'draft', cause: PROVIDER_FAILURE }]);
+});
+
+it('keeps and logs a draft whose service is still busy as the host stops', async () => {
+  const made = await stoppingHost('draft', 'busy');
+  const draft = await heldDraft(made);
+  expect(draft).toMatchObject({ status: 'failed' });
+  expect(draft?.status === 'failed' && !!draft.error?.startsWith(DRAFT_ENDED)).toBe(false);
+  expect(made.failures.read()).toMatchObject([{ what: 'draft', cause: expect.stringContaining(PROVIDER_FAILURE) }]);
 });
 
 it('keeps and logs a provider failure of a key-information lookup that lands as the host stops', async () => {

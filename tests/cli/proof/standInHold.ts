@@ -4,6 +4,7 @@
 // asks of its kind answer (each noted as `passed`) before it holds the rest. A held ask answers once its file is taken
 // away, and honours the call's stop as a connector does: once the request's stop or the call's time limit fires, it
 // fails as the service not reached (noted as `ended`).
+import { cutIfStopped } from '../../../src/backend/stopped';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { control } from '../../../src/control';
 import { callSignal } from '../../../src/backend/signInToken';
@@ -71,7 +72,9 @@ function held(file: string, call: Call): Promise<string> {
       const reason = signal.reason instanceof Error ? signal.reason.message : String(signal.reason);
       // a hold the test has taken away stays away (appending would make the file again)
       if (existsSync(file)) appendFileSync(file, 'ended\n');
-      reject(Object.assign(new Error(`The stand-in could not be reached: ${reason}`), { code: 'unreachable' }));
+      const away = Object.assign(new Error(`The stand-in could not be reached: ${reason}`), { code: 'unreachable' });
+      // as a connector does, a call whose own signal ended for the stop is marked as the stop's cut
+      reject(cutIfStopped(away, signal));
     };
     if (signal.aborted) end();
     else signal.addEventListener('abort', end, { once: true });

@@ -87,7 +87,10 @@ const CutCall = defineAction({
   run: async () => {
     const stop = currentStopSignal();
     await new Promise((settle) => stop?.addEventListener('abort', settle, { once: true }));
-    return fail({ kind: 'unreachable', message: 'Intelligence could not be reached.', cause: 'This call was aborted' });
+    return fail({
+      kind: 'unreachable', reason: 'stopped', message: 'Intelligence could not be reached.',
+      cause: 'This call was aborted',
+    });
   },
 });
 
