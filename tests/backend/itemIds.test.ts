@@ -89,6 +89,16 @@ describe('phrasing names each point by its record id (#1162)', () => {
     return { calls: s.calls.filter(isPhrase), out };
   }
 
+  it('keeps a reply of prose, with no items in it, as it came', async () => {
+    const failures = new MemoryFailures();
+    const s = setup(
+      (c) => (isPhrase(c) ? 'Sorry, I cannot.' : {}), {}, { shared: new Mem(), installId: 'pc', failures },
+    );
+    await s.ai.phrase!({ dealId: 'd1', items: points });
+    const kept = failures.lines.map((line) => [line.what, line.reply]);
+    expect(kept).toContainEqual(['unreadable reply', 'Sorry, I cannot.']);
+  });
+
   it('tags a gap by its item id and a finding by its finding id, and keeps each question under its id', async () => {
     const { calls, out } = await phrase(() => questions([permitId, FINDING]));
     expect(calls[0].prompt).toContain(

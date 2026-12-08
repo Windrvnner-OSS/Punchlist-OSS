@@ -992,6 +992,8 @@ export function nodeAi(o: AiOptions) {
     if (said && cut) keptRejection('rejected reply (cut off)', 'phrase', model, asked.raw, said);
     // a reply still naming an id it was not shown when its tries ran out brings nothing: the part fails (#1162)
     if (said) return { got: new Map<number, string>(), cut: false, why: refusedPhraseWhy(said) };
+    // prose that `complete` took as a reply, with no `items` in it, is kept as it came (empty ones, by `complete`)
+    if (!reply?.items && asked.raw.trim()) keptFailure('unreadable reply', 'phrase', unreadReply(model, asked.raw));
     const got = phraseGot(phraseEntries(reply, ids), cut);
     return { got, cut, why: got.size ? '' : phraseWhy(cut, reply) };
   }
