@@ -169,7 +169,7 @@ A person decides on an item in these ways:
 
 1. **Not loaded:** nothing is shown until all of these are loaded:
    - Items, decisions, questions, findings, and tombstones
-   - The list from the master checklist
+   - The lists from the master checklist that the deal draws on
    - The deal's `checklist()` result
 
    For each decided row, that result gives the fingerprint it read, its new documents, the state of each document source, the doubts, and the conversation results, all from one reading of the files. It is refreshed after every decision write.
