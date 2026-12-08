@@ -2,7 +2,7 @@ import type { Folder } from '../../src/domain/model';
 import type { ChecklistRow, DealProgress } from '../../src/ports';
 
 /** Simulates read counts once the mock first pass has produced checklist results. */
-export function mockProgress(dealId: string, folders: Folder[], rows: ChecklistRow[]): DealProgress {
+export function mockProgress(_dealId: string, folders: Folder[], rows: ChecklistRow[]): DealProgress {
   const passed = rows.length > 0;
   const count = (result: ChecklistRow['result']) => rows.filter((row) => row.result === result).length;
   // window.__copies = { [folder path]: n } says that n of a folder's files are copies of documents counted once
