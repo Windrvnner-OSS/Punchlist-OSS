@@ -7,7 +7,7 @@ import { MemoryFailures } from '../adapters/failures';
 import { tokensOf } from '../../src/backend/limits';
 import { control } from '../../src/control';
 import {
-  checkLines, deal, doc, itemsIn, Mem, OK, setup, val, type Call, expectAskedAgainNaming,
+  checkLines, deal, doc, itemsIn, recordsIn, Mem, OK, setup, val, type Call, expectAskedAgainNaming,
 } from './reviewKit';
 
 const PERMIT = 'The environmental permit for operation is in place';
@@ -35,7 +35,7 @@ async function firstPass(script: (c: Call, n: number) => unknown, more: Paramete
 describe('a check names checklist items by their ids (#1162)', () => {
   it('lists each item by its id, with its own words as written', async () => {
     const { s } = await firstPass((c) => settle(c, [permitId, roadId]));
-    expect(s.calls[0].prompt).toContain(`\n${permitId}: ${PERMIT}\n${roadId}: ${ROAD}\n`);
+    expect(recordsIn(s.calls[0].prompt).map((r) => [r.tag, r.text])).toEqual([[permitId, PERMIT], [roadId, ROAD]]);
     expect(s.calls[0].prompt).not.toMatch(/^I1: /m);
   });
 

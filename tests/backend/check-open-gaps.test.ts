@@ -4,7 +4,7 @@
 // passes, and gaps are not counted in it.
 import { it, expect } from 'vitest';
 import type { AiDocs } from '../../src/backend/ai';
-import { setup, doc, val, deal, Mem, itemsIn, OK, agentReads, type Call } from './reviewKit';
+import { setup, doc, val, deal, Mem, itemsIn, OK, agentReads, type Call, recordMatches } from './reviewKit';
 
 const rowsOf = async (s: ReturnType<typeof setup>) => val(await s.ai.checklist('d1'));
 const FA = doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement'] });
@@ -53,7 +53,7 @@ it('a gap keeps its search trail when the search for it again cannot be read', a
   let query = 'zeta insurance';
   const agent = (c: Call) => {
     if (/This is turn 1 of/.test(c.prompt)) {
-      ids = [...c.prompt.matchAll(/^(c\d+): /gm)].map((m) => m[1]);
+      ids = recordMatches(c.prompt).map((m) => m[1]);
       return { tool: 'find', query };
     }
     return { items: ids.map((id) => ({ id, result: 'gap', need: 'the zeta insurance policy' })) };
@@ -86,7 +86,7 @@ it('a gap keeps the searches of this check when its second search cannot be read
   let query = 'zeta insurance';
   const agent = (c: Call) => {
     if (/This is turn 1 of/.test(c.prompt)) {
-      ids = [...c.prompt.matchAll(/^(c\d+): /gm)].map((m) => m[1]);
+      ids = recordMatches(c.prompt).map((m) => m[1]);
       return { tool: 'find', query };
     }
     return { items: ids.map((id) => ({ id, result: 'gap', need: 'the zeta insurance policy' })) };

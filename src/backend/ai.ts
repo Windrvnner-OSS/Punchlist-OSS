@@ -128,7 +128,7 @@ import type {
 } from './agentKit';
 import { askInOrder } from './askInOrder';
 import type { ModelGate } from './modelGate';
-import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
+import { checkBatch, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
 import { treeKit } from './agentTreeKit';
 import {
@@ -153,7 +153,7 @@ import {
   type OwnReader, type Seen,
 } from './ownReads';
 import { retrier, type RetryOptions } from './retry';
-import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
+import { asData, asRecord, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
 import { scopeRule } from './partyScope';
 import { citedLabels, scopeVerdict, UNLABELED_REASONS } from './partyScopeVerdict';
@@ -3958,7 +3958,7 @@ export function nodeAi(o: AiOptions) {
       while (pending.length && rest.length) {
         let using = rest.slice(0, r.docs); const todo = pending;
         const replyEach = quick ? control.limits.glanceReplyTokens : control.limits.checkReplyTokens;
-        const inEach = tokensEach(todo.map(checkLine));
+        const inEach = tokensEach(todo.map((it) => asRecord(it.id, it.text)));
         const replyRoom = { out: replyEach, outLimit: outLimit(model) };
         const size = Math.min(r.items,
           partSize({ cap: todo.length, ...replyRoom, in: inEach, inLimit: inLimit(model) }));

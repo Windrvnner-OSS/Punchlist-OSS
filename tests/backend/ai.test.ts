@@ -7,7 +7,7 @@ import {
   flagIds, fixtureQuote, quoted, LOCKUP, LOCKUP_FLAG, numOf, tag, TWELVE, twelve,
   findingsWith, longFindingDetail as long, fittingFindingBody as fits, lockupChecklist as one, storedFindings,
 } from './aiKit';
-import { holdUntil } from './reviewKit';
+import { holdUntil, recordMatches } from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect } from 'vitest';
 
@@ -2325,7 +2325,7 @@ describe('the first pass', () => {
     expect(val(await s.ai.firstPass('d1'))).toEqual({ written: [], gaps: [], unsettled: [], marked: [] });
     // the check agent takes them four at a time
     const firstTurns = s.agentCalls.filter((c) => /This is turn 1 of/.test(c.prompt));
-    expect(firstTurns.map((c) => c.prompt.match(/^m\d+: /gm)!.length)).toEqual([4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1]);
+    expect(firstTurns.map((c) => c.prompt.match(/^BEGIN DOCUMENT TEXT m\d+$/gm)!.length)).toEqual([4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1]);
     // all 45 pass: the standard model sees only the sample (10 percent of them, at least 5, as shipped)
     expect(s.calls.map((c) => itemsIn(c).length)).toEqual([5]);
     expect(asked).toEqual([{ id: 'd1', name: 'Project Proseware', product: '', sector: '' }]);                                                        // a deal with no product or sector set says so, as empty words
@@ -2739,7 +2739,7 @@ describe('when something changes', () => {
     // the agent of a re-check reads the waiver when it is there, and answers; the fast model never says what the arrivals affect
     const agent = (c: Call) => {
       if (!/raised on the deal earlier/.test(c.prompt)) return base(c);
-      const id = /^(f_\w+): /m.exec(c.prompt)![1];
+      const id = recordMatches(c.prompt)[0][1];
       const waiver = recs.d1.find((r) => r.name === WAIVER);
       const read = { tool: 'read', docs: waiver ? [roomPath(waiver)] : [] };
       return /This is turn 1 of/.test(c.prompt) ? read : { items: [{ id, result: 'ok' }] };
@@ -3179,7 +3179,7 @@ describe('documents and runners together, on a real folder', () => {
       if (isAgentAsk(call)) {   // the agent reads the agreement and the term sheet, and cites both for each item
         if (/This is turn 1 of/.test(call.prompt)) {
           // a later turn does not list them again
-          asked = ['b1', 's1'].filter((id) => new RegExp(`^${id}: `, 'm').test(call.prompt));
+          asked = ['b1', 's1'].filter((id) => recordMatches(call.prompt).some((m) => m[1] === id));
           return JSON.stringify({ tool: 'read', docs: ['vdr/01 Finance/Credit Agreement.pdf', 'vdr/01 Finance/Term sheet.pdf'] });
         }
         const quote = 'As the item requires.';

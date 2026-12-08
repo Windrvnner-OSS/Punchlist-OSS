@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, Mem, checkLines, agentReads, type Call, OK,
+import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, recordsIn, Mem, checkLines, agentReads, type Call, OK,
   nth, heardAs } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -170,7 +170,7 @@ describe('what is recorded and shown as checked', () => {
     // the agent of the re-check reads the scanned notice when it is there
     const agent = (c: Call) => {
       if (!/raised on the deal earlier/.test(c.prompt)) return usual(c);
-      const id = /^(f_\w+): /m.exec(c.prompt)![1];
+      const id = recordsIn(c.prompt)[0].tag;
       return /This is turn 1 of/.test(c.prompt) ? { tool: 'read', docs: [notice] } : { items: [{ id, result: 'ok' }] };
     };
     const s = setup(okAll, recs, { agent, checklist: () => LIST, verify: (c) => ({ stands: c.files.some((f) => f.name.includes('Notice')) }).stands ? { stands: false } : (c.model === 'fast' ? { stands: true } : { stands: true }),

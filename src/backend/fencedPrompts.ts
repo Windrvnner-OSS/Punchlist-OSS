@@ -1,10 +1,9 @@
 import { WORKSTREAMS } from '../domain/model';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sharedLists } from './affectsText';
-import { checkLine } from './agentCheck';
 import { SENTENCE_CITATIONS } from './agentPrompts';
 import type { ChangeList } from './convert';
-import { asData, asStableData } from './documentData';
+import { asData, asRecords, asStableData, ID_ON_MARKERS } from './documentData';
 import { AI_DRAFTED } from './qaRow';
 
 export const withoutMarks = (text: string, space = '') => text.replace(/\s*\[(?:\d+|absent)\]/g, space);
@@ -54,8 +53,8 @@ export function checkPrompt(
   const shape = `Reply as JSON: {"items": [{"id": "its id", "result": "ok"${okShape}}, `
     + '{"id": "its id", "result": "finding", "title": "…", "workstream": "…", "body": ["…"], "sources": [...]}, '
     + '{"id": "its id", "result": "more", "need": "…"}]}';
-  const asked = asData(items.map(checkLine).join('\n'));
-  return `Documents:\n${listing}\n\nCheck each of these checklist items, each with its id, against the documents:\n`
+  const asked = asRecords(items);
+  return `Documents:\n${listing}\n\nCheck each of these checklist items against the documents. ${ID_ON_MARKERS}\n`
     + `${asked}\n\n`
     + `${LATEST_VERSION}\n\n`
     + `Give each item one "result":\n"ok" when the documents satisfy it.${where}\n${finding}\n${more}\n${shape}`

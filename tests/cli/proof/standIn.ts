@@ -14,13 +14,14 @@ const listedDocs = (c: Call) => [...c.prompt.matchAll(new RegExp(`^(${DOC})(?: \
 const refOf = (c: Call, name: string) => (listedDocs(c).find((d) => d.name.includes(name)) ?? listedDocs(c)[0])?.id;
 
 const itemsOfCheck = (c: Call) => {
-  const head = 'Check each of these checklist items, each with its id, against the documents:\n';
+  const head = 'Check each of these checklist items against the documents.';
   if (!c.prompt.includes(head)) return [];
   const asked = c.prompt.split(head)[1].split('\n\nGive each item one')[0];
-  return [...asked.matchAll(/^(\S+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
+  return [...asked.matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n(.*)\nEND DOCUMENT TEXT \1$/gm)].map((m) => ({ id: m[1], text: m[2] }));
 };
 const itemsOfAgent = (c: Call) =>
-  [...c.prompt.split('\n\n').slice(1, 2)[0].matchAll(/^(\S+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
+  [...c.prompt.split('\n\n').slice(1, 2)[0].matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n(.*)\nEND DOCUMENT TEXT \1$/gm)]
+    .map((m) => ({ id: m[1], text: m[2] }));
 
 const agentState = () => ({ items: [] as ReturnType<typeof itemsOfAgent>, reading: false, visited: new Set<string>() });
 const checkRun = agentState();

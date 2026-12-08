@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { itemId } from '../../src/domain/checklist';
 import { dealList } from './dealList';
 import { paths } from './fixtures/relecloudRoom';
-import { type Call, checkLines, clock, deal, doc, itemsIn, Mem, nth, OK, setup, val } from './reviewKit';
+import { type Call, checkLines, clock, deal, doc, itemsIn, Mem, nth, OK, setup, val, recordMatches } from './reviewKit';
 
 const agreement = doc(1, 'Credit Agreement.pdf');
 const singleItem = [{ id: 'c1', text: 'A credit agreement is in place' }];
@@ -117,7 +117,7 @@ it.each([true, false])('requires sources after a first-pass rerun (one model: %s
   expect(quickLooks.length).toBeGreaterThan(0);
   const agentItems = run.agentCalls.slice(agentCallCount)
     .filter(({ prompt }) => prompt.includes('This is turn 1 of'))
-    .flatMap(({ prompt }) => [...prompt.matchAll(/^(c\d+): /gm)].map((match) => match[1]));
+    .flatMap(({ prompt }) => recordMatches(prompt).map((match) => match[1]));
   expect(agentItems.sort()).toEqual([...addedIds].sort());
 
   // Check the written passes before a sampled full check can replace their citations.

@@ -2,7 +2,7 @@
 // A draft reads what the check agent chooses to read, plus what it must have; no document is picked for it by
 // shared words, by a shortlist, or by a fast-model pick.
 import { describe, it, expect } from 'vitest';
-import { setup, val, doc, deal, finding, agentFinds, sentNames, type Call } from './reviewKit';
+import { setup, val, doc, deal, finding, agentFinds, recordsIn, sentNames, type Call } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { roomPath } from '../../src/backend/roomPath';
 import { fencedPattern } from './fence';
@@ -216,7 +216,7 @@ describe('a draft whose agent cannot search', () => {
     const recs = { d1: [CREDIT, NOTICE] };
     const nothing = (c: Call) => {
       if (!isFind(c)) return agentFinds(recs, [[CREDIT]])(c);
-      const [id] = [...c.prompt.matchAll(/^(\S+): /gm)].map((m) => m[1]);
+      const [id] = recordsIn(c.prompt).map((m) => m.tag);
       return { items: [{ id, result: 'gap' }] };
     };
     const s = setup(() => ({ status: 'none' }), recs, { agent: nothing });

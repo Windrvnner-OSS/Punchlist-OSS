@@ -10,6 +10,7 @@ import { memRepo, Mem } from '../adapters/memRepo';
 import type { Repository } from '../../src/ports';
 import type { DocRecord } from '../../src/backend/documents';
 import { roomPath } from '../../src/backend/roomPath';
+import { ID_ON_MARKERS } from '../../src/backend/documentData';
 
 export { Mem };
 /** A disk that fills part way through a write: `tear` keeps that many characters of the next append, then throws. */
@@ -92,7 +93,15 @@ export function affectedAs(c: { prompt: string }, ...pairs: string[]) {
 }
 export const isVerifyAsk = (c: { prompt: string }) => c.prompt.includes('does it still stand as written?') || c.prompt.includes('does it stay closed?');
 /** the words that head the items of a check prompt */
-const CHECK_ITEMS = 'Check each of these checklist items, each with its id, against the documents:\n';
+const CHECK_ITEMS = `Check each of these checklist items against the documents. ${ID_ON_MARKERS}\n`;
+/** the items of a prompt's `asRecords` blocks, each by the id on its marker lines (#1162), and its words */
+/** the same records as `[whole, id, text]` rows, for stand-ins that read them like regex matches */
+export const recordMatches = (text: string) => recordsIn(text).map((m) => [m.text, m.tag, m.text]);
+const RANDOM_CODE = /^[0-9a-f-]{32,36}$/;
+export const recordsIn = (text: string) =>
+  [...text.matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n(.*)\nEND DOCUMENT TEXT \1$/gm)]
+    .filter((m) => !RANDOM_CODE.test(m[1])) // a block of other data (the deal parties) is fenced by a random code
+    .map((m) => ({ tag: m[1], text: m[2] }));
 export const isDescribeAsk = (c: { prompt: string }) => c.prompt.startsWith('Describe the document ');
 export const isHearAsk = (c: { prompt: string }) => c.prompt.includes('Which findings could a response change?');
 /**
@@ -114,7 +123,7 @@ export const OK = (c: Call): { result: string; where?: object[] } => {
 export const itemsIn = (c: Call) => {
   if (!c.prompt.includes(CHECK_ITEMS)) return [];
   const asked = c.prompt.split(CHECK_ITEMS)[1].split('\n\nGive each item one')[0];
-  return [...asked.matchAll(/^(\S+): (.*)$/gm)].map((m) => ({ tag: m[1], text: m[2] }));
+  return recordsIn(asked);
 };
 /** the items a search asks about, each by its id (#1162), and its words */
 export const queriedIn = (c: { prompt: string }) =>
@@ -169,7 +178,7 @@ export const agentFinds = (recs: Record<string, DocRecord[]>, turns: DocRecord[]
     if (/This is turn 1 of/.test(c.prompt)) {
       return { tool: 'read', docs: turns[Math.min(finds++, turns.length - 1)].map((r) => roomPath(r)) };
     }
-    const [id] = [...c.prompt.matchAll(/^(\S+): /gm)].map((m) => m[1]);
+    const [{ tag: id }] = recordsIn(c.prompt);
     return { items: [{ id, result: 'ok' }] };
   };
 };
@@ -197,7 +206,7 @@ export function runKeyOf(): (c: Call) => string {
 }
 /** the items a check agent's first turn lists, by id */
 const itemsOfAgentAsk = (c: Call): AskedItem[] =>
-  [...(c.prompt.split('\n\n')[1] ?? '').matchAll(/^(\S+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
+  recordsIn(c.prompt).map((m) => ({ id: m.tag, text: m.text }));
 /** an item as the check agent is asked about it */
 type AskedItem = { id: string; text: string };
 /**

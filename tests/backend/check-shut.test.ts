@@ -4,7 +4,7 @@
 // rest are checked. A folder that does not answer (a drive that dropped) holds back only the items that need its file.
 import { quotedPage } from './citedReplyKit';
 import { describe, it, expect, vi } from 'vitest';
-import { setup, doc, val, deal, Mem, OK, LISTED_ID, runState, type Call } from './reviewKit';
+import { setup, doc, val, deal, Mem, OK, LISTED_ID, runState, type Call, recordMatches } from './reviewKit';
 import type { AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
 import type { LinkRead } from '../../src/backend/familyLinks';
@@ -35,7 +35,7 @@ function agentOf(want: (text: string) => string[], DOCS: DocRecord[], onAnswer?:
   /** a wanted document by its whole path: a document is read by id or path, never by name */
   const pathOf = (name: string) => roomPath(DOCS.find((r) => r.name === name)!);
   const itemsOf = runState((c: Call) => /This is turn 1 of/.test(c.prompt)
-    ? [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] })) : undefined);
+    ? recordMatches(c.prompt).map((m) => ({ id: m[1], text: m[2] })) : undefined);
   return (c: Call) => {
     const turn = +/This is turn (\d+) of/.exec(c.prompt)![1];
     const items = itemsOf(c)!;
@@ -75,7 +75,7 @@ function kit(DOCS: DocRecord[], items: string[], want: (text: string) => string[
       .map((id) => [id, folder(id)])),
   };
   // the standard model settles each item on the document its first word names
-  const script = (c: Call) => ({ items: [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => {
+  const script = (c: Call) => ({ items: recordMatches(c.prompt).map((m) => {
     const id = new RegExp(`^(${LISTED_ID}): (?:.*/)?${m[2].split(' ')[0]}\\.`, 'm').exec(c.prompt)?.[1];
     const where = [{ doc: id, page: 1, quote: 'As the item requires.' }];
     return { id: m[1], ...(id ? { result: 'ok', where } : OK(c)) };
@@ -174,7 +174,7 @@ describe('a check while a folder may not be opened by this person', () => {
       ['c6', 'satisfied'],
     ]);
     const runs = s.agentCalls.filter((c) => /This is turn 1 of/.test(c.prompt))
-      .map((c) => [...c.prompt.matchAll(/^(c\d+): /gm)].map((m) => m[1]).join(' '));
+      .map((c) => recordMatches(c.prompt).map((m) => m[1]).join(' '));
     expect(runs).toEqual(['c1 c2 c3 c4', 'c5 c6', 'c2']);
     setting.atOnce = 4;
   });
@@ -204,7 +204,7 @@ describe('a check while a folder may not be opened by this person', () => {
       ['c6', 'satisfied'],
     ]);
     const runs = s.agentCalls.filter((c) => /This is turn 1 of/.test(c.prompt))
-      .map((c) => [...c.prompt.matchAll(/^(c\d+): /gm)].map((m) => m[1]).join(' '));
+      .map((c) => recordMatches(c.prompt).map((m) => m[1]).join(' '));
     expect(runs).toEqual(['c1 c2 c3 c4', 'c5 c6', 'c2']);
   });
 });

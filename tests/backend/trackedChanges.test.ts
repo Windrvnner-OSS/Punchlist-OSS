@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { roomPath } from '../../src/backend/roomPath';
 import { tooLong, withFewerChanges, type ChangeShare } from '../../src/backend/limits';
 import {
-  setup, doc, deal, finding, itemsIn, OK, val, ask, sentNames, clauseChanges, wasLines, isVerifyAsk, affectedAs,
+  setup, doc, deal, finding, itemsIn, recordsIn, OK, val, ask, sentNames, clauseChanges, wasLines, isVerifyAsk, affectedAs,
   type Call,
 } from './reviewKit';
 
@@ -183,7 +183,7 @@ describe('a draft whose request is refused as too long later in a run', () => {
         const names = finds++ === 0 ? [DRAFT, FA, memo] : [letter];
         return { tool: 'read', docs: names.map((r) => roomPath(r)) };
       }
-      const [id] = [...c.prompt.matchAll(/^(\S+): /gm)].map((m) => m[1]);
+      const [id] = recordsIn(c.prompt).map((m) => m.tag);
       return { items: [{ id, result: 'ok' }] };
     };
     const s = setup(reads, { d1: [DRAFT, FA, memo, letter] },

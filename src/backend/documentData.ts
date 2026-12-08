@@ -35,6 +35,21 @@ export function asStableData(text: string): string {
   return `BEGIN DOCUMENT TEXT ${code}\n${text}\nEND DOCUMENT TEXT ${code}`;
 }
 
+/**
+ * An item's text fenced by the item's own id: the id is the code on both marker lines, so a model sees one id for the
+ * item. The id is the app's record id, which the text inside cannot contain (a hash of it, or assigned by the app).
+ */
+export function asRecord(id: string, text: string): string {
+  return `BEGIN DOCUMENT TEXT ${id}\n${text}\nEND DOCUMENT TEXT ${id}`;
+}
+
+/** Items one after another, each fenced by its id (`asRecord`). */
+export const asRecords = (items: readonly { id: string; text: string }[]): string =>
+  items.map((item) => asRecord(item.id, item.text)).join('\n');
+
+/** Said wherever items are listed by `asRecords`, so the id is named once, where it is. */
+export const ID_ON_MARKERS = 'Each item sits between a begin line and an end line, and its id is the code at the end of both.';
+
 /** A text document as a connector puts it in a message: fenced as data, unless it is the person's conversation. */
 export function documentText(name: string, text: string, transcript?: boolean): string {
   const label = `Document "${name}"`;

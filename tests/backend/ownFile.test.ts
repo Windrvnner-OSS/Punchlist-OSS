@@ -12,7 +12,7 @@ import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
-import { Mem, Tearing } from './reviewKit';
+import { Mem, Tearing, recordsIn } from './reviewKit';
 
 class Refusing extends Mem { refuse = false; append(n: string, t: string) { if (this.refuse) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); super.append(n, t); } }
 
@@ -43,7 +43,7 @@ describe('own files', () => {
     const isCheck = (c: { prompt: string }) => c.prompt.includes('Check each of these');
     // the check agent, which has no document to cite, says the item is a gap
     const isAgent = (c: { system?: string }) => !!c.system?.includes('You are checking a batch');
-    const gap = (c: { prompt: string }) => ({ items: [{ id: /^(\S+): The model is audited/m.exec(c.prompt)![1], result: 'gap' }] });
+    const gap = (c: { prompt: string }) => ({ items: [{ id: recordsIn(c.prompt).find((m) => m.text.startsWith("The model is audited"))!.tag, result: 'gap' }] });
     const svc = new StandInService((c) => JSON.stringify(isAgent(c) ? gap(c) : isCheck(c) ? more : {}));
     const docs: AiDocs = {
       attachedRoom: () => 'Attachments',
