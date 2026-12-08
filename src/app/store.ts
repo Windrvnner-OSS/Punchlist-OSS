@@ -707,7 +707,10 @@ export class Store {
       writes: [{ kind: 'op', id: failed.id, data: failed, expectedRev: revision }],
     }));
     if (saved.ok) return failed;
-    const read = await this.readJournalOperation(failed.id).catch((error) => { noted(error, 'reading a journal operation'); return null; });
+    const read = await this.readJournalOperation(failed.id).catch((error) => {
+      noted(error, 'reading a journal operation');
+      return null;
+    });
     const current = read?.ok ? read.value?.operation : undefined;
     if (current?.state === 'failed' || current?.state === 'succeeded' || current?.state === 'discarded') return current;
     return this.interruptWrite(failed);
@@ -850,7 +853,10 @@ export class Store {
     let waits = false;
     // #2009: an effect ends when the host stops (hostStopRuns.ts)
     const pending = effectRun(this.stopping, () => this.live(async () => {
-      waits = await this.runEffect(effect, opId, onEffect).catch((error) => { noted(error, 'running an effect'); return false; });
+      waits = await this.runEffect(effect, opId, onEffect).catch((error) => {
+        noted(error, 'running an effect');
+        return false;
+      });
     })).finally(() => {
       this.effects.delete(opId);
       if (!waits) {
@@ -1305,7 +1311,10 @@ export class Store {
   }
 
   private async confirmCrashedWrite(failed: Operation) {
-    const read = await this.readJournalOperation(failed.id).catch((error) => { noted(error, 'reading a journal operation'); return null; });
+    const read = await this.readJournalOperation(failed.id).catch((error) => {
+      noted(error, 'reading a journal operation');
+      return null;
+    });
     if (!read?.ok || !read.value) return this.interruptWrite(failed);
     const { operation, revision } = read.value;
     return operation.state === 'pending' ? this.settleFailedWrite(failed, revision) : operation;

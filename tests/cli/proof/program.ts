@@ -78,7 +78,9 @@ export async function stopHostsUnder(folder: string) {
     const match = `$_.CommandLine -like '*${folder}*' -and $_.ProcessId -ne $PID`;
     const kill = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
     const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ${kill}`;
-    await execute('powershell', ['-NoProfile', '-Command', command]).catch((error) => noted(error, 'a failure this test lets happen'));
+    await execute('powershell', ['-NoProfile', '-Command', command]).catch((error) =>
+      noted(error, 'a failure this test lets happen'),
+    );
     return;
   }
   await execute('pkill', ['-f', folder]).catch((error) => noted(error, 'a failure this test lets happen'));

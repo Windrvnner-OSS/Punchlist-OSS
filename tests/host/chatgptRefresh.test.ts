@@ -101,7 +101,13 @@ describe('renewing a ChatGPT account sign-in', () => {
       () => ({ status: 503, body: { error: 'invalid_grant' } }),
       () => refreshed('refresh-1'),
     );
-    const result = run().then((credential) => credential.token, (error) => { noted(error, 'a refresh that fails'); return 'failed'; });
+    const result = run().then(
+      (credential) => credential.token,
+      (error) => {
+        noted(error, 'a refresh that fails');
+        return 'failed';
+      },
+    );
     for (const [wait, requests] of [[0, 1], [99, 1], [1, 2], [199, 2], [1, 3]]) {
       await vi.advanceTimersByTimeAsync(wait);
       expect(s.tokenBodies.map((body) => body.get('refresh_token'))).toEqual(Array(requests).fill('refresh-0'));

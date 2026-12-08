@@ -103,7 +103,7 @@ export async function oauthSignIn(o: OAuthOptions, io: BrowserSignIn): Promise<C
   const reply = await exchange(io.fetch ?? fetch, o.token, io.signal, form);
   const said = await reply.text();
   if (!reply.ok) {
-    throw refusedRequest('The identity provider refused the authorization code', reply.status, said, [code]);
+    throw refusedRequest('The identity provider refused the authorization code', reply.status, said, [code, verifier]);
   }
   const result = JSON.parse(said) as { access_token?: unknown; expires_in?: unknown; token_type?: unknown };
   // Microsoft Entra can return the lifetime in seconds as a JSON string.

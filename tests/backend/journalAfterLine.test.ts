@@ -164,7 +164,9 @@ describe('the journal entry that travels with a change', () => {
       poweredOff = true;
       throw new Error('power lost');
     };
-    await repo.transaction(edit('q5', 'changed', 'op1', 1)).catch((error) => noted(error, 'a failure this test lets happen'));
+    await repo
+      .transaction(edit('q5', 'changed', 'op1', 1))
+      .catch((error) => noted(error, 'a failure this test lets happen'));
     Object.assign(d.local, working);
     expect(d.local.files.get(name)!.length).toBeGreaterThan(was.length);
     const again = memRepo(clock, d);

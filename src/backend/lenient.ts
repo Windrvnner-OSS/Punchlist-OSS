@@ -16,7 +16,8 @@ export const isObject = (x: unknown): x is Record<string, unknown> => !!x && typ
 /** JSON as written, or as repaired; undefined when neither can be read */
 function parse(text: string): unknown {
   try { return JSON.parse(text); } catch (error) { expected(error, SyntaxError); /* try it repaired */ }
-  try { return JSON.parse(jsonrepair(text)); } catch (error) { noted(error, 'reading the repaired text'); return undefined; }
+  try { return JSON.parse(jsonrepair(text)); }
+  catch (error) { noted(error, 'reading the repaired text'); return undefined; }
 }
 
 /** every stretch of the reply that opens with `{` and closes at its own level, in order; quotes inside strings are respected */

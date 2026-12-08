@@ -58,7 +58,14 @@ function pc(root: string, o: { bad?: () => string[]; usable?: (f: string) => str
     },
   });
   keepers.push(keeper);
-  const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(local, 'settings.json'), 'utf8')).sharedFolder as string; } catch (error) { noted(error, 'a failure this test lets happen'); return null; } };
+  const saved = () => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(local, 'settings.json'), 'utf8')).sharedFolder as string;
+    } catch (error) {
+      noted(error, 'a failure this test lets happen');
+      return null;
+    }
+  };
   return { keeper, local, served, saved };
 }
 /** save a deal through the backend running now, and report whether it was saved */

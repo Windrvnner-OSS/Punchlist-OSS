@@ -71,7 +71,13 @@ it('does not let background indexing wait for its caller’s replacement credent
   const { root, vdr } = room();
   const outcome = deferred<string>();
   const { docs } = pc(root, 'office', undefined, { onIndexed: () => {
-    void holder.get().then(() => outcome.resolve('signed in'), (error) => { noted(error, 'a sign-in that ends'); outcome.resolve('signed out'); });
+    void holder.get().then(
+      () => outcome.resolve('signed in'),
+      (error) => {
+        noted(error, 'a sign-in that ends');
+        outcome.resolve('signed out');
+      },
+    );
   } });
   try {
     await holder.withRequest(new AbortController().signal, async () => {

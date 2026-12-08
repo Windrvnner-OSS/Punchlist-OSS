@@ -234,7 +234,7 @@ export const withoutSignInRequest = <T,>(run: () => T): T =>
 
 /** Starts background work outside any sign-in wait and keeps it in `pending` until it settles. */
 export function trackBackground(pending: Set<Promise<unknown>>, go: () => Promise<unknown>) {
-  const work = withoutSignInRequest(go).catch((error: unknown) => noted(error, 'Background work failed'));
+  const work = withoutSignInRequest(go).catch((error: unknown) => noted(error, 'finishing background work'));
   pending.add(work);
   void work.finally(() => pending.delete(work));
 }

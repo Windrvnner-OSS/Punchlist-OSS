@@ -75,7 +75,9 @@ async function describeGroup(port: DescriptionPort, dealId: string, group: strin
     const stopped = outcomes.find((outcome) => outcome.status === 'rejected');
     if (stopped) throw stopped.reason;
   } finally {
-    if (port.shared()) await port.release(dealId, todo.map(descriptionClaim)).catch((error) => noted(error, 'releasing description claims'));
+    if (port.shared())
+      await port.release(dealId, todo.map(descriptionClaim))
+      .catch((error) => noted(error, 'releasing description claims'));
   }
 }
 

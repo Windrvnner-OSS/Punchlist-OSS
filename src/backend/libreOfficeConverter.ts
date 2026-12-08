@@ -40,7 +40,8 @@ function run(cmd: string, args: string[], timeoutMs: number): Promise<void> {
     const errors = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-')), 'stderr.txt');
     const errorFd = fs.openSync(errors, 'w');
     const said = () => {
-      try { return fs.readFileSync(errors, 'utf8').trim(); } catch (error) { noted(error, 'reading the LibreOffice error file'); return ''; } finally {
+      try { return fs.readFileSync(errors, 'utf8').trim(); }
+      catch (error) { noted(error, 'reading the LibreOffice error file'); return ''; } finally {
         fs.rmSync(path.dirname(errors), { recursive: true, force: true });   // `force` ignores a folder already gone
       }
     };
@@ -306,7 +307,10 @@ async function runMacroJob(
     fs.rmSync(done, { force: true });
     try {
       fs.rmSync(copy, { force: true });
-    } catch (error) { noted(error, 'removing a copied file'); /* a stopping LibreOffice can still hold the copy; the next run removes it */ }
+    } catch (error) {
+      noted(error, 'removing a copied file');
+      // a stopping LibreOffice can still hold the copy; the next run removes it
+    }
   }
   return readNote(note);
 }

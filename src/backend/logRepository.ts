@@ -315,7 +315,13 @@ export class LogRepository implements Repository {
     // (which names its shared folder) each folder's install id has a journal file of its own, so a change of folder moves
     // nothing, and no step of one can lose Undo.
     this.ops = new Journal(o.journal ?? o.local, this.clock, o.place ? `ops-${id}.json` : 'ops.json');
-    if (o.inTouch) try { const t = JSON.parse(o.local.read('touch.json') ?? '{}'); if (typeof t?.outSince === 'string') this.outSince = t.outSince; } catch (error) { noted(error, 'reading touch.json'); /* in touch, as far as is known */ }
+    if (o.inTouch)
+      try {
+        const t = JSON.parse(o.local.read('touch.json') ?? '{}');
+        if (typeof t?.outSince === 'string') this.outSince = t.outSince;
+      } catch (error) {
+        noted(error, 'reading touch.json'); /* in touch, as far as is known */
+      }
     this.restore();
     // The journal entries left pending by the last run whose change is in this PC's own copy: the action was cut off after its
     // line was written and before its entry was settled (the line is put back in the shared folder from that copy just above).
@@ -338,7 +344,18 @@ export class LogRepository implements Repository {
     this.readScope(GLOBAL);
     // except a file under this PC's own id that is not as it was kept here: another PC copied from this one may be writing in
     // it, and that must be found before this one writes anything. One that matches its copy holds nothing new.
-    try { for (const n of o.shared.list()) if (n.startsWith(own) && CHANGE_FILE.test(n) && !this.isRead(this.scopeOf(n)) && o.shared.size(n) !== o.local.size(n)) this.readFiles([n], new Set()); } catch (error) { noted(error, 'looking at the shared changes'); /* looked at again when the deal is read */ }
+    try {
+      for (const n of o.shared.list())
+        if (
+          n.startsWith(own) &&
+          CHANGE_FILE.test(n) &&
+          !this.isRead(this.scopeOf(n)) &&
+          o.shared.size(n) !== o.local.size(n)
+        )
+          this.readFiles([n], new Set());
+    } catch (error) {
+      noted(error, 'looking at the shared changes'); /* looked at again when the deal is read */
+    }
     this.lastSync = JSON.stringify(this.syncNow());
     this.nextStep();
   }
@@ -479,7 +496,8 @@ export class LogRepository implements Repository {
     for (const r of read) if (r?.damaged) { try { this.keepAside(r.name, r.text); } catch (e) { if (r.name !== SPARE || whole?.name !== INSTALL) throw e; } }
     if (whole) return { saved: whole.saved, lost: false, texts };
     // neither there, or nothing whole in either and no change files kept here (cut off at the very first write): a new install
-    const kept = () => { try { return o.local.list().some((n) => CHANGE_FILE.test(n)); } catch (error) { noted(error, 'listing the local change files'); return true; } };
+    const kept = () => { try { return o.local.list().some((n) => CHANGE_FILE.test(n)); }
+    catch (error) { noted(error, 'listing the local change files'); return true; } };
     if (!read.some((r) => r && Object.keys(r.saved).length) && !kept()) return { saved: {}, lost: false, texts };
     // neither is whole: what is whole in one of them, install.json first, so that its ids and folders are never mixed with
     // the other's (which may be a write behind); the machine, the same in both, from either
@@ -519,7 +537,15 @@ export class LogRepository implements Repository {
     const o = this.o;
     const not = new Set([...Object.entries(saved.ids ?? {}).filter(([p]) => p !== o.place).map(([, i]) => i), ...Object.values(saved.lastIds ?? {}), ...(saved.place && saved.place !== o.place && saved.id ? [saved.id] : [])]);
     // with a named folder, only an id recorded for it (place-<id>.json): its files and lines cannot tell a copy of the folder from it
-    const mine = (i: string) => { if (!o.place) return true; try { return JSON.parse(o.local.read(`place-${i}.json`) ?? 'null')?.place === o.place; } catch (error) { noted(error, 'reading a place note'); return false; } };
+    const mine = (i: string) => {
+      if (!o.place) return true;
+      try {
+        return JSON.parse(o.local.read(`place-${i}.json`) ?? 'null')?.place === o.place;
+      } catch (error) {
+        noted(error, 'reading a place note');
+        return false;
+      }
+    };
     const kept = new Map<string, string[]>(); for (const n of o.local.list()) { const i = idOfFile(n); if (i && !not.has(i)) kept.set(i, [...(kept.get(i) ?? []), n]); }
     for (const i of [...kept.keys()]) if (!mine(i)) kept.delete(i);
     if (!kept.size) return null;
@@ -622,9 +648,15 @@ export class LogRepository implements Repository {
           if (!name.startsWith(`changes-${previous}-`) || !CHANGE_FILE.test(name)) continue;
           try {
             for (const raw of wholeLines(this.o.shared.read(name) ?? '')) take(raw, previous);
-          } catch (error) { noted(error, 'reading a shared change file'); /* An unavailable file leaves its operations pending. */ }
+          } catch (error) {
+            noted(error, 'reading a shared change file'); /* An unavailable file leaves its operations pending. */
+          }
         }
-      } catch (error) { noted(error, 'listing the shared changes'); /* An unavailable folder leaves its operations pending. */ }
+      }
+      catch (error) {
+        noted(error, 'listing the shared changes');
+        // An unavailable folder leaves its operations pending.
+      }
     }
     this.ops.landed([...written]);
   }
@@ -636,7 +668,15 @@ export class LogRepository implements Repository {
    */
   private restore() {
     const own = `changes-${this.id}-`;
-    let names: string[] = []; try { names = this.o.local.list().filter((n) => CHANGE_FILE.test(n) && (n.startsWith(own) || this.o.shared.size(n) >= 0)); } catch (error) { noted(error, 'listing the local change files'); return; }
+    let names: string[] = [];
+    try {
+      names = this.o.local.list().filter(
+        (n) => CHANGE_FILE.test(n) && (n.startsWith(own) || this.o.shared.size(n) >= 0),
+      );
+    } catch (error) {
+      noted(error, 'listing the local change files');
+      return;
+    }
     for (const name of names) this.changes.heal(this.o.shared, name, true);
   }
   /**
@@ -648,7 +688,8 @@ export class LogRepository implements Repository {
     // the next start takes the new id, and this one's undo journal with it
     if (this.o.place) this.lastIds[this.o.place] = this.id;
     this.keepPlaceRecord(this.id, true);
-    try { this.keepInstall(JSON.stringify(this.install((this.o.newId ?? (() => globalThis.crypto.randomUUID()))()))); } catch (error) { noted(error, 'making the install id'); /* the check runs again at the next start */ }
+    try { this.keepInstall(JSON.stringify(this.install((this.o.newId ?? (() => globalThis.crypto.randomUUID()))()))); }
+    catch (error) { noted(error, 'making the install id'); /* the check runs again at the next start */ }
   }
   /** Notify watchers of a write outside the Store, such as a finding from the first pass. */
   announce(kind: RecordKind, id: string) { for (const w of this.watchers) w({ kind, id }); }
@@ -783,9 +824,16 @@ export class LogRepository implements Repository {
   private lookAtTouch() {
     const take = (inTouch: boolean) => {
       const next = inTouch ? null : this.outSince ?? this.clock(); if (next === this.outSince) return;
-      this.outSince = next; try { this.o.local.write('touch.json', JSON.stringify({ outSince: next })); } catch (error) { noted(error, 'saving touch.json'); /* kept for this run only */ }
+      this.outSince = next; try { this.o.local.write('touch.json', JSON.stringify({ outSince: next })); }
+      catch (error) { noted(error, 'saving touch.json'); /* kept for this run only */ }
     };
-    try { const r = this.o.inTouch?.(); if (typeof r === 'boolean') take(r); else void r?.then(take, (error) => noted(error, 'asking whether this PC is in touch')); } catch (error) { noted(error, 'asking whether this PC is in touch'); /* taken as unchanged */ }
+    try {
+      const r = this.o.inTouch?.();
+      if (typeof r === 'boolean') take(r);
+      else void r?.then(take, (error) => noted(error, 'asking whether this PC is in touch'));
+    } catch (error) {
+      noted(error, 'asking whether this PC is in touch'); /* taken as unchanged */
+    }
   }
 
   private syncNow(): SyncState {
@@ -1271,7 +1319,10 @@ export class LogRepository implements Repository {
   /** Use the confirmed change line if the journal cannot take its receipt yet (#565). */
   private async noteAppendedOperation(tx: Transaction, id: string | undefined, revs: Record<string, number>) {
     const writes = tx.writes.map((write) => this.withImportResultRevisions(write, id, revs));
-    const saved = await this.ops.transaction({ ...tx, writes }).catch((error) => { noted(error, 'saving a confirmed operation'); return null; });
+    const saved = await this.ops.transaction({ ...tx, writes }).catch((error) => {
+      noted(error, 'saving a confirmed operation');
+      return null;
+    });
     if (saved?.ok) Object.assign(revs, saved.value);
     // The Store will try the journal again with its complete result and Undo data.
     else if (id) this.ops.landed([id], false);

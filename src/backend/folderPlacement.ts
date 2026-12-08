@@ -100,7 +100,8 @@ function readRules(local: PlacementOptions['local']): Rule[] {
 
 export function folderPlacement({ local, folders, home, here, same }: PlacementOptions) {
   let places: Placements = {};
-  try { places = JSON.parse(local.read('folders.json') ?? '{}'); } catch (error) { noted(error, 'reading the folder places'); /* none set */ }
+  try { places = JSON.parse(local.read('folders.json') ?? '{}'); }
+  catch (error) { noted(error, 'reading the folder places'); /* none set */ }
   let rules = readRules(local);
   const localOf = (dealId: string, folder: string) => places[dealId]?.[folder] ?? folder;
   const savePlaces = () => local.write('folders.json', JSON.stringify(places));

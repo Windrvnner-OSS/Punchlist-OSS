@@ -37,17 +37,25 @@ export const whenSettled = (promise: Promise<unknown>): Promise<void> =>
  * Returns when `error` is the kind the caller expects: its `code` is one of `kinds`, or it is an instance of a class in
  * `kinds` (for example a missing file, or a tolerated bad JSON text). Any other error is thrown again unchanged.
  */
-export function expected(error: unknown, ...kinds: Array<string | (new (...args: never[]) => Error)>): void {
+export function expected(error: unknown, ...kinds: ErrorKind[]): void {
+  if (!isKind(error, ...kinds)) throw error;
+}
+
+/** A code (such as a file error's `ENOENT`) or an error class an error can be. */
+export type ErrorKind = string | (new (...args: never[]) => Error);
+
+/** Whether `error` has one of the codes in `kinds`, or is an instance of one of the classes in `kinds`. */
+export function isKind(error: unknown, ...kinds: ErrorKind[]): boolean {
   const code = (error as { code?: unknown } | null)?.code;
-  const fits = kinds.some((kind) => (typeof kind === 'string' ? code === kind : error instanceof kind));
-  if (!fits) throw error;
+  return kinds.some((kind) => (typeof kind === 'string' ? code === kind : error instanceof kind));
 }
 
 /** What a service said, with the credential removed in case the service echoed the request back. */
 export function withoutSecrets(text: string, secrets: string[]): string {
   // every stretch of the text that any secret covers is masked once, and stretches that run into each other are joined
   const covered: [number, number][] = [];
-  for (const secret of secrets) {
+  // an empty secret covers nothing, and would otherwise match at every position
+  for (const secret of secrets.filter(Boolean)) {
     for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1)) {
       covered.push([at, at + secret.length]);
     }

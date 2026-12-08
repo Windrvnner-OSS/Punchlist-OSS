@@ -150,7 +150,7 @@ async function processedOrRemoved(
     await waitForProcessing(uploaded, name, wait, poll);
   } catch (error) {
     // the upload could not be waited for; taking it back off is best effort, and why it failed is recorded
-    await remove().catch((removing: unknown) => noted(removing, 'An upload that was not processed was not removed'));
+    await remove().catch((removing: unknown) => noted(removing, 'removing an upload that was not processed'));
     throw error;
   }
 }

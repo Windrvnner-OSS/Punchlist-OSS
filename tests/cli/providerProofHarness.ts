@@ -123,9 +123,17 @@ export async function providerProof(
     };
     await work({ run, home, invoke });
     expect(failures).toEqual([]);
-    expect(await readFile(blocked, 'utf8').catch((error) => { noted(error, 'reading a file a test checks'); return ''; })).toBe('');
+    expect(
+      await readFile(blocked, 'utf8').catch((error) => {
+        noted(error, 'reading a file a test checks');
+        return '';
+      }),
+    ).toBe('');
   } finally {
-    const pids = await readFile(path.join(home, 'pids'), 'utf8').catch((error) => { noted(error, 'reading a file a test checks'); return ''; });
+    const pids = await readFile(path.join(home, 'pids'), 'utf8').catch((error) => {
+      noted(error, 'reading a file a test checks');
+      return '';
+    });
     for (const pid of pids.trim().split(/\s+/).filter(Boolean)) {
       try {
         process.kill(Number(pid));

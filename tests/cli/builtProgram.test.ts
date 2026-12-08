@@ -120,7 +120,9 @@ async function stopHostsStartedIn(profile: string) {
     const match = `$_.CommandLine -like '*${profile}*' -and $_.ProcessId -ne $PID`;
     const stop = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
     const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ${stop}`;
-    await execute('powershell', ['-NoProfile', '-Command', command]).catch((error) => noted(error, 'a failure this test lets happen'));
+    await execute('powershell', ['-NoProfile', '-Command', command]).catch((error) =>
+      noted(error, 'a failure this test lets happen'),
+    );
     return;
   }
   await execute('pkill', ['-f', profile]).catch((error) => noted(error, 'a failure this test lets happen'));

@@ -4,14 +4,25 @@ import { plainReason, sameFolder, unusable } from '../backend/teamFolderFiles';
 import { replaceFile } from '../backend/temporaryFile.mjs';
 import { fail, ok, type Result } from '../domain/result';
 import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
-import { noted } from '../ports/errorNotes';
+import { noted, notedUnless } from '../ports/errorNotes';
 import { expected, whenSettled } from '../domain/errors';
 
 /** Close a backend, waiting at most `ms`; resolves true when it closed in time, false when the wait ran out. */
 export function closeWithin(backend: { close(): Promise<void> }, ms: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<boolean>((done) => { timer = setTimeout(() => done(false), ms); });
-  return Promise.race([backend.close().then(() => true, (error) => { noted(error, 'closing the data'); return true; }), late]).finally(() => clearTimeout(timer));
+  const late = new Promise<boolean>((done) => {
+    timer = setTimeout(() => done(false), ms);
+  });
+  return Promise.race([
+    backend.close().then(
+      () => true,
+      (error) => {
+        noted(error, 'closing the data');
+        return true;
+      },
+    ),
+    late,
+  ]).finally(() => clearTimeout(timer));
 }
 /**
  * The settings in a file, or none when the file is missing (#1118). A file that is there but cannot be read as an
@@ -323,7 +334,10 @@ function unmake(folder: string, top: string) {
 export function savedFolder(localPath: string): string | null {
   let chosen: unknown;
   try {
-    chosen = JSON.parse(fs.readFileSync(path.join(localPath, 'settings.json'), 'utf8')).sharedFolder;
-  } catch (error) { expected(error, 'ENOENT', SyntaxError); /* The install has no readable saved folder. */ }
+    chosen = JSON.parse(fs.readFileSync(path.join(localPath, 'settings.json'), 'utf8'))?.sharedFolder;
+  } catch (error) {
+    // The install has no readable saved folder.
+    notedUnless(error, 'reading the saved folder', 'ENOENT', SyntaxError);
+  }
   return typeof chosen === 'string' && chosen.trim() ? chosen.trim() : null;
 }

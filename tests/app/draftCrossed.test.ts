@@ -67,7 +67,16 @@ async function world() {
 /** what the shared folder holds, read as any PC reads it */
 function folderView(shared: Folder) {
   const c = new Combined();
-  for (const n of shared.list()) if (/^changes-.+\.jsonl$/.test(n)) for (const raw of (shared.read(n) ?? '').split('\n')) { try { const x = JSON.parse(raw); if (isLine(x)) c.add(x); } catch (error) { noted(error, 'a failure this test lets happen'); /* not a whole line */ } }
+  for (const n of shared.list())
+    if (/^changes-.+\.jsonl$/.test(n))
+      for (const raw of (shared.read(n) ?? '').split('\n')) {
+        try {
+          const x = JSON.parse(raw);
+          if (isLine(x)) c.add(x);
+        } catch (error) {
+          noted(error, 'a failure this test lets happen'); /* not a whole line */
+        }
+      }
   return c;
 }
 /** A PC of its own, on its own clock, writing a question onto exactly the version `base` of it. */

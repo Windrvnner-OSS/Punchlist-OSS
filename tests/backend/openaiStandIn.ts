@@ -222,7 +222,12 @@ export async function openAiStandIn(options: Parameters<typeof fakeServer>[0] & 
     res.end(Buffer.from(await reply.arrayBuffer()));
   }
 
-  const server = createServer((req, res) => { void dispatch(req, res).catch((error) => { noted(error, 'a stand-in request'); res.destroy(); }); });
+  const server = createServer((req, res) => {
+    void dispatch(req, res).catch((error) => {
+      noted(error, 'a stand-in request');
+      res.destroy();
+    });
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const close = () => new Promise<void>((resolve) => {

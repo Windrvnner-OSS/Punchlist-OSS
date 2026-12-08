@@ -39,6 +39,9 @@ describe('the guard refuses', () => {
     ['a .catch that never uses its error', 'p.catch((e) => g());', 'never used'],
     ['a typed .catch that never uses its error', 'p.catch((error: unknown) => g());', 'never used'],
     ['a rejection handler that ignores the error', 'p.then(ok, () => undefined);', 'rejection handler'],
+    ['a rejection handler that never uses its error', 'p.then(ok, (e) => g());', 'never used'],
+    ['a function .catch that never uses its error', 'p.catch(function (e) { g(); });', 'never used'],
+    ['a .catch handed noted itself', 'p.catch(noted);', 'what was being done'],
   ])('%s', (_name, source, message) => {
     const found = guardMessages(`${source}\n`);
     expect(found).toHaveLength(1);
@@ -54,7 +57,7 @@ describe('the guard accepts', () => {
     ['noted()', "try { f(); } catch (e) { noted(e, 'tidying'); }"],
     ['an error used inside a nested function', 'try { f(); } catch (e) { later(() => errorText(e)); }'],
     ['a typed .catch that rethrows its error', 'p.catch((error: unknown) => { throw error; });'],
-    ['a .catch given noted', 'p.catch(noted);'],
+    ['a rejection handler that uses its error', "p.then(ok, (e) => noted(e, 'tidying'));"],
     ['a .catch that uses its error', "p.catch((e) => noted(e, 'tidying'));"],
   ])('%s', (_name, source) => {
     expect(guardMessages(`${source}\n`)).toEqual([]);

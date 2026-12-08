@@ -40,7 +40,11 @@ const KEY = new RegExp(`\\b(${KEY_SHAPES.join('|')})`);
 const PRIVATE_KEY = /-----BEGIN ([A-Z]+ )*PRIVATE KEY( BLOCK)?-----/;
 // and the project's own key, whatever its shape, read from .env on this PC (never printed)
 let own = '';
-try { own = /^PUNCHLIST_AI_KEY=(.+)$/m.exec(fs.readFileSync('.env', 'utf8'))?.[1].trim() ?? ''; } catch (error) { if (error?.code !== 'ENOENT') throw error; /* no .env here (CI) */ }
+try {
+  own = /^PUNCHLIST_AI_KEY=(.+)$/m.exec(fs.readFileSync('.env', 'utf8'))?.[1].trim() ?? '';
+} catch (error) {
+  if (error?.code !== 'ENOENT') throw error; /* no .env here (CI) */
+}
 
 const isEnvFile = (name) => {
   return !name.endsWith('.env.example') && /(^|\/)\.env($|\.)|\.env(?:rc)?$/.test(name);

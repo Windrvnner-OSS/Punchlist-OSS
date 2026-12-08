@@ -237,7 +237,11 @@ it('stays within the cap when a run that rotated could not be added and is added
   };
   const retrying = usageLog(failing as never);
   for (let attempt = 0; attempt < 3; attempt++) {
-    try { retrying.append(run(`again-${attempt}`, 1)); } catch (error) { noted(error, 'a failure this test lets happen'); /* the caller keeps its own copy and tries later */ }
+    try {
+      retrying.append(run(`again-${attempt}`, 1));
+    } catch (error) {
+      noted(error, 'a failure this test lets happen'); /* the caller keeps its own copy and tries later */
+    }
     expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
   }
 });

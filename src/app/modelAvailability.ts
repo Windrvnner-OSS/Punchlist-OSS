@@ -27,7 +27,8 @@ export function watchModel(ai: AiService, status: (down: boolean) => void): AiSe
       if (typeof method !== 'function' || !MODEL_CALLS.has(key)) return method;
       return (...args: unknown[]) => {
         const result = method.apply(target, args);
-        if (result instanceof Promise) void result.then(seen(++asked), (error) => noted(error, 'listing the models'));
+        if (result instanceof Promise)
+          void result.then(seen(++asked), (error) => noted(error, 'watching a model call that failed'));
         return result;
       };
     },

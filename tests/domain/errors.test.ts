@@ -1,6 +1,6 @@
 // The one way to wrap a caught error and the one way to ignore one: both keep what the error said.
 import { describe, expect, it } from 'vitest';
-import { chained, expected } from '../../src/domain/errors';
+import { chained, expected, withoutSecrets } from '../../src/domain/errors';
 import { errorChainText, failedWith } from '../../src/domain/result';
 
 const refused = () => Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:9'), { code: 'ECONNREFUSED' });
@@ -43,5 +43,11 @@ describe('expected', () => {
     const other = Object.assign(new Error('denied'), { code: 'EACCES' });
     expect(() => expected(other, 'ENOENT', SyntaxError)).toThrow(other);
     expect(() => expected('a string', 'ENOENT')).toThrow('a string');
+  });
+});
+
+describe('withoutSecrets', () => {
+  it('masks every secret and ends when a secret is empty', () => {
+    expect(withoutSecrets('key abc and abc', ['abc', ''])).toBe('key *** and ***');
   });
 });

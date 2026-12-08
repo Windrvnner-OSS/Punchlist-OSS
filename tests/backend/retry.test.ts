@@ -55,7 +55,14 @@ describe('the retry policy', () => {
   it('every call gets its retries, however many calls before it failed', async () => {
     const retried = retrier({ retries: 2, sleep: async () => {} });
     let tries = 0;
-    const call = () => retried(async () => { tries++; throw fail(); }).catch((error) => { noted(error, 'a retried call that fails'); return 'failed'; });
+    const call = () =>
+      retried(async () => {
+        tries++;
+        throw fail();
+      }).catch((error) => {
+        noted(error, 'a retried call that fails');
+        return 'failed';
+      });
     for (let i = 0; i < 10; i++) await call();
     expect(tries).toBe(10 * 3);                                                   // each of the ten had its two retries
     expect(retried.retries()).toBe(2);
@@ -70,16 +77,34 @@ describe('the retry policy', () => {
     await retried(async () => { throw fail(); }).catch((error) => noted(error, 'a failure this test lets happen'));
     expect(waits).toEqual([1_500_000_000, timerMax]);
     waits.length = 0;
-    await retried(async () => { throw fail(); }, () => false, 2).catch((error) => noted(error, 'a failure this test lets happen'));
+    await retried(
+      async () => {
+        throw fail();
+      },
+      () => false,
+      2,
+    ).catch((error) => noted(error, 'a failure this test lets happen'));
     expect(waits.every((ms) => ms <= timerMax)).toBe(true);
   });
 
   it('the waits are capped, and a call that already had a try elsewhere has that many fewer here', async () => {
     const waits: number[] = []; const retried = retrier({ retries: 5, waitMs: 1000, sleep: async (ms) => { waits.push(ms); } }); let n = 0;
-    await retried(async () => { n++; throw fail(); }).catch((error) => noted(error, 'a failure this test lets happen')); expect(n).toBe(6); expect(waits).toEqual([1000, 2000, 4000, 4000, 4000]);
+    await retried(async () => {
+      n++;
+      throw fail();
+    }).catch((error) => noted(error, 'a failure this test lets happen'));
+    expect(n).toBe(6);
+    expect(waits).toEqual([1000, 2000, 4000, 4000, 4000]);
     n = 0;
     waits.length = 0;
-    await retried(async () => { n++; throw fail(); }, undefined, 1).catch((error) => noted(error, 'a failure this test lets happen'));
+    await retried(
+      async () => {
+        n++;
+        throw fail();
+      },
+      undefined,
+      1,
+    ).catch((error) => noted(error, 'a failure this test lets happen'));
     expect(n).toBe(5);
     expect(waits).toEqual([1000, 2000, 4000, 4000, 4000]);                     // the first is its retry's wait
   });

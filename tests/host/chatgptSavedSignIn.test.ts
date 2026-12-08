@@ -102,7 +102,13 @@ describe('a saved account sign-in', () => {
     const { identity, holder, host } = startHost();
     identity.tokenReplies.unshift(() => ({ status: 400, body: { error: 'invalid_grant' } }));
     const waiting = holder.withRequest(new AbortController().signal, () => holder.get());
-    const outcome = waiting.then(() => 'got a token', (error) => { noted(error, 'a sign-in that ends'); return 'signed out'; });
+    const outcome = waiting.then(
+      () => 'got a token',
+      (error) => {
+        noted(error, 'a sign-in that ends');
+        return 'signed out';
+      },
+    );
     await host.renew();
     const early = await Promise.race([outcome, new Promise((r) => setTimeout(() => r('still waiting'), 200))]);
     expect(early).toBe('signed out');

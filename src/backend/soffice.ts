@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expected } from '../domain/errors';
+import { notedUnless } from '../ports/errorNotes';
 
 /** Where to look for LibreOffice; every part is replaceable so tests need no installed copy. */
 export interface SofficeSearch {
@@ -18,7 +18,7 @@ export function isExecutableFile(candidate: string): boolean {
     fs.accessSync(candidate, fs.constants.X_OK);
     return true;
   } catch (error) {
-    expected(error, 'ENOENT', 'ENOTDIR', 'EACCES');
+    notedUnless(error, 'checking a LibreOffice path', 'ENOENT', 'ENOTDIR', 'EACCES');
     return false;
   }
 }

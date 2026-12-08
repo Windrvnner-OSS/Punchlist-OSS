@@ -179,12 +179,12 @@ export class KeptConversation {
       const old = this.transcript;
       this.transcript = await kit.keepTranscript(question.transcript);
       if (old && old !== this.transcript) {
-        await kit.drop?.(old).catch((error: unknown) => noted(error, 'The last transcript could not be taken out'));
+        await kit.drop?.(old).catch((error: unknown) => noted(error, 'removing the last transcript'));
       }
     } catch (e) {
       if (codeOf(e) === 'unreachable') throw e;
       // the transcript of the last compaction still holds most of it, so the run goes on
-      noted(e, 'The conversation transcript could not be kept');
+      noted(e, 'keeping the conversation transcript');
     }
   }
 

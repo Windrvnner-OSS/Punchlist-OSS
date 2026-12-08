@@ -3,6 +3,7 @@
  * failure log; with none installed a note is one line on stderr.
  */
 import { errorChainText } from '../domain/result';
+import { isKind, type ErrorKind } from '../domain/errors';
 
 export interface ErrorNote {
   /** what was being done */
@@ -25,13 +26,21 @@ export function installErrorNotes(next: Sink | undefined): void {
   sink = next ?? toStderr;
 }
 
+/** An error ignored on purpose when it is one of the usual `kinds` (say, a missing file), and noted when it is not. */
+export function notedUnless(error: unknown, what: string, ...kinds: ErrorKind[]): void {
+  if (!isKind(error, ...kinds)) noted(error, what);
+}
+
 /** An error ignored on purpose. It is recorded, never thrown away, and recording it never throws. */
 export function noted(error: unknown, what: string): void {
   // a call a stop ended is no failure (src/backend/stopCut.ts), as VS Code's error handler skips a cancellation
   if ((error as { stopCut?: unknown } | null)?.stopCut === true) return;
   const note = { what, text: errorChainText(error) };
   // a note made while a note is being kept (the log's own write failing) goes to stderr: it cannot loop
-  if (recording) return toStderr(note);
+  if (recording) {
+    toStderr(note);
+    return;
+  }
   recording = true;
   try {
     sink(note);

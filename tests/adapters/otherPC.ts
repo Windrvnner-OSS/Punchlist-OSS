@@ -20,7 +20,16 @@ export class OtherPC {
 
   private lines(): Line[] {
     const out: Line[] = [];
-    for (const n of this.shared.list()) if (CHANGES.test(n)) for (const raw of (this.shared.read(n) ?? '').split('\n')) { try { const x = JSON.parse(raw); if (isLine(x)) out.push(x); } catch (error) { noted(error, 'a failure this test lets happen'); /* not a whole line */ } }
+    for (const n of this.shared.list())
+      if (CHANGES.test(n))
+        for (const raw of (this.shared.read(n) ?? '').split('\n')) {
+          try {
+            const x = JSON.parse(raw);
+            if (isLine(x)) out.push(x);
+          } catch (error) {
+            noted(error, 'a failure this test lets happen'); /* not a whole line */
+          }
+        }
     return out;
   }
   private view() { const v = new Combined(); for (const l of this.lines()) v.add(l); return v; }

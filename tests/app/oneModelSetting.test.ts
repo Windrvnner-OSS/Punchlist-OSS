@@ -54,7 +54,9 @@ async function firstRequest(config: Control, tier: 'fast' | 'standard' | 'thorou
   };
   const token = tokenHolder({ token: 'test-token', details: { kind: 'apiKey' } });
   const { service } = modelService({ config, fetch, token });
-  await service.complete({ model: tier, prompt: 'Hello' }).catch((error) => noted(error, 'a failure this test lets happen'));
+  await service
+    .complete({ model: tier, prompt: 'Hello' })
+    .catch((error) => noted(error, 'a failure this test lets happen'));
   return sent[0] ?? '';
 }
 

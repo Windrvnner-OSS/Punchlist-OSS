@@ -59,7 +59,10 @@ export class IndexedFirstPass {
    * deal's and goes on, and a first pass the check owed still runs after it. Returns the stopped failure, if stopped.
    */
   private lookupOrStop(lookup: Promise<unknown> | undefined): Promise<Result<never> | undefined> {
-    const ended = Promise.resolve(lookup).then(() => undefined, (error) => noted(error, 'the lookup a check waited on') as undefined);
+    const ended = Promise.resolve(lookup).then(() => undefined, (error) => {
+      noted(error, 'the lookup a check waited on');
+      return undefined;
+    });
     return untilStopped<Result<never> | undefined>(ended, currentStopSignal(), (reason) => stoppedFailure(reason));
   }
 

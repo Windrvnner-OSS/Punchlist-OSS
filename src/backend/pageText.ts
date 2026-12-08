@@ -9,7 +9,7 @@ import { pdfPageTexts } from './pdfText';
 import { csvCellAt } from './csvFile';
 import { officeText, usesWordQuoteText, WORD_OLD } from './officeText';
 import fs from 'node:fs';
-import { whenSettled } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 
 /** what the reader needs of the document service: where a document is, and how to read it */
 interface PageTextSource<Doc extends { docId: string; name: string }> {
@@ -35,7 +35,8 @@ function keptRead<T>(kept: Map<string, Promise<T>>, key: string, read: () => Pro
   const made = kept.get(key) ?? read();
   kept.delete(key);
   kept.set(key, made);
-  whenSettled(made).then(() => {
+  made.catch((error) => {
+    noted(error, 'reading the text of a page');
     if (kept.get(key) === made) kept.delete(key);
   });
   while (kept.size > control.limits.openPdfsKept) kept.delete(kept.keys().next().value as string);

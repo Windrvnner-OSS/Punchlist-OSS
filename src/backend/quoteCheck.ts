@@ -134,7 +134,13 @@ export async function confirmQuotes(
     if (!texts.has(key)) {
       const attempt = () => read(deal, source.docId, source.loc);
       // each try's error was told to `unread` as it happened, so the settled failure is only a page with no text
-      texts.set(key, readAgain(attempt, (error) => unread?.(source, error)).catch((error) => { noted(error, 'reading a source again'); return null; }));
+      texts.set(
+        key,
+        readAgain(attempt, (error) => unread?.(source, error)).catch((error) => {
+          noted(error, 'reading a source again');
+          return null;
+        }),
+      );
     }
     return texts.get(key)!;
   };

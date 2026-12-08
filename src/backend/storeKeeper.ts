@@ -56,11 +56,27 @@ export class StoreKeeper {
   /** `recheckMs`: how long what this PC remembers of the store is trusted before the store is asked again (another PC may have changed it) */
   constructor(private svc: Pick<ModelService, 'upload' | 'remove' | 'list'>, private local: Folder, opts: { limit?: number; clock?: () => string; recheckMs?: number } = {}) {
     this.limit = opts.limit ?? DEFAULT_LIMIT; this.clock = opts.clock ?? (() => new Date().toISOString()); this.recheckMs = opts.recheckMs ?? 60_000;
-    try { for (const [docId, k] of Object.entries(JSON.parse(local.read('store.json') ?? '{}') as Record<string, Kept>)) if (k?.fileId) this.kept.set(docId, k); } catch (error) { noted(error, 'reading the kept store files'); /* rebuilt from the store itself on the first check */ }
+    try {
+      for (const [docId, k] of Object.entries(JSON.parse(local.read('store.json') ?? '{}') as Record<string, Kept>))
+        if (k?.fileId) this.kept.set(docId, k);
+    } catch (error) {
+      noted(error, 'reading the kept store files'); /* rebuilt from the store itself on the first check */
+    }
   }
-  private save() { try { this.local.write('store.json', JSON.stringify(Object.fromEntries(this.kept))); } catch (error) { noted(error, 'saving the kept store files'); /* the store itself is the record; this is only when each was last used */ } }
+  private save() {
+    try {
+      this.local.write('store.json', JSON.stringify(Object.fromEntries(this.kept)));
+    } catch (error) {
+      noted(error, 'saving the kept store files');
+      // the store itself is the record; this is only when each was last used
+    }
+  }
   /** one thing at a time: two answers running together must not both count the same free place */
-  private serial<T>(run: () => Promise<T>): Promise<T> { const next = this.queue.then(run, run); this.queue = whenSettled(next); return next; }
+  private serial<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(run, run);
+    this.queue = whenSettled(next);
+    return next;
+  }
 
   /** Look at what is really in the store: forget what has gone, take note of what another PC uploaded, count the rest. */
   private async look() {
@@ -75,7 +91,9 @@ export class StoreKeeper {
       if (!have) { this.kept.set(ours.docId, { fileId: f.id, usedAt: '' }); known.add(f.id); continue; }   // uploaded from another PC: when it was last used is not known here, so it goes first
       // two copies of one document (two PCs uploaded it at once): every PC keeps the same one, so they do not undo each other
       const [stay, go] = have.fileId < f.id ? [have.fileId, f.id] : [f.id, have.fileId];
-      have.fileId = stay; known.add(stay); await this.svc.remove(go).catch((error) => noted(error, 'removing a surplus store file'));
+      have.fileId = stay;
+      known.add(stay);
+      await this.svc.remove(go).catch((error) => noted(error, 'removing a surplus store file'));
     }
     this.lookedAt = Date.now(); this.save();
   }

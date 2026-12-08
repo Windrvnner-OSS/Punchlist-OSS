@@ -30,7 +30,28 @@ export const roots: string[] = [];
 export function link(a: string, b: string, every = 20) {
   const on = { ab: true, ba: true };
   const one = (from: string, to: string) => {
-    const walk = (rel: string) => { for (const e of fs.readdirSync(path.join(from, rel), { withFileTypes: true })) { const r = path.join(rel, e.name); if (e.isDirectory()) { fs.mkdirSync(path.join(to, r), { recursive: true }); walk(r); continue; } if (e.name.endsWith('.tmp')) continue; try { const src = fs.readFileSync(path.join(from, r)); const dst = path.join(to, r); const have = fs.existsSync(dst) ? fs.statSync(dst).size : -1; if (src.length > have) { fs.writeFileSync(dst + '.sync', src); fs.renameSync(dst + '.sync', dst); } } catch (error) { noted(error, 'a failure this test lets happen'); /* being written: next time */ } } };
+    const walk = (rel: string) => {
+      for (const e of fs.readdirSync(path.join(from, rel), { withFileTypes: true })) {
+        const r = path.join(rel, e.name);
+        if (e.isDirectory()) {
+          fs.mkdirSync(path.join(to, r), { recursive: true });
+          walk(r);
+          continue;
+        }
+        if (e.name.endsWith('.tmp')) continue;
+        try {
+          const src = fs.readFileSync(path.join(from, r));
+          const dst = path.join(to, r);
+          const have = fs.existsSync(dst) ? fs.statSync(dst).size : -1;
+          if (src.length > have) {
+            fs.writeFileSync(dst + '.sync', src);
+            fs.renameSync(dst + '.sync', dst);
+          }
+        } catch (error) {
+          noted(error, 'a failure this test lets happen'); /* being written: next time */
+        }
+      }
+    };
     walk('');
   };
   const timer = setInterval(() => { if (on.ab) one(a, b); if (on.ba) one(b, a); }, every);
@@ -273,7 +294,16 @@ export async function pair(o: PairOptions = {}): Promise<Pair> {
 /** every check-log line on the deal, as a PC's sync folder has them */
 export function logOf(dir: string, dealId: string): (RLine & Record<string, any>)[] {
   const out: (RLine & Record<string, any>)[] = [];
-  for (const f of fs.readdirSync(dir)) if (f.startsWith('checks-') && f.includes(dealId)) for (const l of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) { if (!l.trim()) continue; try { out.push(JSON.parse(l)); } catch (error) { noted(error, 'a failure this test lets happen'); /* cut short */ } }
+  for (const f of fs.readdirSync(dir))
+    if (f.startsWith('checks-') && f.includes(dealId))
+      for (const l of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
+        if (!l.trim()) continue;
+        try {
+          out.push(JSON.parse(l));
+        } catch (error) {
+          noted(error, 'a failure this test lets happen'); /* cut short */
+        }
+      }
   return out.sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
 }
 export const roundsOf = (dir: string, dealId: string) => view(logOf(dir, dealId)).rounds;

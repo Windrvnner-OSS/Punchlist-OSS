@@ -58,7 +58,11 @@ export function appendLocal(local: Folder, name: string, text: string) {
   catch (error) {
     const failed = failedAppends.get(local) ?? new Map<string, number>();
     failedAppends.set(local, failed.set(name, before));
-    try { takeBackFailed(local, name); } catch (error) { noted(error, 'taking back a failed append'); /* cut off before the next append or heal of this file */ }
+    try {
+      takeBackFailed(local, name);
+    } catch (error) {
+      noted(error, 'taking back a failed append'); /* cut off before the next append or heal of this file */
+    }
     throw error;
   }
 }
@@ -81,7 +85,12 @@ function mendLocal(local: Folder, name: string) {
   // a run that stopped part way through an append (a crash, a power cut) may have left the start of a line
   let text: string;
   try { text = local.read(name) ?? ''; }
-  catch (error) { noted(error, 'reading the local file'); return; }                 // a file held for a moment: the append goes ahead, and its end is checked next time
+
+  catch (error) {
+    // a file held for a moment: the append goes ahead, and its end is checked next time
+    noted(error, 'reading the local file');
+    return;
+  }
   // a part line found here is cut off before anything is added, or nothing is (this throws when it cannot be cut)
   if (!text.endsWith('\n') && text) local.write(name, text.slice(0, text.lastIndexOf('\n') + 1));
   checkedEnds.set(local, checked.add(name));
@@ -121,9 +130,19 @@ function takeBackFailed(local: Folder, name: string) {
 export function shareOwn(shared: Pick<Folder, 'append'> & Partial<Pick<Folder, 'read'>>, local: Folder, name: string, text: string, landed = false) {
   try { shared.append(name, text); }
   catch (e) {
-    if (landed) { let there: string | null = null; try { there = shared.read?.(name) ?? null; } catch (error) { noted(error, 'reading the shared file'); /* not known: treated as not written */ } if (there?.endsWith(text)) return; }
+    if (landed) { let there: string | null = null; try { there = shared.read?.(name) ?? null; }
+    catch (error) {
+        noted(error, 'reading the shared file'); // not known: treated as not written
+      }
+      if (there?.endsWith(text)) return;
+    }
     // not shared: taken back out of the local copy, or it would be put back later as something the person was told had failed
-    try { const mine = local.read(name) ?? ''; if (mine.endsWith(text)) local.write(name, mine.slice(0, mine.length - text.length)); } catch (error) { noted(error, 'taking back a failed append'); /* the next heal compares the two */ }
+    try {
+      const mine = local.read(name) ?? '';
+      if (mine.endsWith(text)) local.write(name, mine.slice(0, mine.length - text.length));
+    } catch (error) {
+      noted(error, 'taking back a failed append'); /* the next heal compares the two */
+    }
     throw e;
   }
 }
