@@ -108,3 +108,66 @@ test('untrusted labels and impact stay on their own lines without changing the c
     'Type the deal\'s exact name to delete it: ', '  deal: Project Atlas\n', 'Approve? [y/N] ',
   ]);
 });
+
+test('a question that could not be shown is never answered: the confirmation is canceled', async () => {
+  const answers: { receipt: string; answer: ConfirmationAnswer }[] = [];
+  const { stdin } = terminal('y\n');
+  const unseen = { write: () => true, delivered: async () => false };
+  const result = await confirmHere(dealDelete(answers), preview('approve', 'R1'), stdin, unseen);
+  expect(result).toEqual(ok({ kind: 'canceled' }));
+  expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
+});
+
+test('a cancel the host could not record is reported with its real error, not as canceled', async () => {
+  const { stdin } = terminal('n\n');
+  const client: CatalogClient = {
+    ...dealDelete([]),
+    confirm: async () => fail({ kind: 'unreachable', message: 'Host disconnected while canceling receipt' }),
+  };
+  expect(await confirmHere(client, preview('approve', 'R1'), stdin, new PassThrough())).toMatchObject({
+    ok: false, error: { message: 'Host disconnected while canceling receipt' },
+  });
+});
+
+test('a terminal that closes without an end event cancels the confirmation instead of waiting', async () => {
+  const answers: { receipt: string; answer: ConfirmationAnswer }[] = [];
+  const { stdin } = terminal('', false);
+  const shown = { write: () => true, delivered: async () => { stdin.destroy(); return true; } };
+  const result = await confirmHere(dealDelete(answers), preview('approve', 'R1'), stdin, shown);
+  expect(result).toEqual(ok({ kind: 'canceled' }));
+  expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
+});
+
+test('a terminal that was already closed when the question came up cancels at once', async () => {
+  const answers: { receipt: string; answer: ConfirmationAnswer }[] = [];
+  const { stdin } = terminal('', false);
+  stdin.destroy();
+  await new Promise((resolve) => stdin.once('close', resolve));
+  const result = await confirmHere(dealDelete(answers), preview('approve', 'R1'), stdin, new PassThrough());
+  expect(result).toEqual(ok({ kind: 'canceled' }));
+  expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
+});
+
+test('an answer typed before the terminal closed during delivery is not approved', async () => {
+  const answers: { receipt: string; answer: ConfirmationAnswer }[] = [];
+  const { stdin } = terminal('y\n', false);
+  const shown = { write: () => true, delivered: async () => { stdin.destroy(); return true; } };
+  const result = await confirmHere(dealDelete(answers), preview('approve', 'R1'), stdin, shown);
+  expect(result).toEqual(ok({ kind: 'canceled' }));
+  expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
+});
+
+test('a hang-up right after the answer was typed, while the question is open, is not an approval', async () => {
+  const answers: { receipt: string; answer: ConfirmationAnswer }[] = [];
+  const { stdin } = terminal('', false);
+  const shown = {
+    write: () => true,
+    delivered: async () => {
+      setImmediate(() => { stdin.write('y\n'); stdin.destroy(); });
+      return true;
+    },
+  };
+  const result = await confirmHere(dealDelete(answers), preview('approve', 'R1'), stdin, shown);
+  expect(result).toEqual(ok({ kind: 'canceled' }));
+  expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
+});

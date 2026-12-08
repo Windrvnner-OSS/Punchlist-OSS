@@ -16,7 +16,7 @@ function modelStatus({ models, prefs, sessionDefaultModel }: State) {
 
 export const Model = defineAction({
   name: 'Model',
-  description: 'List models or set the preferred model on this PC. Example: { "model": "standard" }.',
+  description: 'List models or set the preferred model on this PC.',
   confirms: false,
   input: z.strictObject({
     model: z.string().min(1).optional().describe('The exact ID of the model to use on this PC'),

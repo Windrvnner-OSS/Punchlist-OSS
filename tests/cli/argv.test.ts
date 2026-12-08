@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
-import { parseArgv } from '../../src/cli/argv';
+import { asksVersion, flagWord, parseArgv } from '../../src/cli/argv';
 
 const options = { booleans: new Set(['preview', 'all-deals']), short: { m: 'model', f: 'file', c: 'continue' } };
 const parse = (...argv: string[]) => {
@@ -71,4 +71,69 @@ test('the last word about a boolean flag wins, whichever way it was given', () =
   const on = parse('x', '--preview=false', '--preview');
   expect(on.booleans.has('preview')).toBe(true);
   expect(on.flags.has('preview')).toBe(false);
+});
+
+test.each(['-format', '-hx', '-f=x'])('a single dash before letters (%s) is refused', (token) => {
+  expect(parseArgv(['deals', token, 'json'], options)).toMatchObject({
+    ok: false, error: { kind: 'invalid', message: expect.stringContaining(`${token} is not a flag`) },
+  });
+});
+
+test('the refusal of a single-dash word points to the two-dash form', () => {
+  expect(parseArgv(['deals', '-format', 'json'], options)).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('(--format)') },
+  });
+});
+
+test('an unknown flag typed last is unknown, not a flag that needs a value', () => {
+  const known = (name: string) => ['from', 'preview', 'model'].includes(name);
+  expect(parseArgv(['deals', '--bogus'], { ...options, known })).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('Unknown flag --bogus') },
+  });
+  expect(parseArgv(['deals', '-V'], { ...options, known })).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('Unknown flag -V') },
+  });
+  expect(parseArgv(['deals', '--from'], { ...options, known })).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('--from needs a value') },
+  });
+});
+
+test('asksVersion finds --version anywhere before --', () => {
+  expect(asksVersion(['--version'])).toBe(true);
+  expect(asksVersion(['deals', '--version', '--format', 'json'])).toBe(true);
+  expect(asksVersion(['answer', '--', '--version'])).toBe(false);
+  expect(asksVersion(['deals'])).toBe(false);
+});
+
+test('-f=x tells how to give a short flag its value, not a nonsense long name', () => {
+  expect(parseArgv(['deals', '-f=x'], options)).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('-f <value>') },
+  });
+});
+
+test('a flag with no value is named as it was typed', () => {
+  expect(parseArgv(['questions', '-f'], options)).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('-f needs a value') },
+  });
+  expect(parseArgv(['questions', '--from'], options)).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('--from needs a value') },
+  });
+});
+
+test('a flag typed twice is named by the spelling typed first', () => {
+  const parsed = parseArgv(['import', '-f', 'a.xlsx', '--file', 'b.xlsx'], options);
+  expect(parsed.ok && flagWord(parsed.value, 'file')).toBe('-f');
+});
+
+test('a short flag with "=" is told how to be typed: alone if it takes no value, with a value if it does', () => {
+  const withHelp = {
+    booleans: new Set([...options.booleans, 'help']),
+    short: { ...options.short, h: 'help' },
+  };
+  const alone = parseArgv(['deals', '-h=true'], withHelp);
+  expect(alone).toMatchObject({ ok: false, error: { message: expect.stringContaining('type -h alone') } });
+  expect(!alone.ok && alone.error.message).not.toContain('<value>');
+  expect(parseArgv(['deals', '-f=x'], withHelp)).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('-f <value>') },
+  });
 });
