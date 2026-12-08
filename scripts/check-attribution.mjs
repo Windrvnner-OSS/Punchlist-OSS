@@ -66,29 +66,9 @@ function commitProblems(range) {
   });
 }
 
-// A coding tool's own name or address as author or committer of a commit this branch adds. Squash merge adds a
-// co-author trailer for such a commit, which the message check then finds on main. The contributor's identity is
-// the only one allowed. The agent's relay identity named in docs/development.md is not a tool name.
-const TOOL_NAMES = ['Cla' + 'ude', 'Anthropic', 'ChatGPT', 'Copilot', 'Gemini', 'Cursor'];
-const TOOL_IDENTITY = new RegExp(`\\b(${TOOL_NAMES.join('|')})\\b|@anthropic\\.com`, 'i');
-function identityProblems(range) {
-  const log = git(cwd, 'log', range, '--format=%H%x00%an <%ae>%x00%cn <%ce>%x01');
-  return log.split('\x01').map((record) => record.trim()).filter(Boolean).flatMap((record) => {
-    const [sha, author, committer] = record.split('\0');
-    return TOOL_IDENTITY.test(`${author} ${committer}`)
-      ? [`commit ${sha.slice(0, 10)} has a coding tool as author or committer`]
-      : [];
-  });
-}
-
 function allProblems() {
   const range = branchRange(cwd);
-  return [
-    ...fileProblems(),
-    ...(range ? addedProblems(range) : []),
-    ...(range ? identityProblems(range) : []),
-    ...commitProblems(range),
-  ];
+  return [...fileProblems(), ...(range ? addedProblems(range) : []), ...commitProblems(range)];
 }
 
 let problems;

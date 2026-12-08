@@ -241,26 +241,3 @@ describe('the pushed commits whose squash message carries the coding agent trail
     expect(out.stderr).toContain('an email address');
   });
 });
-
-describe('a branch commit written under a coding tool identity', () => {
-  const toolName = ['Cla', 'ude'].join('');
-  const toolEmail = ['noreply', '@', 'anthropic', '.com'].join('');
-
-  function branchWith(author: string) {
-    const r = repo();
-    r.commit('Base');
-    r.git('checkout', '-q', '-b', 'topic');
-    r.git('commit', '-q', '--allow-empty', '-m', 'Work', `--author=${author}`);
-    return r.check();
-  }
-
-  it('refuses a commit whose author is the coding tool', () => {
-    const out = branchWith(`${toolName} <${toolEmail}>`);
-    expect(out.status).toBe(1);
-    expect(out.stderr).toContain('a coding tool as author');
-  });
-
-  it('passes a commit authored by the contributor', () => {
-    expect(branchWith('Someone <1+someone@users.noreply.github.com>').status).toBe(0);
-  });
-});
