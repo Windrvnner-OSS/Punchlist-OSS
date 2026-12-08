@@ -65,6 +65,18 @@ describe('replies that cannot be used', () => {
   });
 });
 
+describe('a repair that comes back empty', () => {
+  it('is kept once for each try, beside the original reply', async () => {
+    const failures = new MemoryFailures();
+    const s = setup(() => ({}), {}, { shared: new Mem(), installId: 'pc', failures });
+    s.svc.complete = async (input) => (input.prompt.includes('Send it again as valid JSON') ? '' : 'Prose, no JSON.');
+    await s.ai.reword!({ items: ['Item 1 is in place'] });
+    const empties = failures.lines.filter((line) => line.reply === '');
+    expect(empties.map((line) => line.what)).toEqual(['rejected reply', 'rejected reply', 'rejected reply']);
+    expect(failures.lines.some((line) => line.reply === 'Prose, no JSON.')).toBe(true);
+  });
+});
+
 describe('a repair cut off at its end', () => {
   it('keeps the original unreadable reply', async () => {
     const failures = new MemoryFailures();

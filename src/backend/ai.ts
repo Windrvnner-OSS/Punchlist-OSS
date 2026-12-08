@@ -1224,6 +1224,8 @@ export function nodeAi(o: AiOptions) {
       return again.got;
     }
     keptUnread(input, raw);
+    // an empty repair was kept by `complete`, try by try, so it is not kept a second time
+    if (!again.unusable && !fixed.trim()) return unread(why, unreadReply(input.model));
     if (!again.unusable) return keptUnread(input, fixed, why, 'unreadable reply (after repair)');
     keptRejection('rejected reply', input.kind, input.model, fixed, again.unusable);
     return unread(why, rejectedReply(input.model, undefined, again.unusable));
