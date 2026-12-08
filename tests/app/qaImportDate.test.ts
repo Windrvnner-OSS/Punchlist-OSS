@@ -96,7 +96,8 @@ describe('a Q&A log with a column headed only "Date"', () => {
   });
 
   it('is never placed for both fields, or on a column another field already holds', async () => {
-    const both: Layout = async () => ok({ sheet: 'Log', headerRow: 1, fields: { received: 'Date', responded: 'Date' } });
+    const fields = { received: 'Date', responded: 'Date' };
+    const both: Layout = async () => ok({ sheet: 'Log', headerRow: 1, fields });
     const result = await preview(both);
     const input = (result as any).value.data.items[0].input;
     expect(input).toMatchObject({ received: '2026-03-01', responded: '' });
