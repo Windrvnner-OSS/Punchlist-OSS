@@ -341,9 +341,11 @@ first, finds the part left and starts no batch. Then the check writes the `left`
 the round off as `abandoned` when, reading the log again after the `left` line, no other PC is live in it and no
 join has taken this PC's place meanwhile, and stops watching it. A merge under way carries the left mark on to the kept
 round, whose watcher completes the leave. A failed write of the leave keeps the check's failed share beside its
-error. A watcher batch already running
-outside the check's stop when the stop lands (the stop came while the
-check waited for the round) is not cut: it finishes and is paid for, and its result is thrown away, since the part
+error, and a wait that throws still leaves. Every change of this PC's part in a deal's round (a join, a watcher's
+tick, the rest of a leave, a first pass writing a round off) runs one at a time per deal, so these steps never
+interleave with each other's reads and writes of the round log. A watcher batch already running outside the check's
+stop when the stop lands (the stop came while the check waited for the round)
+is not cut: it finishes and is paid for, and its result is thrown away, since the part
 has left. Finished batches stay recorded; the next check begins a new round and asks again for every item the
 stopped round had read. A merged round is followed to the round it was kept in. A round the check only joined, a
 round another user on this PC joined (the first pass, a takeover, the detached poll check), the first pass's own

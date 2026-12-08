@@ -275,3 +275,20 @@ it('another caller joining the kept round does not inherit a left mark, and a me
   carryLeave(left, following, true);
   expect(following.left).toBe(true);
 });
+
+it('the leave reads and writes the round log only inside its turn among the membership changes', async () => {
+  const st = part({ began: true });
+  const { port } = leavePort(st);
+  let inside = 0;
+  const outside: string[] = [];
+  const { look, say } = port;
+  port.look = async (dealId) => { if (!inside) outside.push('look'); return look(dealId); };
+  port.say = async (dealId, line) => { if (!inside) outside.push('say'); return say(dealId, line); };
+  port.exclusive = async (_dealId, go) => {
+    inside += 1;
+    try { return await go(); } finally { inside -= 1; }
+  };
+  await callerStopped(() => leaveStoppedRound(port, 'd1', st));
+  expect(st.left).toBe(true);
+  expect(outside).toEqual([]);
+});

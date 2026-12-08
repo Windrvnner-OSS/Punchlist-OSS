@@ -5057,7 +5057,6 @@ export function nodeAi(o: AiOptions) {
     rejoin: boolean;
     timer: ReturnType<typeof setInterval> | null;
     running: Promise<unknown> | null;
-    ticking: boolean;
     tries: number;
     failingSince?: number;
     nextTry?: number;
@@ -5264,14 +5263,20 @@ export function nodeAi(o: AiOptions) {
     st.lastRenew = nowMs(); st.rejoin = false;
     await say(dealId, { member: { round: R.def.id, pc: me, ...whoAmI(), epoch: st.epoch, ok: needs.every((id) => have.has(id)) } });
   }
-  /** this PC in round R; `merged`: the round it was in has just been merged into R, which `R.ids` may not show yet */
   /**
    * This PC's part in a deal's round changes only inside this queue, one change at a time: a join, a watcher's tick
    * and a leave never interleave across their reads and writes of the round log (#2009).
    */
   const membership = serialPerKey();
   const join = (dealId: string, R: RoundState, merged = false) => membership(dealId, () => joinNow(dealId, R, merged));
-  const tick = (dealId: string) => membership(dealId, () => tickNow(dealId));
+  /** One tick per deal waits in the queue at a time: a tick asked for while one is queued or running is skipped. */
+  const ticksQueued = new Set<string>();
+  const tick = (dealId: string) => {
+    if (ticksQueued.has(dealId)) return Promise.resolve();
+    ticksQueued.add(dealId);
+    return membership(dealId, () => tickNow(dealId)).finally(() => ticksQueued.delete(dealId));
+  };
+  /** this PC in round R; `merged`: the round it was in has just been merged into R, which `R.ids` may not show yet */
   async function joinNow(dealId: string, R: RoundState, merged = false) {
     if (halted()) return;
     const st = mine.get(dealId);
@@ -5283,7 +5288,7 @@ export function nodeAi(o: AiOptions) {
     // until its member line is written, the next look writes it
     const next: Mine = {
       round: R.def.id, epoch: (st?.epoch ?? 0) + 1, lastRenew: nowMs(), rejoin: true,
-      timer: null, running: null, ticking: false, tries: 0, left: false, began: false, shared: false,
+      timer: null, running: null, tries: 0, left: false, began: false, shared: false,
     };
     if (st && (merged || R.ids.has(st.round))) linkMerged(st, next, merged);
     mine.set(dealId, next);
@@ -5398,8 +5403,7 @@ export function nodeAi(o: AiOptions) {
   /** The watcher: every few seconds, outside the lane. */
   async function tickNow(dealId: string) {
     const st = mine.get(dealId);
-    if (!st || st.ticking || halted()) return;
-    st.ticking = true;
+    if (!st || halted()) return;
     try {
       const { v, ob, touch } = await look(dealId); const R = v.rounds.get(st.round); if (!R) return;
       if (mine.get(dealId) !== st) return;   // this part was replaced or left while the read waited (#2009)
@@ -5428,7 +5432,6 @@ export function nodeAi(o: AiOptions) {
       if (st.running || (st.nextTry && nowMs() < st.nextTry) || (!touch && outTooLong())) return;
       if (myWork(dealId, v, R, ob).todo.length) void runShare(dealId, st, R.def.kind);
     } catch { /* the next tick tries again */ }
-    finally { st.ticking = false; }
   }
   /**
    * The round is finished when every piece is done. Whoever sees that first reads the log again and writes `done`
@@ -5764,7 +5767,11 @@ export function nodeAi(o: AiOptions) {
         const resume = (R: RoundState) => holds(dealId, R);
         const { v, ob } = await look(dealId); await buryDead(dealId, v, ob, resume);
         let R = openRounds(v).find((r) => !r.end);
-        if (R && !liveIn(dealId, R, ob).some((pc) => pc !== me) && !resume(R)) { await say(dealId, { abandoned: { round: R.def.id } }); if (mine.get(dealId)?.round === R.def.id) stopWatch(dealId); R = undefined; }
+        if (R && !liveIn(dealId, R, ob).some((pc) => pc !== me) && !resume(R)) {
+          await say(dealId, { abandoned: { round: R.def.id } });
+          if (mine.get(dealId)?.round === R.def.id) await membership(dealId, async () => stopWatch(dealId));
+          R = undefined;
+        }
         // a recheck of chosen items is no first pass: the first pass goes on once it ends (#1739)
         if (R?.def.kind === 'items') { await sleep(poll); continue; }
         if (R) {
