@@ -3,7 +3,7 @@ import { docsHash } from '../../src/backend/rounds';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { combineOwnLooks, groupOwnChunks } from '../../src/backend/ownReads';
 import {
-  affectsShown, checkLines, deal, itemsIn, listedIds, Mem, OK, sentNames, setup, val,
+  affectsShown, checkLines, deal, itemsIn, recordsIn, listedIds, Mem, OK, sentNames, setup, val,
   type Call,
 } from './reviewKit';
 import {
@@ -123,7 +123,7 @@ it('sends all nine agent citations to Standard', async () => {
     checklist: sourceChecklist, shared, installId: 'pc',
     agent: (call) => {
       if (/This is turn 1 of/.test(call.prompt)) {
-        id = /^(i_\w+): /m.exec(call.prompt)?.[1];
+        id = recordsIn(call.prompt)[0]?.tag;
         return { tool: 'read', docs: nineSources.slice(0, 8).map((record) => `${record.folder}/${record.rel}`) };
       }
       if (/This is turn 2 of/.test(call.prompt)) {

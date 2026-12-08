@@ -72,6 +72,7 @@ import { usageRecorder, usageWhenOn } from './usageRecorder';
 import type { StoreKeeper } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
 import { familyBlock, visibleFamily } from './familyClues';
+import { findingWithText, issuesListSortPrompt } from './issuesListSortPrompt';
 import { meaningRecords } from './meaningRecords';
 import type { MeaningSearch } from './meaningSearch';
 import { emptyMeaningRanking, rankChatDocuments, rankMeaning, type DocumentRanking } from './meaningRanking';
@@ -124,10 +125,10 @@ import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import {
-  docHandle, docsUnusable, namesOnlyShown, notGivenNote, promptIdsIn, sentAs, unknownIds,
+  docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, promptIdsIn, sentAs, unknownIds,
   unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
-import { codeOf } from './agentKit';
+import { codeOf, type Talked } from './agentKit';
 import type { SendBack } from './reportTypes';
 import { fittedRead, readReassessment, readReassessmentRound, type ReadAgain } from './reassessReads';
 import { createListedSend } from './listedSend';
@@ -136,14 +137,17 @@ import type {
 } from './agentKit';
 import { askInOrder } from './askInOrder';
 import type { ModelGate } from './modelGate';
-import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
+import { checkBatch, checkText, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
+import { dealOverlap, type DealOverlap } from './dealOverlap';
 import { treeKit } from './agentTreeKit';
 import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
-import { causeOf, failure, keepFailure, namedFailure } from './aiFailure';
+import {
+  causeOf, failure, keepFailure, namedFailure, notRead, rejectedReply, unreadBecause, unreadReply,
+} from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
@@ -159,13 +163,13 @@ import {
   type OwnReader, type Seen,
 } from './ownReads';
 import { retrier, type RetryOptions } from './retry';
-import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
+import { asData, asRecord, asRecords, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
 import { scopeRule } from './partyScope';
 import { citedLabels, scopeVerdict, UNLABELED_REASONS } from './partyScopeVerdict';
 import {
   addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
-  findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPrompt,
+  findingResponsesPrompt, highlightsPrompt, highRiskInstructions,
   jsonRepairPrompt, memoRatingsPrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
   sharedParties, spreadsheetLayoutPrompt, suggestPrompt, withoutMarks,
@@ -342,10 +346,13 @@ const jsonEnd = (raw: string, key: string): 'closed' | 'open' | 'none' => {
   }
   return 'open';
 };
+// the reason kept when a suggest-question reply named none of the shown questions and did not say "none"
+const NAMES_NONE = 'Your last reply named no question of those shown, and did not say "none". '
+  + 'Name one id from the lines that open and close each question, or "none".';
 const UNMOORED = 'The documents it was settled on are no longer in this deal.';
 /** A run in parts that stopped: a reply that could not be read says so, anything else is a failed call. */
 const stoppedOn = (stopped: unknown) => (stopped as { code?: string }).code === 'unread'
-  ? fail<never>({ kind: 'failed', message: UNREAD_REPLY })
+  ? fail<never>({ kind: 'failed', message: UNREAD_REPLY, cause: causeOf(stopped) })
   : failure(stopped, UNREACHED);
 /** sent after a prompt whose reply was cut off at the length limit, to ask for the whole reply again in less room */
 const SHORTER = 'Your reply to this was cut off at the length limit. Send the whole reply again in the same form, about half as long: keep what matters most and say less about the rest.';
@@ -435,17 +442,12 @@ interface Owed extends MarkEvidence {
 interface Heard { question: string; said: string; findings: string[]; against?: string[] }
 /** That everything on a deal was checked: by the first pass getting to the end for the first time, or by a check of everything, quick or deep. */
 interface FullCheck { mode: 'first' | 'quick' | 'deep'; items: number; findings: number; sample?: { size: number; overturned: number } }
-/** more than this share of a spot check overturned, and a check of everything by the standard model is offered */
-const OVERTURNED = 0.2;
-/**
- * a deal shows another deal as holding its documents from `ALSO_LEAST` of them and `SHARE` of them, the `ALSO_MAX`
- * best, worked out again after `ALSO_MS`; a document `SHARED_BY` other deals hold is shared, not counted
- */
-const ALSO_LEAST = 10, SHARE = 0.6, SHARED_BY = 3, ALSO_MS = 10 * 60_000, ALSO_MAX = 2;
-/** a folder holding less than this part of this deal's documents is not judged on its own */
-const FOLDER_PART = 0.25;
 const UNSAVED = 'The finding it raised could not be saved.';
-const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample && f.sample.size > 0 && f.sample.overturned / f.sample.size > OVERTURNED ? f.sample : null);
+/** the spot check, when more than `limits.deepOfferPercent` of it was overturned: a check of everything is offered */
+export const deeper = (f: FullCheck | undefined, percent = control.limits.deepOfferPercent) => (
+  f?.mode === 'quick' && f.sample && f.sample.size > 0 && f.sample.overturned * 100 > f.sample.size * percent
+    ? f.sample : null
+);
 /** `weak` is a reply on an item that cannot be used: `why` says what is wrong with it, in words fit to send back, and `said` is what was sent */
 /** `where` are the places an "ok" rests on (none when the fast model was only asked whether an item still stands). On a weak reply, `why` is what the model is told and `reason` what a person is told if the item ends up not settled. */
 const JSON_ONLY = 'Reply with one JSON object and nothing else.';
@@ -789,7 +791,11 @@ export function nodeAi(o: AiOptions) {
   const { count, logged } = costs;
   /** a call: what it is for (`kind`, for the usage log), and with `split`, a caller that asks about less when a reply is cut off rather than for a shorter reply */
   // `unusable`: a reply its caller cannot use however it reads, asked again as an empty one is (#1105)
-  type Ask = Parameters<ModelService['complete']>[0] & { kind: string; split?: boolean; unusable?: Unusable };
+  /** the error that says why a read gave no reply: a caller that passes one in `Ask.why` reads it when it gets null */
+  type Why = { error?: Error };
+  /** `strict`: a read that gives no reply throws, saying why, instead of returning null */
+  type Ask = Parameters<ModelService['complete']>[0]
+    & { kind: string; split?: boolean; unusable?: Unusable; strict?: boolean; why?: Why; first?: string };
   /** the most tokens one reply from this model may hold, and one call to it may send, as the service says (limits.ts) */
   const outLimit = (model: string) => o.service.outputLimit?.(model) ?? control.limits.outputTokens;
   const inLimit = (model: string) => o.service.inputLimit?.(model) ?? control.limits.inputTokens;
@@ -844,14 +850,32 @@ export function nodeAi(o: AiOptions) {
 
   /** keep a failure the work carried on from, in the failure log */
   const keptFailure = (what: string, id: string, error: unknown) => keepFailure(o.failures, what, id, error, clock());
+  /**
+   * Keep a model reply the app could not use, once for each try, with why, the reply, and the provider and model id
+   * (Decision: a failure keeps its reason). `said` is what the call's `Unusable` answered, `true` for an empty reply.
+   */
+  const keptRejection = (what: string, kind: string, model: string, reply: string, said: boolean | string) =>
+    keptFailure(what, kind, rejectedReply(model, reply, said, reply.trim() ? '' : 'The reply was empty.'));
+  /**
+   * A reply that was read but has nothing the app can use, such as no paragraphs or a text over the target: kept as it
+   * came with why (Decision: a failure keeps its reason). Returns the error that says so.
+   */
+  const unusedReply = (kind: string, model: string, reply: unknown, why: string): Error => {
+    const refused = rejectedReply(model, typeof reply === 'string' ? reply : JSON.stringify(reply ?? null), true, why);
+    keptFailure('rejected reply', kind, refused);
+    return refused;
+  };
+  /** the failure of a reply that could not be used, with why when it is known */
+  const unusableFailure = (refused: Error | undefined) =>
+    fail<never>({ kind: 'failed', message: UNREAD_REPLY, ...(refused ? { cause: causeOf(refused) } : {}) });
   /** where a check run keeps why it carried on after an error */
   const keptCheck = (dealId: string) => (cause: string) => keptFailure('check', dealId, cause);
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
-  const complete = async ({ kind, split: _split, unusable, ...input }: Ask): Promise<string> => {
+  const complete = async ({ kind, split: _split, unusable, first, ...input }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
     // a call whose last reply failed says why when it asks again: ids it was not given, or text over the target (#1665)
-    const tries = reasonedTries();
+    const tries = reasonedTries(first);
     return retried(async () => {
       spend(b);
       const asked = withDataRule(tries.prompted(input));
@@ -870,10 +894,12 @@ export function nodeAi(o: AiOptions) {
       }
     }, async (r) => {
       const text = String(r ?? '');
-      if (!text.trim()) return tries.failed(true);
       // one that stops before its end is left to the cut-off handling (`whole`): its last citation may be cut (#1162)
-      const said = unfinished(text) ? false : await unusableSaid(unusable, text);
-      return tries.failed(said, unusable ? text : undefined);
+      const said = !text.trim() || (unfinished(text) ? false : await unusableSaid(unusable, text));
+      const refused = tries.failed(said, unusable ? text : undefined);
+      // the reason `tries` worked out (such as a length said in numbers) is kept, not only the verdict's yes
+      if (refused) keptRejection('rejected reply', kind, input.model, text, tries.reason || said);
+      return refused;
     });
   };
   /**
@@ -896,7 +922,7 @@ export function nodeAi(o: AiOptions) {
   const phraseLine = (x: PhrasePoint) =>
     `[${x.kind}] ${foldWhitespace(x.what)}${x.need ? ` — needed: ${foldWhitespace(x.need)}` : ''}`;
   /** a point as a `phrase` call lists it: by its record id, never a per-prompt label, so parts count the id (#1162) */
-  const phrasePromptLine = (x: PhrasePoint) => `${x.id}: ${phraseLine(x)}`;
+  const phrasePromptLine = (x: PhrasePoint) => ({ id: x.id, text: phraseLine(x) });
   /** what `reword` asks for a part of a checklist (#1162) */
   const rewordAsk = (model: string, part: string[]): Ask =>
     ({ kind: 'reword', split: true, model, system: JSON_ONLY, unusable: overlongText, prompt: rewordPrompt(part) });
@@ -962,25 +988,33 @@ export function nodeAi(o: AiOptions) {
    */
   async function askPhrase(model: string, points: PhrasePoint[]) {
     const ids = points.map((x) => x.id);
-    const prompt = phrasePrompt(points.map(phrasePromptLine).join('\n'), points[0].id);
     const unusable = phraseUnusable(ids);
-    let raw = '';
-    let cut = false;
-    try {
-      raw = String(await complete({ kind: 'phrase', model, system: JSON_ONLY, prompt, unusable }) ?? '');
-    } catch (e) {
-      if (!isCutOff(e)) throw e;
-      cut = true;
-      raw = (e as { text?: string }).text ?? '';
-    }
-    const reply = json<{ items?: unknown }>(raw, 'items');
-    if (jsonEnd(raw, 'items') === 'open') cut = true;
+    const prompt = phrasePrompt(points.map(phrasePromptLine));
+    const asked = await phraseText({ kind: 'phrase', model, system: JSON_ONLY, prompt, unusable });
+    const reply = json<{ items?: unknown }>(asked.raw, 'items');
+    const cut = asked.cut || jsonEnd(asked.raw, 'items') === 'open';
+    const said = namesUnshown(reply, cut, unusable);
+    // a whole reply was kept by `complete`, try by try; one cut off never reached its check, so it is kept here
+    if (said && cut) keptRejection('rejected reply (cut off)', 'phrase', model, asked.raw, said);
     // a reply still naming an id it was not shown when its tries ran out brings nothing: the part fails (#1162)
-    const none = new Map<number, string>();
-    if (namesUnshown(reply, cut, unusable)) return { got: none, cut: false, why: phraseWhy(false, null) };
+    if (said) return { got: new Map<number, string>(), cut: false, why: refusedPhraseWhy(said) };
+    // prose that `complete` took as a reply, with no `items` in it, is kept as it came (empty ones, by `complete`)
+    if (!reply?.items && asked.raw.trim()) keptFailure('unreadable reply', 'phrase', unreadReply(model, asked.raw));
     const got = phraseGot(phraseEntries(reply, ids), cut);
     return { got, cut, why: got.size ? '' : phraseWhy(cut, reply) };
   }
+  /** a `phrase` call's reply text, and whether the service said it was cut off; any other error is thrown */
+  async function phraseText(ask: Ask): Promise<{ raw: string; cut: boolean }> {
+    try {
+      return { raw: String(await complete(ask) ?? ''), cut: false };
+    } catch (e) {
+      if (!isCutOff(e)) throw e;
+      return { raw: (e as { text?: string }).text ?? '', cut: true };
+    }
+  }
+  /** why a refused `phrase` reply brought nothing: it is said so, and the failure log says why (#2018) */
+  const refusedPhraseWhy = (said: boolean | string) =>
+    `${phraseWhy(false, null)}${typeof said === 'string' ? ' (the reply was refused; the failure log says why)' : ''}`;
   /** some points of a `phrase` run, by kind (gaps, then findings), leaving out a kind with none */
   const phraseByKind = (points: PhrasePoint[], part: number[]) =>
     (['gap', 'finding'] as const).map((kind) => part.filter((k) => points[k].kind === kind)).filter((l) => l.length);
@@ -1089,7 +1123,8 @@ export function nodeAi(o: AiOptions) {
 
   // Issues-list replies use the shared retry path without a separate model repair (#1887).
   const { askIssueArray, askIssueSort, askIssuePairs } = issuesListReplies((input, keys) =>
-    askJson({ ...input, kind: 'issuesList', split: true, system: JSON_ONLY }, keys, undefined, false));
+    askJson({ ...input, kind: 'issuesList', split: true, system: JSON_ONLY }, keys, undefined, false),
+    (reply, said, model) => keptRejection('rejected reply (cut off)', 'issuesList', model, reply, said));
 
   /**
    * An issues list's points, read from its file in one call, as every other document is read: the model gives each
@@ -1115,33 +1150,87 @@ export function nodeAi(o: AiOptions) {
       const given = (v: unknown) => (typeof v === 'string' ? v : '');
       return ok(reply.map((p) => ({ n: given(p?.n), text: given(p?.text) })).filter((p) => p.text.trim()));
     } catch (e) {
-      if ((e as { code?: string })?.code === 'unread') return fail({ kind: 'failed', message: UNREAD_REPLY });
+      if ((e as { code?: string })?.code === 'unread') return unusableFailure(e as Error);
       return failure(e, 'The file could not be read');
     }
   }
   /** a reply read as JSON, or none (`unusable`) when its caller cannot use it once its tries ran out (#1105) */
   async function usableJson<T>(text: string, keys: string[], unusable?: Unusable) {
-    if (unusable && await unusable(text)) return { got: null, unusable: true };
-    return { got: json<T>(text, ...keys), unusable: false };
+    const said = unusable ? await unusable(text) : false;
+    if (said) return { got: null, unusable: said };
+    return { got: json<T>(text, ...keys), unusable: false as const };
   }
   const repairJson = (model: string, raw: string, keys: string[], shape?: string) =>
     complete({ kind: 'fix', model, system: JSON_ONLY, prompt: jsonRepairPrompt(raw, keys, shape) });
 
   async function askJson<T = Record<string, unknown>>(input: Ask, keys: string[], shape?: string, fix = true): Promise<T | null> {
+    const why: Why = input.why ?? {};
+    why.error = undefined;   // a reason is for this read only: one asked again does not keep the last one's
+    const reply = await readAsked<T>(input, keys, shape, fix, why);
+    if (reply || !input.strict) return reply;
+    // a caller that cannot go on without a reply is thrown why there is none (Decision: a failure keeps its reason)
+    throw unreadError(input.model, why.error);
+  }
+  async function readAsked<T>(
+    input: Ask, keys: string[], shape: string | undefined, fix: boolean, why: Why,
+  ): Promise<T | null> {
     const raw = await whole(input, keys);
     const read = await usableJson<T>(raw, keys, input.unusable);
-    if (read.got || read.unusable || !fix || !String(raw ?? '').trim()) return read.got;
-    let fixed: string;
-    try {
-      fixed = await repairJson(input.model, raw, keys, shape);
-    } catch (e) {
-      if (isCutOff(e)) throw cutReply(e, keys);
-      if (unreachable(e)) throw e;
-      keptFailure('json reply retry', input.kind, e);
-      return null;
+    // an unusable reply was kept by `complete`, try by try; one that is not JSON is kept here, with what repair gave
+    if (read.got) return read.got;
+    if (read.unusable) return unread(why, rejectedReply(input.model, undefined, read.unusable));
+    // an empty reply was kept by `complete`, try by try
+    if (!String(raw ?? '').trim()) return unread(why, rejectedReply(input.model, undefined, true, 'It was empty.'));
+    if (!fix) return keptUnread(input, raw, why);
+    const fixed = await repairedText(input, keys, shape, raw, why);
+    if (typeof fixed !== 'string') return null;
+    if (unfinished(fixed)) {
+      keptUnread(input, raw);   // the reply that needed repair, though its repair was cut off
+      throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
     }
-    if (unfinished(fixed)) throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
-    return (await usableJson<T>(fixed, keys, input.unusable)).got;
+    return readRepaired<T>(input, keys, raw, fixed, why);
+  }
+  /** what repair gave for a reply that is not JSON, or null (with `why`) when the repair call itself failed */
+  async function repairedText(
+    input: Ask, keys: string[], shape: string | undefined, raw: string, why: Why,
+  ): Promise<string | null> {
+    try {
+      return await repairJson(input.model, raw, keys, shape);
+    } catch (e) {
+      keptUnread(input, raw, why);   // the reply that needed repair, whatever became of the repair
+      if (unreachable(e)) throw e;
+      if (isCutOff(e)) throw cutReply(e, keys);
+      keptFailure('json reply retry', input.kind, e);
+      return unread(why, e as Error);
+    }
+  }
+  /** the error of a read that gave no reply: it says `unread` as the callers that translate it expect, and why */
+  const unreadError = (model: string, cause?: Error) =>
+    namedFailure(Object.assign(new Error(UNREAD_REPLY, { cause }), { code: 'unread' }), model);
+  const unread = (why: Why, error: Error): null => {
+    why.error = error;
+    return null;
+  };
+  /** a repaired reply read as any reply is; one refused, or still not JSON, is kept as it came and gives no answer */
+  async function readRepaired<T>(
+    input: Ask, keys: string[], raw: string, fixed: string, why: Why,
+  ): Promise<T | null> {
+    const again = await usableJson<T>(fixed, keys, input.unusable);
+    if (again.got) {
+      keptUnread(input, raw, undefined, 'unreadable reply (repaired)');   // the first reply, though the repair worked
+      return again.got;
+    }
+    keptUnread(input, raw);
+    // an empty repair was kept by `complete`, try by try, so it is not kept a second time
+    if (!again.unusable && !fixed.trim()) return unread(why, unreadReply(input.model));
+    if (!again.unusable) return keptUnread(input, fixed, why, 'unreadable reply (after repair)');
+    keptRejection('rejected reply', input.kind, input.model, fixed, again.unusable);
+    return unread(why, rejectedReply(input.model, undefined, again.unusable));
+  }
+  /** a reply that could not be read as the JSON asked for, even after repair: kept as it came, and no answer */
+  function keptUnread(input: Ask, raw: string, why?: Why, what = 'unreadable reply'): null {
+    keptFailure(what, input.kind, unreadReply(input.model, String(raw ?? '')));
+    return why ? unread(why, unreadReply(input.model)) : null;
   }
   /**
    * A reply cut off at the output limit, whether the service said so or its JSON stops partway (limits.ts, decisions:
@@ -1179,12 +1268,20 @@ export function nodeAi(o: AiOptions) {
    */
   const checkedText = (r: Conversed) => (r.calls?.length ? JSON.stringify(r.calls) : r.text);
   /** a turn its caller still cannot use fails as an empty one in a conversation does, to be asked again (#1105) */
-  async function refuseUnusable(r: Conversed, unusable?: Unusable): Promise<void> {
-    const said = unusable ? await unusable(checkedText(r)) : false;
+  async function refuseUnusable(r: Conversed, input: Pick<Talk, 'unusable' | 'model' | 'kind' | 'conversation'>) {
+    const said = input.unusable ? await input.unusable(checkedText(r)) : false;
     if (!said) return;
-    // a reason that names ids goes on to the new conversation the turn is asked again in (agentTalk.ts; #1665)
-    throw Object.assign(new Error('The reply could not be used.'), typeof said === 'string' ? { reason: said } : {});
+    // a turn inside a kept conversation is not asked again here, so its refusal is kept now; any other was kept
+    // try by try in `converse`
+    if (!refusalKept.has(r)) {
+      keptRejection('rejected reply (kept conversation)', input.kind, input.model, checkedText(r), said);
+    }
+    // a reason that names ids goes on to the new conversation the turn is asked again in (agentTalk.ts; #1665); the
+    // error names the provider and model id, and the refused reply is on the line kept above
+    throw rejectedReply(input.model, undefined, said);
   }
+  /** the replies whose refusal `converse` has already kept */
+  const refusalKept = new WeakSet<Conversed>();
   // Only a turn that begins a conversation is asked again, and as a new one: in a kept conversation the failed or empty turn
   // may already be part of it (North keeps it), and asking there again would send the turn, and its documents, twice, or an
   // empty turn some services refuse. Not a turn that answers tool calls either: its failure is how a model says it does not
@@ -1210,8 +1307,14 @@ export function nodeAi(o: AiOptions) {
     };
     if (input.results?.length || input.conversation) return once();
     const failed = async (r: Conversed) => {
-      if (!String(r.text ?? '').trim() && !r.calls?.length) return tries.failed(true);
-      return tries.failed(await unusableSaid(unusable, checkedText(r)));
+      const empty = !String(r.text ?? '').trim() && !r.calls?.length;
+      const said = empty || await unusableSaid(unusable, checkedText(r));
+      const refused = tries.failed(said);
+      if (refused) {
+        keptRejection('rejected reply (new conversation)', kind, input.model, checkedText(r), said);
+        refusalKept.add(r);
+      }
+      return refused;
     };
     return retried(once, failed, tried);
   };
@@ -1224,38 +1327,104 @@ export function nodeAi(o: AiOptions) {
     const c = r.calls?.[0];
     return c ? replyOfCall(c) : json(r.text, ...keys);
   };
-  const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens) => ({ reply, conversation: r.conversation, ...(tokens !== undefined ? { tokens } : {}), ...(r.calls?.length ? { calls: r.calls.map((c) => c.id) } : {}) });
-  async function talkJson(input: Talk, keys: string[], shape: string): Promise<{ reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[] }> {
-    let r: Conversed;
-    // a turn cut off at the output limit, said so or stopping partway, is asked once more for a shorter reply, as askJson does
-    for (let shorter = false; ; shorter = true) {
-      try { r = await converse(shorter ? { ...input, prompt: `${input.prompt}\n\n${SHORTER}` } : input); }
-      catch (e) {
-        if (isCutOff(e)) { if (shorter) throw cutReply(e, keys); continue; }
-        if (input.tools && refusesToolMode(e, !!input.results?.length)) {
-          throw Object.assign(e as Error, { code: 'tools' });
-        }
-        throw e;
-      }
-      if (!unfinished(r.text ?? '')) break;
-      if (shorter) throw cutReply(cutOff('The reply stopped before its end', r.text), keys);
+  /** a turn's result: its reply, or null with `unread`, why the model's reply could not be read (agentKit.ts Talked) */
+  const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens, unread?: Error) => ({
+    reply,
+    conversation: r.conversation,
+    ...(tokens !== undefined ? { tokens } : {}),
+    ...(r.calls?.length ? { calls: r.calls.map((c) => c.id) } : {}),
+    ...(unread ? { unread } : {}),
+  });
+  /** the error to throw for a failed turn: a model refusing tool results is said so (`code: 'tools'`) */
+  const turnFailure = (e: unknown, input: Talk) =>
+    input.tools && refusesToolMode(e, !!input.results?.length) ? Object.assign(e as Error, { code: 'tools' }) : e;
+  /** one turn's reply, or the cut-off error that came instead */
+  type Turned = { r: Conversed } | { cut: unknown };
+  async function turned(asked: Talk, input: Talk): Promise<Turned> {
+    try {
+      return { r: await converse(asked) };
+    } catch (e) {
+      if (!isCutOff(e)) throw turnFailure(e, input);
+      return { cut: e };
     }
-    if (input.results?.length) doubted.delete(`${input.model}\nhybrid`);   // the model took tool results: an earlier passing 500 is forgotten
-    await refuseUnusable(r, input.unusable);
+  }
+  /** a turn cut off at the output limit, said so or stopping partway, is asked once more for a shorter reply */
+  async function converseWhole(input: Talk, keys: string[]): Promise<Conversed> {
+    const first = await turned(input, input);
+    if ('r' in first && !unfinished(first.r.text ?? '')) return first.r;
+    const second = await turned({ ...input, prompt: `${input.prompt}\n\n${SHORTER}` }, input);
+    if ('cut' in second) throw cutReply(second.cut, keys);
+    if (unfinished(second.r.text ?? '')) {
+      throw cutReply(cutOff('The reply stopped before its end', second.r.text), keys);
+    }
+    return second.r;
+  }
+  async function talkJson(input: Talk, keys: string[], shape: string): Promise<Talked> {
+    const r = await converseWhole(input, keys);
+    // the model took tool results: an earlier passing 500 is forgotten
+    if (input.results?.length) doubted.delete(`${input.model}\nhybrid`);
+    await refuseUnusable(r, input);
     const got = replyOf(r, keys);
+    const empty = !String(r.text ?? '').trim();
     // an empty turn inside a conversation: failed, not answered. The chat asks it again as a new conversation (agent.ts;
     // decisions: Retries), since only a turn that begins one is asked again here
-    if (!got && input.conversation && !String(r.text ?? '').trim() && !r.calls?.length) throw new Error('The reply was empty.');
-    if (got || !String(r.text ?? '').trim()) return out(r, got);
+    if (!got && input.conversation && empty && !r.calls?.length) {
+      // a turn inside a kept conversation never reaches `converse`'s tries, so its empty reply is kept here
+      keptRejection('empty reply (kept conversation)', input.kind, input.model, '', true);
+      throw namedFailure(new Error('The reply was empty.'), input.model);
+    }
+    if (got) return out(r, got);
+    // an empty reply to a turn that begins a conversation: no answer, and the cause says so
+    if (empty) return out(r, null, r.tokens, rejectedReply(input.model, undefined, true, 'It was empty.'));
+    return sentBackOnce(input, keys, shape, r);
+  }
+  /** a reply that could not be read as JSON, kept as it came, with the error that says so */
+  function keptUnreadReply(input: Talk, text: string, what: string): Error {
+    const error = unreadReply(input.model, text);
+    keptFailure(what, input.kind, error);
+    return error;
+  }
+  /** the turn that asks the model to send its last reply again as valid JSON, read as any turn is */
+  async function repairedTurn(input: Talk, keys: string[], shape: string, r: Conversed) {
+    const f = await converse({
+      kind: 'fix',
+      model: input.model,
+      conversation: r.conversation,
+      prompt: `Your reply cannot be read as one JSON object in this shape: ${shape}. `
+        + 'Send it again as valid JSON, changing nothing else.',
+      ...(input.tools ? { tools: input.tools } : {}),
+    });
+    // a cut repair is never shown either
+    if (unfinished(f.text ?? '')) throw cutReply(cutOff('The repaired reply stopped before its end', f.text), keys);
+    await refuseUnusable(f, { ...input, kind: 'fix', conversation: r.conversation });
+    const fixed = replyOf(f, keys);
+    const first = String(r.text ?? '');
+    // the first reply is kept too, though the repair worked
+    if (fixed) {
+      keptUnreadReply(input, first, 'unreadable reply (repaired)');
+      return out(f, fixed, f.tokens ?? r.tokens);
+    }
+    keptUnreadReply(input, first, 'unreadable reply');
+    const after = keptUnreadReply(input, String(f.text ?? ''), 'unreadable reply (after repair)');
+    return out(f, null, f.tokens ?? r.tokens, after);
+  }
+  /**
+   * A turn whose reply is not the JSON asked for is sent back once in its conversation, to be sent again as valid JSON.
+   * What cannot be used after that is kept, as it came, and gives no reply.
+   */
+  async function sentBackOnce(input: Talk, keys: string[], shape: string, r: Conversed) {
     try {
-      const f = await converse({ kind: 'fix', model: input.model, conversation: r.conversation, prompt: `Your reply cannot be read as one JSON object in this shape: ${shape}. Send it again as valid JSON, changing nothing else.`, ...(input.tools ? { tools: input.tools } : {}) });
-      if (unfinished(f.text ?? '')) throw cutReply(cutOff('The repaired reply stopped before its end', f.text), keys);   // a cut repair is never shown either
-      await refuseUnusable(f, input.unusable);
-      return out(f, replyOf(f, keys), f.tokens ?? r.tokens);
+      return await repairedTurn(input, keys, shape, r);
     } catch (e) {
+      // the reply that needed repair is kept even when the repair call could not be made
+      const original = keptUnreadReply(input, String(r.text ?? ''), 'unreadable reply');
       if (unreachable(e)) throw e;
+      // a refusal of the repaired reply (ids it was not given) goes up with its reason, so the kept conversation is
+      // asked again in full and told what it named (#2018); it was kept when it was refused
+      if ((e as { reason?: unknown } | null)?.reason) throw e;
       keptFailure('json reply retry', input.kind, e);
-      return out(r, null);
+      // what the repair call itself said is the cause, as the provider said it
+      return out(r, null, r.tokens, e instanceof Error ? namedFailure(e, input.model) as Error : original);
     }
   }
 
@@ -1390,6 +1559,7 @@ export function nodeAi(o: AiOptions) {
         ? askSentBack(input, keys, back.usable, back.wrong, undefined, back.citations, back.complete)
         : askJson(input, keys),
       unusable: (sent, keys, shown, listed) => docsUnusable(sent, false, keys, where, shown, [], listed),
+      kept: (reply, said, model) => keptRejection('rejected reply (cut off)', 'report', model, reply, said),
       send: async (rec, share) => {
         const { files, listing, got, listedHandles } = await sendForDeals(sentOf(dealId, [rec]), false, share);
         return got.length ? { files, listing, sent: got, listedHandles } : null;
@@ -1804,33 +1974,29 @@ export function nodeAi(o: AiOptions) {
   const fitConfirmed = confirming(fit, o.docs.pageText, (s, e) => keptFailure('quote check', s.docId, e));
   const dealIds = async (): Promise<string[]> => resultValue(await o.repo.list('deal', '_')).map(({ id }) => id);
   /**
-   * The other deals that hold most of this deal's documents: the same files, by content, in another deal's data room,
-   * found as this deal's folders are indexed. Documents `SHARED_BY` or more other deals hold too, such as a folder many
-   * deals read, are left out: what is counted is this
-   * deal's own (`of`). Another deal must hold at least `ALSO_LEAST` of them and `SHARE` of them, and `SHARE` of each of this
-   * deal's folders large enough to judge (`ALSO_LEAST` documents and `FOLDER_PART` of them), so one folder shared with a
-   * single deal does not make the two look alike, while a small folder of the team's own does not hide a copy. The `ALSO_MAX` best. Worked out again only when this deal's documents
-   * change in number, or after `ALSO_MS`, since it reads every deal's documents.
+   * The other deals that hold some of this deal's documents: the same files, by content, in another deal's data room
+   * (see `dealOverlap`; `limits.dealOverlap*` set when it is raised). Worked out again only when this deal's documents
+   * change, or after `limits.dealOverlapMinutes`, since it reads every deal's documents.
    */
-  type Also = { dealId: string; docs: number; of: number };
-  const alsoMemo = new Map<string, { n: number; at: number; deals: Also[] }>();
-  async function alsoIn(dealId: string, mine: { docId: string; folder: string }[]): Promise<Also[]> {
-    const had = alsoMemo.get(dealId); if (had && had.n === mine.length && Date.now() - had.at < ALSO_MS) return had.deals;
-    const deals: Also[] = [];
-    if (mine.length >= ALSO_LEAST) {
-      const ids = new Set(mine.map((r) => r.docId)); const held = new Map<string, Set<string>>();   // other deal → which of this deal's documents it holds
-      for (const id of await dealIds()) if (id !== dealId) { const h = new Set<string>(); for (const r of o.docs.records(id)) if (ids.has(r.docId)) h.add(r.docId); if (h.size >= ALSO_LEAST) held.set(id, h); }
-      const times = new Map<string, number>(); for (const h of held.values()) for (const d of h) times.set(d, (times.get(d) ?? 0) + 1);
-      const own = mine.filter((r) => (times.get(r.docId) ?? 0) < SHARED_BY);
-      const folders = new Map<string, string[]>(); for (const r of own) (folders.get(r.folder) ?? folders.set(r.folder, []).get(r.folder)!).push(r.docId);
-      for (const [id, h] of held) {
-        const docs = own.filter((r) => h.has(r.docId)).length;
-        const each = [...folders.values()].every((f) => f.length < ALSO_LEAST || f.length < own.length * FOLDER_PART || f.filter((d) => h.has(d)).length >= f.length * SHARE);
-        if (docs >= ALSO_LEAST && docs >= own.length * SHARE && each) deals.push({ dealId: id, docs, of: own.length });
-      }
+  const alsoMemo = new Map<string, { held: string; at: number; also: DealOverlap | null }>();
+  async function alsoIn(dealId: string, mine: { docId: string }[]): Promise<DealOverlap | null> {
+    const had = alsoMemo.get(dealId);
+    const held = createHash('sha256').update(mine.map((r) => r.docId).sort().join('\n')).digest('hex');
+    const fresh = had && had.held === held && Date.now() - had.at < control.limits.dealOverlapMinutes * 60_000;
+    if (fresh) return had.also;
+    const ids = new Set(mine.map((r) => r.docId));
+    const others = new Map<string, Set<string>>();
+    // fewer documents than the flag needs: nothing to read in the other deals
+    for (const id of ids.size < control.limits.dealOverlapLeast ? [] : await dealIds()) {
+      if (id !== dealId) others.set(id, new Set(o.docs.records(id).map((r) => r.docId).filter((d) => ids.has(d))));
     }
-    deals.sort((a, b) => b.docs - a.docs); deals.splice(ALSO_MAX);
-    alsoMemo.set(dealId, { n: mine.length, at: Date.now(), deals }); return deals;
+    const also = dealOverlap(mine.map((r) => r.docId), others, {
+      percent: control.limits.dealOverlapPercent,
+      commonIn: control.limits.dealOverlapCommonIn,
+      least: control.limits.dealOverlapLeast,
+    });
+    alsoMemo.set(dealId, { held, at: Date.now(), also });
+    return also;
   }
   const record = async <T>(kind: 'finding' | 'question', id: string): Promise<T | null> => {
     const row = resultValue(await o.repo.get(kind, id));
@@ -1920,7 +2086,8 @@ export function nodeAi(o: AiOptions) {
   };
   /** the chat agent */
   const agent = chatAgent(agentKit, agentOpts);
-  const earlierSearch = earlierQuestionSearch(agentKit, agentOpts, retried);
+  const earlierSearch = earlierQuestionSearch(agentKit, agentOpts, retried,
+    (what, id, refused) => keptFailure(what, id, refused));
 
   /** A memo correction that does not fit goes to Thorough with the original request (#659). */
   async function askCorrection(input: Ask, keys: string[], shape: string) {
@@ -1992,7 +2159,7 @@ export function nodeAi(o: AiOptions) {
   /** what an answer's read asks with, and the model it is on */
   type ReadAsking = {
     kind: string; ask: string; shape: string; keys: string[]; deals: string[]; again?: ReadAgain; shared?: string;
-    shown?: string[]; using: string; canRetry: boolean;
+    shown?: string[]; using: string; canRetry: boolean; why: Why;
   };
   function readRound(sent: Sent[], round: number, asking: ReadAsking) {
     const readOnce = () => readRoundOnce(sent, round, asking);
@@ -2044,7 +2211,7 @@ export function nodeAi(o: AiOptions) {
   ): Promise<Record<string, unknown> | null> {
     const { kind, again, keys, shape, shared } = asking;
     const input = { kind, model: asking.using, system: readSystem(kind, RULES, ADVISOR_RULE), files, prompt, unusable,
-      ...(shared ? { shared } : {}) };
+      why: asking.why, ...(shared ? { shared } : {}) };
     if (kind === 'search') {
       const fitted = (reply: Record<string, unknown>) =>
         fitConfirmed(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, asking.deals.length > 1);
@@ -2146,7 +2313,7 @@ export function nodeAi(o: AiOptions) {
     const shown = again?.shown ?? idsOfPage(page, ask);
     const asking: ReadAsking = {
       kind, ask, shape, keys, deals, again, shown, shared, using: model,
-      canRetry: !!again?.cited || readCanRetry(model, again),
+      canRetry: !!again?.cited || readCanRetry(model, again), why: {},
     };
     for (let round = 1; ; round++) {
       let reply: Record<string, unknown> | null;
@@ -2161,7 +2328,7 @@ export function nodeAi(o: AiOptions) {
         if (isTooLong(e) && sent.length === 1 && pool) { const bad = sent[0]; pool = pool.filter((x) => x !== bad); if (pool.length) { sent.splice(0, sent.length, ...pool); round--; continue; } }
         return failure(e, 'The documents could not be read');
       }
-      if (!reply) return fail({ kind: 'failed', message: UNREAD_REPLY });
+      if (!reply) return unusableFailure(asking.why.error);
       const need = prose(reply.need);
       if (round > 1 || !need.length || page) return ok({ reply, sent });
       // The second round stays within `width` documents too, however many deals are asked about. Priority: what the
@@ -2230,7 +2397,7 @@ export function nodeAi(o: AiOptions) {
         ? parasOf(fromDocs.value.reply)
         : await withoutDocuments();
       // the memo opens with its one-page summary: one that is empty fails the memo (#1065)
-      if (!summary.length) return fail({ kind: 'failed', message: UNREAD_REPLY });
+      if (!summary.length) return notRead('The summary reply had no paragraphs.');
       return ok(summary);
     } catch (e) {
       return failure(e, 'The summary could not be written');
@@ -2408,6 +2575,16 @@ export function nodeAi(o: AiOptions) {
    * Throws when the service fails. With `redo`, send each item back with what was wrong with its first reply.
    * The caller says whether this is the fast model's quick look (#43).
    */
+  /** whether the whole rows before a cut must be refused, as a whole response would be; kept with why (#1162) */
+  function cutRowsRefused(
+    unusable: (text: string) => boolean | string, rows: unknown[], cutText: string | undefined,
+    kind: string, model: string,
+  ): boolean {
+    const prefix = JSON.stringify({ items: rows });
+    const said = unusable(prefix);
+    if (said) keptRejection('rejected reply (cut off)', kind, model, cutText ?? prefix, said);
+    return !!said;
+  }
   async function check(
     items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix, shared, scope }: CheckHow,
   ): Promise<Checked> {
@@ -2417,7 +2594,9 @@ export function nodeAi(o: AiOptions) {
     if (!got.length) return null; sent = got;
     const out: NonNullable<Checked> = Object.assign(new Map<string, Seen>(), { docs: got.map((s) => s.rec.docId) });
     // a reply cut off at the length limit keeps the items that came back whole: the caller asks about the rest in smaller parts
-    let reply: { items?: unknown } | null; let cut = false;
+    let reply: { items?: unknown } | null;
+    let cut = false;
+    let cutText: string | undefined;
     const unusable = checkUnusable(sent, items, listedHandles);
     try {
       // a reply naming a document it was not given, or an item it was not shown, is asked again (#1162)
@@ -2427,13 +2606,17 @@ export function nodeAi(o: AiOptions) {
       };
       reply = await askJson<{ items?: unknown }>(asked, ['items'], undefined, fix && !redo);
     }
-    catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
+    catch (e) {
+      if (!isCutOff(e)) throw e;
+      cut = true;
+      cutText = (e as { text?: string }).text;
+      reply = (e as { partial?: { items?: unknown } | null }).partial ?? null;
+    }
     if (cut && !reply) return Object.assign(out, { cut: items });
     if (!reply || !reply.items || typeof reply.items !== 'object') return out;
     const all = checkRows(reply.items);
     const rows = cut ? all.slice(0, -1) : all;                                     // the last item before a cut may itself be cut short
-    // Complete rows before a cut must meet the same reply checks as a whole response (#1162).
-    if (cut && unusable(JSON.stringify({ items: rows }))) return out;
+    if (cut && cutRowsRefused(unusable, rows, cutText, quick ? 'glance' : 'check', model)) return out;
     for (const r of rows) {
       const it = items.find((x) => x.id === r?.id);
       if (!it || out.has(it.id)) continue;
@@ -2606,13 +2789,14 @@ export function nodeAi(o: AiOptions) {
    */
   function draftCheck(earlier: Alike[], escalate: string) {
     const ids = earlier.map((q) => q.id);
+    // as written, so the retry quotes what the reply said; one with only edge spaces around a shown id is that id
     const unshownReused = (reply: Record<string, unknown>) =>
-      listOf(reply.reused).map((x) => String(x).trim()).filter((x) => !ids.includes(x));
+      listOf(reply.reused).filter((x) => !ids.includes(String(x).trim()));
     const reusedShown = (reply: Record<string, unknown>) => unshownReused(reply).length === 0;
     const usable = (reply: Record<string, unknown>) =>
       prose(reply.text).join('\n\n').length <= MODEL_TEXT_MAX && reusedShown(reply);
     const wrong = (reply: Record<string, unknown>) => `"text" must be under ${modelTextCells()} characters, `
-      + 'and "reused" may name only the earlier responses above, by their ids'
+      + 'and "reused" may name only the earlier responses above, by the ids on the lines that open and close each'
       + `${notGivenNote(unshownReused(reply))}: put it right`;
     const unusable = (text: string) => unshownIdsReason(text, ids);
     return {
@@ -2627,14 +2811,15 @@ export function nodeAi(o: AiOptions) {
     const prompt = `No document in the data room was found to bear on this.\n\n${ask}\n\nReply as JSON: ${shape}`;
     try {
       const keys = ['status', 'text', 'reused'];
-      const input = { kind: 'draft', model, system: PRIOR_RULES, prompt, unusable: again.unusable,
+      const why: Why = {};
+      const input = { kind: 'draft', model, system: PRIOR_RULES, prompt, unusable: again.unusable, why,
         ...(shared ? { shared } : {}) };
       let reply = await askJson(input, keys, shape);
       if (reply && !(await again.usable(reply))) {
         const correction = await readCorrection(prompt, reply, again);
         reply = await askJson({ ...input, prompt: correction }, keys, shape, false);
       }
-      return reply ? ok({ reply, sent: [] }) : fail({ kind: 'failed', message: UNREAD_REPLY });
+      return reply ? ok({ reply, sent: [] }) : unusableFailure(why.error);
     } catch (error) {
       return failure(error, `${SERVICE} did not answer`);
     }
@@ -2710,39 +2895,17 @@ export function nodeAi(o: AiOptions) {
     async stop(runId) { return ok(agent.stop(runId)); },
     // A draft goes to the standard model: only the main conversation uses the model the person chose.
     async draft(i) {
-      // Responses already given to this question, from any party: a model searches the deal's Q&A log for them (#1571)
-      const pool = await answeredBeforeDraft(i.dealId, i.questionId);
-      if (!o.docs.records(i.dealId).length && !pool.length) return ok({ status: 'none', text: '', sources: [] });
-      const context = await loadDealContext(i.dealId);
-      if (!context.ok) return context;
-      let m: Awaited<ReturnType<typeof models>>; try { m = await models(); } catch (e) { return failure(e, `${SERVICE} did not answer`); }
-      const searched = await earlierOn(i.dealId, i.questionText, pool, m.fast);
-      if (!searched.ok) return searched;
-      const earlier = searched.value;
-      if (!o.docs.records(i.dealId).length && !earlier.length) return ok({ status: 'none', text: '', sources: [] });
-      const asAnswered = (q: Alike) => `As answered ${q.by ? `to ${q.by} ` : ''}(Q${q.n})`;
-      const r = await readDraft(i.dealId, i.questionText, earlier, m, context.value?.parties ?? '');
+      const ready = await draftReady(i);
+      if (!ready.ok) return ready;
+      if (!ready.value) return ok({ status: 'none', text: '', sources: [] });
+      const { earlier, tiers, parties } = ready.value;
+      const r = await readDraft(i.dealId, i.questionText, earlier, tiers, parties);
       if (!r.ok) return r;
       // sent back once and then to the thorough model; a response still over the target is never kept, cut or whole
-      if (overTarget(prose(r.value.reply.text))) return fail({ kind: 'failed', message: UNREAD_REPLY });
-      const { reply, sent } = r.value;
-      const out = await fitConfirmed(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, false);
-      // in the order the model named them; a reply escalated past its retry may still name one never shown: not reused
-      const reused = reusedResponses(reply, earlier);
-      if (word(r.value.reply.status) !== 'found') return ok({ status: 'none', text: '', sources: [] });
-      // the earlier responses the model chose go in word for word, each credited: nothing is added to another party's answer, or turned round.
-      // What the documents add follows, as the model wrote it, with any credit of its own taken out, so a difference between the two stays in sight.
-      const quoted = reused.map((q) => `${asAnswered(q)}: ${q.response}`);
-      const ownReply = draftOwnReply(out, sent, earlier.map((response) => response.id));
-      const kept = ownReply.text;
-      const own = kept.charAt(0).toUpperCase() + kept.slice(1);
-      if (!quoted.length && !own) return ok({ status: 'none', text: '', sources: [] });
-      const quotation = quoted.join('\n\n');
-      return ok({
-        status: 'found',
-        text: [quotation, own].filter(Boolean).join('\n\n'),
-        sources: own ? draftSources(ownReply.sources, quotation) : [],
-      });
+      if (overTarget(prose(r.value.reply.text))) {
+        return notRead('The drafted response was over its length target, even after being asked again.');
+      }
+      return ok(await draftedResponse(r.value, earlier));
     },
     async reassess(i) {
       const f = await record<{ title: string; body: string[]; sources: Source[] }>('finding', i.findingId);
@@ -2795,32 +2958,11 @@ export function nodeAi(o: AiOptions) {
       const open = all.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; workstream: string; status: string; body: string[] }) })).filter((f) => f.status === 'open');
       if (!open.length) return ok({ paragraphs: [] });
       const key = open.map((f) => `${f.id}:${f.rev}`).join('|'); const had = briefs.get(dealId); if (had?.key === key) return ok({ paragraphs: had.paragraphs });       // nothing changed: not asked again
-      const ids = new Set(open.map((f) => f.id));
-      const parasOf = (reply: { paragraphs?: unknown } | null) => prose(reply?.paragraphs)
-        .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim())
-        // a link to a finding that is not there becomes plain words
-        .map((p) =>
-          withoutMarks(p.replace(/\{([^{}|]+)\|([^{}]*)\}/g, (_m, phrase, id) =>
-            ids.has(String(id).trim()) ? `{${phrase}|${String(id).trim()}}` : phrase,
-          )),
-        )
-        // an id written outside a link is never shown
-        .map((p) => unid(p, ids));
       let paragraphs: string[];
       try {
-        const m = await models();
-        const prompt = highlightsPrompt(open);
-        // a link naming a finding by an id it was not shown is a failed reply, asked again (#1162)
-        const unusable = memoUnusable([...ids], linkedIds);
-        const brief = (model: string, text: string, fix = false) => askJson<{ paragraphs?: unknown }>(
-          { kind: 'brief', model, system: JSON_ONLY, prompt: text, unusable }, ['paragraphs'], undefined, fix);
-        const firstTry = await brief(m.standard, prompt, true);
-        paragraphs = parasOf(firstTry);
-        const putRight = replyCorrection(prompt, JSON.stringify(firstTry), '"paragraphs" has no paragraphs in it');
-        if (!paragraphs.length) paragraphs = parasOf(await brief(m.standard, firstTry ? putRight : prompt));
-        if (!paragraphs.length) paragraphs = parasOf(await brief(m.thorough, prompt));
+        paragraphs = await briefParagraphs(open);
       } catch (e) { return failure(e, 'The summary could not be written'); }
-      if (!paragraphs.length) return fail({ kind: 'failed', message: UNREAD_REPLY });
+      if (!paragraphs.length) return notRead('The summary reply had no paragraphs, even after being asked again.');
       briefs.set(dealId, { key, paragraphs }); if (briefs.size > 100) briefs = new Map([...briefs].slice(-50));
       return ok({ paragraphs });
     },
@@ -2852,8 +2994,8 @@ export function nodeAi(o: AiOptions) {
         // a rating of a finding by an id the part did not show is a failed reply, asked again (#1162)
         const rateUnusable = (fs: typeof open) => memoUnusable(fs.map((f) => f.id), ratedIds);
         /** a finding as the ratings prompt lists it, its id counted (#1162) */
-        const rateLine = (f: (typeof open)[number]) => `${f.id} (${f.workstream}): ${plain(f)}`;
-        const ratePrompt = (fs: typeof open) => memoRatingsPrompt(d, fs.map(rateLine).join('\n'));
+        const rateLine = (f: (typeof open)[number]) => ({ id: f.id, text: `(${f.workstream}): ${plain(f)}` });
+        const ratePrompt = (fs: typeof open) => memoRatingsPrompt(d, fs.map(rateLine));
         const ask = (model: string, fs: typeof open) => askJson<{ ratings?: unknown }>({ kind: 'memoRatings',
           split: true, model, system: JSON_ONLY, unusable: rateUnusable(fs), prompt: ratePrompt(fs) }, ['ratings']);
         let rateRoom = Infinity;                                                   // the part size a cut-off has shown, carried to the next model's pass
@@ -2864,7 +3006,7 @@ export function nodeAi(o: AiOptions) {
           // after a cut-off, keeping the ratings that came whole (parts.ts). One left unrated is asked again by the next model.
           const fit = partSize({
             cap: control.limits.memoRateBatch, out: control.limits.ratingReplyTokens, outLimit: outLimit(model),
-            in: tokensEach(fs.map(rateLine)), inLimit: inLimit(model),
+            in: tokensEach(fs.map((f) => asRecord(f.id, rateLine(f).text))), inLimit: inLimit(model),
           });
           const size = Math.min(rateRoom, fit);
           const done = await inParts(fs, size, async (part) => {
@@ -2893,7 +3035,9 @@ export function nodeAi(o: AiOptions) {
       let groups: RiskGroup[] = [];
       if (open.length > 1) {
         try {
-          const rows = open.map((f) => `${f.id} (${f.workstream || 'no workstream'}, ${ratings[f.id] ?? 'unrated'}): ${f.title}`);
+          const rows = open.map((f) => ({
+            id: f.id, text: `(${f.workstream || 'no workstream'}, ${ratings[f.id] ?? 'unrated'}): ${f.title}`,
+          }));
           // a risk naming a finding by an id it was not shown is a failed reply, asked again (#1162)
           const unusable = memoUnusable([...ids], groupedIds);
           const prompt = riskGroupsPrompt(rows, control.memo.riskTitleWords);
@@ -2960,12 +3104,18 @@ export function nodeAi(o: AiOptions) {
       const keys = ['verdict', 'why'];
       const wrong = '"verdict" is not "yes", "partly" or "no"';
       let reply: { verdict?: unknown; why?: unknown } | null;
+      const refusal: Why = {};
+      let model: string;
       try {
-        const ask = { kind: 'addresses', model: (await models()).standard, system: JSON_ONLY, prompt } as const;
+        model = (await models()).standard;
+        const ask = { kind: 'addresses', model, system: JSON_ONLY, prompt, why: refusal } as const;
         reply = await askSentBack(ask, keys, (r) => !!verdictOf(r), wrong);
       } catch (e) { return failure(e, UNREACHED); }
       const verdict = verdictOf(reply);
-      if (!verdict) return fail({ kind: 'failed', message: UNREAD_REPLY });
+      if (!verdict) {
+        const notAVerdict = '"verdict" was not "yes", "partly" or "no".';
+        return unusableFailure(refusal.error ?? unusedReply('addresses', model, reply, notAVerdict));
+      }
       // the card shows the line as the model wrote it
       return ok({ verdict, why: prose(reply!.why)[0] ?? '' });
     },
@@ -2986,7 +3136,8 @@ export function nodeAi(o: AiOptions) {
     async suggestQuestion(i) {
       try {
         const model = (await models()).standard;
-        const lines = i.questions.map((q) => `${q.id}: ${q.text}`);
+        // each as `suggestPrompt` sends it, so a part's size counts the markers and the id on both of them
+        const lines = i.questions.map((q) => asRecord(q.id, foldWhitespace(q.text)));
         // the reply is one id however many questions are shown, so only the input limit sizes a part
         const size = partSize({
           cap: i.questions.length, out: 1, outLimit: Infinity, in: tokensEach(lines), inLimit: inLimit(model),
@@ -2994,11 +3145,11 @@ export function nodeAi(o: AiOptions) {
         const done = await inParts(i.questions, size, async (part) => {
           const ids = part.map((q) => q.id);
           const prompt = suggestPrompt(i.answer, part);
-          const unusable = (text: string) => unshownIdsReason(text, ids) || !namesOneShown(text, ids);
+          const unusable = (text: string) => unshownIdsReason(text, ids)
+            || (namesOneShown(text, ids) ? false : NAMES_NONE);
           const reply = await askJson<{ question?: unknown }>(
-            { kind: 'suggestQuestion', model, system: JSON_ONLY, prompt, unusable }, ['question'],
-          );
-          if (!reply) throw new Error(UNREAD_REPLY);
+            { kind: 'suggestQuestion', model, system: JSON_ONLY, prompt, unusable, strict: true }, ['question'],
+          ) as { question?: unknown };
           const named = namedId(String(reply.question ?? ''), ids);
           return { got: new Map(named === null ? [] : [[0, named]]) };
         });
@@ -3017,14 +3168,17 @@ export function nodeAi(o: AiOptions) {
         in: tokensEach(i.items), inLimit: inLimit(fast),
       });
       const done = await inParts(i.items, size, async (part) => {
-        let reply: { items?: unknown } | null; let cut = false;
+        let reply: { items?: unknown } | null;
+        let cut = false;
+        const why: Why = {};
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
         try {
-          reply = await askJson(rewordAsk(fast, part), ['items']);
+          reply = await askJson({ ...rewordAsk(fast, part), why }, ['items']);
         }
         catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
         if (!cut && (!reply || !Array.isArray(reply.items))) {
-          throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
+          // why the read gave nothing (a refusal, a repair that failed) before blaming a missing list
+          throw why.error ? unreadError(fast, why.error) : unreadBecause('The reply had no "items" list.');
         }
         const rows = listOf(reply?.items) as { n?: unknown; text?: unknown }[];
         const kept = cut ? rows.slice(0, -1) : rows;
@@ -3035,7 +3189,7 @@ export function nodeAi(o: AiOptions) {
           const n = int(x?.n);
           const text = typeof x?.text === 'string' ? x.text : '';
           // a whole entry of a cut-off reply is checked as any reply is (`unusable` does not see a cut-off one)
-          if (overTarget(text)) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
+          if (overTarget(text)) throw unreadBecause('A reworded item was over its length target.');
           if (n === null || n < 1 || n > part.length) continue;
           if (n <= last) inOrder = false;
           last = Math.max(last, n);
@@ -3061,7 +3215,8 @@ export function nodeAi(o: AiOptions) {
       // a reply with no list of items is asked again through the shared retry policy
       const unusable = (text: string) => !Array.isArray(readJson(text, ['items'])?.items);
       const ask = (prompt: string) => askJson<{ items?: unknown }>(
-        { kind: 'matchWorkstreams', split: true, model: fast, system: JSON_ONLY, prompt, unusable }, ['items']);
+        { kind: 'matchWorkstreams', split: true, model: fast, system: JSON_ONLY, prompt, unusable, strict: true },
+        ['items']);
       const { found, missed, answered, stopped } = await matchItems(i.items, i.workstreams, { size, ask });
       if (stopped === undefined) return ok({ matches: found });
       // what the parts that answered gave is kept, with the items of the rest listed as missed
@@ -3083,9 +3238,9 @@ export function nodeAi(o: AiOptions) {
       try {
         const done = await readListInParts(i.lines, async (span) => {
           const prompt = listReadPrompt(i.lines, span);
-          const ask: Ask = { kind: 'readList', split: true, model, system: JSON_ONLY, prompt };
+          const ask: Ask = { kind: 'readList', split: true, model, system: JSON_ONLY, prompt, strict: true };
           const reply = await askJson(ask, ['lines']);
-          return reply ? listReply(reply, i.lines, span) : null;
+          return listReply(reply!, i.lines, span);   // strict: no reply throws above, with why
         });
         return done.read ? ok(done.read) : stoppedOn(done.stopped);
       } catch (e) { return failure(e, UNREAD_REPLY); }
@@ -3103,7 +3258,7 @@ export function nodeAi(o: AiOptions) {
       const run = phraseRunFor(i.dealId, i.items);
       const size = partSize({
         cap: control.limits.checklistBatch, out: control.limits.phraseReplyTokens, outLimit: outLimit(fast),
-        in: tokensEach(i.items.map(phrasePromptLine)), inLimit: inLimit(fast),
+        in: tokensEach(i.items.map((x) => asRecord(x.id, phraseLine(x)))), inLimit: inLimit(fast),
       });
       for (let list = run.queue.shift(); list; list = run.queue.shift()) {
         const done = await inParts(list, size, (part) => askPhrasePart(run, fast, part));
@@ -3213,10 +3368,8 @@ export function nodeAi(o: AiOptions) {
       const read = got.value;
       if (!read.length) return fail({ kind: 'failed', message: 'No points were found in it' });
       // a point the list numbers nothing is known by its place
-      const points = read.map((p, k) => ({ ...p, n: p.n.trim() ? p.n : String(k + 1) }));
-      const full = (f: { title: string; text?: string }) =>
-        `${foldWhitespace(f.title)}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`;
-      const fs = i.findings.map(full);
+      const points = read.map(numberedByPlace);
+      const fs = i.findings.map(findingWithText);
       const sorted = new Map<number, { title: string; workstream: string; same?: { finding: string } | { point: number } }>();
       // A part's call holds its own points, every point before them (an earlier point it may repeat) and the findings, so
       // it grows with the list and the deal. It is sized to the input limit, in steps taken only when the fuller
@@ -3226,28 +3379,12 @@ export function nodeAi(o: AiOptions) {
       // and the deal's, and the calls grow only with the words sent.
       const budget = Math.floor((inLimit(fast) * control.limits.partShare) / 100);
       const titles = i.findings.map((f) => foldWhitespace(f.title));
-      const opening = (t: string) => { const w = t.split(' '); return w.length > 12 ? `${w.slice(0, 12).join(' ')}…` : t; };
       type Share = [number, number];                                                       // findings from, to (level 3)
-      const promptOf = (mine: number[], level: number, share?: Share) => {
-        const upto = mine[mine.length - 1] + 1; const own = new Set(mine);
-        // each finding by its id (#1162)
-        const byId = (t: string, k: number) => `${i.findings[k].id}: ${t}`;
-        const shown = level >= 3
-          ? titles.slice(share![0], share![1]).map((t, k) => byId(t, share![0] + k))
-          : (level >= 2 ? titles : fs).map(byId);
-        const findingsHead = `These are the findings already raised on a deal${level >= 3
-          ? `, ${share![1] - share![0]} of ${titles.length}, by their titles`
-          : level >= 2 ? ', by their titles' : ''}`;
-        const pointsHead = `These are points of an issues list brought in${level >= 1 && upto > mine.length
-          ? ', those not asked about here by their opening words' : ''}`;
-        // a point read from the list is no saved record: it keeps its per-prompt label (#1162)
-        const pointLines = range(0, upto)
-          .map((k) => `P${k + 1}: ${level === 0 || own.has(k) ? points[k].text : opening(points[k].text)}`);
-        const asked = mine.length === upto ? 'the points' : `points ${mine.map((k) => `P${k + 1}`).join(', ')}`;
-        return issuesListPrompt(findingsHead, shown, pointsHead, pointLines, asked, i.workstreams);
-      };
+      const promptOf = (mine: number[], level: number, share?: Share) => issuesListSortPrompt(
+        { findings: i.findings, titles, fs, points, workstreams: i.workstreams }, mine, level, share,
+      );
       // a finding's line in a share, counted with the id it is shown by (#1162)
-      const lineTokens = (f: number) => tokensOf(`${i.findings[f].id}: ${titles[f]}\n`);
+      const lineTokens = (f: number) => tokensOf(`${asRecord(i.findings[f].id, titles[f])}\n`);
       // the points whose "same" came from a call that showed either side shorter than it is: each is confirmed below
       const loose = new Set<number>();
       // `from`: the fullest form still to try, raised when the service refused a fuller one as too long though it was
@@ -3305,20 +3442,15 @@ export function nodeAi(o: AiOptions) {
       const parts = inBatches(range(0, points.length), control.limits.issuesBatch);
       try {
         if (!await allAsked(control.limits.sameAtOnce, parts, (part) => ask(part, 3))) {
-          return fail({ kind: 'failed', message: UNREAD_REPLY });
+          const left = 'Points of the list were left out of the replies, even when asked about a few at a time.';
+          return fail({ kind: 'failed', message: UNREAD_REPLY, cause: left });
         }
       } catch (e) { return failure(e, UNREAD_REPLY); }
       // A "same" named from opening words or titles may be the wrong one: two points can open
       // alike and ask opposite things, as can a revised point and the finding its first version made. Each is confirmed in a call that shows both in full, a part at a time (parts.ts); one not confirmed, or
       // cut off even alone, is not joined, and its point becomes a finding of its own. A call that fails fails the import.
-      const byId = new Map(i.findings.map((f) => [f.id, f]));
-      const pairs = [...loose].sort((a, b) => a - b).map((k) => { const same = sorted.get(k)!.same!; return { k, a: points[k].text, b: 'finding' in same ? `the finding ${full(byId.get(same.finding)!)}` : `the earlier point ${points[same.point].text}` }; });
-      if (pairs.length) {
-        const size = pairSize(pairs, tokensEach, outLimit(fast), inLimit(fast));
-        const done = await inParts(pairs, size, (part) => askIssuePairs(part, fast));
-        if (done.stopped && !isCutOff(done.stopped)) return failure(done.stopped, UNREAD_REPLY);
-        pairs.forEach((p, n) => { if (done.got.get(n) !== true) delete sorted.get(p.k)!.same; });
-      }
+      const unconfirmed = await confirmLoose(i.findings, points, sorted, loose, fast);
+      if (unconfirmed) return unconfirmed;
       return ok({ points: points.map((p, k) => ({ ...p, ...sorted.get(k)! })) });
     },
     async layout(i) {
@@ -3332,10 +3464,9 @@ export function nodeAi(o: AiOptions) {
   const saidOf = (q: Asked) =>
     createHash('sha256').update(oneLine(String(q.response ?? ''))).digest('hex').slice(0, 16);
   /** the questions with their responses, each labeled by its id, never its number (#1105) */
-  const responseLines = (qs: Asked[]) => qs.map((q) => {
-    const asked = `${q.id}: ${oneLine(String(q.text ?? ''))}`;
-    return `${asked}\n${responseHeader(q)}: ${oneLine(q.response!)}`;
-  }).join('\n');
+  const responseLines = (qs: Asked[]) => asRecords(qs.map((q) => ({
+    id: q.id, text: `${oneLine(String(q.text ?? ''))}\n${responseHeader(q)}: ${oneLine(q.response!)}`,
+  })));
   /** A deal's answered questions, by number, for a deal whose findings were already read. */
   async function answered(dealId: string): Promise<Asked[]> {
     const rows = resultValue(await o.repo.list('question', dealId));
@@ -3796,7 +3927,7 @@ export function nodeAi(o: AiOptions) {
       while (pending.length && rest.length) {
         let using = rest.slice(0, r.docs); const todo = pending;
         const replyEach = quick ? control.limits.glanceReplyTokens : control.limits.checkReplyTokens;
-        const inEach = tokensEach(todo.map(checkLine));
+        const inEach = tokensEach(todo.map((it) => asRecord(it.id, checkText(it))));
         const replyRoom = { out: replyEach, outLimit: outLimit(model) };
         const size = Math.min(r.items,
           partSize({ cap: todo.length, ...replyRoom, in: inEach, inLimit: inLimit(model) }));
@@ -4245,7 +4376,7 @@ export function nodeAi(o: AiOptions) {
   /** what `affects` found: what the arrivals touch, and the targets (by id) the model gave no answer on */
   type Affected = { findings: Map<string, DocRecord[]>; items: Map<string, DocRecord[]>; unsaid: Set<string> };
   /** a finding or a settled item an affects call may name: its id, the line that lists it, and what it is */
-  type Target = { id: string; line: string; finding?: Raised; item?: ChecklistItem };
+  type Target = { id: string; text: string; finding?: Raised; item?: ChecklistItem };
   /**
    * Which of a deal's open findings and settled items some new documents could affect, and for each finding which of
    * the new documents it is: the fast model's view, knock-on effects included. `limits.arrivals` documents
@@ -4260,8 +4391,8 @@ export function nodeAi(o: AiOptions) {
     if (!arrived.length || (!findings.length && !items.length)) return out;
     const fast = (await models()).fast;
     const targets: Target[] = [
-      ...findings.map((f) => ({ id: f.id, line: findingLine(f), finding: f })),
-      ...items.map((it) => ({ id: it.id, line: itemLine(it), item: it })),
+      ...findings.map((f) => ({ id: f.id, text: findingLine(f).text, finding: f })),
+      ...items.map((it) => ({ id: it.id, text: itemLine(it).text, item: it })),
     ];
     let failed = false;
     for (let at = 0; at < arrived.length; at += control.limits.arrivals) {
@@ -4271,18 +4402,22 @@ export function nodeAi(o: AiOptions) {
       }
       const part = arrived.slice(at, at + control.limits.arrivals);
       const done = await askArrivals(dealId, part, targets, fast);
-      if (done.stopped !== undefined && unreachable(done.stopped)) throw done.stopped;
-      for (const k of [...done.left, ...done.unasked]) out.unsaid.add(targets[k].id);
-      failed = done.stopped !== undefined && !isCutOff(done.stopped) && !isTooLong(done.stopped);
-      for (const [k, named] of done.got) takeAffected(named, targets[k], out);
+      failed = takeBatch(done, targets, out);
     }
     return out;
+  }
+  /** what a batch of arrivals said, taken into `out`; whether the run stops (an error other than a cut or too long) */
+  function takeBatch(done: Awaited<ReturnType<typeof askArrivals>>, targets: Target[], out: Affected): boolean {
+    if (done.stopped !== undefined && unreachable(done.stopped)) throw done.stopped;
+    for (const k of [...done.left, ...done.unasked]) out.unsaid.add(targets[k].id);
+    for (const [k, named] of done.got) takeAffected(named, targets[k], out);
+    return done.stopped !== undefined && !isCutOff(done.stopped) && !isTooLong(done.stopped);
   }
   /** one batch of arrivals put to the fast model in parts of targets; the files go with the first part only (#1442) */
   function askArrivals(dealId: string, part: DocRecord[], targets: Target[], model: string) {
     return withDescribed(dealId, part, (attached) => {
       let files = attached;
-      return inParts(targets, affectsSize(dealId, part, targets, model), (these) => {
+      return inParts(targets, affectsSize(dealId, part, targets, model, attached), (these) => {
         const sent = files;
         files = undefined;
         return askAffected(dealId, currentOf(dealId, part), these, model, sent);
@@ -4290,12 +4425,12 @@ export function nodeAi(o: AiOptions) {
     });
   }
   /** the new documents an affects prompt lists, one line each, by docId */
-  function arrivalLines(dealId: string, part: DocRecord[]): string[] {
+  function arrivalLines(dealId: string, part: DocRecord[]): { id: string; text: string }[] {
     const path = whereIn(dealId);
     return part.map((rec) => {
       const detail = rec.summary ? ` — ${foldWhitespace(rec.summary)}`
         : rec.words?.length ? ` — words: ${rec.words.join(', ')}` : '';
-      return `${rec.docId}: ${path(rec)}${detail}`;
+      return { id: rec.docId, text: `${path(rec)}${detail}` };
     });
   }
   /**
@@ -4303,22 +4438,27 @@ export function nodeAi(o: AiOptions) {
    * have a reply that fits the output limit when each is named with one arrival, as the ids are written (#1162). A
    * target named with more is a longer reply: cut off, it is asked again in smaller parts, keeping what came whole.
    */
-  function affectsSize(dealId: string, part: DocRecord[], targets: Target[], model: string): number {
+  function affectsSize(
+    dealId: string, part: DocRecord[], targets: Target[], model: string, attached?: Attached,
+  ): number {
     const share = control.limits.partShare / 100;
-    // Two empty blocks reserve room for the fences around the findings and the settled items.
-    const room = Math.max(1, inLimit(model)
-      - Math.ceil(tokensOf(fencedArrivals(arrivalLines(dealId, part)) + fencedArrivals([]).repeat(2)) / share));
+    // the prompt as it is sent with no targets in it: the arrivals, the question and the attached listing, if any
+    const fixed = documentImpactPrompt(
+      fencedArrivals(arrivalLines(dealId, part)), [], false, [],
+      attached && { listing: attached.listing, descriptionFields: describeFields() },
+    );
+    const room = Math.max(1, inLimit(model) - Math.ceil(tokensOf(`${fixed.shared}${fixed.prompt}`) / share));
     return partSize({
       cap: targets.length, out: tokensEach(targets.map((t) => `"${t.id} ${part[0].docId}", `)),
-      outLimit: outLimit(model), in: tokensEach(targets.map((t) => t.line)), inLimit: room,
+      outLimit: outLimit(model), in: tokensEach(targets.map((t) => asRecord(t.id, t.text))), inLimit: room,
     });
   }
   /** the values an affects reply gives under "affected" */
   const affectedIn = (text: string) => listOf(json<{ affected?: unknown }>(text, 'affected')?.affected);
   /** a finding as the affects prompt lists it: by its id, with its title */
-  const findingLine = (f: Raised) => `${f.id}: ${f.title}${f.closed ? ' (closed)' : ''}`;
+  const findingLine = (f: Raised) => ({ id: f.id, text: `${f.title}${f.closed ? ' (closed)' : ''}` });
   /** a settled checklist item as the affects prompt lists it: by its id, with its headings and words */
-  const itemLine = (it: ChecklistItem) => checkLine(it);
+  const itemLine = (it: ChecklistItem) => ({ id: it.id, text: checkText(it) });
   /** the affects prompt for some arrivals, findings and items, each listed by its permanent id (#1162) */
   function affectsPrompt(
     dealId: string, part: DocRecord[], findings: Raised[], items: ChecklistItem[], attached?: Attached,
@@ -4341,30 +4481,154 @@ export function nodeAi(o: AiOptions) {
     // with the documents attached the reply carries their descriptions too; what it cannot give is asked as before
     const combined = attached && await askWithDescriptions(part, these, model, attached);
     if (combined) return combined;
+    const why: Why = {};
+    const input = affectsAsk(dealId, part, these, model, why, attached?.refused);
+    const unusable = input.unusable!;
+    const { reply, cut, cutText } = await readAffected(input);
+    if (!reply || !('affected' in reply)) {
+      throw unreadBecause(why.error ? causeOf(why.error) : 'The reply had no "affected" list.');
+    }
+    const pairs = strings(reply.affected);
+    const whole = cut ? pairs.slice(0, -1) : pairs;
+    const prefix = JSON.stringify({ affected: whole });
+    const said = cut && await unusable(prefix);
+    if (said) {
+      keptRejection('rejected reply (cut off)', 'affects', model, cutText ?? prefix, said);
+      throw unreadBecause('The part of the reply that came back before it was cut off could not be used.');
+    }
+    return affectedPart(part, these, whole, cut);
+  }
+  /** the affects call for some arrivals and targets: a reply naming what was not shown is refused; `first` is why */
+  function affectsAsk(
+    dealId: string, part: DocRecord[], these: Target[], model: string, why: Why, first?: string,
+  ): Ask {
     const ids = these.map((t) => t.id);
     const docIds = part.map((r) => r.docId);
     const unusable = (text: string) =>
       unshownPairsReason(text, [...ids, ...docIds], affectedIn(text), ids, docIds);
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
-    const text = affectsPrompt(dealId, part, findings, items);
-    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, unusable };
-    let reply: { affected?: unknown } | null;
-    let cut = false;
+    return {
+      kind: 'affects', split: true, model, system: JSON_ONLY, ...affectsPrompt(dealId, part, findings, items),
+      unusable, strict: true, why, ...(first ? { first } : {}),
+    };
+  }
+  /** an affects call's reply as far as it was written, and whether it was cut off, with the text it was cut at */
+  async function readAffected(
+    input: Ask,
+  ): Promise<{ reply: { affected?: unknown } | null; cut: boolean; cutText?: string }> {
     try {
-      reply = await askJson<{ affected?: unknown }>(input, ['affected']);
+      return { reply: await askJson<{ affected?: unknown }>(input, ['affected']), cut: false };
     } catch (e) {
       if (!isCutOff(e)) throw e;
-      cut = true;
-      reply = (e as { partial?: { affected?: unknown } | null }).partial ?? null;
+      const { text, partial } = e as { text?: string; partial?: { affected?: unknown } | null };
+      return { reply: partial ?? null, cut: true, cutText: text };
     }
-    const unread = () => Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
-    if (!reply || !('affected' in reply)) throw unread();
-    const pairs = strings(reply.affected);
-    const whole = cut ? pairs.slice(0, -1) : pairs;
-    if (cut && await unusable(JSON.stringify({ affected: whole }))) throw unread();
-    return affectedPart(part, these, whole, cut);
   }
+  /** what a draft is read from (earlier responses, tiers, parties), or null when there is nothing to draft */
+  async function draftReady(i: { dealId: string; questionId: string; questionText: string }) {
+    // Responses already given to this question, from any party: a model searches the deal's Q&A log for them (#1571)
+    const pool = await answeredBeforeDraft(i.dealId, i.questionId);
+    const hasDocs = o.docs.records(i.dealId).length > 0;
+    if (!hasDocs && !pool.length) return ok(null);
+    const context = await loadDealContext(i.dealId);
+    if (!context.ok) return context;
+    const tiers = await modelsOrFail();
+    if (!tiers.ok) return tiers;
+    const searched = await earlierOn(i.dealId, i.questionText, pool, tiers.value.fast);
+    if (!searched.ok) return searched;
+    if (!o.docs.records(i.dealId).length && !searched.value.length) return ok(null);
+    return ok({ earlier: searched.value, tiers: tiers.value, parties: context.value?.parties ?? '' });
+  }
+  /** the model tiers, or the failure that says the service did not answer */
+  async function modelsOrFail() {
+    try {
+      return ok(await models());
+    } catch (e) {
+      return failure(e, `${SERVICE} did not answer`);
+    }
+  }
+  type SortedPoint = { title: string; workstream: string; same?: { finding: string } | { point: number } };
+  /**
+   * The "same" of each loose point (named from opening words or titles, so it may be the wrong one: two points can open
+   * alike and ask opposite things, as can a revised point and the finding its first version made) is confirmed in a
+   * call that shows both in full, a part at a time (parts.ts). One not confirmed, or cut off even alone, is not
+   * joined, and its point becomes a finding of its own. A call that fails fails the import: that failure is returned.
+   */
+  async function confirmLoose(
+    findings: { id: string; title: string; text?: string }[], points: { text: string }[],
+    sorted: Map<number, SortedPoint>, loose: Set<number>, fast: string,
+  ) {
+    const byId = new Map(findings.map((f) => [f.id, f]));
+    const shownIn = (same: NonNullable<SortedPoint['same']>) => ('finding' in same
+      ? `the finding ${findingWithText(byId.get(same.finding)!)}` : `the earlier point ${points[same.point].text}`);
+    const pairs = [...loose].sort((a, b) => a - b)
+      .map((k) => ({ k, a: points[k].text, b: shownIn(sorted.get(k)!.same!) }));
+    if (!pairs.length) return undefined;
+    const size = pairSize(pairs, tokensEach, outLimit(fast), inLimit(fast));
+    const done = await inParts(pairs, size, (part) => askIssuePairs(part, fast));
+    if (done.stopped && !isCutOff(done.stopped)) return failure(done.stopped, UNREAD_REPLY);
+    pairs.forEach((p, n) => { if (done.got.get(n) !== true) delete sorted.get(p.k)!.same; });
+    return undefined;
+  }
+  /** an issues-list point that the list numbers nothing is known by its place */
+  const numberedByPlace = <P extends { n: string }>(p: P, k: number): P => (
+    { ...p, n: p.n.trim() ? p.n : String(k + 1) }
+  );
+  /** how an earlier response is credited when a draft reuses it */
+  const asAnswered = (q: Alike) => `As answered ${q.by ? `to ${q.by} ` : ''}(Q${q.n})`;
+  /**
+   * A draft from what the model read: the earlier responses it chose go in word for word, each credited (nothing is
+   * added to another party's answer, or turned round), then what the documents add as the model wrote it, with any
+   * credit of its own taken out, so a difference between the two stays in sight.
+   */
+  async function draftedResponse(
+    read: { reply: Record<string, unknown>; sent: Sent[] }, earlier: Alike[],
+  ): Promise<{ status: 'found' | 'none'; text: string; sources: Source[] }> {
+    const { reply, sent } = read;
+    const none = { status: 'none' as const, text: '', sources: [] };
+    const out = await fitConfirmed(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, false);
+    // in the order the model named them; a reply escalated past its retry may still name one never shown: not reused
+    const reused = reusedResponses(reply, earlier);
+    if (word(reply.status) !== 'found') return none;
+    const quoted = reused.map((q) => `${asAnswered(q)}: ${q.response}`);
+    const ownReply = draftOwnReply(out, sent, earlier.map((response) => response.id));
+    const own = ownReply.text.charAt(0).toUpperCase() + ownReply.text.slice(1);
+    if (!quoted.length && !own) return none;
+    const quotation = quoted.join('\n\n');
+    return {
+      status: 'found',
+      text: [quotation, own].filter(Boolean).join('\n\n'),
+      sources: own ? draftSources(ownReply.sources, quotation) : [],
+    };
+  }
+  /** the paragraphs of the deal's brief, asked again when a reply has none; throws what the service throws */
+  async function briefParagraphs(open: Parameters<typeof highlightsPrompt>[0]): Promise<string[]> {
+    const ids = new Set(open.map((f) => f.id));
+    const parasOf = (reply: { paragraphs?: unknown } | null) => prose(reply?.paragraphs)
+      .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim())
+      // a link to a finding that is not there becomes plain words
+      .map((p) =>
+        withoutMarks(p.replace(/\{([^{}|]+)\|([^{}]*)\}/g, (_m, phrase, id) =>
+          ids.has(String(id).trim()) ? `{${phrase}|${String(id).trim()}}` : phrase,
+        )),
+      )
+      // an id written outside a link is never shown
+      .map((p) => unid(p, ids));
+    const m = await models();
+    const prompt = highlightsPrompt(open);
+    // a link naming a finding by an id it was not shown is a failed reply, asked again (#1162)
+    const unusable = memoUnusable([...ids], linkedIds);
+    const brief = (model: string, text: string, fix = false) => askJson<{ paragraphs?: unknown }>(
+      { kind: 'brief', model, system: JSON_ONLY, prompt: text, unusable }, ['paragraphs'], undefined, fix);
+    const firstTry = await brief(m.standard, prompt, true);
+    let paragraphs = parasOf(firstTry);
+    const putRight = replyCorrection(prompt, JSON.stringify(firstTry), '"paragraphs" has no paragraphs in it');
+    if (!paragraphs.length) paragraphs = parasOf(await brief(m.standard, firstTry ? putRight : prompt));
+    if (!paragraphs.length) paragraphs = parasOf(await brief(m.thorough, prompt));
+    return paragraphs;
+  }
+
   /** what the pairs of an affects reply say, by place in `these`; with `cut`, only the targets they name */
   function affectedPart(
     part: DocRecord[], these: Target[], pairs: string[], cut: boolean,
@@ -4383,7 +4647,11 @@ export function nodeAi(o: AiOptions) {
     return { got, ...(cut ? { cut: these.map((_, k) => k).filter((k) => !got.has(k)) } : {}) };
   }
   /** documents attached to an affects question so the same reply describes them (#1442) */
-  type Attached = { dealId: string; listing: string; files: string[]; docs: DocRecord[]; replied: boolean };
+  type Attached = {
+    dealId: string; listing: string; files: string[]; docs: DocRecord[]; replied: boolean;
+    /** what the impact named without being shown, for the call that asks for it again without the files */
+    refused?: string;
+  };
   /**
    * The affects answer from a call that carries the arrivals' files, the impact first so that a reply cut off inside
    * the descriptions still has all of it (the reader keeps what is written before the cut, `lenient.ts`). Each usable
@@ -4397,10 +4665,18 @@ export function nodeAi(o: AiOptions) {
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
     const text = affectsPrompt(attached.dealId, part, findings, items, attached);
-    const input = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, files: attached.files };
+    // each try's reply as it came, to be kept if its impact names what was not shown
+    let lastReply: string | undefined;
+    const unusable = (reply: string) => {
+      lastReply = reply;
+      return false;
+    };
+    const input = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, files: attached.files, unusable };
     const asked = await askCombined(input, attached);
     if (!asked?.reply) return undefined;
     const { reply, cut } = asked;
+    // a reply cut off is kept as it was cut, not as the reader rebuilt it
+    const arrived = asked.text ?? lastReply;
     const described = listOf(reply.descriptions);
     saveDescriptions(attached, cut ? described.slice(0, -1) : described);
     if (!('affected' in reply)) return undefined;
@@ -4408,13 +4684,18 @@ export function nodeAi(o: AiOptions) {
     const impactCut = cut && !('descriptions' in reply);
     const pairs = strings(reply.affected);
     const whole = impactCut ? pairs.slice(0, -1) : pairs;
-    return shownOnly(whole, these, part) ? affectedPart(part, these, whole, impactCut) : undefined;
+    if (shownOnly(whole, these, part)) return affectedPart(part, these, whole, impactCut);
+    // the impact named what was not shown: kept with the reply and why, before it is asked again without the files
+    const named = idsNotGiven(unknownInPairs(whole, these.map((t) => t.id), part.map((r) => r.docId)));
+    keptRejection('rejected reply', 'affects', model, arrived ?? JSON.stringify(reply), named || true);
+    attached.refused = named || undefined;
+    return undefined;
   }
   type Combined = { descriptions?: unknown; affected?: unknown };
   /** the reply to a question that carries files, as far as it was written; undefined if it failed, the service apart */
   async function askCombined(
     input: Ask, attached: Attached,
-  ): Promise<{ reply: Combined | null; cut: boolean } | undefined> {
+  ): Promise<{ reply: Combined | null; cut: boolean; text?: string } | undefined> {
     try {
       const reply = await askJson<Combined>(input, ['descriptions', 'affected']);
       attached.replied = true;
@@ -4422,7 +4703,8 @@ export function nodeAi(o: AiOptions) {
     } catch (e) {
       if (unreachable(e)) throw e;
       if (!isCutOff(e)) return undefined;
-      return { reply: (e as { partial?: Combined | null }).partial ?? null, cut: true };
+      const { partial, text } = e as { partial?: Combined | null; text?: string };
+      return { reply: partial ?? null, cut: true, text };
     }
   }
   /** whether impact pairs name only the targets and arrivals the question showed */
@@ -4538,8 +4820,8 @@ export function nodeAi(o: AiOptions) {
      * before anything changes: an item gets its full check, and a finding is marked for a person to reassess if the
      * standard model agrees it no longer stands. Then a sample of what the fast model passed, the share set by
      * `control.limits.samplePercent` (at least `sampleLeast`), is checked by the standard model too. Where they
-     * disagree the standard model's answer stands; and if it overturns more than one in five of the sample,
-     * `offerDeep` says so. Every open gap is searched for again on every check, outside the sample.
+     * disagree the standard model's answer stands; and if it overturns more than `limits.deepOfferPercent` of the
+     * sample, `offerDeep` says so. Every open gap is searched for again on every check, outside the sample.
      *
      * The deep check (`deep`): the standard model on everything, no sample.
      *
@@ -4600,7 +4882,14 @@ export function nodeAi(o: AiOptions) {
         }
         const has = new Set(o.docs.records(dealId).map((r) => r.docId)); const items = (await shownItems(dealId, latest, done)).map(({ id }) => { const l = latest.get(id); return unmoored(l, (d) => has.has(d)) ? 'unsettled' : l?.result; }); const count = (r: Outcome) => items.filter((x) => x === r).length;
         const also = await alsoIn(dealId, o.docs.records(dealId));
-        return ok({ folders: [...folders.values()], ...(also.length ? { alsoIn: also } : {}), checklist: { items: items.length, satisfied: count('ok'), findings: count('finding'), gaps: count('gap'), unsettled: items.length - count('ok') - count('finding') - count('gap') } });
+        const unsettled = items.length - count('ok') - count('finding') - count('gap');
+        return ok({
+          folders: [...folders.values()],
+          ...(also ? { alsoIn: also } : {}),
+          checklist: {
+            items: items.length, satisfied: count('ok'), findings: count('finding'), gaps: count('gap'), unsettled,
+          },
+        });
     }),
     /**
      * Every checklist item of a deal and how it stands, from what is recorded: no model is asked. The items are the ones
@@ -4664,7 +4953,7 @@ export function nodeAi(o: AiOptions) {
    * Each question is named by its id, never by its number (#1105), and each finding by its id (#1162).
    */
   async function askAffects(group: Asked[], listed: Raised[]): Promise<{ affected?: unknown } | null> {
-    const open = listed.map((f) => `${f.id}: ${f.title}`).join('\n');
+    const open = asRecords(listed.map((f) => ({ id: f.id, text: f.title })));
     const prompt = responseImpactPrompt(responseLines(group), open);
     const model = (await models()).fast;
     // a reply naming a question or finding id it was not shown is a failed reply, asked again (#1105, #1162)
@@ -4672,7 +4961,7 @@ export function nodeAi(o: AiOptions) {
     const findings = listed.map((f) => f.id);
     const unusable = (text: string) =>
       unshownPairsReason(text, [...questions, ...findings], affectedIn(text), findings, questions);
-    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable };
+    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable, strict: true };
     return askJson<{ affected?: unknown }>(input, ['affected']);
   }
   /**

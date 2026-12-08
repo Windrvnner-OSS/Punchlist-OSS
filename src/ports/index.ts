@@ -332,8 +332,12 @@ export interface ChecklistRow {
 export interface DealProgress {
   folders: { folder: string; files: number; read: number; copies?: number }[];
   checklist: { items: number; satisfied: number; findings: number; gaps: number; unsettled: number };
-  /** other deals whose data rooms hold most of this deal's documents, the same files by content; `docs` of this deal's are there. Most first. */
-  alsoIn?: { dealId: string; docs: number; of: number }[];
+  /**
+   * set when other deals hold more than `limits.dealOverlapPercent` percent of this deal's documents (at least
+   * `limits.dealOverlapLeast`, none held by `limits.dealOverlapCommonIn` or more deals), the same files by content:
+   * `docs` of its `of` documents, and the deals holding them, the one with most first
+   */
+  alsoIn?: { docs: number; of: number; deals: { dealId: string; docs: number }[] };
 }
 /** What a check of everything did. `sample` is the spot check: how many of the cheap model's passes the standard model looked at, and how many it overturned. */
 /**
@@ -363,7 +367,10 @@ export interface CheckSummary {
    */
   unread?: string[];
 }
-/** `at` is null until everything has been checked once. `offerDeep` is the spot check that overturned more than one in five, if the last check was a quick one and it did. */
+/**
+ * `at` is null until everything has been checked once. `offerDeep` is the spot check that overturned more than
+ * `limits.deepOfferPercent`, if the last check was a quick one and it did.
+ */
 /**
  * Another PC working on a deal, as the person is told of it: the person signed in at it (`who`, as the model service's
  * whoami gives it, such as "jdoe") and the PC's own name (`pc`, its device id). `same` says another PC in the check,

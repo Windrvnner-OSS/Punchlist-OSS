@@ -1,10 +1,11 @@
 import type { Ask } from './agentKit';
 import { issuesListPairsPrompt } from './fencedPrompts';
 import { int, readJson } from './lenient';
-import { isCutOff, UNREAD_REPLY } from './limits';
+import { causeOf, unreadBecause } from './aiFailure';
+import { isCutOff } from './limits';
 import type { PartReply } from './parts';
 
-type IssueAsk = Pick<Ask, 'model' | 'prompt' | 'files' | 'unusable'>;
+type IssueAsk = Pick<Ask, 'model' | 'prompt' | 'files' | 'unusable' | 'why'> & { strict?: boolean };
 type AskJson = (input: IssueAsk, keys: string[]) => Promise<Record<string, unknown> | null>;
 type IssueArrayField = 'points' | 'same';
 type IssueCutoff = { text?: string; partial?: Record<string, unknown> | null };
@@ -39,12 +40,16 @@ function pairReply(reply: unknown[], pairCount: number, cut: boolean): PartReply
 }
 
 /** Read the three issues-list reply shapes through the caller's shared JSON retry policy (#1887). */
-export function issuesListReplies(askJson: AskJson) {
+export function issuesListReplies(
+  askJson: AskJson, kept: (reply: string, said: boolean | string, model: string) => void,
+) {
   async function askIssueArray<Row>(input: IssueAsk, field: IssueArrayField): Promise<Row[]> {
     const unusable = (text: string) => !issueArray(readJson(text, [field]), field) || input.unusable?.(text) || false;
-    const reply = await askJson({ ...input, unusable }, [field]);
+    const why: { error?: Error } = {};
+    const reply = await askJson({ ...input, unusable, strict: true, why }, [field]);
     const rows = issueArray<Row>(reply, field);
-    if (!rows) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
+    // a reply refused or unreadable says so, with the provider and model; only a missing list gets these words
+    if (!rows) throw unreadBecause(why.error ? causeOf(why.error) : `The reply had no usable "${field}" list.`);
     return rows;
   }
 
@@ -59,7 +64,10 @@ export function issuesListReplies(askJson: AskJson) {
       const partial = readJson(text, ['points'], { tailFirst: true });
       const points = cutIssueArray<SortedIssuePoint>(partial, 'points');
       // A shown-ID check applies to the whole retained prefix, just as it does to a complete reply (#1162).
-      return unusable(JSON.stringify({ points })) ? [] : points;
+      const prefix = JSON.stringify({ points });
+      const said = unusable(prefix);
+      if (said) kept((error as IssueCutoff).text ?? prefix, said, input.model);
+      return said ? [] : points;
     }
   }
 

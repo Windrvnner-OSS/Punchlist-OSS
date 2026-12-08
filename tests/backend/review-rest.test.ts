@@ -187,8 +187,9 @@ describe('other', () => {
     for (let i = 0; i < 2000; i++) recs.d1.push(doc(1000 + i, `Document ${i}.pdf`, { rel: `10 New folder/Sub ${i % 40}/Document ${i}.pdf`, words: ['agreement', 'borrower', 'lender', 'facility', 'clause', 'schedule', 'notice', 'party', 'security', 'project', 'company', 'date'] }));
     val(await s.ai.firstPass('d1'));
     expect(s.affectCalls.length).toBe(20);
-    expect(Math.max(...s.affectCalls.map((c) => c.prompt.length))).toBeLessThan(40_000);
-    expect(s.affectCalls[19].prompt).toContain(`${doc(2999, '').docId}: vdr/10 New folder/Sub 39/Document 1999.pdf`);
+    expect(Math.max(...s.affectCalls.map((c) => c.prompt.length))).toBeLessThan(60_000);
+    expect(s.affectCalls[19].prompt)
+      .toContain(`BEGIN DOCUMENT TEXT ${doc(2999, '').docId}\nvdr/10 New folder/Sub 39/Document 1999.pdf`);
   });
 
   it('one cited document that cannot be sent does not stop the follow-through: the run ends, and is not repeated', async () => {

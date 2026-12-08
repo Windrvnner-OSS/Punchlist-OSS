@@ -2,7 +2,7 @@
 // A draft reads what the check agent chooses to read, plus what it must have; no document is picked for it by
 // shared words, by a shortlist, or by a fast-model pick.
 import { describe, it, expect } from 'vitest';
-import { setup, val, doc, deal, finding, agentFinds, sentNames, type Call } from './reviewKit';
+import { setup, val, doc, deal, finding, agentFinds, recordsIn, sentNames, type Call } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { roomPath } from '../../src/backend/roomPath';
 import { fencedPattern } from './fence';
@@ -216,7 +216,7 @@ describe('a draft whose agent cannot search', () => {
     const recs = { d1: [CREDIT, NOTICE] };
     const nothing = (c: Call) => {
       if (!isFind(c)) return agentFinds(recs, [[CREDIT]])(c);
-      const [id] = [...c.prompt.matchAll(/^(\S+): /gm)].map((m) => m[1]);
+      const [id] = recordsIn(c.prompt).map((m) => m.tag);
       return { items: [{ id, result: 'gap' }] };
     };
     const s = setup(() => ({ status: 'none' }), recs, { agent: nothing });
@@ -265,7 +265,8 @@ describe('a memo whose risk grouping fails for a reason that is not an outage', 
     await finding(s.repo, 'f_1', 'Lock-up differs', { status: 'open' });
     await finding(s.repo, 'f_2', 'Cure period differs', { status: 'open' });
     expect((await s.ai.memo!('d1')).ok).toBe(true);
-    expect(failures.lines).toEqual([expect.objectContaining({
+    // the test's rating replies also name an id they were not given, which the log keeps as rejected replies
+    expect(failures.lines.filter((line) => line.what === 'summary groups')).toEqual([expect.objectContaining({
       what: 'summary groups', id: 'd1', cause: expect.stringContaining('HTTP 400: grouping refused'),
     })]);
   });

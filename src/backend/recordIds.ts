@@ -4,7 +4,6 @@
  */
 import { ULID } from '../domain/model';
 import type { DocRecord } from './documents';
-import { asData } from './documentData';
 import { readJson } from './lenient';
 
 /** a document or checklist item id carries 24 lowercase hex digits after its prefix (docIdFor, itemId) */
@@ -44,21 +43,40 @@ export const unknownInPairs = (values: readonly unknown[], firsts: readonly stri
     return [...unknownIds([first], firsts), ...unknownIds(rest, rests)];
   });
 
+/** how much of one offending value a retry quotes back: a reply's own text is never sent back whole (#1665) */
+const QUOTED_AT_MOST = 100;
+
+/** a value a reply named, as written and in quotes, cut when long; once each */
+const quotedValues = (values: readonly unknown[]): string[] => [...new Set(values.map((value) => {
+  const text = JSON.stringify(value) ?? 'undefined';
+  if (text.length <= QUOTED_AT_MOST) return oneLineQuote(text);
+  // cut before quoting, at a whole character, so the closing quote is always there
+  const raw = typeof value === 'string' ? value : text;
+  return `${oneLineQuote(JSON.stringify(Array.from(raw).slice(0, QUOTED_AT_MOST).join('')))}…`;
+}))];
+
+/** a quoted value on one line: the two Unicode line separators JSON leaves as they are are written out */
+const oneLineQuote = (text: string): string => text.replace(
+  /[\u0085\u2028\u2029]/g,
+  (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+);
+
 /**
- * What a retry tells a model whose reply named things it was not given (#1665): each one as written, once, with text
- * in quotes; false when there are none
+ * What a retry tells a model whose reply named things it was not given (#1665): each one as written, once, in
+ * quotes, and that it names only the ids on the lines that open and close each item of the request, which the retry
+ * carries again. False when nothing was named. The quoted values are plain text on one line, not a data block.
  */
 export const idsNotGiven = (offenders: readonly unknown[]): string | false => {
-  const named = [...new Set(offenders.map((value) => JSON.stringify(value) ?? 'undefined'))];
+  const named = quotedValues(offenders);
   if (!named.length) return false;
-  return `\n\nYour last reply named:\n${asData(named.join(', '))}\n`
-    + 'which you were not given. Name only ids you were given.';
+  return `\n\nYour last reply named ${named.join(', ')}, which you were not given. `
+    + 'Name only the ids on the lines that open and close each item of the request.';
 };
 
 /** the values a send-back says were not given, as written, once each: ` (not given: "Q3")`, or nothing (#1665) */
 export const notGivenNote = (values: readonly unknown[]): string => {
-  const named = [...new Set(values.map((value) => JSON.stringify(value) ?? 'undefined'))];
-  return named.length ? ` (not given:\n${asData(named.join(', '))}\n)` : '';
+  const named = quotedValues(values);
+  return named.length ? ` (not given: ${named.join(', ')})` : '';
 };
 
 /** the retry's reason when `values`, each meant to be an id, hold one that is not exactly one of those shown */

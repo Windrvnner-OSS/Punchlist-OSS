@@ -32,7 +32,8 @@ describe('closed findings checked too', () => {
     await finding(s.repo, 'f_1', 'Margin differs', { status: 'closed', sources: [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }] });
     s.recs.d1 = [...s.recs.d1, doc(3, 'Amendment.pdf', { words: ['amendment', 'margin'] })]; arrived = true;
     val(await s.ai.firstPass('d1'));
-    expect(s.affectCalls.some((c) => c.prompt.includes('f_1: Margin differs (closed)'))).toBe(true);
+    const closed = 'BEGIN DOCUMENT TEXT f_1\nMargin differs (closed)\nEND DOCUMENT TEXT f_1';
+    expect(s.affectCalls.some((c) => c.prompt.includes(closed))).toBe(true);
     expect(await stored(s.repo, 'f_1')).toMatchObject({ status: 'closed', updated: true, updatedWhy: 'Amendment.pdf arrived' });
   });
 });

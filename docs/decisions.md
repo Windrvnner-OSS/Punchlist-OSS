@@ -67,6 +67,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `debug.failureLog` is on by default and keeps reported service error text verbatim on this PC for
   `punchlist failures`. The log drops the oldest entries first at `debug.failureLogBytes` (20 MB of UTF-8 by default,
   the same byte limit as the usage log) and shortens error text at code-point boundaries if one entry cannot fit.
+- Decision: A model reply the app refuses keeps, for every try, its reason, the provider and model id, and the refused
+  reply in the failure log. The reply, and the ids it named, stay out of the error text.
 - Decision: The failure log is kept in its own log file, not in preferences.json. It uses numbered files in this PC's
   local folder, rotated like the usage log.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
@@ -519,8 +521,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   shared model interface says so, and a document's text a connector places in a message is fenced by markers; the
   document itself is sent unchanged. The one file the rule leaves out is a compacted chat's conversation file, which
   holds the person's own requests (#1667).
+- A saved record a model must name (a question, finding, document or checklist item) is shown once, between a begin
+  line and an end line whose code is the record's own permanent id: the record has no second name, and no id is shown
+  under a random code (#1162, #1667).
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
-  reply and is asked again, and the new request names the ids it was not given (#1105, #1162, #1665). In a chat, the
+  reply and is asked again with the first request, and the new request quotes what it named and tells it to name only
+  the ids on the lines that open and close each item, whatever the number of items (#1105, #1162, #1665). In a chat, the
   documents it opened and the questions its searches showed, kept with the conversation, are the ones given.
 - A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call
   did not show fails the reply as a whole reply naming one does, and none of it is kept (#1162).
@@ -545,9 +551,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   steps, and an item the agent has not answered is a gap, never dropped.
 - The first pass checks the documents against the checklist in batches; a run never stops to ask a person. It runs
   the check loop above.
-- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of the ok items, and searches again for every open gap, and offers **Check Again in Depth** when too much is overturned. It runs the check loop above on every item.
+- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of the ok items, and searches again for every open gap, and offers **Check Again in Depth** when more than `limits.deepOfferPercent` (20) percent of the spot check is overturned. It runs the check loop above on every item.
 - Every check rechecks every open gap: it is searched for again even when the documents have not changed. The standard model's spot-check of the other passes (ok items) is a flat 5 of them (all when fewer),
   set by `limits.samplePercent` (0) and `limits.sampleLeast` (5) in the control file (#1553).
+- A folder found on a PC is taken as the deal's folder without a person only when every recorded document is there at its recorded size; a sample of them, spread evenly through the folder in path order (`limits.sameFolderSample`, 25), must also match by content hash. Matching is by size and content hash; a modified time only lets a PC skip reading again a file it has already hashed.
+- Status shows when other deals hold the same files (by content, whatever the name) as more than `limits.dealOverlapPercent` (10) percent of this deal's documents, at least `limits.dealOverlapLeast` (2) of them, as one flag with `docs`, `of` and the deals holding them, most first. The share is out of all of this deal's documents. A document `limits.dealOverlapCommonIn` (3) or more other deals hold is common material and is not counted. It is worked out again when this deal's documents change, or after `limits.dealOverlapMinutes` (10).
 - `check <item>...` checks only the chosen checklist items again, in full, as a deep check does (an item with a finding
   is its finding's recheck). It leaves every other item, the date of the last check and the offer to check in depth as
   they were, and the result lists the chosen items' rows (#1739).

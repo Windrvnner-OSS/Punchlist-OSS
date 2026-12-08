@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
-import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
+import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { qaWorkbook } from '../cli/proof/workbook';
 import { processTimeout } from './hostLifecycleHarness';
@@ -33,8 +33,10 @@ office('the Q&A log is linked, shown and retried, and the model and the deal lis
   const folder = path.join(root, 'questions');
   mkdirSync(folder);
   const linked = done(await pc.json('log', '--name', 'Proseware Q&A', '--folder', folder, '--deal', '1'));
-  expect(done(await pc.json('log', '--deal', '1'))).toMatchObject({ file: 'Project Proseware Q&A log.xlsx',
-    state: 'idle' });
+  // linking starts the log's first update, which a slow disk keeps running a while: wait for it to end
+  const shown = await until('the linked log to finish updating', async () => done(await pc.json('log', '--deal', '1')),
+    (log: { state: string }) => log.state !== 'updating');
+  expect(shown).toMatchObject({ file: 'Project Proseware Q&A log.xlsx', state: 'idle' });
   expect(done(await pc.json('log', '--retry', '--deal', '1'))).toMatchObject({ kind: 'updated' });
   expect(linked.opId).toMatch(/^op_/);
   done(await pc.json('model', '--model', 'fast'));

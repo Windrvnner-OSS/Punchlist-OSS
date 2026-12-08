@@ -3,9 +3,11 @@ import { standInScript } from './proof/standIn';
 
 test('a key-information search does not replace an in-flight checklist search in the proof', () => {
   const system = 'You are checking a batch of due-diligence checklist items';
-  const checklist = 'Check the checklist.\n\ni_one: Does the contract name the target?';
-  const keyInformation = 'Find the documents.\n\nread: Find the sponsor, the buyer, the seller, the target, '
-    + 'the lenders and advisers, and the deal details.';
+  const checklist = 'Check the checklist.\n\nBEGIN DOCUMENT TEXT i_one\n'
+    + 'Does the contract name the target?\nEND DOCUMENT TEXT i_one';
+  const keyInformation = 'Find the documents.\n\nBEGIN DOCUMENT TEXT read\n'
+    + 'Find the sponsor, the buyer, the seller, the target, '
+    + 'the lenders and advisers, and the deal details.\nEND DOCUMENT TEXT read';
   const ask = (prompt: string) => JSON.parse(standInScript({ system, prompt }));
   ask(`${checklist}\n\nThis is turn 1 of at most 5.`);
   ask(`${keyInformation}\n\nThis is turn 1 of at most 5.`);

@@ -10,7 +10,9 @@ import { fail, ok, type Result } from '../domain/result';
 import type { FailureLine, FailureLog } from '../ports/failures';
 import { numberedLog, type NumberedFolder } from './numberedLog';
 
-const lineSchema = z.object({ at: z.string(), what: z.string(), id: z.string(), cause: z.string() });
+const lineSchema = z.object({
+  at: z.string(), what: z.string(), id: z.string(), cause: z.string(), reply: z.string().optional(),
+});
 /** A line is added after a newline, so a torn line another process left stays apart from it, and ends with one. */
 const FRAMING_BYTES = 2;
 const lineBytes = (line: FailureLine) => Buffer.byteLength(JSON.stringify(line));
@@ -21,20 +23,28 @@ function prefixAt(cause: string, end: number): string {
   return cause.slice(0, cutsPair ? end - 1 : end);
 }
 
-/** Decision: trim only the cause of a failure that cannot fit on its own. */
-function fitted(line: FailureLine, room: number): FailureLine | null {
-  if (lineBytes(line) <= room) return line;
-  if (lineBytes({ ...line, cause: '' }) > room) return null;
-
+/** The longest prefix of `text` that keeps `line` within `room` bytes, cut at a character boundary. */
+function longestFit(line: FailureLine, field: 'cause' | 'reply', room: number): FailureLine {
+  const text = line[field] ?? '';
   let low = 0;
-  let high = line.cause.length;
+  let high = text.length;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
-    const candidate = { ...line, cause: prefixAt(line.cause, middle) };
+    const candidate = { ...line, [field]: prefixAt(text, middle) };
     if (lineBytes(candidate) <= room) low = middle;
     else high = middle - 1;
   }
-  return { ...line, cause: prefixAt(line.cause, low) };
+  return { ...line, [field]: prefixAt(text, low) };
+}
+
+/** Decision: trim only what cannot fit on its own: the rejected reply first, then the cause. */
+function fitted(line: FailureLine, room: number): FailureLine | null {
+  if (lineBytes(line) <= room) return line;
+  const bare = { ...line, cause: '', ...(line.reply === undefined ? {} : { reply: '' }) };
+  if (lineBytes(bare) > room) return null;
+  const noReply = line.reply === undefined ? line : { ...line, reply: '' };
+  if (lineBytes(noReply) > room) return longestFit(noReply, 'cause', room);
+  return longestFit(line, 'reply', room);
 }
 
 function readLine(raw: string, name: string, index: number): FailureLine {

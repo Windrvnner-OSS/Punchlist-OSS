@@ -1,10 +1,10 @@
 import type { KeyInformationResult } from '../ports';
-import { fail, ok, type Result } from '../domain/result';
+import { ok, type Result } from '../domain/result';
 import type { Cited, Sent, Unusable } from './agentKit';
 import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE } from './agentPrompts';
 import { failure } from './aiFailure';
 import { readJson } from './lenient';
-import { UNREAD_REPLY } from './limits';
+import { notRead } from './aiFailure';
 import type { confirming } from './quoteCheck';
 
 export const KEY_INFORMATION = 'keyinfo';
@@ -82,7 +82,7 @@ export async function readKeyInformation(
     if (!result.ok) return result;
     const { reply, sent } = result.value;
     if (!sent.length) return ok(empty);
-    if (!readable(reply)) return fail({ kind: 'failed', message: UNREAD_REPLY });
+    if (!readable(reply)) return notRead('The reply did not have the parties and details that were asked for.');
     const parties = await Promise.all(reply.parties.map((party) => proposedParty(party, sent, service.fit)));
     return ok({ sent: sent.length, parties, details: reply.details });
   } catch (error) {

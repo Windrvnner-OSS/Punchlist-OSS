@@ -11,7 +11,8 @@ import type { Cited, DealDoc, FittedAnswer, Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { reassessPrompt } from './fencedPrompts';
 import { PARAGRAPH_SEAM, prose } from './lenient';
-import { isTooLong, UNREAD_REPLY } from './limits';
+import { notRead } from './aiFailure';
+import { isTooLong } from './limits';
 
 export type ReadAgain = {
   escalate: string;
@@ -134,7 +135,7 @@ export async function readReassessment(
     const r = await read(prompt, shape, { ...again, earlier: [...earlier.values()] }, batch);
     if (!r.ok) return r;
     const { reply, sent } = r.value;
-    if (!again.usable(reply)) return fail({ kind: 'failed', message: UNREAD_REPLY });
+    if (!again.usable(reply)) return notRead('The reassessed reply could not be used.');
     const sentIds = new Set(sent.map(({ rec }) => rec.docId));
     const remaining = batch.filter(({ rec }) => !sentIds.has(rec.docId));
     if (remaining.length === batch.length) {

@@ -6,7 +6,7 @@ import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { MemoryFailures } from '../adapters/failures';
 import { itemId } from '../../src/domain/checklist';
 import { fail, ok } from '../../src/domain/result';
-import { setup, val, type Call } from '../backend/reviewKit';
+import { setup, val, questionRowsIn, type Call } from '../backend/reviewKit';
 import { largeDeal, make, operations } from './dealKit';
 
 const debug = vi.hoisted(() => ({ failureLog: false }));
@@ -60,7 +60,7 @@ function cautiousModel(call: Call) {
     : point === PARAPHRASE ? 'southern access road' : point;
   const ask = { tool: 'search', what: 'qa', query };
   if (!call.prompt.includes('You searched Q&A')) return ask;
-  const rows = [...call.prompt.matchAll(/^(q_\w+)[^\n]*\nQuestion: (.*)$/gm)];
+  const rows = questionRowsIn(call.prompt).map((row) => [row.id, row.id, row.question]);
   const matched = rows.find((row) => row[2] === wanted);
   if (matched) return { text: matched[1] };
   const pages = [...call.prompt.matchAll(/Ask for page (\d+) for more/g)];

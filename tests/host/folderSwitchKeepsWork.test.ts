@@ -17,7 +17,7 @@ import { ok, resultValue } from '../../src/domain/result';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { standInConverter } from '../backend/docsKit';
-import { deferred, fixture } from './hostLifecycleHarness';
+import { deferred, fixture, processTimeout } from './hostLifecycleHarness';
 
 /** A wait that ends with its gate, or with the stop it runs under; says which stops it saw. */
 function heldWork() {
@@ -91,7 +91,8 @@ async function heldDraft({ host, draft, vdr }: Awaited<ReturnType<typeof hostWit
   resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Which conditions remain?' }));
   const questionId = Object.keys(store.get().questions)[0];
   resultValue(await store.dispatch(RequestDraft, { dealId, questionId }));
-  await vi.waitFor(() => expect(draft.seen.started).toBe(true));
+  // the draft starts after real-disk work (the deal, the index), which a slow disk stretches past vitest's 1 s default
+  await vi.waitFor(() => expect(draft.seen.started).toBe(true), { timeout: processTimeout });
   return { store, questionId };
 }
 
@@ -102,7 +103,7 @@ it('a folder switch lets a request in flight and a started draft finish, unstopp
   const request = heldWork();
   const caller = new AbortController();
   const waiting = host.accept((runtime) => waitingAction(request).run(runtime.store, {}, 'hosted'), caller.signal);
-  await vi.waitFor(() => expect(request.seen.started).toBe(true));
+  await vi.waitFor(() => expect(request.seen.started).toBe(true), { timeout: processTimeout });
   const switching = host.changeFolder(other);
   await new Promise((done) => setTimeout(done, 50));
   expect(request.seen.stopped).toBe(false);
@@ -113,7 +114,7 @@ it('a folder switch lets a request in flight and a started draft finish, unstopp
   expect((await switching).ok).toBe(true);
   expect(store.get().questions[questionId].draft?.status).not.toMatch(/failed|pending/);
   await host.close();
-}, 30_000);
+}, processTimeout);
 
 it('stop host still ends a request in flight and a started draft', async () => {
   const made = await hostWithDraft();
@@ -122,21 +123,21 @@ it('stop host still ends a request in flight and a started draft', async () => {
   const request = heldWork();
   const waiting = host.accept((runtime) => waitingAction(request).run(runtime.store, {}, 'hosted'),
     new AbortController().signal);
-  await vi.waitFor(() => expect(request.seen.started).toBe(true));
+  await vi.waitFor(() => expect(request.seen.started).toBe(true), { timeout: processTimeout });
   await host.close();
   expect(await waiting).toMatchObject({ ok: false, error: { message: HOST_STOPPING } });
   expect(draft.seen.stopped).toBe(true);
-}, 30_000);
+}, processTimeout);
 
 it('stop host stops the backend of a folder still opening in a switch', async () => {
   const { host, other, backends, opening } = await hostWithDraft();
   const hold = deferred<void>();
   opening.hold = hold.promise;
   const switching = host.changeFolder(other);
-  await vi.waitFor(() => expect(backends).toHaveLength(2));
+  await vi.waitFor(() => expect(backends).toHaveLength(2), { timeout: processTimeout });
   host.stop();
   expect(backends[1].stopping.aborted).toBe(true);
   hold.resolve();
   await switching;
   await host.close();
-}, 30_000);
+}, processTimeout);

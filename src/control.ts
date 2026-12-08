@@ -398,6 +398,31 @@ const SPEC = {
       'About how many calls one search run in a chat makes before it returns what it found.',
       1),
     sameFolder: count(70, "Percent of what is recorded in a deal folder that a PC must find unchanged in its copy before what it does not find there (deleted, or a new version saved over it) leaves the deal for every PC. Below it, the PC takes away only what it had seen itself, so a PC with part of a folder takes nothing from the others.", 51, 100),
+    deepOfferPercent: count(20,
+      'A check of everything by the standard model is offered when more than this percent of the sample it rechecked '
+      + 'was overturned (so with the shipped sample of five, one is not enough and two are).',
+      0, 100),
+    dealOverlapPercent: count(10,
+      'Another deal is shown as holding documents of this one when more than this percent of this deal\'s documents '
+      + 'are also in other deals (the same file, by content, whatever its name).',
+      0, 100),
+    dealOverlapCommonIn: count(3,
+      'A document this many other deals hold is common material, such as precedent forms every deal reads, '
+      + 'and is not counted as shared.',
+      2),
+    dealOverlapLeast: count(2,
+      'The fewest shared documents that show other deals as holding documents of this one (shipped at 2, so a '
+      + 'single shared file never does).',
+      1),
+    dealOverlapMinutes: count(10,
+      'Minutes before which the other deals holding documents of this one are worked out again, '
+      + 'when its number of documents has not changed.',
+      1),
+    sameFolderSample: count(25,
+      'How many of the documents recorded in a deal folder a PC reads in full, spread evenly through the folder, '
+      + 'to tell whether a folder it finds is that folder. When no person is looking, the size of every document '
+      + 'recorded there is checked as well.',
+      1),
     samplePercent: count(0,
       'Percent of the ok items the fast model passes in a check that the standard model checks again as a sample, '
       + 'never fewer than limits.sampleLeast (shipped at 0 percent, so the sample is limits.sampleLeast items). '

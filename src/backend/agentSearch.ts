@@ -187,7 +187,7 @@ async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Pro
   const row = (x: (typeof all)[number]) => qaRow(x, x.deal);
   const shown = pageOfList(ranked, asked.page, run.pages.searchPage, run.pages.chars, row);
   const listing = ranked.length
-    ? listed('Q&A', 'qa', asked, shown, row)
+    ? listed('Q&A', 'qa', asked, shown, row, true)
     : noneFound('Q&A', 'no question answers to these words', missed.length, deals.length);
   report.out.push(listing + await unread(run, 'Questions', missed));
   for (const x of shown.items) {
@@ -242,10 +242,13 @@ const pagesThere = (pages: number) => (pages === 1 ? 'there is 1 page' : `there 
  * A page of a kind of record, under its heading, with which page it is and how many there are; one past the last
  * says how many there are. Searching everything names the kind the next page is asked for by.
  */
-function listed<T>(heading: string, kind: What, asked: Asked, shown: Page<T>, line: (x: T) => string): string {
+function listed<T>(
+  heading: string, kind: What, asked: Asked, shown: Page<T>, line: (x: T) => string, own = false,
+): string {
   if (!shown.items.length) return noPage(heading, kind, asked, shown);
   asked.shown++;
-  return `${heading}:\n${asData(shown.items.map(line).join('\n'))}\n${pageLine(kind, asked, shown)}`;
+  const lines = shown.items.map(line).join('\n');
+  return `${heading}:\n${own ? lines : asData(lines)}\n${pageLine(kind, asked, shown)}`;
 }
 
 /** how a search of everything names a kind, so that the next page is asked for by it */

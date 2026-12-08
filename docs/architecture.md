@@ -201,7 +201,9 @@ reports a lost connection, timeout, rate limit, or server error as `unreachable`
 `withDataRule` in `src/backend/documentData.ts` tells the model to treat source text as data. Kept conversations
 retain that system rule from their first turn. Each call to `asData` draws a fresh code and uses it in both
 markers. `asStableData` gives the same text the same code, so a shared prompt prefix stays cacheable. The rule
-identifies the matching end marker by its code, so a message can contain several fenced blocks.
+identifies the matching end marker by its code, so a message can contain several fenced blocks. A saved record the
+model must name goes through `asRecord` instead: its begin and end lines carry the record's own permanent id as the
+code, so the id is shown once and a reply cannot name a second, random code (#1162).
 
 Inline text, document descriptions, tracked changes, comments, speaker notes, imported rows, saved question text,
 earlier replies, and excerpts from search and folder reads use the same fence. Search and folder tools fence the
@@ -218,7 +220,7 @@ Filenames convey no transcript provenance.
 
 When new documents arrive, the fast model checks which findings and settled items they could affect. Each part sends
 its target lists first as a shared prefix, followed by the arrivals and question.
-The target lists are fenced with a code that stays the same for the same text while the app runs, so the cached prefix
+The target lists show each finding and item under its own id, which is the same on every call, so the cached prefix
 stays byte for byte the same (#1721).
 The direct Claude connector marks the prefix for caching and places it before any attached documents. Other routes
 join the prefix and question into one text prompt. Check and response draft calls use the same shared prefix path
@@ -927,8 +929,13 @@ service error text passed to it verbatim, one JSON line per failure, in numbered
 PC's local folder, never in preferences.json. The usage log uses the same rotation (`src/backend/numberedLog.ts`).
 The files are limited to `debug.failureLogBytes` of UTF-8 (20 MB by default): a line that would take the newest file
 past half of that, or all of them past it, starts a new file and deletes the oldest. An oversized entry's error text
-is shortened at a code-point boundary. A damaged line is listed as it is, never dropped. A file that cannot be read is named in the list, and the
-other files are still listed.
+is shortened at a code-point boundary. A damaged line is listed as it is, never dropped. A file that cannot be read
+is named in the list, and the other files are still listed.
+
+A model reply the app refuses (it names an id it was not given, cannot be read as JSON, or is empty) is kept as its own
+line for every try, with the reason, the provider and model id, and the refused reply in a `reply` field beside the
+cause. A line that cannot fit shortens its `reply` before its cause. The reply is never part of the error text, so it
+never reaches a check result or the retry prompt.
 
 ### File fingerprint cache
 

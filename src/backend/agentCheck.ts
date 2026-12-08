@@ -5,17 +5,19 @@
  * run that failed is weak, never a gap. The caller (ai.ts) settles what the agent cites and writes what comes out.
  */
 import type { Source } from '../domain/model';
-import { asData } from './documentData';
+import { asRecord, asRecords, ID_ON_MARKERS } from './documentData';
 import type { Checked, CheckQuestion } from './agentCheckLoop';
 
 /**
- * a checklist item as the check lists it: by its permanent id, never a running number, then its section and subsection
- * headings in brackets when it has them, then its words (#1162). The headings are part of what the item asks.
+ * a checklist item's words as the check lists them under its id: its section and subsection headings in brackets when
+ * it has them, then its words (#1162). The headings are part of what the item asks.
  */
-export const checkLine = (it: { id: string; text: string; heads?: string }) =>
-  `${it.id}:${it.heads ? ` [${it.heads}]` : ''} ${it.text}`;
+export const checkText = (it: { text: string; heads?: string }) => (it.heads ? `[${it.heads}] ${it.text}` : it.text);
 
-/** what the model is told about the headings in brackets that `checkLine` puts before an item's words */
+/** an item as a record the model is shown: its id, and its words with their headings */
+const headed = (it: CheckedItemText) => ({ id: it.id, text: checkText(it) });
+
+/** what the model is told about the headings in brackets that `checkText` puts before an item's words */
 export const HEADINGS_NOTE = 'An item may name its section and subsection in square brackets before its words; '
   + 'they are part of what the item asks.';
 
@@ -38,8 +40,8 @@ export type BatchResult =
   | { kind: 'gap'; need?: string; trail: Trail; read: string[]; closed?: string[]; unread?: string[] }
   | { kind: 'weak'; why: string };
 
-const ASK = 'Check each of these checklist items, each with its id, against the data room. '
-  + `${HEADINGS_NOTE} Find the documents that settle each one yourself, and read a document before you cite it.`;
+const ASK = `Check each of these checklist items against the data room. ${ID_ON_MARKERS} ${HEADINGS_NOTE} `
+  + 'Find the documents that settle each one yourself, and read a document before you cite it.';
 const FAILED = 'The documents could not be searched.';
 /** the failure's words, with the service's own text beside them when the run kept it */
 const failedWhy = (done: Checked) => (done.cause ? `${FAILED} (${done.cause})` : FAILED);
@@ -50,7 +52,7 @@ const questionFor = (run: CheckRun, items: CheckedItemText[]): CheckQuestion => 
   deals: [run.dealId],
   withDeal: false,
   model: run.model,
-  message: `${ASK}\n\n${asData(items.map(checkLine).join('\n'))}${run.scope ? `\n\n${run.scope}` : ''}`,
+  message: `${ASK}\n\n${asRecords(items.map(headed))}${run.scope ? `\n\n${run.scope}` : ''}`,
   about: '',
   history: '',
   must: {},
@@ -81,14 +83,16 @@ export async function checkBatch(run: CheckRun, items: CheckedItemText[]): Promi
   return out;
 }
 
-const RECHECK = 'This finding was raised on the deal earlier. Find the documents that show whether it still stands as '
+const RECHECK = `This finding was raised on the deal earlier. ${ID_ON_MARKERS} Find the documents that show `
+  + 'whether it still stands as '
   + 'written, including the current draft when the clues indicate it, and read them before you answer. '
   + 'Answer with result "ok" when they show that it still stands, "finding" when they show that it does not, '
   + '"gap" when the data room has nothing on it.';
 
 /** the request to find the documents a question or a draft is answered from, for `findDocuments` */
-export const FIND_FOR = 'Find the documents that answer the request below, and read them before you answer. '
-  + 'Answer with result "ok" once you have read what it needs, "gap" when the data room has nothing on it.';
+export const FIND_FOR = `${ID_ON_MARKERS} Find the documents that answer the request below, `
+  + 'and read them before you answer. Answer with result "ok" once you have read what it needs, '
+  + '"gap" when the data room has nothing on it.';
 
 /**
  * The documents the agent reads to answer `request` (`lead`: how it is put to the agent; by default, whether a finding
@@ -100,7 +104,7 @@ export async function findDocuments(
   run: CheckRun, request: { id: string; text: string }, lead = RECHECK,
 ): Promise<string[]> {
   const question = questionFor(run, [request]);
-  const done = await run.agent.check({ ...question, message: `${lead}\n\n${asData(checkLine(request))}` });
+  const done = await run.agent.check({ ...question, message: `${lead}\n\n${asRecord(request.id, request.text)}` });
   if (done.outcome === 'failed' && !done.docs.length) throw new Error(failedWhy(done));
   if (done.cause) run.kept?.(done.cause);
   // a document it chose but could not open stays among them: the read that follows then fails on it, and a document

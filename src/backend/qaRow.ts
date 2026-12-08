@@ -5,6 +5,7 @@
 import { cellValue, FIELDS } from '../domain/logWrite';
 import { ULID, type Question } from '../domain/model';
 import { oneLine } from '../domain/whitespace';
+import { asRecord } from './documentData';
 
 /** a question as it is read from the store, with its permanent record id: any of its other fields may be missing */
 export type QaRecord = Partial<Pick<Question, (typeof FIELDS)[number]>>
@@ -56,13 +57,16 @@ export function responseHeader(q: QaRecord): string {
   return `Response to ${q.id}${from}${q.responded ? `, ${q.responded}` : ''}`;
 }
 
-/** The full row in three lines: its id, status and details (blank cells left out), the question, the response. */
+/**
+ * The full row as a record under the question's own id: its status and details (blank cells left out), the question,
+ * the response. The id is the code on the lines that open and close the record, shown once (#1162).
+ */
 export function qaRow(q: QaRecord, deal = ''): string {
   const details = DETAILS.map(([k, label]) => (cell(q, k) ? `${label} ${cell(q, k)}` : ''));
-  const head = [q.id, cell(q, 'status'), ...details, deal];
+  const head = [cell(q, 'status'), ...details, deal].filter(Boolean).join(' · ');
   const said = cell(q, 'response');
   const response = `${responseHeader(q)}: ${said || 'none yet'}`;
-  return `${head.filter(Boolean).join(' · ')}\nQuestion: ${cell(q, 'text')}\n${response}`;
+  return asRecord(q.id, `${head ? `${head}\n` : ''}Question: ${cell(q, 'text')}\n${response}`);
 }
 
 /** every field of the row, as a search ranks it */

@@ -55,7 +55,7 @@ it('loads parties once for a deal-scale check and sends the same shared context 
   await addParties(world);
   const reads = vi.spyOn(world.repo, 'get');
   val(await world.ai.firstPass('d1'));
-  const checks = world.svc.calls.filter(({ prompt }) => prompt.includes('against the documents:\n'));
+  const checks = world.svc.calls.filter(({ prompt }) => prompt.includes('against the documents.'));
   expect(checks.length).toBeGreaterThan(1);
   expect(reads.mock.calls.filter(([kind]) => kind === 'deal')).toHaveLength(1);
   const prefixes = checks.map(({ shared }) => checkShared(shared));

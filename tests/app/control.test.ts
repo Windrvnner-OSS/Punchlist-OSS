@@ -83,7 +83,7 @@ describe('the control file', () => {
   it('invents no most: only a percentage or a file name length refuses a very large whole number', () => {
     const kept = [
       'limits.compactShare', 'limits.partShare', 'limits.textShare', 'limits.sameFolder', 'limits.samplePercent',
-      'limits.dealNameMax', 'limits.folderLabelMax',
+      'limits.dealNameMax', 'limits.folderLabelMax', 'limits.deepOfferPercent', 'limits.dealOverlapPercent',
     ];
     const refused: string[] = [];
     for (const [group, values] of Object.entries(control)) {
