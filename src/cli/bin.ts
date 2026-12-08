@@ -7,21 +7,21 @@ import { control } from '../control';
 import { ok } from '../domain/result';
 import { connectOrStart, type HostConnection } from '../host/connect';
 import { resolveInstall } from '../host/install';
+import { finishRun, interruptHandler } from './entry';
 import { run } from './main';
 import { EXIT } from './output';
 import { POSITIONALS } from './positionals';
 import { stopHost } from './stopHost';
+import { ownTerminal, type Terminal } from './terminal';
 
 /** The executable: connects to the host on this PC and runs one command (#1739). */
-async function main(): Promise<number> {
-  const argv = process.argv.slice(2);
+async function main(terminal: Terminal, argv: string[], held: { connection?: HostConnection }): Promise<number> {
   if (argv.length === 1 && argv[0] === '--version') {
-    process.stdout.write(`${APP_VERSION}\n`);
+    terminal.out.write(`${APP_VERSION}\n`);
     return EXIT.done;
   }
   const appData = process.env.APPDATA ?? path.join(os.homedir(), '.config');
   const install = resolveInstall({ appData });
-  let connection: HostConnection | undefined;
   try {
     return await run({
       argv,
@@ -30,18 +30,29 @@ async function main(): Promise<number> {
       rows: TYPED_NAMES,
       descriptions: describeCatalog(),
       positionals: POSITIONALS,
-      io: { stdin: process.stdin, stdout: process.stdout, stderr: process.stderr },
+      io: { stdin: process.stdin, stdout: terminal.out, stderr: terminal.err },
       stopHost: (restart) => stopHost(install, restart),
       async connect(reportPause) {
         const result = await connectOrStart(install, reportPause);
         if (!result.ok) return result;
-        connection = result.value;
+        held.connection = result.value;
         return ok(result.value.catalog);
       },
     });
   } finally {
-    await connection?.close();
+    await held.connection?.close();
   }
 }
 
-process.exitCode = await main();
+const terminal = ownTerminal({ stdout: process.stdout, stderr: process.stderr });
+const argv = process.argv.slice(2);
+const held: { connection?: HostConnection } = {};
+const interrupted = interruptHandler({
+  terminal,
+  close: async () => held.connection?.close(),
+  exit: (code) => process.exit(code),
+});
+// Ctrl-C and terminate: the first one says so and leaves cleanly; a second one gets Node's default.
+process.once('SIGINT', () => void interrupted(2));
+process.once('SIGTERM', () => void interrupted(15));
+process.exitCode = await finishRun(terminal, argv, () => main(terminal, argv, held));

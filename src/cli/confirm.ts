@@ -1,28 +1,29 @@
 import { createInterface } from 'node:readline';
-import type { Readable, Writable } from 'node:stream';
+import type { Readable } from 'node:stream';
 import type { ConfirmationAnswer, ConfirmationPreview } from '../app/actionConfirmation';
 import type { ActionOutcome } from '../app/dispatchCatalog';
 import { ok, type Result } from '../domain/result';
 import { singleLineDisplayText } from '../domain/displayText';
 import type { CatalogClient } from './main';
 import { textJson } from './output';
+import type { TextSink } from './terminal';
 
 /** Answer a big action's stages at a terminal, on the connection that described it, so its receipt is still live. */
 export async function confirmHere(
-  client: CatalogClient, first: ConfirmationPreview, stdin: Readable, stdout: Writable,
+  client: CatalogClient, first: ConfirmationPreview, stdin: Readable, prompt: TextSink,
 ): Promise<Result<ActionOutcome>> {
   const reader = createInterface({ input: stdin, terminal: false });
   const lines = reader[Symbol.asyncIterator]();
   const ask = async (question: string) => {
-    stdout.write(question);
+    prompt.write(question);
     return (await lines.next()).value as string | undefined;
   };
   const answerTo = async (preview: ConfirmationPreview): Promise<ConfirmationAnswer | undefined> => {
     for (const record of preview.affected) {
       const label = singleLineDisplayText(`${record.kind}: ${record.label}`);
-      stdout.write(`  ${label}\n`);
+      prompt.write(`  ${label}\n`);
     }
-    if (preview.impact !== undefined) stdout.write(`  Impact: ${textJson(preview.impact)}\n`);
+    if (preview.impact !== undefined) prompt.write(`  Impact: ${textJson(preview.impact)}\n`);
     if (preview.stage === 'typeDealName') {
       const name = await ask('Type the deal\'s exact name to delete it: ');
       return name === undefined ? undefined : { kind: 'typeName', name };

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -192,4 +192,55 @@ test('the shipped build selects the configured model service and the test build 
 test('version prints the build version without connecting to a host', async () => {
   const result = await punchlist(fixture().home, '--version');
   expect(result).toMatchObject({ code: 0, stdout: `${manifest.version}\n`, stderr: '' });
+}, processTimeout);
+
+/** Spawn the built program, giving the test the child's real stdio. */
+function spawnProgram(home: string, stdio: Parameters<typeof spawn>[2]['stdio'], ...argv: string[]) {
+  const file = path.join(program as string, 'punchlist.mjs');
+  return spawn('node', [file, ...argv], { env: { ...process.env, PUNCHLIST_HOME: home }, stdio });
+}
+
+function exited(child: ReturnType<typeof spawn>) {
+  return new Promise<{ code: number | null; stderr: string }>((resolve) => {
+    let stderr = '';
+    child.stderr?.on('data', (chunk) => { stderr += chunk; });
+    child.on('close', (code) => resolve({ code, stderr }));
+  });
+}
+
+test('a reader that closed the pipe ends the program quietly with its own exit code', async () => {
+  const child = spawnProgram(fixture().home, ['ignore', 'pipe', 'pipe'], '--help');
+  child.stdout?.destroy();
+  expect(await exited(child)).toEqual({ code: 0, stderr: '' });
+}, processTimeout);
+
+test.skipIf(process.platform === 'win32')('a full disk is one error line with the real cause and exit 1', async () => {
+  const full = openSync('/dev/full', 'w');
+  try {
+    const result = await exited(spawnProgram(fixture().home, ['ignore', full, 'pipe'], '--version'));
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('Could not write the result to standard output: ');
+    expect(result.stderr).toContain('ENOSPC');
+    expect(result.stderr).not.toContain('Unhandled');
+  } finally {
+    closeSync(full);
+  }
+}, processTimeout);
+
+test.skipIf(process.platform === 'win32')('Ctrl-C says Interrupted and exits 130', async () => {
+  const appData = mkdtempSync(path.resolve('out/cli-interrupt-'));
+  try {
+    const home = path.join(appData, 'Punchlist');
+    const child = spawnProgram(home, ['pipe', 'pipe', 'pipe'], 'login');
+    const done = exited(child);
+    // the key is never typed, so the program is waiting on stdin or still reaching its host
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    child.kill('SIGINT');
+    const result = await done;
+    expect(result.stderr).toContain('Interrupted.');
+    expect(result.code).toBe(130);
+  } finally {
+    await stopHostsStartedIn(appData);
+    rmSync(appData, { recursive: true, force: true });
+  }
 }, processTimeout);

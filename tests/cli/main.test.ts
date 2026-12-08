@@ -120,8 +120,11 @@ test('at a terminal a deal delete is answered stage by stage on one connection, 
   const confirm = (receipt: string): Result<ActionOutcome> =>
     receipt === 'R1' ? stage('deleteFinal', 'R2') : ok({ kind: 'command', opId: 'op_9' });
   const reply = (request: CatalogRequest) => request.name === 'DeleteDeal' ? stage('typeDealName', 'R1') : undefined;
-  const { go, confirms, out } = setup({ tty: true, stdin: 'Project Atlas Holdings\ny\n', reply, confirm });
+  const { go, confirms, out, err } = setup({ tty: true, stdin: 'Project Atlas Holdings\ny\n', reply, confirm });
   expect(await go('delete', 'deals', '2')).toBe(0);
+  // the question goes to stderr, so `> file` cannot hide it from the person
+  expect(err.join('')).toContain('Approve? [y/N]');
+  expect(out.join('')).not.toContain('Approve?');
   expect(confirms).toEqual([
     { receipt: 'R1', answer: { kind: 'typeName', name: 'Project Atlas Holdings' } },
     { receipt: 'R2', answer: { kind: 'approve' } },

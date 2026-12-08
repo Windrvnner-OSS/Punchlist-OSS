@@ -1,4 +1,4 @@
-import type { Readable, Writable } from 'node:stream';
+import type { Readable } from 'node:stream';
 import { StopHost, type HostStopOutcome } from '../app/actions/stopHost';
 import type { ConfirmationAnswer, ConfirmationPreview } from '../app/actionConfirmation';
 import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
@@ -24,6 +24,7 @@ import { stageFileAtPath } from '../host/stageFile';
 import { hostedIntakeRequired } from '../app/intakeFile';
 import { EXIT, type DealLabel } from './output';
 import { runStopHost } from './stopHost';
+import type { TextSink } from './terminal';
 import { readSecret } from './prompt';
 import { reporter, wantsJson, type Reporter } from './report';
 import { indexRows, resolveWords, type TypedRow } from './resolve';
@@ -46,7 +47,7 @@ interface Deps {
   descriptions: readonly EntryDescription[];
   /** The property names each catalog entry's typed words fill, in order. */
   positionals: Readonly<Record<string, readonly string[]>>;
-  io: { stdin: Readable & { isTTY?: boolean }; stdout: Writable; stderr: Writable };
+  io: { stdin: Readable & { isTTY?: boolean }; stdout: TextSink; stderr: TextSink };
   connect(onSignInWait: () => void): Promise<Result<CatalogClient>>;
   stopHost?(restart: boolean): Promise<Result<HostStopOutcome>>;
 }
@@ -370,7 +371,7 @@ const interactive = (context: Context) => Boolean(context.deps.io.stdin.isTTY) &
 async function finish(context: Context, outcome: Result<ActionOutcome>): Promise<Result<ActionOutcome>> {
   if (!outcome.ok || outcome.value.kind !== 'confirmation' || !interactive(context)) return outcome;
   const { client, deps } = context;
-  return confirmHere(client, outcome.value as ConfirmationPreview, deps.io.stdin, deps.io.stdout);
+  return confirmHere(client, outcome.value as ConfirmationPreview, deps.io.stdin, deps.io.stderr);
 }
 
 /** Each deal in a page of `deals` carries its number in the whole list, so it can be typed as `--deal <number>`. */

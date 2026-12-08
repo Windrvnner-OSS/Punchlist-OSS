@@ -1,0 +1,71 @@
+import type { Writable } from 'node:stream';
+import { errorChainText } from '../domain/result';
+
+/** Where text goes. A `Writable` fits, so a test can pass a plain stream. */
+export interface TextSink {
+  write(text: string): unknown;
+}
+
+export interface WriteFailure {
+  stream: 'stdout' | 'stderr';
+  /** The error's own text, with its causes. */
+  message: string;
+}
+
+export interface Terminal {
+  /** The primary output: results and JSON. */
+  out: TextSink;
+  /** Messages, prompts and errors. */
+  err: TextSink;
+  /** Wait for every write to finish, then return the first write failure that is not a closed pipe. */
+  settle(): Promise<WriteFailure | undefined>;
+}
+
+/**
+ * Own one output stream: Node ignores SIGPIPE, so a closed pipe or a full disk arrives as a stream `error` event,
+ * and an event with no listener throws out of the program. The first error is kept, later writes are dropped (nothing
+ * can be delivered), and a closed pipe is not a failure: the reader left on purpose.
+ */
+function guarded(stream: Writable, name: WriteFailure['stream']) {
+  let pending = 0;
+  let broken = false;
+  let failure: WriteFailure | undefined;
+  let idle: (() => void) | undefined;
+  const keep = (error: Error | null | undefined) => {
+    if (!error || broken) return;
+    broken = true;
+    if ((error as { code?: string }).code !== 'EPIPE') failure = { stream: name, message: errorChainText(error) };
+  };
+  stream.on('error', keep);
+  const sink: TextSink = {
+    write(text) {
+      if (broken) return;
+      pending += 1;
+      stream.write(text, (error) => {
+        keep(error);
+        pending -= 1;
+        if (pending === 0) idle?.();
+      });
+    },
+  };
+  // the error event follows the write callback, so wait one more turn before reading the outcome
+  const settled = async () => {
+    if (pending > 0) await new Promise<void>((resolve) => void (idle = resolve));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return failure;
+  };
+  return { sink, settled };
+}
+
+export function ownTerminal(streams: { stdout: Writable; stderr: Writable }): Terminal {
+  const out = guarded(streams.stdout, 'stdout');
+  const err = guarded(streams.stderr, 'stderr');
+  return {
+    out: out.sink,
+    err: err.sink,
+    async settle() {
+      const [first, second] = await Promise.all([out.settled(), err.settled()]);
+      return first ?? second;
+    },
+  };
+}

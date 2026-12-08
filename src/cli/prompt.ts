@@ -1,5 +1,6 @@
-import type { Readable, Writable } from 'node:stream';
+import type { Readable } from 'node:stream';
 import { fail, invalid, ok, type Result } from '../domain/result';
+import type { TextSink } from './terminal';
 
 type SecretInput = Readable & { isTTY?: boolean; setRawMode?: (raw: boolean) => unknown };
 
@@ -10,7 +11,7 @@ const CTRL_C = '\u0003';
 const required = (key: string): Result<string> =>
   key === '' ? fail(invalid('No key was given. Pipe the key in or type it at the prompt.')) : ok(key);
 
-function readTerminal(input: SecretInput, output: Writable, prompt: string): Promise<Result<string>> {
+function readTerminal(input: SecretInput, output: TextSink, prompt: string): Promise<Result<string>> {
   output.write(prompt);
   input.setRawMode?.(true);
   input.resume();
@@ -41,6 +42,6 @@ async function readPiped(input: Readable): Promise<Result<string>> {
 }
 
 /** Read a secret without echoing it: typed at a terminal prompt, or piped in when there is no terminal (#1739). */
-export function readSecret(input: SecretInput, output: Writable, prompt: string): Promise<Result<string>> {
+export function readSecret(input: SecretInput, output: TextSink, prompt: string): Promise<Result<string>> {
   return input.isTTY ? readTerminal(input, output, prompt) : readPiped(input);
 }
