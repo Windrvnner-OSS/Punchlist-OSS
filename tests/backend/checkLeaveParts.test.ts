@@ -3,8 +3,10 @@
 // this PC in it, is left; a merge carries that on to the kept round; only the caller's stop counts, never the host's.
 import { expect, it } from 'vitest';
 import {
-  latestOf, leaveRound, leaveStoppedRound, mayLeave, stoppedByCaller, type LeavePort, type RoundPart,
+  carryLeave, latestOf, leaveRound, leaveStoppedRound, mayLeave, runLeaving, stoppedByCaller,
+  type LeavePort, type RoundPart,
 } from '../../src/backend/checkLeave';
+import { ok } from '../../src/domain/result';
 import { Observer, view, type RLine } from '../../src/backend/rounds';
 import { withStopSignal } from '../../src/backend/signInToken';
 
@@ -75,17 +77,20 @@ function leavePort(st: RoundPart, ended = false) {
     current: st as RoundPart | undefined, afterLook: st as RoundPart | undefined, stopped: [] as object[],
     /** the part a join puts in this PC's place while the `left` line is written */
     afterLeft: undefined as RoundPart | undefined,
+    /** a member line another PC writes while the `left` line is written */
+    joinedDuringLeft: undefined as RLine | undefined,
   };
   const port: LeavePort<RoundPart> = {
     look: async () => {
-      state.current = state.afterLook;
+      if (!said.length) state.current = state.afterLook;
       return { v: view(lines), ob: new Observer(() => 0) };
     },
     say: async (_dealId, line) => {
       said.push(line);
+      if ('left' in line && state.joinedDuringLeft) lines.push(state.joinedDuringLeft);
       if ('left' in line && state.afterLeft) state.current = state.afterLeft;
     },
-    othersIn: () => false,
+    othersIn: (_dealId, R) => [...R.members.keys()].some((pc) => pc !== 'office' && !R.left.has(pc)),
     stopWatch: (_dealId, part) => { if (state.current === part) state.stopped.push(part); },
     parts: new OnePart(() => state.current),
     me: 'office',
@@ -131,9 +136,9 @@ it('the watcher, finding a join in this PC\'s place by the time it leaves, write
   async () => {
     const st = part({ began: true, left: true });
     const { port, said, state } = leavePort(st);
-    const { v, ob } = await port.look('d1');
+    const { v } = await port.look('d1');
     state.current = part();
-    await leaveRound(port, 'd1', v.rounds.get('r_1')!, ob, st);
+    await leaveRound(port, 'd1', v.rounds.get('r_1')!, st);
     expect(said).toEqual([]);
     expect(state.stopped).toEqual([]);
   });
@@ -148,4 +153,30 @@ it('a round that has already ended, or a part the backend\'s close has taken, is
   await callerStopped(() => leaveStoppedRound(afterClose.port, 'd1', closed));
   expect([afterEnd.said, afterClose.said]).toEqual([[], []]);
   expect(afterEnd.state.stopped).toEqual([ended]);
+});
+
+it('a merge carries a left mark on to the part in the kept round, so the kept round is left too', () => {
+  const st = part({ began: true, shared: false, left: true });
+  const next = part();
+  carryLeave(st, next);
+  expect(next).toMatchObject({ began: true, shared: false, left: true });
+});
+
+it('another PC that joined while the `left` line was written keeps the round: no `abandoned` line', async () => {
+  const st = part({ began: true });
+  const { port, said, state } = leavePort(st);
+  state.joinedDuringLeft = { member: { round: 'r_1', pc: 'home', epoch: 1, ok: true } } as unknown as RLine;
+  await callerStopped(() => leaveStoppedRound(port, 'd1', st));
+  expect(said).toEqual([{ left: { round: 'r_1', pc: 'office' } }]);
+  expect(state.stopped).toEqual([st]);
+});
+
+it('a failed write of the leave keeps the share failure that came before it, beside the write error', async () => {
+  const st = part({ began: true });
+  const { port } = leavePort(st);
+  port.say = async () => { throw new Error('The shared folder is read-only'); };
+  const failed = new Error('The model service is down');
+  const run = { ended: () => undefined, share: async () => ({ failed }), wait: async () => ok(1) };
+  const rejected = callerStopped(() => runLeaving(port, 'd1', st, run));
+  await expect(rejected).rejects.toThrow(/read-only.*share had failed: .*model service is down/);
 });

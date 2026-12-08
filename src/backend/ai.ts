@@ -5110,7 +5110,7 @@ export function nodeAi(o: AiOptions) {
         return;
       }
       if (R.end) { stopWatch(dealId); afterEnd(dealId, v, R, ob); return; }
-      if (st.left) return await leaveRound(leaving, dealId, R, ob, st);
+      if (st.left) return await leaveRound(leaving, dealId, R, st);
       if (st.rejoin || nowMs() - st.lastRenew >= T.renew) await renew(dealId, R);
       // two rounds of the same kind open at once: the lower id is kept, and this one is merged into it, its own pieces with it
       const sameKind = (y: RoundState) => y.def.kind === R.def.kind && R.def.kind !== 'items';   // rechecks never merge

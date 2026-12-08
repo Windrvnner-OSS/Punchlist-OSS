@@ -336,8 +336,9 @@ lookup, releases its claims and busy state, and records no failed check. A stop 
 it came, the check marks its part in the round left before it reads the round log again (only a share that failed
 for want of a sign-in reads it once first, to time its retry); a watcher share waiting for the lane reads the log
 first, finds the part left and starts no batch. Then the check writes the `left` line, writes
-the round off as `abandoned` when no other PC is live in it and no join has taken this PC's place meanwhile, and stops
-watching it. A watcher batch already running outside the check's stop when the stop lands (the stop came while the
+the round off as `abandoned` when, reading the log again after the `left` line, no other PC is live in it and no
+join has taken this PC's place meanwhile, and stops watching it. A merge under way carries the left mark on to the kept
+round, whose watcher completes the leave. A failed write of the leave keeps the check's failed share beside its error. A watcher batch already running outside the check's stop when the stop lands (the stop came while the
 check waited for the round) is not cut: it finishes and is paid for, and its result is thrown away, since the part
 has left. Finished batches stay recorded; the next check begins a new round and asks again for every item the
 stopped round had read. A merged round is followed to the round it was kept in. A round the check only joined, a

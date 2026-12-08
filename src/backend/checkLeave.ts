@@ -69,14 +69,25 @@ export async function runLeaving<S extends RoundPart, T>(
   port: LeavePort<S>, dealId: string, part: S | undefined, run: CheckRun<T>,
 ): Promise<Result<T>> {
   const { result, share } = await shareThenWait(run);
-  if (part) await leaveStoppedRound(port, dealId, part);
+  if (part) await leavingKeepsShare(() => leaveStoppedRound(port, dealId, part), share);
   return failedOnLeave(part, share, port.couldNot) ?? result;
+}
+
+/** Runs a leave; a failure of its writes keeps the check's own failed share beside it, so neither is lost. */
+async function leavingKeepsShare(leave: () => Promise<void>, share: ShareFailed | undefined): Promise<void> {
+  try {
+    await leave();
+  } catch (error) {
+    if (!share) throw error;
+    throw new Error(`${causeOf(error)} (the check's share had failed: ${causeOf(share.failed)})`, { cause: error });
+  }
 }
 
 /** Carries what a leave needs to know from a part merged into another round on to the part in the kept round. */
 export function carryLeave(st: RoundPart, next: RoundPart): void {
   next.began = st.began;
   next.shared = st.shared;
+  next.left = st.left;   // a leave under way follows the merge: the kept round's watcher completes it
 }
 
 /** Stops watching a deal's round: its part's timer and the part go; with `only`, only while that is still the part. */
@@ -117,9 +128,9 @@ export async function leaveStoppedRound<S extends RoundPart>(port: LeavePort<S>,
   const at = latestOf(st);
   if (!stoppedByCaller(port.host) || !mayLeave(at) || port.parts.get(dealId) !== at) return;
   at.left = true;
-  const { v, ob } = await port.look(dealId);
+  const { v } = await port.look(dealId);
   const R = v.rounds.get(at.round);
-  if (R && !R.end) await leaveRound(port, dealId, R, ob, at);
+  if (R && !R.end) await leaveRound(port, dealId, R, at);
   else port.stopWatch(dealId, at);
 }
 
@@ -130,12 +141,15 @@ export async function leaveStoppedRound<S extends RoundPart>(port: LeavePort<S>,
  * left part once it has, so the round is not written off under the join.
  */
 export async function leaveRound<S extends RoundPart>(
-  port: LeavePort<S>, dealId: string, R: RoundState, ob: Observer, st: S,
+  port: LeavePort<S>, dealId: string, R: RoundState, st: S,
 ): Promise<void> {
   if (port.parts.get(dealId) !== st) return;
   await port.say(dealId, { left: { round: R.def.id, pc: port.me } });
-  const stillMine = port.parts.get(dealId) === st;
-  if (stillMine && !port.othersIn(dealId, R, ob)) await port.say(dealId, { abandoned: { round: R.def.id } });
+  // look again: a PC that joined while `left` was written keeps the round
+  const { v, ob: fresh } = await port.look(dealId);
+  const now = v.rounds.get(R.def.id);
+  const open = !!now && !now.end && port.parts.get(dealId) === st;
+  if (open && !port.othersIn(dealId, now, fresh)) await port.say(dealId, { abandoned: { round: R.def.id } });
   port.stopWatch(dealId, st);
 }
 
