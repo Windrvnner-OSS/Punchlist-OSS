@@ -97,3 +97,16 @@ it('a join with no stop leaves work a command owns as it is, and only the first 
   a.abort(new Error('a'));
   expect(work.signal.aborted).toBe(true);
 });
+
+it('cancel ends work that is owned and work that is adopted', () => {
+  const owned = new WorkOwners();
+  owned.join(new AbortController().signal);
+  const adopted = new WorkOwners();
+  adopted.join(undefined);
+  for (const work of [owned, adopted]) {
+    expect(work.signal.aborted).toBe(false);
+    work.cancel();
+    expect(work.signal.aborted).toBe(true);
+    expect(work.count).toBe(0);
+  }
+});

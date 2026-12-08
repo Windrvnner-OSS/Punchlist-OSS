@@ -5345,6 +5345,8 @@ export function nodeAi(o: AiOptions) {
     try {
       await inLane(dealId, () => share(dealId, roundId));
     } catch (e) {
+      // the round ended for an older one and its batch out ended with it: the first pass goes on there, no failure
+      if (isStopCut(e) && yielded.has(roundId)) return undefined;
       await failedShare(dealId, st, e);
       if (signedOutErr(e)) return fail(signedOut(SIGNED_OUT));
       if (e instanceof UnreadCheckRecords) return fail(e.refusal);
@@ -5928,8 +5930,8 @@ export function nodeAi(o: AiOptions) {
    * `wanted` and waits; otherwise it starts one. Then this PC works its share, and the request waits, outside the lane,
    * for the round to end: `done` gives the summary, `abandoned` says the check could not finish.
    */
-  /** how a request's round ended: written off (`stalled`), and for an older round (`yielded`) */
-  type CheckMark = { stalled: boolean; yielded: boolean };
+  /** how a request's round ended: written off (`stalled`) */
+  type CheckMark = { stalled: boolean };
   async function request(
     dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items?: string[], restarts = 0,
   ): Promise<Result<CheckSummary>> {
@@ -5944,19 +5946,17 @@ export function nodeAi(o: AiOptions) {
   async function requestRun(
     dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items?: string[], restarts = 0,
   ): Promise<Result<CheckSummary>> {
-    const mark = { stalled: false, yielded: false }; const r = await checkOnce(dealId, kind, mark, items);
+    const mark = { stalled: false }; const r = await checkOnce(dealId, kind, mark, items);
     // #2009: a stopped request ends with its stop's reason, and is not asked again. A failure the stop did not cause
     // (`stopNotOutage`), even one that lands as it fires, is kept with what was said.
     if (!r.ok && currentStopSignal()?.aborted) return stopNotOutage(r);
     // a round that stalled under a check the person is still waiting on carries on by itself, as the first pass does, rather than
     // ending "could not finish" for the person to press again, by the same rule as the first pass; twice at most, so a check that cannot finish ends
     // it is asked again as it was asked: "the rest" stays the rest, and is refused as usual if the documents have changed since
-    // a round that ended for an older one is no stall: the check asks again there, and the ids only fall, so it ends
-    if (!r.ok && mark.stalled && mark.yielded) return request(dealId, kind, items, restarts);
     if (!r.ok && mark.stalled && restarts < 2) return request(dealId, kind, items, restarts + 1);
     return r;
   }
-  /** `mark.stalled` is set when the request ends because its round was written off; `yielded`, for an older round */
+  /** `mark.stalled` is set when the request ends because its round was written off */
   async function checkOnce(
     dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', mark: CheckMark, chosen?: string[],
   ): Promise<Result<CheckSummary>> {
@@ -5980,17 +5980,17 @@ export function nodeAi(o: AiOptions) {
   async function waitEnd(
     dealId: string, roundId: string, kind: RoundKind, mark?: CheckMark,
   ): Promise<Result<CheckSummary>> {
-    const id = roundId;
+    let id = roundId;
     for (;;) {
       const ended = endedNow();
       if (ended) return ended;
       const { v, ob } = await look(dealId); const R = v.rounds.get(id);
       if (R?.end?.kind === 'done') return ok(await summaryOf(dealId, v, R));
+      // a round that ended for an older one: this command follows it there, as its owner, and waits on that round's end
+      // (its ids only fall, so following ends; the same as a workflow that continues as a new run)
+      if (R?.end?.kind === 'abandoned' && R.end.to) { id = R.end.to; continue; }
       if (!R || R.end?.kind === 'abandoned') {
-        if (mark) {
-          mark.stalled = true;
-          mark.yielded = R?.end?.kind === 'abandoned' && !!R.end.to;
-        }
+        if (mark) mark.stalled = true;
         return fail({ kind: 'failed', message: COULD_NOT });
       }
       const st = mine.get(dealId);

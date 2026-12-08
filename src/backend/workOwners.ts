@@ -61,9 +61,10 @@ export class WorkOwners {
     if (this.owners.size === 0 && !this.signal.aborted) this.adopt();
   }
 
-  /** The work is over: lets go of every owner without ending anything. */
-  end(): void {
+  /** The work is not wanted any more (its round ended or was left for another): ends it, owned or adopted. */
+  cancel(): void {
     for (const stop of [...this.owners.keys()]) this.release(stop);
+    if (!this.signal.aborted) this.controller.abort(new Error('The round this work belonged to has ended'));
   }
 
   /** Adopts the work and lets go of every owner: only the host ends it now. */

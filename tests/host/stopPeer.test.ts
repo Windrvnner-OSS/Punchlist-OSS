@@ -1,6 +1,6 @@
 import { duplexPair } from 'node:stream';
 import { expect, test } from 'vitest';
-import { ok } from '../../src/domain/result';
+import { fail, invalid, ok } from '../../src/domain/result';
 import { readFrames } from '../../src/host/socketFrames';
 import { hostStopPeer } from '../../src/host/stopPeer';
 
@@ -55,5 +55,28 @@ test('a waiting peer that is gone does not keep the first stopper from its answe
     expect((await final).value).toMatchObject({ payload: { ok: true } });
   } finally {
     for (const socket of [client, server, goneServer]) socket.destroy();
+  }
+});
+
+test('a waiting stop hears the failure the shutdown ended in, after the first stopper', async () => {
+  const [client, server] = duplexPair();
+  const [second, otherServer] = duplexPair();
+  const stop = hostStopPeer(async () => {}, () => false);
+  try {
+    await stop.request(server, request);
+    expect((await readFrames(client).next()).value).toMatchObject({ payload: null });
+    await stop.request(otherServer, request);
+    const order: string[] = [];
+    const first = readFrames(client).next().then(() => order.push('first'));
+    const later = readFrames(second).next().then((frame) => {
+      order.push('second');
+      return frame.value;
+    });
+    await stop.finish(fail(invalid('drain failed')));
+    await Promise.all([first, later]);
+    expect(order).toEqual(['first', 'second']);
+    expect(await later).toMatchObject({ payload: { ok: false } });
+  } finally {
+    for (const socket of [client, server, second, otherServer]) socket.destroy();
   }
 });

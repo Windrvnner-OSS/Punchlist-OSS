@@ -19,7 +19,7 @@ it('a batch out on a round ends with the stop that ends the round', () => {
   expect(batchOnA?.aborted).toBe(true);
 });
 
-it('work the watchers join is the app\'s: no command\'s stop ends it, and it runs with no stop but the host\'s', () => {
+it('work the watchers join is the app\'s: no command\'s stop ends it, and it runs with no stop but its own', () => {
   const ownership = checkOwnership(undefined);
   const left = vi.fn();
   ownership.join('A', left, undefined);
@@ -28,9 +28,10 @@ it('work the watchers join is the app\'s: no command\'s stop ends it, and it run
   caller.abort(new Error('stopped'));
   expect(ownership.stopped('A')).toBe(false);
   expect(left).not.toHaveBeenCalled();
-  let seen: AbortSignal | undefined | 'unset' = 'unset';
+  let seen: AbortSignal | undefined;
   ownership.run('A', () => { seen = currentStopSignal(); });
-  expect(seen).toBeUndefined();
+  expect(seen?.aborted).toBe(false);
+  expect(seen).not.toBe(caller.signal);
 });
 
 it('a command that ended on its own leaves the round to carry on, whatever its connection does later', () => {
@@ -59,3 +60,23 @@ it('code running a round\'s work is no command, whatever stop it runs under', ()
   expect(seen).toBeUndefined();
 });
 
+
+it('a round that is dropped ends the batch still out on it, owned by a command or by the app', () => {
+  for (const owner of [command().signal, undefined]) {
+    const ownership = checkOwnership(undefined);
+    ownership.join('A', vi.fn(), owner);
+    let batchOnA: AbortSignal | undefined;
+    ownership.run('A', () => { batchOnA = currentStopSignal(); });
+    expect(batchOnA?.aborted).toBe(false);
+    ownership.drop('A');
+    expect(batchOnA?.aborted).toBe(true);
+  }
+});
+
+it('a dropped round is not a stop to leave for', () => {
+  const ownership = checkOwnership(undefined);
+  const left = vi.fn();
+  ownership.join('A', left, command().signal);
+  ownership.drop('A');
+  expect(left).not.toHaveBeenCalled();
+});

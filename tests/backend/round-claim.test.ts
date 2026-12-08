@@ -216,6 +216,11 @@ it('ends its round for an older round of the same kind; the first pass goes on t
     expect(lines[yieldAt]?.abandoned).toEqual({ round: SOURCE, to: OLDER });
     // nothing of the ended round is written after it: no member line for it follows
     expect(lines.slice(yieldAt + 1).some((line) => line.member?.round === SOURCE && line.pc === OFFICE)).toBe(false);
+    // the batch it had out ended with the round, and its first pass goes on in the older round as a member
+    batch.mayClaim.resolve(true);
+    batch.mayReturn.resolve();
+    await vi.advanceTimersByTimeAsync(WATCH * 3);
+    expect(log().some((line) => line.member?.round === OLDER && line.pc === OFFICE)).toBe(true);
   } finally {
     await close();
   }

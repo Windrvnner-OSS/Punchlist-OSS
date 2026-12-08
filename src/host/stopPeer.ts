@@ -15,7 +15,7 @@ export function hostStopPeer(shutdown: () => Promise<void>, closing: () => boole
   let stopper: Duplex | undefined;
   let complete: ((result: Result<void>) => Promise<void>) | undefined;
   let finished = false;
-  const waiting = new Map<Duplex, () => Promise<void>>();
+  const waiting = new Map<Duplex, (result: Result<void>) => Promise<void>>();
   return {
     socket: () => stopper,
     /** a peer that asked to stop the host and is kept until the endpoint is released */
@@ -31,7 +31,7 @@ export function hostStopPeer(shutdown: () => Promise<void>, closing: () => boole
       if (payload !== null || bytes !== undefined) return reply(fail(invalid('Host stop takes no input.')));
       if (finished || (!stopper && closing())) return reply(ok('alreadyStopping'));
       if (stopper) {
-        waiting.set(socket, () => reply(ok('alreadyStopping')));
+        waiting.set(socket, (result) => reply(result.ok ? ok('alreadyStopping') : result));
         return;
       }
       stopper = socket;
@@ -45,23 +45,28 @@ export function hostStopPeer(shutdown: () => Promise<void>, closing: () => boole
     },
     async finish(result: Result<void>) {
       finished = true;
+      // the first stopper hears first and its connection ends first: a later stop is answered once the endpoint's
+      // last connection is gone, and with the failure the shutdown ended in
+      await answerStopper(result);
       for (const [socket, answer] of waiting) {
         try {
-          if (!socket.destroyed) await answer();
+          if (!socket.destroyed) await answer(result);
         } catch {
-          // a waiting peer that is gone must not keep the first stopper from its answer
+          // a waiting peer that is gone must not keep the others from their answers
         } finally {
           socket.end();
         }
       }
       waiting.clear();
-      if (!stopper || !complete) return;
-      try {
-        if (!stopper.destroyed) await complete(result);
-      } finally {
-        stopper.end();
-        complete = undefined;
-      }
     },
   };
+  async function answerStopper(result: Result<void>) {
+    if (!stopper || !complete) return;
+    try {
+      if (!stopper.destroyed) await complete(result);
+    } finally {
+      stopper.end();
+      complete = undefined;
+    }
+  }
 }
