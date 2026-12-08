@@ -1807,9 +1807,7 @@ export function nodeAi(o: AiOptions) {
     const unplaced = citations.flatMap((_citation, index) => renumber.has(index + 1) ? [] : [index + 1]);
     return { text: out, sources, unplaced };
   }
-  const fitConfirmed = confirming(fit, o.docs.pageText, (source, error) => {
-    keptFailure('quote check', source.docId, error);
-  });
+  const fitConfirmed = confirming(fit, o.docs.pageText, (s, e) => keptFailure('quote check', s.docId, e));
   const dealIds = async (): Promise<string[]> => resultValue(await o.repo.list('deal', '_')).map(({ id }) => id);
   /**
    * The other deals that hold most of this deal's documents: the same files, by content, in another deal's data room,
