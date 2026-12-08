@@ -226,3 +226,15 @@ it('a wait that throws once the caller stopped still leaves the round, and the t
   expect(st.left).toBe(true);
   expect(said[0]).toEqual({ left: { round: 'r_1', pc: 'office' } });
 });
+
+it('a wait that throws after a failed share keeps the share failure beside the throw', async () => {
+  const st = part({ began: true });
+  const { port } = leavePort(st);
+  const failed = new Error('The model service is down');
+  const run = {
+    ended: () => undefined, share: async () => ({ failed }),
+    wait: async () => { throw new Error('The shared folder cannot be read'); },
+  };
+  const rejected = callerStopped(() => runLeaving(port, 'd1', st, run));
+  await expect(rejected).rejects.toThrow(/folder cannot be read.*share had failed: .*model service is down/);
+});

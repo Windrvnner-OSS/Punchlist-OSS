@@ -53,12 +53,14 @@ interface ShareFailed {
 }
 
 /** Runs the check's share and its wait, unless it has ended already; with any failure of the share. */
-async function shareThenWait<T>(run: CheckRun<T>): Promise<{ result: Result<T>; share?: ShareFailed }> {
+async function shareThenWait<T>(
+  run: CheckRun<T>, kept: { share?: ShareFailed },
+): Promise<{ result: Result<T>; share?: ShareFailed }> {
   const ended = run.ended();
   if (ended) return { result: ended };
   const failed = await run.share();
-  const share = failed && { failed: failed.failed, withStop: !!currentStopSignal()?.aborted };
-  return { result: await run.wait(), share };
+  kept.share = failed && { failed: failed.failed, withStop: !!currentStopSignal()?.aborted };
+  return { result: await run.wait(), share: kept.share };
 }
 
 /**
@@ -73,20 +75,27 @@ export async function runLeaving<S extends RoundPart, T>(
   return failedOnLeave(part, share, port.couldNot) ?? result;
 }
 
-/** Runs the check's share and wait; when they throw, the stopped check still leaves, and the throw is kept. */
+/**
+ * Runs the check's share and wait; when they throw, the stopped check still leaves, and the throw is kept with the
+ * failed share's (if any) and a failed leave's.
+ */
 async function waitingLeaves<S extends RoundPart, T>(
   port: LeavePort<S>, dealId: string, part: S | undefined, run: CheckRun<T>,
 ) {
+  const kept: { share?: ShareFailed } = {};
   try {
-    return await shareThenWait(run);
+    return await shareThenWait(run, kept);
   } catch (error) {
     if (!part) throw error;
+    const notes: string[] = [];
+    if (kept.share) notes.push(`the check's share had failed: ${causeOf(kept.share.failed)}`);
     try {
       await leaveStoppedRound(port, dealId, part);
     } catch (leaveError) {
-      throw new Error(`${causeOf(error)} (the leave also failed: ${causeOf(leaveError)})`, { cause: error });
+      notes.push(`the leave also failed: ${causeOf(leaveError)}`);
     }
-    throw error;
+    if (!notes.length) throw error;
+    throw new Error(`${causeOf(error)} (${notes.join('; ')})`, { cause: error });
   }
 }
 
