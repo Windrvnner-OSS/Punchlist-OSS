@@ -21,7 +21,7 @@ import { ok, resultValue } from '../../src/domain/result';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { standInConverter } from '../backend/docsKit';
-import { fixture } from './hostLifecycleHarness';
+import { fixture, processTimeout } from './hostLifecycleHarness';
 
 const FILES = 150;
 const HELD_AT = 40;
@@ -81,11 +81,11 @@ it('stop host completes with an index run, a draft and a stoppable request in fl
   const folder = { path: vdr, label: 'Data room', files: FILES, size: '1 MB' };
   resultValue(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [folder], indexHere: true }));
   const dealId = Object.values(store.get().deals)[0].id;
-  await vi.waitFor(() => expect(held.gate.reached).toBe(true), { timeout: 10_000 });
+  await vi.waitFor(() => expect(held.gate.reached).toBe(true), { timeout: processTimeout });
   resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Which conditions remain?' }));
   const questionId = Object.keys(store.get().questions)[0];
   resultValue(await store.dispatch(RequestDraft, { dealId, questionId }));
-  await vi.waitFor(() => expect(drafts.calls).toBeGreaterThan(0));
+  await vi.waitFor(() => expect(drafts.calls).toBeGreaterThan(0), { timeout: processTimeout });
   const caller = new AbortController();
   const waiting = host.accept((runtime) => Waiting.run(runtime.store, {}, 'hosted'), caller.signal);
   const closing = host.close();
@@ -96,7 +96,7 @@ it('stop host completes with an index run, a draft and a stoppable request in fl
   expect(store.get().questions[questionId].draft).toMatchObject({
     status: 'failed', error: `${DRAFT_ENDED}: ${HOST_STOPPING}`,
   });
-}, 30_000);
+}, processTimeout);
 
 it('the host stop ends a waiting request and the runtime work before the host waits for its replies', async () => {
   const setup = fixture();

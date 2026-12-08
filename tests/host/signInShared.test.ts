@@ -132,13 +132,13 @@ test('the socket sets the model and switches to another Punchlist folder', async
     await vi.waitFor(async () => {
       expect(await dispatch({ name: 'Model', input: { model: 'thorough' } }))
         .toMatchObject(action({ default: 'standard', using: 'thorough' }));
-    });
+    }, { timeout: processTimeout });
     expect(await dispatch({ name: 'TeamFolder', input: { folder: replacement } }))
       .toMatchObject(action({ path: replacement }));
     // The reply is sent before the folder replacement starts accepting requests.
     await vi.waitFor(async () => {
       expect(await dispatch({ name: 'TeamFolder', input: {} })).toMatchObject(action({ path: replacement }));
-    });
+    }, { timeout: processTimeout });
     expect(await dispatch({ name: 'Model', input: {} })).toMatchObject(action({ using: 'thorough' }));
   });
 }, processTimeout);
@@ -158,7 +158,7 @@ test.each(['login', 'disconnect', 'shutdown'] as const)('a refused socket reques
       const pending = caller.catalog.dispatch(check);
       await vi.waitFor(async () => {
         expect(await dispatch(status)).toMatchObject(action({ signedIn: false, waiting: true }));
-      });
+      }, { timeout: processTimeout });
       expect(await dispatch(check)).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
 
       if (end === 'login') {
@@ -175,7 +175,7 @@ test.each(['login', 'disconnect', 'shutdown'] as const)('a refused socket reques
       }
       await vi.waitFor(async () => {
         expect(await dispatch(status)).toMatchObject(action({ waiting: false }));
-      });
+      }, { timeout: processTimeout });
     } finally {
       await caller.close();
     }

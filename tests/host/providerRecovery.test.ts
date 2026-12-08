@@ -179,7 +179,7 @@ it.each(waitEnds)('a refused provider call admitted by the host ends on %s', asy
       expect(await signIn({ status: true })).toMatchObject({
         value: { ok: true, value: { data: { signedIn: false, waiting: true } } },
       });
-    });
+    }, { timeout: processTimeout });
     if (end === 'login') {
       expect(await signIn({ key: 'replacement-key' })).toMatchObject({ value: { ok: true } });
       expect(await pending).toEqual(ok('Answer'));

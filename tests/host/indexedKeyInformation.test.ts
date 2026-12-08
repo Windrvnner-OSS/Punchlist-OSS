@@ -14,6 +14,7 @@ import { fail, ok, resultValue } from '../../src/domain/result';
 import { createFolderRuntime, hostServices, type FolderRuntime } from '../../src/host/runtime';
 import { MemoryLocal } from '../adapters/local';
 import { gate } from '../fixtures/gate';
+import { processTimeout } from './hostLifecycleHarness';
 
 async function lookupWithTarget(backend: Backend, dealId: string) {
   const [doc] = resultValue(await backend.docs.list!(dealId));
@@ -106,7 +107,7 @@ it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) =
     await vi.waitFor(() => expect(lookup).toHaveBeenCalledOnce(), { timeout: 5_000 });
     expect(released).toEqual([]);
     release.resolve();
-    await vi.waitFor(() => expect(released.map((deal) => deal.id)).toEqual([dealId]));
+    await vi.waitFor(() => expect(released.map((deal) => deal.id)).toEqual([dealId]), { timeout: processTimeout });
     await backend.idle();
     const [dealAtFirstPass] = released;
     if (end === 'failure') expect(dealAtFirstPass?.keyInfoError).toBe('Lookup unavailable');

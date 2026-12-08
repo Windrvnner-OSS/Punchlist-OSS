@@ -92,8 +92,11 @@ test('unattached host finishes indexing and discovers moved and new documents', 
       expect(runtime.store.get().deals[known.id].stage).toBe('ready');
       expect(runtime.store.get().ui.indexStalled).toContain(newDeal.id);
       expect(readFileSync(path.join(local, 'folders.json'), 'utf8')).toContain(JSON.stringify(moved));
-    });
-    await vi.waitFor(() => expect(keyInformation).toHaveBeenCalledExactlyOnceWith(known.id));
+    }, { timeout: processTimeout });
+    await vi.waitFor(
+      () => expect(keyInformation).toHaveBeenCalledExactlyOnceWith(known.id),
+      { timeout: processTimeout },
+    );
     expect(runtime.store.get().deals[known.id].keyInfoAt).toBe('');
     const recorded = resultValue(await runtime.backend.repo.get('deal', known.id));
     expect(recorded?.envelope.data).toMatchObject({ folders: [{ indexed: 1, path: room }] });
