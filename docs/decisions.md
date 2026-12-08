@@ -683,6 +683,13 @@ decisions. Beyond it, these rules apply:
 - Decision: `stop host` drains and releases the local host across catalog wire versions that support `host.stop`.
   With `--restart` it starts the current build or uses a compatible replacement already running. Both forms are
   no-ops when no host is running or a stop is already in progress (#1739).
+- Decision: a command that makes model calls is stoppable: stopping it ends its model calls, frees its busy state and
+  keeps finished work. Work shared with other callers or started for the host is created outside the caller's stop
+  (#2009).
+- Decision: `stop host` fires the host's stopping signal before it waits for replies, effects and background work, so
+  commands still connected end and the drain completes (#2009).
+- Decision: fire-and-forget command effects (question drafts, reassessment, key-information look up) and the
+  background check round end only on `stop host`, never with their caller. A stopped effect writes no failure (#2009).
 - Decision: `keep text <target> <text>` saves unsent text on this PC, `texts [target]` reads it in full with whether its
   record changed since, and `discard texts <target>` returns what it discards. Keeping a target again returns the
   earlier text (#1739).

@@ -294,12 +294,45 @@ When a request begins waiting, the host sends a `waitingForSignIn` frame with it
 one stderr notice while the request is pending. The shared-check wait cap still applies, and the connection's
 abort signal ends the wait.
 
-A command that is safe to stop opts in with `withStopSignal` (`src/backend/signInToken.ts`): each connector takes its
-call's signal from `callSignal`, the call's time limit ended early when that signal aborts, so a stopped command's
-model calls end instead of running to their limit. Only `MakeDealMemo` opts in so far, passing the connection's abort
-signal. The memo frees the deal at once, writes no further file after a stop, and lets a write already in flight
-finish first. Background work stays out of the scope (`withoutSignInRequest`), so work a command starts for the host
-is never stopped with the command.
+Every command that makes model calls stops through one scope, `withStopSignal` (`src/backend/signInToken.ts`). Each
+connector takes its call's signal from `callSignal`, the call's time limit ended early when that signal aborts, so a
+stopped command's model calls end instead of running to their limit.
+
+- **The request signal.** `currentRequestSignal()` is the caller's connection joined with the host's stopping signal.
+  The host's `compose.ts` owns that signal; `backend.stop()` aborts it with the reason "The host is closing this
+  Punchlist folder", and a folder switch ends requests the same way.
+- **`stoppable: true` on `defineAction`** (`src/app/action.ts`) runs the action under the request signal
+  (`runStoppable`). A stop is reported as a stopped failure with the real reason, never as the service not reached
+  (`runStoppableResult`, `src/backend/stopped.ts`).
+- **Guarded workflows** (`DraftAll`, `ApplyQaImport`) get the same scope: `stoppableReceipts`
+  (`src/app/actionConfirmation.ts`) wraps each receipt run, and `guardHostedRequest` runs the prepare phase under it.
+- **Shared work outlives its first caller.** A shared read, lookup, phrasing run or round (`previewReads`, the issues
+  list attachment, the folder look, automatic key information, the indexing start and watcher) is created under
+  `withoutStopSignal`, or under the host's stop alone (`store.detached`) for work that only `stop host` should end.
+  Each caller waits with `waitUnlessStopped` on its own signal, so one caller's stop never ends another's wait or the
+  work itself. A failed shared read is dropped, never kept.
+- **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
+  Store, drains work or drains the backend, so a command still connected ends and the drain completes.
+
+Commands that stop with their caller: `MakeDealMemo`, `DealBrief`, `CheckAnswer`, `CheckSuggestion`
+(a stop frees its pair and does not mark it failed), the issues list, checklist and unresolved previews and retries,
+Q&A import, and a waiting `chat` (it answers from what it has through the existing `ai.stop`; `--no-wait` is
+unaffected). `Draft all` stops its batch with its caller: workers start nothing new, drafts in flight end as ended, not
+failed, finished drafts stay, and the next run drafts the rest. `check everything` ends the caller's batch calls and
+waits, releases its claims and busy state, and records no failed check; the background round carries on by itself and
+only `stop host` ends it. `index deal` and `scan docs` end only the caller's wait; the start and the look go on.
+
+Commands that end only on `stop host` are fire-and-forget command effects, which outlive the receipt and the caller's
+connection: `RequestDraft` (draft questions), `Reassess` and the key-information look up. A stopped effect writes no
+failure and no provider log line: a draft ends as ended, a look up stays due, and a reassessed finding stays as it was.
+Index jobs end at a file boundary on `stop host`: the file being read finishes, earlier files stay recorded.
+
+Not stoppable: LibreOffice conversions and the meaning worker (both time-bounded, so a file being read when the host
+stops finishes its conversion), and the SDK's backoff timer between retries, which runs out in the background after
+the call itself has ended.
+
+To add a command that makes model calls, set `stoppable: true` on its `defineAction`. Create any shared or background
+work it starts under `withoutStopSignal` (or `store.detached`), and give a command effect no stop scope of its own.
 
 For a ChatGPT or configured North account, `login --sso` starts a pending authorization and returns its link. A newer
 browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host saves the ChatGPT
