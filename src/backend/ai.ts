@@ -61,7 +61,7 @@ import type { ToolMode } from './agent';
 import {
   currentStopSignal, trackBackground, withHostStop, withoutSignInRequest, withoutStopSignal, withSignInCap,
 } from './signInToken';
-import { stoppedNow } from './stopped';
+import { stopNotOutage, stoppedNow } from './stopped';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder, usageWhenOn } from './usageRecorder';
@@ -5535,9 +5535,9 @@ export function nodeAi(o: AiOptions) {
     dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items?: string[], restarts = 0,
   ): Promise<Result<CheckSummary>> {
     const mark = { stalled: false }; const r = await checkOnce(dealId, kind, mark, items);
-    // #2009: a stopped request ends with its stop's reason, and is not asked again
-    const stopped = r.ok ? undefined : stoppedNow();
-    if (stopped) return stopped;
+    // #2009: a stopped request ends with its stop's reason, and is not asked again. A failure the stop did not cause
+    // (`stopNotOutage`), even one that lands as it fires, is kept with what was said.
+    if (!r.ok && currentStopSignal()?.aborted) return stopNotOutage(r);
     // a round that stalled under a check the person is still waiting on carries on by itself, as the first pass does, rather than
     // ending "could not finish" for the person to press again, by the same rule as the first pass; twice at most, so a check that cannot finish ends
     // it is asked again as it was asked: "the rest" stays the rest, and is refused as usual if the documents have changed since
@@ -5595,7 +5595,8 @@ export function nodeAi(o: AiOptions) {
         // yielded to another PC's round of the same kind, or (with no piece at all) nothing to do: look again
         if (b.empty) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
       }
-      if (halted()) return refusedClosing();
+      const ended = stoppedNow() ?? (halted() ? refusedClosing() : undefined);
+      if (ended) return ended;
       const st = mine.get(dealId)!;
       try {
         await inLane(dealId, () => share(dealId, roundId!));

@@ -167,3 +167,27 @@ it('a share the stop cut is no failure: the round\'s watcher takes it up with no
   const a = await stoppedMidShare(new Mem(), (held) => { held.model.state.hold = true; });
   expect(await retrying(a)).toBeUndefined();
 });
+
+/** A shared folder whose write of a round's opening fails just as `stop` fires: a real failure, not the stop's. */
+class FailsOpeningAtStop extends Mem {
+  stop?: AbortController;
+  append(n: string, t: string) {
+    if (!this.stop || !t.includes('"opening"')) return super.append(n, t);
+    this.stop.abort(new Error('The caller went away'));
+    this.stop = undefined;
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+  }
+}
+
+it('keeps the failure of a check that lands as its stop fires, with what was said', async () => {
+  const shared = new FailsOpeningAtStop();
+  const a = await room('office', shared);
+  await deal(a.repo);
+  val(await a.ai.firstPass('d1'));
+  const stop = new AbortController();
+  shared.stop = stop;
+  const r = await withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  expect(stop.signal.aborted).toBe(true);
+  expect(r).toMatchObject({ ok: false, error: { cause: expect.stringContaining('ENOSPC') } });
+  expect(r.ok || r.error.kind !== 'failed' || r.error.reason !== 'stopped').toBe(true);
+});
