@@ -63,7 +63,7 @@ import {
 } from './signInToken';
 import { stopNotOutage, stoppedNow } from './stopped';
 import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
-import { carryLeave, leaveRound, runLeaving, stopWatching, type LeavePort, type RoundPart } from './checkLeave';
+import { carryLeave, leaveRound, markShared, runLeaving, stopWatching, type LeavePort, type RoundPart } from './checkLeave';
 import { refusedCheck, type CheckRefusalPort } from './checkRefusal';
 import { describeQueue, descriptionClaim, type DescriptionPort } from './descriptionRound';
 import type { UsageRun } from '../ports/usage';
@@ -5266,7 +5266,7 @@ export function nodeAi(o: AiOptions) {
     if (halted()) return;
     const st = mine.get(dealId);
     if (st && st.round === R.def.id && !st.left) {
-      st.shared = true;                                    // another user on this PC is in the round too (#2009)
+      markShared(st, merged);                              // another user on this PC is in the round too (#2009)
       return st.rejoin ? renew(dealId, R) : undefined;
     }
     if (st?.timer) clearInterval(st.timer);

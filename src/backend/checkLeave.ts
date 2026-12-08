@@ -133,6 +133,14 @@ export function markBegan(st: RoundPart | undefined, roundId: string): void {
   if (st && st.round === roundId) st.began = true;
 }
 
+/**
+ * Marks this PC's part as shared: another user on this PC joined the round it is in. A join that only follows a merge
+ * into the kept round (`merged`) is this PC's own and adds no user.
+ */
+export function markShared(st: RoundPart, merged: boolean): void {
+  if (!merged) st.shared = true;
+}
+
 /** The part a batch's or a check's part now counts for, through any merges since. */
 export function latestOf<S extends RoundPart>(st: S): S {
   let at: RoundPart = st;

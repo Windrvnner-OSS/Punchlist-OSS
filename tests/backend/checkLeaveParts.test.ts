@@ -3,7 +3,7 @@
 // this PC in it, is left; a merge carries that on to the kept round; only the caller's stop counts, never the host's.
 import { expect, it } from 'vitest';
 import {
-  carryLeave, failedOnLeave, latestOf, leaveRound, leaveStoppedRound, mayLeave, runLeaving, stoppedByCaller,
+  carryLeave, failedOnLeave, markShared, latestOf, leaveRound, leaveStoppedRound, mayLeave, runLeaving, stoppedByCaller,
   type LeavePort, type RoundPart,
 } from '../../src/backend/checkLeave';
 import { ok } from '../../src/domain/result';
@@ -237,4 +237,13 @@ it('a wait that throws after a failed share keeps the share failure beside the t
   };
   const rejected = callerStopped(() => runLeaving(port, 'd1', st, run));
   await expect(rejected).rejects.toThrow(/folder cannot be read.*share had failed: .*model service is down/);
+});
+
+it('a join that only follows a merge adds no other user to the round; another caller\'s join does', () => {
+  const following = part({ began: true });
+  markShared(following, true);
+  expect(mayLeave(following)).toBe(true);
+  const another = part({ began: true });
+  markShared(another, false);
+  expect(mayLeave(another)).toBe(false);
 });
