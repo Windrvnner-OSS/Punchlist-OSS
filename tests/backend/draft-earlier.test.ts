@@ -3,7 +3,9 @@
 // query (#1571): what it is shown, what it may name, and what happens when the search cannot be completed. At the
 // scale of a real log.
 import { describe, it, expect } from 'vitest';
-import { setup, earlierFinds, doc, val, deal, qid, namedUngiven, questionRowsIn, recordsIn, type Call } from './reviewKit';
+import {
+  setup, earlierFinds, doc, val, deal, qid, namedUngiven, questionRowsIn, recordsIn, type Call,
+} from './reviewKit';
 import type { Repository } from '../../src/ports';
 import { control } from '../../src/control';
 import { ATTACHED } from '../../src/backend/roomPath';

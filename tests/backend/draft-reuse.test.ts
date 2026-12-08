@@ -54,7 +54,8 @@ const AS_ANSWERED_12 = 'As answered to Lender B (Q12): The lock-up ratio is 1.20
  * the earlier responses a draft was shown: question id and party. Question numbers are never shown to the model
  * (#286, #1105).
  */
-const earlierRecords = (c: Call) => recordsIn(c.prompt).filter((r) => /^q_\w+$/.test(r.tag) && /\nResponse/.test(r.text));
+const earlierRecords = (c: Call) =>
+  recordsIn(c.prompt).filter((r) => /^q_\w+$/.test(r.tag) && /\nResponse/.test(r.text));
 const shown = (c: Call) => earlierRecords(c)
   .map((r) => ({ id: r.tag, by: /^submitted by ([^:]+): /.exec(r.text)?.[1] ?? '' }));
 /** the response line of the earlier question shown under `id` */

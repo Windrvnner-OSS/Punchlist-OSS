@@ -3,7 +3,8 @@ import { expect, it } from 'vitest';
 import { setup as kitSetup, earlierFinds, doc, val, nth, recordsIn } from './reviewKit';
 
 /** the earlier responses a draft prompt shows, by their question's id */
-const earlierIn = (prompt: string) => recordsIn(prompt).filter((r) => /^q_\w+$/.test(r.tag) && /\nResponse/.test(r.text));
+const earlierIn = (prompt: string) =>
+  recordsIn(prompt).filter((r) => /^q_\w+$/.test(r.tag) && /\nResponse/.test(r.text));
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { Store } from '../../src/app/store';
 import { MemoryLocal } from '../adapters/local';
