@@ -195,3 +195,29 @@ it('a check stopped while it waits behind another PC\'s round leaves nothing: th
   expect((await quick).ok).toBe(true);
   expect(checkLines(shared).some((l) => l.left || l.abandoned?.round === round)).toBe(false);
 }, 30_000);
+
+/** A shared folder on which the stop fires just as a round's plan is written: the stop lands while the round begins. */
+class StopsAtPlan extends Mem {
+  stop?: AbortController;
+  append(n: string, t: string) {
+    if (this.stop && t.includes('"plan"')) {
+      this.stop.abort(new Error('The caller went away'));
+      this.stop = undefined;
+    }
+    return super.append(n, t);
+  }
+}
+
+it('a stop that lands while the check begins its round ends that round, and no model call follows', async () => {
+  const shared = new StopsAtPlan();
+  const a = await checkedDeal(shared);
+  const after = countAfter(a);
+  const stop = new AbortController();
+  shared.stop = stop;
+  after.on = true;
+  expect(await withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }))).toEqual(STOPPED);
+  const [round] = roundsBegun(shared).slice(-1);
+  await pause(300);
+  expect(after.calls).toBe(0);
+  expect(linesOf(shared, 'abandoned', round)).toHaveLength(1);
+}, 30_000);
