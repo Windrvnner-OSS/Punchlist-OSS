@@ -21,10 +21,11 @@ export function previewReads<T, Extra extends object = object>() {
       if (reuse && prior?.key === key) return waitUnlessStopped(prior.pending);
       // #2009: later callers join this read, so it never takes the stop of the caller that started it, only the
       // host's; each caller waits on it with its own stop. A failed read is dropped here, whichever caller still waits.
-      const pending: Promise<Result<T>> = store.detached(load).then((result) => {
+      // The Store tracks it through that cleanup, so the host's drain waits for it.
+      const pending: Promise<Result<T>> = store.track(store.detached(load).then((result) => {
         if (!result.ok && byDeal.get(dealId)?.pending === pending) byDeal.delete(dealId);
         return result;
-      });
+      }));
       byDeal.set(dealId, { key, pending, extra: {} });
       return waitUnlessStopped(pending);
     },

@@ -173,17 +173,18 @@ async function applyList(store: Store, dealId: string, list: ReadIssuesList, sep
 /**
  * #2009: The attachment is shared with the next apply, so it never takes the stop of the caller that started it, only
  * the host's. A failed attachment is dropped here, whichever caller is still waiting, so the next apply attaches again.
+ * The Store tracks it through that cleanup, so the host's drain waits for the write.
  */
 type Retained = NonNullable<ReturnType<typeof previews.get>>;
 
 function sharedAttachment(store: Store, dealId: string, preview: Retained, file: IssuesPreview['file']) {
   if (preview.extra.attachment) return preview.extra.attachment;
-  const attachment: ReturnType<Store['services']['docs']['attach']> = store.detached(
+  const attachment: ReturnType<Store['services']['docs']['attach']> = store.track(store.detached(
     () => settled(() => store.services.docs.attach(dealId, file)),
   ).then((result) => {
     if (!result.ok && preview.extra.attachment === attachment) preview.extra.attachment = undefined;
     return result;
-  });
+  }));
   preview.extra.attachment = attachment;
   return attachment;
 }

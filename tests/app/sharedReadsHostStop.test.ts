@@ -60,3 +60,58 @@ it('stop host ends a shared unresolved phrasing run', async () => {
   store.services.ai.phrase = hung.call as never;
   await endsOnlyWithTheHost(host, hung, () => PreviewUnresolved.run(store, { dealId }));
 });
+
+/** Work held until `release`, which counts whether it settled. */
+function gated<T>(value: T) {
+  const state = { settled: false, calls: 0 };
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const call = async () => {
+    state.calls++;
+    await gate;
+    state.settled = true;
+    return value;
+  };
+  return { state, call, release };
+}
+
+/** Starts `run` in a caller's request, stops the caller, and checks the Store's drain waits for the shared work. */
+async function drainWaitsFor(
+  store: Awaited<ReturnType<typeof stoppingDeal>>['store'], work: ReturnType<typeof gated>,
+  run: () => Promise<{ ok: boolean }>,
+) {
+  const caller = new AbortController();
+  const result = inRequest(caller, run);
+  await vi.waitFor(() => expect(work.state.calls).toBe(1));
+  caller.abort(new Error('The caller went away'));
+  expect(await result).toMatchObject({ ok: false, error: { reason: 'stopped' } });
+  let drained = false;
+  const drain = store.quiesce().then(() => { drained = true; });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(drained).toBe(false);
+  work.release();
+  await drain;
+  expect(work.state.settled).toBe(true);
+}
+
+it('the Store drain waits for a shared issues list preview read its caller stopped waiting on', async () => {
+  const { store, dealId } = await stoppingDeal();
+  const work = gated(ok({ points }));
+  store.services.ai.issuesList = work.call as never;
+  await drainWaitsFor(store, work, () => PreviewIssuesList.run(store, { dealId, text }));
+});
+
+it('the Store drain waits for a shared issues list attachment its caller stopped waiting on', async () => {
+  const { store, dealId } = await stoppingDeal();
+  const { doc, items } = resultValue(await PreviewIssuesList.run(store, { dealId, text }));
+  const work = gated(ok({ doc: doc.doc, docId: doc.docId }));
+  store.services.docs.attach = work.call as never;
+  await drainWaitsFor(store, work, () => ApplyIssuesList.run(store, { dealId, doc, points: [...items] }));
+});
+
+it('the Store drain waits for a shared unresolved phrasing run its caller stopped waiting on', async () => {
+  const { store, dealId } = await stoppingDeal();
+  const work = gated(ok([]));
+  store.services.ai.phrase = work.call as never;
+  await drainWaitsFor(store, work, () => PreviewUnresolved.run(store, { dealId }));
+});

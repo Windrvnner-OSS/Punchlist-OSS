@@ -74,9 +74,10 @@ async function phrasePoints(store: Store, dealId: string, points: Unresolved[]):
   }
   const missing = points.filter((p) => !phrasing.text.has(phraseKey(p)));
   if (missing.length) {
-    const run = store.detached(() => askPhrasing(ai, phrasing, dealId, missing)).finally(() => {
+    // the Store tracks the run through its cleanup, so the host's drain waits for it
+    const run = store.track(store.detached(() => askPhrasing(ai, phrasing, dealId, missing)).finally(() => {
       delete phrasing.run;
-    });
+    }));
     phrasing.run = run;
     const asked = await waitUnlessStopped(run);
     if (!asked.ok) return asked;
