@@ -8,6 +8,7 @@ import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import { callSignal, tokenHolder, withoutSignInRequest, withStopSignal } from '../../src/backend/signInToken';
+import { isStopCut } from '../../src/backend/stopped';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const question = { model: 'fast', prompt: 'q' } as const;
@@ -47,11 +48,14 @@ describe.each(Object.entries(connectors))('a stopped request on the %s connector
     const { seen, fetch } = stalledFetch();
     const stop = new AbortController();
     const call = withStopSignal(stop.signal, () => connect(fetch).complete(question));
-    const outcome = expect(call).rejects.toMatchObject({ code: 'unreachable' });
+    const outcome = call.catch((error: unknown) => error);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(seen.calls).toBe(1);
     stop.abort();
-    await outcome;
+    const error = await outcome;
+    expect(error).toMatchObject({ code: 'unreachable' });
+    // the connector saw its own call end for the stop, so it says the stop cut it
+    expect(isStopCut(error)).toBe(true);
     expect(seen.calls).toBe(1);
     expect(seen.signal?.aborted).toBe(true);
   });
@@ -60,8 +64,10 @@ describe.each(Object.entries(connectors))('a stopped request on the %s connector
     const { seen, fetch } = stalledFetch();
     const stop = new AbortController();
     stop.abort();
-    await expect(withStopSignal(stop.signal, () => connect(fetch).complete(question)))
-      .rejects.toMatchObject({ code: 'unreachable' });
+    const error = await withStopSignal(stop.signal, () => connect(fetch).complete(question))
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'unreachable' });
+    expect(isStopCut(error)).toBe(true);
     expect(seen.calls).toBeLessThanOrEqual(1);
   });
 });
@@ -130,10 +136,12 @@ describe('what must still happen after a stop', () => {
     const stop = new AbortController();
     const started = Date.now();
     const call = withStopSignal(stop.signal, () => connectors[name](busy).complete(question));
-    const outcome = expect(call).rejects.toMatchObject({ code: 'unreachable' });
+    const outcome = call.catch((error: unknown) => error);
     await new Promise((resolve) => setTimeout(resolve, 20));
     stop.abort();
-    await outcome;
+    const error = await outcome;
+    expect(error).toMatchObject({ code: 'unreachable' });
+    expect(isStopCut(error)).toBe(true);
     expect(Date.now() - started).toBeLessThan(4000);
   });
 });

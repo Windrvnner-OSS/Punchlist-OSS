@@ -1,3 +1,4 @@
+import { runStoppableResult } from '../backend/stopped';
 import { samePerson } from '../domain/names';
 import { sameConfirmationValue } from './confirmationValues';
 import { z } from 'zod';
@@ -102,6 +103,17 @@ export function confirmationRegistry(
   };
   return { live, publish, confirm, hasReceipt, size: () => pending.size, dispose };
 }
+
+/**
+ * The registry for a workflow whose approved run makes model calls (#2009). Each receipt it publishes runs under the
+ * stop scope of the request that approves it, so closing that connection or stopping the host ends the calls. The
+ * request that only previewed the work is not the one that can stop it.
+ */
+export const stoppableReceipts = (registry: ConfirmationRegistry): ConfirmationRegistry => ({
+  ...registry,
+  publish: (stage, affected, perform, ...rest) =>
+    registry.publish(stage, affected, () => runStoppableResult(perform), ...rest),
+});
 
 export type Observation = {
   affected: AffectedRecord[];

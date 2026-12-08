@@ -1,5 +1,6 @@
 import { settled } from './settled';
 import type { Store } from './store';
+import { untilStopped } from '../backend/stopped';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { dealFindings, dealQuestions, FIRM, type State } from './state';
 import { checklistRows, listName } from './checklistView';
@@ -8,7 +9,6 @@ import { memoContent, type MemoItem, type Rating } from '../domain/memo';
 import { memoDocument } from '../domain/memoDoc';
 import { localYmd } from '../domain/model';
 import { AI_LABEL, control } from '../control';
-import { withStopSignal } from '../backend/signInToken';
 import { errorText, invalid, notFound, ok, fail, rejected, type Result } from '../domain/result';
 
 /**
@@ -159,7 +159,7 @@ async function saveMemo(
   if (!fs.checkPath || !fs.writePath || !sheets.document || !ai.memo) {
     return fail(rejected('The deal memo cannot be made here'));
   }
-  const kept = await untilStopped(prepareMemo(store, dealId, base, signal), signal);
+  const kept = await untilStopped(prepareMemo(store, dealId, base, signal), signal, memoStopped);
   if (!kept.ok) return kept;
   const written = await writeMissing(store, kept.value, signal);
   if (written.ok) pendingMemos(store).delete(dealId);
@@ -168,21 +168,8 @@ async function saveMemo(
 
 export const MEMO_STOPPED = 'The deal memo stopped';
 
-/**
- * Settles with a stopped failure as soon as `signal` aborts, whether or not `work` ever settles (#2009). The model and
- * document calls take no signal, so the abandoned run cannot be cancelled; it checks the same signal before it touches
- * the retry record, and so does nothing once stopped.
- */
-function untilStopped<T>(work: Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>> {
-  if (!signal) return work;
-  return new Promise((resolve, reject) => {
-    const stop = () => resolve(fail(rejected(MEMO_STOPPED)));
-    signal.addEventListener('abort', stop, { once: true });
-    // a stop that landed while the work was starting has already fired
-    if (signal.aborted) stop();
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
-  });
-}
+/** The memo keeps its own wording for a stop. */
+const memoStopped = () => fail(rejected(MEMO_STOPPED));
 
 export async function makeMemo(
   store: Store, dealId: string, input: MemoDestination, signal?: AbortSignal,
@@ -195,7 +182,7 @@ export async function makeMemo(
   pressed.add(dealId);
   store.activity((activity) => ({ memoBusy: [...activity.memoBusy, dealId] }));
   try {
-    return await withStopSignal(signal, () => saveMemo(store, dealId, base, signal));
+    return await saveMemo(store, dealId, base, signal);
   } catch (error) {
     return fail({ kind: 'failed', message: errorText(error) });
   } finally {

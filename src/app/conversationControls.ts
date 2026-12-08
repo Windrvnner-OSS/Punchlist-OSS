@@ -1,8 +1,10 @@
+import { currentRequestSignal } from '../backend/signInToken';
+import { onStop } from '../backend/stopped';
 import { samePerson } from '../domain/names';
 import { fail, notFound, ok, rejected, signedOut, type Result } from '../domain/result';
 import { stopAnswer } from './chatResearch';
 import { answer } from './conversationAnswer';
-import { liveConversationRun } from './conversationRuns';
+import { liveConversationRun, stopQueuedTurn } from './conversationRuns';
 import { filesDealOf, scopeOfKey, scopeValid, type Scope } from './conversationScope';
 import type { Store } from './store';
 
@@ -95,12 +97,26 @@ async function resumeReply(
   if (!stillOwnsReply()) return retryUnavailable(store);
   const done = answer(store, scope, pending.id, question.text, question.attached ?? [], reply.model, stillOwnsReply);
   if (!wait) return ok(undefined);
-  const result = await done;
+  const result = await stoppingAnswerOnStop(store, key, pending.id, () => done);
   return store.readOnly() ? retryUnavailable(store) : result;
 }
 
 function retryUnavailable(store: Store) {
   return store.readOnly() ? fail(signedOut('Sign in to retry the answer. Run login.')) : unavailable();
+}
+
+/**
+ * #2009: a chat that waits for its answer, new or retried, ends the answer as Stop does (`ai.stop` answers from what
+ * the agent has found) when its request ends: its caller's connection closes or the host starts to close. An answer
+ * still waiting for an earlier one keeps the stop for its turn, and the earlier answer runs on.
+ */
+export function stoppingAnswerOnStop<T>(store: Store, key: string, messageId: string, wait: () => Promise<T>) {
+  const signal = currentRequestSignal();
+  const stop = () => {
+    if (!stopQueuedTurn(store, key, messageId, signal?.reason)) void stopConversation(store, key, messageId);
+  };
+  const release = onStop(signal, stop);
+  return wait().finally(release);
 }
 
 export async function stopConversation(

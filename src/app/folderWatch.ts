@@ -64,7 +64,8 @@ function begin(store: Store, dealId: string, opts: { forCheckBy?: number }): Loo
   if (had) return had;
   let onListed = () => {};
   const lst = new Promise<void>((r) => { onListed = r; });
-  const done = store.track(look(store, dealId, opts, onListed)
+  // #2009: callers join this look: it never takes the stop of the caller that started it, only the host's
+  const done = store.track(store.detached(() => look(store, dealId, opts, onListed))
     .catch((e): Outcome => ({ failed: { kind: 'failed', message: errorText(e) } }))
     .finally(() => {
       onListed();

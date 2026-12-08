@@ -7,6 +7,7 @@ export const CheckAnswer = defineAction({
   name: 'CheckAnswer',
   description: 'Check whether an answer addresses a question: yes, partly or no, with the reason',
   confirms: false,
+  stoppable: true,
   input: z.object({
     dealId: z.string().min(1).describe('The deal the question is on'),
     question: z.string().min(1).describe('The text of the question'),

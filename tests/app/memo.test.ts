@@ -192,9 +192,10 @@ it('writes nothing for a memo stopped while its model call was still running', a
 it('does not start a memo for a connection that already closed', async () => {
   const { store, dealId, memo } = await setup();
   const connection = new AbortController();
-  connection.abort();
+  connection.abort(new Error('The connection closed'));
+  // #2009: a stoppable action whose caller already stopped is not admitted: the stopped failure with the real reason
   expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal))
-    .toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
+    .toEqual({ ok: false, error: { kind: 'failed', reason: 'stopped', message: 'The connection closed' } });
   expect(memo).not.toHaveBeenCalled();
 });
 

@@ -1,3 +1,4 @@
+import { endedByStop } from '../../backend/stopped';
 import { samePerson } from '../../domain/names';
 import { z } from 'zod';
 import { fail, notFound, ok, rejected, signedOut } from '../../domain/result';
@@ -15,6 +16,7 @@ export const CheckSuggestion = defineAction({
   name: 'CheckSuggestion',
   description: 'Check whether a saved answer addresses an open question and keep the verdict with the conversation',
   confirms: false,
+  stoppable: true,
   input: z.strictObject({
     conversation: z.string().min(1).describe('The key of the deal or finding conversation'),
     answerId: z.string().min(1).describe('The id of the finished answer'),
@@ -78,7 +80,8 @@ async function runCheck(store: Store, { conversation, dealId, person, message, q
     const cannotSave = store.commandAdmission('CheckSuggestion');
     if (cannotSave) return cannotSave;
     if (!checked.ok) {
-      failed = true;
+      // #2009: a stop frees the pair; a provider failure that lands as the stop fires failed on its own
+      failed = !endedByStop(checked);
       return checked;
     }
     const kept = await store.keepSuggested(conversation, {

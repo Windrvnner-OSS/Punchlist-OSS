@@ -95,6 +95,8 @@ OpenSSL to make temporary test certificates.
 For the end-to-end proof, run `npx vitest run tests/host/cliProof`. It builds the program with the scripted
 stand-in in `tests/cli/proof/standIn.ts` and runs commands in separate processes against temporary installs. It
 covers a 2,376-question Q&A log, document and checklist work, drafting, exports, and two PCs with 120 conflicts.
+The stop proofs (`tests/host/cliProofStop*.test.ts`) kill a caller mid-model-call and run `stop host` with callers
+still connected, and check that model calls end, finished work stays and the next command runs.
 The proof guard requires a scenario, or a stated reason, for every public typed name. The workbook cases need
 LibreOffice.
 

@@ -27,6 +27,8 @@ type Overrides = {
   fs?: Partial<FileSystem>;
   document?: SpreadsheetCodec['document'];
   read?: SpreadsheetCodec['read'];
+  /** the host's stop: aborted when the host stops (#2009) */
+  stopping?: AbortSignal;
 };
 
 /**
@@ -55,7 +57,7 @@ export function make(overrides: Overrides = {}) {
     local: new MemoryLocal(),
     clock,
     ids,
-  });
+  }, undefined, { stopping: overrides.stopping });
   return { store, repo, opts };
 }
 

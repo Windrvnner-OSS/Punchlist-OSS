@@ -91,6 +91,7 @@ export const PreviewChecklistImport = defineAction({
   description: 'Preview checklist items, left-out lines, repeats and rewordings. Example: import items -f '
     + 'C:\\Diligence\\Checklist.txt --layer broad --preview',
   confirms: false,
+  stoppable: true,
   input: PreviewInput,
   async run(store, input) {
     const result = await previewReview(store, input);

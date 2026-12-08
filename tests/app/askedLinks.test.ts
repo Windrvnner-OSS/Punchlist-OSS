@@ -91,9 +91,7 @@ it('offers eligible exact and reworded duplicates once, in gap order at deal sca
     }
   };
   const progress: number[] = [];
-  const preview = val((await prepareUnresolved(store, dealId, {
-    signal: new AbortController().signal, count: (remaining) => progress.push(remaining),
-  }))!);
+  const preview = val(await prepareUnresolved(store, dealId, { count: (remaining) => progress.push(remaining) }));
   expect(preview.links.map(({ point, q }) => [point.what, q.id])).toEqual([
     [EXACT, get(EXACT).id], [INELIGIBLE[0], get(INELIGIBLE[0]).id], [INELIGIBLE[1], get(INELIGIBLE[1]).id],
     [PARAPHRASE, get(PARAPHRASED).id],
