@@ -102,7 +102,14 @@ describe('a start that never became ready', () => {
     expect(wedgedStart(folder, now, 60_000, () => true)).toBeNull();
     markStarting(folder, new Date('2026-12-08T20:00:00Z'));
     expect(wedgedStart(folder, now, 60_000, () => false)).toBeNull();
-    clearStarting(folder);
+    clearStarting(folder, process.pid);
     expect(wedgedStart(folder, now, 60_000, () => true)).toBeNull();
+  });
+
+  it('is cleared only by the host that wrote it', () => {
+    const folder = setup();
+    markStarting(folder, new Date('2026-12-08T20:00:00Z'));
+    clearStarting(folder, process.pid + 1);
+    expect(wedgedStart(folder, now, 60_000, () => true)).toBe(process.pid);
   });
 });

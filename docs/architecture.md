@@ -286,7 +286,7 @@ Each launch gives the host its own log file, `host.<id>.log` in the local folder
 lines. The launcher quotes the file in a start failure, and before each launch deletes the files of hosts that are
 gone, oldest first past `debug.hostLogBytes`; a file whose host is alive is never deleted. The launcher waits
 `timings.hostStart` plus `timings.hostHello` for the first message, then sends SIGTERM and, after the stop wait,
-SIGKILL. A host writes `host.starting.json` before it owns its endpoint and removes it when ready, so the next
+SIGKILL. A host writes `host.starting.json` once it owns its endpoint and removes it when ready, so the next
 launcher that finds the endpoint silent can end a host whose start never finished; a ready host that is slow to
 answer is still reported busy. `stop` waits at most the drain bound plus `timings.hostHello` and then says the host
 ended without confirming, naming the log folder.

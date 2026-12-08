@@ -139,7 +139,12 @@ export function beginHostLog(folder: string, cap: number, startingMs: number): H
   mkdirSync(folder, { recursive: true });
   const file = path.join(folder, `${LOG_PREFIX}${randomUUID()}${LOG_SUFFIX}`);
   const fd = openSync(file, 'ax');
-  pruneHostLogs({ folder, cap, alive: processAlive, startingMs, own: file });
+  try {
+    pruneHostLogs({ folder, cap, alive: processAlive, startingMs, own: file });
+  } catch (error) {
+    closeHostLog(fd);
+    throw error;
+  }
   return { file, fd, folder };
 }
 
@@ -165,8 +170,15 @@ export function markStarting(folder: string, now: Date): void {
   writeFileSync(path.join(folder, STARTING_FILE), JSON.stringify({ pid: process.pid, at: now.toISOString() }));
 }
 
-export function clearStarting(folder: string): void {
-  remove(path.join(folder, STARTING_FILE));
+/** Remove the mark, but only the one `pid` wrote: a replacement host may already have written its own. */
+export function clearStarting(folder: string, pid: number): void {
+  const file = path.join(folder, STARTING_FILE);
+  try {
+    if ((JSON.parse(readFileSync(file, 'utf8')) as { pid?: number }).pid !== pid) return;
+  } catch {
+    return;
+  }
+  remove(file);
 }
 
 /**

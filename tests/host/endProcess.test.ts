@@ -23,7 +23,8 @@ it('ends a process that answers SIGTERM, without waiting out the bound', async (
   expect(Date.now() - began).toBeLessThan(10_000);
 }, 30_000);
 
-it('kills a process that ignores SIGTERM once the bound passes', async () => {
+// Windows ends the process at SIGTERM without running a handler (Node docs), so there is no drain to outlast there.
+it.skipIf(process.platform === 'win32')('kills a process that ignores SIGTERM once the bound passes', async () => {
   const child = spawn('node', ['-e', "process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000)"],
     { stdio: 'ignore' });
   const exited = once(child, 'exit');

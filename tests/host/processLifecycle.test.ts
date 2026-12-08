@@ -166,6 +166,18 @@ describe('a host that is starting', () => {
     expect(host.exits).toEqual([0]);
   });
 
+  it('exits 1 at the stop bound when a held signal never finds the start finishing', async () => {
+    const { host, lifecycle, logged } = setup();
+    lifecycle.begin();
+    lifecycle.step('starting the backend');
+    host.events.emit('SIGTERM', 'SIGTERM');
+    await vi.advanceTimersByTimeAsync(STOP_MS - 1);
+    expect(host.exits).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(host.exits).toEqual([1]);
+    expect(logged.find((line) => line.event === 'stopTimeout')?.detail).toMatchObject({ step: 'starting the backend' });
+  });
+
   it('exits 1 on a fatal error, as nothing is owned yet to drain', async () => {
     const { host, lifecycle, names } = setup();
     lifecycle.begin();

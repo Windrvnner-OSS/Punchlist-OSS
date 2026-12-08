@@ -135,12 +135,11 @@ function bindBootstrap(shutdown: () => Promise<void>) {
 function reportFailure(error: unknown) {
   const { code, message } = startupFailure(error);
   process.exitCode = 1;
+  process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), event: 'startupFailed', code, message })}\n`);
   if (process.connected) {
     process.send?.({ kind: 'startupFailed', code, message }, () => {
       if (process.connected) process.disconnect?.();
     });
-  } else {
-    process.stderr.write(`${message}\n`);
   }
 }
 
@@ -242,7 +241,7 @@ async function main() {
     try {
       return await startBackend({ install, soffice, setupMode, real, machine, holder, signin });
     } catch (error) {
-      clearStarting(localFolder);
+      clearStarting(localFolder, process.pid);
       throw error;
     }
   }, (peer) => accept(peer));
@@ -271,16 +270,19 @@ async function main() {
     bindBootstrap(() => lifecycle.shutdown(0, 'message'));
     // Ready whether or not the launcher is still there to hear the hello: a detached host may outlive it.
     lifecycle.ready();
-    clearStarting(localFolder);
+    clearStarting(localFolder, process.pid);
     if (process.connected) {
       process.send(local, (error) => { if (error) log.event('helloNotSent', { cause: errorChainText(error) }); });
     }
   } catch (error) {
     // #1739: Release ownership before reporting the original setup failure.
-    clearStarting(localFolder);
-    await teardown(() => undefined).catch((teardownError) => {
-      log.event('teardownFailed', { cause: errorChainText(teardownError) });
-    });
+    clearStarting(localFolder, process.pid);
+    // A shutdown already draining (a signal raced this failure) releases the endpoint itself.
+    if (!lifecycle.stopping()) {
+      await teardown(() => undefined).catch((teardownError) => {
+        log.event('teardownFailed', { cause: errorChainText(teardownError) });
+      });
+    }
     throw error;
   }
 }

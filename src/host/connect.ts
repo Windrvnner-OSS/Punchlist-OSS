@@ -303,14 +303,20 @@ async function launch(
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
   // What the host writes from its first instruction is kept in its own log file, so a start that fails shows why.
   const started = beginHostLog(install.places().localPath, control.debug.hostLogBytes, startingMs());
-  const child = childProcess.fork(entry, args, {
-    execArgv: [],
-    // #1739: Keep the host alive when its Windows launcher exits.
-    detached: true,
-    windowsHide: true,
-    stdio: ['ignore', started.fd, started.fd, 'ipc'],
-    serialization: 'advanced',
-  });
+  let child: ChildProcess;
+  try {
+    child = childProcess.fork(entry, args, {
+      execArgv: [],
+      // #1739: Keep the host alive when its Windows launcher exits.
+      detached: true,
+      windowsHide: true,
+      stdio: ['ignore', started.fd, started.fd, 'ipc'],
+      serialization: 'advanced',
+    });
+  } catch (error) {
+    closeHostLog(started.fd);
+    throw error;
+  }
   closeHostLog(started.fd);
   child.unref();
   try {
@@ -366,7 +372,7 @@ async function endWedgedStart(install: Install): Promise<boolean> {
   const pid = wedgedStart(folder, new Date(), startingMs());
   if (pid === null) return false;
   await endProcess(pid, stopWaitMs());
-  clearStarting(folder);
+  clearStarting(folder, pid);
   return true;
 }
 

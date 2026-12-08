@@ -40,12 +40,17 @@ function boundedDrain({ process: host, log, stopMs }: Pick<LifecycleOptions, 'pr
     clearTimeout(timer);
     host.exit(code);
   };
-  async function drain(run: Teardown, exitCode: () => number) {
+  /** Start the deadline: past it the host exits 1 and its log names the step it was in. */
+  function arm() {
+    clearTimeout(timer);
     timer = setTimeout(() => {
       log.event('stopTimeout', { step: pending, afterMs: stopMs });
       leave(1);
     }, stopMs);
     timer.unref();
+  }
+  async function drain(run: Teardown, exitCode: () => number) {
+    arm();
     try {
       await run((name) => { pending = name; });
       log.event('stopped');
@@ -55,7 +60,7 @@ function boundedDrain({ process: host, log, stopMs }: Pick<LifecycleOptions, 'pr
       leave(1);
     }
   }
-  return { drain, leave, step: (name: string) => { pending = name; } };
+  return { arm, drain, leave, step: (name: string) => { pending = name; } };
 }
 
 interface HandlerState {
@@ -91,8 +96,7 @@ function installHandlers({ process: host, log, signals }: LifecycleOptions, stat
 }
 
 export function hostLifecycle(options: LifecycleOptions) {
-  const { log } = options;
-  const { drain, leave, step } = boundedDrain(options);
+  const { arm, drain, leave, step } = boundedDrain(options);
   let phase: Phase = 'starting';
   let teardown: Teardown | undefined;
   let closing: Promise<void> | undefined;
@@ -102,7 +106,7 @@ export function hostLifecycle(options: LifecycleOptions) {
 
   const begin = (run: Teardown) => {
     phase = 'stopping';
-    log.event('phase', { phase });
+    options.log.event('phase', { phase });
     return drain(run, () => exitCode);
   };
 
@@ -113,6 +117,7 @@ export function hostLifecycle(options: LifecycleOptions) {
     if (closing) return closing;
     if (!teardown) {
       signalWaiting = true;
+      arm(); // a start that never ends cannot hold the host past its stop bound
       closing = new Promise<void>(() => undefined);
       return closing;
     }
@@ -134,7 +139,7 @@ export function hostLifecycle(options: LifecycleOptions) {
         shutdown,
         leave,
       });
-      log.event('phase', { phase });
+      options.log.event('phase', { phase });
     },
     step, // what the host is doing, for the log if a drain or a start fails
     /** The host owns its endpoint and can drain; a signal that came earlier runs now. */
@@ -145,7 +150,7 @@ export function hostLifecycle(options: LifecycleOptions) {
     /** The host said hello (or could not). */
     ready() {
       phase = 'ready';
-      log.event('phase', { phase });
+      options.log.event('phase', { phase });
     },
     shutdown,
   };

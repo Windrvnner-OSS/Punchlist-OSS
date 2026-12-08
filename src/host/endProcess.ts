@@ -12,7 +12,7 @@ function alive(pid: number): boolean {
 /**
  * Ends a process the way systemd ends a service that outlasts its start time ("Terminating", then "Killing" after the
  * stop timeout) and `docker stop` does: SIGTERM, a wait of at most `waitMs`, then SIGKILL. A process already gone
- * returns at once.
+ * returns at once. On Windows SIGTERM already ends the process outright (Node docs), so no drain runs there.
  */
 export async function endProcess(pid: number, waitMs: number): Promise<void> {
   try {
@@ -26,5 +26,7 @@ export async function endProcess(pid: number, waitMs: number): Promise<void> {
   try {
     process.kill(pid, 'SIGKILL');
   } catch { /* gone in between */ }
-  while (alive(pid)) await sleep(50);
+  // A killed process normally vanishes at once; one the kernel cannot reap is not waited on forever.
+  const killedBy = Date.now() + waitMs;
+  while (alive(pid) && Date.now() < killedBy) await sleep(50);
 }
