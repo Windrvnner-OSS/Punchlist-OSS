@@ -63,7 +63,7 @@ import {
 } from './signInToken';
 import { stopNotOutage, stoppedNow } from './stopped';
 import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
-import { carryLeave, leaveRound, markShared, runLeaving, stopWatching, type LeavePort, type RoundPart } from './checkLeave';
+import { carryLeave, holdsRound, leaveRound, markShared, runLeaving, stopWatching, type LeavePort, type RoundPart } from './checkLeave';
 import { refusedCheck, type CheckRefusalPort } from './checkRefusal';
 import { describeQueue, descriptionClaim, type DescriptionPort } from './descriptionRound';
 import type { UsageRun } from '../ports/usage';
@@ -5265,9 +5265,9 @@ export function nodeAi(o: AiOptions) {
   async function join(dealId: string, R: RoundState, merged = false) {
     if (halted()) return;
     const st = mine.get(dealId);
-    if (st && st.round === R.def.id && !st.left) {
+    if (st && holdsRound(st, R.def.id, merged)) {
       markShared(st, merged);                              // another user on this PC is in the round too (#2009)
-      return st.rejoin ? renew(dealId, R) : undefined;
+      return st.rejoin && !st.left ? renew(dealId, R) : undefined;
     }
     if (st?.timer) clearInterval(st.timer);
     // until its member line is written, the next look writes it

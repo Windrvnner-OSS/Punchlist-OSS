@@ -3,7 +3,7 @@
 // this PC in it, is left; a merge carries that on to the kept round; only the caller's stop counts, never the host's.
 import { expect, it } from 'vitest';
 import {
-  carryLeave, failedOnLeave, markShared, latestOf, leaveRound, leaveStoppedRound, mayLeave, runLeaving, stoppedByCaller,
+  carryLeave, failedOnLeave, holdsRound, markShared, latestOf, leaveRound, leaveStoppedRound, mayLeave, runLeaving, stoppedByCaller,
   type LeavePort, type RoundPart,
 } from '../../src/backend/checkLeave';
 import { ok } from '../../src/domain/result';
@@ -246,4 +246,13 @@ it('a join that only follows a merge adds no other user to the round; another ca
   const another = part({ began: true });
   markShared(another, false);
   expect(mayLeave(another)).toBe(false);
+});
+
+it('a join that follows a merge into the round a left part is in keeps the part; another caller\'s join replaces it', () => {
+  const left = part({ began: true, left: true });
+  expect(holdsRound(left, 'r_1', true)).toBe(true);
+  expect(holdsRound(left, 'r_1', false)).toBe(false);
+  expect(holdsRound(part(), 'r_1', false)).toBe(true);
+  expect(holdsRound(part(), 'r_2', true)).toBe(false);
+  expect(holdsRound(undefined, 'r_1', true)).toBe(false);
 });

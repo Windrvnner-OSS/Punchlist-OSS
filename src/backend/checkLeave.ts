@@ -134,6 +134,15 @@ export function markBegan(st: RoundPart | undefined, roundId: string): void {
 }
 
 /**
+ * Whether a join of round `roundId` finds this PC's part already in it and adds nothing new: the part is in the round
+ * and has not left, or the join only follows a merge (`merged`) into the round the part is already in, which keeps a
+ * left mark rather than replacing the part with a fresh membership.
+ */
+export function holdsRound(st: RoundPart | undefined, roundId: string, merged: boolean): boolean {
+  return !!st && st.round === roundId && (!st.left || merged);
+}
+
+/**
  * Marks this PC's part as shared: another user on this PC joined the round it is in. A join that only follows a merge
  * into the kept round (`merged`) is this PC's own and adds no user.
  */
