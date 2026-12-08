@@ -94,3 +94,44 @@ it('runs a first pass a stopped check owed with no stop scope (#2009)', async ()
   expect(seen).toEqual([undefined]);
   pass.close();
 });
+
+it('ends a check stopped while it waits for a running lookup, and leaves the lookup running (#2009)', async () => {
+  const calls: string[] = [];
+  const lookup = gate();
+  const ai = fakeAi(calls) as { checkAll: (input: { dealId: string }) => Promise<unknown> };
+  const ended = () => lookup.promise.then(() => { calls.push('lookup ended'); });
+  const pass = new IndexedFirstPass(memoryFolder(), () => ai as never, () => undefined, ended);
+  pass.start();
+  const caller = new AbortController();
+  const checking = withStopSignal(caller.signal, () => ai.checkAll({ dealId: 'd1' }));
+  await Promise.resolve();
+  caller.abort(new Error('The connection closed'));
+  expect(await checking).toMatchObject({ ok: false, error: { reason: 'stopped', message: 'The connection closed' } });
+  expect(calls).toEqual([]);
+  lookup.open();
+  await lookup.promise;
+  await Promise.resolve();
+  expect(calls).toEqual(['lookup ended']);
+  pass.close();
+});
+
+it('ends a check stopped while it waits for its owed lookup, and still runs the first pass (#2009)', async () => {
+  const calls: string[] = [];
+  const lookup = gate();
+  const ai = fakeAi(calls) as { checkAll: (input: { dealId: string }) => Promise<unknown> };
+  const pass = new IndexedFirstPass(memoryFolder(), () => ai as never, () => lookup.promise.then(() => {
+    calls.push('lookup ended');
+  }));
+  pass.start();
+  pass.indexed('d1', { forCheck: true });
+  const caller = new AbortController();
+  const checking = withStopSignal(caller.signal, () => ai.checkAll({ dealId: 'd1' }));
+  await Promise.resolve();
+  caller.abort(new Error('The connection closed'));
+  expect(await checking).toMatchObject({ ok: false, error: { reason: 'stopped' } });
+  expect(calls).toEqual([]);
+  lookup.open();
+  await pass.idle();
+  expect(calls).toEqual(['lookup ended', 'pass d1']);
+  pass.close();
+});
