@@ -64,6 +64,11 @@ export class WorkOwners {
     }
   }
 
+  /** The work is over or merged away: lets go of every owner without ending anything. */
+  end(): void {
+    for (const stop of [...this.owners.keys()]) this.release(stop);
+  }
+
   /** Adopts the work and lets go of every owner: only the host ends it now. */
   private adopt(): void {
     this.appOwned = true;

@@ -2,6 +2,7 @@
 // #2009: work belongs to the commands waiting on it. It ends when its last waiting command is stopped; work with no
 // waiting command (adopted) ends only with the host.
 import { expect, it } from 'vitest';
+import { currentStopSignal, withoutSignInRequest, withStopSignal } from '../../src/backend/signInToken';
 import { WorkOwners } from '../../src/backend/workOwners';
 
 const owner = () => new AbortController();
@@ -90,4 +91,17 @@ it('holds no listener on a stopped owner after it finished or the work ended', (
   work.finish(a.signal);
   work.finish(a.signal);
   expect(work.count).toBe(0);
+});
+
+it('a watcher timer made by a command has no stop of its own, so a join it makes adopts', async () => {
+  const stop = owner();
+  const seen = await new Promise<AbortSignal | undefined>((resolve) => {
+    withStopSignal(stop.signal, () => {
+      const timer = withoutSignInRequest(() => setInterval(() => {
+        clearInterval(timer);
+        resolve(currentStopSignal());
+      }, 5));
+    });
+  });
+  expect(seen).toBeUndefined();
 });

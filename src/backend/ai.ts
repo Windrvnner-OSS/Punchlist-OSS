@@ -5046,6 +5046,8 @@ export function nodeAi(o: AiOptions) {
   const NOT_SYNCING = 'This PC is not syncing with the Punchlist folder, so it has stopped its part of the check. You will be told how the check ended once syncing resumes.';
   const NOT_STARTED = 'This PC is not syncing with the Punchlist folder, so the check has not started yet. It starts once syncing resumes.';
   const COULD_NOT = 'The check could not finish';
+  const RELEASE_FAILED = 'releasing a check claim';
+  const STOPPED_SHARE_FAILED = 'a check share that failed as its command was stopped';
   const refusedClosing = () => fail({ kind: 'failed', message: COULD_NOT });
   const SERVICE_AWAY = `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back.`;
   /** what this PC is doing in a deal's round */
@@ -5261,18 +5263,32 @@ export function nodeAi(o: AiOptions) {
   }
   /** say this PC is still in the round; after a gap longer than a lapse (it slept) that is a new epoch */
   async function renew(dealId: string, R: RoundState) {
-    const st = mine.get(dealId); if (!st || st.left) return;                       // a PC that has left the round says nothing in it
+    const st = mine.get(dealId);
+    if (!st || st.left) return;                      // a PC that has left the round says nothing in it
     if (nowMs() - st.lastRenew > T.lapse) st.epoch++;
     const have = new Set(o.docs.records(dealId).map((r) => r.docId));
     const needs = R.pieces.flatMap((p) => p.also ?? []);
     st.lastRenew = nowMs(); st.rejoin = false;
     await say(dealId, { member: { round: R.def.id, pc: me, ...whoAmI(), epoch: st.epoch, ok: needs.every((id) => have.has(id)) } });
   }
+  /**
+   * #2009: the code now running owns this PC's work on R if a command runs it; host work adopts it. The host
+   * stopping is no command's stop: `close` leaves the round, which stays open to be taken up again.
+   */
+  function ownRound(dealId: string, R: RoundState) {
+    ownership.join(R.def.id, () => { if (!halted()) void leaveRound(dealId, R.def.id); });
+  }
+  /** #2009: this PC moves on from the round `st` was in: merged into R, its owners wait on R; else it is over */
+  function moveOwnership(st: Mine, R: RoundState, merged: boolean) {
+    if (st.round === R.def.id) return;
+    if (merged || R.ids.has(st.round)) ownership.merge(st.round, R.def.id);
+    else ownership.drop(st.round);
+  }
   /** this PC in round R; `merged`: the round it was in has just been merged into R, which `R.ids` may not show yet */
   async function join(dealId: string, R: RoundState, merged = false) {
     if (halted()) return;
     const st = mine.get(dealId);
-    ownership.join(R.def.id, () => void leaveRound(dealId, R.def.id));
+    ownRound(dealId, R);
     if (st && st.round === R.def.id && !st.left) { if (st.rejoin) await renew(dealId, R); return; }
     if (st?.timer) clearInterval(st.timer);
     // until its member line is written, the next look writes it
@@ -5282,10 +5298,7 @@ export function nodeAi(o: AiOptions) {
     };
     if (st && (merged || R.ids.has(st.round))) linkMerged(st, next);
     mine.set(dealId, next);
-    if (st && st.round !== R.def.id) {
-      if (merged || R.ids.has(st.round)) ownership.merge(st.round, R.def.id);
-      else ownership.drop(st.round);
-    }
+    if (st) moveOwnership(st, R, merged);
     await renew(dealId, R);
     if (mine.get(dealId) !== next) return;
     // a stop that came while this PC was joining left nothing to leave then (`leaveRound`): leave now
@@ -5319,8 +5332,9 @@ export function nodeAi(o: AiOptions) {
     if (!st || st.round !== roundId || st.left) return;
     st.left = true;
     try {
-      await st.running?.catch(() => undefined);
+      // `left` first: from here no batch writes for this round (`guard`) and no member line follows (`renew`)
       await say(dealId, { left: { round: roundId, pc: me } });
+      await st.running;
       const { v, ob } = await look(dealId); const R = v.rounds.get(roundId);
       if (R && !R.end && !othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: roundId } });
     } catch (e) { keptFailure('leaving a check round', roundId, e); }
@@ -5360,7 +5374,10 @@ export function nodeAi(o: AiOptions) {
         await runBatch(dealId, R, ts, x, facts);
         serviceAnswered(st);
       } catch (e) { if (e !== STALE) throw e; }
-      finally { guards.delete(dealId); await release(dealId, units).catch((e) => keptFailure('releasing a check claim', roundId, e)); }
+      finally {
+        guards.delete(dealId);
+        await release(dealId, units).catch((e) => keptFailure(RELEASE_FAILED, roundId, e));
+      }
     }
     return 'ended';
   }
@@ -5388,7 +5405,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function failedShare(_dealId: string, st: Mine, e?: unknown) {
     // #2009: a share that failed as its command was stopped is kept in the failure log; this PC has left the round
-    if (e !== undefined && st.left) { keptFailure('a check share that failed as its command was stopped', st.round, e); return; }
+    if (e !== undefined && st.left) { keptFailure(STOPPED_SHARE_FAILED, st.round, e); return; }
     if (e !== undefined) st.lastCause = causeOf(e);
     const now = nowMs(); st.tries++; st.signedOut = signedOutErr(e); st.failingSince ??= st.signedOut ? now - T.giveUp : now;
     st.nextTry = now - st.failingSince < T.giveUp ? Math.min(now + Math.min(T.retryFirst * 2 ** (st.tries - 1), T.retryMax), st.failingSince + T.giveUp) : now + T.retryEvery;

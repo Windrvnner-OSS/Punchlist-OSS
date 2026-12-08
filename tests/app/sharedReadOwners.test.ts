@@ -28,7 +28,7 @@ it('a shared read with one caller ends when that caller is stopped', async () =>
   expect(hung.stopped?.aborted).toBe(true);
 });
 
-it('a shared read another caller joined goes on when the first caller is stopped, and ends with the second', async () => {
+it('a shared read a second caller joined goes on when the first is stopped, and ends with the second', async () => {
   const { store, dealId, hung } = await dealWithHeldRead();
   const [first, second] = [new AbortController(), new AbortController()];
   const firstWait = inRequest(first, () => PreviewIssuesList.run(store, { dealId, text }));

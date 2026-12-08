@@ -190,6 +190,8 @@ it('a backend that is stopping ends a round\'s calls and waits, and starts no ne
   // the batch in flight let go of its claim; no result was written for it
   const log = lines(shared);
   expect(log.filter((l) => l.release).length).toBe(log.filter((l) => l.claim).length);
+  // the host stopping is no caller's stop: the round is not written off, so it can be taken up again
+  expect(log.some((l) => l.abandoned)).toBe(false);
 });
 
 /** A stopped check whose third model call is held until the stop; `land` runs as the held call ends. */
@@ -389,4 +391,21 @@ it('a stop between a round\'s plan and its first member writes the round off, no
   expect(plans).toHaveLength(1);
   expect(lines(shared).filter((l) => l.abandoned).map((l) => l.abandoned.round)).toContain(plans[0]);
   expect(lines(shared).some((l) => l.member && l.member.round === plans[0])).toBe(false);
+});
+
+it('the host stopping while a command waits on a round does not write the round off', async () => {
+  const shared = new Mem();
+  const stopping = new AbortController();
+  const a = await room('office', shared, { stopping: stopping.signal });
+  await deal(a.repo);
+  val(await a.ai.firstPass('d1'));
+  a.model.state.hold = true;
+  const caller = new AbortController();
+  const check = withStopSignal(caller.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await vi.waitFor(() => expect(a.model.state.held).toBeGreaterThan(0));
+  stopping.abort(new Error('The host is stopping'));
+  expect((await check).ok).toBe(false);
+  await a.ai.settled();
+  await new Promise((resolve) => setTimeout(resolve, timing.watch * 5));
+  expect(lines(shared).some((l) => l.abandoned)).toBe(false);
 });

@@ -48,7 +48,10 @@ export function checkOwnership(host: AbortSignal | undefined): CheckOwnership {
       if (gone) rounds.get(to)?.absorb(gone);
     },
     stopped: (roundId) => !!rounds.get(roundId)?.signal.aborted,
-    drop: (roundId) => void rounds.delete(roundId),
+    drop(roundId) {
+      rounds.get(roundId)?.end();
+      rounds.delete(roundId);
+    },
     run(roundId, work) {
       const owned = rounds.get(roundId)?.signal;
       const stops = [host, owned].filter((stop) => stop !== undefined);
