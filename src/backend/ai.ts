@@ -1409,10 +1409,10 @@ export function nodeAi(o: AiOptions) {
       // the reply that needed repair is kept even when the repair call could not be made
       const original = keptUnreadReply(input, String(r.text ?? ''), 'unreadable reply');
       if (unreachable(e)) throw e;
-      keptFailure('json reply retry', input.kind, e);
       // a refusal of the repaired reply (ids it was not given) goes up with its reason, so the kept conversation is
-      // asked again in full and told what it named (#2018)
+      // asked again in full and told what it named (#2018); it was kept when it was refused
       if ((e as { reason?: unknown } | null)?.reason) throw e;
+      keptFailure('json reply retry', input.kind, e);
       // what the repair call itself said is the cause, as the provider said it
       return out(r, null, r.tokens, e instanceof Error ? namedFailure(e, input.model) as Error : original);
     }
