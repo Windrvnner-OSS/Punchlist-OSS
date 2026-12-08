@@ -174,6 +174,11 @@ Vitest keeps its default test and hook deadlines, with a few exceptions:
 - The 2,100-name pair test in `tests/domain/nameRule.test.ts` sets its own deadline. It makes about 2.2 million
   comparisons and takes 2.6 seconds on an idle CPU.
 
+Host-lifecycle tests (`tests/host/`) wait on the event that ends the step: a deferred promise resolved by the code
+under test, `once(child, 'exit')`, or a recorded handoff. They poll with `vi.waitFor(..., { timeout: processTimeout })`
+only where no event exists: a state held by another process (a sign-in status read over the socket) or a clock the loop
+itself advances. Each such poll says why in a comment.
+
 Run one `check:all` at a time on a shared runner. If CPU contention pushes a test past its deadline, retry that
 file with one worker on an idle runner.
 

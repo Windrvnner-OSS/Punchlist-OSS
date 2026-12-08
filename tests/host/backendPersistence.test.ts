@@ -178,6 +178,7 @@ it('keeps a deal deleted on another PC as a recovered copy, at deal scale', asyn
   expect((await A.dispatch(DeleteDeal, { dealId, typedName: 'Project Proseware', seen })).ok).toBe(true);
   await B.refreshSync();
   const recoveries = () => Object.values(B.get().deals).find((deal) => deal.name === 'Project Proseware (recovered)');
+  // no event marks the recovered copy: it appears when the other PC's queued changes are applied
   await vi.waitFor(() => expect(recoveries()).toBeDefined(), { timeout: processTimeout, interval: 10 });
   const copy = recoveries()!;
   await B.loadDeal(copy.id, { gaps: false });
