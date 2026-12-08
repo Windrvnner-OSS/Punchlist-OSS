@@ -141,7 +141,15 @@ test('a key prompt whose text never reached the person is canceled, not answered
 
 test('a terminal that closed while the prompt was being delivered cancels instead of waiting forever', async () => {
   const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode: () => input });
-  const output = { write: () => true, delivered: async () => { input.destroy(); return true; } };
+  const output = {
+    write: () => true,
+    delivered: async () => {
+      input.destroy();
+      // the close event has fired before the prompt's own listeners exist
+      await new Promise((resolve) => setImmediate(resolve));
+      return true;
+    },
+  };
   expect(await readSecret(input, output, 'Key: ')).toMatchObject({ ok: false, error: { reason: 'canceled' } });
 });
 
