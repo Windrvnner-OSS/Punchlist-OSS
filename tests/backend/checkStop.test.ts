@@ -345,3 +345,48 @@ it('stop host ends a share waiting for model capacity while a busy reply holds s
   const late = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2000));
   expect(await Promise.race([drained, late])).toBe(true);
 });
+
+it('a stopped check waiting behind a first pass leaves the first pass running', async () => {
+  const shared = new Mem();
+  const a = await room('office', shared);
+  await deal(a.repo);
+  a.model.state.hold = true;
+  const pass = a.ai.firstPass('d1');
+  await vi.waitFor(() => expect(a.model.state.held).toBeGreaterThan(0));
+  const stop = new AbortController();
+  const waiting = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await new Promise((resolve) => setTimeout(resolve, timing.watch * 3));
+  stop.abort(new Error('The caller went away'));
+  expect(await waiting).toEqual(STOPPED);
+  expect(lines(shared).some((l) => l.left || l.abandoned)).toBe(false);
+  a.model.state.hold = false;
+  expect((await pass).ok).toBe(true);
+});
+
+/** A shared folder that stops the request just as the round's plan is written: before anyone is in the round. */
+class StopsAtPlan extends Mem {
+  stop?: AbortController;
+  append(n: string, t: string) {
+    const written = super.append(n, t);
+    if (this.stop && t.includes('"plan"')) {
+      this.stop.abort(new Error('The caller went away'));
+      this.stop = undefined;
+    }
+    return written;
+  }
+}
+
+it('a stop between a round\'s plan and its first member writes the round off, not left open', async () => {
+  const shared = new StopsAtPlan();
+  const a = await room('office', shared);
+  await deal(a.repo);
+  val(await a.ai.firstPass('d1'));
+  const stop = new AbortController();
+  shared.stop = stop;
+  const r = await withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  expect(r).toMatchObject({ ok: false, error: { reason: 'stopped' } });
+  const plans = lines(shared).filter((l) => l.plan && l.plan.kind === 'deep').map((l) => l.plan.id);
+  expect(plans).toHaveLength(1);
+  expect(lines(shared).filter((l) => l.abandoned).map((l) => l.abandoned.round)).toContain(plans[0]);
+  expect(lines(shared).some((l) => l.member && l.member.round === plans[0])).toBe(false);
+});
