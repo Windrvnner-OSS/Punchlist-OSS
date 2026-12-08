@@ -189,6 +189,33 @@ test('the hello deadline covers local proof verification after the host replies'
   }
 });
 
+test('a proof refusal keeps why the local key could not be read, and that verification ran out of time', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const [peer, remote] = duplexPair();
+  const [peerTwo, remoteTwo] = duplexPair();
+  try {
+    const response = answerPublicHello(remote, readFrames(remote), hostProof);
+    const unreadable = receivePublicHello(peer, readFrames(peer), host.installId, async () => {
+      throw new Error('Unprotect failed: access denied');
+    });
+    await response;
+    await expect(unreadable).rejects.toMatchObject({
+      message: 'Invalid public host proof.', cause: { message: 'Unprotect failed: access denied' },
+    });
+    const responseTwo = answerPublicHello(remoteTwo, readFrames(remoteTwo), hostProof);
+    const slow = receivePublicHello(peerTwo, readFrames(peerTwo), host.installId, () => new Promise(() => undefined));
+    await responseTwo;
+    expect(await atHelloDeadline(slow)).toMatchObject({
+      message: 'Invalid public host proof.', cause: { message: 'Socket hello timed out' },
+    });
+  } finally {
+    peer.destroy();
+    remote.destroy();
+    peerTwo.destroy();
+    remoteTwo.destroy();
+  }
+});
+
 test('reads split UTF-8 and coalesced envelopes', async () => {
   const peer = new PassThrough();
   const hello = host;
