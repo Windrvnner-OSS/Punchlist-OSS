@@ -290,7 +290,7 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
     },
     async create(req) {
       if (!fs.existsSync(req.folder)) return fail({ kind: 'notFound', message: `The folder can’t be reached: ${req.folder}` });
-      try { return ok({ file: createLog(req.folder, req.file, req.bytes) }); } catch (e) { return fail({ kind: 'failed', message: `The log could not be made: ${(e as Error).message}` }); }
+      try { return ok({ file: createLog(req.folder, req.file, req.bytes), stamp: sha256(req.bytes) }); } catch (e) { return fail({ kind: 'failed', message: `The log could not be made: ${(e as Error).message}` }); }
     },
   };
 }

@@ -163,11 +163,10 @@ async function createQaLog(store: Store, dealId: string, folder: string) {
     mapping: suggestMapping(columns), headers: logHeaders({ columns }),
   };
   const rows = grid.slice(1).map((row) => row.map(String));
-  // The stamp of the bytes just written, so the watcher's first poll sees an unchanged file and starts no update.
-  const written = await settled(() => files.stamp({ folder, file: made.value.file }));
   const created = {
     at: store.services.clock.now(), by: store.get().user?.name ?? '', archive: '',
-    ...(written.ok ? { stamp: written.value } : {}),
+    // The stamp comes with the write itself, so the watcher's first poll sees an unchanged file (as `save` does).
+    stamp: made.value.stamp,
     sent: logHolds({ rows }, log.mapping, questions), changed: {},
     wrote: { added: questions.length, answered: 0, updated: 0, changed: 0 }, displaced: 0,
   };

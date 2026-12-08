@@ -55,6 +55,9 @@ export interface QaLogFiles {
    */
   save(req: QaLogPlace & { sheet: string; steps: SheetEdit[]; stamp: string })
     : Promise<Result<{ status: 'written'; archive: string; stamp: string } | { status: 'later'; by?: string }>>;
-  /** a new log in `folder`, under `file` or, if that name is taken, the first free "name (2).ext"; the name it got */
-  create(req: QaLogPlace & { bytes: Uint8Array }): Promise<Result<{ file: string }>>;
+  /**
+   * A new log in `folder`, under `file` or, if that name is taken, the first free "name (2).ext". Gives the name it got
+   * and the `stamp` of the bytes written, which `stamp` returns for the same bytes.
+   */
+  create(req: QaLogPlace & { bytes: Uint8Array }): Promise<Result<{ file: string; stamp: string }>>;
 }
