@@ -304,8 +304,8 @@ stopped command's model calls end instead of running to their limit.
   and `stop host` stop work: a folder switch lets requests in flight and the old folder's work finish, within the
   folder keeper's change wait.
 - **`stoppable: true` on `defineAction`** (`src/app/action.ts`) runs the action under the request signal
-  (`runStoppable`). A stop is reported as a stopped failure with the real reason, never as the service not reached
-  (`runStoppableResult`, `src/backend/stopped.ts`).
+  (`runStoppable`). A stop is reported as a stopped failure with the real reason and the reason `stopped`, never as
+  the service not reached (`runStoppableResult`, `src/backend/stopped.ts`).
 - **Guarded workflows** flagged `stoppable` (`DraftAll`, `ApplyQaImport`) get the same scope: `stoppableReceipts`
   (`src/app/actionConfirmation.ts`) wraps each receipt run, and `guardHostedRequest` runs the prepare phase under it.
 - **Shared work outlives its first caller.** A shared read, lookup, phrasing run or round (`previewReads`, the issues
@@ -330,7 +330,9 @@ the request it runs in, and only Draft all's batch dispatches effects inside one
 failure and no provider log line: a draft ends as ended with the stop's reason, a look up stays due, and a reassessed
 finding stays as it was. Only a call the stop cut, which a connector reports as the service not reached, counts as
 stopped (`cutByStop`, `src/backend/stopped.ts`); a provider's own failure that lands as the stop fires is kept and
-logged as any other.
+logged as any other. The same rule holds wherever a failure might be the stop's (`endedByStop`): a suggestion check
+is marked failed, a check of everything is recorded as failed, a check share waits to be tried again, a checklist
+review keeps the failure in its preview, and an unresolved point search logs it.
 Index jobs end at a file boundary on `stop host`: the file being read finishes, earlier files stay recorded.
 
 Not stoppable: LibreOffice conversions and the meaning worker (both time-bounded, so a file being read when the host
