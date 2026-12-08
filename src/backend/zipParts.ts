@@ -14,8 +14,8 @@ export interface ZipPackage { entries: Entry[] }
  * saved as no text.
  */
 export class UnzipTooLarge extends Error {
-  constructor(readonly limit: number) {
-    super(`the file unpacks to more than ${limit / 1024 / 1024} MiB, the most the app unpacks (limits.unzippedMB)`);
+  constructor(readonly limit: number, options?: ErrorOptions) {
+    super(`the file unpacks to more than ${limit / 1024 / 1024} MiB, the most the app unpacks (limits.unzippedMB)`, options);
   }
 }
 
@@ -27,7 +27,7 @@ export function inflateWithin(raw: Uint8Array, maxBytes: number): Buffer {
   try {
     return zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, maxBytes) });
   } catch (error) {
-    if ((error as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') throw new UnzipTooLarge(maxBytes);
+    if ((error as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') throw new UnzipTooLarge(maxBytes, { cause: error });
     throw error;
   }
 }

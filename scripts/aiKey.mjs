@@ -3,5 +3,5 @@
 // out, so that key is never sent to another service. '' when there is none. It is never written anywhere.
 import { readFileSync } from 'node:fs';
 // .env in the project (ignored by git) holds the key: PUNCHLIST_AI_KEY=…
-const fromEnvFile = () => { try { const m = /^PUNCHLIST_AI_KEY=(.*)$/m.exec(readFileSync(new URL('../.env', import.meta.url), 'utf8')); return m ? m[1].trim() : ''; } catch { return ''; } };
+const fromEnvFile = () => { try { const m = /^PUNCHLIST_AI_KEY=(.*)$/m.exec(readFileSync(new URL('../.env', import.meta.url), 'utf8')); return m ? m[1].trim() : ''; } catch (error) { if (error?.code !== 'ENOENT') throw error; return ''; } };
 export const aiKey = ({ envFile = true } = {}) => process.env.PUNCHLIST_AI_KEY?.trim() || (process.env.PUNCHLIST_AI_KEY_FILE ? readFileSync(process.env.PUNCHLIST_AI_KEY_FILE, 'utf8').trim() : '') || (envFile ? fromEnvFile() : '');

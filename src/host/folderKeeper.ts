@@ -4,12 +4,14 @@ import { plainReason, sameFolder, unusable } from '../backend/teamFolderFiles';
 import { replaceFile } from '../backend/temporaryFile.mjs';
 import { fail, ok, type Result } from '../domain/result';
 import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
+import { noted } from '../ports/errorNotes';
+import { expected, whenSettled } from '../domain/errors';
 
 /** Close a backend, waiting at most `ms`; resolves true when it closed in time, false when the wait ran out. */
 export function closeWithin(backend: { close(): Promise<void> }, ms: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<boolean>((done) => { timer = setTimeout(() => done(false), ms); });
-  return Promise.race([backend.close().then(() => true, () => true), late]).finally(() => clearTimeout(timer));
+  return Promise.race([backend.close().then(() => true, (error) => { noted(error, 'closing the data'); return true; }), late]).finally(() => clearTimeout(timer));
 }
 /**
  * The settings in a file, or none when the file is missing (#1118). A file that is there but cannot be read as an
@@ -21,12 +23,13 @@ function readSettings(file: string): Record<string, unknown> {
     text = fs.readFileSync(file, 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {};
-    throw new Error('The settings file can’t be read right now, so it was left as it is');
+    throw new Error('The settings file can’t be read right now, so it was left as it is', { cause: e });
   }
   let parsed: unknown = null;
   try {
     parsed = JSON.parse(text);
-  } catch {
+  } catch (error) {
+    expected(error, SyntaxError);
     // left null: refused below like any other content that is not settings
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
@@ -148,7 +151,7 @@ class FolderKeeper<B extends ClosableBackend> {
       await ready?.(candidate);
       return candidate;
     } catch (error) {
-      await candidate.close().catch(() => undefined);
+      await candidate.close().catch((error) => noted(error, 'closing a candidate'));
       throw error;
     }
   }
@@ -158,7 +161,7 @@ class FolderKeeper<B extends ClosableBackend> {
     try {
       const candidate = await this.prepare(this.folder, from);
       if (this.closed) {
-        await candidate.close().catch(() => undefined);
+        await candidate.close().catch((error) => noted(error, 'closing a candidate'));
         return false;
       }
       this.publish(candidate);
@@ -194,7 +197,7 @@ class FolderKeeper<B extends ClosableBackend> {
 
   private async closeForSwitch(before: B): Promise<boolean> {
     this.set(null);
-    const closing = before.close().catch(() => undefined);
+    const closing = before.close().catch((error) => noted(error, 'closing the earlier data'));
     if (await closeWithin({ close: () => closing }, this.options.changeWait ?? CHANGE_WAIT_MS)) return true;
     // #1739: Keep intake closed while the old backend can still write and until a replacement is ready.
     this.lingering = closing;
@@ -242,7 +245,7 @@ class FolderKeeper<B extends ClosableBackend> {
       if (this.closed) throw new Error('The app is closing');
       saveSharedFolder(this.options.localPath, next);
     } catch (error) {
-      await candidate?.close().catch(() => undefined);
+      await candidate?.close().catch((error) => noted(error, 'closing a candidate'));
       if (made) unmake(next, made);
       this.failed = wasFailed;
       if (before && !await this.open(before)) void this.recover(before);
@@ -297,7 +300,7 @@ class FolderKeeper<B extends ClosableBackend> {
 
   private async fullClose() {
     // #1739: A switch can move its old backend into lingering after drain starts.
-    await this.change.catch(() => undefined);
+    await whenSettled(this.change);
     await this.lingering;
     await this.takeBackend()?.close();
   }
@@ -308,7 +311,8 @@ function unmake(folder: string, top: string) {
   for (let dir = path.resolve(folder); ; dir = path.dirname(dir)) {
     try {
       fs.rmdirSync(dir);
-    } catch {
+    } catch (error) {
+      noted(error, 'removing an empty folder');
       return;
     }
     if (dir === path.resolve(top) || path.dirname(dir) === dir) return;
@@ -320,6 +324,6 @@ export function savedFolder(localPath: string): string | null {
   let chosen: unknown;
   try {
     chosen = JSON.parse(fs.readFileSync(path.join(localPath, 'settings.json'), 'utf8')).sharedFolder;
-  } catch { /* The install has no readable saved folder. */ }
+  } catch (error) { noted(error, 'reading the saved folder'); /* The install has no readable saved folder. */ }
   return typeof chosen === 'string' && chosen.trim() ? chosen.trim() : null;
 }

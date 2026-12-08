@@ -10,6 +10,7 @@ import { settled } from './settled';
 import { stoppedNow, waitUnlessStopped } from '../backend/stopped';
 import { unreadChecklist } from './settledView';
 import type { Store } from './store';
+import { noted } from '../ports/errorNotes';
 import {
   canLinkUnresolved, isApprovedLink, linkApproval, unresolvedPointFingerprint,
   type ApprovedLinks, type LinkApproval, type UnresolvedLink,
@@ -68,7 +69,7 @@ async function phrasePoints(store: Store, dealId: string, points: Unresolved[]):
   if (!ai.phrase) return fail({ kind: 'failed', message: 'Questions can’t be phrased here' });
   const phrasing = phrasingFor(store, dealId);
   while (phrasing.run) {
-    await waitUnlessStopped(phrasing.run).catch(() => {});
+    await waitUnlessStopped(phrasing.run).catch((error) => noted(error, 'waiting for the phrasing'));
     const stopped = stoppedNow();
     if (stopped) return stopped;
   }

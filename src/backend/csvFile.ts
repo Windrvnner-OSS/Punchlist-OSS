@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import { CsvCells } from '../domain/csvCells';
 import { encodingOf, invalidTextMessage } from '../domain/textEncoding';
+import { expected } from '../domain/errors';
 
 const PIECE = 1 << 20;
 
@@ -37,7 +38,8 @@ async function isUtf8(at: string, skip: number): Promise<boolean> {
     for await (const piece of pieces(at, skip)) decoder.decode(piece, { stream: true });
     decoder.decode();
     return true;
-  } catch {
+  } catch (error) {
+    expected(error, 'ERR_ENCODING_INVALID_ENCODED_DATA');
     return false;
   }
 }
@@ -61,8 +63,9 @@ async function* parsePieces(at: string, cells: CsvCells): AsyncIterable<void> {
   const decode = (piece?: Uint8Array): string => {
     try {
       return piece ? decoder.decode(piece, { stream: true }) : decoder.decode();
-    } catch {
-      throw new Error(invalidTextMessage(label));
+    } catch (error) {
+      expected(error, 'ERR_ENCODING_INVALID_ENCODED_DATA');
+      throw new Error(invalidTextMessage(label), { cause: error });
     }
   };
   for await (const piece of pieces(at, skip)) {

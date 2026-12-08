@@ -13,6 +13,7 @@ import { fileSession } from '../../src/host/chatgptSession';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn } from './chatgptStandIn';
 import { standInForLoopback } from './oauthStandIn';
+import { noted } from '../../src/ports/errorNotes';
 
 const saved = { hostId: 'urn:uuid:test', clientId: ISSUED, refreshToken: 'saved-refresh' };
 let folder: string;
@@ -101,7 +102,7 @@ describe('a saved account sign-in', () => {
     const { identity, holder, host } = startHost();
     identity.tokenReplies.unshift(() => ({ status: 400, body: { error: 'invalid_grant' } }));
     const waiting = holder.withRequest(new AbortController().signal, () => holder.get());
-    const outcome = waiting.then(() => 'got a token', () => 'signed out');
+    const outcome = waiting.then(() => 'got a token', (error) => { noted(error, 'a sign-in that ends'); return 'signed out'; });
     await host.renew();
     const early = await Promise.race([outcome, new Promise((r) => setTimeout(() => r('still waiting'), 200))]);
     expect(early).toBe('signed out');
@@ -153,7 +154,7 @@ describe('a saved account sign-in', () => {
     host.close();
     expect(onDisk().refreshToken).toBe('saved-refresh');
     release();
-    await renewing.catch(() => undefined);
+    await renewing.catch((error) => noted(error, 'a failure this test lets happen'));
     expect(onDisk().refreshToken).toBe('refresh-2');
     expect(store.read()?.refreshToken).toBe('refresh-2');
   });
@@ -166,7 +167,7 @@ describe('a saved account sign-in', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     const signedOut = signin.signOut!();
     release();
-    await renewing.catch(() => undefined);
+    await renewing.catch((error) => noted(error, 'a failure this test lets happen'));
     expect((await signedOut).ok).toBe(true);
     expect(onDisk().refreshToken).toBeUndefined();
   });

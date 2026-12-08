@@ -7,6 +7,7 @@ import {
   pair, aiOf, roots, checks, looked, logOf, roundsOf, allEnded, until, numOf, turns, rowsOf as rows, FAST, type Pair,
 } from './splitKit';
 import { itemsIn, val } from '../backend/reviewKit';
+import { noted } from '../../src/ports/errorNotes';
 
 afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
 const ITEMS = 400;
@@ -105,12 +106,12 @@ async function startSplitRounds(p: Pair, release: Release, setup: SplitSetup) {
   try {
     p.net.pause('both');
     laptop = aiOf(p.B).firstPass(p.dealId);
-    void laptop.catch(() => undefined);
+    void laptop.catch((error) => noted(error, 'a failure this test lets happen'));
     await until('the laptop to open its round', () => logOf(p.sync.B, p.dealId).some((line) => line.plan));
     await until('the laptop to pass item 3', () => looked(p.svcB).some((items) => items.includes(FOUND)));
     setup.merging = true;
     office = aiOf(p.A).firstPass(p.dealId);
-    void office.catch(() => undefined);
+    void office.catch((error) => noted(error, 'a failure this test lets happen'));
     // The standard model settles item 3 once every look of the office's round is in (#1553).
     const officeSettlesItem3 = () =>
       checks(p.svcA).some(([model, items]) => model === 'standard' && items.includes(FOUND));
@@ -135,7 +136,7 @@ async function settled(p: Pair, ok: (rows: string[]) => boolean) {
     await p.B.backend.repo.sync!();
     const ra = await rows(p.A, p.dealId);
     return ra.join() === (await rows(p.B, p.dealId)).join() && ok(ra);
-  }, 20000).catch(() => undefined);
+  }, 20000).catch((error) => noted(error, 'a failure this test lets happen'));
   const ra = await rows(p.A, p.dealId);
   expect(ra.length).toBe(ITEMS);
   expect(await rows(p.B, p.dealId)).toEqual(ra);

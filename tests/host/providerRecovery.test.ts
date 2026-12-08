@@ -10,6 +10,7 @@ import { createCatalogPeer } from '../../src/host/catalogPeer';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { fixture, processTimeout, waitedTestTimeout } from './hostLifecycleHarness';
+import { noted } from '../../src/ports/errorNotes';
 
 const PDF = Buffer.from('%PDF-1.7\nsource for this answer');
 const MODEL = 'https://model.example.test';
@@ -174,7 +175,7 @@ it.each(waitEnds)('a refused provider call admitted by the host ends on %s', asy
   try {
     const prompt = 'Do not drop this request';
     const pending = host.accept(async () => ok(await service.complete({ model: 'fast', prompt })), first.signal);
-    void pending.catch(() => undefined);
+    void pending.catch((error) => noted(error, 'a failure this test lets happen'));
     await vi.waitFor(async () => {
       expect(await signIn({ status: true })).toMatchObject({
         value: { ok: true, value: { data: { signedIn: false, waiting: true } } },

@@ -7,6 +7,7 @@ import { asData } from './documentData';
 import type { Cited, FittedAnswer, Sent } from './agentKit';
 import { PARAGRAPH_SEAM, prose } from './lenient';
 import { usesWordQuoteText, WORD_XML } from './officeText';
+import { noted } from '../ports/errorNotes';
 
 /** How a citation’s document, page, or cell text is read (`AiDocs.pageText`). */
 type PageText = (dealId: string, docId: string, loc: string) => Promise<string | null>;
@@ -133,7 +134,7 @@ export async function confirmQuotes(
     if (!texts.has(key)) {
       const attempt = () => read(deal, source.docId, source.loc);
       // each try's error was told to `unread` as it happened, so the settled failure is only a page with no text
-      texts.set(key, readAgain(attempt, (error) => unread?.(source, error)).catch(() => null));
+      texts.set(key, readAgain(attempt, (error) => unread?.(source, error)).catch((error) => { noted(error, 'reading a source again'); return null; }));
     }
     return texts.get(key)!;
   };

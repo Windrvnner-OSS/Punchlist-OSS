@@ -88,6 +88,8 @@ import { unsavedDraftWhy } from './commands/drafts';
 import { endedByStop } from '../backend/stopped';
 import { detachedRun, effectRun, sharedRun } from './hostStopRuns';
 import { fieldKey, fieldRecord, fieldValue, jumped, type FieldWait } from './fieldSaves';
+import { noted } from '../ports/errorNotes';
+import { whenSettled } from '../domain/errors';
 
 type Listener = (s: State) => void;
 
@@ -462,7 +464,8 @@ export class Store {
     let targets: string[] = [];
     try {
       targets = command.targets(this.state, input);
-    } catch {
+    } catch (error) {
+      noted(error, 'reading the targets of a command');
       // Target errors are reported when the queue takes the targets again.
     }
     const numbered = targets.filter((target) => target.startsWith('numbers:'))
@@ -495,7 +498,7 @@ export class Store {
       .catch((error) => this.crashed(error, command.name, opId, targets, opts));
     // #1739: Keep the original repository open from journal receipt through target write.
     this.track(run);
-    for (const t of targets) this.queues.set(t, run.catch(() => undefined));
+    for (const t of targets) this.queues.set(t, whenSettled(run));
     try {
       const r = await run;
       if (r.ok) {
@@ -704,7 +707,7 @@ export class Store {
       writes: [{ kind: 'op', id: failed.id, data: failed, expectedRev: revision }],
     }));
     if (saved.ok) return failed;
-    const read = await this.readJournalOperation(failed.id).catch(() => null);
+    const read = await this.readJournalOperation(failed.id).catch((error) => { noted(error, 'reading a journal operation'); return null; });
     const current = read?.ok ? read.value?.operation : undefined;
     if (current?.state === 'failed' || current?.state === 'succeeded' || current?.state === 'discarded') return current;
     return this.interruptWrite(failed);
@@ -847,7 +850,7 @@ export class Store {
     let waits = false;
     // #2009: an effect ends when the host stops (hostStopRuns.ts)
     const pending = effectRun(this.stopping, () => this.live(async () => {
-      waits = await this.runEffect(effect, opId, onEffect).catch(() => false);
+      waits = await this.runEffect(effect, opId, onEffect).catch((error) => { noted(error, 'running an effect'); return false; });
     })).finally(() => {
       this.effects.delete(opId);
       if (!waits) {
@@ -1302,7 +1305,7 @@ export class Store {
   }
 
   private async confirmCrashedWrite(failed: Operation) {
-    const read = await this.readJournalOperation(failed.id).catch(() => null);
+    const read = await this.readJournalOperation(failed.id).catch((error) => { noted(error, 'reading a journal operation'); return null; });
     if (!read?.ok || !read.value) return this.interruptWrite(failed);
     const { operation, revision } = read.value;
     return operation.state === 'pending' ? this.settleFailedWrite(failed, revision) : operation;
@@ -2144,7 +2147,7 @@ export class Store {
       }
       if (next.out) this.sawSignedOut = true;
       if (!next.out) this.reloadAfterSignIn(r.value.revision);
-    } catch { /* looked at again on the next round */ }
+    } catch (error) { noted(error, 'reading the sign-in state'); /* looked at again on the next round */ }
   }
   /**
    * Looks at the sign-in now and waits until the session of the sign-in it sees has loaded, so a command that follows
@@ -2190,7 +2193,7 @@ export class Store {
     // tracked, so closing the app waits for a reload that is under way instead of leaving it to write after close
     this.reloading = this.track(this.reloadSession())
       .then((loaded) => { if (loaded) this.loadedRevision = revision; })
-      .catch(() => undefined)
+      .catch((error) => noted(error, 'reloading the session'))
       .finally(() => {
         this.reloading = undefined;
         this.reloadFinished(revision);

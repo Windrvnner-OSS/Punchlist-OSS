@@ -12,6 +12,7 @@ import { readFrames } from '../../src/host/socketFrames';
 import { processTimeout } from './hostLifecycleHarness';
 // @ts-expect-error The fixture builder is a standalone JavaScript script.
 import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
+import { noted } from '../../src/ports/errorNotes';
 
 let root: string;
 const children = new Set<ChildProcess>();
@@ -118,7 +119,7 @@ test('a client survives a host that drops it while the handshake is written', as
     for (let attempt = 0; attempt < 300; attempt += 1) {
       const peer = await connectLocal(endpoint);
       await receivePublicHello(peer, readFrames(peer), 'fixture', async () => Buffer.alloc(32))
-        .catch(() => undefined);
+        .catch((error) => noted(error, 'a failure this test lets happen'));
       peer.destroy();
     }
   } finally {

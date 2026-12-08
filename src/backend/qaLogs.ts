@@ -23,6 +23,7 @@ import { fixedCells } from './xlsxEdit';
 import { isRefusal, refusal } from './refusal';
 import { mergeKept, type KeptAsk, type KeptTable } from '../domain/keptMerge';
 import { keptLogColumns, logLayoutChanged, resolveLogMapping } from '../domain/qaLogLayout';
+import { noted } from '../ports/errorNotes';
 
 const EXT = /^\.(xlsx|xlsm|xls|ods|csv)$/i;
 
@@ -222,8 +223,8 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
           if (isRefusal(e)) { if (files.at(-1) !== k) files.push(k); } else if (files.at(-1) === k) files.pop();
         }
       }
-    } catch { return { ...read, kept: { files: [], steps: [], clashes: [], ask: [] } }; }   // the log itself could not be read so: next time
-    finally { try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* left in the temp folder */ } }
+    } catch (error) { noted(error, 'reading the kept edits'); return { ...read, kept: { files: [], steps: [], clashes: [], ask: [] } }; }   // the log itself could not be read so: next time
+    finally { try { fs.rmSync(work, { recursive: true, force: true }); } catch (error) { noted(error, 'removing the work folder'); /* left in the temp folder */ } }
     const kept = { files: keptFileResults(files, done), steps, clashes: [...clashes].sort((a, b) => a - b), ask };
     const { columns, cols: positions, rows, lines, lastRow } = table;
     return { columns, cols: positions, rows, lines, lastRow, kept };
@@ -286,7 +287,7 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
         return ok(saved.status === 'written' ? { ...saved, stamp: sha256(bytes) } : saved);
       } catch (e) { return fail({ kind: 'failed', message: `The log was not saved: ${(e as Error).message}` }); }
       // this PC's own scratch folder: one another program still holds (antivirus) is left, and never fails a save made
-      finally { try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* left in the temp folder */ } }
+      finally { try { fs.rmSync(work, { recursive: true, force: true }); } catch (error) { noted(error, 'removing the work folder'); /* left in the temp folder */ } }
     },
     async create(req) {
       if (!fs.existsSync(req.folder)) return fail({ kind: 'notFound', message: `The folder can’t be reached: ${req.folder}` });

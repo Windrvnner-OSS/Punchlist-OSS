@@ -5,6 +5,7 @@
  */
 import { control } from '../control';
 import type { DocRecord, Review } from './documents';
+import { noted } from '../ports/errorNotes';
 
 /** the claim that keeps two PCs from describing one document at once */
 export const descriptionClaim = (docId: string) => `describe:${docId}`;
@@ -46,7 +47,8 @@ export async function describeQueue(
     try {
       await describeGroup(port, dealId, group);
       for (const id of group) settled(id);
-    } catch {
+    } catch (error) {
+      noted(error, 'describing a group of documents');
       // the service cannot be reached, or a description could not be kept: stop here
       for (const id of [...group, ...ids.splice(0)]) settled(id);
       break;
@@ -73,7 +75,7 @@ async function describeGroup(port: DescriptionPort, dealId: string, group: strin
     const stopped = outcomes.find((outcome) => outcome.status === 'rejected');
     if (stopped) throw stopped.reason;
   } finally {
-    if (port.shared()) await port.release(dealId, todo.map(descriptionClaim)).catch(() => undefined);
+    if (port.shared()) await port.release(dealId, todo.map(descriptionClaim)).catch((error) => noted(error, 'releasing description claims'));
   }
 }
 

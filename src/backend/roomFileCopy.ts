@@ -11,6 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { docIdFor } from '../domain/documentId';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Listed } from './documents';
+import { noted } from '../ports/errorNotes';
 
 /** What a file of a run came to: its fingerprint and local copy, or why it was left out or broke the run. */
 export interface RoomBytes {
@@ -72,7 +73,8 @@ function readInPlace(port: RoomCopyPort, f: Listed, tally: Tally): RoomBytes {
   let st: fs.Stats;
   try {
     st = fs.statSync(f.abs);
-  } catch {
+  } catch (error) {
+    noted(error, 'reading a room file');
     return { hash: null, local: null, size: f.size };
   }
   const got = port.hashOf(f.abs, st);

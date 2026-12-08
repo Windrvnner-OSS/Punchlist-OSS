@@ -40,7 +40,7 @@ const KEY = new RegExp(`\\b(${KEY_SHAPES.join('|')})`);
 const PRIVATE_KEY = /-----BEGIN ([A-Z]+ )*PRIVATE KEY( BLOCK)?-----/;
 // and the project's own key, whatever its shape, read from .env on this PC (never printed)
 let own = '';
-try { own = /^PUNCHLIST_AI_KEY=(.+)$/m.exec(fs.readFileSync('.env', 'utf8'))?.[1].trim() ?? ''; } catch { /* no .env here (CI) */ }
+try { own = /^PUNCHLIST_AI_KEY=(.+)$/m.exec(fs.readFileSync('.env', 'utf8'))?.[1].trim() ?? ''; } catch (error) { if (error?.code !== 'ENOENT') throw error; /* no .env here (CI) */ }
 
 const isEnvFile = (name) => {
   return !name.endsWith('.env.example') && /(^|\/)\.env($|\.)|\.env(?:rc)?$/.test(name);
@@ -60,8 +60,8 @@ for (const f of files) {
   let text;
   try {
     text = (all ? fs.readFileSync(f) : gitBytes(cwd, 'show', `:${f}`)).toString('latin1');
-  } catch {
-    bad.push(`${f} (could not be read to check)`);
+  } catch (error) {
+    bad.push(`${f} (could not be read to check: ${error.message})`);
     continue;
   }
   if (looksLikeSecret(text)) bad.push(`${f} (looks like an API key or token)`);

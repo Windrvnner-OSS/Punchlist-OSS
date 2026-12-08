@@ -18,6 +18,8 @@ import type { ChangeList, Converter, ConvertInfo } from './convert';
 import { editJob, MACRO, readChangeList } from './officeMacro';
 import { refusal } from './refusal';
 import { publishStagedPdf } from './stagedPdf';
+import { noted } from '../ports/errorNotes';
+import { whenSettled } from '../domain/errors';
 
 /** stops a program and everything it started */
 function killTree(pid: number | undefined): void {
@@ -27,7 +29,7 @@ function killTree(pid: number | undefined): void {
     } else {
       process.kill(-(pid as number), 'SIGKILL');
     }
-  } catch { /* already gone */ }
+  } catch (error) { noted(error, 'stopping LibreOffice'); /* already gone */ }
 }
 
 /** run a program and wait; when it overruns, it and everything it started are stopped */
@@ -38,7 +40,7 @@ function run(cmd: string, args: string[], timeoutMs: number): Promise<void> {
     const errors = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-')), 'stderr.txt');
     const errorFd = fs.openSync(errors, 'w');
     const said = () => {
-      try { return fs.readFileSync(errors, 'utf8').trim(); } catch { return ''; } finally {
+      try { return fs.readFileSync(errors, 'utf8').trim(); } catch (error) { noted(error, 'reading the LibreOffice error file'); return ''; } finally {
         fs.rmSync(path.dirname(errors), { recursive: true, force: true });   // `force` ignores a folder already gone
       }
     };
@@ -91,7 +93,8 @@ function looksRight(file: string): boolean {
     } finally {
       fs.closeSync(fd);
     }
-  } catch {
+  } catch (error) {
+    noted(error, 'reading the file head');
     return false;
   }
   const starts = (...bytes: number[]) => n >= bytes.length && bytes.every((b, i) => head[i] === b);
@@ -119,7 +122,7 @@ function lockIsStale(lock: string): boolean {
   let pid = 0;
   try {
     pid = Number(fs.readFileSync(lock, 'utf8'));
-  } catch { /* freed meanwhile, or not yet written */ }
+  } catch (error) { noted(error, 'reading the lock file'); /* freed meanwhile, or not yet written */ }
   if (!(pid > 0)) return false;
   try {
     process.kill(pid, 0);
@@ -155,11 +158,11 @@ function sweepCopies(dir: string): void {
   let names: string[] = [];
   try {
     names = fs.readdirSync(dir);
-  } catch { /* not made yet */ }
+  } catch (error) { noted(error, 'listing the temporary folders'); /* not made yet */ }
   for (const name of names.filter((entry) => entry.startsWith('punchlist-in'))) {
     try {
       fs.rmSync(path.join(dir, name), { recursive: true, force: true });
-    } catch { /* still held */ }
+    } catch (error) { noted(error, 'removing a temporary folder'); /* still held */ }
   }
 }
 
@@ -170,7 +173,7 @@ function siblingFolders(profile: string): string[] {
   let names: string[] = [];
   try {
     names = fs.readdirSync(parent);
-  } catch { return []; }
+  } catch (error) { noted(error, 'listing the temporary folders'); return []; }
   const isOurs = (name: string) =>
     name === base || (name.startsWith(`${base}-`) && /^\d+$/.test(name.slice(base.length + 1)));
   return names.filter(isOurs).map((name) => path.join(parent, name));
@@ -229,7 +232,7 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
         held.free();
       }
     });
-    queue = next.catch(() => undefined);
+    queue = whenSettled(next);
     return next;
   };
   async function ready() {
@@ -303,7 +306,7 @@ async function runMacroJob(
     fs.rmSync(done, { force: true });
     try {
       fs.rmSync(copy, { force: true });
-    } catch { /* a stopping LibreOffice can still hold the copy; the next run removes it */ }
+    } catch (error) { noted(error, 'removing a copied file'); /* a stopping LibreOffice can still hold the copy; the next run removes it */ }
   }
   return readNote(note);
 }

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { temporaryFileName } from '../backend/temporaryFile.mjs';
 import type { Install } from './install';
 import { MAX_PROTECTED_KEY_BYTES, windowsHostKey } from './windowsHostKey';
+import { noted } from '../ports/errorNotes';
 
 const KEY_BYTES = 32;
 
@@ -23,7 +24,7 @@ async function replaceRecord(target: string, bytes: Buffer) {
     }
     await rename(temporary, target);
   } catch (error) {
-    await rm(temporary, { force: true }).catch(() => undefined);
+    await rm(temporary, { force: true }).catch((error) => noted(error, 'removing the temporary key file'));
     throw error;
   }
 }

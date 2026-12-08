@@ -1,5 +1,6 @@
 import type { Failure } from '../domain/result';
 import type { AiService } from '../ports';
+import { noted } from '../ports/errorNotes';
 
 /** the AI service's calls that go to the model service (the others only read what is recorded) */
 const MODEL_CALLS = new Set<PropertyKey>([
@@ -26,7 +27,7 @@ export function watchModel(ai: AiService, status: (down: boolean) => void): AiSe
       if (typeof method !== 'function' || !MODEL_CALLS.has(key)) return method;
       return (...args: unknown[]) => {
         const result = method.apply(target, args);
-        if (result instanceof Promise) void result.then(seen(++asked), () => undefined);
+        if (result instanceof Promise) void result.then(seen(++asked), (error) => noted(error, 'listing the models'));
         return result;
       };
     },

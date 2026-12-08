@@ -5,6 +5,7 @@
  * kept, and only the last few are held so a long session does not keep every workbook it read.
  */
 import { createHash } from 'node:crypto';
+import { noted } from '../ports/errorNotes';
 
 export function convertedOnce<T>(kept: number) {
   const converted = new Map<string, Promise<T>>();
@@ -14,7 +15,7 @@ export function convertedOnce<T>(kept: number) {
     if (hit) return hit;
     const converting = convert();
     converted.set(key, converting);
-    converting.catch(() => converted.delete(key));
+    converting.catch((error) => { converted.delete(key); noted(error, 'a conversion that failed'); });
     if (converted.size > kept) converted.delete(converted.keys().next().value as string);
     return converting;
   };

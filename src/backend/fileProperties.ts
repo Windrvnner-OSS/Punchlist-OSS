@@ -1,5 +1,6 @@
 import { pdfMetadata } from './convert';
 import { partText, readZip, type ZipPackage } from './zipParts';
+import { noted } from '../ports/errorNotes';
 
 export type FileProperties = Record<string, string>;
 
@@ -14,7 +15,8 @@ export function propertiesOfOffice(parts: ZipPackage): FileProperties {
     try {
       const content = partText(parts, part);
       if (content !== null) properties[part] = content;
-    } catch {
+    } catch (error) {
+      noted(error, 'reading a property part');
       // An unreadable property part leaves the others available.
     }
   }
@@ -40,12 +42,14 @@ export async function fileProperties(name: string, bytes: () => Uint8Array): Pro
   let content: Uint8Array;
   try {
     content = bytes();
-  } catch {
+  } catch (error) {
+    noted(error, 'reading a document for its properties');
     return undefined;
   }
   try {
     return OFFICE.test(name) ? propertiesOfOffice(readZip(content)) : propertiesOfPdf(await pdfMetadata(content));
-  } catch {
+  } catch (error) {
+    noted(error, 'reading the properties');
     return {};
   }
 }

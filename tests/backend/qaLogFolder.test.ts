@@ -4,6 +4,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { trackPaths } from './openedPaths';
 import { archiveOf, saveLog, createLog, sha256, restoreAside, whoHasOpen } from '../../src/backend/qaLogFolder';
 import { asideFixtureName } from './qaLogWorkingFiles';
+import { noted } from '../../src/ports/errorNotes';
 
 const folder = (...dirs: string[]) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-qalog-')); for (const x of dirs) fs.mkdirSync(path.join(d, x)); return d; };
 const bytes = (s: string) => new Uint8Array(Buffer.from(s));
@@ -277,7 +278,7 @@ describe('saving the log', () => {
       if (!done && !o && String(p) === e) { done = true; fs.writeFileSync(path.join(e, 'Archive', 'Lender A Q&A 2026-11-17 1000.xlsx'), 'v0'); fs.renameSync(path.join(e, FILE), theirs); }
       return rd(p, o);
     }) as typeof fs.readdirSync);
-    try { saveLog({ folder: e, file: FILE, bytes: bytes('ours'), was: sha256(bytes('v0')), at }); } catch { /* the log went from under it: not saved */ }
+    try { saveLog({ folder: e, file: FILE, bytes: bytes('ours'), was: sha256(bytes('v0')), at }); } catch (error) { noted(error, 'a failure this test lets happen'); /* the log went from under it: not saved */ }
     expect(fs.readFileSync(theirs, 'utf8')).toBe('v0');
   });
   it('writes nothing when Windows refuses the file (open in Excel), and leaves no temporary file', () => {
@@ -313,7 +314,7 @@ describe('saving the log', () => {
         if (fails) throw eio();
         return real(p, data, o);
       }) as typeof fs.writeFileSync);
-      try { save(d, 'ours'); } catch { /* the failing write */ } vi.restoreAllMocks();
+      try { save(d, 'ours'); } catch (error) { noted(error, 'a failure this test lets happen'); /* the failing write */ } vi.restoreAllMocks();
       expect(archived(d)).toEqual([theirs]); expect(read(d)).toBe('theirs');   // the save failed: the log is as it was
     });
     it('a copy whose handle cannot be emptied or closed after a part-way write is still taken away', () => {

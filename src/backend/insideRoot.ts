@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
+import { noted } from '../ports/errorNotes';
 
 /** #1885: Use native traversal before a path helper would cancel a POSIX symlink's parent. */
 export function needsNativeParentTraversal(root: string): boolean {
@@ -10,7 +11,8 @@ export function physicalFolderRoot(root: string): string | null {
   if (!needsNativeParentTraversal(root)) return root;
   try {
     return realpathSync.native(root);
-  } catch {
+  } catch (error) {
+    noted(error, 'resolving the root');
     return null;
   }
 }

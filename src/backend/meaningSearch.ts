@@ -2,6 +2,7 @@ import type { MeaningIndexStatus, MeaningModel } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';
 import { meaningModelSpec } from './meaningModels';
 import { retrier, type RetryOptions } from './retry';
+import { whenSettled } from '../domain/errors';
 
 export interface MeaningCoverage {
   docIds: readonly string[];
@@ -103,7 +104,7 @@ export function serialQueue() {
   let pending: Promise<unknown> = Promise.resolve();
   return <T>(run: () => Promise<T>): Promise<T> => {
     const next = pending.then(run);
-    pending = next.then(() => undefined, () => undefined);
+    pending = whenSettled(next);
     return next;
   };
 }

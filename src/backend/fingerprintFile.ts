@@ -1,4 +1,5 @@
-/**
+
+import { noted } from '../ports/errorNotes';/**
  * The file fingerprint cache as it is kept on disk (`hashes.json`, and `hashes-new.jsonl` between whole writes):
  * path → [size, modified time, hash]. Each folder's path is written once and entries point to it, and a hash is
  * written in base64url (43 characters, the same 32 bytes), so an entry is less than half the size of one with
@@ -35,7 +36,8 @@ export function readFingerprintLine(line: string): [string, Fingerprint] | null 
     const [abs, ...rest] = JSON.parse(line) as unknown[];
     const entry = entryOf(rest);
     return typeof abs === 'string' && entry ? [abs, entry] : null;
-  } catch {
+  } catch (error) {
+    noted(error, 'reading a hash line');
     return null;
   }
 }
@@ -56,7 +58,7 @@ export function unpackFingerprints(text: string): Fingerprints {
       const entry = entryOf(rest);
       if (typeof dir === 'string' && typeof name === 'string' && entry) all[dir + name] = entry;
     }
-  } catch { /* worked out again */ }
+  } catch (error) { noted(error, 'reading the saved hashes'); /* worked out again */ }
   return all;
 }
 
@@ -107,7 +109,8 @@ interface FingerprintFolder {
 function textOf(local: FingerprintFolder, name: string): string {
   try {
     return local.read(name) ?? '';
-  } catch {
+  } catch (error) {
+    noted(error, 'reading the hash file');
     return '';
   }
 }
@@ -136,7 +139,7 @@ export function fingerprintStore(local: FingerprintFolder, capBytes: () => numbe
       try {
         local.append('hashes-new.jsonl', lead + fingerprintLine(abs, entry));
         lead = '';
-      } catch { /* worked out again next time */ }
+      } catch (error) { noted(error, 'saving a hash'); /* worked out again next time */ }
     },
     save(force = false): void {
       if (!unsaved || (!force && unsaved < 200)) return;
@@ -146,7 +149,7 @@ export function fingerprintStore(local: FingerprintFolder, capBytes: () => numbe
         local.write('hashes.json', text);
         local.write('hashes-new.jsonl', '');
         all = kept;
-      } catch { /* worked out again next time */ }
+      } catch (error) { noted(error, 'packing the hashes'); /* worked out again next time */ }
     },
   };
 }

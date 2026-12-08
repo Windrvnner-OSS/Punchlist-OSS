@@ -9,6 +9,7 @@ import { StandInService } from '../../src/backend/service';
 import { plainReason, unusable } from '../../src/backend/teamFolderFiles';
 import { folderKeeper, saveSharedFolder, REOPEN_EVERY_MS } from '../../src/host/folderKeeper';
 import { processTimeout } from './hostLifecycleHarness';
+import { noted } from '../../src/ports/errorNotes';
 
 const dirs: string[] = []; const keepers: { backend(): Backend | null }[] = [];
 afterEach(async () => { for (const k of keepers.splice(0)) await k.backend()?.close(); for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
@@ -57,7 +58,7 @@ function pc(root: string, o: { bad?: () => string[]; usable?: (f: string) => str
     },
   });
   keepers.push(keeper);
-  const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(local, 'settings.json'), 'utf8')).sharedFolder as string; } catch { return null; } };
+  const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(local, 'settings.json'), 'utf8')).sharedFolder as string; } catch (error) { noted(error, 'a failure this test lets happen'); return null; } };
   return { keeper, local, served, saved };
 }
 /** save a deal through the backend running now, and report whether it was saved */

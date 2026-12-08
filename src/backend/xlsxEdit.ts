@@ -9,6 +9,7 @@ import {
   attr, colOf, openingOf, readCellFormats, rels, unescapeXml, workbookSheetPart,
 } from './xlsxParts';
 import { readZip, partText, setPart, writeZip, type ZipPackage } from './zipParts';
+import { noted } from '../ports/errorNotes';
 
 const escapeXml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** characters XML 1.0 cannot carry, as the inside of a character class */
@@ -373,7 +374,8 @@ export function fixedCells(bytes: Uint8Array, sheet: string): (row: number, col:
       }
     }
     merges = mergesOf(xml);
-  } catch {
+  } catch (error) {
+    noted(error, 'reading the sheet cells');
     // not a package this can read
   }
   // a merge is checked as a range: one may cover a whole sheet

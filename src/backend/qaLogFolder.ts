@@ -10,6 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { readZip, partText } from './zipParts';
 import { windowsPath } from '../domain/sheets';
+import { noted } from '../ports/errorNotes';
 
 /**
  * a folder name that reads as an archive: "Archive", "02 - Old", "Superseded docs", "Prior versions", "Version history" (a bare "History" may hold anything). Only "Archive" and
@@ -75,7 +76,7 @@ function create(dir: string, base: string, ext: string, bytes: Uint8Array): stri
       takeAway(at, fd, mine);
       throw e;
     } finally {
-      if (fd >= 0) try { fs.closeSync(fd); } catch { /* already failing */ }
+      if (fd >= 0) try { fs.closeSync(fd); } catch (error) { noted(error, 'closing a file'); /* already failing */ }
     }
   }
 }
@@ -95,10 +96,10 @@ function identityOf(at: string, claimed: fs.BigIntStats): 'same' | 'other' | 'un
  * cannot tell files apart, an empty file stays: the next save moves on to the next name.
  */
 function takeAway(at: string, fd: number, claimed: fs.BigIntStats | undefined): void {
-  if (fd >= 0) try { fs.ftruncateSync(fd, 0); } catch { /* the removal below is tried all the same */ }
+  if (fd >= 0) try { fs.ftruncateSync(fd, 0); } catch (error) { noted(error, 'truncating a file'); /* the removal below is tried all the same */ }
   try {
     if (claimed && identityOf(at, claimed) === 'same') fs.rmSync(at);
-  } catch { /* the share is gone: the next save finds the name taken and moves on */ }
+  } catch (error) { noted(error, 'removing a claimed file'); /* the share is gone: the next save finds the name taken and moves on */ }
 }
 type LogSave = { status: 'written'; archive: string } | { status: 'later'; by?: string };
 
@@ -164,7 +165,7 @@ function workingFile(prefix: string, name: string): WorkingFile | undefined {
  * stamps the file, not this PC's, which may differ from it by minutes. True when the log is back.
  */
 export function restoreAside(folder: string, file: string): boolean {
-  try { return putBack(folder, file); } catch { return false; }   // another PC may remove its aside file between the steps: nothing to put back then
+  try { return putBack(folder, file); } catch (error) { noted(error, 'putting a file back'); return false; }   // another PC may remove its aside file between the steps: nothing to put back then
 }
 /**
  * The time by the folder's own clock: the change time of an empty file made there and taken away again, or null when none can
@@ -172,18 +173,18 @@ export function restoreAside(folder: string, file: string): boolean {
  */
 function folderNow(folder: string, file: string): number | null {
   const probe = path.join(folder, `${workingId(file)}.tmp`);
-  try { fs.writeFileSync(probe, new Uint8Array(0), { flag: 'wx' }); return fs.statSync(probe).ctimeMs; } catch { return null; } finally { tidy(probe); }
+  try { fs.writeFileSync(probe, new Uint8Array(0), { flag: 'wx' }); return fs.statSync(probe).ctimeMs; } catch (error) { noted(error, 'probing the folder clock'); return null; } finally { tidy(probe); }
 }
 function putBack(folder: string, file: string): boolean {
   const at = path.join(folder, file); if (fs.existsSync(at)) return false;
   const prefix = workingPrefix(file);
-  let names: string[]; try { names = fs.readdirSync(folder); } catch { return false; }
+  let names: string[]; try { names = fs.readdirSync(folder); } catch (error) { noted(error, 'listing the folder'); return false; }
   const left = names.filter((name) => workingFile(prefix, name)?.kind === 'old')
     .map((n) => ({ n, t: fs.statSync(path.join(folder, n)).ctimeMs })).sort((a, b) => b.t - a.t);   // ctime: when it was moved aside
   const old = left[0]; if (!old) return false;
   const now = folderNow(folder, file);
   if (now === null || now - old.t < RETAINED_EDIT_AGE) return false;
-  try { fs.renameSync(path.join(folder, old.n), at); return true; } catch { return false; }
+  try { fs.renameSync(path.join(folder, old.n), at); return true; } catch (error) { noted(error, 'renaming a leftover'); return false; }
 }
 
 /**
@@ -198,7 +199,7 @@ function tidyLeftovers(folder: string, file: string, archive: string, now: numbe
   const ext = path.extname(file);
   const prefix = workingPrefix(file);
   if (!fs.existsSync(path.join(folder, file))) return;
-  let names: string[]; try { names = fs.readdirSync(folder); } catch { return; }
+  let names: string[]; try { names = fs.readdirSync(folder); } catch (error) { noted(error, 'listing the folder'); return; }
   // the leftovers first, by size and hash, so the archive is walked once and only files of a leftover's size are read
   const left: { name: string; file: string; work: WorkingFile; size: number; hash: string }[] = [];
   for (const name of names) {
@@ -209,7 +210,7 @@ function tidyLeftovers(folder: string, file: string, archive: string, now: numbe
       if (now - fs.statSync(file).ctimeMs < RETAINED_EDIT_AGE) continue;
       const bytes = fs.readFileSync(file);
       left.push({ name, file, work, size: bytes.length, hash: sha256(bytes) });
-    } catch { /* still held, or gone meanwhile: the next save tries again */ }
+    } catch (error) { noted(error, 'reading a leftover'); /* still held, or gone meanwhile: the next save tries again */ }
   }
   if (!left.length) return;
   const active = path.join(folder, file);
@@ -225,7 +226,7 @@ function tidyLeftovers(folder: string, file: string, archive: string, now: numbe
   }
 }
 /** removes a working file, leaving it for the next save's tidyLeftovers when another program holds it: the save itself is done */
-const tidy = (f: string) => { try { fs.rmSync(f, { force: true }); } catch { /* left for the next save */ } };
+const tidy = (f: string) => { try { fs.rmSync(f, { force: true }); } catch (error) { noted(error, 'removing a temporary file'); /* left for the next save */ } };
 
 /**
  * an edit kept aside: the file in the log's folder, its bytes' hash, and the archive file (full path) it was made
@@ -250,7 +251,8 @@ function archiveCopies(archive: string | undefined, ext: string): Map<string, Ar
   let entries: string[];
   try {
     entries = fs.readdirSync(archive);
-  } catch {
+  } catch (error) {
+    noted(error, 'listing the archive');
     return copies;   // an archive that vanished holds no copies
   }
   for (const entry of entries) {
@@ -259,7 +261,7 @@ function archiveCopies(archive: string | undefined, ext: string): Map<string, Ar
       const file = path.join(archive, entry);
       const stat = fs.statSync(file);
       if (stat.isFile()) copies.set(sha256(Buffer.from(entry)), { name: entry, file, size: stat.size });
-    } catch { /* gone meanwhile */ }
+    } catch (error) { noted(error, 'reading an archived copy'); /* gone meanwhile */ }
   }
   return copies;
 }
@@ -267,7 +269,8 @@ function archiveCopies(archive: string | undefined, ext: string): Map<string, Ar
 function archiveHash(copy: ArchiveCopy): string {
   try {
     copy.hash ??= sha256(fs.readFileSync(copy.file));
-  } catch {
+  } catch (error) {
+    noted(error, 'hashing an archived copy');
     copy.hash = '';
   }
   return copy.hash;
@@ -310,7 +313,7 @@ const sameKind = (ext: string, b: Uint8Array) => {
   const zip = b[0] === 0x50 && b[1] === 0x4b, ole = b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0; const e = ext.toLowerCase();
   if (e === '.xls') return ole; if (e === '.csv') return !zip && !ole; if (!zip) return false;
   // only a package that shows it is the other kind is another log's: a damaged one (cut short) is still this log's to file
-  try { const z = readZip(b); return e === '.ods' ? partText(z, '[Content_Types].xml') === null : partText(z, 'mimetype') === null; } catch { return true; }
+  try { const z = readZip(b); return e === '.ods' ? partText(z, '[Content_Types].xml') === null : partText(z, 'mimetype') === null; } catch (error) { noted(error, 'reading the file as a zip'); return true; }
 };
 /**
  * The edits a save kept aside under its working name because the archive did not take a copy of them: a version of
@@ -331,7 +334,8 @@ export function keptEdits(
       const work = keptWork(prefix, name);
       return work ? [{ name, work }] : [];
     });
-  } catch {
+  } catch (error) {
+    noted(error, 'listing the kept edits');
     return [];
   }
   if (!names.length) return [];
@@ -355,7 +359,7 @@ export function keptEdits(
       if (work.kind === 'old' && ownsArchivedEdit(copies, n, work, bytes.length, hash)) continue;
       const foundBase = base && archiveHash(base) === work.baseHash ? { file: base.file, hash: work.baseHash } : null;
       out.push({ name: n, hash, base: foundBase, t: ctimeMs });
-    } catch { /* held, or gone meanwhile: the next update looks again */ }
+    } catch (error) { noted(error, 'reading a kept edit'); /* held, or gone meanwhile: the next update looks again */ }
   }
   return out.sort((x, y) => x.t - y.t).map(({ t: _, ...k }) => k);
 }
@@ -390,8 +394,8 @@ export function settleKept(folder: string, file: string, kept: { name: string; h
         }
         fs.rmSync(f);
         gone.push(k.name);
-      } catch { if (k.name.endsWith('.old')) fs.renameSync(f, path.join(folder, `${k.name.slice(0, -4)}.${k.left ? 'left' : 'kept'}`)); }   // not merged again; filed later
-    } catch { /* not even renamed: it stays as it is, and the next update merges it again */ }
+      } catch (error) { noted(error, 'filing a kept edit'); if (k.name.endsWith('.old')) fs.renameSync(f, path.join(folder, `${k.name.slice(0, -4)}.${k.left ? 'left' : 'kept'}`)); }   // not merged again; filed later
+    } catch (error) { noted(error, 'moving a kept edit aside'); /* not even renamed: it stays as it is, and the next update merges it again */ }
   }
   return gone;
 }
@@ -422,7 +426,7 @@ export function saveLog(o: { folder: string; file: string; bytes: Uint8Array; wa
   };
   try {
     fs.writeFileSync(tmp, o.bytes, { flag: 'wx' });
-    try { tidyLeftovers(o.folder, o.file, dir, fs.statSync(tmp).ctimeMs); } catch { /* tidying never fails a save */ }
+    try { tidyLeftovers(o.folder, o.file, dir, fs.statSync(tmp).ctimeMs); } catch (error) { noted(error, 'tidying leftovers'); /* tidying never fails a save */ }
     const old = new Uint8Array(fs.readFileSync(at));                                   // the version being replaced, as it is
     archive = create(dir, `${fit(stem, ` ${stamp(o.at)}${ext}`)} ${stamp(o.at)}`, ext, old);
     const baseHash = sha256(old);

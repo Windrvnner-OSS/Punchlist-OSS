@@ -16,6 +16,7 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { resultValue } from '../../src/domain/result';
 import { emptyDeal, make } from '../app/dealKit';
 import { deferred } from '../fixtures/deferred';
+import { noted } from '../../src/ports/errorNotes';
 
 let root: string;
 let fixture: string;
@@ -439,7 +440,7 @@ test('the host starts the worker with the models folder beside the program', asy
   const settings = { meaningSearch: true, meaningModel: 'small' } as const;
   const search = hostMeaning(path.join(root, 'bundled-local'), settings, root, spawn)!;
   searches.push(search);
-  await search.needs('deal', 'doc').catch(() => undefined);
+  await search.needs('deal', 'doc').catch((error) => noted(error, 'a failure this test lets happen'));
   expect(bundledMeaningModels(root)).toBe(path.join(root, 'meaning-models'));
   expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ modelPath: path.join(root, 'meaning-models') }));
 });

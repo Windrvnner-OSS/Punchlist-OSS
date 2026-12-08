@@ -6,6 +6,7 @@ import { SERVICE } from '../control';
 import { commentLine } from './commentLines';
 import type { Converter } from './convert';
 import { COMMENT_WORKBOOK, sheetComments } from './sheetComments';
+import { expected } from '../domain/errors';
 
 type DocumentFile = { name: string; bytes: Uint8Array };
 
@@ -44,8 +45,9 @@ export async function storable(file: DocumentFile, convert?: Converter): Promise
   }
   try {
     new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    throw new Error(`${SERVICE} cannot read ${file.name}: only PDFs, text and spreadsheets`);
+  } catch (error) {
+    expected(error, 'ERR_ENCODING_INVALID_ENCODED_DATA');
+    throw new Error(`${SERVICE} cannot read ${file.name}: only PDFs, text and spreadsheets`, { cause: error });
   }
   return { bytes, type: 'text/plain' };
 }

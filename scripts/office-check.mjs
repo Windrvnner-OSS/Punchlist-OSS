@@ -71,7 +71,7 @@ export function usableOffice(soffice = SOFFICE) {
   try {
     return { soffice, version: checkOffice(soffice) };
   } catch (error) {
-    throw new Error(`LibreOffice ${soffice} cannot convert spreadsheets: ${error.message}`);
+    throw new Error(`LibreOffice ${soffice} cannot convert spreadsheets: ${error.message}`, { cause: error });
   }
 }
 

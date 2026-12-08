@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { control } from '../control';
+import { errorChainText } from '../domain/result';
 import type { UsageEntry, UsageFilter, UsageLine, UsageRun, UsageWriteFailure } from '../ports/usage';
 import type { ModelService, TokenUse } from './service';
 import { addToTally } from './usageCount';
@@ -31,9 +32,9 @@ export function usageRecorder(o: { local?: Folder; usage?: (entry: UsageRun) => 
     const entry: UsageRun = { run, ...(dealId ? { dealId } : {}), at: o.clock(), calls };
     try {
       o.usage(entry);
-    } catch {
+    } catch (error) {
       // Keep paid calls visible without failing the work or counting a possibly written line twice.
-      unsaved.push({ error: 'Could not save usage log entry', entry });
+      unsaved.push({ error: `Could not save usage log entry: ${errorChainText(error)}`, entry });
     }
   }
 
