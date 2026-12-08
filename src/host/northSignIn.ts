@@ -1,7 +1,10 @@
 import type { Credential } from '../backend/signInToken';
+import { expected } from '../domain/errors';
 import { accessToken, accountAccessError } from './accessToken';
 import { RefreshUnavailable, type AccountFlow } from './accountHost';
-import { authorize, exchange, nonce, refusalCode, refreshSignal, takeTurn, type BrowserSignIn } from './oauth';
+import {
+  authorize, exchange, nonce, refusalCode, refreshSignal, refusedRequest, takeTurn, type BrowserSignIn,
+} from './oauth';
 
 interface NorthOptions {
   origin: string;
@@ -17,8 +20,17 @@ interface Tokens {
 }
 
 function parsed(raw: string): Tokens | undefined {
-  try { return JSON.parse(raw) as Tokens; } catch { return undefined; }
+  try {
+    return JSON.parse(raw) as Tokens;
+  } catch (error) {
+    // a reply that is not JSON (a proxy's page) has no token fields; its text is kept in the refusal
+    expected(error, SyntaxError);
+    return undefined;
+  }
 }
+
+const rotatedToken = (tokens: Tokens) =>
+  (typeof tokens.refresh_token === 'string' && tokens.refresh_token ? tokens.refresh_token : undefined);
 
 /** North uses a registered public client. Refresh tokens rotate and live only in this host. */
 export function northSignIn(options: NorthOptions): AccountFlow {
@@ -35,30 +47,37 @@ export function northSignIn(options: NorthOptions): AccountFlow {
     const renewing = fields.grant_type === 'refresh_token';
     const interrupted = (error?: unknown) => {
       caller.throwIfAborted();
-      if (renewing) throw new RefreshUnavailable();
+      if (renewing) throw new RefreshUnavailable(error);
       signal.throwIfAborted();
       throw error;
     };
     const reply = await exchange(go, tokenUrl, signal, { ...fields, client_id: clientId }).catch(interrupted);
-    if (renewing && reply.status >= 500) throw new RefreshUnavailable();
+    if (renewing && reply.status >= 500) {
+      throw new RefreshUnavailable(refusedRequest('The account sign-in service answered', reply.status, undefined));
+    }
     // A body that cannot be read is an outage on a renewal, not an unreadable reply to ignore.
     const raw = await reply.text().catch((error: unknown) => (renewing || signal.aborted ? interrupted(error) : ''));
     if (signal.aborted) interrupted();
     const body = parsed(raw);
-    if (!reply.ok) {
-      if (renewing && refusalCode(body) === 'invalid_grant') {
-        refreshToken = undefined;
-        return undefined;
-      }
-      throw new Error('The account sign-in refused the token request.');
-    }
+    if (!reply.ok) return refused(reply.status, raw, fields, renewing && refusalCode(body) === 'invalid_grant');
     // A renewal that succeeds without a token is an unusable reply, retried like an outage.
-    if (renewing && !body?.access_token) throw new RefreshUnavailable();
+    if (renewing && !body?.access_token) {
+      throw new RefreshUnavailable(new Error('The renewal reply had no access token'));
+    }
     // The latest refresh token is kept; a reply that returns none leaves the one just used in place.
     const tokens: Tokens = body ?? {};
-    const rotated = typeof tokens.refresh_token === 'string' && tokens.refresh_token ? tokens.refresh_token : undefined;
-    refreshToken = rotated ?? (renewing ? fields.refresh_token : undefined);
+    refreshToken = rotatedToken(tokens) ?? (renewing ? fields.refresh_token : undefined);
     return accessToken(tokens, { bearer: 'optional', jwtExpiryFallback: true, error: accountAccessError });
+  }
+
+  /** A refused token request: a spent refresh token starts a new sign-in; any other refusal says what it said. */
+  function refused(status: number, raw: string, fields: Record<string, string>, spent: boolean): undefined {
+    if (spent) {
+      refreshToken = undefined;
+      return undefined;
+    }
+    const sent = [fields.code, fields.code_verifier, fields.refresh_token];
+    throw refusedRequest('The account sign-in refused the token request', status, raw, sent);
   }
 
   async function signIn(io: BrowserSignIn): Promise<Credential> {

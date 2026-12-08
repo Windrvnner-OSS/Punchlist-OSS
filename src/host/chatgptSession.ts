@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { replaceFile } from '../backend/temporaryFile.mjs';
+import { noted } from '../ports/errorNotes';
 
 export interface ChatgptSession {
   /** `urn:uuid:` id of this PC's registration, chosen before the first sign-in and never changed */
@@ -55,7 +56,9 @@ function readSessionFile(file: string): ChatgptSession | undefined {
     if (typeof saved.hostId !== 'string' || !saved.hostId) return undefined;
     if (clientId === null || refreshToken === null) return undefined;
     return { hostId: saved.hostId, ...(clientId ? { clientId } : {}), ...(refreshToken ? { refreshToken } : {}) };
-  } catch {
+  } catch (error) {
+    // no saved file is a first run; a file that cannot be read or parsed is recorded
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') noted(error, 'The saved sign-in file could not be read');
     return undefined;
   }
 }

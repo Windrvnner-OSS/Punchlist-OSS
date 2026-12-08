@@ -179,7 +179,9 @@ describe('a saved account sign-in', () => {
     const signin = hostSignIn({ holder, account, apiKey: true, validate });
     store.fail = true;
     const pasted = await signin.paste('sk-key');
-    expect(pasted).toMatchObject({ ok: false, error: { message: 'The saved sign-in could not be replaced.' } });
+    expect(pasted).toMatchObject({
+      ok: false, error: { message: expect.stringContaining('The saved sign-in could not be replaced: ') },
+    });
     expect(holder.signedIn()).toBe(false);
   });
 
