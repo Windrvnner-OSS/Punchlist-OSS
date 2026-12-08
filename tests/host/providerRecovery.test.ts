@@ -9,7 +9,7 @@ import { ok, resultValue } from '../../src/domain/result';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
-import { fixture, processTimeout } from './hostLifecycleHarness';
+import { fixture, processTimeout, waitedTestTimeout } from './hostLifecycleHarness';
 
 const PDF = Buffer.from('%PDF-1.7\nsource for this answer');
 const MODEL = 'https://model.example.test';
@@ -197,4 +197,4 @@ it.each(waitEnds)('a refused provider call admitted by the host ends on %s', asy
     signin.close();
     await host.close();
   }
-});
+}, waitedTestTimeout);

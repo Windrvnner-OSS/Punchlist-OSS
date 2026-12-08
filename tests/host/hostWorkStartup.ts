@@ -13,7 +13,7 @@ import { startHost, type RunningHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import type { DocumentService } from '../../src/ports';
 import { pdf } from '../backend/docsKit';
-import { base, fakeTime, fixture, gate, processTimeout, seed } from './hostLifecycleHarness';
+import { base, fakeTime, fixture, gate, processTimeout, seed, waitedTestTimeout } from './hostLifecycleHarness';
 
 async function seedIndexing(options: ReturnType<typeof fixture>, room: string, unknown: string) {
   const backend = composeBackend(options.backendOptions(options.folder));
@@ -121,7 +121,7 @@ test('unattached host finishes indexing and discovers moved and new documents', 
     lookup.resolve();
     await host?.close();
   }
-}, processTimeout);
+}, waitedTestTimeout);
 
 test('unattended registration waits for a successful boot retry and starts once', async () => {
   const options = fixture();

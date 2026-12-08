@@ -8,7 +8,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
-import { fixture, processTimeout, seed } from './hostLifecycleHarness';
+import { fixture, processTimeout, seed, waitedTestTimeout } from './hostLifecycleHarness';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -31,8 +31,9 @@ function northStandIn(holder: { get(): Promise<string> }) {
   return service;
 }
 
-// A slow disk (Windows flushes of up to 1.9 s, #131) can hold the host's sign-in past a 6 s wait.
-const READY_WAIT_MS = 15_000;
+// A slow disk (Windows flushes of up to 1.9 s, #131) can hold the host's sign-in past a short wait, so it gets the
+// shared deadline; the tests' own deadline is above it.
+const READY_WAIT_MS = processTimeout;
 
 async function waitFor(check: () => boolean, ms = READY_WAIT_MS) {
   for (const start = Date.now(); !check() && Date.now() - start < ms;) await new Promise((r) => setTimeout(r, 25));
@@ -57,7 +58,7 @@ test('a host with a saved folder and nobody signed in starts, and a sign-in brin
   expect(store.get().models).toEqual([]);
   resultValue(await signin.paste('a-key'));
   expect(await waitFor(() => store.get().models.length > 0)).toBe(true);
-}, processTimeout);
+}, waitedTestTimeout);
 
 test('a write is refused before sign-in and while the session reloads, then goes through', async () => {
   const options = fixture();
@@ -93,7 +94,7 @@ test('a write is refused before sign-in and while the session reloads, then goes
   release();
   expect(await waitFor(() => store.get().models.length > 0 && store.readOnly() === null)).toBe(true);
   expect((await create()).ok).toBe(true);
-}, processTimeout);
+}, waitedTestTimeout);
 
 test('a saved sign-in being renewed counts as signed in for the session load, so it waits for the renewal', () => {
   const holder = tokenHolder({ waitMs: 0 });

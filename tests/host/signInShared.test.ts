@@ -9,6 +9,7 @@ import { buildHostFixture } from './buildHostFixture';
 import { replaceFixtureSource } from './fixtureSource';
 import {
   base, cleanFixture, fixture, fixtureConnector, instrumentHostLifecycle, processHost, processTimeout, seed,
+  waitedTestTimeout,
 } from './hostLifecycleHarness';
 
 const canary = 'sk-test-CANARY';
@@ -141,7 +142,7 @@ test('the socket sets the model and switches to another Punchlist folder', async
     }, { timeout: processTimeout });
     expect(await dispatch({ name: 'Model', input: {} })).toMatchObject(action({ using: 'thorough' }));
   });
-}, processTimeout);
+}, waitedTestTimeout);
 
 test.each(['login', 'disconnect', 'shutdown'] as const)('a refused socket request waits until %s', async (end) => {
   const options = fixture();
@@ -180,4 +181,4 @@ test.each(['login', 'disconnect', 'shutdown'] as const)('a refused socket reques
       await caller.close();
     }
   });
-}, processTimeout);
+}, waitedTestTimeout);

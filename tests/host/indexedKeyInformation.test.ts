@@ -14,7 +14,7 @@ import { fail, ok, resultValue } from '../../src/domain/result';
 import { createFolderRuntime, hostServices, type FolderRuntime } from '../../src/host/runtime';
 import { MemoryLocal } from '../adapters/local';
 import { gate } from '../fixtures/gate';
-import { processTimeout } from './hostLifecycleHarness';
+import { processTimeout, waitedTestTimeout } from './hostLifecycleHarness';
 
 async function lookupWithTarget(backend: Backend, dealId: string) {
   const [doc] = resultValue(await backend.docs.list!(dealId));
@@ -118,4 +118,4 @@ it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) =
     await runtime.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
-}, 60_000);
+}, waitedTestTimeout);
