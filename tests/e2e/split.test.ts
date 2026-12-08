@@ -684,6 +684,25 @@ describe('two PCs share a deal\'s checks', () => {
     } finally { await p.close(); }
   }, 60000);
 
+  it('11a2. two commands on one PC wait on a round that ends for an older one: both follow it and get its summary', async () => {
+    const p = await pair({ items: 40, scriptA: { delay: 40 }, scriptB: { delay: 40 } });
+    try {
+      val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
+      p.net.pause('both');
+      const a1 = p.A.backend.ai.checkAll!({ dealId: p.dealId });
+      const a2 = p.A.backend.ai.checkAll!({ dealId: p.dealId });
+      const b = p.B.backend.ai.checkAll!({ dealId: p.dealId });
+      const wroteQuickRound = (dir: string) => logOf(dir, p.dealId).some((l) => l.plan?.kind === 'quick');
+      await until('both PCs to have written a check round', () => wroteQuickRound(p.sync.A) && wroteQuickRound(p.sync.B), 20000);
+      p.net.resume();
+      const [r1, r2, rb] = (await Promise.all([a1, a2, b])).map((r) => val(r)); await allEnded(p);
+      expect(r1).toEqual(rb);
+      expect(r2).toEqual(rb);
+      const quick = [...roundsOf(p.sync.A, p.dealId).values()].filter((r) => r.def.kind === 'quick');
+      expect(quick.map((r) => r.end?.kind).sort()).toEqual(['abandoned', 'done']);
+    } finally { await p.close(); }
+  }, 60000);
+
   it('11c. a document both PCs have, arriving while a round runs: when the round ends both go to follow it, and one round does, each finding once', async () => {
     const p = await pair({ items: 30, scriptA: { delay: 40, finding: (n) => n === 4 }, scriptB: { delay: 40, finding: (n) => n === 4 } });
     try {

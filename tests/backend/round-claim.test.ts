@@ -202,6 +202,56 @@ it('drops a held batch when the PC wakes between reading the round and claiming 
   }
 });
 
+it('a chain of yields ends in the oldest live round, each step written once (#2009)', async () => {
+  const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
+  const { close, log, mayClaim, mayReturn, plan, read, say, time } = batch;
+  try {
+    await read.promise;
+    const MIDDLE = 'r_AB';
+    const OLDEST = 'r_AA';
+    say(PEER, { plan: plan(MIDDLE, PEER) });
+    say(PEER, { member: { round: MIDDLE, pc: PEER, epoch: 1, ok: true } });
+    // the middle round's one piece is claimed by its starter, so this PC watches it and does not finish it
+    say(PEER, { claim: { keys: [`${MIDDLE}:block:check:0`], pc: PEER, until: '2099-01-01T00:00:00.000Z' } });
+    await vi.advanceTimersByTimeAsync(WATCH * 3);
+    mayClaim.resolve(true);
+    mayReturn.resolve();
+    await vi.advanceTimersByTimeAsync(WATCH * 3);
+    expect(log().some((line) => line.member?.round === MIDDLE && line.pc === OFFICE)).toBe(true);
+    // the middle round's starter goes quiet; a third PC is live in an older round
+    time.now += LAPSE + 1;
+    const at = new Date(time.now).toISOString();
+    say('third', { plan: plan(OLDEST, 'third'), at } as never);
+    say('third', { member: { round: OLDEST, pc: 'third', epoch: 1, ok: true }, at } as never);
+    await vi.advanceTimersByTimeAsync(WATCH * 6);
+    const yields = log().filter((line) => line.pc === OFFICE && line.abandoned?.to);
+    expect(yields.map((line) => line.abandoned)).toEqual([
+      { round: SOURCE, to: MIDDLE },
+      { round: MIDDLE, to: OLDEST },
+    ]);
+    expect(log().some((line) => line.member?.round === OLDEST && line.pc === OFFICE)).toBe(true);
+  } finally {
+    await close();
+  }
+});
+
+it('writes nothing for a round another PC ended while the batch was out, before its watcher noticed (#2009)', async () => {
+  const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
+  const { claimed, close, item, log, mayClaim, mayReturn, read, say } = batch;
+  try {
+    await read.promise;
+    mayClaim.resolve(true);
+    await claimed.promise;
+    // another PC ends the round while the batch is out; no watcher tick has run since
+    say(PEER, { abandoned: { round: SOURCE } });
+    mayReturn.resolve();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(log().filter((line) => line.pc === OFFICE && line.item === item.id && line.round === SOURCE)).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
 it('ends its round for an older round of the same kind; the first pass goes on there (#2009)', async () => {
   const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
   const { close, log, plan, read, say } = batch;

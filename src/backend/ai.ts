@@ -5230,6 +5230,11 @@ export function nodeAi(o: AiOptions) {
     if (nowMs() - took.lastRenew > T.lapse) { took.epoch++; took.rejoin = true; }
     if (took.epoch !== epoch) throw STALE;
   }
+  /** a round another PC has ended since the batch began writes nothing more, even before this PC's watcher has seen it */
+  async function roundStillOpen(dealId: string, roundId: string) {
+    const ended = (await lines(dealId)).some((l) => l.done?.round === roundId || l.abandoned?.round === roundId);
+    if (ended) throw STALE;
+  }
   /** say this PC is still in the round; after a gap longer than a lapse (it slept) that is a new epoch */
   async function renew(dealId: string, R: RoundState) {
     const st = mine.get(dealId);
@@ -5327,7 +5332,7 @@ export function nodeAi(o: AiOptions) {
         if (!x) {
           x = checkedRecords(await settled(() => open(dealId, R, foreground)));
         }
-        guards.set(dealId, async () => guard(dealId, st, epoch));
+        guards.set(dealId, async () => { guard(dealId, st, epoch); await roundStillOpen(dealId, roundId); });
         await runBatch(dealId, R, ts, x, facts);
         serviceAnswered(st);
       } catch (e) { if (e !== STALE) throw e; }
