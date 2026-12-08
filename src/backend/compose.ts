@@ -198,7 +198,8 @@ export function composeBackend(o: BackendOptions): Backend {
   const conversations = conversationLog({ shared, local, installId, user: () => person ?? o.user(), clock });
   indexedPass.start();
   // what a process that is gone left behind is removed in the background; the sweep never throws
-  void sweepAtStart({ ...o, installId, failures, clock });
+  const sweepEnds = new AbortController();   // also ends when this backend is closed
+  void sweepAtStart({ ...o, installId, failures, clock, stop: AbortSignal.any([stopping.signal, sweepEnds.signal]) });
   ai.watchDeals(); // a checklist round a PC left unfinished is picked up by another that has the deal open
 
   const backend: Backend = {
@@ -213,6 +214,7 @@ export function composeBackend(o: BackendOptions): Backend {
       await indexedPass.idle();
     },
     async close() {
+      sweepEnds.abort();
       indexedPass.close();
       conversations.close();
       await Promise.all([ai.close(), repo.close(), meaning?.close()]);

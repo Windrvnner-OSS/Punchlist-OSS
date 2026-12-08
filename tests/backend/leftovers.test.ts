@@ -152,6 +152,14 @@ describe('sweeping what a run that ended left behind', () => {
     expect(fs.readdirSync(here('deal'))).toHaveLength(3000);
   });
 
+  it('ends at the next entry once the host is stopping', async () => {
+    for (let i = 0; i < 20; i++) put(left(`doc-${i}.pdf`));
+    const stop = new AbortController();
+    stop.abort();
+    expect(await sweepLeftovers(root, { alive, stop: stop.signal })).toBe(0);
+    expect(fs.readdirSync(root)).toHaveLength(20);
+  });
+
   it('reads a missing folder as nothing to do', async () => {
     expect(await sweepLeftovers(here('nothing'), { alive })).toBe(0);
   });

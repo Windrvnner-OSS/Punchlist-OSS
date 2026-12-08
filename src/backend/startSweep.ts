@@ -13,6 +13,8 @@ export interface StartSweepOptions {
   installId: string;
   failures: FailureLog;
   clock: () => string;
+  /** the host is stopping: the sweep ends rather than keep walking */
+  stop: AbortSignal;
 }
 
 /**
@@ -51,7 +53,7 @@ export async function sweepAtStart(o: StartSweepOptions): Promise<void> {
     const folder = physical(place);
     if (inside(folder, skip[0]) && options?.owner === undefined) continue;
     try {
-      await sweepLeftovers(folder, { ...options, report: note });
+      await sweepLeftovers(folder, { ...options, stop: o.stop, report: note });
     } catch (error) {
       note(folder, error);
     }

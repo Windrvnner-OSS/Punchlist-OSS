@@ -19,6 +19,8 @@ export interface SweepOptions {
   alive?: (pid: number) => boolean;
   /** folders (and what is inside them) the sweep neither enters nor removes, such as the team folder */
   skip?: readonly string[];
+  /** the sweep ends at the next entry once this is aborted (a host that is stopping does not keep walking folders) */
+  stop?: AbortSignal;
   /** told of a leftover that could not be removed or checked, with the error as it came; the sweep goes on */
   report?: (path: string, error: unknown) => void;
 }
@@ -62,7 +64,10 @@ class Sweep {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') this.options.report?.(folder, error);
       return;
     }
-    for (const entry of entries) await this.look(path.join(folder, entry.name), entry, levels);
+    for (const entry of entries) {
+      if (this.options.stop?.aborted) return;
+      await this.look(path.join(folder, entry.name), entry, levels);
+    }
   }
 
   private async look(at: string, entry: fs.Dirent, levels: number): Promise<void> {
