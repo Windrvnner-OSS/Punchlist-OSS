@@ -978,7 +978,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function askPhrase(model: string, points: PhrasePoint[]) {
     const ids = points.map((x) => x.id);
-    const prompt = phrasePrompt(points.map(phrasePromptLine), points[0].id);
+    const prompt = phrasePrompt(points.map(phrasePromptLine));
     const unusable = phraseUnusable(ids);
     let raw = '';
     let cut = false;

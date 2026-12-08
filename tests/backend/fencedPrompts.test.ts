@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { asRecord } from '../../src/backend/documentData';
 import {
   priorResponses, remainingEvidencePrompt, spreadsheetLayoutPrompt, trackedChangesPrompt,
 } from '../../src/backend/fencedPrompts';
@@ -15,7 +16,7 @@ it('trims the one-line quotations of earlier questions and responses', () => {
     id: 'q_example', text: ' \tWhat\u00a0changed?\r\n', response: '\tCafé\r\nopened.  ', by: '', ai: false,
   }]);
 
-  expect(prompt).toContain('q_example: “What changed?”\nResponse to q_example: “Café opened.”');
+  expect(prompt).toContain(asRecord('q_example', '“What changed?”\nResponse: “Café opened.”'));
 });
 
 it('keeps the folded edge spaces of worksheet cells in the layout prompt', () => {

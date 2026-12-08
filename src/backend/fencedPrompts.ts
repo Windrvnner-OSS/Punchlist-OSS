@@ -114,7 +114,7 @@ export function highRiskInstructions(lines: string[]): string {
 }
 
 /** what one `phrase` call asks, each point named by its record id */
-export const phrasePrompt = (points: { id: string; text: string }[], firstId: string) => [
+export const phrasePrompt = (points: { id: string; text: string }[]) => [
   'These are unresolved points in the due diligence of a project-finance deal: checklist items no document'
     + ` settles yet ("gap"), and open findings ("finding"). ${ID_ON_MARKERS}`,
   asRecords(points),
@@ -122,7 +122,7 @@ export const phrasePrompt = (points: { id: string; text: string }[], firstId: st
   'Write one question for the counterparty for each point, asking plainly for the document or confirmation that'
     + ' would settle it. One or two sentences each, polite and specific, in the deal team\'s voice; keep every name'
     + ' and figure; say nothing about how the point was found. Give every point a question, with that point\'s id.',
-  `Reply as JSON: {"items": [{"id": "${firstId}", "text": "…"}]}`,
+  'Reply as JSON: {"items": [{"id": "<the id of a point>", "text": "…"}]}',
 ].join('\n');
 
 export function jsonRepairPrompt(raw: string, keys: string[], shape?: string): string {
@@ -170,16 +170,16 @@ type PriorResponse = { id: string; text: string; response: string; by: string; a
 export function priorResponses(earlier: PriorResponse[]): string {
   if (!earlier.length) return '';
   const shown = earlier.map((q) => {
-    const by = q.by ? `, submitted by ${q.by}` : '';
-    const response = `Response to ${q.id}${q.ai ? AI_DRAFTED : ''}: “${oneLine(q.response)}”`;
-    return `${q.id}${by}: “${oneLine(q.text)}”\n${response}`;
+    const by = q.by ? `submitted by ${q.by}: ` : '';
+    const response = `Response${q.ai ? AI_DRAFTED : ''}: “${oneLine(q.response)}”`;
+    return { id: q.id, text: `${by}“${oneLine(q.text)}”\n${response}` };
   });
   const use = 'If one of them answers this question as it is asked, name it in "reused": it is put in the draft '
     + 'word for word, credited to whoever asked it. Earlier responses are named only by their ids. Do not '
     + 'repeat or restate one in "text": write there only what the documents add, with [n] markers, or nothing. '
     + 'Use none that answers a different question, however alike the words.';
   return '\nResponses already given on this deal to questions that read like it:\n'
-    + `${asData(shown.join('\n'))}\n${use}`;
+    + `${ID_ON_MARKERS}\n${asRecords(shown)}\n${use}`;
 }
 
 export function findingAbout(title: string, body: string[]): string {
