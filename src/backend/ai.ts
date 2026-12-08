@@ -63,6 +63,7 @@ import {
 } from './signInToken';
 import { stopNotOutage, stoppedNow } from './stopped';
 import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
+import { serialPerKey } from './serialPerKey';
 import {
   carryLeave, holdsRound, leaveRound, markShared, runLeaving, stopWatching, type LeavePort, type RoundPart,
 } from './checkLeave';
@@ -5264,7 +5265,14 @@ export function nodeAi(o: AiOptions) {
     await say(dealId, { member: { round: R.def.id, pc: me, ...whoAmI(), epoch: st.epoch, ok: needs.every((id) => have.has(id)) } });
   }
   /** this PC in round R; `merged`: the round it was in has just been merged into R, which `R.ids` may not show yet */
-  async function join(dealId: string, R: RoundState, merged = false) {
+  /**
+   * This PC's part in a deal's round changes only inside this queue, one change at a time: a join, a watcher's tick
+   * and a leave never interleave across their reads and writes of the round log (#2009).
+   */
+  const membership = serialPerKey();
+  const join = (dealId: string, R: RoundState, merged = false) => membership(dealId, () => joinNow(dealId, R, merged));
+  const tick = (dealId: string) => membership(dealId, () => tickNow(dealId));
+  async function joinNow(dealId: string, R: RoundState, merged = false) {
     if (halted()) return;
     const st = mine.get(dealId);
     if (st && holdsRound(st, R.def.id, merged)) {
@@ -5388,7 +5396,7 @@ export function nodeAi(o: AiOptions) {
     return st.running;
   }
   /** The watcher: every few seconds, outside the lane. */
-  async function tick(dealId: string) {
+  async function tickNow(dealId: string) {
     const st = mine.get(dealId);
     if (!st || st.ticking || halted()) return;
     st.ticking = true;
@@ -5397,7 +5405,7 @@ export function nodeAi(o: AiOptions) {
       if (mine.get(dealId) !== st) return;   // this part was replaced or left while the read waited (#2009)
       if (R.end?.kind === 'merged') {
         const W = v.rounds.get(R.end.into);
-        if (W && !W.end) await join(dealId, W, true);
+        if (W && !W.end) await joinNow(dealId, W, true);
         else stopWatch(dealId);
         return;
       }
@@ -5410,7 +5418,7 @@ export function nodeAi(o: AiOptions) {
       if (W && (R.def.by === me || !ob.live(R.def.by, T.lapse))) {
         const extra = R.pieces.filter((p) => !W.pieces.some((q) => q.key === p.key));
         await say(dealId, { merged: { round: R.def.id, into: W.def.id, extra } });
-        await join(dealId, W, true);
+        await joinNow(dealId, W, true);
         return;
       }
       // a round no member that holds its documents can work, for a lapse, is abandoned
@@ -5855,7 +5863,7 @@ export function nodeAi(o: AiOptions) {
   };
   /** how a check its caller stopped leaves the round it began (checkLeave.ts, #2009) */
   const leaving: LeavePort<Mine> = {
-    look, say, othersIn, stopWatch, parts: mine, me, host: o.stopping, couldNot: COULD_NOT,
+    look, say, othersIn, stopWatch, parts: mine, me, host: o.stopping, couldNot: COULD_NOT, exclusive: membership,
   };
   /**
    * A person's check of everything. It joins an open round that serves it; behind a round of another kind it writes

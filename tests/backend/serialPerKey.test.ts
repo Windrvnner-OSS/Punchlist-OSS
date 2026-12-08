@@ -1,0 +1,33 @@
+// @vitest-environment node
+// #2009: the jobs for one key never overlap, a failed job does not block the next, and keys do not wait for each other.
+import { expect, it } from 'vitest';
+import { serialPerKey } from '../../src/backend/serialPerKey';
+
+const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+it('jobs for one key run one at a time, in the order asked for, however long each takes', async () => {
+  const serial = serialPerKey();
+  const events: string[] = [];
+  const job = (name: string, ms: number) => serial('d1', async () => {
+    events.push(`${name} start`);
+    await later(ms);
+    events.push(`${name} end`);
+  });
+  await Promise.all([job('a', 30), job('b', 1), job('c', 10)]);
+  expect(events).toEqual(['a start', 'a end', 'b start', 'b end', 'c start', 'c end']);
+});
+
+it('a job that throws is reported to its caller and the next job still runs', async () => {
+  const serial = serialPerKey();
+  const failed = serial('d1', async () => { throw new Error('write failed'); });
+  const next = serial('d1', async () => 'ran');
+  await expect(failed).rejects.toThrow('write failed');
+  expect(await next).toBe('ran');
+});
+
+it('another key does not wait for a slow job', async () => {
+  const serial = serialPerKey();
+  const slow = serial('d1', () => later(50));
+  expect(await serial('d2', async () => 'at once')).toBe('at once');
+  await slow;
+});

@@ -37,6 +37,8 @@ export interface LeavePort<S extends RoundPart> {
   host: AbortSignal | undefined;
   /** what a check that could not finish says */
   couldNot: string;
+  /** runs a change of the deal's membership one at a time with every other change of it (a join, a tick, a leave) */
+  exclusive<R>(dealId: string, go: () => Promise<R>): Promise<R>;
 }
 
 /** How a check runs once it has its round: how it has ended already, its share, then its wait for the round. */
@@ -179,12 +181,15 @@ export const stoppedByCaller = (host: AbortSignal | undefined): boolean =>
 export async function leaveStoppedRound<S extends RoundPart>(port: LeavePort<S>, dealId: string, st: S): Promise<void> {
   const at = latestOf(st);
   if (!stoppedByCaller(port.host) || !mayLeave(at) || port.parts.get(dealId) !== at) return;
-  at.left = true;
-  const { v } = await port.look(dealId);
-  const R = v.rounds.get(at.round);
-  if (R && !R.end) await leaveRound(port, dealId, R, at);
-  // a merge the log records is followed by the watcher, which carries the left mark to the kept round
-  else if (R?.end?.kind !== 'merged') port.stopWatch(dealId, at);
+  at.left = true;   // at once, so no batch starts after the stop; the rest waits for its turn among the changes
+  await port.exclusive(dealId, async () => {
+    if (port.parts.get(dealId) !== at) return;
+    const { v } = await port.look(dealId);
+    const R = v.rounds.get(at.round);
+    if (R && !R.end) await leaveRound(port, dealId, R, at);
+    // a merge the log records is followed by the watcher, which carries the left mark to the kept round
+    else if (R?.end?.kind !== 'merged') port.stopWatch(dealId, at);
+  });
 }
 
 /**

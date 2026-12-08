@@ -101,6 +101,7 @@ function leavePort(st: RoundPart, ended: boolean | 'merged' = false) {
     me: 'office',
     host: undefined,
     couldNot: 'The check could not finish',
+    exclusive: (_dealId, go) => go(),
   };
   return { port, said, state };
 }
