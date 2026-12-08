@@ -6,6 +6,7 @@
  */
 import { z } from 'zod';
 import { control } from '../control';
+import { expected } from '../domain/errors';
 import { fail, ok, type Result } from '../domain/result';
 import type { FailureLine, FailureLog } from '../ports/failures';
 import { numberedLog, type NumberedFolder } from './numberedLog';
@@ -51,7 +52,10 @@ function readLine(raw: string, name: string, index: number): FailureLine {
   try {
     const parsed = lineSchema.safeParse(JSON.parse(raw));
     if (parsed.success) return parsed.data;
-  } catch { /* a damaged line does not cost the other lines in the file */ }
+  } catch (error) {
+    // a damaged line does not cost the other lines in the file: it is returned as it is
+    expected(error, SyntaxError);
+  }
   return { at: '', what: 'damaged failure log line', id: `${name}:${index + 1}`, cause: raw };
 }
 
