@@ -192,7 +192,10 @@ test('a missing folder, a non-folder or missing Office is refused without launch
   expect(install.places().sharedPath).toBe(shared);
 }, processTimeout);
 
-test.each(['version', 'install ID'])('incompatible live peer blocks another start (%s)', async (field) => {
+test.each([
+  ['version', 'Incompatible socket wire version'],
+  ['install ID', 'Incompatible install identity'],
+])('incompatible live peer blocks another start and the refusal says why (%s)', async (field, reason) => {
   const spawn = observeLaunch();
   const { install, endpoint } = await fixture();
   const listener = await listenLocal(endpoint, (peer) => {
@@ -207,7 +210,9 @@ test.each(['version', 'install ID'])('incompatible live peer blocks another star
     void writeFrame(peer, hello).catch(() => peer.destroy());
   });
   try {
-    expect(await enabled(install)).toMatchObject(unavailable);
+    const refused = await enabled(install);
+    expect(refused).toMatchObject(unavailable);
+    expect(JSON.stringify(refused)).toContain(reason);
     expect(spawn).not.toHaveBeenCalled();
   } finally {
     await listener.close();
@@ -464,10 +469,8 @@ test('an incompatible bootstrap stops the child it launched', async () => {
   badBootstrap = true;
   expect(await enabled(install)).toMatchObject(unavailable);
   expect(children[0].connected).toBe(false);
-  await vi.waitFor(
-    () => expect(children[0].signalCode ?? children[0].exitCode).not.toBeNull(),
-    { timeout: processTimeout },
-  );
+  await reap(children[0]);
+  expect(children[0].signalCode ?? children[0].exitCode).not.toBeNull();
   badBootstrap = false;
   await resultValue(await enabled(install)).close();
   expect(spawn).toHaveBeenCalledTimes(2);
