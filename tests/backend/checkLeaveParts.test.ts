@@ -3,7 +3,7 @@
 // this PC in it, is left; a merge carries that on to the kept round; only the caller's stop counts, never the host's.
 import { expect, it } from 'vitest';
 import {
-  carryLeave, latestOf, leaveRound, leaveStoppedRound, mayLeave, runLeaving, stoppedByCaller,
+  carryLeave, failedOnLeave, latestOf, leaveRound, leaveStoppedRound, mayLeave, runLeaving, stoppedByCaller,
   type LeavePort, type RoundPart,
 } from '../../src/backend/checkLeave';
 import { ok } from '../../src/domain/result';
@@ -80,6 +80,8 @@ function leavePort(st: RoundPart, ended: boolean | 'merged' = false) {
     afterLeft: undefined as RoundPart | undefined,
     /** a member line another PC writes while the `left` line is written */
     joinedDuringLeft: undefined as RLine | undefined,
+    /** a merge line another PC writes while the `left` line is written */
+    mergedDuringLeft: undefined as RLine | undefined,
   };
   const port: LeavePort<RoundPart> = {
     look: async () => {
@@ -89,6 +91,7 @@ function leavePort(st: RoundPart, ended: boolean | 'merged' = false) {
     say: async (_dealId, line) => {
       said.push(line);
       if ('left' in line && state.joinedDuringLeft) lines.push(state.joinedDuringLeft);
+      if ('left' in line && state.mergedDuringLeft) lines.push(state.mergedDuringLeft);
       if ('left' in line && state.afterLeft) state.current = state.afterLeft;
     },
     othersIn: (_dealId, R) => [...R.members.keys()].some((pc) => pc !== 'office' && !R.left.has(pc)),
@@ -195,5 +198,21 @@ it('a round the log records as merged is left to the watcher, which follows it: 
   await callerStopped(() => leaveStoppedRound(port, 'd1', st));
   expect(st.left).toBe(true);
   expect(said).toEqual([]);
+  expect(state.stopped).toEqual([]);
+});
+
+it('a failed share is kept when another check replaced the left membership in the same round', async () => {
+  const st = part({ began: true, left: true, merged: { st: part(), epoch: 2 } });
+  const failed = new Error('The model service is down');
+  const result = failedOnLeave(st, { failed, withStop: true }, 'The check could not finish');
+  expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining('model service is down') } });
+});
+
+it('a merge recorded while the left line is written is followed by the watcher: the part stays', async () => {
+  const st = part({ began: true });
+  const { port, said, state } = leavePort(st);
+  state.mergedDuringLeft = { merged: { round: 'r_1', into: 'r_0', extra: [] } } as unknown as RLine;
+  await callerStopped(() => leaveStoppedRound(port, 'd1', st));
+  expect(said).toEqual([{ left: { round: 'r_1', pc: 'office' } }]);
   expect(state.stopped).toEqual([]);
 });

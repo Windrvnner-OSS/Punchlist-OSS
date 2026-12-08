@@ -114,6 +114,12 @@ export function latestOf<S extends RoundPart>(st: S): S {
   return at as S;
 }
 
+/** Whether any part from `st` through its merges and replacements was left: the check left its round. */
+function leftAlong(st: RoundPart): boolean {
+  for (let at: RoundPart | undefined = st; at; at = at.merged?.st) if (at.left) return true;
+  return false;
+}
+
 /** Whether a stopped check may leave this part's round: it began the round, and nobody else on this PC is in it. */
 export const mayLeave = (st: RoundPart): boolean => st.began && !st.shared;
 
@@ -153,7 +159,8 @@ export async function leaveRound<S extends RoundPart>(
   const now = v.rounds.get(R.def.id);
   const open = !!now && !now.end && port.parts.get(dealId) === st;
   if (open && !port.othersIn(dealId, now, fresh)) await port.say(dealId, { abandoned: { round: R.def.id } });
-  port.stopWatch(dealId, st);
+  // a merge recorded meanwhile is followed by the watcher, which carries the left mark to the kept round
+  if (now?.end?.kind !== 'merged') port.stopWatch(dealId, st);
 }
 
 /**
@@ -165,7 +172,7 @@ export async function leaveRound<S extends RoundPart>(
 export function failedOnLeave(
   st: RoundPart | undefined, share: ShareFailed | undefined, couldNot: string,
 ): Result<never> | undefined {
-  if (!st || !share || !latestOf(st).left) return undefined;
+  if (!st || !share || !leftAlong(st)) return undefined;
   const cause = causeOf(share.failed);
   if (share.withStop) return fail({ kind: 'failed', message: couldNot, cause });
   return stoppedFailure(currentStopSignal()?.reason, cause);
