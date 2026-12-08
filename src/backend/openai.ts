@@ -110,8 +110,11 @@ export function openAiService(o: OpenAiOptions): ModelService {
       else headers.set('authorization', `Bearer ${token}`);
       const attempt = await send(path, { ...init, headers }, options);
       switch (attempt.kind) {
-        // a service may echo the request back: the credential it carried is removed from what it said
-        case 'reply': return { ...attempt.reply, text: withoutSecrets(attempt.reply.text, [token]) };
+        case 'reply': {
+          // a refusal may echo the credential, so it is removed there; requested data stays as sent
+          const { reply } = attempt;
+          return reply.ok ? reply : { ...reply, text: withoutSecrets(reply.text, [token]) };
+        }
         case 'signedOut':
           if (typeof o.key !== 'string') o.key.refused(token);
           break;

@@ -56,6 +56,17 @@ describe('a refusal that echoes the request', () => {
   });
 });
 
+describe('a successful reply that contains the credential text', () => {
+  it('is returned as the service sent it', async () => {
+    const listing = (async () => new Response(
+      JSON.stringify({ data: [{ id: 'file_dummy_123', filename: 'dummy notes.txt', purpose: 'user_data' }] }),
+      { status: 200 },
+    )) as typeof fetch;
+    const service = openAiService({ base: 'https://models.example/v1', key: 'dummy', models: MODELS, fetch: listing });
+    expect(await service.list()).toEqual([{ id: 'file_dummy_123', name: 'dummy notes.txt' }]);
+  });
+});
+
 describe('a permission refusal whose body cannot be read', () => {
   const unreadable = (async () => {
     const body = new ReadableStream({
