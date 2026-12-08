@@ -5,6 +5,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { control } from '../../src/control';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { pdf, put } from '../e2e/kit';
 import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
@@ -73,17 +74,21 @@ office('an interrupted ask answers from what it found, and the next ask works', 
   await noFailures(pc);
 }, processTimeout * 2);
 
-office('an interrupted check frees the deal for the next check and keeps its findings', async () => {
-  holds.hold('CHECK');
-  const first = startCli(pc, program.file, holds.env, 'check', '--deal', '1');
-  await holds.held('CHECK');
-  await killCli(first);
-  await holds.ended('CHECK');
-  holds.release('CHECK');
-  expect(done(await pc.json('check', '--deal', '1'))).toMatchObject({ checklistItems: 3 });
-  expect(done(await pc.json('findings', '--deal', '1')).items).toHaveLength(1);
-  await noFailures(pc);
-}, processTimeout * 2);
+office('an interrupted check ends the round it began, frees the deal for the next check and keeps its findings',
+  async () => {
+    holds.hold('CHECK');
+    const first = startCli(pc, program.file, holds.env, 'check', '--deal', '1');
+    await holds.held('CHECK');
+    await killCli(first);
+    await holds.ended('CHECK');
+    // the round's watcher looks every `roundWatch`: a round left running would have asked again by its second look
+    await pause(2 * control.timings.roundWatch + 2000);
+    expect(holds.count('CHECK', 'asked')).toBe(1);
+    holds.release('CHECK');
+    expect(done(await pc.json('check', '--deal', '1'))).toMatchObject({ checklistItems: 3 });
+    expect(done(await pc.json('findings', '--deal', '1')).items).toHaveLength(1);
+    await noFailures(pc);
+  }, processTimeout * 2 + 2 * control.timings.roundWatch);
 
 office('an interrupted brief frees the deal for the next brief', async () => {
   holds.hold('BRIEF');

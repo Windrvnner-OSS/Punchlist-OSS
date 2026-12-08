@@ -19,7 +19,7 @@ it('a stopped check whose round was merged into another PC\'s leaves the kept ro
       const first = await aiOf(p.A).firstPass(p.dealId);
       expect(first.ok).toBe(true);
       await allEnded(p);
-      const quickIn = (dir: string) => logOf(dir, p.dealId).find((l) => l.plan?.kind === 'quick')?.plan.id as string;
+      const quickIn = (dir: string) => logOf(dir, p.dealId).find((l) => l.plan?.kind === 'quick')?.plan?.id as string;
       p.net.pause('both');
       // the laptop's round is begun first, so its id is the lower one, and it is the round that is kept
       const laptop = p.B.backend.ai.checkAll!({ dealId: p.dealId });
