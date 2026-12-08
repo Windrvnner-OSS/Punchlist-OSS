@@ -59,7 +59,7 @@ import { WORKSTREAMS, CHECK_REASON, type Finding, type Provenance, type Question
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import type { ToolMode } from './agent';
 import {
-  trackBackground, withHostStop, withoutSignInRequest, withoutStopSignal, withSignInCap,
+  currentStopSignal, trackBackground, withHostStop, withoutSignInRequest, withoutStopSignal, withSignInCap,
 } from './signInToken';
 import { stoppedNow } from './stopped';
 import type { UsageRun } from '../ports/usage';
@@ -5631,11 +5631,14 @@ export function nodeAi(o: AiOptions) {
     }
   }
   /**
-   * #2009: a foreground share that its request's stop ended is no outage: this PC's claims are already let go, and the
-   * round's watcher takes the share up on its next look, with no retry wait. Any other failure is a failed share.
+   * #2009: a foreground share that its request's stop cut is no outage: this PC's claims are already let go, and the
+   * round's watcher takes the share up on its next look, with no retry wait. As `cutByStop` decides for a result, a
+   * cut call throws as the service not reached once the stop has fired; any other failure, even one that lands as the
+   * stop fires, is a failed share.
    */
   async function shareStopped(dealId: string, st: Mine, e: unknown) {
-    if (!stoppedNow()) await failedShare(dealId, st, e);
+    const cut = !!currentStopSignal()?.aborted && unreachable(e);
+    if (!cut) await failedShare(dealId, st, e);
   }
   /** How a request that ended out of touch came out, once this PC is back in touch; told once. */
   async function endedNote(dealId: string): Promise<CheckState['ended']> {
