@@ -85,3 +85,30 @@ test('Ctrl-C cancels with the same reason', async () => {
   input.write('\u0003');
   expect(await reading).toMatchObject({ ok: false, error: { reason: 'canceled' } });
 });
+
+test('a terminal that hangs up while raw mode is restored cancels once, with no unhandled error', async () => {
+  const input = Object.assign(new PassThrough(), { isTTY: true });
+  // restoring a hung-up terminal fails the way a real tty does: an error event, not a throw
+  Object.assign(input, {
+    setRawMode: (raw: boolean) => {
+      if (!raw) setImmediate(() => input.emit('error', new Error('setRawMode EIO')));
+      return input;
+    },
+  });
+  const reading = readSecret(input, new PassThrough(), 'Key: ');
+  input.end();
+  expect(await reading).toMatchObject({ ok: false, error: { reason: 'canceled' } });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+});
+
+test('a terminal that cannot enter raw mode cancels the prompt with the real error text', async () => {
+  const input = Object.assign(new PassThrough(), {
+    isTTY: true,
+    setRawMode: () => {
+      throw new Error('setRawMode EIO');
+    },
+  });
+  expect(await readSecret(input, new PassThrough(), 'Key: ')).toMatchObject({
+    ok: false, error: { reason: 'canceled', message: expect.stringContaining('setRawMode EIO') },
+  });
+});

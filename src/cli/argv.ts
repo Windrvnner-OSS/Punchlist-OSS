@@ -78,7 +78,9 @@ function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag
   const value = assigned ?? argv[at + 1];
   // a value that starts like a flag is the next flag: type --name=value to give such text as the value
   if (value === undefined || (assigned === undefined && value.startsWith('-') && value !== '-')) {
-    return fail(invalid(missingValue(typed, name, options)));
+    // finding the command only needs the words, so a flag with no value is skipped there
+    if (options.lenient) return ok({ name, value: '', next: at + 1 });
+    return fail(invalid(missingValue(typed, name, options), { flag: name, typed }));
   }
   return ok({ name, value, next: assigned === undefined ? at + 2 : at + 1 });
 }

@@ -27,15 +27,24 @@ function applyKey(key: string, character: string): Keystroke {
 
 function readTerminal(input: SecretInput, output: TextSink, prompt: string): Promise<Result<string>> {
   output.write(prompt);
-  input.setRawMode?.(true);
+  try {
+    input.setRawMode?.(true);
+  } catch (error) {
+    // a terminal that hung up before the prompt began
+    return Promise.resolve(canceled(`Sign-in canceled: ${errorChainText(error)}`));
+  }
   input.resume();
   return new Promise((resolve) => {
     let key = '';
+    let finished = false;
     const finish = (result: Result<string>) => {
+      if (finished) return;
+      finished = true;
       input.off('data', receive);
       input.off('end', ended);
       input.off('close', ended);
-      input.off('error', broke);
+      // restoring a terminal that hung up can fail with an error event; the prompt already has its answer, so the
+      // listener stays and a later error from the same terminal is not raised again
       input.setRawMode?.(false);
       input.pause();
       output.write('\n');

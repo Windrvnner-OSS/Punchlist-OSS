@@ -394,3 +394,21 @@ test('a usage mistake points to the named command\'s help, with no placeholder i
   expect(await go('--bogus=x')).toBe(2);
   expect(err.join('')).not.toContain('<command>');
 });
+
+test('a trailing flag that another command takes is unknown to this one, not a flag needing a value', async () => {
+  const { go, err } = setup();
+  expect(await go('deals', '--format')).toBe(2);
+  expect(err.join('')).toContain('--format needs a value');
+  err.length = 0;
+  expect(await go('deals', '--from')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag --from');
+  expect(err.join('')).toContain('punchlist deals --help');
+});
+
+test('an unknown trailing flag keeps what was typed and the command, also as JSON', async () => {
+  const { go, err, out } = setup();
+  expect(await go('deals', '-V')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag -V');
+  expect(await go('deals', '--format', 'json', '--from')).toBe(2);
+  expect(JSON.parse(out.join('')).command).toBe('deals');
+});

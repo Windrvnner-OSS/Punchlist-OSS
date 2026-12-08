@@ -40,7 +40,7 @@ export function interruptHandler(deps: {
 }): (signalNumber: number) => Promise<void> {
   return async (signalNumber) => {
     deps.terminal.err.write('Interrupted.\n');
-    await deps.terminal.settle();
+    // no wait for the writes: a reader that stopped reading must not hold up the person's Ctrl-C
     // a connection that will not close cleanly must not keep the person's Ctrl-C from ending the program
     await deps.close().catch(() => undefined);
     deps.exit(128 + signalNumber);

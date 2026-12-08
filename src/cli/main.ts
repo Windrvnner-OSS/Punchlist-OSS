@@ -5,7 +5,7 @@ import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
 import type { HostConnection } from '../host/connect';
 import type { Page } from '../domain/page';
 import { entryFor, type Use } from '../app/typedNames';
-import { fail, invalid, ok, rejected, type Result } from '../domain/result';
+import { fail, invalid, ok, rejected, type Failure, type Result } from '../domain/result';
 import { resolveQuestionInput } from './questionReferences';
 import { parseArgv, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
@@ -95,11 +95,15 @@ function selectorFlags(deps: Deps, rows: readonly TypedRow[]): Set<string> {
   return names;
 }
 
+/** Whether the command takes the flag: an input of one of its entries, one of its selectors, or a global flag. */
+function takesFlag(deps: Deps, row: TypedRow, name: string): boolean {
+  const allowed = allowedFlagNames(row.entries.map((entry) => schemaOf(deps, entry)));
+  for (const selector of selectorFlags(deps, [row])) allowed.add(selector);
+  return allowed.has(name) || GLOBAL_FLAGS.includes(name);
+}
+
 function unknownFlag(deps: Deps, row: TypedRow, parsed: Parsed): string | undefined {
-  const allowed = allowedFlagNames(row.entries.map((name) => schemaOf(deps, name)));
-  for (const name of selectorFlags(deps, [row])) allowed.add(name);
-  const typed = [...parsed.flags.keys(), ...parsed.booleans];
-  return typed.find((name) => !allowed.has(name) && !GLOBAL_FLAGS.includes(name));
+  return [...parsed.flags.keys(), ...parsed.booleans].find((name) => !takesFlag(deps, row, name));
 }
 
 type Understood =
@@ -168,7 +172,17 @@ function parseFor(deps: Deps): Result<Parsed> {
     ...selectorFlags(deps, [found]),
     'help',
   ]);
-  return parseArgv(deps.argv, { booleans: own, short: SHORT, known });
+  const strict = parseArgv(deps.argv, { booleans: own, short: SHORT, known });
+  return strict.ok ? strict : unknownToCommand(deps, found, strict.error);
+}
+
+/** A flag with no value that the typed command does not take is unknown to it, even if another command takes it. */
+function unknownToCommand(deps: Deps, row: TypedRow, error: Failure): Result<Parsed> {
+  const name = error.kind === 'invalid' ? error.fields?.flag : undefined;
+  if (name === undefined || takesFlag(deps, row, name)) return fail(error);
+  const typed = error.kind === 'invalid' ? error.fields?.typed ?? `--${name}` : `--${name}`;
+  const message = `Unknown flag ${typed}. Run \`punchlist ${row.name} --help\` for its flags.`;
+  return fail(invalid(message, { command: row.name }));
 }
 
 /**
@@ -221,7 +235,10 @@ function allDealsByDefault(command: string): boolean {
 /** Understand the typed words and flags before anything is sent: a mistake is a usage error, never ignored. */
 function understand(deps: Deps, report: Reporter): Understood | number {
   const read = parseFor(deps);
-  if (!read.ok) return report.usage('', read.error.message);
+  if (!read.ok) {
+    const named = read.error.kind === 'invalid' ? read.error.fields?.command : undefined;
+    return report.usage(named ?? '', read.error.message);
+  }
   const parsed = { ok: true as const, value: withoutOffSelectors(deps, read.value) };
   const given = flag(parsed.value, 'format');
   if (given !== undefined && given !== 'text' && given !== 'json') {

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { spawn } from 'node:child_process';
 import { PassThrough, Writable } from 'node:stream';
 import { expect, test } from 'vitest';
 import { finishRun, interruptHandler } from '../../src/cli/entry';
@@ -138,4 +139,28 @@ test('an interrupt still exits when the connection will not close', async () => 
   });
   await handle(15);
   expect(exits).toEqual([143]);
+});
+
+test('an interrupt exits even when both stdout and stderr readers stopped reading', async () => {
+  const blocked = () => new Writable({ highWaterMark: 1, write: () => undefined });
+  const terminal = ownTerminal({ stdout: blocked(), stderr: blocked() });
+  terminal.out.write('a page the reader never takes\n');
+  const exits: number[] = [];
+  const handle = interruptHandler({ terminal, close: async () => undefined, exit: (code) => void exits.push(code) });
+  await handle(15);
+  expect(exits).toEqual([143]);
+});
+
+test('a real pipe whose reader leaves early ends quietly after megabytes of rows', async () => {
+  const reader = spawn(process.execPath, ['-e', "process.stdin.once('data', () => process.exit(0))"], {
+    stdio: ['pipe', 'ignore', 'ignore'],
+  });
+  const terminal = ownTerminal({ stdout: reader.stdin as Writable, stderr: new PassThrough() });
+  const row = `${'question text '.repeat(70)}\n`;
+  for (let at = 0; at < 3000; at += 1) {
+    terminal.out.write(row);
+    // give the reader's exit a chance to arrive between rows, as it would while a page is rendered
+    if (at % 50 === 0) await new Promise((resolve) => setImmediate(resolve));
+  }
+  expect(await terminal.settle()).toMatchObject({ stream: 'stdout', closed: true });
 });
