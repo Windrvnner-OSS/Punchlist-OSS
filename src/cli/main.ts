@@ -144,20 +144,31 @@ function strayWithoutCommand(parsed: Parsed): string | undefined {
  * Flag types differ between entries (`--on` is on or off for one and a list for another), so the command is found
  * first, leniently, and the flags are then read strictly with the types of that command's entries (#1739).
  */
+/** Every flag name any command takes, a command's selectors and the global flags (#2036). */
+function knownFlag(deps: Deps): (name: string) => boolean {
+  const names = new Set([
+    ...allowedFlagNames(deps.descriptions.map((entry) => entry.inputSchema)),
+    ...selectorFlags(deps, deps.rows),
+    ...GLOBAL_FLAGS,
+  ]);
+  return (name) => names.has(name);
+}
+
 function parseFor(deps: Deps): Result<Parsed> {
+  const known = knownFlag(deps);
   const everyBoolean = new Set([
     ...booleanFlagNames(deps.descriptions.map((entry) => entry.inputSchema)),
     ...selectorFlags(deps, deps.rows),
     'help',
   ]);
   const found = findRow(deps, everyBoolean) ?? findRow(deps, new Set(['help']));
-  if (!found) return parseArgv(deps.argv, { booleans: everyBoolean, short: SHORT });
+  if (!found) return parseArgv(deps.argv, { booleans: everyBoolean, short: SHORT, known });
   const own = new Set([
     ...booleanFlagNames(found.entries.map((name) => schemaOf(deps, name))),
     ...selectorFlags(deps, [found]),
     'help',
   ]);
-  return parseArgv(deps.argv, { booleans: own, short: SHORT });
+  return parseArgv(deps.argv, { booleans: own, short: SHORT, known });
 }
 
 /**

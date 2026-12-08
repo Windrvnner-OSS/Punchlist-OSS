@@ -7,6 +7,8 @@ interface ArgvOptions {
   short: Readonly<Record<string, string>>;
   /** A boolean flag given `=text` is read as a valued flag, to find the command before its flags are typed. */
   lenient?: boolean;
+  /** Every flag name some command takes: a flag with no value that is not one of them is unknown, not "needs a value". */
+  known?: (name: string) => boolean;
 }
 
 export interface Parsed {
@@ -16,6 +18,19 @@ export interface Parsed {
   flags: Map<string, string[]>;
   /** The boolean flags that were present. */
   booleans: Set<string>;
+}
+
+/** `--version` anywhere before `--` asks for the version. */
+export function asksVersion(argv: string[]): boolean {
+  const stop = argv.indexOf('--');
+  return (stop < 0 ? argv : argv.slice(0, stop)).includes('--version');
+}
+
+/** A single dash before several letters (`-format`, `-hx`, `-f=x`): POSIX short flags are one letter (#2036). */
+function singleDashWord(token: string): string | undefined {
+  if (token.startsWith('--') || token.length <= 2) return undefined;
+  const name = token.slice(1).split('=')[0];
+  return `${token} is not a flag. Long flags start with two dashes (--${name}); short flags are one letter.`;
 }
 
 function longName(token: string, options: ArgvOptions): string {
@@ -41,6 +56,8 @@ type Flag = { name: string; value?: string };
 
 /** Read the flag at `argv[at]`: its long name and value (from `=` or the next word), and where reading goes on. */
 function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag & { next: number }> {
+  const refused = singleDashWord(argv[at]);
+  if (refused) return fail(invalid(refused));
   const [typed, assigned] = splitAssigned(argv[at]);
   const name = longName(typed, options);
   const readable = assigned === undefined || ['true', 'false'].includes(assigned);
@@ -54,6 +71,7 @@ function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag
   const value = assigned ?? argv[at + 1];
   // a value that starts like a flag is the next flag: type --name=value to give such text as the value
   if (value === undefined || (assigned === undefined && value.startsWith('-') && value !== '-')) {
+    if (options.known && !options.known(name)) return fail(invalid(`Unknown flag ${typed}. Run \`punchlist --help\`.`));
     return fail(invalid(`--${name} needs a value`));
   }
   return ok({ name, value, next: assigned === undefined ? at + 2 : at + 1 });

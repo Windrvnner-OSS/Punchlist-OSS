@@ -8,6 +8,7 @@ import { ok } from '../domain/result';
 import { connectOrStart, type HostConnection } from '../host/connect';
 import { resolveInstall } from '../host/install';
 import { finishRun, interruptHandler } from './entry';
+import { asksVersion } from './argv';
 import { run } from './main';
 import { EXIT } from './output';
 import { POSITIONALS } from './positionals';
@@ -16,7 +17,7 @@ import { ownTerminal, type Terminal } from './terminal';
 
 /** The executable: connects to the host on this PC and runs one command (#1739). */
 async function main(terminal: Terminal, argv: string[], held: { connection?: HostConnection }): Promise<number> {
-  if (argv.length === 1 && argv[0] === '--version') {
+  if (asksVersion(argv)) {
     terminal.out.write(`${APP_VERSION}\n`);
     return EXIT.done;
   }

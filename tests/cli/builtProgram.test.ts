@@ -244,3 +244,8 @@ test.skipIf(process.platform === 'win32')('Ctrl-C says Interrupted and exits 130
     rmSync(appData, { recursive: true, force: true });
   }
 }, processTimeout);
+
+test('--version works beside other words and flags', async () => {
+  const result = await punchlist(fixture().home, 'deals', '--version', '--format', 'json');
+  expect(result).toMatchObject({ code: 0, stdout: `${manifest.version}\n`, stderr: '' });
+}, processTimeout);

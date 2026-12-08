@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
-import { parseArgv } from '../../src/cli/argv';
+import { asksVersion, parseArgv } from '../../src/cli/argv';
 
 const options = { booleans: new Set(['preview', 'all-deals']), short: { m: 'model', f: 'file', c: 'continue' } };
 const parse = (...argv: string[]) => {
@@ -71,4 +71,36 @@ test('the last word about a boolean flag wins, whichever way it was given', () =
   const on = parse('x', '--preview=false', '--preview');
   expect(on.booleans.has('preview')).toBe(true);
   expect(on.flags.has('preview')).toBe(false);
+});
+
+test.each(['-format', '-hx', '-f=x'])('a single dash before several letters (%s) is refused, never read as a long flag', (token) => {
+  expect(parseArgv(['deals', token, 'json'], options)).toMatchObject({
+    ok: false, error: { kind: 'invalid', message: expect.stringContaining(`${token} is not a flag`) },
+  });
+});
+
+test('the refusal of a single-dash word points to the two-dash form', () => {
+  expect(parseArgv(['deals', '-format', 'json'], options)).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('(--format)') },
+  });
+});
+
+test('an unknown flag typed last is unknown, not a flag that needs a value', () => {
+  const known = (name: string) => ['from', 'preview', 'model'].includes(name);
+  expect(parseArgv(['deals', '--bogus'], { ...options, known })).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('Unknown flag --bogus') },
+  });
+  expect(parseArgv(['deals', '-V'], { ...options, known })).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('Unknown flag -V') },
+  });
+  expect(parseArgv(['deals', '--from'], { ...options, known })).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('--from needs a value') },
+  });
+});
+
+test('asksVersion finds --version anywhere before --', () => {
+  expect(asksVersion(['--version'])).toBe(true);
+  expect(asksVersion(['deals', '--version', '--format', 'json'])).toBe(true);
+  expect(asksVersion(['answer', '--', '--version'])).toBe(false);
+  expect(asksVersion(['deals'])).toBe(false);
 });

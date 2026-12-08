@@ -370,3 +370,17 @@ test('a flag that is on or off for one command and a list for another is read by
   expect(await go('join', '--deal', '1', '--on=false')).toBe(0);
   expect(wrote('Join')[0].input).toMatchObject({ on: false });
 });
+
+test('an unknown flag typed last is reported as unknown, with exit 2', async () => {
+  const { go, err } = setup();
+  expect(await go('deals', '--bogus')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag --bogus');
+  expect(err.join('')).not.toContain('needs a value');
+});
+
+test('-format json is refused, so a script cannot silently get text', async () => {
+  const { go, err, out } = setup();
+  expect(await go('deals', '-format', 'json')).toBe(2);
+  expect(err.join('')).toContain('-format is not a flag');
+  expect(out.join('')).toBe('');
+});
