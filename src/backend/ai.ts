@@ -3932,7 +3932,7 @@ export function nodeAi(o: AiOptions) {
       while (pending.length && rest.length) {
         let using = rest.slice(0, r.docs); const todo = pending;
         const replyEach = quick ? control.limits.glanceReplyTokens : control.limits.checkReplyTokens;
-        const inEach = tokensEach(todo.map((it) => asRecord(it.id, it.text)));
+        const inEach = tokensEach(todo.map((it) => asRecord(it.id, checkText(it))));
         const replyRoom = { out: replyEach, outLimit: outLimit(model) };
         const size = Math.min(r.items,
           partSize({ cap: todo.length, ...replyRoom, in: inEach, inLimit: inLimit(model) }));

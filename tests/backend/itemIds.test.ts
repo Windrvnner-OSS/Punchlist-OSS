@@ -152,9 +152,9 @@ describe('phrasing names each point by its record id (#1162)', () => {
 });
 
 describe('parts are sized with each item\'s id counted (#1162)', () => {
-  /** the tokens the lines of a prompt that start with an item id take, ids included */
-  const idLines = (prompt: string) =>
-    (prompt.match(/^i_[0-9a-f]{24}: .*$/gm) ?? []).reduce((n, l) => n + tokensOf(l), 0);
+  /** the tokens of the item records in a prompt, as sent: both marker lines, the id on each, and the words */
+  const RECORD = /^BEGIN DOCUMENT TEXT i_[0-9a-f]{24}\n[\s\S]*?\nEND DOCUMENT TEXT i_/gm;
+  const idLines = (prompt: string) => (prompt.match(RECORD) ?? []).reduce((n, block) => n + tokensOf(block), 0);
   /** the share of the input limit a part's items are sized to fill (control: limits.partShare) */
   const LIMIT = 500;
   const share = (LIMIT * control.limits.partShare) / 100;
@@ -169,6 +169,18 @@ describe('parts are sized with each item\'s id counted (#1162)', () => {
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
     expect(s.calls.length).toBeGreaterThan(0);
+    for (const c of s.calls) expect(idLines(c.prompt)).toBeLessThanOrEqual(share);
+  });
+
+  it('a check part\'s records fit its share when each item carries long headings', async () => {
+    const section = 'Material Contracts and Commercial Arrangements'.repeat(4);
+    const headed = short.map((it) => ({ ...it, section, subsection: 'Offtake' }));
+    const s = setup((c) => settle(c, itemsIn(c).map((it) => it.tag)), { d1: room },
+      { shared: new Mem(), installId: 'pc', checklist: () => ({ broad: headed, product: [], sector: [] }) });
+    s.svc.inputLimit = () => LIMIT;
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    expect(s.calls.some((c) => c.prompt.includes('[Material Contracts'))).toBe(true);
     for (const c of s.calls) expect(idLines(c.prompt)).toBeLessThanOrEqual(share);
   });
 
