@@ -47,7 +47,7 @@
         "src/control.ts",
         "src/domain/**",
         "src/ports/**",
-        "tests/ports/**"
+        "tests/domain/errorNotes.test.ts"
       ],
       "plugins": [
         "./scripts/grit/keep-the-error.grit"
