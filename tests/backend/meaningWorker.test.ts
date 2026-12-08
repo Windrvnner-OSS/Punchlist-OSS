@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { once } from 'node:events';
 import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -219,6 +220,7 @@ test('a rank still times out while a producer is waiting for its next batch', as
   const nextBatch = deferred<void>();
   const send = vi.spyOn(MessagePort.prototype, 'postMessage');
   const close = vi.spyOn(MessagePort.prototype, 'close');
+  const toWorker = vi.spyOn(Worker.prototype, 'postMessage');
   async function* input() {
     yield ['partial evidence'];
     reading.resolve(undefined);
@@ -229,6 +231,8 @@ test('a rank still times out while a producer is waiting for its next batch', as
   const interrupted = Promise.allSettled([put]);
   try {
     await reading.promise;
+    // Subscribed before the deadline fires: the worker's one exit event cannot be waited for afterwards.
+    const exited = once(spawn.mock.results[0].value, 'exit');
     const posted = send.mock.calls.findIndex(([message]) =>
       Array.isArray(message) && message[0] === 'partial evidence');
     const hostPort = send.mock.contexts[posted];
@@ -240,14 +244,18 @@ test('a rank still times out while a producer is waiting for its next batch', as
     await vi.advanceTimersByTimeAsync(100);
     expect(await rank).toMatchObject({ result: { ok: false, error: { kind: 'failed' } } });
     expect(await interrupted).toMatchObject([{ status: 'rejected', reason: { message: WORKER_TIMEOUT } }]);
-    expect(close.mock.contexts.includes(hostPort)).toBe(true);
-    expect(close.mock.calls.length).toBe(2);
+    // Node also closes its own port to a terminated worker, so only the document channel's two ports are counted.
+    await exited;
+    const workerPort = toWorker.mock.calls.map(([message]) => message.request.port).find(Boolean);
+    expect(close.mock.contexts.filter((port) => port === hostPort)).toHaveLength(1);
+    expect(close.mock.contexts.filter((port) => port === workerPort)).toHaveLength(1);
     expect(spawn).toHaveBeenCalledTimes(1);
     await expect(search.needs('deal', 'document')).resolves.toBe(true);
   } finally {
     nextBatch.resolve(undefined);
     send.mockRestore();
     close.mockRestore();
+    toWorker.mockRestore();
   }
 });
 
