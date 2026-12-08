@@ -214,6 +214,7 @@ export const DraftAll = defineAction({
   name: 'DraftAll',
   description: 'Draft a response for every open question without one: how each ended, one entry per question',
   confirms: true,
+  stoppable: true,
   input: z.object({ dealId: z.string().min(1).describe('The deal whose open questions are drafted') }),
   async run(store, input, mode) {
     const missing = dealMissing(store, input.dealId);

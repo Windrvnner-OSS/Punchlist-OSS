@@ -93,7 +93,7 @@ const CASES: Record<string, () => Promise<Case>> = {
 // each of these runs with its own fixtures (and a stop in the middle of a call) in its own test file
 const TESTED_ELSEWHERE = [
   'MakeDealMemo', 'CheckSuggestion', 'ReviewChecklistImport', 'RetryUnresolved', 'PreviewQaImport', 'ApplyQaImport',
-  'CheckEverything', 'IndexDeal', 'LookForNewDocuments',
+  'CheckEverything', 'IndexDeal', 'LookForNewDocuments', 'DraftAll',
 ];
 
 const flagged = CATALOG.filter((entry) => entry.kind === 'action' && entry.stoppable).map((entry) => entry.name);
