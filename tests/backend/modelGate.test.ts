@@ -2,6 +2,7 @@
 /** The gate on parallel model work: a cap, cut back on a busy reply, raised again on clean runs (parallel checks). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGate } from '../../src/backend/modelGate';
+import { isStopCut } from '../../src/backend/stopCut';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -166,5 +167,42 @@ describe('createGate', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(blocked).toBe(true);
     next();
+  });
+
+  describe('a waiter whose stop fires (#2009)', () => {
+    it('ends at once with the stop\'s cut and leaves the queue; the next waiter still gets the slot', async () => {
+      const gate = createGate({ max: () => 1 });
+      const [hold] = await take(gate, 1);
+      const stop = new AbortController();
+      const stopped = gate.acquire(stop.signal).then(() => 'granted', (error: unknown) => error);
+      let next = false;
+      void gate.acquire().then(() => { next = true; });
+      stop.abort(new Error('The connection closed'));
+      const error = await stopped;
+      expect(isStopCut(error)).toBe(true);
+      expect(String(error)).toContain('The connection closed');
+      hold();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(next).toBe(true);
+    });
+
+    it('ends at once while the gate is paused after a busy reply', async () => {
+      const gate = createGate({ max: () => 4 });
+      gate.throttled(60 * SECOND);
+      const stop = new AbortController();
+      const waited = gate.acquire(stop.signal).then(() => 'granted', (error: unknown) => isStopCut(error));
+      await vi.advanceTimersByTimeAsync(SECOND);
+      stop.abort(new Error('stop host'));
+      expect(await waited).toBe(true);
+    });
+
+    it('takes no permit when its stop has already fired, so every slot stays free', async () => {
+      const gate = createGate({ max: () => 1 });
+      const stop = new AbortController();
+      stop.abort(new Error('gone'));
+      await expect(gate.acquire(stop.signal)).rejects.toMatchObject({ stopCut: true });
+      const [only] = await take(gate, 1);
+      only();
+    });
   });
 });

@@ -3,7 +3,8 @@
 // any other left round, and the new documents are followed by a first pass in the same call.
 // Starting it afresh asked the model again about every item it had settled and could raise a second finding
 // for an item whose first one had not synced yet. At deal scale: 2,000 checklist items and 300 documents.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
 import { view, docsHash, findingIdFor } from '../../src/backend/rounds';
 import {
   setup, doc, val, deal, finding, Mem, itemsIn, OK, checkLines, type Call, nth, affectsShown,
@@ -155,4 +156,30 @@ describe('a first pass whose PCs have all gone, with documents added since', () 
     const all = val(await s.repo.list('finding', 'd1')).map((l) => l.envelope.data as Finding);
     expect(all.filter((f) => f.itemId === 'c2' && f.status === 'open').map((f) => f.id)).toEqual([old]);
   }, 30_000);
+});
+
+describe('a left round the watcher takes over, started while a stoppable request runs (#2009)', () => {
+  it('runs its model calls with no stop scope, so the stop of that request leaves it running', async () => {
+    const items = [{ id: 'c1', text: 'The margin is as in the term sheet' }];
+    const shared = new Mem();
+    const d1 = doc(1, 'Credit Agreement.pdf');
+    const seen: unknown[] = [];
+    const reply = (c: Call) => {
+      seen.push(currentStopSignal());
+      return allOk(c);
+    };
+    const recs = { d1: [] as ReturnType<typeof doc>[] };
+    const s = setup(reply, recs, { shared, installId: 'pc', checklist: listOf(items), timing: { watch: 20 } });
+    await deal(s.repo);
+    // a pass over a deal with no documents yet only marks the deal as indexed here, which the takeover waits for
+    val(await s.ai.firstPass('d1'));
+    recs.d1 = [d1];
+    leftFirst(shared, items, [d1.docId], []);
+    const caller = new AbortController();
+    caller.abort(new Error('The connection closed'));
+    withStopSignal(caller.signal, () => s.ai.watchDeals());
+    await vi.waitFor(() => expect(roundsIn(shared).get(GHOST)?.end?.kind).toBe('done'), { timeout: 5000 });
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((signal) => signal === undefined)).toBe(true);
+  });
 });

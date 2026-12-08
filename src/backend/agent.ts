@@ -57,6 +57,7 @@ import { answerProblem } from './quoteCheck';
 import { asData } from './documentData';
 import { ok, fail, type Result } from '../domain/result';
 import { causeOf } from './aiFailure';
+import { isStopCut } from './stopCut';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
@@ -466,7 +467,10 @@ function failure(error: unknown, gapSearch = false): Result<Answered> {
   const cause = causeOf(error);
   if (error instanceof UnreadQaLog) return fail({ kind: 'failed', message: 'The Q&A log could not be read', cause });
   const code = codeOf(error);
-  if (code === 'unreachable') return fail({ kind: 'unreachable', message: `${SERVICE} could not be reached.`, cause });
+  if (code === 'unreachable') {
+    const stopped = isStopCut(error) ? { reason: 'stopped' as const } : {};
+    return fail({ kind: 'unreachable', message: `${SERVICE} could not be reached.`, cause, ...stopped });
+  }
   if (code === 'cutoff') return fail({ kind: 'failed', message: TOO_LONG_REPLY, cause });
   if (code === 'toolong') return fail({ kind: 'failed', message: TOO_LONG_ASK, cause });
   if (gapSearch) {

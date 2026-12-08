@@ -64,6 +64,7 @@ export const ReviewChecklistImport = defineAction({
   name: 'ReviewChecklistImport',
   description: 'Review a model-read or manually mapped checklist',
   confirms: false,
+  stoppable: true,
   input: ChecklistDestinationInput.extend({
     reading: ChecklistReviewReading,
     bringIn: BringInLines,

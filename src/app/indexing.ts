@@ -91,7 +91,8 @@ export function indexCommittedFolders(store: Store, dealId: string, paths: strin
     const folder = folders.get(windowsPath(path));
     return folder ? [folder] : [];
   });
-  if (requested.length) void startIndexing(store, dealId, requested);
+  // #2009: an index run outlives the request that committed the folders; the host's drain waits for its start
+  if (requested.length) void store.track(store.detached(() => startIndexing(store, dealId, requested)));
 }
 
 /**
@@ -179,7 +180,8 @@ function indexingWatch(store: Store, dealId: string, opts: IndexingOptions): Ind
   const { active } = watchers(store);
   const before = active.get(dealId);
   if (before) return before;
-  const run = store.track(followIndexing(store, dealId, opts).finally(() => {
+  // #2009: the watcher is shared and long-lived: it never takes its starter's stop, only the host's
+  const run = store.track(store.detached(() => followIndexing(store, dealId, opts)).finally(() => {
     releaseIndexedFirstPass(store, dealId);
     active.delete(dealId);
   }));

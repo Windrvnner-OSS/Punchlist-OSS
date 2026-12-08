@@ -4,7 +4,9 @@ import { fail, ok, rejected, signedOut, type Result } from '../../domain/result'
 import { defineAction } from '../action';
 import { chatNumbers, chatRows, resolveChat } from '../chatRows';
 import { answerWork } from '../conversationAnswer';
-import { latestReply, retryConversation, runningReply, stopConversation } from '../conversationControls';
+import {
+  latestReply, retryConversation, runningReply, stopConversation, stoppingAnswerOnStop,
+} from '../conversationControls';
 import { queueConversation } from '../conversationIntake';
 import { convKey, newConv, scopeOfKey, type Scope } from '../conversationScope';
 import type { State } from '../state';
@@ -156,7 +158,8 @@ async function submitReply(store: Store, scope: Scope, input: ChatInput, live: (
   const accepted = await queueConversation(store, { scope, text, model, attachments }, false, live);
   if (!accepted.ok) return accepted;
   if (input.wait !== false) {
-    const saved = await accepted.value.done;
+    const { key, messageId } = accepted.value.receipt;
+    const saved = await stoppingAnswerOnStop(store, key, messageId, () => accepted.value.done);
     if (!saved.ok) return saved;
   }
   if (!live()) return fail(signedOut('Sign-in changed. Run login.'));

@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, expect, it } from 'vitest';
 import { askInOrder } from '../../src/backend/askInOrder';
 import { createGate } from '../../src/backend/modelGate';
+import { withStopSignal } from '../../src/backend/signInToken';
 
 /** a part's ask the test finishes by hand */
 function hand() {
@@ -190,5 +191,36 @@ describe('askInOrder', () => {
     }, gate)).rejects.toBe(stale);
     await tick();
     expect(started.length).toBeLessThan(4);
+  });
+
+  it('ends at once with the stop\'s cut when its request stops while its parts wait for a permit (#2009)', async () => {
+    const gate = createGate({ max: () => 1 });
+    const hold = await gate.acquire();
+    const stop = new AbortController();
+    const asked: number[] = [];
+    const run = withStopSignal(stop.signal, () => askInOrder([0, 1], async (part) => {
+      asked.push(part);
+      return 'found';
+    }, async () => {}, gate));
+    const outcome = run.then(() => 'resolved', (error: { stopCut?: boolean }) => error.stopCut);
+    await tick();
+    stop.abort(new Error('stop host'));
+    expect(await outcome).toBe(true);
+    expect(asked).toEqual([]);
+    hold(true);
+    const again = await gate.acquire();
+    again(true);
+  });
+
+  it('with the first alone, ends at once when stopped while the first part waits for a permit (#2009)', async () => {
+    const gate = createGate({ max: () => 1 });
+    const hold = await gate.acquire();
+    const stop = new AbortController();
+    const run = withStopSignal(stop.signal, () => askInOrder([0, 1], async () => 'found', async () => {}, gate, true));
+    const outcome = run.then(() => 'resolved', (error: { stopCut?: boolean }) => error.stopCut);
+    await tick();
+    stop.abort(new Error('stop host'));
+    expect(await outcome).toBe(true);
+    hold(true);
   });
 });

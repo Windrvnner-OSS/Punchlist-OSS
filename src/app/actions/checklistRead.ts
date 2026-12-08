@@ -77,6 +77,7 @@ export const ReadChecklistImport = defineAction({
   name: 'ReadChecklistImport',
   description: 'Read a checklist file or paste and list the source lines the model left out',
   confirms: false,
+  stoppable: true,
   input: ReadInput,
   async run(store, input) {
     const read = await readChecklist(store, input);

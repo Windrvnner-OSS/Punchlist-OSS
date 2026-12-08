@@ -17,6 +17,7 @@ export function make(over: {
   kv?: Disk;
   local?: LocalStore;
   repo?: MemRepo;
+  stopping?: AbortSignal;
 } = {}) {
   const opts = { latency: [0, 0] as [number, number] };
   const kv = over.kv ?? disk();
@@ -33,7 +34,7 @@ export function make(over: {
     local,
     clock,
     ids,
-  });
+  }, undefined, { stopping: over.stopping });
   return { store, kv, repo, local };
 }
 

@@ -166,6 +166,7 @@ export const PreviewQaImport = defineAction({
   name: 'PreviewQaImport',
   description: 'Preview a Q&A import without writing, for example import questions --preview -f "C:/Deal/QA.xlsx"',
   confirms: false,
+  stoppable: true,
   input: PreviewInput,
   output: qaImportPreviewOutput,
   async run(store, input, transport) {
@@ -180,6 +181,7 @@ export const ApplyQaImport = defineAction({
   description: 'Import questions from a Q&A log, for example import questions -f "C:/Deal/QA.xlsx"',
   // #1773: CLI and MCP requests use the hosted approval before dispatching the command.
   confirms: true,
+  stoppable: true,
   input: ApplyInput,
   output: qaImportApplyOutput,
   async run(store, request) {

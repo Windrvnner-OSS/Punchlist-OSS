@@ -99,9 +99,19 @@ export interface Backend {
   idle(): Promise<void>;
   /** Wait for accepted document jobs and their first passes before a hosted backend retires (#1739). */
   drain(): Promise<void>;
+  /** aborted by `stop`: the work that outlives a request (rounds, index runs, effects) ends with it (#2009) */
+  stopping: AbortSignal;
+  /**
+   * The host is stopping (#2009): index runs end at the next file and no run starts, rounds start nothing more, and
+   * the model calls and waits of background work end. Finished work is kept. Called before the host waits for work.
+   */
+  stop(): void;
   /** stop, and resolve once the writes already started (changes, and this PC leaving its checks) have landed, so another backend can open the same files */
   close(): Promise<void>;
 }
+
+/** Why the work the host stops ends: the reason a stopped request and a stopped call keep (#2009). */
+export const HOST_STOPPING = 'The host is closing this Punchlist folder';
 
 /** Where a deal's folders are, as its record lists them. */
 async function dealFolders(repo: Repository, dealId: string): Promise<string[]> {
@@ -141,6 +151,7 @@ export function composeBackend(o: BackendOptions): Backend {
   const linksNow = (dealId: string) => familyLinksNow(repo, dealId);
   // eslint-disable-next-line prefer-const
   let ai: ReturnType<typeof nodeAi>;
+  const stopping = new AbortController();
   const meaning = control.search.meaningSearch ? o.meaning : undefined;
   const index = wordIndex(local);                 // each PC's own, in its local folder
   const indexedPass = new IndexedFirstPass(
@@ -153,6 +164,7 @@ export function composeBackend(o: BackendOptions): Backend {
     meaning, settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),
     // a deal whose folders have all been indexed has its first pass, as the product does; one a check is about to read waits for it (below)
     onIndexed: (dealId, how) => indexedPass.indexed(dealId, how),
+    stopping: stopping.signal,
   });
   ai = nodeAi({
     failures, service: o.service, linksNow, meaning,
@@ -167,6 +179,7 @@ export function composeBackend(o: BackendOptions): Backend {
     // Announce records written here like peer changes so the Store reads them again.
     checklist: o.checklist, label: o.label, person: o.user, announce: (kind, id) => repo.announce(kind, id),
     ...(o.tuning ?? {}), timing: o.timing, inTouch: o.inTouch, now: o.now, retry: o.retry,
+    stopping: stopping.signal,
   });
   // Conversations follow the person the model service says is signed in (whoami), so the same person on an office and a
   // home PC with different Windows logins sees the same conversations. Until the session has loaded, the PC's user.
@@ -190,6 +203,8 @@ export function composeBackend(o: BackendOptions): Backend {
     ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
     qaLogs: nodeQaLogs({ convert: o.convert }), failures,
     idle: () => indexedPass.idle(),
+    stopping: stopping.signal,
+    stop: () => stopping.abort(new Error(HOST_STOPPING)),
     async drain() {
       await docs.drainIndexing();
       await indexedPass.idle();

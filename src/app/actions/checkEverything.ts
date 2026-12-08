@@ -8,6 +8,8 @@ import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
 import type { Store } from '../store';
 import { readChecklistRows } from './checklistStanding';
+import { currentStopSignal } from '../../backend/signInToken';
+import { endedByStop, stoppedNow, untilStopped } from '../../backend/stopped';
 
 export const CHECK_RUNNING = 'A check is already running for this deal';
 
@@ -23,7 +25,9 @@ async function waitForFolders(store: Store, dealId: string): Promise<void> {
   // a run that ends in time leaves its new documents to this check, which reads everything
   const by = Date.now() + FOLDER_CHECK.checkWait;
   const timeout = new Promise<void>((resolve) => { waited = setTimeout(resolve, FOLDER_CHECK.checkWait); });
-  await Promise.race([freshen(store, dealId, { forCheckBy: by }), timeout]);
+  // #2009: a stop ends the wait; the look goes on for whoever else joined it
+  const looked = Promise.race([freshen(store, dealId, { forCheckBy: by }), timeout]);
+  await untilStopped(looked, currentStopSignal(), () => undefined);
   clearTimeout(waited);
 }
 
@@ -46,6 +50,8 @@ export function runCheck(
   else store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick', input.onlyLeft);
   return ok(settled(async () => {
     await waitForFolders(store, input.dealId);
+    const stopped = stoppedNow();
+    if (stopped) return stopped;
     // `onlyLeft`: only what the latest check left out; offered only while the documents are the ones it checked
     const only = input.onlyLeft ? { only: 'left' as const } : {};
     if (input.items) return check({ dealId: input.dealId, items: input.items });
@@ -72,6 +78,7 @@ export const CheckEverything = defineAction({
   name: 'CheckEverything',
   description: 'Check everything on a deal again: findings that may no longer stand come back marked',
   confirms: false,
+  stoppable: true,
   input: checkEverythingInput,
   /** Release the running check after its result returns. */
   async run(store, input) {
@@ -81,6 +88,11 @@ export const CheckEverything = defineAction({
     const run = runCheck(store, input);
     if (!run.ok) return run;
     const result = await run.value;
+    // #2009: a check its stop ended did not fail; a provider failure that lands as the stop fires is a failed check
+    if (endedByStop(result)) {
+      store.checkStopped(input.dealId, !!input.items);
+      return result;
+    }
     if (!input.items) {
       store.recordCheckResult(input.dealId, result);
       return result;

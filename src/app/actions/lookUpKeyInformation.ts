@@ -103,7 +103,8 @@ export function automaticKeyInformationDue(store: Store, dealId: string): boolea
 
 export function startAutomaticKeyInformation(store: Store, dealId: string) {
   if (!automaticKeyInformationDue(store, dealId) || store.get().deals[dealId]?.stage !== 'ready') return;
-  return store.track(startLookup(store, dealId, true));
+  // #2009: an automatic lookup starts from a watcher or a look, and outlives any request that happened to run it
+  return store.track(store.detached(() => startLookup(store, dealId, true)));
 }
 
 export function pendingKeyInformation(store: Store, dealId: string) {

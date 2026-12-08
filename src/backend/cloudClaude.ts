@@ -13,6 +13,7 @@ import {
   busy, busyWait, credentialRefused, permissionDenied, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
 } from './requestRetry';
 import { modelGate } from './modelGate';
+import { cutIfStopped, stopCut } from './stopped';
 import { callSignal, credentialFrom, currentStopSignal, type Credential, type SignInToken } from './signInToken';
 
 type Route = { provider: 'bedrock'; region: string } | { provider: 'vertex' };
@@ -113,10 +114,11 @@ async function readReply(
   } catch (error) {
     const mayReplay = !reply || (reply.ok && !count);
     if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
-      throw Object.assign(
+      const ended = Object.assign(
         unreachable(`${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`),
         { cause: new Error(withoutSecrets(causeOf(error), secrets)) },
       );
+      throw cutIfStopped(ended, signal);
     }
     reply = undefined;
     trouble = error;
@@ -222,9 +224,10 @@ async function waitForService(
     throw Object.assign(unreachable(`${SERVICE} could not be reached.`), cause === undefined ? {} : { cause });
   }
   void reply?.body?.cancel().catch(() => undefined);
-  // a stop ends the wait; the attempt after it is refused as stopped (#2009)
-  await sleep(busyWait(retries, retryMs, retryAfterMs(delay)), undefined, { signal: currentStopSignal() })
-    .catch(() => undefined);
+  // a stop ends the wait, and the call with it, as the stop's cut (#2009)
+  const stop = currentStopSignal();
+  await sleep(busyWait(retries, retryMs, retryAfterMs(delay)), undefined, { signal: stop }).catch(() => undefined);
+  if (stop?.aborted) throw stopCut(undefined, stop.reason);
 }
 
 /** Bedrock error types can carry a namespace before the code or a suffix after it. */

@@ -69,7 +69,7 @@ function indexedKeyInformation(store: Store, dealId: string) {
 export function createFolderRuntime(
   folder: string, backend: Backend, services: Services, time: Time = realTime,
 ): FolderRuntime {
-  const store = new Store({ ...services }, undefined, { time: watcherTime(time) });
+  const store = new Store({ ...services }, undefined, { time: watcherTime(time), stopping: backend.stopping });
   // A first pass recovered from the last host is handed off before the Store has loaded: it waits for the boot, so the
   // lookup due for its deal is known (#1739).
   let booted!: () => void;

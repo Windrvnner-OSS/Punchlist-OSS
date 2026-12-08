@@ -4,6 +4,7 @@
  * as data. Commands and actions share one catalog (catalog.ts). The public catalog returns the result to its caller.
  */
 import type { z } from 'zod';
+import { runStoppableResult } from '../backend/stopped';
 import { fail, notFound, type Result } from '../domain/result';
 import { closestIssues } from './parseIssues';
 import { settled } from './settled';
@@ -16,6 +17,11 @@ export interface Action<I = unknown, In = I, D = unknown> {
   description: string;
   /** True when the action can ask for approval before it runs */
   confirms: boolean;
+  /**
+   * True when the action is foreground work that a stop ends: the model calls inside it end when the caller's
+   * connection closes or the host starts to close (#2009). Leave it off for work that must outlive its caller.
+   */
+  stoppable?: true;
   /** every field of the schema carries a `.describe(...)`, which `inputSchemaOf` hands on */
   input: z.ZodType<I, In>;
   output?: z.ZodType<D>;
@@ -23,17 +29,22 @@ export interface Action<I = unknown, In = I, D = unknown> {
   run(store: Store, input: I, mode?: 'hosted', connection?: AbortSignal): Promise<Result<D>>;
 }
 
-export const defineAction = <I, In, D>(action: Omit<Action<I, In, D>, 'kind' | 'runParsed'>): Action<I, In, D> =>
-  ({
+export const defineAction = <I, In, D>(action: Omit<Action<I, In, D>, 'kind' | 'runParsed'>): Action<I, In, D> => {
+  // #2009: a stoppable action runs under the stop scope of the request that calls it
+  const inScope = (run: () => Promise<Result<D>>, connection?: AbortSignal) =>
+    action.stoppable ? runStoppableResult(run, connection) : run();
+  return {
     ...action,
     kind: 'action',
-    runParsed: (store, input, mode, connection) => settled(() => action.run(store, input, mode, connection)),
+    runParsed: (store, input, mode, connection) =>
+      settled(() => inScope(() => action.run(store, input, mode, connection), connection)),
     run: (store, input, mode, connection) => settled(async () => {
       const parsed = action.input.safeParse(input);
       if (!parsed.success) return actionParseFailure(parsed.error);
-      return action.run(store, parsed.data, mode, connection);
+      return inScope(() => action.run(store, parsed.data, mode, connection), connection);
     }),
-  });
+  };
+};
 
 export function actionParseFailure(error: z.ZodError, includePath = false): Result<never> {
   const issue = closestIssues(error.issues)[0];

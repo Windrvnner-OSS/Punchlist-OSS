@@ -7,6 +7,7 @@ import { AddUnresolved, isLinkChanged } from './commands/addUnresolved';
 import { unresolvedPoints, unresolvedTargets, type State, type Unresolved } from './state';
 import { searchUnresolved, type SearchProgress } from './searchUnresolved';
 import { settled } from './settled';
+import { stoppedNow, waitUnlessStopped } from '../backend/stopped';
 import { unreadChecklist } from './settledView';
 import type { Store } from './store';
 import {
@@ -23,7 +24,7 @@ type Changed = { kind: 'changed'; count: number; keys: ReadonlySet<string>; inva
 
 type Phrase = NonNullable<AiService['phrase']>;
 type PointInput = Parameters<Phrase>[0]['items'][number];
-type Phrasing = { text: Map<string, string>; run?: ReturnType<Phrase> };
+type Phrasing = { text: Map<string, string>; run?: Promise<Result<void>> };
 const byStore = new WeakMap<Store, Map<string, Phrasing>>();
 
 function phrasingFor(store: Store, dealId: string): Phrasing {
@@ -39,31 +40,47 @@ const phraseKey = ({ kind, what, need }: Omit<PointInput, 'id'>) => JSON.stringi
 /** The record a point is about, which the model is shown it by: a gap's item, or the finding (#1162). */
 const recordOf = (p: Unresolved) => (p.kind === 'gap' ? p.itemId : p.findingId);
 
-/** A reopened preview waits for the current run and only asks for points without a kept question. */
+/** Ask the model to phrase the points, and keep each phrasing for later previews. */
+async function askPhrasing(
+  ai: Pick<AiService, 'phrase'>, phrasing: Phrasing, dealId: string, missing: Unresolved[],
+): Promise<Result<void>> {
+  const items = missing.map((p) => ({ kind: p.kind, id: recordOf(p), what: p.what, need: p.need }));
+  // The port retries model calls quietly and reports exhausted points as null.
+  const result = await settled(() => ai.phrase!({ dealId, items }));
+  if (!result.ok) return result;
+  if (result.value.length !== missing.length) {
+    return fail({ kind: 'failed', message: `${SERVICE}’s reply was cut off, so nothing was added` });
+  }
+  for (const [index, point] of missing.entries()) {
+    const text = result.value[index];
+    if (text !== null) phrasing.text.set(phraseKey(point), text);
+  }
+  return ok(undefined);
+}
+
+/**
+ * A reopened preview waits for the current run and only asks for points without a kept question. #2009: the run is
+ * shared, so it never takes the stop of the caller that started it, only the host's, and keeps what it phrased when
+ * that caller stops; each caller waits on it with its own stop.
+ */
 async function phrasePoints(store: Store, dealId: string, points: Unresolved[]): Promise<Result<(string | null)[]>> {
   const ai = store.services.ai;
   if (!ai.phrase) return fail({ kind: 'failed', message: 'Questions can’t be phrased here' });
   const phrasing = phrasingFor(store, dealId);
-  while (phrasing.run) await phrasing.run.catch(() => {});
+  while (phrasing.run) {
+    await waitUnlessStopped(phrasing.run).catch(() => {});
+    const stopped = stoppedNow();
+    if (stopped) return stopped;
+  }
   const missing = points.filter((p) => !phrasing.text.has(phraseKey(p)));
   if (missing.length) {
-    const items = missing.map((p) => ({ kind: p.kind, id: recordOf(p), what: p.what, need: p.need }));
-    // The port retries model calls quietly and reports exhausted points as null.
-    const run = settled(() => ai.phrase!({ dealId, items }));
-    phrasing.run = run;
-    try {
-      const result = await run;
-      if (!result.ok) return result;
-      if (result.value.length !== missing.length) {
-        return fail({ kind: 'failed', message: `${SERVICE}’s reply was cut off, so nothing was added` });
-      }
-      for (const [index, point] of missing.entries()) {
-        const text = result.value[index];
-        if (text !== null) phrasing.text.set(phraseKey(point), text);
-      }
-    } finally {
+    // the Store tracks the run through its cleanup, so the host's drain waits for it
+    const run = store.track(store.shared(() => askPhrasing(ai, phrasing, dealId, missing)).finally(() => {
       delete phrasing.run;
-    }
+    }));
+    phrasing.run = run;
+    const asked = await waitUnlessStopped(run);
+    if (!asked.ok) return asked;
   }
   return ok(points.map((p) => phrasing.text.get(phraseKey(p)) ?? null));
 }
@@ -81,12 +98,14 @@ function drafts(points: Unresolved[], text: (string | null)[]) {
 
 async function previewPoints(
   store: Store, dealId: string, points: Unresolved[], pool: Question[], progress?: SearchProgress,
-): Promise<Result<UnresolvedPreview> | undefined> {
+): Promise<Result<UnresolvedPreview>> {
   const searched = await searchUnresolved(store, dealId, points, pool, progress);
-  if (progress?.signal.aborted) return;
+  const stoppedSearching = stoppedNow();
+  if (stoppedSearching) return stoppedSearching;
   const result = searched.ask.length ? await phrasePoints(store, dealId, searched.ask) : ok([]);
-  if (progress?.signal.aborted) return;
   if (!result.ok) return result;
+  const stoppedPhrasing = stoppedNow();
+  if (stoppedPhrasing) return stoppedPhrasing;
   const drafted = drafts(searched.ask, result.value);
   const failed = new Set([...searched.out, ...drafted.out].map((point) => point.key));
   return ok({ points: drafted.points, links: searched.links, out: points.filter((point) => failed.has(point.key)) });
@@ -94,9 +113,10 @@ async function previewPoints(
 
 export async function prepareUnresolved(
   store: Store, dealId: string, progress?: SearchProgress,
-): Promise<Result<UnresolvedPreview> | undefined> {
+): Promise<Result<UnresolvedPreview>> {
   await store.refreshChecklist(dealId);
-  if (progress?.signal.aborted) return;
+  const stopped = stoppedNow();
+  if (stopped) return stopped;
   const state = store.get();
   if (!Array.isArray(state.checklists[dealId])) {
     return fail({ kind: 'failed', message: unreadChecklist(state, dealId), reason: 'checklistUnread' });
@@ -112,7 +132,6 @@ export async function retryUnresolved(
   const { points, pool } = unresolvedPoints(store.get(), dealId);
   const available = pool.filter((q) => !offered.has(q.id));
   const result = await previewPoints(store, dealId, out, available, progress);
-  if (!result) return fail(rejected('The unresolved search stopped'));
   if (!result.ok) return result;
   const order = new Map(points.map((point, index) => [point.key, index]));
   return ok((preview: UnresolvedPreview | null): UnresolvedPreview | null => {

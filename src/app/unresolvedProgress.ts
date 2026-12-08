@@ -10,7 +10,7 @@ export function unresolvedProgress(store: Store, dealId: string): SearchCount | 
 
 /** Expose the latest running preview's count on deal status without writing any records (#1961). */
 export async function reportUnresolvedProgress<T>(
-  store: Store, dealId: string, signal: AbortSignal | undefined, run: (progress: SearchProgress) => Promise<T>,
+  store: Store, dealId: string, run: (progress: SearchProgress) => Promise<T>,
 ): Promise<T> {
   const deals = searches.get(store) ?? new Map<string, SearchCount>();
   searches.set(store, deals);
@@ -23,7 +23,7 @@ export async function reportUnresolvedProgress<T>(
     entry.remaining = remaining;
   };
   try {
-    return await run({ count, signal: signal ?? new AbortController().signal });
+    return await run({ count });
   } finally {
     if (deals.get(dealId) === entry) deals.delete(dealId);
   }

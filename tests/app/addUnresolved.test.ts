@@ -33,10 +33,7 @@ async function fixture(answer: (call: Call) => { items: ReturnType<typeof reply>
 
 async function previewOf({ store, dealId }: Awaited<ReturnType<typeof fixture>>) {
   const counts: number[] = [];
-  const signal = new AbortController().signal;
-  const outcome = await prepareUnresolved(store, dealId, { count: (count) => counts.push(count), signal });
-  if (!outcome) throw new Error('Expected a prepared preview');
-  const preview = val(outcome);
+  const preview = val(await prepareUnresolved(store, dealId, { count: (count) => counts.push(count) }));
   return { preview, counts };
 }
 
