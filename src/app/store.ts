@@ -278,8 +278,8 @@ export class Store {
   /** aborted when the host stops: the work that outlives a request ends with it (#2009) */
   readonly stopping?: AbortSignal;
   /**
-   * #2009: runs work a request starts that must outlive it (an index run, a folder look, a lookup, a check round):
-   * it never takes the request's stop, only the host's.
+   * #2009: runs work a request starts that must outlive it (an index run, a folder look, a lookup, a check round, a
+   * shared read): it never takes the request's stop, only the host's.
    */
   detached<T>(run: () => T): T {
     return withStopSignal(this.stopping, run);
@@ -889,7 +889,9 @@ export class Store {
     this.liveRequests.add(opId);
     // run as live work, so another Store of this PC that opens the deal meanwhile sees this one is still at it
     let waits = false;
-    // #2009: an effect keeps any stop it inherits and also ends when the host stops
+    // #2009: an effect ends when the host stops, and keeps the stop of the request it runs in. Only Draft all's batch
+    // dispatches effects inside a request's stop, so its drafts end with the request that runs the batch; every other
+    // effect is dispatched outside any request's stop and ends only on `stop host`
     const pending = withHostStop(this.stopping, () => this.live(async () => {
       waits = await this.runEffect(effect, opId, onEffect).catch(() => false);
     })).finally(() => {

@@ -325,7 +325,8 @@ waits, releases its claims and busy state, and records no failed check; the back
 only `stop host` ends it. `index deal` and `scan docs` end only the caller's wait; the start and the look go on.
 
 Commands that end only on `stop host` are fire-and-forget command effects, which outlive the receipt and the caller's
-connection: `RequestDraft` (draft questions), `Reassess` and the key-information look up. A stopped effect writes no
+connection: `RequestDraft` (draft questions), `Reassess` and the key-information look up. An effect keeps the stop of
+the request it runs in, and only Draft all's batch dispatches effects inside one, so its drafts end with that request. A stopped effect writes no
 failure and no provider log line: a draft ends as ended with the stop's reason, a look up stays due, and a reassessed
 finding stays as it was. Only a call the stop cut, which a connector reports as the service not reached, counts as
 stopped (`cutByStop`, `src/backend/stopped.ts`); a provider's own failure that lands as the stop fires is kept and
