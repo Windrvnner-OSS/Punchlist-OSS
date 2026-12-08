@@ -155,7 +155,7 @@ describe('the text of a cited page or cell', () => {
       },
     });
     const asks = () => Promise.all(['Debt!A1', 'Debt!B1', 'Debt!A1'].map((cell) => read('d1', 'doc_1', cell)));
-    expect(await asks()).toEqual([null, null, null]);
+    await expect(asks()).rejects.toThrow('busy');
     expect(reads).toBe(1);
     failing = false;
     expect(await asks()).toEqual(['Margin', 'SOFR + 2.5%', 'Margin']);
@@ -176,19 +176,31 @@ function wordReader(root: string) {
 }
 
 describe('Word quote checks through the file reader', () => {
-  it.each(['doc', 'rtf'])('leaves a .%s quote untouched on failure and retries the read', async (extension) => {
+  it.each(['doc', 'rtf'])('asks again after a failed .%s read and confirms the quote', async (extension) => {
     const { docs, locateQuote, text } = await legacyRoom(extension);
     const source = locateQuote('The margin is SOFR + 2.5%.');
     text.mockRejectedValueOnce(new Error('the file could not be read'));
-    expect(await confirmQuotes([source], 'd1', docs.pageText)).toEqual([source]);
     expect(await confirmQuotes([source], 'd1', docs.pageText)).toEqual([{ ...source, quoteConfirmed: true }]);
     expect(text).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['doc', 'rtf'])('leaves a .%s quote untouched without a converter text reader', async (extension) => {
+  it.each(['doc', 'rtf'])('marks a .%s quote unchecked, and tells why, when every read fails', async (extension) => {
+    const { docs, locateQuote, text } = await legacyRoom(extension);
+    const source = locateQuote('The margin is SOFR + 2.5%.');
+    text.mockRejectedValue(new Error('the file could not be read'));
+    const told: unknown[] = [];
+    const result = await confirmQuotes([source, source], 'd1', docs.pageText, (_cited, error) => told.push(error));
+    expect(result).toEqual([{ ...source, quoteUnchecked: true }, { ...source, quoteUnchecked: true }]);
+    expect(text).toHaveBeenCalledTimes(control.limits.aiRetries + 1);
+    // each try's error is told, once for the one read the two citations share
+    expect(told).toHaveLength(control.limits.aiRetries + 1);
+    expect(String(told[0])).toContain('the file could not be read');
+  });
+
+  it.each(['doc', 'rtf'])('marks a .%s quote unchecked without a converter text reader', async (extension) => {
     const { docs, locateQuote } = await legacyRoom(extension, false);
     const source = locateQuote(`converted from Agreement.${extension}, page 2`);
-    expect(await confirmQuotes([source], 'd1', docs.pageText)).toEqual([source]);
+    expect(await confirmQuotes([source], 'd1', docs.pageText)).toEqual([{ ...source, quoteUnchecked: true }]);
   });
 
   it.each(['non-ZIP bytes', 'truncated Word XML'])('retries a .docm with %s when it can be read', async (damage) => {
@@ -199,7 +211,7 @@ describe('Word quote checks through the file reader', () => {
     const file = put(root, 'Notes.docm', damaged);
     const reader = wordReader(root);
     const source = { doc: 'Notes.docm', docId: 'Notes.docm', loc: 'p. 1', quote: 'Page one of the notes.' };
-    expect(await confirmQuotes([source], 'd1', reader)).toEqual([source]);
+    expect(await confirmQuotes([source], 'd1', reader)).toEqual([{ ...source, quoteUnchecked: true }]);
     fs.writeFileSync(file, NOTES);
     expect(await confirmQuotes([source], 'd1', reader)).toEqual([{ ...source, quoteConfirmed: true }]);
   });

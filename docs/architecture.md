@@ -528,8 +528,10 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   (`sentenceProblems`). The quote check (`quoteCheck.ts`) matches Word (.docx, .docm, .doc, .rtf) quotes word for word
   against the file's own text, or against the shown page when the control-file switch `quotes.wordText` is `pdf`.
   For .doc and .rtf, the converter supplies the document text and omits headers, footers, and footnotes. These formats
-  are confirm-only. A match gets `quoteConfirmed` and a miss leaves the quote untouched. If the converter cannot read
-  the file or cannot supply document text, the quote stays untouched. Spreadsheet quotes are matched against the cell.
+  are confirm-only. A match gets `quoteConfirmed` and a miss leaves the quote untouched. A page that gives no text
+  (the converter cannot supply it, the place is not there, or the read fails) gets `quoteUnchecked`. A read that
+  throws is asked again up to `limits.aiRetries` times, and each try's error goes to the failure log.
+  Spreadsheet quotes are matched against the cell.
   PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both use
   PDF text extraction.
   A blackline reading also requires a quote and is exempt from matching.
@@ -545,6 +547,7 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   after Standard fails twice. Chat can use Thorough if that tier is enabled.
 - **Earlier responses for a draft** are found by the chat agent's own loop (below), run on the fast model with a kit that holds only the questions a draft may reuse (Answered or Closed, with a response, not the one being drafted) and no documents. It searches the Q&A log with its own words and answers with the ids of the questions that already ask what this one asks, one to a line, or "None.". An answer given before a completed search, or in any other form (words around the ids, a question number, an id of a question it was not given), is asked again like an empty reply, and fails the draft when every try does the same; the ids it names are kept as written, never read back from their numbers. A draft with no such question makes no call, and a run that fails or runs out of turns fails the draft, so a draft is never made without a search that could not be completed (#1571).
 - **The check agent** (`src/backend/agentCheckLoop.ts`, tools in `agentCheckTools.ts`) is the chat agent's loop turned to a few checklist items at a time (`limits.checkBatch`, 4) on the fast model, with `open_folder` (one folder's direct contents), `find` (the whole tree by names, paths and summaries) and `read` (documents attached whole). It picks nothing beforehand. Each item comes out satisfied, a finding or a gap with its search trail, and its answer is the item's look. A failed run leaves its items not settled, never gaps, and calls to the service that fail are retried by the same machinery as every other call.
+  Each item is listed with its section and subsection headings in square brackets (`checkLine`).
   Folder listings and searches show one clue block per family. Each block includes every draft's name, folder, and
   the model's reading of the version and date inside it, with file dates and properties as supporting clues. The
   model weighs these unranked clues. A read of a different draft names the person's chosen current when one exists.
@@ -737,7 +740,12 @@ A deal's checklist is made up of its own item records, linked to the findings an
   before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
   displaced app snapshot share one commit and one Undo. `MarkQuestionsSeen` writes only local preferences, so it
   does not clear a Changed mark on another PC.
-- **Q&A import** reads a typed path and uses `src/app/transfer.ts` to read and propose the worksheet layout.
+- **Q&A import** reads a typed path and uses `src/app/transfer.ts` to read and propose the worksheet layout. The
+  model sees every row, column and cell of each sheet. A column headed only "Date" is placed by no rule: the model
+  names it the date received or the date responded from the sheet's contents (`settleDateColumns`), a `mapping` choice
+  overrides it, and the app's own export names its response date column "Date responded". When the model cannot place
+  the column, the import goes on without it and the preview's unread list carries the service's own error, which also
+  goes to the failure log.
   `PreviewQaImport` pages the import plan without writing and returns an identity for its prepared rows and choices.
   `ApplyQaImport` confirms the plan before dispatching `ImportQuestions`. Conflicted rows wait while the rest import.
   An Answered cell without a response is reported as unread and leaves the question's status alone.
