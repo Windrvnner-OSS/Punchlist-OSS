@@ -1186,8 +1186,8 @@ export function nodeAi(o: AiOptions) {
     try {
       return await repairJson(input.model, raw, keys, shape);
     } catch (e) {
-      if (unreachable(e)) throw e;
       keptUnread(input, raw, why);   // the reply that needed repair, whatever became of the repair
+      if (unreachable(e)) throw e;
       if (isCutOff(e)) throw cutReply(e, keys);
       keptFailure('json reply retry', input.kind, e);
       return unread(why, e as Error);
@@ -1360,7 +1360,9 @@ export function nodeAi(o: AiOptions) {
       keptRejection('empty reply (kept conversation)', input.kind, input.model, '', true);
       throw namedFailure(new Error('The reply was empty.'), input.model);
     }
-    if (got || empty) return out(r, got);
+    if (got) return out(r, got);
+    // an empty reply to a turn that begins a conversation: no answer, and the cause says so
+    if (empty) return out(r, null, r.tokens, rejectedReply(input.model, undefined, true, 'It was empty.'));
     return sentBackOnce(input, keys, shape, r);
   }
   /** a reply that could not be read as JSON, kept as it came, with the error that says so */

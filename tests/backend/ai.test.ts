@@ -942,6 +942,14 @@ describe('a kept conversation', () => {
     expect(s.turns[2].prompt).not.toContain('which you were not given');
   });
 
+  it('a conversation whose every turn is empty fails with the empty reply as its cause (#2018)', async () => {
+    const s = setup(reader, undefined, { talks: true, turn: () => '' });
+    await deal(s.repo);
+    const result = await s.ai.answer(ask('How did revenue move?'));
+    expect(result.ok).toBe(false);
+    expect(JSON.stringify(result)).toContain('It was empty.');
+  });
+
   it('a repaired reply naming a question id not on the deal is asked again in a new conversation (#2018)', async () => {
     const revenue = qid(3);
     const fell = { n: 3, status: 'answered', text: 'How did revenue move?', response: 'It fell.' };
