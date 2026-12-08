@@ -43,7 +43,8 @@ export interface ConvertInfo {
   commentText?: string;
 }
 
-export { holdFolder, libreOfficeConverter, shortExt } from './libreOfficeConverter';
+export { libreOfficeConverter, shortExt } from './libreOfficeConverter';
+export { holdFolder } from './libreOfficeProfile';
 export { editJob, readChangeList, type ChangeList } from './officeMacro';
 
 /**
