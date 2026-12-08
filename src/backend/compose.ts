@@ -20,6 +20,7 @@ import { nodeSession } from './session';
 import { usageLog } from './usageLog';
 import { failureLog } from './failureLog';
 import { nodeFolder } from './nodeFolder';
+import { sweepAtStart } from './startSweep';
 import { StoreKeeper } from './storeKeeper';
 import { conversationLog } from './conversationLog';
 import type { ModelService } from './service';
@@ -196,6 +197,7 @@ export function composeBackend(o: BackendOptions): Backend {
   };
   const conversations = conversationLog({ shared, local, installId, user: () => person ?? o.user(), clock });
   indexedPass.start();
+  void sweepAtStart({ ...o, installId, failures, clock });   // dead-process leftovers, in the background; it never throws
   ai.watchDeals(); // a checklist round a PC left unfinished is picked up by another that has the deal open
 
   const backend: Backend = {

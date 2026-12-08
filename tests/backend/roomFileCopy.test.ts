@@ -1,0 +1,43 @@
+// A data room file is copied to this PC under a working name and moved to its own name only when whole.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { bringFile, type RoomCopyPort, type Tally } from '../../src/backend/roomFileCopy';
+import type { Listed } from '../../src/backend/documents';
+
+let root = '';
+beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'room-copy-')); });
+afterEach(() => { vi.restoreAllMocks(); fs.rmSync(root, { recursive: true, force: true }); });
+
+const port: RoomCopyPort = {
+  known: () => undefined, cached: async () => undefined, hashOf: () => null, learned: () => undefined,
+  folderThere: () => true, away: 'The data room stopped answering',
+};
+const tally = (): Tally => ({ reading: 0, readFrom: 0, readMs: 0, bytes: 0, brought: 0 });
+function room(bytes: Buffer) {
+  const abs = path.join(root, 'room', 'Term sheet.pdf'); fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(abs, bytes);
+  const st = fs.statSync(abs);
+  return { f: { abs, size: st.size, mtimeMs: st.mtimeMs } as Listed, folder: { path: path.dirname(abs) } as never };
+}
+
+describe('bringing a data room file across', () => {
+  it('copies it whole under its own name and leaves no working file', async () => {
+    const bytes = Buffer.alloc(5 * 1024 * 1024, 7); const into = path.join(root, 'work', '0');
+    const got = await bringFile(port, 'd1', room(bytes), into, tally());
+    expect(got.local).toBe(path.join(into, 'Term sheet.pdf')); expect(fs.readFileSync(got.local!).equals(bytes)).toBe(true);
+    expect(fs.readdirSync(into)).toEqual(['Term sheet.pdf']);
+  });
+  it('writes to a working name first, never to the final name', async () => {
+    const into = path.join(root, 'work', '0'); const target = path.join(into, 'Term sheet.pdf');
+    const opened: string[] = []; const real = fs.createWriteStream;
+    vi.spyOn(fs, 'createWriteStream').mockImplementation(((p: fs.PathLike, o?: unknown) => { opened.push(String(p)); return real(p, o as never); }) as typeof fs.createWriteStream);
+    await bringFile(port, 'd1', room(Buffer.from('terms')), into, tally());
+    expect(opened).toHaveLength(1); expect(opened[0]).not.toBe(target); expect(opened[0]).toMatch(/Term sheet\.pdf\.\d+-[0-9a-f-]{36}\.tmp$/);
+  });
+  it('leaves no file under the final name when it cannot be moved into place', async () => {
+    const into = path.join(root, 'work', '0');
+    vi.spyOn(fs, 'renameSync').mockImplementation(() => { throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }); });
+    const got = await bringFile(port, 'd1', room(Buffer.from('terms')), into, tally());
+    expect(got.local).toBeNull(); expect(fs.existsSync(path.join(into, 'Term sheet.pdf'))).toBe(false);
+    expect(fs.existsSync(into) ? fs.readdirSync(into) : []).toEqual([]);
+  });
+});
