@@ -4,7 +4,7 @@ import { samePerson } from '../domain/names';
 import { fail, notFound, ok, rejected, signedOut, type Result } from '../domain/result';
 import { stopAnswer } from './chatResearch';
 import { answer } from './conversationAnswer';
-import { liveConversationRun } from './conversationRuns';
+import { liveConversationRun, stopQueuedTurn } from './conversationRuns';
 import { filesDealOf, scopeOfKey, scopeValid, type Scope } from './conversationScope';
 import type { Store } from './store';
 
@@ -107,10 +107,15 @@ function retryUnavailable(store: Store) {
 
 /**
  * #2009: a chat that waits for its answer, new or retried, ends the answer as Stop does (`ai.stop` answers from what
- * the agent has found) when its request ends: its caller's connection closes or the host starts to close.
+ * the agent has found) when its request ends: its caller's connection closes or the host starts to close. An answer
+ * still waiting for an earlier one keeps the stop for its turn, and the earlier answer runs on.
  */
 export function stoppingAnswerOnStop<T>(store: Store, key: string, messageId: string, wait: () => Promise<T>) {
-  const release = onStop(currentRequestSignal(), () => void stopConversation(store, key, messageId));
+  const signal = currentRequestSignal();
+  const stop = () => {
+    if (!stopQueuedTurn(store, key, messageId, signal?.reason)) void stopConversation(store, key, messageId);
+  };
+  const release = onStop(signal, stop);
   return wait().finally(release);
 }
 

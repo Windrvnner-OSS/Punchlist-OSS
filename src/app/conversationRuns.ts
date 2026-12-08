@@ -30,3 +30,31 @@ export function liveConversationRun(store: Store, key: string, messageId: string
   if (!samePerson(run?.actor, store.get().user?.name)) return;
   if (run && store.get().threads[key]?.includes(run.pending)) return run;
 }
+
+type QueuedTurn = { stop?: { reason: unknown } };
+const queuedTurns = new WeakMap<Store, Map<string, QueuedTurn>>();
+
+/**
+ * #2009: an answer waiting for an earlier answer in its conversation has no run for Stop to end yet, so a stop that
+ * arrives then is kept on its turn: when the turn comes, the answer asks no model. `leave` ends the wait.
+ */
+export function queueConversationTurn(store: Store, key: string, messageId: string) {
+  const turns = queuedTurns.get(store) ?? new Map<string, QueuedTurn>();
+  queuedTurns.set(store, turns);
+  const id = runKey(key, messageId);
+  const turn: QueuedTurn = {};
+  turns.set(id, turn);
+  return {
+    turn,
+    leave() {
+      if (turns.get(id) === turn) turns.delete(id);
+    },
+  };
+}
+
+/** Keeps a stop on the answer if it is still waiting for its turn, and says whether it was (#2009). */
+export function stopQueuedTurn(store: Store, key: string, messageId: string, reason: unknown) {
+  const turn = queuedTurns.get(store)?.get(runKey(key, messageId));
+  if (turn) turn.stop ??= { reason };
+  return !!turn;
+}

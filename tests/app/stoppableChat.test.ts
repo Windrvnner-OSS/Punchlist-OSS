@@ -145,3 +145,30 @@ describe('a chat retry stopped by its request', () => {
     expect(model.stop).not.toHaveBeenCalled();
   });
 });
+
+const askAgain = { name: 'Chat', input: { allDeals: true, continue: true, message: 'And since then?' } };
+const pendingReplies = (store: { get(): { threads: Record<string, { role: string; state: string }[]> } }) =>
+  Object.values(store.get().threads).flat().filter((message) => message.role === 'ai' && message.state === 'pending');
+
+describe('a chat stopped while its answer waits for an earlier one', () => {
+  it('asks no model for a queued answer whose caller left, and leaves the earlier answer running', async () => {
+    const model = heldAnswer();
+    const { store } = make({ ai: { answer: model.answer, stop: model.stop } });
+    await store.boot();
+    const dispatch = createCatalogSession(store).dispatch;
+    const first = inRequest(new AbortController(), () => dispatch(ask));
+    await answerStarted(model);
+    const second = new AbortController();
+    const queued = inRequest(second, () => dispatch(askAgain));
+    await vi.waitFor(() => expect(pendingReplies(store)).toHaveLength(2));
+    second.abort();
+    expect(model.stop).not.toHaveBeenCalled();
+    model.release();
+    expect(resultValue(await first)).toMatchObject({ data: { state: 'done', text: 'Partial answer.' } });
+    expect(await queued).toMatchObject({ ok: false, error: { reason: 'stopped' } });
+    expect(model.answer).toHaveBeenCalledTimes(1);
+    // the question is kept with a failed reply, so Retry asks it again
+    expect(resultValue(await dispatch(retry(true)))).toMatchObject({ data: { state: 'done' } });
+    expect(model.answer).toHaveBeenCalledTimes(2);
+  });
+});
