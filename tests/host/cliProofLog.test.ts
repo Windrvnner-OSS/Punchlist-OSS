@@ -35,7 +35,7 @@ office('the Q&A log is linked, shown and retried, and the model and the deal lis
   const linked = done(await pc.json('log', '--name', 'Proseware Q&A', '--folder', folder, '--deal', '1'));
   // linking starts the log's first update, which a slow disk keeps running a while: wait for it to end
   const shown = await until('the linked log to finish updating', async () => done(await pc.json('log', '--deal', '1')),
-    (log: { state: string }) => log.state === 'idle');
+    (log: { state: string }) => log.state !== 'updating');
   expect(shown).toMatchObject({ file: 'Project Proseware Q&A log.xlsx', state: 'idle' });
   expect(done(await pc.json('log', '--retry', '--deal', '1'))).toMatchObject({ kind: 'updated' });
   expect(linked.opId).toMatch(/^op_/);

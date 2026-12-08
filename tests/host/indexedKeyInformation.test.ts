@@ -98,13 +98,13 @@ it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) =
     await beginIndexing(store, dealId, store.get().deals[dealId].folders);
     if (end === 'new documents') {
       // An empty room has nothing to look up and still reaches the first pass.
-      await vi.waitFor(() => expect(released.map((deal) => deal.id)).toEqual([dealId]), { timeout: 4_000 });
+      await vi.waitFor(() => expect(released.map((deal) => deal.id)).toEqual([dealId]), { timeout: processTimeout });
       expect(lookup).not.toHaveBeenCalled();
       released.length = 0;
       addDocument();
       expect(await freshenOutcome(store, dealId)).toBe('finished');
     }
-    await vi.waitFor(() => expect(lookup).toHaveBeenCalledOnce(), { timeout: 5_000 });
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalledOnce(), { timeout: processTimeout });
     expect(released).toEqual([]);
     release.resolve();
     await vi.waitFor(() => expect(released.map((deal) => deal.id)).toEqual([dealId]), { timeout: processTimeout });

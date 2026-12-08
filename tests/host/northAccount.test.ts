@@ -183,7 +183,7 @@ it('drops the pending link at the timeout', async () => {
   const { grants, signin, start, status } = setup({ deadline: () => deadline.signal });
   const callback = await start();
   deadline.abort(new DOMException('Timed out', 'TimeoutError'));
-  await vi.waitFor(async () => expect((await status()).link).toBeUndefined(), { timeout: processTimeout });
+  await vi.waitFor(async () => expect((await status()).link).toBeUndefined());
   expect((await signin.complete!(callback.href)).ok).toBe(false);
   expect(grants).toEqual([]);
 });
