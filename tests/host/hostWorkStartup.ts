@@ -58,7 +58,9 @@ test('unattached host finishes indexing and discovers moved and new documents', 
   const time = fakeTime(base);
   const firstPass = vi.fn<(dealId: string) => void>();
   const lookup = gate<void>();
+  const lookupStarted = gate<void>();
   const keyInformation = vi.fn(async (_dealId: string) => {
+    lookupStarted.resolve();
     await lookup.promise;
     return fail({ kind: 'failed', message: 'Lookup test failure' });
   });
@@ -88,15 +90,14 @@ test('unattached host finishes indexing and discovers moved and new documents', 
       backendOptions: (folder) => ({ ...options.backendOptions(folder), settleMs: 0 }),
     }));
     const runtime = host.active()!;
+    // no single event covers the store, the stall list and the folders file together: poll them, bounded by the test
     await vi.waitFor(() => {
       expect(runtime.store.get().deals[known.id].stage).toBe('ready');
       expect(runtime.store.get().ui.indexStalled).toContain(newDeal.id);
       expect(readFileSync(path.join(local, 'folders.json'), 'utf8')).toContain(JSON.stringify(moved));
     }, { timeout: processTimeout });
-    await vi.waitFor(
-      () => expect(keyInformation).toHaveBeenCalledExactlyOnceWith(known.id),
-      { timeout: processTimeout },
-    );
+    await lookupStarted.promise;
+    expect(keyInformation).toHaveBeenCalledExactlyOnceWith(known.id);
     expect(runtime.store.get().deals[known.id].keyInfoAt).toBe('');
     const recorded = resultValue(await runtime.backend.repo.get('deal', known.id));
     expect(recorded?.envelope.data).toMatchObject({ folders: [{ indexed: 1, path: room }] });
@@ -106,7 +107,8 @@ test('unattached host finishes indexing and discovers moved and new documents', 
     writeFileSync(sideLetter, pdf('A newly filed side letter.'));
     time.advance(FOLDER_CHECK.every);
     await looked.promise;
-    // the first pass and the lookup wait for the folder look to record the new counts, so advance time first
+    // the first pass and the lookup wait for the folder look to record the new counts, so advance time first;
+    // the fake clock has to be advanced by this loop, so no event can replace it
     await vi.waitFor(async () => {
       time.advance(FOLDER_CHECK.poll);
       const row = resultValue(await runtime.backend.repo.get('deal', known.id));

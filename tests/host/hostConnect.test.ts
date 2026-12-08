@@ -469,10 +469,8 @@ test('an incompatible bootstrap stops the child it launched', async () => {
   badBootstrap = true;
   expect(await enabled(install)).toMatchObject(unavailable);
   expect(children[0].connected).toBe(false);
-  await vi.waitFor(
-    () => expect(children[0].signalCode ?? children[0].exitCode).not.toBeNull(),
-    { timeout: processTimeout },
-  );
+  await reap(children[0]);
+  expect(children[0].signalCode ?? children[0].exitCode).not.toBeNull();
   badBootstrap = false;
   await resultValue(await enabled(install)).close();
   expect(spawn).toHaveBeenCalledTimes(2);
