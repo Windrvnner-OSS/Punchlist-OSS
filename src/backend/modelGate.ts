@@ -8,6 +8,7 @@
  */
 import { control } from '../control';
 import { RETRY_AFTER_MAX_MS } from './requestRetry';
+import { stopCut } from './stopCut';
 
 /** how long new starts wait after a busy reply that named no wait */
 const DEFAULT_PAUSE_MS = 2000;
@@ -19,9 +20,10 @@ const RISE_EVERY_MS = 60_000;
 export interface ModelGate {
   /**
    * waits for a slot; the answer gives it back (once, however often it is called). `ran` false says the slot was
-   * given back without asking anything, which is not a clean run.
+   * given back without asking anything, which is not a clean run. A waiter whose `stop` fires first leaves the queue
+   * and rejects with the stop's cut, taking no slot (#2009).
    */
-  acquire(): Promise<(ran?: boolean) => void>;
+  acquire(stop?: AbortSignal): Promise<(ran?: boolean) => void>;
   /** the service said it is busy; `retryAfterMs` is the wait it named, if any */
   throttled(retryAfterMs?: number): void;
   /** how many may run at once now */
@@ -58,12 +60,21 @@ class Gate implements ModelGate {
     return Math.max(1, Math.min(this.max(), this.current));
   }
 
-  acquire(): Promise<(ran?: boolean) => void> {
-    return new Promise((resolve) => {
-      this.waiting.push(() => {
+  acquire(stop?: AbortSignal): Promise<(ran?: boolean) => void> {
+    if (stop?.aborted) return Promise.reject(stopCut(undefined, stop.reason));
+    return new Promise((resolve, reject) => {
+      const grant = () => {
+        stop?.removeEventListener('abort', leave);
         const permit: Permit = { epoch: this.epoch, busyAtStart: this.busyReplies, returned: false };
         resolve((ran = true) => this.permitBack(permit, ran));
-      });
+      };
+      // #2009: a stopped waiter leaves the queue before it is granted, so it holds no slot and the others keep theirs
+      const leave = () => {
+        this.waiting.splice(this.waiting.indexOf(grant), 1);
+        reject(stopCut(undefined, stop?.reason));
+      };
+      stop?.addEventListener('abort', leave, { once: true });
+      this.waiting.push(grant);
       this.start();
     });
   }
