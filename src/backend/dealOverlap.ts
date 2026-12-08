@@ -23,16 +23,21 @@ export interface DealOverlap {
 export function dealOverlap(mine: string[], others: Map<string, Set<string>>, rules: OverlapRules): DealOverlap | null {
   const holders = new Map<string, string[]>();
   for (const [dealId, held] of others) {
-    for (const docId of held) holders.set(docId, [...(holders.get(docId) ?? []), dealId]);
+    for (const docId of held) {
+      const by = holders.get(docId) ?? [];
+      by.push(dealId);
+      holders.set(docId, by);
+    }
   }
   const counted = (docId: string) => {
     const by = holders.get(docId)?.length ?? 0;
     return by > 0 && by < rules.commonIn;
   };
-  const shared = mine.filter(counted).length;
+  const sharedIds = mine.filter(counted);
+  const shared = sharedIds.length;
   if (shared < rules.least || shared * 100 <= mine.length * rules.percent) return null;
   const perDeal = new Map<string, number>();
-  for (const docId of mine.filter(counted)) {
+  for (const docId of sharedIds) {
     for (const dealId of holders.get(docId) ?? []) perDeal.set(dealId, (perDeal.get(dealId) ?? 0) + 1);
   }
   const deals = [...perDeal].map(([dealId, docs]) => ({ dealId, docs }));

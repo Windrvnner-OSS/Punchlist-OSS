@@ -333,8 +333,9 @@ export interface DealProgress {
   folders: { folder: string; files: number; read: number; copies?: number }[];
   checklist: { items: number; satisfied: number; findings: number; gaps: number; unsettled: number };
   /**
-   * set when other deals hold more than `limits.dealOverlapPercent` of this deal's documents, the same files by
-   * content: `docs` of its `of` documents, and the deals holding them, the one with most first
+   * set when other deals hold more than `limits.dealOverlapPercent` percent of this deal's documents (at least
+   * `limits.dealOverlapLeast`, none held by `limits.dealOverlapCommonIn` or more deals), the same files by content:
+   * `docs` of its `of` documents, and the deals holding them, the one with most first
    */
   alsoIn?: { docs: number; of: number; deals: { dealId: string; docs: number }[] };
 }

@@ -275,6 +275,18 @@ describe('other deals holding this deal’s documents', () => {
     records.x2 = [...own.slice(0, 2), ...room(3, 950)];
     expect(await alsoOf(records, 'x1')).toBeUndefined();   // 2 of 104 documents
   });
+  it('counts a document two other deals hold, and not one three hold', async () => {
+    const mine = room(10);
+    const records = {
+      d1: mine,
+      d2: [...mine.slice(0, 6), ...room(2, 800)],
+      d3: [...mine.slice(0, 6), ...room(2, 810)],
+      d4: [...mine.slice(3, 6), ...room(2, 820)],
+    };
+    expect(await alsoOf(records, 'd1')).toEqual({
+      docs: 3, of: 10, deals: [{ dealId: 'd2', docs: 3 }, { dealId: 'd3', docs: 3 }],
+    });
+  });
   it('is one flag for the whole deal, naming each deal holding some of it, the one holding most first', async () => {
     const mine = room(12);
     const records: Record<string, ReturnType<typeof doc>[]> = { d1: mine };

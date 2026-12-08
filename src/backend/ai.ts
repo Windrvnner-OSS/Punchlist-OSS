@@ -1984,7 +1984,8 @@ export function nodeAi(o: AiOptions) {
     if (fresh) return had.also;
     const ids = new Set(mine.map((r) => r.docId));
     const others = new Map<string, Set<string>>();
-    for (const id of await dealIds()) {
+    // fewer documents than the flag needs: nothing to read in the other deals
+    for (const id of ids.size < control.limits.dealOverlapLeast ? [] : await dealIds()) {
       if (id !== dealId) others.set(id, new Set(o.docs.records(id).map((r) => r.docId).filter((d) => ids.has(d))));
     }
     const also = dealOverlap(mine.map((r) => r.docId), others, {
