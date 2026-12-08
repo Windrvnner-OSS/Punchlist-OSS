@@ -34,3 +34,10 @@ it('keeps quoted comments as written while putting tracked text on one line', ()
 
   expect(prompt).toContain('was: "Café A" / now: "Café B" (comment "\tRead\u00a0it  ")');
 });
+
+it('puts every row of a long sheet, with its row number, in the layout prompt', () => {
+  const rows = Array.from({ length: 400 }, (_, i) => [`cell ${i + 1}`, 'x'.repeat(300)]);
+  const prompt = spreadsheetLayoutPrompt('log.xlsx', [{ name: 'Log', first: 1, rows }], ['text']);
+  expect(prompt).toContain(`400: cell 400 | ${'x'.repeat(300)}`);
+  expect(prompt).not.toContain('first rows');
+});

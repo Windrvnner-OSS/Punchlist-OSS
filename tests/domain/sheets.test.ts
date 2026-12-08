@@ -73,3 +73,18 @@ describe('worksheet selection for import', () => {
     expect(readCsv(emptyCsv)).toMatchObject({ ok: false, error: { kind: 'invalid', message: 'The file has no rows' } });
   });
 });
+
+describe('what the layout model is shown of a sheet', () => {
+  it('holds every row, column and cell in full: a header on row 300, 60 columns, a 500-character heading', () => {
+    const wide = (row: number) => Array.from({ length: 60 }, (_, c) => `r${row}c${c}`);
+    const grid = Array.from({ length: 5000 }, (_, r) => wide(r + 1));
+    grid[299][59] = 'H'.repeat(500);
+    const table = tableFrom([{ name: 'Log', grid }]);
+    const [preview] = table!.previews;
+    expect(preview.first).toBe(1);
+    expect(preview.rows).toHaveLength(5000);
+    expect(preview.rows[299]).toHaveLength(60);
+    expect(preview.rows[299][59]).toBe('H'.repeat(500));
+    expect(preview.rows[4999][59]).toBe('r5000c59');
+  });
+});

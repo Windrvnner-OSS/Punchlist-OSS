@@ -282,7 +282,7 @@ export function spreadsheetLayoutPrompt(
     return `Sheet "${sheet.name}":\n${rows.join('\n')}`;
   });
   return `A spreadsheet called ${fileName} holds a table of questions and answers somewhere. `
-    + 'These are the first rows of each sheet, with their row numbers:\n'
+    + 'These are the rows of each sheet, with their row numbers:\n'
     + `${asData(shown.join('\n\n'))}\n\n`
     + 'Say which sheet, which row holds the headings, and which heading is which of these fields: '
     + `${fields.join(', ')}. `
