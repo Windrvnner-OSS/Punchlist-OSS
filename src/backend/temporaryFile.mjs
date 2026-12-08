@@ -27,3 +27,27 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
     } catch { /* The working file may be held too. Keep the original result. */ }
   }
 }
+
+/** What a file system answers when it cannot make a hard link (FAT, exFAT and some network shares). */
+const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'ENOSYS']);
+
+/**
+ * Place a finished working file at a name nothing holds, never replacing anything: it is linked there, or where the
+ * file system cannot link, the name is first claimed with an empty file (an existing file fails the claim with EEXIST)
+ * and the working file is moved over the claim. The claim is given up only if that move fails.
+ */
+export function placeWithoutReplacing(temporary, target) {
+  try {
+    fs.linkSync(temporary, target);
+    return;
+  } catch (error) {
+    if (!NO_HARD_LINKS.has(error?.code)) throw error;
+  }
+  fs.closeSync(fs.openSync(target, 'wx'));
+  try {
+    fs.renameSync(temporary, target);
+  } catch (error) {
+    fs.rmSync(target, { force: true });
+    throw error;
+  }
+}

@@ -18,6 +18,20 @@ const busy = (e: any) => e?.code === 'EBUSY' || e?.code === 'EPERM' || e?.code =
 /** wait without giving up the thread: the folder's calls return their result, they do not promise it */
 export const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
+/** Do `step`, trying it again after each wait while a file another program holds refuses it; the last refusal is thrown. */
+export function retryWhenBusy<T>(step: () => T, waits = BUSY_WAITS): T {
+  const left = [...waits];
+  for (;;) {
+    try {
+      return step();
+    } catch (error) {
+      const ms = left.shift();
+      if (!busy(error) || ms === undefined) throw error;
+      pause(ms);
+    }
+  }
+}
+
 /**
  * Write all of `text`: a nearly full disk may take only part of one write without an error, and the rest is written
  * after it. A write that takes nothing throws, so a short write is never reported as saved (#126).
