@@ -76,7 +76,7 @@ import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { key } from '../domain/checklist';
 import {
-  checkedRecords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout, type DealContext,
+  checkedRecords, headsOf, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout, type DealContext,
 } from './aiRepositoryReads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
@@ -2365,20 +2365,20 @@ export function nodeAi(o: AiOptions) {
   function merge(c: Checklist): ChecklistItem[] {
     const seenText = new Set<string>(); const seenId = new Set<string>(); const out: ChecklistItem[] = [];
     for (const raw of [...(c?.broad ?? []), ...(c?.product ?? []), ...(c?.sector ?? []), ...(c?.technology ?? [])]) {
-      const { id, text } = givenItem(raw);
+      const { id, text, heads } = givenItem(raw);
       const wording = key(text);
       if (!id || !text.trim() || seenId.has(id) || seenText.has(wording)) continue;
       seenId.add(id);
       seenText.add(wording);
-      out.push({ id, text });
+      out.push({ id, text, ...(heads ? { heads } : {}) });
     }
     return out;
   }
   /** an item's id (a handle, its edge white space dropped) and its wording as given; anything not text is empty */
-  function givenItem(it: { id?: unknown; text?: unknown } | undefined): { id: string; text: string } {
+  function givenItem(it: ChecklistItem | undefined): { id: string; text: string; heads: string } {
     const id = typeof it?.id === 'string' ? it.id.trim() : '';
     const text = typeof it?.text === 'string' ? it.text : '';
-    return { id, text };
+    return { id, text, heads: headsOf(it ?? {}) };
   }
   /** the rows of a check reply: a list of items, or the same keyed by item id: {"i_…": {…}} */
   const checkRows = (items: unknown): Record<string, unknown>[] => (Array.isArray(items) ? items
@@ -4320,8 +4320,8 @@ export function nodeAi(o: AiOptions) {
   const affectedIn = (text: string) => listOf(json<{ affected?: unknown }>(text, 'affected')?.affected);
   /** a finding as the affects prompt lists it: by its id, with its title */
   const findingLine = (f: Raised) => `${f.id}: ${f.title}${f.closed ? ' (closed)' : ''}`;
-  /** a settled checklist item as the affects prompt lists it: by its id, with its words */
-  const itemLine = (it: ChecklistItem) => `${it.id}: ${it.text}`;
+  /** a settled checklist item as the affects prompt lists it: by its id, with its headings and words */
+  const itemLine = (it: ChecklistItem) => checkLine(it);
   /** the affects prompt for some arrivals, findings and items, each listed by its permanent id (#1162) */
   function affectsPrompt(
     dealId: string, part: DocRecord[], findings: Raised[], items: ChecklistItem[], attached?: Attached,

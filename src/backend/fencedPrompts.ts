@@ -55,7 +55,9 @@ export function checkPrompt(
     + '{"id": "its id", "result": "finding", "title": "…", "workstream": "…", "body": ["…"], "sources": [...]}, '
     + '{"id": "its id", "result": "more", "need": "…"}]}';
   const asked = asData(items.map(checkLine).join('\n'));
-  return `Documents:\n${listing}\n\nCheck each of these checklist items, each with its id, against the documents:\n`
+  return `Documents:\n${listing}\n\nCheck each of these checklist items, each with its id, against the documents. `
+    + 'An item may name its section and subsection in square brackets before its words; they are part of what the '
+    + `item asks:\n`
     + `${asked}\n\n`
     + `${LATEST_VERSION}\n\n`
     + `Give each item one "result":\n"ok" when the documents satisfy it.${where}\n${finding}\n${more}\n${shape}`
@@ -309,7 +311,8 @@ export function documentImpactPrompt(
   const shared = sharedLists(findingLines, itemLines, hasClosed);
   const documents = `These documents have just arrived in the data room of a project-finance deal:\n${arrivals}`;
   const question = 'Which of them could the new documents change? Think of knock-on effects, not only of matching '
-    + 'words: a contract that ends changes everything that rested on it. Name each by its id, with the id of the new '
+    + 'words: a contract that ends changes everything that rested on it. A checklist item may name its section and '
+    + 'subsection in square brackets before its words. Name each by its id, with the id of the new '
     + 'document that could change it.';
   const impact = '"affected": ["<finding or item id> <document id>"]';
   if (!attached) return { shared, prompt: `${documents}\n\n${question}\nReply as JSON: {${impact}}` };

@@ -8,11 +8,15 @@ import type { Source } from '../domain/model';
 import { asData } from './documentData';
 import type { Checked, CheckQuestion } from './agentCheckLoop';
 
-/** a checklist item as the check lists it: by its permanent id, never a running number, and its words (#1162) */
-export const checkLine = (it: { id: string; text: string }) => `${it.id}: ${it.text}`;
+/**
+ * a checklist item as the check lists it: by its permanent id, never a running number, then its section and subsection
+ * headings in brackets when it has them, then its words (#1162). The headings are part of what the item asks.
+ */
+export const checkLine = (it: { id: string; text: string; heads?: string }) =>
+  `${it.id}:${it.heads ? ` [${it.heads}]` : ''} ${it.text}`;
 
 /** a checklist item as the check needs it */
-type CheckedItemText = { id: string; text: string };
+type CheckedItemText = { id: string; text: string; heads?: string };
 
 /** what one batch is run through: the agent, the model it works on, and the deal */
 interface CheckRun {
@@ -30,8 +34,9 @@ export type BatchResult =
   | { kind: 'gap'; need?: string; trail: Trail; read: string[]; closed?: string[]; unread?: string[] }
   | { kind: 'weak'; why: string };
 
-const ASK = 'Check each of these checklist items, each with its id, against the data room. Find the documents that '
-  + 'settle each one yourself, and read a document before you cite it.';
+const ASK = 'Check each of these checklist items, each with its id, against the data room. An item may name its '
+  + 'section and subsection in square brackets before its words; they are part of what the item asks. Find the '
+  + 'documents that settle each one yourself, and read a document before you cite it.';
 const FAILED = 'The documents could not be searched.';
 /** the failure's words, with the service's own text beside them when the run kept it */
 const failedWhy = (done: Checked) => (done.cause ? `${FAILED} (${done.cause})` : FAILED);

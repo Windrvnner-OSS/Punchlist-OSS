@@ -14,6 +14,10 @@ export function checkedRecords<T>(result: Result<T>): T {
   return result.value;
 }
 
+/** an item's section and subsection headings as one line, "Section / Subsection"; empty when it has neither */
+export const headsOf = (item: { heads?: string; section?: string; subsection?: string }): string =>
+  item.heads || [item.section, item.subsection].filter(Boolean).join(' / ');
+
 /**
  * The deal's own items, when it has any (linking design, section 5): those not turned off, in the order of the firm's
  * list. Null for a deal with none, which is then checked against the checklist the backend was given, as before.
@@ -32,7 +36,7 @@ export async function readDealItems(repo: Repository, dealId: string) {
   });
   return orderItems(items.filter((item) => item.dealId === dealId && !item.off), firmOf(lists)).map((item) => {
     const { id, text, section, subsection } = item;
-    const heads = [section, subsection].filter(Boolean).join(' / ');
+    const heads = headsOf({ section, subsection });
     return { id, text, section, subsection, ...(heads ? { heads } : {}) };
   });
 }
