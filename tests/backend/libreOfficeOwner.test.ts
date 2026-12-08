@@ -136,8 +136,11 @@ describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner',
 });
 
 /** the soffice.bin processes of a settings folder (the launcher and its wrapper carry the same argument) */
-const binaryUsing = (url: string) => processesUsing(url)
-  .filter((pid) => fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim() === 'soffice.bin');
+const binaryUsing = (url: string) => processesUsing(url).filter((pid) => {
+  try {
+    return fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim() === 'soffice.bin';
+  } catch { return false; }   // it ended while being looked at
+});
 const soffice = process.platform === 'linux' ? findSoffice() : null;
 
 describe.skipIf(!soffice)('real LibreOffice ends with its owner', () => {
