@@ -405,6 +405,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - LibreOffice ends with the host after a crash or a kill: on Linux through the parent-death signal (`setpriv`), on
   Windows through the child job object and its own parent monitor. A settings folder is named for its owner process;
   the next start ends any leftover on Linux and removes an ended owner's folder (#2047).
+- The program's temporary files live in its own folder, `<work>/temp`, which the host makes the temp folder of its own process and of every program it starts at start (#2040).
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
 - North uploads spreadsheets as text, with Excel cell comments after the grid, like the other model connectors (#1797).
