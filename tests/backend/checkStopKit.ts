@@ -1,9 +1,10 @@
 // What the check stop tests share (#2009): a deal of 120 checklist items on the real backend, one PC per install on a
 // shared folder, and a stand-in model whose calls can be held until their stop.
+import { expect, vi } from 'vitest';
 import { stopCut } from '../../src/backend/stopCut';
-import { currentStopSignal } from '../../src/backend/signInToken';
+import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
 import type { Repository } from '../../src/ports';
-import { doc, itemsIn, Mem, OK, qid, setup, val, type Call } from './reviewKit';
+import { checkLines, deal, doc, itemsIn, Mem, OK, qid, setup, val, type Call } from './reviewKit';
 
 export const ITEMS = 120;
 const items = Array.from({ length: ITEMS }, (_, i) => ({
@@ -64,4 +65,46 @@ export async function questions(repo: Repository, count: number) {
     data: { id, dealId: 'd1', n: i + 1, text: `Question ${i + 1} on the loan`, response: 'As agreed.' },
   }));
   val(await repo.transaction({ writes, index: { dealId: 'd1', add: ids.map((id) => ({ kind: 'question', id })) } }));
+}
+
+const QUESTIONS = 2000;
+export const STOPPED = { ok: false, error: { kind: 'failed', reason: 'stopped', message: 'The caller went away' } };
+export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+export const roundsBegun = (shared: Mem) => checkLines(shared).filter((l) => l.plan).map((l) => l.plan.id as string);
+export const linesOf = (shared: Mem, key: string, round: string) =>
+  checkLines(shared).filter((l) => l[key]?.round === round);
+export const resultsIn = (shared: Mem, round: string) => checkLines(shared).filter((l) => l.item && l.round === round);
+
+/** A deal of `QUESTIONS` answered questions with its first pass done, on one PC. */
+export async function checkedDeal(shared: Mem, pc = 'office', extra: object = {}) {
+  const a = await room(pc, shared, extra);
+  await deal(a.repo);
+  await questions(a.repo, QUESTIONS);
+  val(await a.ai.firstPass('d1'));
+  return a;
+}
+
+/** Counts the model calls made once `after.on` is set. */
+export function countAfter(a: Room) {
+  const after = { on: false, calls: 0 };
+  const answer = a.svc.script;
+  a.svc.script = async (c) => {
+    if (after.on) after.calls += 1;
+    return answer(c);
+  };
+  return after;
+}
+
+/** Starts a deep check under `stop` whose third model call is held, and waits for it to be held. */
+export async function heldCheck(a: Room, stop: AbortController) {
+  let calls = 0;
+  const answer = a.svc.script;
+  a.svc.script = async (c) => {
+    calls += 1;
+    if (calls === 3) a.model.state.hold = true;
+    return answer(c);
+  };
+  const check = withStopSignal(stop.signal, () => a.ai.checkAll({ dealId: 'd1', deep: true }));
+  await vi.waitFor(() => expect(a.model.state.held).toBe(1));
+  return check;
 }
