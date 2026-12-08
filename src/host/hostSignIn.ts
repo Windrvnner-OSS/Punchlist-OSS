@@ -1,7 +1,7 @@
 import { pastedKey } from '../backend/keyCheck';
 import type { Credential, TokenHolder } from '../backend/signInToken';
 import { control } from '../control';
-import { fail, invalid, ok, unavailable, type Result } from '../domain/result';
+import { errorChainText, failedWith, fail, invalid, ok, unavailable, type Result } from '../domain/result';
 import type { AiSignIn } from '../ports';
 import type { AccountHost } from './accountHost';
 import { openSystemBrowser } from './openSystemBrowser';
@@ -19,7 +19,11 @@ interface HostSignInOptions {
 /** A token that ran out while its renewal is under way is still a sign-in: the app must not go read-only (#1739). */
 const signedInOrRenewing = (holder: TokenHolder) => holder.signedIn() || holder.renewing();
 
-const signInFailed = () => fail({ kind: 'failed', message: 'Single sign-on did not work.' });
+/** A sign-in that did not work, with what the identity provider or the network said when there is something. */
+const signInFailed = (error?: unknown) => {
+  const said = error === undefined ? '' : `: ${errorChainText(error)}`;
+  return fail({ kind: 'failed', message: `Single sign-on did not work${said || '.'}` });
+};
 
 function browserAttempts(o: HostSignInOptions) {
   let active: { controller: AbortController; result: Promise<Result<void>> } | undefined;
@@ -100,7 +104,10 @@ function accountSignIn(options: HostSignInOptions, account: AccountHost): HostSi
     },
     async signIn(connection) {
       if (connection?.aborted) return signInFailed();
-      return await account.start() ? ok(undefined) : signInFailed();
+      if (await account.start()) return ok(undefined);
+      // the account's own problem says what the provider or the network said
+      const problem = account.problem();
+      return problem ? fail({ kind: 'failed', message: problem }) : signInFailed();
     },
     async complete(address) {
       return await account.complete(address) ? ok(undefined) : fail(invalid('That sign-in address was not accepted.'));
@@ -109,8 +116,8 @@ function accountSignIn(options: HostSignInOptions, account: AccountHost): HostSi
       try {
         await account.signOut();
         return ok(undefined);
-      } catch {
-        return fail({ kind: 'failed', message: 'The saved sign-in could not be removed.' });
+      } catch (error) {
+        return failedWith('The saved sign-in could not be removed', error);
       }
     },
     paste: keyPaste(options, account.cancel),
@@ -125,8 +132,8 @@ function keyPaste(options: HostSignInOptions, cancel: () => void | Promise<void>
     // The saved account sign-in goes first; if it stays, the key is not applied, so a restart cannot undo it.
     try {
       await cancel();
-    } catch {
-      return fail({ kind: 'failed', message: 'The saved sign-in could not be replaced.' });
+    } catch (error) {
+      return failedWith('The saved sign-in could not be replaced', error);
     }
     holder.set(key.value);
     return ok(undefined);

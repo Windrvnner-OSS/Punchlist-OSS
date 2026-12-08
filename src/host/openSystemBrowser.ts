@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { chained, withoutSecrets } from '../domain/errors';
+import { errorChainText } from '../domain/result';
 
 const run = promisify(execFile);
 
@@ -13,7 +15,9 @@ export async function openSystemBrowser(address: string): Promise<void> {
     : process.platform === 'darwin' ? ['open', url.href] : ['xdg-open', url.href];
   try {
     await run(file, args, { windowsHide: true });
-  } catch {
-    throw new Error('The system browser could not be opened.');
+  } catch (error) {
+    // the launch error names the command line, which holds the authorization address: that is removed
+    const said = withoutSecrets(errorChainText(error), [address, url.href]);
+    throw chained('The system browser could not be opened', new Error(said));
   }
 }

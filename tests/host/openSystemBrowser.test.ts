@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { errorChainText } from '../../src/domain/result';
 import { openSystemBrowser } from '../../src/host/openSystemBrowser';
 
 const { execFile } = vi.hoisted(() => ({ execFile: vi.fn() }));
@@ -33,6 +34,7 @@ it('rejects non-web schemes before starting a process', async () => {
 
 it('does not repeat the authorization URL from the OS launch error', async () => {
   const address = 'https://example.com/authorize?state=example';
-  execFile.mockImplementation((_file, _args, _options, done) => done(new Error(address)));
-  await expect(openSystemBrowser(address)).rejects.toEqual(new Error('The system browser could not be opened.'));
+  execFile.mockImplementation((_file, _args, _options, done) => done(new Error(`Command failed: xdg-open ${address}`)));
+  const failure = await openSystemBrowser(address).catch((error: unknown) => error);
+  expect(errorChainText(failure)).toBe('The system browser could not be opened: Command failed: xdg-open ***');
 });
