@@ -91,8 +91,8 @@ export function indexCommittedFolders(store: Store, dealId: string, paths: strin
     const folder = folders.get(windowsPath(path));
     return folder ? [folder] : [];
   });
-  // #2009: an index run outlives the request that committed the folders
-  if (requested.length) void store.detached(() => startIndexing(store, dealId, requested));
+  // #2009: an index run outlives the request that committed the folders; the host's drain waits for its start
+  if (requested.length) void store.track(store.detached(() => startIndexing(store, dealId, requested)));
 }
 
 /**

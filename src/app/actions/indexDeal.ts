@@ -13,12 +13,13 @@ const NOT_INDEXING = 'The deal is not being indexed; new documents in a ready de
 
 /**
  * The start of the run: a start that throws is a failed result; `undefined` means the deal went while asked. #2009:
- * the start and the run it makes outlive the caller, so they take only the host's stop.
+ * the start and the run it makes outlive the caller, so they take only the host's stop. The Store tracks the start, so
+ * the host's drain waits for it.
  */
 async function startRun(store: Store, dealId: string, folders: Folder[]): Promise<Result<unknown>> {
-  return store.detached(() => settled(async () => (await beginIndexing(
+  return store.track(store.detached(() => settled(async () => (await beginIndexing(
     store, dealId, folders, () => store.get().deals[dealId]?.stage === 'indexing',
-  )) ?? ok(undefined)));
+  )) ?? ok(undefined))));
 }
 
 const indexDealInput = z.object({

@@ -93,3 +93,20 @@ it('a stopped look for new documents ends the caller\'s wait, and the look goes 
   expect(await second).toEqual(ok({ outcome: 'same' }));
   expect(held.calls).toBe(1);
 });
+
+it('the Store drain waits for an index start whose caller stopped waiting on it', async () => {
+  const { store, dealId } = await dealWithFolders();
+  const { held, call } = heldCall(ok(undefined));
+  store.services.docs.index = call as never;
+  const caller = new AbortController();
+  const started = inRequest(caller, () => IndexDeal.run(store, { dealId }));
+  await vi.waitFor(() => expect(held.calls).toBe(1));
+  caller.abort(new Error('The connection closed'));
+  expect(await started).toEqual(STOPPED);
+  let drained = false;
+  const drain = store.quiesce().then(() => { drained = true; });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(drained).toBe(false);
+  held.release();
+  await drain;
+});
