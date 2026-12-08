@@ -199,6 +199,16 @@ describe('a check run', () => {
     expect((await agent(kitWith(() => answerOf()).kit).check(question())).outcome).toBe('failed');
   });
 
+  it('ends “failed” saying why the reply was refused, when the model service said', async () => {
+    const refused = new Error('The reply could not be used. (not given: "i_zzz")');
+    const { kit } = kitWith(() => null, {
+      askJson: async (ask) => { (ask as { why?: { error?: Error } }).why!.error = refused; return null; },
+    });
+    const done = await agent(kit).check(question());
+    expect(done.outcome).toBe('failed');
+    expect(done.cause).toContain('"i_zzz"');
+  });
+
   it('ends “failed” when the service fails, and throws when it cannot be reached', async () => {
     const broken = (code: string) => kitWith(() => null, {
       askJson: async () => { throw Object.assign(new Error('x'), { code }); },
