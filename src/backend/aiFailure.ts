@@ -73,8 +73,9 @@ export const failure = (e: unknown, what: string) => {
 export function rejectedReply(model: string, reply: string | undefined, said: boolean | string, why = ''): Error {
   const reason = typeof said === 'string' ? said : '';
   const held = reply === undefined ? {} : { reply };
-  // `why` is plain words for a refusal the retry does not describe to the model
-  const words = reason || (why ? ` ${why}` : '');
+  // `why` is plain words for a refusal the retry does not describe to the model; `reason` can quote what the reply
+  // named, so it stays off the message (and every cause made from it) and goes to the failure log by `keepFailure`
+  const words = why ? ` ${why}` : '';
   const error = Object.assign(new Error(`The reply could not be used.${words}`), held, reason ? { reason } : {});
   return namedFailure(error, model) as Error;
 }
@@ -92,7 +93,10 @@ export function unreadReply(model: string, reply?: string): Error {
 export function keepFailure(log: FailureLog | undefined, what: string, id: string, error: unknown, at: string): void {
   if (!control.debug.failureLog || !log) return;
   const reply = (error as { reply?: unknown } | null)?.reply;
-  const kept = log.record({ at, what, id, cause: causeOf(error), ...(typeof reply === 'string' ? { reply } : {}) });
+  // what the retry told the model (the ids its reply named) is kept here with the cause, never in the thrown message
+  const reason = (error as { reason?: unknown } | null)?.reason;
+  const cause = `${causeOf(error)}${typeof reason === 'string' ? reason : ''}`;
+  const kept = log.record({ at, what, id, cause, ...(typeof reply === 'string' ? { reply } : {}) });
   if (!kept.ok) {
     const why = 'cause' in kept.error && kept.error.cause ? ` / ${kept.error.cause}` : '';
     console.error(`failure log not written (${kept.error.message}${why}):`, what, id, causeOf(error));

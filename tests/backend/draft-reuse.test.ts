@@ -5,7 +5,7 @@
 import { quotedPage } from './citedReplyKit';
 import { describe, it, expect } from 'vitest';
 import {
-  setup as kitSetup, earlierFinds, doc, val, deal, qid, type Call, nth, expectAskedAgainNaming,
+  setup as kitSetup, earlierFinds, doc, val, deal, qid, type Call, nth, expectAskedAgainNaming, recordsIn,
 } from './reviewKit';
 import { expectFencedEvidence } from './fence';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
@@ -54,8 +54,12 @@ const AS_ANSWERED_12 = 'As answered to Lender B (Q12): The lock-up ratio is 1.20
  * the earlier responses a draft was shown: question id and party. Question numbers are never shown to the model
  * (#286, #1105).
  */
-const shown = (c: Call) => [...c.prompt.matchAll(/^(q_\w+)(?:, submitted by ([^:]+))?:/gm)]
-  .map((m) => ({ id: m[1], by: m[2] ?? '' }));
+const earlierRecords = (c: Call) => recordsIn(c.prompt).filter((r) => /^q_\w+$/.test(r.tag) && /\nResponse/.test(r.text));
+const shown = (c: Call) => earlierRecords(c)
+  .map((r) => ({ id: r.tag, by: /^submitted by ([^:]+): /.exec(r.text)?.[1] ?? '' }));
+/** the response line of the earlier question shown under `id` */
+const responseLine = (c: Call, id: string) => earlierRecords(c).find((r) => r.tag === id)?.text.split('\n')
+  .find((line) => line.startsWith('Response'));
 
 const previousDraft: Provenance = {
   origin: 'ai',
@@ -110,8 +114,7 @@ describe('earlier responses keep literal brackets when quoted (#287)', () => {
       sources: [],
     });
     const call = s.calls.find(isDraft)!;
-    const responseLine = call.prompt.split('\n').find((line) => line.startsWith(`Response to ${qid(5)}`));
-    expect(responseLine).toContain(`“${expected}”`);
+    expect(responseLine(call, qid(5))).toContain(`“${expected}”`);
   });
 });
 
@@ -126,7 +129,7 @@ describe('a draft reuses an answer already given to another party', () => {
     expect(shown(c)[0]).toEqual({ id: ID12, by: 'Lender B' });
     // the log's 2,500 others share words like "confirm" and "provide", which weigh little
     expect(shown(c).length).toBeLessThanOrEqual(5);
-    expect(c.prompt).toContain(`Response to ${ID12}: “${Q12.response}”`);
+    expect(responseLine(c, ID12)).toBe(`Response: “${Q12.response}”`);
     expect(c.prompt).toContain('name it in "reused": it is put in the draft word for word, credited to whoever asked it');
     expect(r).toMatchObject({ status: 'found', text: 'As answered to Lender B (Q12): The lock-up ratio is 1.20x from financial close; the credit agreement prevails over the term sheet.\n\nThe lock-up ratio is 1.20x from financial close, and the credit agreement prevails. [1]' }); expect(r.sources.map((x) => x.doc)).toEqual(['Credit Agreement.pdf']);   // the model's own credit is taken out: the quoted response carries it
     expect(ms).toBeLessThan(1500);
@@ -251,9 +254,8 @@ describe('a draft reuses an answer already given to another party', () => {
     val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
     const c = s.calls.find(isDraft)!;
     expect(shown(c)).toEqual([{ id: ID12, by: 'Lender B' }]);
-    const responseLine = c.prompt.split('\n').find((line) => line.startsWith(`Response to ${ID12}`));
-    expect(responseLine).toBe(
-      `Response to ${ID12} (drafted by AI from the data room, not received from anyone): `
+    expect(responseLine(c, ID12)).toBe(
+      'Response (drafted by AI from the data room, not received from anyone): '
       + '“The lock-up ratio is 1.20x from financial close. The credit agreement prevails.”',
     );
   });
@@ -279,8 +281,8 @@ describe('a draft reuses an answer already given to another party', () => {
       index: { dealId: 'd1', add: [{ kind: 'question', id: ID12 }] },
     }));
     val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
-    const drafted = `${ID12} (drafted by AI from the data room, not received from anyone): “The lock-up ratio`;
-    expect(s.calls.find(isDraft)!.prompt).toContain(`Response to ${drafted}`);
+    expect(responseLine(s.calls.find(isDraft)!, ID12))
+      .toContain('Response (drafted by AI from the data room, not received from anyone): “The lock-up ratio');
   });
 
   it('"lockup" finds "lock-up" among 2,500 questions', async () => {

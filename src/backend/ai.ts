@@ -996,10 +996,10 @@ export function nodeAi(o: AiOptions) {
     const said = namesUnshown(reply, cut, unusable);
     // a whole reply was kept by `complete`, try by try; one cut off never reached its check, so it is kept here
     if (said && cut) keptRejection('rejected reply (cut off)', 'phrase', model, raw, said);
-    // what the model named without being shown goes with the fixed words, so the failure says which ids (#2018)
+    // a refused reply is said so, its reason being in the failure log, not in words a person reads (#2018)
     if (said) {
-      const named = typeof said === 'string' ? ` (${said.trim()})` : '';
-      return { got: none, cut: false, why: `${phraseWhy(false, null)}${named}` };
+      const refused = typeof said === 'string' ? ' (the reply was refused; the failure log says why)' : '';
+      return { got: none, cut: false, why: `${phraseWhy(false, null)}${refused}` };
     }
     const got = phraseGot(phraseEntries(reply, ids), cut);
     return { got, cut, why: got.size ? '' : phraseWhy(cut, reply) };

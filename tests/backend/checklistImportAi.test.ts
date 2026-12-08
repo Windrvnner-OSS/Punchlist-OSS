@@ -217,8 +217,9 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
     const unshown = setup((c) => (!isPhrase(c) ? {} : withUnshown(c)), {}, stand);
     const refused = await unshown.ai.phrase!({ dealId: 'd', items: points(3) });
     expect(refused.ok).toBe(false);
-    // the failure says which id it named without being shown it
-    if (!refused.ok) expect(refused.error.message).toContain('"zzz"');
+    // the failure says the reply was refused; the id it named is in the failure log, not in these words
+    if (!refused.ok) expect(refused.error.message).toContain('the reply was refused');
+    if (!refused.ok) expect(refused.error.message).not.toContain('zzz');
     // an id is matched exactly (#1162): one in capitals or with spaces is not its point's, and no question is placed
     const mangled = (c: Call) => answer(c).items.map((x) => ({ ...x, id: ` ${x.id.toUpperCase()} ` }));
     const m = setup((c) => (!isPhrase(c) ? {} : { items: mangled(c) }), {}, { shared: new Mem(), installId: 'pc' });

@@ -3,7 +3,7 @@
 // query (#1571): what it is shown, what it may name, and what happens when the search cannot be completed. At the
 // scale of a real log.
 import { describe, it, expect } from 'vitest';
-import { setup, earlierFinds, doc, val, deal, qid, namedUngiven, questionRowsIn, type Call } from './reviewKit';
+import { setup, earlierFinds, doc, val, deal, qid, namedUngiven, questionRowsIn, recordsIn, type Call } from './reviewKit';
 import type { Repository } from '../../src/ports';
 import { control } from '../../src/control';
 import { ATTACHED } from '../../src/backend/roomPath';
@@ -49,7 +49,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     expectFencedEvidence(s.earlierCalls[0].prompt, injected, text);
     expect(rowsIn(s.earlierCalls[1]).length).toBe(25);   // one page of the search, as the chat's search gives it
     const draft = s.calls.find(isDraft)!.prompt;
-    const shown = [...draft.matchAll(/^(q_\w+)(?:, submitted by [^:]+)?:/gm)].map((m) => m[1]);
+    const shown = recordsIn(draft).filter((r) => /^q_\w+$/.test(r.tag) && /\nResponse/.test(r.text)).map((r) => r.tag);
     expect(shown.length).toBeGreaterThan(0);
     expect(shown.every((id) => lockups.some((q) => qid(q.n) === id))).toBe(true);
   });
