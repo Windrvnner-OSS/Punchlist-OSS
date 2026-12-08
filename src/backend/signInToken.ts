@@ -12,6 +12,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SERVICE } from '../control';
+import { endedForStop, markCut } from './stopCut';
 
 /** true for a token shaped like a JWT: three base64url parts, the first two JSON (a header with `alg`, and a payload) */
 export function isJwt(token: string): boolean {
@@ -96,7 +97,15 @@ interface TokenHolderOptions {
 
 type Waiter = (error?: Error) => void;
 
+/**
+ * The failure of a sign-in wait that its request's `signal` ended: marked as the stop's cut when that request's stop
+ * (`stop`, the stop in force where the wait began) is what ended it (#2009).
+ */
+const endedWait = (signal: AbortSignal | undefined, stop: AbortSignal | undefined) =>
+  endedForStop(signal, stop) ? markCut(signedOut()) : signedOut();
+
 function waitForSignIn(waiting: Set<Waiter>, waitMs?: number, signal?: AbortSignal) {
+  const stop = currentStopSignal();
   return new Promise<void>((resolve, reject) => {
     function finish(error?: Error) {
       waiting.delete(finish);
@@ -105,7 +114,7 @@ function waitForSignIn(waiting: Set<Waiter>, waitMs?: number, signal?: AbortSign
       if (error) reject(error);
       else resolve();
     }
-    const cancel = () => finish(signedOut());
+    const cancel = () => finish(signal?.aborted ? endedWait(signal, stop) : signedOut());
     const timer = waitMs !== undefined && Number.isFinite(waitMs) ? setTimeout(cancel, waitMs) : undefined;
     waiting.add(finish);
     signal?.addEventListener('abort', cancel, { once: true });
@@ -257,7 +266,8 @@ function signInWaits(defaultWait?: number) {
 
   function check(request?: SignInRequest) {
     if (!request?.recovering) return;
-    if (request.signal.aborted || request.generation !== generation) throw signedOut();
+    if (request.signal.aborted) throw endedWait(request.signal, currentStopSignal());
+    if (request.generation !== generation) throw signedOut();
   }
 
   return {

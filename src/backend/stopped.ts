@@ -1,5 +1,8 @@
 import { currentStopSignal, runStoppable } from './signInToken';
+import { endedForStop, markCut, stopCut } from './stopCut';
 import { errorText, fail, type Result } from '../domain/result';
+
+export { isStopCut, stopCut } from './stopCut';
 
 /**
  * The failure a stopped command returns (#2009): it keeps the real reason the signal aborted with, and `cause`, what
@@ -48,26 +51,36 @@ export function onStop(signal: AbortSignal | undefined, stop: () => void): () =>
 }
 
 /**
- * The stop that ended this failed result, or nothing (#2009). A connector reports a call its stop cut as the service
- * not reached, so only that failure, once the stop has fired, is the stop's. Any other failure (the provider's own
- * refusal or error) stays a provider failure even when it lands as the stop fires.
+ * The stop that ended this failed result, or nothing (#2009): only a failure the connector or wait that saw the stop
+ * marked as its cut (`reason: 'stopped'` on the service not reached). Any other failure (the provider's own refusal,
+ * or a service still busy after its retries) stays a provider failure even when it lands as the stop fires. `reason`
+ * is the stop's own reason where this code runs under it, else what the cut call said.
  */
-export function cutByStop(result: Result<unknown>): AbortSignal | undefined {
+export function cutByStop(result: Result<unknown>): { reason: unknown } | undefined {
+  if (result.ok || result.error.kind !== 'unreachable' || result.error.reason !== 'stopped') return undefined;
   const stop = currentStopSignal();
-  if (result.ok || result.error.kind !== 'unreachable' || !stop?.aborted) return undefined;
-  return stop;
+  return { reason: stop?.aborted ? stop.reason : (result.error.cause ?? result.error.message) };
 }
 
 /**
- * The result of a request that was stopped, as its caller sees it (#2009): a model call the stop cut reads as the
- * service not reached, so that failure becomes the stopped failure with the stop's reason, and the connector's text
- * stays as its cause. Any other result, and every result of a request that was not stopped, is kept as it is.
+ * The result of a request that was stopped, as its caller sees it (#2009): a model call the stop cut becomes the
+ * stopped failure with the stop's reason, and the connector's text stays as its cause. Any other result is kept.
  */
 export function stopNotOutage<T>(result: Result<T>): Result<T> {
   const stop = cutByStop(result);
   if (!stop || result.ok || result.error.kind !== 'unreachable') return result;
   return stoppedFailure(stop.reason, result.error.cause ?? result.error.message);
 }
+
+/** Marks a connector's error as its stop's cut when `signal`, the call's own signal, ended for the stop in force. */
+export const cutIfStopped = <E extends object>(error: E, signal: AbortSignal | undefined): E =>
+  endedForStop(signal, currentStopSignal()) ? markCut(error) : error;
+
+/** Waits on a model call, ended at once by its request's stop with a marked cut (`stopCut`) (#2009). */
+export const untilCut = <T,>(work: Promise<T>): Promise<T> =>
+  untilStopped(work, currentStopSignal(), (reason) => {
+    throw stopCut(undefined, reason);
+  });
 
 /**
  * Whether a result is its stop's (#2009): the stopped failure a stop decided, or a call the stop cut (`cutByStop`).

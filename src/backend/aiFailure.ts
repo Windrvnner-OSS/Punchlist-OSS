@@ -2,6 +2,7 @@ import { control, SERVICE } from '../control';
 import type { FailureLog } from '../ports/failures';
 import { errorChainText, errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY } from './limits';
+import { isStopCut } from './stopCut';
 
 // a search out of calls says so; signed out, it says that rather than blame the service
 const shortFailure = (e: unknown, what: string) => {
@@ -9,7 +10,7 @@ const shortFailure = (e: unknown, what: string) => {
   if (code === 'unreachable') {
     const signedOut = (e as { signedOut?: boolean }).signedOut;
     const message = signedOut ? (e as Error).message : `${SERVICE} could not be reached.`;
-    return { kind: 'unreachable' as const, message };
+    return { kind: 'unreachable' as const, message, ...(isStopCut(e) ? { reason: 'stopped' as const } : {}) };
   }
   const message = code === 'spent' ? (e as Error).message.replace(/\.$/, '')
     : code === 'cutoff' ? TOO_LONG_REPLY : code === 'toolong' ? TOO_LONG_ASK : what;
@@ -41,9 +42,12 @@ const definable = (value: object, field: string) =>
 
 /** the fields of a thrown value that callers key on */
 const copiedFields = (error: unknown) => {
-  const { code, status, model } = (error ?? {}) as { code?: string; status?: number; model?: string };
+  const { code, status, model, stopCut } = (error ?? {}) as {
+    code?: string; status?: number; model?: string; stopCut?: true;
+  };
   return {
     ...(code !== undefined ? { code } : {}),
+    ...(stopCut !== undefined ? { stopCut } : {}),
     ...(status !== undefined ? { status } : {}),
     ...(model !== undefined ? { model } : {}),
   };
