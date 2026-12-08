@@ -18,6 +18,7 @@ const toStderr: Sink = ({ what, text }) => {
 };
 
 let sink: Sink = toStderr;
+let recording = false;
 
 /** Record notes with `next`, or on stderr again when given nothing. */
 export function installErrorNotes(next: Sink | undefined): void {
@@ -29,10 +30,15 @@ export function noted(error: unknown, what: string): void {
   // a call a stop ended is no failure (src/backend/stopCut.ts), as VS Code's error handler skips a cancellation
   if ((error as { stopCut?: unknown } | null)?.stopCut === true) return;
   const note = { what, text: errorChainText(error) };
+  // a note made while a note is being kept (the log's own write failing) goes to stderr: it cannot loop
+  if (recording) return toStderr(note);
+  recording = true;
   try {
     sink(note);
   } catch (sinkFailure) {
     // the sink broke: say so and still say what the ignored error said
     toStderr({ what: `a note could not be kept (${errorChainText(sinkFailure)}) ${what}`, text: note.text });
+  } finally {
+    recording = false;
   }
 }

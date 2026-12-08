@@ -35,4 +35,14 @@ describe('noted', () => {
     expect(written).toContain('tidying: boom');
     stderr.mockRestore();
   });
+
+  it('a sink that itself notes an error does not loop, and the inner note goes to stderr', () => {
+    const written = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    let calls = 0;
+    installErrorNotes(() => { calls++; noted(new Error('inner'), 'the sink'); });
+    noted(new Error('outer'), 'first');
+    expect(calls).toBe(1);
+    expect(written.mock.calls.join('')).toContain('the sink: inner');
+    written.mockRestore();
+  });
 });

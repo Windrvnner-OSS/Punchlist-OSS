@@ -2,7 +2,7 @@
 import fs from 'node:fs'; import path from 'node:path';
 import type { LockableFolder } from './folder';
 import { replaceFile } from './temporaryFile.mjs';
-import { noted } from '../ports/errorNotes';
+import { expected } from '../domain/errors';
 
 /**
  * A file another program holds for a moment (a sync client uploading the line just written, a virus scanner on the journal)
@@ -84,7 +84,7 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): NodeFolder {
     },
     move: (from, to) => whenFree(from, budget(from), () => fs.renameSync(at(from), at(to))),
     list: () => fs.readdirSync(dir),
-    size: (name) => { try { return fs.statSync(at(name)).size; } catch (error) { noted(error, 'measuring a file'); return -1; } },
+    size: (name) => { try { return fs.statSync(at(name)).size; } catch (error) { expected(error, 'ENOENT'); return -1; } },
     read: (name) => { try { return fs.readFileSync(at(name), 'utf8'); } catch (e: any) { if (e?.code === 'ENOENT') return null; throw e; } },
     // only the opening is tried again: a write that fails part way may have left part of the line, which the caller deals with
     append: (name, text) => {
