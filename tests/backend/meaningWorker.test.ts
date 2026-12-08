@@ -403,7 +403,7 @@ test('close terminates a stuck encode and leaves no incomplete frame', async () 
   const { search, gate } = start('close');
   const put = search.put('deal', 'interrupted', batches('partial evidence', 'hold'));
   const result = expect(put).rejects.toThrow('closed');
-  await vi.waitFor(() => expect(Atomics.load(gate, 0)).toBe(1));
+  await waitForEncode(gate);
   await search.close();
   await result;
   expect(await start('close').search.needs('deal', 'interrupted')).toBe(true);
