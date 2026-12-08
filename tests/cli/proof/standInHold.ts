@@ -15,11 +15,11 @@ type Call = Parameters<typeof scripted>[0];
 /** Each kind of ask a test can hold, by the words its prompt (or its system text) carries. */
 const KINDS: Record<string, (call: Call) => boolean> = {
   MEMO: (call) => call.prompt.includes('Write the summary of a deal memo'),
-  BRIEF: (call) => call.prompt.includes('These are the open findings on a deal:'),
+  BRIEF: (call) => call.prompt.includes('These are the open findings on a deal.'),
   CHAT: (call) => Boolean(call.system?.includes('You are researching a question about a project-finance deal')),
-  CHECK: (call) => call.prompt.includes('Check each of these checklist items, each with its id, against the documents'),
+  CHECK: (call) => call.prompt.includes('Check each of these checklist items against the documents.'),
   // a draft first has the check agent find the documents that answer its question
-  DRAFT: (call) => call.prompt.startsWith('Find the documents that answer the request below'),
+  DRAFT: (call) => call.prompt.includes('Find the documents that answer the request below'),
   // new documents in a deal are weighed against its open findings
   AFFECTS: (call) => call.prompt.includes('Which of them could the new documents change?'),
   CHECKLIST: (call) => call.prompt.includes('due diligence checklist for project-finance deals was pasted or imported'),
