@@ -86,7 +86,7 @@ import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
 import { unsavedDraftWhy } from './commands/drafts';
 import { endedByStop } from '../backend/stopped';
-import { withHostSignIn, withHostStop, withoutSignInRequest, withStopSignal } from '../backend/signInToken';
+import { detachedRun, effectRun, sharedRun } from './hostStopRuns';
 
 type Listener = (s: State) => void;
 
@@ -277,22 +277,10 @@ export class Store {
   private readonly auditHistory: AuditHistory;
   /** aborted when the host stops: the work that outlives a request ends with it (#2009) */
   readonly stopping?: AbortSignal;
-  /**
-   * #2009: runs background work a request starts that must outlive it (an index start or watcher, a folder look, an
-   * automatic lookup, a check round): it never takes the request's stop, only the host's. Background work never waits
-   * for sign-in (#1739), so it runs outside the request's sign-in wait too.
-   */
-  detached<T>(run: () => T): T {
-    return withoutSignInRequest(() => withStopSignal(this.stopping, run));
-  }
-  /**
-   * #2009: runs a shared read that later callers join (a preview read, the issues list attachment, the phrasing run)
-   * under the host's stop only, and with a sign-in wait the host owns (`withHostSignIn`): a refused or expired token
-   * still waits for its replacement, and the caller that started the read cannot end that wait by leaving.
-   */
-  shared<T>(run: () => T): T {
-    return withStopSignal(this.stopping, () => withHostSignIn(this.stopping, run));
-  }
+  /** #2009: runs background work a request starts that must outlive it, under the host's stop only (hostStopRuns.ts) */
+  detached<T>(run: () => T): T { return detachedRun(this.stopping, run); }
+  /** #2009: runs a shared read that later callers join, under the host's stop and sign-in wait (hostStopRuns.ts) */
+  shared<T>(run: () => T): T { return sharedRun(this.stopping, run); }
   constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
     options: { time?: Time; stopping?: AbortSignal } = {}) {
     this.auditHistory = new AuditHistory(services.repo, () => this.state.audit, (audit) => {
@@ -898,10 +886,8 @@ export class Store {
     this.liveRequests.add(opId);
     // run as live work, so another Store of this PC that opens the deal meanwhile sees this one is still at it
     let waits = false;
-    // #2009: an effect ends when the host stops, and keeps the stop of the request it runs in. Only Draft all's batch
-    // dispatches effects inside a request's stop, so its drafts end with the request that runs the batch; every other
-    // effect is dispatched outside any request's stop and ends only on `stop host`
-    const pending = withHostStop(this.stopping, () => this.live(async () => {
+    // #2009: an effect ends when the host stops (hostStopRuns.ts)
+    const pending = effectRun(this.stopping, () => this.live(async () => {
       waits = await this.runEffect(effect, opId, onEffect).catch(() => false);
     })).finally(() => {
       this.effects.delete(opId);
