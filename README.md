@@ -102,7 +102,8 @@ A deal takes its items from the General list and from at most one list in each o
 four lists feed it. It gets them when you create it, when you set its structure, sector or technology, and when a
 matching list is brought in. A check covers every item that is on. A deal's items are only added to: you turn an
 item off rather than remove it. Changing a deal's structure, sector or technology adds the new list's items and keeps
-the old ones on. Add `--swap` to turn the old list's items off.
+the old ones on. Add `--swap` to turn the old list's items off, which asks for your approval first. A swap also turns
+back on items an earlier swap turned off.
 
 ```sh
 punchlist import items -f Checklist.xlsx --layer broad --preview                  # review the General list
