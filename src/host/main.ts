@@ -246,16 +246,19 @@ async function releaseAfterFailure({ localFolder, lifecycle, log, teardown }: Fa
   });
 }
 
+/** The install the launcher named in the host's arguments. */
+function launchedInstall() {
+  const [home, soffice, mode] = process.argv.slice(2);
+  const { OneDrive, OneDriveCommercial, OneDriveConsumer } = process.env;
+  const env = { PUNCHLIST_HOME: home, OneDrive, OneDriveCommercial, OneDriveConsumer };
+  return { install: resolveInstall({ appData: home, env }), soffice, setupMode: mode === 'setup' };
+}
+
 async function main() {
   recordStart();
   assertControl();
   if (!process.send) throw new Error('The Punchlist host requires inherited bootstrap IPC.');
-  const [home, soffice, mode] = process.argv.slice(2);
-  const setupMode = mode === 'setup';
-  const { OneDrive, OneDriveCommercial, OneDriveConsumer } = process.env;
-  const install = resolveInstall({
-    appData: home, env: { PUNCHLIST_HOME: home, OneDrive, OneDriveCommercial, OneDriveConsumer },
-  });
+  const { install, soffice, setupMode } = launchedInstall();
   const { log, lifecycle } = ownLifecycle();
   lifecycle.begin();
   const local = {
