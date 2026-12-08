@@ -328,9 +328,10 @@ Commands that end only on `stop host` are fire-and-forget command effects, which
 connection: `RequestDraft` (draft questions), `Reassess` and the key-information look up. An effect keeps the stop of
 the request it runs in, and only Draft all's batch dispatches effects inside one, so its drafts end with that request. A stopped effect writes no
 failure and no provider log line: a draft ends as ended with the stop's reason, a look up stays due, and a reassessed
-finding stays as it was. Only a call the stop cut, which a connector reports as the service not reached, counts as
-stopped (`cutByStop`, `src/backend/stopped.ts`); a provider's own failure that lands as the stop fires is kept and
-logged as any other. The same rule holds wherever a failure might be the stop's (`endedByStop`): a suggestion check
+finding stays as it was. Only a call the stop cut counts as stopped: the connector or wait that saw its own call end
+for the stop marks the error (`stopCut`, `src/backend/stopCut.ts`), and the failure carries the reason `stopped`
+(`cutByStop`, `src/backend/stopped.ts`). A provider's own failure, or a service still busy after its retries, that
+lands as the stop fires has no mark and is kept and logged as any other. The same rule holds wherever a failure might be the stop's (`endedByStop`): a suggestion check
 is marked failed, a check of everything is recorded as failed, a check share waits to be tried again, a checklist
 review keeps the failure in its preview, and an unresolved point search logs it.
 Index jobs end at a file boundary on `stop host`: the file being read finishes, earlier files stay recorded.

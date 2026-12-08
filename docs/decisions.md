@@ -691,6 +691,8 @@ decisions. Beyond it, these rules apply:
 - Decision: fire-and-forget command effects (question drafts, reassessment, key-information look up) and the
   background check round end only on `stop host`, never with their caller. Draft all's drafts are the one exception:
   they end with the request that runs the batch. A stopped effect writes no failure (#2009).
+- Decision: a failure is a stop's only when the connector or wait that saw the stop end its call marks it. A real
+  outage or provider failure that lands as the stop fires is kept and logged (#2009).
 - Decision: `keep text <target> <text>` saves unsent text on this PC, `texts [target]` reads it in full with whether its
   record changed since, and `discard texts <target>` returns what it discards. Keeping a target again returns the
   earlier text (#1739).
