@@ -2,7 +2,7 @@
 // Ending a process the launcher did not fork, as the next launcher ends a host whose start never finished.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { endProcess } from '../../src/host/endProcess';
 
 const alive = (pid: number) => {
@@ -37,4 +37,15 @@ it.skipIf(process.platform === 'win32')('kills a process that ignores SIGTERM on
 
 it('returns at once for a process that is already gone', async () => {
   await expect(endProcess(2 ** 22 + 12345, 1_000)).resolves.toBeUndefined();
+});
+
+it('reports a process it may not signal instead of treating it as gone', async () => {
+  const kill = vi.spyOn(process, 'kill').mockImplementation(() => {
+    throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+  });
+  try {
+    await expect(endProcess(4242, 100)).rejects.toThrow('operation not permitted');
+  } finally {
+    kill.mockRestore();
+  }
 });

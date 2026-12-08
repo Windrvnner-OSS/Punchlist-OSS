@@ -17,8 +17,10 @@ function alive(pid: number): boolean {
 export async function endProcess(pid: number, waitMs: number): Promise<void> {
   try {
     process.kill(pid, 'SIGTERM');
-  } catch {
-    return;
+  } catch (error) {
+    // Only a process that is gone ends here; one this user may not signal is the caller's to hear about.
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
+    throw error;
   }
   const until = Date.now() + waitMs;
   while (alive(pid) && Date.now() < until) await sleep(50);

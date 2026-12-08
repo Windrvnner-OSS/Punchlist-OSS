@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The host's own log (the host process lifecycle): one file per host start, with the host's events as JSON lines.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -69,6 +69,18 @@ describe('the host log files', () => {
     const own = logFile(folder, 'host.new.log', text(444), 0);
     pruneHostLogs({ folder, cap: 1_500, alive, startingMs, own });
     expect(readdirSync(folder).sort()).toEqual(['host.live.log', 'host.mid.log', 'host.new.log']);
+  });
+
+  it('survives a file another launcher deleted between the listing and the read', () => {
+    const folder = scratch();
+    symlinkSync(path.join(folder, 'nowhere'), path.join(folder, 'host.gone.log'));
+    const own = logFile(folder, 'host.own.log', '', 0);
+    expect(() => pruneHostLogs({ folder, cap: 1_000_000, alive, startingMs, own })).not.toThrow();
+  });
+
+  it('says why a log cannot be read instead of showing it as empty', () => {
+    const folder = scratch();
+    expect(hostLogText(folder)).toMatch(/could not read.*EISDIR/);
   });
 
   it('quotes a start failure with what the host wrote and where its logs are', () => {

@@ -12,8 +12,8 @@ import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
 import { fileSession, type SessionStore } from './chatgptSession';
 import { takeTurn } from './oauth';
 import { hostTeardown } from './hostTeardown';
-import { clearStarting, hostEventLog, markStarting } from './hostLog';
-import { hostLifecycle } from './processLifecycle';
+import { clearStarting, hostEventLog, markStarting, type HostEventLog } from './hostLog';
+import { hostLifecycle, type Teardown } from './processLifecycle';
 import { configuredAccount, hostAccount } from './hostAccount';
 import { hostKeyProbe, hostModelOptions, realBuild } from './hostModel';
 import { hostSetup } from './hostSetup';
@@ -208,6 +208,44 @@ function ownLifecycle() {
   return { log, lifecycle };
 }
 
+/**
+ * Run the backend start under the start mark. Only a host that owns the endpoint marks it, and one that never becomes
+ * ready leaves the mark for the next launcher (`wedgedStart`).
+ */
+async function markedStart<T>(localFolder: string, start: () => Promise<T>): Promise<T> {
+  markStarting(localFolder, new Date());
+  try {
+    return await start();
+  } catch (error) {
+    clearStarting(localFolder, process.pid);
+    throw error;
+  }
+}
+
+function sendHello(local: Hello, log: HostEventLog) {
+  if (!process.connected) return;
+  process.send?.(local, (error) => {
+    if (error) log.event('helloNotSent', { cause: errorChainText(error) });
+  });
+}
+
+interface FailureRelease {
+  localFolder: string;
+  lifecycle: ReturnType<typeof hostLifecycle>;
+  log: HostEventLog;
+  teardown: Teardown;
+}
+
+/** #1739: Release ownership before the original setup failure is reported. */
+async function releaseAfterFailure({ localFolder, lifecycle, log, teardown }: FailureRelease) {
+  clearStarting(localFolder, process.pid);
+  // A shutdown already draining (a signal raced this failure) releases the endpoint itself.
+  if (lifecycle.stopping()) return;
+  await teardown(() => undefined).catch((teardownError) => {
+    log.event('teardownFailed', { cause: errorChainText(teardownError) });
+  });
+}
+
 async function main() {
   recordStart();
   assertControl();
@@ -236,14 +274,7 @@ async function main() {
   lifecycle.step('starting the backend');
   const localFolder = install.places().localPath;
   const { value: host, owner } = await startOwned(install, async () => {
-    // Only a host that owns the endpoint marks it; one that never becomes ready leaves the mark (`wedgedStart`).
-    markStarting(localFolder, new Date());
-    try {
-      return await startBackend({ install, soffice, setupMode, real, machine, holder, signin });
-    } catch (error) {
-      clearStarting(localFolder, process.pid);
-      throw error;
-    }
+    return markedStart(localFolder, () => startBackend({ install, soffice, setupMode, real, machine, holder, signin }));
   }, (peer) => accept(peer));
   // Only the host that owns this install renews, so two starting hosts never spend one rotating refresh token.
   renewSaved();
@@ -271,18 +302,9 @@ async function main() {
     // Ready whether or not the launcher is still there to hear the hello: a detached host may outlive it.
     lifecycle.ready();
     clearStarting(localFolder, process.pid);
-    if (process.connected) {
-      process.send(local, (error) => { if (error) log.event('helloNotSent', { cause: errorChainText(error) }); });
-    }
+    sendHello(local, log);
   } catch (error) {
-    // #1739: Release ownership before reporting the original setup failure.
-    clearStarting(localFolder, process.pid);
-    // A shutdown already draining (a signal raced this failure) releases the endpoint itself.
-    if (!lifecycle.stopping()) {
-      await teardown(() => undefined).catch((teardownError) => {
-        log.event('teardownFailed', { cause: errorChainText(teardownError) });
-      });
-    }
+    await releaseAfterFailure({ localFolder, lifecycle, log, teardown });
     throw error;
   }
 }

@@ -20,7 +20,7 @@ export function hostConnectFixturePlugin(outside: boolean): Plugin {
         const anchors = [
           'const { value: host, owner }', 'await startOwned(install, async () => {',
           'const setup = hostSetup({ place: host.place, signin });',
-          'const { id, method, payload, bytes } = frame;', 'process.send(local,',
+          'const { id, method, payload, bytes } = frame;', 'process.send?.(local,',
         ];
         for (const anchor of anchors) expect(source.split(anchor)).toHaveLength(2);
         return source.replace(anchors[0], `
@@ -49,7 +49,7 @@ export function hostConnectFixturePlugin(outside: boolean): Plugin {
               process.send('request held');
               return ok(undefined);
             }
-          `).replace('process.send(local,', `process.send(
+          `).replace('process.send?.(local,', `process.send?.(
             process.env.PUNCHLIST_TEST_BAD_BOOTSTRAP ? { ...local, version: local.version + 1 } : local,
           `);
       }

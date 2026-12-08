@@ -127,9 +127,9 @@ const startingMs = () => control.timings.hostStart + control.timings.hostHello;
 const stopWaitMs = () => control.timings.modelWait + control.timings.hostStopGrace + control.timings.hostHello;
 
 /** A host that ended, or stayed silent past its own bound, before it confirmed the stop. */
-const endedUnconfirmed = (logFolder: string) => unavailable(
-  `The Punchlist host ended without confirming that it stopped; its log is in ${logFolder}, `
-  + 'in the files host.<id>.log.');
+const endedUnconfirmed = (logFolder: string, cause?: string) => unavailable(
+  `The Punchlist host ended without confirming that it stopped${cause ? ` (${cause})` : ''}; `
+  + `its log is in ${logFolder}, in the files host.<id>.log.`);
 
 function catalogConnection(
   remote: Pick<PublicHostHello, 'installId' | 'epoch'>, channel: Channel, logFolder: () => string,
@@ -173,7 +173,9 @@ function catalogConnection(
         return endedUnconfirmed(logFolder());
       }
       // A connection that closed with no answer is a host that ended mid-stop, not an unreachable one.
-      if (!answered.ok && answered.error.kind === 'unreachable') return endedUnconfirmed(logFolder());
+      if (!answered.ok && answered.error.kind === 'unreachable') {
+        return endedUnconfirmed(logFolder(), answered.error.message);
+      }
       // On Windows the last pipe handle must close before a new first instance can bind.
       if (answered.ok && answered.value !== 'alreadyStopping') {
         await settledWithin(channel.closed, control.timings.hostHello);
@@ -243,9 +245,20 @@ export async function launchArgs(install: Install): Promise<string[] | null> {
   }
 }
 
+/** Tell a child to end (SIGTERM, then SIGKILL after the stop wait) and say what became of it. */
+async function endChild(child: ChildProcess): Promise<string> {
+  if (child.pid === undefined) return '';
+  try {
+    await endProcess(child.pid, stopWaitMs());
+    return '';
+  } catch (error) {
+    return `; it could not be ended: ${errorChainText(error)}`;
+  }
+}
+
 /**
- * The first message of the host, within `timings.hostStart` plus `timings.hostHello`: the host ends itself at its start
- * time, so its own log line is written first. A host that is still silent then is told to end (SIGTERM).
+ * The first message of the host, within `timings.hostStart` plus `timings.hostHello`. A host still silent then is
+ * ended (`endChild`) before the failure is reported, so the end is not left to a CLI that may already be gone.
  */
 function bootstrap(child: ChildProcess): Promise<unknown> {
   // #1739: Keep late child IPC errors handled after bootstrap.
@@ -253,8 +266,10 @@ function bootstrap(child: ChildProcess): Promise<unknown> {
   const waitMs = startingMs();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      error(new Error(`The Punchlist host did not say hello within ${waitMs} ms and was told to end`));
-      void endProcess(child.pid as number, stopWaitMs());
+      child.off('disconnect', lost); // the end we are about to cause is not a surprise disconnect
+      void endChild(child).then((outcome) => {
+        error(new Error(`The Punchlist host did not say hello within ${waitMs} ms and was told to end${outcome}`));
+      });
     }, waitMs);
     const cleanup = () => {
       clearTimeout(timer);

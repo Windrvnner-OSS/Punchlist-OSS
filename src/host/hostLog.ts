@@ -9,6 +9,7 @@ import {
   closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import { errorChainText } from '../domain/result';
 
 interface EventLogOptions {
   /** The host's standard error, which is its log file. */
@@ -40,12 +41,13 @@ export interface HostLogFile {
   folder: string;
 }
 
-/** The whole text of a host log file, empty when it is gone. */
+/** The whole text of a host log file: empty when it is gone, and the reason when it cannot be read. */
 export function hostLogText(file: string): string {
   try {
     return readFileSync(file, 'utf8');
-  } catch {
-    return '';
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    return code === 'ENOENT' ? '' : `(could not read ${file}: ${errorChainText(error)})`;
   }
 }
 

@@ -2,7 +2,7 @@
 // What the program that starts the host shows when the start goes wrong (the host process lifecycle): the host's own
 // output is kept in a start file and quoted, and a host that never becomes ready ends itself.
 import childProcess from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -54,10 +54,17 @@ function stuckDrainPlugin(): Plugin {
       }
       if (id.endsWith('/src/host/main.ts')) {
         // A start that holds the endpoint and then never finishes
-        const start = 'return await startBackend({ install, soffice, setupMode, real, machine, holder, signin });';
-        return replace(normalizeFixtureSource(source), start,
-          `if (process.env.PUNCHLIST_TEST_HANG_OWNED) await new Promise(() => setInterval(() => undefined, 1000));
-    return startBackend({ install, soffice, setupMode, real, machine, holder, signin });`);
+        const start = 'startBackend({ install, soffice, setupMode, real, machine, holder, signin })';
+        const ready = '    lifecycle.ready();';
+        const hung = replace(normalizeFixtureSource(source), start,
+          `(async () => {
+      if (process.env.PUNCHLIST_TEST_HANG_OWNED) await new Promise(() => setInterval(() => undefined, 1000));
+      return ${start};
+    })()`);
+        return replace(hung, ready, `${ready}
+    if (process.env.PUNCHLIST_TEST_REJECT) {
+      setTimeout(() => void Promise.reject(new Error('test rejection text')), 500);
+    }`);
       }
       if (!id.endsWith('/src/host/hostTeardown.ts')) return;
       const closing = "step('closing the folder runtime');";
@@ -171,6 +178,83 @@ test('a second host that loses the endpoint leaves the wedged host\'s start mark
   expect(readFileSync(mark, 'utf8')).toBe(before);
   expect(JSON.parse(before).pid).toBe(wedged.pid);
   process.kill(wedged.pid as number, 'SIGKILL');
+}, processTimeout);
+
+/** A host forked straight to a log file, as the launcher forks it, for tests that signal it themselves. */
+function forkLogged(install: ReturnType<typeof resolveInstall>, env: Record<string, string>) {
+  const { localPath } = install.places();
+  const file = path.join(localPath, 'direct.log');
+  const fd = openSync(file, 'a');
+  const child = realFork(path.join(output, 'host.mjs'), [install.home, install.soffice() as string], {
+    execArgv: [], stdio: ['ignore', fd, fd, 'ipc'], detached: true, env: { ...process.env, ...env },
+  });
+  closeSync(fd);
+  child.unref();
+  return { child, text: () => readFileSync(file, 'utf8') };
+}
+const exitOf = (child: childProcess.ChildProcess) => new Promise<number | null>((resolve) => {
+  child.once('exit', (code) => resolve(code));
+});
+
+test('SIGTERM to a host held in its start ends it at the stop bound with the step in its log', async () => {
+  const install = await fixture({});
+  const { child, text } = forkLogged(install, { PUNCHLIST_TEST_HANG_OWNED: '1' });
+  await until(() => existsSync(path.join(install.places().localPath, 'host.starting.json')));
+  child.kill('SIGTERM');
+  expect(await exitOf(child)).toBe(1);
+  expect(text()).toContain('"event":"stopTimeout"');
+  expect(text()).toContain('starting the backend');
+}, processTimeout);
+
+test('SIGTERM to a ready host drains, exits 0, logs it and frees the endpoint for the next host', async () => {
+  const install = await fixture({});
+  const first = resultValue(await start(install));
+  const { localPath } = install.places();
+  const [log] = hostLogs(localPath);
+  const pid = JSON.parse(readFileSync(path.join(localPath, log), 'utf8').split('\n')[0]).pid;
+  process.kill(pid, 'SIGTERM');
+  await until(() => !processAlive(pid));
+  expect(readFileSync(path.join(localPath, log), 'utf8')).toContain('"event":"stopped"');
+  await first.close();
+  const second = resultValue(await start(install));
+  await second.stop();
+}, processTimeout);
+
+test('an unhandled rejection in a ready host is logged with its text, drained, and exits 1', async () => {
+  const install = await fixture({ PUNCHLIST_TEST_REJECT: '1' });
+  const connection = resultValue(await start(install));
+  const { localPath } = install.places();
+  const [log] = hostLogs(localPath);
+  const pid = JSON.parse(readFileSync(path.join(localPath, log), 'utf8').split('\n')[0]).pid;
+  await until(() => !processAlive(pid));
+  const text = readFileSync(path.join(localPath, log), 'utf8');
+  expect(text).toMatch(/"event":"fatal".*test rejection text/);
+  expect(text).toContain('"event":"stopped"');
+  await connection.close();
+}, processTimeout);
+
+test('a stale start mark naming an unrelated live process never gets that process ended', async () => {
+  const install = await fixture({});
+  const { localPath } = install.places();
+  const bystander = childProcess.spawn('node', ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
+  await fs.mkdir(localPath, { recursive: true });
+  await fs.writeFile(path.join(localPath, 'host.starting.json'),
+    JSON.stringify({ pid: bystander.pid, at: new Date(Date.now() - 3_600_000).toISOString() }));
+  const connection = resultValue(await start(install));
+  await connection.stop();
+  expect(processAlive(bystander.pid as number)).toBe(true);
+  expect(existsSync(path.join(localPath, 'host.starting.json'))).toBe(false);
+  bystander.kill('SIGKILL');
+}, processTimeout);
+
+
+test.skipIf(!existsSync('/proc/self/fd'))('a fork that fails leaves no log descriptor open and says why', async () => {
+  const install = await fixture({});
+  vi.spyOn(childProcess, 'fork').mockImplementation(() => { throw new Error('fork refused for test'); });
+  const before = readdirSync('/proc/self/fd').length;
+  const result = await start(install);
+  expect(JSON.stringify(result)).toContain('fork refused for test');
+  expect(readdirSync('/proc/self/fd').length).toBe(before);
 }, processTimeout);
 
 test('a drain that never ends is abandoned at the stop time and stop host says it ended unconfirmed', async () => {
