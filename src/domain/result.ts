@@ -1,3 +1,4 @@
+import { expected } from './errors';
 import type { MeaningIndexStatus } from './meaningSearch';
 
 /**
@@ -85,10 +86,25 @@ export const notFound = (message: string, recordId?: string): Failure => ({ kind
 export const failureText = (error: { message: string; cause?: string }) =>
   (error.cause ? `${error.message} (${error.cause})` : error.message);
 
+/** an object's fields as JSON, or undefined when it has none to show */
+function jsonOf(value: object): string | undefined {
+  try {
+    const json = JSON.stringify(value);
+    return json === '{}' ? undefined : json;
+  } catch (error) {
+    // a value that cannot be written as JSON (a cycle, a BigInt) throws a TypeError, and is named by its type instead
+    expected(error, TypeError);
+    return undefined;
+  }
+}
+
 export const errorText = (error: unknown): string => {
   if (error instanceof Error) return error.message;
   const message = (error as { message?: unknown } | null)?.message;
   if (typeof message === 'string') return message;
+  // a plain object (a driver's error record) is shown by its fields, never as "[object Object]"
+  const fields = typeof error === 'object' && error !== null ? jsonOf(error) : undefined;
+  if (fields !== undefined) return fields;
   // a value with no text form (for example, one with no prototype) is still named, never lost
   try { return String(error); } catch (formatting) {
     // the failure of the formatting itself is named once more, never formatted again, so this cannot recurse
