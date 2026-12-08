@@ -135,8 +135,8 @@ function choosingFlagRows(
   const rows = new Map<string, string>();
   for (const pick of row.by ? uniquePicks(row.by) : []) {
     const flag = pick.when?.flag;
-    const isGlobal = GLOBALS.some(([label]) => label.startsWith(`--${kebab(flag)} `));
-    if (!flag || isGlobal || taken.has(flag) || rows.has(flag)) continue;
+    if (!flag || taken.has(flag) || rows.has(flag)) continue;
+    if (GLOBALS.some(([label]) => label.startsWith(`--${kebab(flag)} `))) continue;
     rows.set(flag, entries.find((entry) => entry.name === pick.entry)?.description ?? '');
   }
   return [...rows].map(([flag, text]) => [`--${kebab(flag)}`, text]);
