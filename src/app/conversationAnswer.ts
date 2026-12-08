@@ -1,3 +1,4 @@
+import { withStopSignal } from '../backend/signInToken';
 import { samePerson } from '../domain/names';
 import { ok, type Result } from '../domain/result';
 import { Ask, modelTier } from './actions/ask';
@@ -28,8 +29,10 @@ export function answer(
   activeAnswers.set(store, work);
   const token = JSON.stringify([key, messageId]);
   const before = work.get(key);
-  // #2009: an answer outlives its request (a waiting chat ends it through Stop); it ends when the host stops
-  const done = store.track(store.detached(async () => {
+  // #2009: an answer outlives its request (a waiting chat ends it through Stop); it ends when the host stops. It is
+  // its caller's own work, not shared work, so it keeps its caller's sign-in wait (`store.detached` would give it the
+  // host's): the caller hears of a pause, and leaving releases the wait (decisions.md, #1739).
+  const done = store.track(withStopSignal(store.stopping, async () => {
     if (before) await before.catch(() => undefined);
     if (!live()) return ok(undefined);
     return answerTurn(store, scope, messageId, text, attachments, model);

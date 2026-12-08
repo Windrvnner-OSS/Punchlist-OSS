@@ -188,7 +188,7 @@ export function callSignal(timeoutMs: number, method = 'POST'): AbortSignal {
 
 /**
  * The starting request's pause notice, shared with the host-owned work it starts (#2009): whichever waits first
- * sends it, once, since its caller may still be waiting on it, as a chat answer's `ask` is.
+ * sends it, once, since its caller may still be waiting on it, as the first caller of a shared preview read is.
  */
 function sharedPause(request: SignInRequest): (() => void) | undefined {
   if (!request.onPause) return undefined;

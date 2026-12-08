@@ -132,7 +132,7 @@ it('notifies the waiting caller once when its wait runs in work the host owns', 
     holder.refused(await holder.get());
     await holder.get();
   };
-  // #2009: a chat answer runs as host-owned work, yet its caller still waits for it and needs the pause notice
+  // #2009: a shared read runs as host-owned work, yet the caller that started it waits for it and needs the notice
   const request = holder.withRequest(new AbortController().signal, async () => {
     await withHostSignIn(new AbortController().signal, waitAgain);
     await waitAgain();

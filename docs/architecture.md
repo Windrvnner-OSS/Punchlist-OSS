@@ -313,9 +313,11 @@ stopped command's model calls end instead of running to their limit.
   list attachment, the unresolved phrasing run, the folder look, automatic key information, the indexing start and
   watcher) is created under the host's stop alone (`store.detached`), so only `stop host` ends it. Its sign-in wait
   belongs to the host too (`withHostSignIn`): a refused or expired token still waits for its replacement, but the
-  caller that started the work cannot end that wait by leaving. The Store tracks the work through its cleanup, so the
-  host's drain waits for it. Each caller waits with `waitUnlessStopped` on its own signal, so one caller's stop never
-  ends another's wait or the work itself. A failed shared read is dropped, never kept.
+  caller that started the work cannot end that wait by leaving. That caller still gets the one pause notice. A chat
+  answer outlives its request under the host's stop too, but keeps its caller's sign-in wait. The Store tracks the
+  work through its cleanup, so the host's drain waits for it. Each caller waits with `waitUnlessStopped` on its own
+  signal, so one caller's stop never ends another's wait or the work itself. A failed shared read is dropped, never
+  kept.
 - **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
   Store, drains work or drains the backend, so a command still connected ends and the drain completes.
 
