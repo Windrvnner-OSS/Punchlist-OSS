@@ -136,8 +136,8 @@ export const withStopSignal = <T,>(signal: AbortSignal | undefined, run: () => T
 export const currentStopSignal = (): AbortSignal | undefined => stopScope.getStore();
 
 /**
- * The signal of the request this code serves: its caller's connection joined with the host closing (`stop host`) and
- * its runtime closing (a folder switch), or none (#2009).
+ * The signal of the request this code serves: its caller's connection joined with the host closing (`stop host`), or
+ * none (#2009). A folder switch does not abort it: requests finish on the folder they started on.
  */
 export const currentRequestSignal = (): AbortSignal | undefined => requests.getStore()?.signal;
 
