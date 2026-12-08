@@ -51,10 +51,10 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
 
 /**
  * Place a finished working file at a name nothing holds, never replacing anything: it is linked there, and where that
- * fails for any reason but the name being taken (FAT, exFAT and some network shares cannot link), it is copied to a
- * newly created name (`COPYFILE_EXCL` fails if the name exists, so another file is never replaced). On such a disk a
- * stop in the middle of the copy can leave a part of the file, but never over someone else's file; a copy that fails
- * is removed again.
+ * fails for any reason but the name being taken (FAT, exFAT and some network shares cannot link), the name is created
+ * exclusively (an existing file fails with EEXIST, so another file is never replaced) and the finished file is
+ * written into it. On such a disk a stop in the middle of the write can leave a part of the file, but never over
+ * someone else's file; only a name this call created is removed again if the write fails.
  */
 export function placeWithoutReplacing(temporary, target) {
   let linkError;
@@ -65,11 +65,18 @@ export function placeWithoutReplacing(temporary, target) {
     if (error?.code === 'EEXIST') throw error;
     linkError = error;
   }
+  let created;
   try {
-    fs.copyFileSync(temporary, target, fs.constants.COPYFILE_EXCL);
+    created = fs.openSync(target, 'wx');
   } catch (error) {
-    if (error?.code !== 'EEXIST') fs.rmSync(target, { force: true });
-    // the link that failed first is kept with the copy that failed after it
+    throw Object.assign(error, { cause: linkError });
+  }
+  try {
+    fs.writeFileSync(created, fs.readFileSync(temporary));
+    fs.closeSync(created);
+  } catch (error) {
+    fs.closeSync(created);
+    fs.rmSync(target, { force: true });
     throw Object.assign(error, { cause: linkError });
   }
 }
