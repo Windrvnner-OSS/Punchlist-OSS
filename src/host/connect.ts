@@ -18,6 +18,7 @@ import {
 } from './hostLog';
 import { LATE, settledWithin } from './boundedWait';
 import { endProcess } from './endProcess';
+import { processStartTime } from './processIdentity';
 import { installIdentity, ownershipEndpoint } from './ownership';
 import { receivePublicHello } from './publicHello';
 import { readPublicHostKey } from './publicHostKey';
@@ -249,7 +250,7 @@ export async function launchArgs(install: Install): Promise<string[] | null> {
 async function endChild(child: ChildProcess): Promise<string> {
   if (child.pid === undefined) return '';
   try {
-    await endProcess(child.pid, stopWaitMs());
+    await endProcess(child.pid, stopWaitMs(), () => child.exitCode === null && child.signalCode === null);
     return '';
   } catch (error) {
     return `; it could not be ended: ${errorChainText(error)}`;
@@ -388,7 +389,8 @@ async function endWedgedStart(install: Install): Promise<boolean> {
   const folder = install.places().localPath;
   const pid = wedgedStart(folder, new Date(), startingMs());
   if (pid === null) return false;
-  await endProcess(pid, stopWaitMs());
+  const start = processStartTime(pid);
+  await endProcess(pid, stopWaitMs(), () => processStartTime(pid) === start);
   clearStarting(folder, pid);
   return true;
 }

@@ -132,7 +132,7 @@ test('a host that dies before its own code runs: the failure quotes what it prin
   expect(result.ok).toBe(false);
   const text = JSON.stringify(result);
   expect(text).toContain('native module failed to load: libexample.so');
-  expect(text).toContain(install.places().localPath);
+  expect(JSON.parse(text).error.message).toContain(install.places().localPath);
   expect(hostLogs(install.places().localPath)).toHaveLength(1);
 }, processTimeout);
 
@@ -157,8 +157,8 @@ test('a launcher ends a host whose start never finished and starts a working one
   });
   wedged.unref();
   await until(() => startMarks(localPath).length === 1);
-  // Past its start time (five seconds and the one-second hello in this build) and still silent
-  await new Promise((resolve) => setTimeout(resolve, 7_000));
+  // Past its start time (five seconds plus the hello wait, five on Windows) and still silent
+  await new Promise((resolve) => setTimeout(resolve, 12_000));
   const connection = resultValue(await start(install));
   await connection.close();
   expect(processAlive(wedged.pid as number)).toBe(false);
@@ -269,7 +269,7 @@ test('a drain that never ends is abandoned at the stop time and stop host says i
   const stopped = await connection.stop();
   expect(stopped.ok).toBe(false);
   expect(JSON.stringify(stopped)).toContain('ended without confirming');
-  expect(JSON.stringify(stopped)).toContain(install.places().localPath);
+  expect((stopped as { error: { message: string } }).error.message).toContain(install.places().localPath);
   expect(JSON.stringify(stopped)).toContain('host.<id>.log');
   const events = hostLogs(install.places().localPath)
     .map((name) => readFileSync(path.join(install.places().localPath, name), 'utf8')).join('\n');

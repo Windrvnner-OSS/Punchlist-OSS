@@ -286,7 +286,6 @@ async function main() {
   const teardown = hostTeardown({
     host, owner, peers, replies,
     stopSocket: stop.socket,
-    repliesFirst: () => lifecycle.cause() !== 'message',
     finishStop: stop.finish,
     refuseNewPeers: () => { accept = rejectPeer; },
     // A renewal already sent finishes and saves its token before ownership passes to the next host.
@@ -301,7 +300,7 @@ async function main() {
     const setup = hostSetup({ place: host.place, signin });
     const ending = { stop, replies, closing: lifecycle.stopping };
     if (control.host.outsideAccess) accept = await publicPeerHandler(install, local, host, setup, peers, ending);
-    bindBootstrap(() => lifecycle.shutdown(0, 'message'));
+    bindBootstrap(() => lifecycle.shutdown(0));
     // Ready whether or not the launcher is still there to hear the hello: a detached host may outlive it.
     lifecycle.ready();
     clearStarting(localFolder, process.pid);

@@ -120,10 +120,31 @@ describe('a start that never became ready', () => {
 
   it('is cleared only by the host that wrote it, and a replacement host keeps its own mark', () => {
     const folder = setup();
-    markStarting(folder, new Date('2026-12-08T20:00:00Z'), 111);
-    markStarting(folder, new Date('2026-12-08T20:00:00Z'), 222);
+    markStarting(folder, new Date('2026-12-08T20:00:00Z'), 111, 'S');
+    markStarting(folder, new Date('2026-12-08T20:00:00Z'), 222, 'S');
     clearStarting(folder, 111);
-    expect(wedgedStart(folder, now, 60_000, () => true)).toBe(222);
+    expect(wedgedStart(folder, now, 60_000, () => true, () => 'S')).toBe(222);
+  });
+
+  it('is not named when its pid now belongs to another process, and its mark is dropped', () => {
+    const folder = setup();
+    markStarting(folder, new Date('2026-12-08T20:00:00Z'), 444, 'started-at-A');
+    expect(wedgedStart(folder, now, 60_000, () => true, () => 'started-at-B')).toBeNull();
+    expect(readdirSync(folder).filter((name) => name.startsWith('host.starting'))).toEqual([]);
+  });
+
+  it('is named when the pid still has the start time the host recorded', () => {
+    const folder = setup();
+    markStarting(folder, new Date('2026-12-08T20:00:00Z'), 555, 'started-at-A');
+    expect(wedgedStart(folder, now, 60_000, () => true, () => 'started-at-A')).toBe(555);
+  });
+
+  it('is never named when either start time is unknown', () => {
+    const folder = setup();
+    markStarting(folder, new Date('2026-12-08T20:00:00Z'), 666, null);
+    expect(wedgedStart(folder, now, 60_000, () => true, () => 'started-at-A')).toBeNull();
+    markStarting(folder, new Date('2026-12-08T20:00:00Z'), 667, 'started-at-A');
+    expect(wedgedStart(folder, now, 60_000, () => true, () => null)).toBeNull();
   });
 
   it('forgets the mark of a host that is gone', () => {

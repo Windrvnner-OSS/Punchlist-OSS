@@ -153,8 +153,8 @@ function instrumentShutdown(source: string) {
   source = replace(source, 'lifecycle.attach(teardown);', `lifecycle.attach(async (step) => {
     try { await teardown(step); } finally { fixture.control.stream.end(); }
   });`);
-  source = replace(source, '    bindBootstrap(() => lifecycle.shutdown(0, \'message\'));', `
-    const receive = bindBootstrap(() => lifecycle.shutdown(0, 'message'));
+  source = replace(source, '    bindBootstrap(() => lifecycle.shutdown(0));', `
+    const receive = bindBootstrap(() => lifecycle.shutdown(0));
     fixture.control.send('ready', local.epoch);
     (async () => {
       for (;;) {
@@ -164,7 +164,7 @@ function instrumentShutdown(source: string) {
         else if (kind === 'close') {
           // Exercise the same shutdown handler as a parent sending the inherited message.
           receive('shutdown');
-          const first = lifecycle.shutdown(0, 'message');
+          const first = lifecycle.shutdown(0);
           fixture.control.send('shutdown started', first === lifecycle.shutdown());
           continue;
         }

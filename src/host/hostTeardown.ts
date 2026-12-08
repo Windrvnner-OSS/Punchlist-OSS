@@ -13,12 +13,6 @@ interface TeardownParts {
   /** The connection that asked `stop host`, if one did, which is answered last. */
   stopSocket: () => Duplex | undefined;
   finishStop: (result: Result<void>) => Promise<void>;
-  /**
-   * Whether replies in flight finish before the runtime closes: they do for a stop request, a signal and a fatal
-   * error, so a reply that commits after sending success is not lost. The launcher's own message closes the runtime
-   * at once and lets queued work drain inside it.
-   */
-  repliesFirst: () => boolean;
   /** Stop letting new connections in. */
   refuseNewPeers: () => void;
   modelWork: Parameters<typeof endModelWork>[0];
@@ -41,7 +35,7 @@ export function hostTeardown(parts: TeardownParts): Teardown {
     step('ending the model work');
     await endModelWork(parts.modelWork);
     step('the replies in flight');
-    if (parts.repliesFirst()) await drainReplies(replies);
+    await drainReplies(replies);
     step('closing the folder runtime');
     const drained = await host.close().then(ok, parts.failed);
     parts.refuseNewPeers();

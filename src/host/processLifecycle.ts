@@ -8,8 +8,6 @@ import { errorChainText } from '../domain/result';
 import type { HostEventLog } from './hostLog';
 
 export type Phase = 'starting' | 'ready' | 'stopping';
-/** What asked for the shutdown: a stop request, a signal, a fatal error, or the launcher's own message. */
-export type StopCause = 'stop' | 'signal' | 'fatal' | 'message';
 /** The drain: replies finish, the runtime closes, the endpoint is released. `step` names what it is waiting on. */
 export type Teardown = (step: (name: string) => void) => Promise<void>;
 
@@ -67,7 +65,7 @@ interface HandlerState {
   phase: () => Phase;
   closing: () => boolean;
   attached: () => boolean;
-  shutdown: (code: number, why: StopCause) => Promise<void>;
+  shutdown: (code: number) => Promise<void>;
   leave: (code: number) => void;
 }
 
@@ -80,7 +78,7 @@ function installHandlers({ process: host, log, signals }: LifecycleOptions, stat
       return;
     }
     log.event('signal', { signal, phase: state.phase() });
-    void state.shutdown(0, 'signal');
+    void state.shutdown(0);
   };
   const onFatal = (kind: string, error: unknown) => {
     log.event('fatal', { kind, cause: thrownText(error), phase: state.phase() });
@@ -88,7 +86,7 @@ function installHandlers({ process: host, log, signals }: LifecycleOptions, stat
       state.leave(1);
       return;
     }
-    void state.shutdown(1, 'fatal');
+    void state.shutdown(1);
   };
   for (const signal of signals) host.on(signal, () => onSignal(signal));
   host.on('uncaughtException', (error) => onFatal('uncaughtException', error));
@@ -102,7 +100,6 @@ export function hostLifecycle(options: LifecycleOptions) {
   let closing: Promise<void> | undefined;
   let signalWaiting = false;
   let exitCode = 0;
-  let cause: StopCause | undefined;
 
   const begin = (run: Teardown) => {
     phase = 'stopping';
@@ -111,9 +108,8 @@ export function hostLifecycle(options: LifecycleOptions) {
   };
 
   /** Ask for the shutdown; `code` is the exit code a clean drain ends with. Held until the endpoint is owned. */
-  function shutdown(code = 0, why: StopCause = 'stop'): Promise<void> {
+  function shutdown(code = 0): Promise<void> {
     exitCode = Math.max(exitCode, code);
-    cause ??= why;
     if (closing) return closing;
     if (!teardown) {
       signalWaiting = true;
@@ -129,7 +125,6 @@ export function hostLifecycle(options: LifecycleOptions) {
     phase: () => phase,
     /** True from the moment a shutdown is asked for, on every path. */
     stopping: () => closing !== undefined,
-    cause: () => cause,
     /** Install the handlers; first thing in the host's `main()`. */
     begin() {
       installHandlers(options, {

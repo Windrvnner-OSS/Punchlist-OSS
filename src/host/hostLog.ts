@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { errorChainText } from '../domain/result';
+import { processStartTime } from './processIdentity';
 
 interface EventLogOptions {
   /** The host's standard error, which is its log file. */
@@ -171,9 +172,11 @@ const startingFile = (folder: string, pid: number) => path.join(folder, `${START
  * The host owns its endpoint and is not yet ready: its own file `host.starting.<pid>.json`, removed when it is ready.
  * One file per host, so no host ever overwrites or removes another's mark.
  */
-export function markStarting(folder: string, now: Date, pid = process.pid): void {
+export function markStarting(
+  folder: string, now: Date, pid = process.pid, start: string | null = processStartTime(pid),
+): void {
   mkdirSync(folder, { recursive: true });
-  writeFileSync(startingFile(folder, pid), JSON.stringify({ pid, at: now.toISOString() }));
+  writeFileSync(startingFile(folder, pid), JSON.stringify({ pid, at: now.toISOString(), start }));
 }
 
 export function clearStarting(folder: string, pid: number): void {
@@ -183,6 +186,8 @@ export function clearStarting(folder: string, pid: number): void {
 interface StartMark {
   pid: number;
   at: number;
+  /** The start time the host recorded for itself (`processStartTime`), null when it could not tell. */
+  start: string | null;
 }
 
 /** The start marks in `folder`; the mark of a host that is gone is deleted as it is found. */
@@ -201,8 +206,9 @@ function liveMarks(folder: string, alive: (pid: number) => boolean): StartMark[]
       return [];
     }
     try {
-      const marked = JSON.parse(readFileSync(path.join(folder, name), 'utf8')) as { at?: string };
-      return [{ pid, at: Date.parse(marked.at ?? '') }];
+      const text = readFileSync(path.join(folder, name), 'utf8');
+      const marked = JSON.parse(text) as { at?: string; start?: string | null };
+      return [{ pid, at: Date.parse(marked.at ?? ''), start: marked.start ?? null }];
     } catch {
       return [];
     }
@@ -211,13 +217,19 @@ function liveMarks(folder: string, alive: (pid: number) => boolean): StartMark[]
 
 /**
  * The pid of a host whose start has outlasted `maxAgeMs` without becoming ready, or null. Only a start that never
- * reached ready leaves its file, so a ready host that is slow to answer is never named here. A pid is trusted as
- * the marked host's (Turborepo's connector checks the pid file's lock owner; Node has no such lock), which holds
- * unless a host died mid-start and its pid was reused before the next launcher looked.
+ * reached ready leaves its file, so a ready host that is slow to answer is never named here. The pid must still
+ * have the start time the host recorded: a pid given to another process since is not the host (the check systemd
+ * and psutil make before trusting a pid), and its mark is dropped. An unknown start time never names a host.
  */
 export function wedgedStart(
   folder: string, now: Date, maxAgeMs: number, alive: (pid: number) => boolean = processAlive,
+  startOf: (pid: number) => string | null = processStartTime,
 ): number | null {
   const old = liveMarks(folder, alive).filter(({ at }) => Number.isFinite(at) && now.getTime() - at > maxAgeMs);
-  return old[0]?.pid ?? null;
+  for (const { pid, start } of old) {
+    const current = startOf(pid);
+    if (current !== null && start !== null && current === start) return pid;
+    if (current !== null && start !== null) clearStarting(folder, pid); // another process now has this pid
+  }
+  return null;
 }
