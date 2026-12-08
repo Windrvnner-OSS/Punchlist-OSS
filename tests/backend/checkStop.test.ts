@@ -72,7 +72,7 @@ it(`a stopped check of ${ITEMS} items ends at once, lets go of its claims and th
   const claimed = lines(shared).filter((l) => l.claim).flatMap((l) => l.claim.keys);
   stop.abort(new Error('The caller went away'));
   const r = await check;
-  expect(r).toEqual({ ok: false, error: { kind: 'failed', message: 'The caller went away' } });
+  expect(r).toEqual({ ok: false, error: { kind: 'failed', reason: 'stopped', message: 'The caller went away' } });
   // what the two answered batches wrote stays; the held batch let go of its claim; nobody left or wrote it off
   expect(written).toBeGreaterThan(before);
   expect(resultsBy(shared, 'office')).toBe(written);

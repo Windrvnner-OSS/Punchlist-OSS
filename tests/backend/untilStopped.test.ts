@@ -33,7 +33,8 @@ it('returns the work when it settles before the stop, and lets the work run on a
 it('names the abort reason in the stopped failure the shared builder makes', () => {
   const stop = new AbortController();
   stop.abort(new Error('The connection closed'));
-  expect(stoppedFailure(stop.signal.reason)).toEqual(fail({ kind: 'failed', message: 'The connection closed' }));
+  const expected = fail({ kind: 'failed', reason: 'stopped', message: 'The connection closed' });
+  expect(stoppedFailure(stop.signal.reason)).toEqual(expected);
 });
 
 it('runs a stop action once when the signal aborts, at once when it already had, and never after its release', () => {

@@ -13,7 +13,7 @@ import { inRequest } from './stopStandIn';
 const FOLDERS = Array.from({ length: 40 }, (_, i) => ({
   path: `C:\\Deals\\Proseware\\Folder ${i + 1}`, label: `Folder ${i + 1}`, files: 250, size: '0.5 GB',
 }));
-const STOPPED = { ok: false, error: { kind: 'failed', message: 'The connection closed' } };
+const STOPPED = { ok: false, error: { kind: 'failed', reason: 'stopped', message: 'The connection closed' } };
 
 async function dealWithFolders(stopping?: AbortSignal) {
   const made = make({ stopping });

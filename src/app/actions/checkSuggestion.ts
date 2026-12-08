@@ -1,4 +1,4 @@
-import { currentStopSignal } from '../../backend/signInToken';
+import { endedByStop } from '../../backend/stopped';
 import { samePerson } from '../../domain/names';
 import { z } from 'zod';
 import { fail, notFound, ok, rejected, signedOut } from '../../domain/result';
@@ -57,9 +57,6 @@ type CheckBasis = {
   text: string;
 };
 
-/** #2009: A stop frees the pair; only a check that failed on its own is marked failed, which the window shows. */
-const endedState = (failed: boolean) => (failed && !currentStopSignal()?.aborted ? 'failed' : null);
-
 async function runCheck(store: Store, { conversation, dealId, person, message, questionId, text }: CheckBasis) {
   const answerId = message.id;
   const answer = answerText(message);
@@ -83,7 +80,8 @@ async function runCheck(store: Store, { conversation, dealId, person, message, q
     const cannotSave = store.commandAdmission('CheckSuggestion');
     if (cannotSave) return cannotSave;
     if (!checked.ok) {
-      failed = true;
+      // #2009: a stop frees the pair; a provider failure that lands as the stop fires failed on its own
+      failed = !endedByStop(checked);
       return checked;
     }
     const kept = await store.keepSuggested(conversation, {
@@ -92,6 +90,6 @@ async function runCheck(store: Store, { conversation, dealId, person, message, q
     // #1120: The conversation notice retries the save, even when the model returned the same verdict.
     return kept.ok ? checked : { ...kept, suggestionSavePending: true as const };
   } finally {
-    setSuggestionCheck(store, conversation, answerId, questionId, endedState(failed));
+    setSuggestionCheck(store, conversation, answerId, questionId, failed ? 'failed' : null);
   }
 }

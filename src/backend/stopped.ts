@@ -1,8 +1,12 @@
 import { currentStopSignal, runStoppable } from './signInToken';
 import { errorText, fail, type Result } from '../domain/result';
 
-/** The failure a stopped command returns: it keeps the real reason the signal aborted with (#2009). */
-export const stoppedFailure = (reason: unknown): Result<never> => fail({ kind: 'failed', message: errorText(reason) });
+/**
+ * The failure a stopped command returns (#2009): it keeps the real reason the signal aborted with, and `cause`, what
+ * the cut call or any other failure said. Its reason marks it as the stop's, so a caller never reads its words for it.
+ */
+export const stoppedFailure = (reason: unknown, cause?: string): Result<never> =>
+  fail({ kind: 'failed', reason: 'stopped', message: errorText(reason), ...(cause ? { cause } : {}) });
 
 /** The stopped failure when the request this code serves has been stopped, else nothing (#2009). */
 export function stoppedNow(): Result<never> | undefined {
@@ -59,12 +63,18 @@ export function cutByStop(result: Result<unknown>): AbortSignal | undefined {
  * service not reached, so that failure becomes the stopped failure with the stop's reason, and the connector's text
  * stays as its cause. Any other result, and every result of a request that was not stopped, is kept as it is.
  */
-function stopNotOutage<T>(result: Result<T>): Result<T> {
+export function stopNotOutage<T>(result: Result<T>): Result<T> {
   const stop = cutByStop(result);
   if (!stop || result.ok || result.error.kind !== 'unreachable') return result;
-  const cause = result.error.cause ?? result.error.message;
-  return fail({ kind: 'failed', message: errorText(stop.reason), cause });
+  return stoppedFailure(stop.reason, result.error.cause ?? result.error.message);
 }
+
+/**
+ * Whether a result is its stop's (#2009): the stopped failure a stop decided, or a call the stop cut (`cutByStop`).
+ * A provider failure that lands as the stop fires is neither: its caller keeps and logs it as a failure.
+ */
+export const endedByStop = (result: Result<unknown>): boolean =>
+  !result.ok && ((result.error.kind === 'failed' && result.error.reason === 'stopped') || !!cutByStop(result));
 
 /** Runs foreground work that returns a result under its request's stop (`runStoppable`), reporting a stop as one. */
 export const runStoppableResult = <T,>(

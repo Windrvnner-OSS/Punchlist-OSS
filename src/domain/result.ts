@@ -57,7 +57,8 @@ export type Failure =
   | { kind: 'unreachable'; message: string; reason?: 'keyUnchecked'; cause?: string }
   // The service failed for this call. Meaning ranks can report the coverage they reached.
   | {
-    kind: 'failed'; message: string; reason?: Reason | 'keyDisabled'; meaningIndex?: MeaningIndexStatus;
+    // `stopped`: the request's stop ended the work, so it did not fail (#2009)
+    kind: 'failed'; message: string; reason?: Reason | 'keyDisabled' | 'stopped'; meaningIndex?: MeaningIndexStatus;
     /** what the service itself said, kept beside the short message */
     cause?: string;
   };

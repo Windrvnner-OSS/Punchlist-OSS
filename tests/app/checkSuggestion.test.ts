@@ -15,7 +15,7 @@ import { val } from '../backend/reviewKit';
 import { deferred } from '../fixtures/deferred';
 import { deal, make } from './importKit';
 import { runNoticeAction } from './runNoticeAction';
-import { hungModel, inRequest } from './stopStandIn';
+import { failingAtStop, hungModel, inRequest } from './stopStandIn';
 
 function checkSuggestion(store: Store, conversation: string, questionId: string, answerId: string) {
   return createCatalogSession(store).dispatch({
@@ -308,6 +308,20 @@ it('ends a check whose model call never answers when the caller stops, frees the
   addresses.mockResolvedValue(ok(verdict));
   val(await CheckSuggestion.run(store, { conversation, answerId, questionId }));
   expect(store.get().suggested[conversation]).toEqual([{ ...proposal(questionId), verdict }]);
+});
+
+it('keeps and marks failed a provider failure of a check that lands as the caller stops', async () => {
+  const { store, addresses, conversation, answerId, questionId } = await setup();
+  const failing = failingAtStop('The model service said 500: internal error');
+  addresses.mockImplementation(failing.call as never);
+  const caller = new AbortController();
+  const check = inRequest(caller, () => CheckSuggestion.run(store, { conversation, answerId, questionId }));
+  await vi.waitFor(() => expect(failing.calls).toBe(1));
+  caller.abort(new Error('The connection closed'));
+  const result = await check;
+  expect(result).toMatchObject({ ok: false, error: { message: 'The model service said 500: internal error' } });
+  // #2009: only a call the stop cut is the stop's; this check failed on its own, which the window shows
+  expect(Object.values(store.get().activity.suggestionChecks)).toEqual(['failed']);
 });
 
 it('still marks a check failed when the model call ends on its own time limit, not on a stop', async () => {

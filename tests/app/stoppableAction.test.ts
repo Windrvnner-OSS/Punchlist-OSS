@@ -99,7 +99,8 @@ it('reports a stopped request as stopped with its reason, never as the service n
   await Promise.resolve();
   connection.abort(new Error('The caller went away'));
   expect(await running).toEqual({
-    ok: false, error: { kind: 'failed', message: 'The caller went away', cause: 'This call was aborted' },
+    ok: false,
+    error: { kind: 'failed', reason: 'stopped', message: 'The caller went away', cause: 'This call was aborted' },
   });
   await host.close();
 });
