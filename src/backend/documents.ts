@@ -26,8 +26,6 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { control } from '../control';
 import { fingerprintStore } from './fingerprintFile';
-import { Transform } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { errorText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
 import type {
   DocumentService, DocumentRef, PageView, IndexTiming, DocListing,
@@ -64,6 +62,7 @@ import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot, needsNativeParentTraversal, physicalFolderRoot } from './insideRoot';
 import { checkFolderPaths, folderPlacement, isDir } from './folderPlacement';
+import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
 
@@ -1183,113 +1182,11 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (!needsDocumentRead(name, known(dealId, docId))) return { hash, local: null, size: file.size };
   }
 
-  interface RoomBytes {
-    hash: string | null;
-    local: string | null;
-    size: number;
-    broke?: string;
-    read?: boolean;
-    unreadableId?: string;
-  }
-
-  /**
-   * Brings one file of a run across from the data room (into `into`, this PC's working folder for it, where there is
-   * one), working out its fingerprint from the bytes as they arrive. The size describes the same bytes that produced
-   * the fingerprint. `tally` counts what was brought and how long reading took.
-   */
-  async function bringFile(
-    dealId: string, file: { f: Listed; folder: DealFolder }, into: string | null, tally: Tally,
-  ): Promise<RoomBytes> {
-    const { f } = file;
-    const name = path.basename(f.abs);
-    const had = prints.get(f.abs);
-    // its details could not be read: it is named, not read
-    if (f.unreadable) return { hash: null, local: null, size: 0 };
-    const hash = had && had.size === f.size && had.mtimeMs === f.mtimeMs ? had.hash : null;
-    const cached = hash && await cachedRoomBytes(dealId, f, name, hash);
-    if (cached) return cached;
-    // no working folder on this PC: the file is read where it is
-    if (!into) return readInPlace(f, tally);
-    if (!tally.reading++) tally.readFrom = Date.now();
-    try {
-      return await copyAcross(dealId, file, hash, path.join(into, name), tally);
-    } finally {
-      if (!--tally.reading) tally.readMs += Date.now() - tally.readFrom;
-    }
-  }
-  /** A file read where it is, with no working folder on this PC. */
-  function readInPlace(f: Listed, tally: Tally): RoomBytes {
-    let st: fs.Stats;
-    try {
-      st = fs.statSync(f.abs);
-    } catch {
-      return { hash: null, local: null, size: f.size };
-    }
-    const got = hashOf(f.abs, st);
-    if (got) {
-      tally.brought++;
-      tally.bytes += st.size;
-    }
-    return { hash: got, local: null, size: st.size, read: true };
-  }
-  /** A file copied to `local` on this PC, fingerprinted on the way; a copy that fails says which end failed. */
-  async function copyAcross(
-    dealId: string, { f, folder }: { f: Listed; folder: DealFolder }, hash: string | null, local: string, tally: Tally,
-  ): Promise<RoomBytes> {
-    // which end failed first: the data room being read, or this PC being written to
-    let side: 'room' | 'pc' | null = null;
-    try {
-      try {
-        await fs.promises.mkdir(path.dirname(local), { recursive: true });
-      } catch (e) {
-        side = 'pc';
-        throw e;
-      }
-      const h = createHash('sha256');
-      let n = 0;
-      const from = fs.createReadStream(f.abs, { highWaterMark: 1 << 20 });
-      const to = fs.createWriteStream(local);
-      from.once('error', () => { side ??= 'room'; });
-      to.once('error', () => { side ??= 'pc'; });
-      const fingerprint = new Transform({
-        transform(chunk, _enc, cb) {
-          h.update(chunk);
-          n += chunk.length;
-          cb(null, chunk);
-        },
-      });
-      await pipeline(from, fingerprint, to);
-      const got = h.digest('hex');
-      tally.bytes += n;
-      tally.brought++;
-      // remembered under the size and date of the listing only if that is what came across: a file replaced since the
-      // listing is read again next time
-      if (n === f.size) learned(f.abs, f.size, f.mtimeMs, got);
-      return { hash: got, local, size: n, read: true };
-    } catch (e) {
-      fs.rmSync(path.dirname(local), { recursive: true, force: true });
-      return unbrought(dealId, folder, f, hash, side, (e as { code?: string })?.code ?? '');
-    }
-  }
-  /** A file that could not be brought across: left out and named, or the run broken, by which end failed and why. */
-  function unbrought(
-    dealId: string, folder: DealFolder, f: Listed, hash: string | null, side: 'room' | 'pc' | null, code: string,
-  ): RoomBytes {
-    if (side === 'pc') {
-      const broke = code === 'ENOSPC' ? 'This PC is out of disk space.'
-        : 'The working folder on this PC could not be written to.';
-      return { hash: null, local: null, size: f.size, broke };
-    }
-    // This one file cannot be read (it has gone since the listing, is locked, or may not be opened) and the folder is
-    // still there: it is left out and named. Anything else is the data room not answering: the run stops there, and
-    // is not taken for a finished one.
-    if (['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EISDIR'].includes(code) && isDir(localOf(dealId, folder.path))) {
-      return { hash: null, local: null, size: f.size, unreadableId: hash ? docIdFor(hash) : undefined };
-    }
-    return { hash: null, local: null, size: f.size, broke: AWAY };
-  }
-  /** What a run's file reads add up to: files and bytes brought, and the time spent reading. */
-  type Tally = { reading: number; readFrom: number; readMs: number; bytes: number; brought: number };
+  /** what bringing a run's files across uses of this service (roomFileCopy.ts) */
+  const roomCopy: RoomCopyPort = {
+    known: (abs) => prints.get(abs), cached: cachedRoomBytes, hashOf: (abs, st) => hashOf(abs, st), learned,
+    folderThere: (dealId, folder) => isDir(localOf(dealId, folder)), away: AWAY,
+  };
   async function run(dealId: string, job: Job) {
     const found = await foldersForRun(dealId, job.folders);
     for (const f of job.folders) (stoppedAt[dealId] ??= {})[f.path] = { ...f };                       // from here on, a run that ends early is remembered: nothing indexed yet
@@ -1316,7 +1213,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const meaningReads: MeaningReads = new Map();
     let listingChanged = false;
     const dir = inbox ? path.join(inbox, dealId) : null; if (dir) fs.rmSync(dir, { recursive: true, force: true });
-    const bring = (i: number) => bringFile(dealId, list[i], dir && path.join(dir, String(i)), tally);
+    const bring = (i: number) => bringFile(roomCopy, dealId, list[i], dir && path.join(dir, String(i)), tally);
     const coming: ReturnType<typeof bring>[] = []; const unreadAt = new Set<string>();   // files that are there but could not be read in this run
     try {
       for (let i = 0; i < list.length; i++) {
