@@ -27,7 +27,7 @@ function refusedWrites() {
       freshen: async () => ({ ok: true, value: 'running' }),
       poll: async () => ({ ok: true, value: { done: true, folders: [{ ...folder, files: 9, indexed: 9 }], log: [] } }),
     } },
-    dispatch, refreshProgress: async () => undefined,
+    dispatch, refreshProgress: async () => undefined, detached: (run: () => unknown) => run(),
   } as unknown as Store;
   return { store, dispatch };
 }

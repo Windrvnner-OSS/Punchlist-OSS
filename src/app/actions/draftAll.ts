@@ -6,6 +6,8 @@
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
 import { RequestDraft, canRequestDraft } from '../commands/drafts';
+import { currentStopSignal } from '../../backend/signInToken';
+import { onStop } from '../../backend/stopped';
 import { dealQuestions } from '../state';
 import { isDraftStale } from '../../domain/transitions';
 import { fail, notFound, ok, rejected, type Result } from '../../domain/result';
@@ -179,11 +181,15 @@ async function draftBatch(
   const stops = stopsOf(store);
   if (stops.has(dealId)) return fail(rejected('A draft batch is already running for this deal'));
   stops.set(dealId, false);
+  let release: () => void = () => undefined;
   try {
     const isHeld = held ?? (() => false);
     const todo = approved ?? dealQuestions(store.get(), dealId).filter((q) => eligibleForDraft(q) && !isHeld(q));
     if (!todo.length) return ok([]);
     store.activity({ batch: { dealId, total: todo.length, done: 0, stopping: false } });
+    // #2009: the stop of the request that runs the batch (its caller's connection closing, or the host closing) is
+    // the batch's own stop: workers start no new draft, and the drafts in flight end under that same signal
+    release = onStop(currentStopSignal(), () => void stopDraftAll(store, dealId));
     const tally: Tally = { refused: new Map(), skipped: new Set() };
     const queue = todo.slice();
     // Keep the deal reserved until every worker has stopped, even if one throws (#1708).
@@ -198,6 +204,7 @@ async function draftBatch(
     if (failed) throw failed.reason;
     return ok(entriesOf(store, todo, tally));
   } finally {
+    release();
     stops.delete(dealId);
     if (store.get().activity.batch?.dealId === dealId) store.activity({ batch: null });
   }
@@ -207,6 +214,7 @@ export const DraftAll = defineAction({
   name: 'DraftAll',
   description: 'Draft a response for every open question without one: how each ended, one entry per question',
   confirms: true,
+  stoppable: true,
   input: z.object({ dealId: z.string().min(1).describe('The deal whose open questions are drafted') }),
   async run(store, input, mode) {
     const missing = dealMissing(store, input.dealId);

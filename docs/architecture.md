@@ -296,12 +296,67 @@ When a request begins waiting, the host sends a `waitingForSignIn` frame with it
 one stderr notice while the request is pending. The shared-check wait cap still applies, and the connection's
 abort signal ends the wait.
 
-A command that is safe to stop opts in with `withStopSignal` (`src/backend/signInToken.ts`): each connector takes its
-call's signal from `callSignal`, the call's time limit ended early when that signal aborts, so a stopped command's
-model calls end instead of running to their limit. Only `MakeDealMemo` opts in so far, passing the connection's abort
-signal. The memo frees the deal at once, writes no further file after a stop, and lets a write already in flight
-finish first. Background work stays out of the scope (`withoutSignInRequest`), so work a command starts for the host
-is never stopped with the command.
+Every command that makes model calls stops through one scope, `withStopSignal` (`src/backend/signInToken.ts`). Each
+connector takes its call's signal from `callSignal`, the call's time limit ended early when that signal aborts, so a
+stopped command's model calls end instead of running to their limit.
+
+- **The request signal.** `currentRequestSignal()` is the caller's connection joined with the host's stop, which
+  carries the reason "The host is closing this Punchlist folder". The host's stop also calls `backend.stop()` on every
+  folder backend open or still opening (`compose.ts` owns each backend's stopping signal). Only a caller's disconnect
+  and `stop host` stop work: a folder switch lets requests in flight and the old folder's work finish, within the
+  folder keeper's change wait.
+- **`stoppable: true` on `defineAction`** (`src/app/action.ts`) runs the action under the request signal
+  (`runStoppable`). A stop is reported as a stopped failure with the real reason and the reason `stopped`, never as
+  the service not reached (`runStoppableResult`, `src/backend/stopped.ts`). An action whose request has already
+  stopped is not admitted: it returns that failure and starts nothing.
+- **Guarded workflows** flagged `stoppable` (`DraftAll`, `ApplyQaImport`) get the same scope: `stoppableReceipts`
+  (`src/app/actionConfirmation.ts`) wraps each receipt run, and `guardHostedRequest` runs the prepare phase under it.
+- **Shared work outlives its first caller.** Background work a request starts (the folder look, automatic key
+  information, the indexing start and watcher, a check round) is created under the host's stop alone
+  (`store.detached`), so only `stop host` ends it. It runs outside the request's sign-in wait: background work never
+  waits for sign-in, so a refused or expired token fails it as the service not reached. A shared read that later
+  callers join (`previewReads`, the issues list attachment, the unresolved phrasing run) is created under the host's
+  stop alone too (`store.shared`), and only it gets a sign-in wait the host owns (`withHostSignIn`): a refused or
+  expired token still waits for its replacement, but the caller that started the read cannot end that wait by
+  leaving. That caller still gets the one pause notice. A chat answer outlives its request under the host's stop
+  too, but keeps its caller's sign-in wait. The Store tracks the work through its cleanup, so the host's drain waits
+  for it. Each caller waits with `waitUnlessStopped` on its own signal, so one caller's stop never ends another's
+  wait or the work itself. A failed shared read is dropped, never kept.
+- **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
+  Store, drains work or drains the backend, so a command still connected ends and the drain completes.
+
+Commands that stop with their caller: `MakeDealMemo`, `DealBrief`, `CheckAnswer`, `CheckSuggestion`
+(a stop frees its pair and does not mark it failed), the issues list, checklist and unresolved previews and retries,
+Q&A import, and a waiting `chat` (it answers from what it has through the existing `ai.stop`; an answer still
+waiting for an earlier one in its chat asks no model and its reply fails for Retry, while the earlier answer runs on;
+`--no-wait` is unaffected). `Draft all` stops its batch with its caller: workers start nothing new, drafts in flight end as ended, not
+failed, finished drafts stay, and the next run drafts the rest. `check everything` ends the caller's batch calls and
+waits, gives up its turn in the deal's lane when the stop comes first (`stoppableTurn`, `src/backend/laneTurn.ts`)
+and its wait for the deal's key-information lookup (`IndexedFirstPass`), without interrupting the work ahead or the
+lookup, releases its claims and busy state, and records no failed check; the background round carries on by itself and
+only `stop host` ends it. `index deal` and `scan docs` end only the caller's wait; the start and the look go on.
+
+Commands that end only on `stop host` are fire-and-forget command effects, which outlive the receipt and the caller's
+connection: `RequestDraft` (draft questions), `Reassess` and the key-information look up. An effect keeps the stop of
+the request it runs in, and only Draft all's batch dispatches effects inside one, so its drafts end with that request. A stopped effect writes no
+failure and no provider log line: a draft ends as ended with the stop's reason, a look up stays due, and a reassessed
+finding stays as it was. Only a call the stop cut counts as stopped: the connector or wait that saw its own call end
+for the stop marks the error (`stopCut`, `src/backend/stopCut.ts`), and the failure carries the reason `stopped`
+(`cutByStop`, `src/backend/stopped.ts`). A provider's own failure, or a service still busy after its retries, that
+lands as the stop fires has no mark and is kept and logged as any other. The same rule holds wherever a failure might be the stop's (`endedByStop`): a suggestion check
+is marked failed, a check of everything is recorded as failed, a check share waits to be tried again, a checklist
+review keeps the failure in its preview, and an unresolved point search logs it.
+Index jobs end at a file boundary on `stop host`: the file being read finishes, earlier files stay recorded. A
+background description round also ends with the host, never with the read that queued it, and lets go of its claims
+once every document in a group has settled.
+
+Not stoppable: LibreOffice conversions and the meaning worker (both time-bounded, so a file being read when the host
+stops finishes its conversion), and the SDK's backoff timer between retries, which runs out in the background after
+the call itself has ended.
+
+To add a command that makes model calls, set `stoppable: true` on its `defineAction`. Create any background
+work it starts under `store.detached`, a read that later callers join under `store.shared`, and give a command
+effect no stop scope of its own.
 
 For a ChatGPT or configured North account, `login --sso` starts a pending authorization and returns its link. A newer
 browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host saves the ChatGPT
@@ -560,7 +615,9 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   failed, whose error is thrown, and nothing after it is placed; a failed run starts no new run; a `place` that throws (a
   stale batch) throws at once. Each connector reports a busy reply
   to the gate (`modelGate.throttled`), which halves its limit once per burst and holds new starts for the retry wait; 25 runs
-  with no busy reply raise it by one, at most once a minute. Claims, the per-deal lane and the round guard are unchanged.
+  with no busy reply raise it by one, at most once a minute. A run whose request's stop fires while it waits for a
+  permit leaves the queue at once, even during that hold, takes no slot and fails with the stop's cut (#2009).
+  Claims, the per-deal lane and the round guard are unchanged.
   The standard model's reads (`settleOwn`) share per-model sizing state, so they stay serial inside `place`.
   The first agent run of a check is asked alone, so what it finds out (a model that takes no tool calls, a folder
   that opens) is known to the runs that follow, as when runs go one at a time. A folder that opens while later runs

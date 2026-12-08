@@ -116,6 +116,7 @@ interface PcOptions {
   atOnce?: number;
   index?: boolean;
   onIndexed?: () => void;
+  stopping?: AbortSignal;
 }
 export function pc(root: string, name: string, svc = new StandInService(), o: PcOptions = {}) {
   const sharedPath = path.join(root, 'shared');
@@ -138,6 +139,7 @@ export function pc(root: string, name: string, svc = new StandInService(), o: Pc
     },
     ...(o.atOnce ? { atOnce: o.atOnce } : {}),
     ...(o.index ? { index: wordIndex(local) } : {}),
+    ...(o.stopping ? { stopping: o.stopping } : {}),
   });
   const work = () => (fs.existsSync(workPath) ? fs.readdirSync(workPath) : []);
   return { docs, svc, keeper, done, shared, local, converted: conv.calls, work };

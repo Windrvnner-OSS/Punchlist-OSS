@@ -6,15 +6,20 @@ import { dealMissing, defineAction } from '../action';
 import { beginIndexing, foldersToResume } from '../indexing';
 import { settled } from '../settled';
 import type { Store } from '../store';
+import { waitUnlessStopped } from '../../backend/stopped';
 
 /** Indexing starts only on a deal being indexed; a ready deal finds its new documents by a look. */
 const NOT_INDEXING = 'The deal is not being indexed; new documents in a ready deal are found with LookForNewDocuments';
 
-/** The start of the run: a start that throws is a failed result; `undefined` means the deal went while asked. */
+/**
+ * The start of the run: a start that throws is a failed result; `undefined` means the deal went while asked. #2009:
+ * the start and the run it makes outlive the caller, so they take only the host's stop. The Store tracks the start, so
+ * the host's drain waits for it.
+ */
 async function startRun(store: Store, dealId: string, folders: Folder[]): Promise<Result<unknown>> {
-  return settled(async () => (await beginIndexing(
+  return store.track(store.detached(() => settled(async () => (await beginIndexing(
     store, dealId, folders, () => store.get().deals[dealId]?.stage === 'indexing',
-  )) ?? ok(undefined));
+  )) ?? ok(undefined))));
 }
 
 const indexDealInput = z.object({
@@ -26,6 +31,7 @@ export const IndexDeal = defineAction({
   description: 'Start indexing the folders of a deal. When the start is refused, the app tries again by itself, '
     + 'further apart each time, as it does for a person\'s start, and the refusal is returned',
   confirms: false,
+  stoppable: true,
   input: indexDealInput,
   run: async (store: Store, input): Promise<Result<{ started: true }>> => {
     const missing = dealMissing(store, input.dealId);
@@ -33,7 +39,8 @@ export const IndexDeal = defineAction({
     const deal = store.get().deals[input.dealId];
     if (deal.stage !== 'indexing') return fail(rejected(NOT_INDEXING));
     // Resume unfinished folders, or all folders if none are pending.
-    const begun = await startRun(store, input.dealId, foldersToResume(store, deal));
+    // #2009: a stop ends the caller's wait; the start, and the run it makes, go on
+    const begun = await waitUnlessStopped(startRun(store, input.dealId, foldersToResume(store, deal)));
     if (!begun.ok) return begun;
     return dealMissing(store, input.dealId) ?? ok({ started: true as const });
   },

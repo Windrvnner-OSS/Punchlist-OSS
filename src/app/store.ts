@@ -85,6 +85,9 @@ import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
 import { unsavedDraftWhy } from './commands/drafts';
+import { endedByStop } from '../backend/stopped';
+import { detachedRun, effectRun, sharedRun } from './hostStopRuns';
+import { fieldKey, fieldRecord, fieldValue, jumped, type FieldWait } from './fieldSaves';
 
 type Listener = (s: State) => void;
 
@@ -125,48 +128,6 @@ export type ExecuteOptions = DispatchOptions & {
 };
 
 
-/**
- * Which field a field's save is of (record and field), so a later save of it is known to replace an earlier one; null
- * for anything else. A deal's edit names every field it sets. A finding's edit is not here: it writes only what changed
- * from the form's start, so a later edit need not carry an earlier one's change.
- */
-function fieldKey(command: string, input: unknown): string | null {
-  const i = (input ?? {}) as Record<string, unknown>;
-  if (command === 'EditQuestionField') return `${command}:${i.questionId}:${i.field}`;
-  if (command === 'SetResponse') return `${command}:${i.questionId}`;
-  if (command === 'EditDeal') return `${command}:${i.dealId}:${Object.keys(i).filter((k) => k !== 'dealId').sort().join(',')}:${JSON.stringify((i.folder as { path?: unknown } | undefined)?.path ?? '')}`;
-  return null;
-}
-/**
- * A field save's field as the record holds it now, so the Store can tell whether it has changed since the person's text
- * was typed over it; undefined when the record is not here or the save is not of one text field.
- */
-function fieldValue(state: State, command: string, input: unknown): string | undefined {
-  const i = (input ?? {}) as Record<string, unknown>;
-  if (command === 'EditQuestionField' || command === 'SetResponse') {
-    const q = state.questions[i.questionId as string] as unknown as Record<string, unknown> | undefined;
-    const v = q?.[command === 'SetResponse' ? 'response' : (i.field as string)];
-    return typeof v === 'string' ? v : undefined;
-  }
-  if (command === 'EditDeal') {
-    const d = state.deals[i.dealId as string]; const keys = Object.keys(i).filter((k) => k !== 'dealId');
-    if (!d || keys.length !== 1) return undefined;
-    if (keys[0] === 'folder') return d.folders.find((f) => f.path === (i.folder as { path?: unknown } | undefined)?.path)?.label;
-    const v = (d as unknown as Record<string, unknown>)[keys[0]];
-    return typeof v === 'string' ? v : undefined;
-  }
-  return undefined;
-}
-/** a Retry refused because what it would write has changed since (another PC's work, say): running it again would write over that */
-/** a field's save waiting its turn: the field's value and its record's rev as last seen, and whether it has moved since the save was sent */
-type FieldWait = { command: string; input: unknown; last: string | undefined; rev: number | undefined; clash: boolean; moved: boolean };
-/** the record a field save is of: the question, or the deal */
-const fieldRecord = (input: unknown) => { const i = (input ?? {}) as { questionId?: unknown; dealId?: unknown }; return String(i.questionId ?? i.dealId ?? ''); };
-/**
- * Whether a record's rev went from `was` to `now` by more than one version: several changes read at once (one sync), so the
- * field may have moved and come back between them unseen. Unknown on either side is no jump.
- */
-const jumped = (was: number | undefined, now: number | undefined) => was !== undefined && now !== undefined && now !== was && now !== was + 1;
 /** failures in which nothing was wrong with the change itself: it could not be written, and can be once what was in the way is gone */
 const UNWRITTEN = new Set<Failure['kind']>(['unreachable', 'failed', 'storageFull']);
 /** Commands whose failed writes leave a field marked Not saved. */
@@ -273,12 +234,19 @@ export class Store {
   readonly now = () => this.time.now();
 
   private readonly auditHistory: AuditHistory;
+  /** aborted when the host stops: the work that outlives a request ends with it (#2009) */
+  readonly stopping?: AbortSignal;
+  /** #2009: runs background work a request starts that must outlive it, under the host's stop only (hostStopRuns.ts) */
+  detached<T>(run: () => T): T { return detachedRun(this.stopping, run); }
+  /** #2009: runs a shared read that later callers join, under the host's stop and sign-in wait (hostStopRuns.ts) */
+  shared<T>(run: () => T): T { return sharedRun(this.stopping, run); }
   constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
-    options: { time?: Time } = {}) {
+    options: { time?: Time; stopping?: AbortSignal } = {}) {
     this.auditHistory = new AuditHistory(services.repo, () => this.state.audit, (audit) => {
       this.set({ ...this.state, audit });
     });
     this.time = options.time ?? realTime;
+    this.stopping = options.stopping;
     this.lifetime = new StoreLifetime(this.time);
     this.state = initialState(capabilities(services));
     this.startup = new StoreBoot({
@@ -877,9 +845,10 @@ export class Store {
     this.liveRequests.add(opId);
     // run as live work, so another Store of this PC that opens the deal meanwhile sees this one is still at it
     let waits = false;
-    const pending = this.live(async () => {
+    // #2009: an effect ends when the host stops (hostStopRuns.ts)
+    const pending = effectRun(this.stopping, () => this.live(async () => {
       waits = await this.runEffect(effect, opId, onEffect).catch(() => false);
-    }).finally(() => {
+    })).finally(() => {
       this.effects.delete(opId);
       if (!waits) {
         this.liveRequests.delete(opId);
@@ -1961,7 +1930,19 @@ export class Store {
    */
   async checkEverything(dealId: string, deep = false, onlyLeft = false) {
     const run = runCheck(this, { dealId, deep, onlyLeft });
-    if (run.ok) this.checkEnded(dealId, await run.value);
+    if (!run.ok) return;
+    const result = await run.value;
+    // #2009: only a check its stop ended is stopped; a provider failure that lands as the stop fires is told
+    if (endedByStop(result)) this.checkStopped(dealId);
+    else this.checkEnded(dealId, result);
+  }
+  /**
+   * #2009: a check whose request (or the host) stopped did not fail: the deal is free again, its last check record
+   * stands, and the round goes on by itself. `items`: a recheck of chosen items, which the poller never followed.
+   */
+  checkStopped(dealId: string, items = false) {
+    this.endItemsCheck(dealId);
+    if (!items) this.checkPolling.finished(this, dealId, false);
   }
   /** The Store shows the deal's check as running; the check says so before it starts. */
   markCheckRunning(dealId: string, busy: 'quick' | 'deep', onlyLeft = false) {

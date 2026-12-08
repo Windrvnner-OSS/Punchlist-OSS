@@ -1,5 +1,8 @@
 import type { nodeAi } from './ai';
 import type { Folder } from './folder';
+import { currentStopSignal, withoutStopSignal } from './signInToken';
+import { stoppedFailure, untilStopped } from './stopped';
+import type { Result } from '../domain/result';
 
 type FirstPassAi = Pick<ReturnType<typeof nodeAi>, 'checkAll' | 'firstPass' | 'settled'>;
 type OwedPass = { checking: boolean; timer: ReturnType<typeof setTimeout>; ready?: Promise<unknown> };
@@ -38,16 +41,25 @@ export class IndexedFirstPass {
     ai.checkAll = async (input) => {
       const work = this.owed.get(input.dealId);
       if (work) work.checking = true;
-      // a check of everything reads the parties once, so it too waits for the lookup that fills them (#1739)
-      // with no owed pass it waits only for a lookup already running, never for a folder look past its own deadline
-      await (work ? work.ready : this.runningLookup(input.dealId)?.catch(() => undefined));
       try {
-        return await checkAll(input);
+        // a check of everything reads the parties once, so it too waits for the lookup that fills them (#1739)
+        // with no owed pass it waits only for a lookup already running, never for a folder look past its own deadline
+        const stopped = await this.lookupOrStop(work ? work.ready : this.runningLookup(input.dealId));
+        return stopped ?? (await checkAll(input));
       } finally {
         if (this.owed.has(input.dealId)) this.pay(input.dealId);
       }
     };
     this.resumeOwed();
+  }
+
+  /**
+   * #2009: the check's caller waits for the lookup until its own stop, which ends only this wait: the lookup is the
+   * deal's and goes on, and a first pass the check owed still runs after it. Returns the stopped failure, if stopped.
+   */
+  private lookupOrStop(lookup: Promise<unknown> | undefined): Promise<Result<never> | undefined> {
+    const ended = Promise.resolve(lookup).then(() => undefined, () => undefined);
+    return untilStopped<Result<never> | undefined>(ended, currentStopSignal(), (reason) => stoppedFailure(reason));
   }
 
   async idle() {
@@ -61,7 +73,8 @@ export class IndexedFirstPass {
 
   private firstPass(dealId: string, ready?: Promise<unknown>) {
     const run = () => this.ai().firstPass(dealId);
-    const promise = ready ? ready.then(run) : run();
+    // #2009: a pass runs after the check that owed it, and never takes that check's stop
+    const promise = withoutStopSignal(() => (ready ? ready.then(run) : run()));
     this.running.add(promise);
     void promise.finally(() => this.running.delete(promise));
   }

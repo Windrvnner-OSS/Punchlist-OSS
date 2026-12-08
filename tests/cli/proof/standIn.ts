@@ -86,7 +86,10 @@ function readList(c: Call) {
 /** the chat agent: it searches the documents once, then answers citing the first document the results name */
 function chatTurn(c: Call) {
   const [id] = c.prompt.match(new RegExp(DOC, 'g')) ?? [];
-  if (!id && !c.prompt.includes('You searched')) return { tool: 'search', what: 'documents', query: 'lock-up' };
+  // a stopped or last turn takes no tool: it answers from what was found
+  const answerNow = c.prompt.includes('answer now from what you have');
+  const searched = id || c.prompt.includes('You searched');
+  if (!searched && !answerNow) return { tool: 'search', what: 'documents', query: 'lock-up' };
   return { text: 'The lock-up is 1.25x in the agreement. [1]', sources: id ? [quotedPage(id, 1, 'lock-up')] : [] };
 }
 

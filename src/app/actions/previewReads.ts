@@ -1,4 +1,5 @@
 import type { Result } from '../../domain/result';
+import { waitUnlessStopped } from '../../backend/stopped';
 import type { Store } from '../store';
 
 type PreviewRead<T, Extra> = { key: string; pending: Promise<Result<T>>; extra: Partial<Extra> };
@@ -17,12 +18,16 @@ export function previewReads<T, Extra extends object = object>() {
       const byDeal = stores.get(store) ?? new Map<string, PreviewRead<T, Extra>>();
       stores.set(store, byDeal);
       const prior = byDeal.get(dealId);
-      if (reuse && prior?.key === key) return prior.pending;
-      const pending = load();
+      if (reuse && prior?.key === key) return waitUnlessStopped(prior.pending);
+      // #2009: later callers join this read, so it never takes the stop of the caller that started it, only the
+      // host's; each caller waits on it with its own stop. A failed read is dropped here, whichever caller still waits.
+      // The Store tracks it through that cleanup, so the host's drain waits for it.
+      const pending: Promise<Result<T>> = store.track(store.shared(load).then((result) => {
+        if (!result.ok && byDeal.get(dealId)?.pending === pending) byDeal.delete(dealId);
+        return result;
+      }));
       byDeal.set(dealId, { key, pending, extra: {} });
-      const result = await pending;
-      if (!result.ok && byDeal.get(dealId)?.pending === pending) byDeal.delete(dealId);
-      return result;
+      return waitUnlessStopped(pending);
     },
   };
 }

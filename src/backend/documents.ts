@@ -26,9 +26,7 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { control } from '../control';
 import { fingerprintStore } from './fingerprintFile';
-import { Transform } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import { failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
+import { errorText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
 import type {
   DocumentService, DocumentRef, PageView, IndexTiming, DocListing,
 } from '../ports';
@@ -64,6 +62,7 @@ import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot, needsNativeParentTraversal, physicalFolderRoot } from './insideRoot';
 import { checkFolderPaths, folderPlacement, isDir } from './folderPlacement';
+import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
 
@@ -187,6 +186,8 @@ export interface DocumentsOptions {
   /** how long a folder's listing must stay the same before what changed in it is read: a file still being copied in is not read part-way (default 2 s) */
   settleMs?: number;
   clock?: () => string;
+  /** aborted when the host stops: an index run ends at the next file and no run starts (#2009) */
+  stopping?: AbortSignal;
 }
 
 /** a day in milliseconds: a PC says it read a folder at most once a day when nothing is new */
@@ -1132,6 +1133,13 @@ export function nodeDocuments(o: DocumentsOptions) {
   /** The data room, a folder of it, or this PC's disk stopped answering: the run cannot go on, and must not be taken for one that finished. */
   class Broken extends Error {}
   const AWAY = 'The data room stopped answering.';
+  /** #2009: the host is stopping: the run ends between two files, and every file before stays indexed */
+  class Stopped extends Error {}
+  const stoppingNow = () => !!o.stopping?.aborted;
+  /** #2009: a run ends between two files once the host is stopping */
+  const stopIfStopping = () => {
+    if (stoppingNow()) throw new Stopped(errorText(o.stopping?.reason));
+  };
   const jobs = new Map<string, Job>();
   /** starts that wait for the run under way: together they make one run, of every folder any of them asked for */
   const next = new Map<string, { folders: Map<string, DealFolder>; started: Promise<void> }>();
@@ -1178,15 +1186,22 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (!needsDocumentRead(name, known(dealId, docId))) return { hash, local: null, size: file.size };
   }
 
-  interface RoomBytes {
-    hash: string | null;
-    local: string | null;
-    size: number;
-    broke?: string;
-    read?: boolean;
-    unreadableId?: string;
+  /** what bringing a run's files across uses of this service (roomFileCopy.ts) */
+  const roomCopy: RoomCopyPort = {
+    known: (abs) => prints.get(abs), cached: cachedRoomBytes, hashOf: (abs, st) => hashOf(abs, st), learned,
+    folderThere: (dealId, folder) => isDir(localOf(dealId, folder)), away: AWAY,
+  };
+  /** Why an index start cannot begin: a folder this PC cannot open, or (#2009) the host stopping. */
+  function refusedStart(dealId: string, folders: DealFolder[]): Result<never> | undefined {
+    for (const f of folders) {
+      const message = `${f.path} could not be opened on this PC`;
+      if (!isDir(localOf(dealId, f.path))) return fail({ kind: 'notFound', message });
+    }
+    // if the shared folder cannot be read, say so now rather than part-way
+    all(dealId);
+    if (stoppingNow()) return fail({ kind: 'failed', message: errorText(o.stopping?.reason) });
+    return undefined;
   }
-
   async function run(dealId: string, job: Job) {
     const found = await foldersForRun(dealId, job.folders);
     for (const f of job.folders) (stoppedAt[dealId] ??= {})[f.path] = { ...f };                       // from here on, a run that ends early is remembered: nothing indexed yet
@@ -1208,54 +1223,16 @@ export function nodeDocuments(o: DocumentsOptions) {
     // time, because a share is slow at opening files more than at sending them. They are still worked on, and recorded, one
     // at a time and in order. A file already known by its size and date, with nothing missing from its record, is not read.
     const list = spreadsheetsLast(found.flatMap(({ folder, files }) => files.map((f) => ({ folder, f }))));
-    const started = Date.now(); let reading = 0, readFrom = 0, readMs = 0, workMs = 0, bytes = 0, brought = 0;
+    const started = Date.now(); let workMs = 0;
+    const tally: Tally = { reading: 0, readFrom: 0, readMs: 0, bytes: 0, brought: 0 };
     const meaningReads: MeaningReads = new Map();
     let listingChanged = false;
     const dir = inbox ? path.join(inbox, dealId) : null; if (dir) fs.rmSync(dir, { recursive: true, force: true });
-    // The size describes the same bytes that produced the fingerprint.
-    const bring = async (i: number): Promise<RoomBytes> => {
-      const { f, folder } = list[i];
-      const name = path.basename(f.abs);
-      const had = prints.get(f.abs);
-      // its details could not be read: it is named, not read
-      if (f.unreadable) return { hash: null, local: null, size: 0 };
-      const hash = had && had.size === f.size && had.mtimeMs === f.mtimeMs ? had.hash : null;
-      const cached = hash && await cachedRoomBytes(dealId, f, name, hash);
-      if (cached) return cached;
-      if (!dir) {                                                            // no working folder on this PC: the file is read where it is
-        let st: fs.Stats; try { st = fs.statSync(f.abs); } catch { return { hash: null, local: null, size: f.size }; }
-        const got = hashOf(f.abs, st); if (got) { brought++; bytes += st.size; }
-        return { hash: got, local: null, size: st.size, read: true };
-      }
-      const local = path.join(dir, String(i), name);
-      if (!reading++) readFrom = Date.now();
-      let side: 'room' | 'pc' | null = null;                                  // which end failed first: the data room being read, or this PC being written to
-      try {
-        try { await fs.promises.mkdir(path.dirname(local), { recursive: true }); } catch (e) { side = 'pc'; throw e; }
-        const h = createHash('sha256'); let n = 0;
-        const from = fs.createReadStream(f.abs, { highWaterMark: 1 << 20 }); const to = fs.createWriteStream(local);
-        from.once('error', () => { side ??= 'room'; }); to.once('error', () => { side ??= 'pc'; });
-        await pipeline(from, new Transform({ transform(chunk, _enc, cb) { h.update(chunk); n += chunk.length; cb(null, chunk); } }), to);
-        const got = h.digest('hex'); bytes += n; brought++;
-        // remembered under the size and date of the listing only if that is what came across: a file replaced since the listing is read again next time
-        if (n === f.size) learned(f.abs, f.size, f.mtimeMs, got);
-        return { hash: got, local, size: n, read: true };
-      } catch (e) {
-        fs.rmSync(path.dirname(local), { recursive: true, force: true });
-        const code = (e as { code?: string })?.code ?? '';
-        if (side === 'pc') return { hash: null, local: null, size: f.size, broke: code === 'ENOSPC' ? 'This PC is out of disk space.' : 'The working folder on this PC could not be written to.' };
-        // This one file cannot be read (it has gone since the listing, is locked, or may not be opened) and the folder is still there: it is left out and named.
-        // Anything else is the data room not answering: the run stops there, and is not taken for a finished one.
-        if (['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EISDIR'].includes(code) && isDir(localOf(dealId, folder.path))) {
-          return { hash: null, local: null, size: f.size, unreadableId: hash ? docIdFor(hash) : undefined };
-        }
-        return { hash: null, local: null, size: f.size, broke: AWAY };
-      }
-      finally { if (!--reading) readMs += Date.now() - readFrom; }
-    };
+    const bring = (i: number) => bringFile(roomCopy, dealId, list[i], dir && path.join(dir, String(i)), tally);
     const coming: ReturnType<typeof bring>[] = []; const unreadAt = new Set<string>();   // files that are there but could not be read in this run
     try {
       for (let i = 0; i < list.length; i++) {
+        stopIfStopping();
         while (coming.length < list.length && coming.length < i + atOnce) coming.push(bring(coming.length));
         const { folder, f } = list[i];
         const { hash, local, broke, read, size: bytesRead, unreadableId } = await coming[i];
@@ -1363,8 +1340,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     await meaning.settle(dealId, found, meaningReads, () =>
       !listingChanged && !next.has(dealId) && jobs.get(dealId) === job);
     // how the time went, for this PC: on the result, and as one line in a file here that holds the latest run only (it is written over, so it never grows)
-    job.timing = timingOf(list.length, brought, skipped.unread.length - attachedUnread, {
-      bytes, started, readMs, workMs, atOnce,
+    job.timing = timingOf(list.length, tally.brought, skipped.unread.length - attachedUnread, {
+      bytes: tally.bytes, started, readMs: tally.readMs, workMs, atOnce,
     });
     noteTiming(dealId, job.timing);
     // A run started by a look that found nothing new and nothing gone (only a file's date changed, say) starts no first pass: it would cost model calls for nothing
@@ -1620,11 +1597,13 @@ export function nodeDocuments(o: DocumentsOptions) {
       // A folder asked for again is no longer finished, whatever an earlier run made of it; one left part-way keeps where it had got to.
       for (const f of folders) { const was = stoppedAt[dealId]?.[f.path]; if (!was || was.finished) (stoppedAt[dealId] ??= {})[f.path] = { ...f, indexed: 0, reviewed: 0 }; }
       saveStopped();
-      for (const f of folders) if (!isDir(localOf(dealId, f.path))) return fail({ kind: 'notFound', message: `${f.path} could not be opened on this PC` });
-      all(dealId);                                                          // if the shared folder cannot be read, say so now rather than part-way
+      const refused = refusedStart(dealId, folders);
+      if (refused) return refused;
       // One run per deal at a time. A start for folders the run under way already covers adds nothing. Any other start
       // waits for that run, and the starts that wait make one run between them, of every folder any of them asked for.
       const start = (list: DealFolder[]) => {
+        // #2009: a start waiting for the run under way does not begin once the host is stopping
+        if (stoppingNow()) return;
         const job: Job = { folders: list.map((f) => ({ ...f, indexed: 0, reviewed: 0 })), log: [`Indexing ${list.length} folder${list.length === 1 ? '' : 's'}`], done: false, run: Promise.resolve() };
         brokeWhy.delete(dealId);
         jobs.set(dealId, job);

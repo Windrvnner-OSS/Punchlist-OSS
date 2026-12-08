@@ -12,6 +12,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SERVICE } from '../control';
+import { endedForStop, markCut } from './stopCut';
 
 /** true for a token shaped like a JWT: three base64url parts, the first two JSON (a header with `alg`, and a payload) */
 export function isJwt(token: string): boolean {
@@ -96,7 +97,15 @@ interface TokenHolderOptions {
 
 type Waiter = (error?: Error) => void;
 
+/**
+ * The failure of a sign-in wait that its request's `signal` ended: marked as the stop's cut when that request's stop
+ * (`stop`, the stop in force where the wait began) is what ended it (#2009).
+ */
+const endedWait = (signal: AbortSignal | undefined, stop: AbortSignal | undefined) =>
+  endedForStop(signal, stop) ? markCut(signedOut()) : signedOut();
+
 function waitForSignIn(waiting: Set<Waiter>, waitMs?: number, signal?: AbortSignal) {
+  const stop = currentStopSignal();
   return new Promise<void>((resolve, reject) => {
     function finish(error?: Error) {
       waiting.delete(finish);
@@ -105,7 +114,7 @@ function waitForSignIn(waiting: Set<Waiter>, waitMs?: number, signal?: AbortSign
       if (error) reject(error);
       else resolve();
     }
-    const cancel = () => finish(signedOut());
+    const cancel = () => finish(signal?.aborted ? endedWait(signal, stop) : signedOut());
     const timer = waitMs !== undefined && Number.isFinite(waitMs) ? setTimeout(cancel, waitMs) : undefined;
     waiting.add(finish);
     signal?.addEventListener('abort', cancel, { once: true });
@@ -136,6 +145,38 @@ export const withStopSignal = <T,>(signal: AbortSignal | undefined, run: () => T
 export const currentStopSignal = (): AbortSignal | undefined => stopScope.getStore();
 
 /**
+ * The signal of the request this code serves: its caller's connection joined with the host closing (`stop host`), or
+ * none (#2009). A folder switch does not abort it: requests finish on the folder they started on.
+ */
+export const currentRequestSignal = (): AbortSignal | undefined => requests.getStore()?.signal;
+
+/**
+ * Runs foreground work under the stop scope of the request that calls it, joined with `connection` where the caller
+ * hands its own. Outside any request and without a connection it runs as it is (#2009).
+ */
+export function runStoppable<T>(run: () => T, connection?: AbortSignal): T {
+  const signals = [connection, currentRequestSignal()].filter((signal) => signal !== undefined);
+  if (signals.length === 0) return run();
+  return withStopSignal(signals.length === 1 ? signals[0] : AbortSignal.any(signals), run);
+}
+
+/**
+ * Runs work a request starts that must outlive it (an index job, a shared read): it does not inherit the request's
+ * stop. Only the stop scope is cleared, so a sign-in wait behaves as before (#2009).
+ */
+export const withoutStopSignal = <T,>(run: () => T): T => stopScope.run(undefined, run);
+
+/**
+ * Runs `run` so that its model calls also end when the host stops (`host`), on top of any stop it inherits. Work that
+ * outlives a request (an effect, a round, an index job) ends with the host, never with that request alone (#2009).
+ */
+export function withHostStop<T>(host: AbortSignal | undefined, run: () => T): T {
+  const current = currentStopSignal();
+  if (!host || current === host) return run();
+  return withStopSignal(current ? AbortSignal.any([current, host]) : host, run);
+}
+
+/**
  * A model call's time limit, ended early when the command it serves is stopped (see `withStopSignal`). A DELETE is
  * cleanup of what the command stored, so it still goes out after a stop; skipped, it would leave the file behind.
  */
@@ -143,6 +184,32 @@ export function callSignal(timeoutMs: number, method = 'POST'): AbortSignal {
   const limit = AbortSignal.timeout(timeoutMs);
   const stop = currentStopSignal();
   return stop && method !== 'DELETE' ? AbortSignal.any([stop, limit]) : limit;
+}
+
+/**
+ * The starting request's pause notice, shared with the host-owned work it starts (#2009): whichever waits first
+ * sends it, once, since its caller may still be waiting on it, as the first caller of a shared preview read is.
+ */
+function sharedPause(request: SignInRequest): (() => void) | undefined {
+  if (!request.onPause) return undefined;
+  return () => {
+    const notify = request.onPause;
+    request.onPause = undefined;
+    notify?.();
+  };
+}
+
+/**
+ * Runs shared work a request starts, which other callers may join, under a sign-in request of its own that `host`
+ * (the host's stop) owns (#2009). It keeps the starting request's sign-in state, so a refused or expired token still
+ * waits for its replacement, but no caller's disconnect ends that wait. The starting caller still hears of the pause
+ * while it waits (`sharedPause`). Outside any request it runs as it is.
+ */
+export function withHostSignIn<T>(host: AbortSignal | undefined, run: () => T): T {
+  const request = requests.getStore();
+  if (!request) return run();
+  const signal = host ?? new AbortController().signal;
+  return requests.run({ ...request, signal, onPause: sharedPause(request) }, run);
 }
 
 /** Host background work does not inherit the sign-in wait of the command that starts it. */
@@ -225,7 +292,8 @@ function signInWaits(defaultWait?: number) {
 
   function check(request?: SignInRequest) {
     if (!request?.recovering) return;
-    if (request.signal.aborted || request.generation !== generation) throw signedOut();
+    if (request.signal.aborted) throw endedWait(request.signal, currentStopSignal());
+    if (request.generation !== generation) throw signedOut();
   }
 
   return {

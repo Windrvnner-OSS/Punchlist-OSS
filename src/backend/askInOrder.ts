@@ -10,6 +10,7 @@
  * awaited first, so their usage is logged, and their results are dropped.
  */
 import { modelGate, type ModelGate } from './modelGate';
+import { currentStopSignal } from './signInToken';
 
 type Outcome<R> =
   | { kind: 'done'; value: R; release: (ran: boolean) => void }
@@ -33,7 +34,16 @@ export async function askInOrder<P, R>(
   // is an outcome.
   const runs = parts.map(async (part, at): Promise<Outcome<R>> => {
     if (firstAlone && at > 0) await firstOver;
-    const release = await gate.acquire();
+    let release: (ran?: boolean) => void;
+    try {
+      // #2009: the request's stop ends a wait for a permit at once, even while the gate holds starts back after a
+      // busy reply; the stopped part takes no slot and fails with the stop's cut, so no other ask starts
+      release = await gate.acquire(currentStopSignal());
+    } catch (error) {
+      stopped = true;
+      if (at === 0) firstEnded();
+      return { kind: 'failed', error };
+    }
     if (stopped) {
       release(false);
       return { kind: 'skipped' };

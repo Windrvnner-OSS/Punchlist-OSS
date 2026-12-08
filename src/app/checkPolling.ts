@@ -67,6 +67,7 @@ export class CheckPolling {
     }
     const kind = wanted.values().next().value!;
     wanted.delete(kind);
-    store.track(store.checkEverything(dealId, kind === 'deep', kind === 'rest'));
+    // #2009: a round started from a finished check's poll outlives the request that polled; it ends with the host
+    store.track(store.detached(() => store.checkEverything(dealId, kind === 'deep', kind === 'rest')));
   }
 }
