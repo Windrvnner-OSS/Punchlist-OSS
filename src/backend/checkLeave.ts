@@ -54,15 +54,6 @@ export const stoppedByCaller = (host: AbortSignal | undefined): boolean =>
   !!currentStopSignal()?.aborted && !host?.aborted;
 
 /**
- * Called in the share's turn in the deal's lane, before the turn is let go: a share its caller stopped leaves at once,
- * so the round's watcher, waiting for the lane, starts no paid share in between.
- */
-export function leaveIfStopped(st: RoundPart, host: AbortSignal | undefined): void {
-  const at = latestOf(st);
-  if (stoppedByCaller(host) && mayLeave(at)) at.left = true;
-}
-
-/**
  * Leaves the round a check began once its caller stopped it: the `left` line, `abandoned` when no other PC is live in
  * the round, then stops watching it. A part that another join, or the backend's close, has since replaced is left
  * alone, so a new membership is never deleted or written off.

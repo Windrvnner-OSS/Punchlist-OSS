@@ -3,7 +3,7 @@
 // this PC in it, is left; a merge carries that on to the kept round; only the caller's stop counts, never the host's.
 import { expect, it } from 'vitest';
 import {
-  latestOf, leaveIfStopped, leaveRound, leaveStoppedRound, mayLeave, stoppedByCaller, type LeavePort, type RoundPart,
+  latestOf, leaveRound, leaveStoppedRound, mayLeave, stoppedByCaller, type LeavePort, type RoundPart,
 } from '../../src/backend/checkLeave';
 import { Observer, view, type RLine } from '../../src/backend/rounds';
 import { withStopSignal } from '../../src/backend/signInToken';
@@ -35,20 +35,22 @@ it('only the caller\'s stop counts as the caller\'s, never the host\'s', () => {
   expect(withStopSignal(stopped(), () => stoppedByCaller(stopped()))).toBe(false);
 });
 
-it('a share its caller stopped leaves the round the check began at once, following a merge', () => {
-  const kept = part({ round: 'r_0', began: true });
-  const first = part({ began: true, merged: { st: kept, epoch: 2 } });
-  withStopSignal(stopped(), () => leaveIfStopped(first, undefined));
+it('a check its caller stopped leaves the round it began, followed through a merge to the kept round', async () => {
+  const kept = part({ began: true });
+  const first = part({ round: 'r_2', began: true, merged: { st: kept, epoch: 2 } });
+  const { port, said } = leavePort(kept);
+  await callerStopped(() => leaveStoppedRound(port, 'd1', first, undefined));
   expect(kept.left).toBe(true);
+  expect(said[0]).toEqual({ left: { round: 'r_1', pc: 'office' } });
 });
 
-it('a share that was not stopped, a host stop, or a round shared on this PC is not left', () => {
+it('a check that was not stopped, a host stop, or a round shared on this PC leaves nothing', async () => {
   const going = part({ began: true });
-  leaveIfStopped(going, undefined);
+  await leaveStoppedRound(leavePort(going).port, 'd1', going, undefined);
   const hostStopped = part({ began: true });
-  withStopSignal(stopped(), () => leaveIfStopped(hostStopped, stopped()));
+  await callerStopped(() => leaveStoppedRound(leavePort(hostStopped).port, 'd1', hostStopped, stopped()));
   const shared = part({ began: true, shared: true });
-  withStopSignal(stopped(), () => leaveIfStopped(shared, undefined));
+  await callerStopped(() => leaveStoppedRound(leavePort(shared).port, 'd1', shared, undefined));
   expect([going.left, hostStopped.left, shared.left]).toEqual([false, false, false]);
 });
 

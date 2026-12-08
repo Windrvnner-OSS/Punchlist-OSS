@@ -63,7 +63,7 @@ import {
 } from './signInToken';
 import { stopNotOutage, stoppedNow } from './stopped';
 import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
-import { failedOnLeave, leaveIfStopped, leaveRound, leaveStoppedRound, markBegan, type LeavePort } from './checkLeave';
+import { failedOnLeave, leaveRound, leaveStoppedRound, markBegan, type LeavePort } from './checkLeave';
 import { refusedCheck, type CheckRefusalPort } from './checkRefusal';
 import { describeQueue, descriptionClaim, type DescriptionPort } from './descriptionRound';
 import type { UsageRun } from '../ports/usage';
@@ -5580,7 +5580,6 @@ export function nodeAi(o: AiOptions) {
     waitFor: (dealId, by) => waitingOn.set(dealId, someone(by, [whoAmI().who, by.who])),
     messages: { notStarted: NOT_STARTED, couldNot: COULD_NOT, nothingToCheck: nothingToCheckMessage },
     began: (dealId, roundId) => markBegan(mine.get(dealId), roundId),
-    shareEnded: (st) => leaveIfStopped(st, o.stopping),
   };
   /** how a check its caller stopped leaves the round it began (checkLeave.ts, #2009) */
   const leaving: LeavePort<Mine> = { look, say, othersIn, stopWatch, current: (dealId) => mine.get(dealId), me };

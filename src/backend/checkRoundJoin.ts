@@ -54,8 +54,6 @@ export interface CheckRoundPort<X, S> {
   messages: { notStarted: string; couldNot: string; nothingToCheck(kind: RoundKind): string };
   /** this check's own `begin` made the round: a stop of the check ends it (#2009) */
   began(dealId: string, roundId: string): void;
-  /** a share has ended, in its turn in the lane: a share its caller stopped leaves the round it began (#2009) */
-  shareEnded(st: S): void;
 }
 
 /** A port as finding the round uses it, whatever this PC's part in the round is. */
@@ -160,23 +158,15 @@ async function waitBehind(
 /**
  * This PC works its share of the round in the deal's lane. #2009: a stop that comes before the share's turn gives
  * the turn up (`stoppableTurn`). A foreground share that its request's stop cut is no outage: this PC's claims are
- * already let go. Before the share lets the lane go, a share its caller stopped leaves the round its check began
- * (`shareEnded`), so the round's watcher starts no share after the stop; in a round the check did not begin, the
- * watcher takes the share up on its next look, with no retry wait. A cut is only what the connector or wait that saw
- * the stop marked (`isStopCut`); any other failure, even one that lands as the stop fires, is a failed share, and
- * comes back as `failed`.
+ * already let go, and the round's watcher takes the share up on its next look, with no retry wait, unless the check
+ * leaves the round it began (`leaveStoppedRound`). A cut is only what the connector or wait that saw the stop marked
+ * (`isStopCut`); any other failure, even one that lands as the stop fires, is a failed share, and comes back as
+ * `failed`.
  */
 export async function workShare<S>(port: CheckRoundPort<unknown, S>, dealId: string, roundId: string) {
   const st = port.mineOf(dealId);
-  const share = async () => {
-    try {
-      return await port.share(dealId, roundId);
-    } finally {
-      port.shareEnded(st);
-    }
-  };
   try {
-    await stoppableTurn((go) => port.inLane(dealId, go), share);
+    await stoppableTurn((go) => port.inLane(dealId, go), () => port.share(dealId, roundId));
   } catch (e) {
     if (isStopCut(e)) return undefined;
     await port.failedShare(dealId, st, e);
