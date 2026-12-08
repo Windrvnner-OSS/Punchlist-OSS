@@ -4214,7 +4214,9 @@ export function nodeAi(o: AiOptions) {
           if (r.kind !== 'weak') trailOf.set(it.id, r.trail);
           if (r.kind === 'gap' && r.need) needOf.set(it.id, r.need);
           // party scoping: an "ok" resting on another party's documents is a gap, an unlabeled one is flagged
-          const scoped = scope && r.kind === 'ok' ? scopeVerdict(itemWords(it), r.labels ?? [], scope.parties, true) : undefined;
+          const scoped = scope && r.kind === 'ok'
+            ? scopeVerdict(itemWords(it), r.labels ?? [], scope.parties, true)
+            : undefined;
           markUnlabeled(it, scoped);
           if (scoped?.kind === 'none') needOf.set(it.id, scoped.need);
           const now = scoped ? scoped.kind : r.kind === 'gap' ? (r.closed || r.unread ? 'held' : 'none') : r.kind;
