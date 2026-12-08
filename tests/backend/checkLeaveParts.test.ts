@@ -264,3 +264,13 @@ it('another caller joining the kept round before this check follows the merge ma
   carryLeave(st, next, false);
   expect(mayLeave(next)).toBe(false);
 });
+
+it('another caller joining the kept round does not inherit a left mark, and a merge-following join does', () => {
+  const left = part({ began: true, left: true });
+  const another = part({ round: 'r_0' });
+  carryLeave(left, another, false);
+  expect(another.left).toBe(false);
+  const following = part({ round: 'r_0' });
+  carryLeave(left, following, true);
+  expect(following.left).toBe(true);
+});

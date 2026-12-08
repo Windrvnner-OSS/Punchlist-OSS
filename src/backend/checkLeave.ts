@@ -114,9 +114,9 @@ export function carryLeave(st: RoundPart, next: RoundPart, followsMerge: boolean
   next.began = st.began;
   // a join that does not just follow the merge is another caller on this PC joining the kept round
   next.shared = st.shared || !followsMerge;
-  // a leave under way follows a merge into another round, which its watcher completes; a fresh membership in the
-  // same round (another check joined while this one left) starts not left
-  if (next.round !== st.round) next.left = st.left;
+  // a leave under way follows a merge into another round, which its watcher completes; a fresh membership (another
+  // check joined while this one left) starts not left
+  if (next.round !== st.round && followsMerge) next.left = st.left;
 }
 
 /** Stops watching a deal's round: its part's timer and the part go; with `only`, only while that is still the part. */

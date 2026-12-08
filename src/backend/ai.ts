@@ -5912,7 +5912,8 @@ export function nodeAi(o: AiOptions) {
         return fail(st.signedOut ? signedOut(SIGNED_OUT) : rejected(SERVICE_AWAY));
       }
       if (outTooLong() && othersIn(dealId, R, ob)) { keepNote(dealId, { round: id, kind }); return fail({ kind: 'rejected', message: NOT_SYNCING }); }
-      if (!st || st.round !== id) await join(dealId, R);
+      // following the merge of this PC's own round into R is no other caller's join (#2009)
+      if (!st || st.round !== id) await join(dealId, R, !!st && R.ids.has(st.round));
       await sleepUnlessStopped(poll, false);
     }
   }
