@@ -5,6 +5,7 @@ export const PUSHED_AGENT_TRAILER_COMMITS = new Set([
   '50f130476fec3a4929fc48b8bd799e3a8b815377',
   '7e48e9316072d1a75a8722b0b66e2a0b399d702d',
   '98acffc347a65d4b939dcc59784decde1eac637f',
+  '94d912f9b8b2dd904e610aa9d960aa5a0610919c',
 ]);
 
 /** The `{ sha, message }` records without the pushed commits of `skipped`; their messages are not read. */
