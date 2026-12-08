@@ -104,14 +104,44 @@ describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner',
     });
     try {
       const { profile, result } = await convertA(fake, dir, 1000);
-      await expect(result).rejects.toMatchObject({
-        cause: { message: expect.stringMatching(/could not be stopped: diagnostic from the program/) },
-      });
+      await expect(result).rejects.toThrow(/could not be stopped: diagnostic from the program/);
       const again = await convertA(fake, dir, 1000);
       await expect(again.result).rejects.toThrow();
       const folders = fs.readdirSync(dir).filter((name) => name.startsWith('lo-'));
       expect(folders.sort()).toEqual([`lo-${process.pid}-1`, `lo-${process.pid}-2`]);
       expect(profile).toBe(path.join(dir, 'lo'));
+    } finally {
+      refuse.mockRestore();
+      for (const pid of fs.readFileSync(pids, 'utf8').split(/\s+/).filter(Boolean).map(Number)) {
+        try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+      }
+    }
+  }, 30000);
+
+  it('an initialization that cannot be stopped ends the work, though its settings files exist', async () => {
+    const dir = scratch();
+    const pids = path.join(dir, 'pids.txt');
+    const fake = path.join(dir, 'soffice');
+    const makesSettings = launcherSource(pids, '').replace('\n', `
+const arg = process.argv.find((a) => a.startsWith('-env:UserInstallation='));
+const lib = require('path').join(require('url').fileURLToPath(arg.slice(22)), 'user', 'basic', 'Standard');
+require('fs').mkdirSync(lib, { recursive: true });
+require('fs').writeFileSync(require('path').join(lib, 'script.xlb'), '<library:library></library:library>');
+`);
+    fs.writeFileSync(fake, makesSettings, { mode: 0o755 });
+    const real = process.kill;
+    let refused = false;
+    const refuse = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+      if (pid < 0 && signal === 'SIGKILL' && !refused) {
+        refused = true;
+        throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+      }
+      return real(pid, signal);
+    });
+    try {
+      const { result } = await convertA(fake, dir, 1000);
+      await expect(result).rejects.toThrow(/could not be stopped/);
+      expect(fs.readFileSync(pids, 'utf8').trim().split('\n')).toHaveLength(1);
     } finally {
       refuse.mockRestore();
       for (const pid of fs.readFileSync(pids, 'utf8').split(/\s+/).filter(Boolean).map(Number)) {

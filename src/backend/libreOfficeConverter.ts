@@ -118,7 +118,13 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
     const list = path.join(lib, 'script.xlb');
     // first use: LibreOffice makes its settings folder
     let startError: unknown;
-    if (!fs.existsSync(list)) await start('--terminate_after_init').catch((error: unknown) => { startError = error; });
+    if (!fs.existsSync(list)) {
+      await start('--terminate_after_init').catch((error: unknown) => {
+        // a run that could not be confirmed ended still holds the folder: no further run starts in it
+        if (unconfirmed) throw error;
+        startError = error;
+      });
+    }
     if (!fs.existsSync(list)) {
       // why it did not start is kept (Decision: No error is thrown away)
       throw new Error('LibreOffice did not start', startError === undefined ? undefined : { cause: startError });
