@@ -57,14 +57,15 @@ it('still previews with the failed comparison reported when the model call fails
   expect(result.ok).toBe(true);
 });
 
-it('keeps a comparison\'s provider failure that lands as the caller stops in the preview, not as the stop', async () => {
+it('keeps a comparison\'s provider failure that lands as the caller stops in the preview', async () => {
   const store = await listApp();
-  const failing = failingAtStop('The model service said 500: internal error');
+  const said = 'The model service said 500: internal error';
+  const failing = failingAtStop(said);
   store.services.ai.sameMeaning = failing.call as never;
   const caller = new AbortController();
   const preview = inRequest(caller, () => PreviewChecklistImport.run(store, { layer: 'broad', text }));
   await vi.waitFor(() => expect(failing.calls).toBe(1));
   caller.abort(new Error('The connection closed'));
   const result = await preview;
-  expect(result).toMatchObject({ ok: true, value: { errors: { same: { message: 'The model service said 500: internal error' } } } });
+  expect(result).toMatchObject({ ok: true, value: { errors: { same: { message: said } } } });
 });
