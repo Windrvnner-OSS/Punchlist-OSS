@@ -4,7 +4,6 @@
  */
 import { ULID } from '../domain/model';
 import type { DocRecord } from './documents';
-import { asData } from './documentData';
 import { readJson } from './lenient';
 
 /** a document or checklist item id carries 24 lowercase hex digits after its prefix (docIdFor, itemId) */
@@ -44,35 +43,53 @@ export const unknownInPairs = (values: readonly unknown[], firsts: readonly stri
     return [...unknownIds([first], firsts), ...unknownIds(rest, rests)];
   });
 
+/** how much of one offending value a retry quotes back: a reply's own text is never sent back whole (#1665) */
+const QUOTED_AT_MOST = 100;
+
+/** a value a reply named, as written and in quotes, cut when long; once each */
+const quotedValues = (values: readonly unknown[]): string[] => [...new Set(values.map((value) => {
+  const text = JSON.stringify(value) ?? 'undefined';
+  return text.length > QUOTED_AT_MOST ? `${text.slice(0, QUOTED_AT_MOST)}…` : text;
+}))];
+
+/** most ids a retry lists back as the ones it was given; a longer list is the one already in the prompt (#1665) */
+const LISTED_AT_MOST = 20;
+
 /**
- * What a retry tells a model whose reply named things it was not given (#1665): each one as written, once, with text
- * in quotes; false when there are none
+ * What a retry tells a model whose reply named things it was not given (#1665): each one as written, once, in
+ * quotes, and then which ids it was given, so the retry says what is right as well as what was wrong. The given ids
+ * are listed when there are few; a long list is not sent twice, so the retry points to it. False when nothing was
+ * named. The quoted values are plain text on one line, not a data block of their own.
  */
-export const idsNotGiven = (offenders: readonly unknown[]): string | false => {
-  const named = [...new Set(offenders.map((value) => JSON.stringify(value) ?? 'undefined'))];
+export const idsNotGiven = (offenders: readonly unknown[], given: readonly string[]): string | false => {
+  const named = quotedValues(offenders);
   if (!named.length) return false;
-  return `\n\nYour last reply named:\n${asData(named.join(', '))}\n`
-    + 'which you were not given. Name only ids you were given.';
+  const ids = [...new Set(given)];
+  const allowed = !ids.length ? 'You were given no ids.'
+    : ids.length <= LISTED_AT_MOST ? `The ids you were given are: ${ids.join(', ')}.`
+    : 'The ids you were given are the codes on the lines that open and close each item in the request.';
+  return `\n\nYour last reply named ${named.join(', ')}, which you were not given. ${allowed} Name only ids you were given.`;
 };
 
 /** the values a send-back says were not given, as written, once each: ` (not given: "Q3")`, or nothing (#1665) */
 export const notGivenNote = (values: readonly unknown[]): string => {
-  const named = [...new Set(values.map((value) => JSON.stringify(value) ?? 'undefined'))];
-  return named.length ? ` (not given:\n${asData(named.join(', '))}\n)` : '';
+  const named = quotedValues(values);
+  return named.length ? ` (not given: ${named.join(', ')})` : '';
 };
 
 /** the retry's reason when `values`, each meant to be an id, hold one that is not exactly one of those shown */
 export const unknownValuesReason = (values: readonly unknown[], shown: readonly string[]) =>
-  idsNotGiven(unknownIds(values, shown));
+  idsNotGiven(unknownIds(values, shown), shown);
 
 /** the retry's reason when a model's text names an id, or `named` holds a value, that is not one of those shown */
 export const unshownIdsReason = (text: string, shown: readonly string[], named: readonly unknown[] = []) =>
-  idsNotGiven([...recordIdsIn(text).filter((id) => !shown.includes(id)), ...unknownIds(named, shown)]);
+  idsNotGiven([...recordIdsIn(text).filter((id) => !shown.includes(id)), ...unknownIds(named, shown)], shown);
 
 /** `unshownIdsReason` for a reply whose `pairs` name an id of `firsts`, then ids of `rests` (`unknownInPairs`) */
 export const unshownPairsReason = (text: string, shown: readonly string[], pairs: readonly unknown[],
   firsts: readonly string[], rests: readonly string[]) =>
-  idsNotGiven([...recordIdsIn(text).filter((id) => !shown.includes(id)), ...unknownInPairs(pairs, firsts, rests)]);
+  idsNotGiven([...recordIdsIn(text).filter((id) => !shown.includes(id)), ...unknownInPairs(pairs, firsts, rests)],
+    [...shown, ...firsts, ...rests]);
 
 /** a document a prompt shows, of one deal */
 type ShownDoc = { dealId: string; rec: DocRecord };
@@ -168,5 +185,5 @@ export const docsUnusable = (sent: readonly ShownDoc[], spansDeals: boolean, key
     ]);
     const unshownDocs = documentHandlesIn(text).filter((handle) => !handles.has(handle));
     const citations = unsentCitations(readJson(text, keys), sent, spansDeals, where, goneIds);
-    return idsNotGiven([...otherIds, ...unshownDocs, ...citations]);
+    return idsNotGiven([...otherIds, ...unshownDocs, ...citations], [...handles]);
   };

@@ -311,7 +311,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
       const block = first.prompt.match(fenced(NEW))?.[0];
       expect(block).toBeDefined();
       const reason = again.prompt.slice(again.prompt.indexOf(block!) + block!.length)
-        .match(namedUngiven(qid(2)));
+        .match(new RegExp(`${namedUngiven(qid(2)).source}[^\\n]*`));
       expect(reason).not.toBeNull();
       expect(again.prompt).toBe(first.prompt.replace(block!, `${block}\n\n${reason![0]}`));
     });

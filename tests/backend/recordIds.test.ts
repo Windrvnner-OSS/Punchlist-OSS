@@ -157,7 +157,7 @@ describe('the reason a retry gives for ids it was not given (#1665)', () => {
     expect(reason).toContain('"Q3"');
     expect(reason).toContain('7');
     expect(reason).toContain('null');
-    expect(reason).not.toContain(question);
+    expect(String(reason).split('which you were not given')[0]).not.toContain(question);
   });
   it('is false when every id was shown', () => {
     expect(unshownIdsReason(`See ${question}`, [question], [question])).toBe(false);

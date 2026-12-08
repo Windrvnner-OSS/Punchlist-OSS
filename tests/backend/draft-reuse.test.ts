@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 import {
   setup as kitSetup, earlierFinds, doc, val, deal, qid, type Call, nth, expectAskedAgainNaming,
 } from './reviewKit';
-import { expectFencedEvidence, fenced } from './fence';
+import { expectFencedEvidence } from './fence';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import type { Repository } from '../../src/ports';
 import type { Provenance } from '../../src/domain/model';
@@ -177,8 +177,7 @@ describe('a draft reuses an answer already given to another party', () => {
     val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
     const asked = s.calls.filter(isDraft);
     expect(asked[1].prompt).toContain('"reused" may name only the earlier responses above');
-    const named = fenced('"Q3"').source;
-    expect(asked[1].prompt).toMatch(new RegExp(`by their ids \\(not given:\\n${named}\\n\\): put it right`));
+    expect(asked[1].prompt).toContain('by their ids (not given: "Q3"): put it right');
   });
 
   it('a draft whose text names a question it was not shown is asked again (#1105)', async () => {
