@@ -4,6 +4,7 @@ import { insideRoot } from './insideRoot';
 import { ingestMeaning, windowsFromUnits } from './meaningIngest';
 import type { MeaningSearch } from './meaningSearch';
 import { ATTACHED } from './roomPath';
+import { noted } from '../ports/errorNotes';
 
 type Listing = Map<string, Set<string>>;
 export type MeaningReads = Map<string, boolean>;
@@ -53,7 +54,8 @@ export class DocumentMeaning {
   async needs(dealId: string, docId: string): Promise<boolean> {
     try {
       return await this.options.search?.needs(dealId, docId) ?? false;
-    } catch {
+    } catch (error) {
+      noted(error, 'asking whether a document needs indexing');
       return false; // A worker that cannot answer can be retried on the next scheduled look.
     }
   }
@@ -61,7 +63,8 @@ export class DocumentMeaning {
   async end(): Promise<void> {
     try {
       await this.options.search?.endIngestion();
-    } catch {
+    } catch (error) {
+      noted(error, 'ending the search ingestion');
       // A local index failure does not interrupt word indexing.
     }
   }
@@ -87,7 +90,8 @@ export class DocumentMeaning {
         completeListing: sameFolders && listed.size === folders.size
           && docs.every((doc) => this.hasListedPlace(doc, listed)),
       });
-    } catch {
+    } catch (error) {
+      noted(error, 'covering the documents for search');
       // Keep the published index and retry coverage on the next ordinary look.
     }
   }
@@ -117,7 +121,8 @@ export class DocumentMeaning {
       }
       const unreadableIds = [...reads].flatMap(([docId, readable]) => readable ? [] : [docId]);
       if (current()) await this.publish(dealId, folders, listed, unreadableIds);
-    } catch {
+    } catch (error) {
+      noted(error, 'checking what the folders listed');
       // Leave inventory pending if the deal's folders cannot be checked.
     } finally {
       await this.end();
