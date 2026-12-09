@@ -557,7 +557,7 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   and document-text quote checks.
   `xmlStream.ts` reads Office body text with SAX events by namespace URI. `ooxmlPackage.ts` reads the presentation's
   slide order and the package relationships that locate notes, charts, and SmartArt. Listed slides precede unlisted
-  parts. A chart's labels and SmartArt text stay in the owning body or slide unit. Malformed body XML goes to the
+  slides (parts the content types declare as slides, or `slideN.xml`). A chart's labels and SmartArt text stay in the owning body or slide unit. Malformed body XML goes to the
   converter with its original diagnostic kept. Malformed annotations leave the text unread for a retry.
 - **Indexing reports every skipped file by name.** Failed conversions are retried on the next run, including a folder
   check with an unchanged listing. A missing local word-index entry also triggers a read.

@@ -9,7 +9,9 @@
  * markup, deleted words included, so a word found only in deleted text is shown on a page but is not in this index.
  */
 import { linkedOfficeParts, relatedOfficeText } from './officeRelatedText';
-import { PRESENTATION_PART, relationshipsPart, slideOrdinals } from './ooxmlPackage';
+import {
+  CONTENT_TYPES_PART, partsOfContentType, PRESENTATION_PART, relationshipsPart, SLIDE_CONTENT_TYPE, slideOrdinals,
+} from './ooxmlPackage';
 import { readOfficeBody, slideBody, wordBody } from './officeBody';
 import { chained } from '../domain/errors';
 import { control } from '../control';
@@ -110,19 +112,26 @@ function readAnnotation<T>(message: string, read: () => T): T {
 
 const SLIDE = /^ppt\/slides\/slide(\d+)\.xml$/;
 
-/** Listed slides follow the presentation, then unlisted part numbers (#426). */
+/**
+ * Listed slides follow the presentation, then every other slide part: one the content types declare at any path, or
+ * a standard `slideN.xml` name, in part-number order (#426).
+ */
 function deckMetadata(bytes: Uint8Array) {
   const presentationRels = relationshipsPart(PRESENTATION_PART);
   const slideParts = new Map<string, number>();
+  const names: string[] = [];
   // Annotation reads need to count even slides without annotations, but do not inflate their bodies.
   const parts = unzip(bytes, (name) => {
+    names.push(name);
     const number = SLIDE.exec(name)?.[1];
     if (number) slideParts.set(name, Number(number));
-    return name === PRESENTATION_PART || name === presentationRels;
+    return name === PRESENTATION_PART || name === presentationRels || name === CONTENT_TYPES_PART;
   });
   const listed = slideOrdinals(parts)?.paths ?? new Map<string, number>();
+  const declared = partsOfContentType(parts.get(CONTENT_TYPES_PART)?.toString('utf8'), names, SLIDE_CONTENT_TYPE);
+  for (const name of declared) if (!slideParts.has(name)) slideParts.set(name, Number.POSITIVE_INFINITY);
   const unlisted = [...slideParts].filter(([name]) => !listed.has(name))
-    .sort((left, right) => left[1] - right[1]).map(([name]) => name);
+    .sort((left, right) => left[1] - right[1] || (left[0] < right[0] ? -1 : 1)).map(([name]) => name);
   const owners = [...listed.keys(), ...unlisted];
   const linked = new Set(owners.map(relationshipsPart));
   unzipInto(bytes, (name) => linked.has(name) && !parts.has(name), parts);

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { relationships, slideOrdinals } from '../../src/backend/ooxmlPackage';
+import { partsOfContentType, relationships, SLIDE_CONTENT_TYPE, slideOrdinals } from '../../src/backend/ooxmlPackage';
 import { OFFICE_REL, PACKAGE_REL, PRESENTATION } from '../../src/backend/ooxmlNames';
 
 it('resolves internal relationships by type and URI', () => {
@@ -25,4 +25,15 @@ it('reads presentation order with renamed strict namespace prefixes', () => {
     </Relationships>`)],
   ]);
   expect([...slideOrdinals(parts)!.paths]).toEqual([['ppt/slides/slide2.xml', 1], ['ppt/slides/slide1.xml', 2]]);
+});
+
+it('resolves a part type by its Override first, then its extension Default, in any capitals (#426)', () => {
+  const xml = `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+    <Default Extension="XML" ContentType="application/xml"/>
+    <Default Extension="slide" ContentType="${SLIDE_CONTENT_TYPE}"/>
+    <Override PartName="/ppt/slides/A.xml" ContentType="${SLIDE_CONTENT_TYPE}"/>
+    <Override PartName="/ppt/slides/B.slide" ContentType="application/xml"/></Types>`;
+  const names = ['ppt/slides/a.xml', 'ppt/slides/B.slide', 'ppt/slides/c.slide', 'ppt/slides/d.xml'];
+  expect(partsOfContentType(xml, names, SLIDE_CONTENT_TYPE)).toEqual(['ppt/slides/a.xml', 'ppt/slides/c.slide']);
+  expect(partsOfContentType(undefined, names, SLIDE_CONTENT_TYPE)).toEqual([]);
 });

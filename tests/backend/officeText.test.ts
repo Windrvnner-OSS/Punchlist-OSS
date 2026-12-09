@@ -199,3 +199,22 @@ it('does not return partial text when the presentation lists a missing slide', (
   });
   expect(() => officeText(bytes, 'Incomplete.pptx')).toThrow('ppt/slides/slide9.xml');
 });
+
+it('reads an unlisted slide that only the content types declare, at any path (#426)', () => {
+  const slideType = 'application/vnd.openxmlformats-officedocument.presentationml.slide+xml';
+  const bytes = zipOf({
+    '[Content_Types].xml': `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+      <Default Extension="xml" ContentType="application/xml"/>
+      <Override PartName="/ppt/slides/slide1.xml" ContentType="${slideType}"/>
+      <Override PartName="/ppt/slides/extra/Later.xml" ContentType="${slideType}"/>
+      <Override PartName="/ppt/slides/extra/Other.xml" ContentType="application/xml"/></Types>`,
+    'ppt/presentation.xml': `<presentation xmlns="http://schemas.openxmlformats.org/presentationml/2006/main"
+      xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+      <sldIdLst><sldId id="1" r:id="one"/></sldIdLst></presentation>`,
+    'ppt/_rels/presentation.xml.rels': relationshipXml([['one', 'slide', 'slides/slide1.xml']]),
+    'ppt/slides/slide1.xml': slidePart(slide('Listed')),
+    'ppt/slides/extra/Later.xml': slidePart(slide('Declared only by type')),
+    'ppt/slides/extra/Other.xml': slidePart(slide('Not a slide')),
+  });
+  expect(officeText(bytes, 'Deck.pptx').units).toEqual(['Listed\n', 'Declared only by type\n']);
+});

@@ -14,6 +14,7 @@ export const CHART = names('drawingml', 'chart');
 export const DIAGRAM = names('drawingml', 'diagram');
 export const OFFICE_REL = names('officeDocument', 'relationships');
 export const PACKAGE_REL = `${office}/package/2006/relationships`;
+export const PACKAGE_TYPES = `${office}/package/2006/content-types`;
 
 export type Namespace = ReturnType<typeof names>;
 export const inNamespace = (uri: string, namespace: Namespace | string): boolean =>
