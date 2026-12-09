@@ -25,12 +25,16 @@ afterAll(() => {
 });
 
 function setup() {
+  // the holder's clock: the first token lasts ten minutes, and `lapse` moves the clock past that without waiting
+  let skewMs = 0;
+  const now = () => Date.now() + skewMs;
+  const lapse = () => { skewMs = 20 * 60_000; };
   const identity = standIn();
   const model = planServer([{ text: 'first answer' }, { text: 'second answer' }]);
   let approval: URL;
   identity.tokenReplies.push((body) => body.get('grant_type') === 'refresh_token'
     ? { body: { access_token: 'renewed-1', refresh_token: 'rotated-refresh', expires_in: 3600 } }
-    : { body: tokenReply({ nonce: approval.searchParams.get('nonce')!, expiresIn: 1 }) });
+    : { body: tokenReply({ nonce: approval.searchParams.get('nonce')!, expiresIn: 600 }) });
   const config: Control = {
     ...control,
     models: { ...control.models, service: 'chatgpt', fast: 'plan-small', standard: 'plan-mid', thorough: 'plan-large' },
@@ -43,7 +47,7 @@ function setup() {
 
   function host() {
     let account: AccountHost;
-    const holder = tokenHolder({ waitMs: 0, needed: () => { void account.renew(); } });
+    const holder = tokenHolder({ waitMs: 0, now, needed: () => { void account.renew(); } });
     account = chatgptHost({ holder, store: fileSession(sessionFile), fetch: identity.fetch, issuer: ISSUER, port: 0 });
     const signin = hostSignIn({ holder, account, apiKey: false, validate: async () => ok(undefined) });
     const { service } = modelService({
@@ -64,7 +68,7 @@ function setup() {
     }).toString();
     return callback.href;
   }
-  return { identity, model, host, approved };
+  return { identity, model, host, approved, lapse };
 }
 
 async function finishInSecondClient(signin: ReturnType<typeof hostSignIn>, approved: (link: string) => string) {
@@ -91,13 +95,14 @@ async function finishInSecondClient(signin: ReturnType<typeof hostSignIn>, appro
 }
 
 it('signs in by command, asks, renews at expiry, and signs in again after a restart from the saved one', async () => {
-  const { identity, model, host, approved } = setup();
+  const { identity, model, host, approved, lapse } = setup();
   const first = host();
   try {
     await finishInSecondClient(first.signin, approved);
     expect(await first.ask()).toBe('first answer');
     expect(model.sent.at(-1)?.auth).toBe('Bearer access-1');
 
+    lapse();
     await vi.waitFor(async () => expect(await first.holder.get()).toBe('renewed-1'), { interval: 50, timeout: 4000 });
     expect(await first.ask()).toBe('second answer');
     expect(model.sent.at(-1)?.auth).toBe('Bearer renewed-1');
