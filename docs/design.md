@@ -82,6 +82,10 @@ Image-only PDFs that open are read and can be sent whole to the model even if no
 A password-protected PDF that cannot be opened is unreadable.
 An attachment is present on any PC that can access its shared copy at the time of the check.
 
+If the host opens without reaching the model service, `status` shows the connection as down and includes the
+service's message in `connection.modelWhy`. Local commands remain available with a saved sign-in while the host
+retries.
+
 `status` lists notices with their numbers and actions.
 
 - `dismiss notices <number>` clears a notice, including a kept one.

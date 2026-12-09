@@ -29,6 +29,7 @@ describe('a Store with no browser globals', () => {
       session: mockSession(options), local: new MemoryLocal(), clock, ids,
     });
     await store.boot();
+    expect(store.get().boot.stage).toBe('ready');
     expect(store.get().net.down).toBe(true);
     let connected = 0;
     store.onConnected(() => { connected++; });

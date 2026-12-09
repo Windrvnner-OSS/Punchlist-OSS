@@ -21,3 +21,28 @@ describe('the model-work errors keep the real cause', () => {
     expect(error.cause).toBe(cause);
   });
 });
+
+it.each([
+  ['{"name":"Last Service User"}', { name: 'Last Service User', initials: 'LU' }],
+  [undefined, { name: 'pc.user', initials: 'PU' }],
+])('opens offline with the local identity from %s and no models', (profile, user) => {
+  const local = new Mem();
+  if (profile !== undefined) local.write('profile.json', profile);
+  const service = {
+    models: async () => { throw new Error('offline'); },
+    whoami: async () => ({ name: 'Service User' }),
+  } as unknown as ModelService;
+  expect(nodeSession({ service, local, signedIn: () => 'pc.user' }).offline()).toMatchObject({
+    ok: true, value: { user, models: [], defaultModel: '' },
+  });
+});
+
+it('an empty model catalog explains why the service is unavailable', async () => {
+  const service = {
+    models: async () => ({ models: [] }),
+    whoami: async () => ({ name: 'Service User' }),
+  } as unknown as ModelService;
+  expect(await nodeSession({ service, local: new Mem() }).load()).toMatchObject({
+    ok: false, error: { kind: 'unreachable', message: expect.stringContaining('offers no models.') },
+  });
+});

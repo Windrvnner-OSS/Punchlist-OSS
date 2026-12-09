@@ -303,6 +303,12 @@ shared folder name and OneDrive discovery, or takes a path supplied by the calle
 authoritative until its admitted work drains. The host sends the folder switch reply before retiring that runtime,
 and restores the previous folder on a refused switch.
 
+The Store asks the service for models and the person's name before ready. If the service is unreachable, the
+Store uses the same local profile as a signed-out start, with no models, but the saved sign-in can still make
+local changes. Status keeps the service error. The connection probe retries the model session every ten seconds
+and applies it to the same Store. A newer sign-in revision still makes the app read-only while its session loads.
+An unreadable saved folder still prevents the host from starting.
+
 The local Store saves a heartbeat while it has work to recover. On startup it loads deals with pending operations
 or retained draft replies. Unattended workers continue indexing, folder discovery, document refresh and Q&A log
 updates without an attached CLI. Shutdown stops intake, drains pending writes and effects, and releases ownership.
@@ -623,7 +629,8 @@ used by key information and workstream matching. Codes from earlier commands in 
 recorded for a later command.
 
 - **There is one way of asking.** The app picks a handful of documents (`limits.docsPerCall`, 8 by default), uploads them or sends them inline according to the provider route, asks a question, and reads a JSON answer.
-  Larger sets of documents are batched across calls.
+  Larger sets of documents are batched across calls. When a check splits items into parts that repeat a document
+  batch, direct Claude requests a cache breakpoint on the last document, before the varying prompt (#455).
 - **Choosing the handful.** Nothing is picked by words. A draft, a memo summary and a memo risk read what they must have
   (attachments, a finding's own documents) and the documents the check agent chooses to read (`findFor` in `ai.ts`,
   the path a finding's recheck takes); a second round asks the agent again for what the first answer says is still
@@ -735,6 +742,8 @@ the documents it was settled on when they can be sent. The fast model reads name
 documents, including for an item with no baseline. An item's evidence has no per-target cap. Each checklist read
 call carries at most `limits.docsPerCall` documents. Items with identical chunks share calls, and the item's
 replies are combined in code.
+If a document drops out of reach while sending a group, items with all their own documents are checked
+separately. Held items name only their unavailable documents, or the group's when no per-item list exists (#464).
 The check agent can search for items with no baseline or whose settled documents cannot be sent.
 A look is a `looked` line in the round (`rounds.ts`) with the documents it cited or was sent directly, so any PC
 can settle a flagged item from the log alone. The round plan starts
@@ -758,6 +767,11 @@ other finding is marked and no mark owed is paid. Chosen items with nothing left
 refused before any line is written.
 
 Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Rounds never combine. Every look, a PC whose round has an older open round of the same kind (the lower round id, a recheck of chosen items never counting) ends its own with `abandoned` naming the older one, and the commands waiting on it join the older one as its owners; what the ended round wrote stays in the log, and a batch still out in it writes nothing more.
+
+A failed share keeps the cause in the local failure log when the log is on. Only an unreachable model service is
+reported as a service outage. Read failures reported by the Punchlist folder and system errors from its files name
+the folder. Other errors report a failed check part with the exact cause. Sign-in and spend caps keep their own
+messages. The share uses the same retry schedule (#457).
 
 New documents or responses go to the fast model, which says what they could change (and, for the latest drafts among
 new documents, describes them in the same reply), with the standard model confirming any doubts, before a finding is

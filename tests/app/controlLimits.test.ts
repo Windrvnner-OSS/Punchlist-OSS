@@ -24,7 +24,6 @@ const RETRIES: Limit[] = [
   ['timings.recordWait', 2 * SECOND, SECOND, null],
   ['limits.replanNow', 10, 1, null],
   ['timings.convertWait', 2 * MINUTE, 10 * SECOND, null],
-  ['timings.hostStart', 2 * MINUTE, 5 * SECOND, null],
   ['timings.hostStopGrace', 30 * SECOND, SECOND, null],
 ];
 
@@ -104,5 +103,26 @@ describe('limits.pagesCounted', () => {
     const problems = checkControl(withValue('limits.pagesCounted', value));
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/^limits\.pagesCounted must be a whole number from 1\./);
+  });
+});
+
+describe('the launcher deadline', () => {
+  it('ships as five minutes, with a note', () => {
+    expect(control.timings.hostStart).toBe(5 * MINUTE);
+    expect(notes['timings.hostStart']).toMatch(/\S/);
+  });
+
+  it('allows both start-up model waits to expire before the launcher deadline', () => {
+    const boundary = 2 * control.timings.modelWait;
+    expect(checkControl(withValue('timings.hostStart', boundary))).toEqual([
+      'timings.hostStart must exceed twice timings.modelWait.',
+    ]);
+    expect(checkControl(withValue('timings.hostStart', boundary + 1))).toEqual([]);
+  });
+
+  it('refuses a value below the timer floor', () => {
+    expect(checkControl(withValue('timings.hostStart', 5 * SECOND - 1))).toEqual([
+      expect.stringMatching(/^timings\.hostStart must be/),
+    ]);
   });
 });

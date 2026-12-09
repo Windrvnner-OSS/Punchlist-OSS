@@ -578,6 +578,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   after Standard fails twice.
 - Keep cost low by using the cheaper model, never by guessing. Batch work to fit the service's limits and report
   items left unchecked.
+- Decision: An away file holds back only items that need it, or the group if documents were chosen together (#464).
 - The check loop. A check works through the checklist in small batches of items, each run
   independently. The fast model runs the loop as an agent, and the standard model confirms its findings and a sample
   of its passes. The agent opens a folder, which shows only its direct contents (each subfolder with a count of what
@@ -604,6 +605,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Local meaning inference uses the existing `limits.aiRetries` budget (#1823).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
+- Decision: Check parts opt in to a direct Claude cache breakpoint on the last repeated document (#455).
 - Decision: Connectors retry 408, 409, 429 and 5xx, honoring Retry-After. An `x-should-retry` header overrides
   the default retry status, after credential refusals, spend caps and non-retryable request refusals are classified.
   The budget is `limits.aiRetries` (default 2), except North uses `limits.busyTries` total attempts and
@@ -634,6 +636,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   document. It is never set because a document has no local text, and a service that is busy, signed out or out of
   reach is not a failure of the document. A file that cannot be opened at indexing is named in the indexing log (#427).
 - The model service sits behind one connector interface, chosen by `models.service`.
+- Decision: The host requests the model session before ready because the service name attributes edits and guards
+  work. Only an unreachable failure lets it open offline (#1739, #450).
+- Decision: The offline host uses the last service name or the PC user, offers no models, permits local work, and
+  shows the provider's text in status while retrying. A different service name restores that person's chats (#1739).
+- Decision: A saved sign-in is already loaded at offline open. A later sign-in revision change, or a revision that
+  could not be read at open, still makes the app read-only until its session loads. A service that lists no models
+  counts as an outage (#1739).
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
 - Decision: ChatGPT and configured North account sign-in return an approval link and accept a loopback or pasted
@@ -767,6 +776,8 @@ decisions. Beyond it, these rules apply:
 - Decision: a launcher waits `timings.hostStart` plus `timings.hostHello` for a starting host, then sends it
   SIGTERM and, after the same stop wait, SIGKILL. A launcher that finds a host that never
   became ready, past that time, ends it.
+- Decision: `timings.hostStart` defaults to five minutes and must exceed twice `timings.modelWait`, so a silent
+  service can delay local commands by up to two model waits without ending the host (#1739).
 - Decision: each host start writes its output, events and errors to its own `host.<id>.log` in this PC's local folder;
   the files of hosts that are gone are deleted oldest first past `debug.hostLogBytes`.
 - Decision: a launcher ends a stuck host only while the host's pid still has the start time the host recorded for

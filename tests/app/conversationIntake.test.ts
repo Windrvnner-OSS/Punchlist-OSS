@@ -108,7 +108,7 @@ async function replaceSignedInPerson(
   vi.spyOn(session, 'load').mockResolvedValue(ok({
     ...original.value, user: { ...original.value.user, name },
   }));
-  await store['reloadSession']();
+  await store['reloadSession'](undefined);
 }
 
 it('refuses a queued question submitted under the previous signed-in identity', async () => {
