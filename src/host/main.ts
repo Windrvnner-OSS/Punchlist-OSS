@@ -12,8 +12,9 @@ import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
 import { fileSession, type SessionStore } from './chatgptSession';
 import { takeTurn } from './oauth';
 import { hostTeardown } from './hostTeardown';
+import { releaseAfterFailure } from './hostFailureRelease';
 import { clearStarting, hostEventLog, markStarting, type HostEventLog } from './hostLog';
-import { hostLifecycle, type Teardown } from './processLifecycle';
+import { hostLifecycle } from './processLifecycle';
 import { configuredAccount, hostAccount } from './hostAccount';
 import { hostKeyProbe, hostModelOptions, realBuild } from './hostModel';
 import { hostSetup } from './hostSetup';
@@ -229,25 +230,6 @@ function sendHello(local: Hello, log: HostEventLog) {
   process.send?.(local, (error) => {
     if (error) log.event('helloNotSent', { cause: errorChainText(error) });
   });
-}
-
-interface FailureRelease {
-  localFolder: string;
-  lifecycle: ReturnType<typeof hostLifecycle>;
-  log: HostEventLog;
-  teardown: Teardown;
-}
-
-/** #1739: Release ownership before the original setup failure is reported. */
-async function releaseAfterFailure({ localFolder, lifecycle, log, teardown }: FailureRelease) {
-  // A shutdown already draining (a signal raced this failure) releases the endpoint itself. The mark stays until
-  // the endpoint is released, so a release that stalls can still be recovered by the next launcher.
-  if (!lifecycle.stopping()) {
-    await teardown(() => undefined).catch((teardownError) => {
-      log.event('teardownFailed', { cause: errorChainText(teardownError) });
-    });
-  }
-  clearStarting(localFolder, process.pid);
 }
 
 /** The install the launcher named in the host's arguments. */

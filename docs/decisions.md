@@ -703,7 +703,9 @@ decisions. Beyond it, these rules apply:
 - Command-line deal deletion requires interactive confirmation (#1739).
 - Decision: `stop host` drains and releases the local host across catalog wire versions that support `host.stop`.
   With `--restart` it starts the current build or uses a compatible replacement already running. Both forms are
-  no-ops when no host is running or a stop is already in progress (#1739).
+  no-ops when no host is running or a stop is already in progress (#1739). Once the host confirms a stop, the
+  command closes its own end of the connection if the host has not closed its end within `timings.hostHello`, so
+  the endpoint can be bound again.
 - Decision: a command that makes model calls is stoppable: stopping it ends its model calls, frees its busy state and
   keeps finished work. Work belongs to the commands waiting on it: it ends when its last waiting command is stopped
   and goes on while another still waits (#2009).
@@ -718,6 +720,8 @@ decisions. Beyond it, these rules apply:
   it asked for (#2009).
 - Decision: the host ends the same way for `stop host`, SIGTERM, SIGINT, SIGHUP and a fatal error: replies in flight
   finish, then the runtime closes and the endpoint is released.
+- Decision: the folder's heartbeat is kept from the moment the host's stop fires until its runtime closes, so
+  another PC does not take over work the drain is still finishing.
 - Decision: a clean stop exits 0; a fatal error, a second signal or a missed deadline exits 1. A fatal error
   runs the same drain, so a token renewal already sent still saves its token.
 - Decision: the drain is bounded by `timings.modelWait` plus `timings.hostStopGrace`; work still running then is

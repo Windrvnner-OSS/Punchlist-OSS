@@ -53,9 +53,11 @@ export function hostLogText(file: string): string {
   }
 }
 
-/** The pid the host's first line records, or null when the file holds none. */
-function recordedPid(file: string): number | null {
-  const [first = ''] = firstChunk(file).split('\n');
+/** The pid the host's first line records, null when the file holds none, undefined when it cannot be read. */
+function recordedPid(file: string): number | null | undefined {
+  const chunk = firstChunk(file);
+  if (chunk === undefined) return undefined;
+  const [first = ''] = chunk.split('\n');
   try {
     const pid = (JSON.parse(first) as { pid?: unknown }).pid;
     return typeof pid === 'number' ? pid : null;
@@ -65,16 +67,16 @@ function recordedPid(file: string): number | null {
   }
 }
 
-/** The start of a log file: its first line is the host's pid, so the rest is never read here. */
-function firstChunk(file: string): string {
+/** The start of a log file: its first line is the host's pid, so the rest is never read here. Undefined if unreadable. */
+function firstChunk(file: string): string | undefined {
   let fd: number | undefined;
   try {
     fd = openSync(file, 'r');
     const buffer = Buffer.alloc(512);
     return buffer.toString('utf8', 0, readSync(fd, buffer, 0, buffer.length, 0));
   } catch (error) {
-    noted(error, 'a host log whose start cannot be read');
-    return '';
+    noted(error, 'a host log that cannot be read, so its host is unknown and its file is kept');
+    return undefined;
   } finally {
     if (fd !== undefined) closeHostLog(fd);
   }
@@ -103,7 +105,11 @@ export function pruneHostLogs({ folder, cap, alive, startingMs, own }: PruneOpti
     .flatMap((file) => describe(file))
     .sort((first, second) => first.at - second.at);
   // A file with no pid yet may belong to a host another launcher is starting: it is only a dead host's once it is old.
-  const hostGone = ({ pid, at }: (typeof files)[number]) => pid === null ? Date.now() - at > startingMs : !alive(pid);
+  // A file that cannot be read says nothing about its host, so it is never counted as a dead host's.
+  const hostGone = ({ pid, at }: (typeof files)[number]) => {
+    if (pid === undefined) return false;
+    return pid === null ? Date.now() - at > startingMs : !alive(pid);
+  };
   const gone = files.filter(hostGone);
   for (const { file } of gone.filter(({ size }) => size === 0)) remove(file);
   const older = gone.filter(({ size }) => size > 0);

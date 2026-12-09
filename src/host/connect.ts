@@ -18,7 +18,7 @@ import {
 } from './hostLog';
 import { LATE, settledWithin } from './boundedWait';
 import { endProcess } from './endProcess';
-import { processStartTime } from './processIdentity';
+import { holdsProcess } from './processIdentity';
 import { installIdentity, ownershipEndpoint } from './ownership';
 import { receivePublicHello } from './publicHello';
 import { readPublicHostKey } from './publicHostKey';
@@ -177,9 +177,10 @@ function catalogConnection(
       if (!answered.ok && answered.error.kind === 'unreachable') {
         return endedUnconfirmed(logFolder(), answered.error.message);
       }
-      // On Windows the last pipe handle must close before a new first instance can bind.
+      // On Windows the last pipe handle must close before a new first instance can bind: a host that answered but
+      // has not closed its end yet does not keep this end open.
       if (answered.ok && answered.value !== 'alreadyStopping') {
-        await settledWithin(channel.closed, control.timings.hostHello);
+        if ((await settledWithin(channel.closed, control.timings.hostHello)) === LATE) close();
       }
       return answered;
     },
@@ -390,9 +391,9 @@ async function endWedgedStart(install: Install): Promise<boolean> {
   const wedged = wedgedStart(folder, new Date(), startingMs());
   if (wedged === null) return false;
   const { pid, start } = wedged;
-  await endProcess(pid, stopWaitMs(), () => processStartTime(pid) === start);
+  await endProcess(pid, stopWaitMs(), () => holdsProcess(pid, start));
   // The mark is the only record of a host that still holds the endpoint, so it goes only once that host is gone.
-  if (processStartTime(pid) === start) throw new Error(`The Punchlist host (pid ${pid}) did not end when told to`);
+  if (holdsProcess(pid, start)) throw new Error(`The Punchlist host (pid ${pid}) did not end when told to`);
   clearStarting(folder, pid);
   return true;
 }

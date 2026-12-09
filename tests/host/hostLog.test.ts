@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, w
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import {
   beginHostLog, clearStarting, hostEventLog, hostLogText, markStarting, pruneHostLogs, startFailureText, wedgedStart,
 } from '../../src/host/hostLog';
@@ -69,6 +70,24 @@ describe('the host log files', () => {
     const own = logFile(folder, 'host.new.log', text(444), 0);
     pruneHostLogs({ folder, cap: 500, alive, startingMs, own });
     expect(readdirSync(folder).sort()).toEqual(['host.live.log', 'host.mid.log', 'host.new.log']);
+  });
+
+  it('never deletes a log it cannot read as a dead host\'s', () => {
+    const folder = scratch();
+    // stat works on a directory but reading it fails, so the file's host is unknown, not gone
+    mkdirSync(path.join(folder, 'host.unreadable.log'));
+    const at = new Date(Date.now() - 60_000);
+    utimesSync(path.join(folder, 'host.unreadable.log'), at, at);
+    const own = logFile(folder, 'host.own.log', '', 0);
+    const noted: string[] = [];
+    installErrorNotes(({ what }) => noted.push(what));
+    try {
+      pruneHostLogs({ folder, cap: 1, alive, startingMs, own });
+    } finally {
+      installErrorNotes(undefined);
+    }
+    expect(noted.filter((what) => what.includes('cannot be deleted'))).toEqual([]);
+    expect(noted.some((what) => what.includes('cannot be read'))).toBe(true);
   });
 
   it('survives a file another launcher deleted between the listing and the read', () => {

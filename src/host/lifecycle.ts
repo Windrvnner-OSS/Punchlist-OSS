@@ -108,10 +108,17 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
     localPath: install.places().localPath,
     async startReady(folder, from) {
       const backend = composeBackend(backendOptions(folder, from?.backend.person() ?? null));
-      const release = onStop(closing.signal, () => backend.stop());
+      let runtime: FolderRuntime | undefined;
+      // The heartbeat is kept from the moment the stop fires: the drain still has replies and writes to finish, and
+      // another PC must not take the work over before it ends.
+      const release = onStop(closing.signal, () => {
+        backend.stop();
+        runtime?.store.retainHeartbeat();
+      });
       try {
         const services = { ...storeServices(backend), ...(signin ? { signin } : {}), local, place };
-        return releasedOnClose(createFolderRuntime(folder, backend, services, time), release);
+        runtime = createFolderRuntime(folder, backend, services, time);
+        return releasedOnClose(runtime, release);
       } catch (error) {
         release();
         await backend.close().catch((closeError) => noted(closeError, 'closing the backend after a failed start'));

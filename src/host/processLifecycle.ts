@@ -136,6 +136,8 @@ export function hostLifecycle(options: LifecycleOptions) {
       });
       options.log.event('phase', { phase });
     },
+    /** Start the stop deadline now (a later call keeps it), for a cleanup the host runs itself. */
+    arm,
     step, // what the host is doing, for the log if a drain or a start fails
     /** The host owns its endpoint and can drain; a signal that came earlier runs now. */
     attach(run: Teardown) {

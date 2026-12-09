@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { expect, it } from 'vitest';
-import { parseProcStat, processStartTime } from '../../src/host/processIdentity';
+import { holdsProcess, parseProcStat, processStartTime } from '../../src/host/processIdentity';
 
 it('gives this process the same start time every time', () => {
   const first = processStartTime(process.pid);
@@ -32,4 +32,35 @@ it('reads the start time and state from a stat line whose command name holds par
   const stat = parseProcStat(line);
   expect(stat.state).toBe('Z');
   expect(stat.start).toBe(fields[19]);
+});
+
+const failing = (status: number | null, stderr = '') => () => {
+  throw Object.assign(new Error('the tool failed'), { status, stderr });
+};
+
+it('reads a missing process from ps as its plain exit status 1 with nothing on stderr', () => {
+  expect(processStartTime(7, { platform: 'darwin', run: failing(1) })).toBeNull();
+});
+
+it('does not read any other ps failure as a missing process', () => {
+  expect(() => processStartTime(7, { platform: 'darwin', run: failing(1, 'ps: not permitted') })).toThrow('failed');
+  expect(() => processStartTime(7, { platform: 'darwin', run: failing(2) })).toThrow('failed');
+  expect(() => processStartTime(7, { platform: 'darwin', run: failing(null) })).toThrow('failed');
+});
+
+it('reads a missing Windows process as no output and any failure of PowerShell as a failure', () => {
+  const asked: string[][] = [];
+  const quiet = (_file: string, args: string[]) => { asked.push(args); return '\r\n'; };
+  expect(processStartTime(7, { platform: 'win32', run: quiet })).toBeNull();
+  expect(asked[0]?.join(' ')).toContain('SilentlyContinue');
+  expect(() => processStartTime(7, { platform: 'win32', run: failing(1, 'Access is denied') })).toThrow('failed');
+  expect(processStartTime(7, { platform: 'win32', run: () => '133800000000000000\r\n' })).toBe('133800000000000000');
+});
+
+it('counts a zombie, or a pid now owned by another process, as no longer that process', () => {
+  const seams = (start: string | null, zombie: boolean) => ({ startOf: () => start, zombie: () => zombie });
+  expect(holdsProcess(7, 'a', seams('a', false))).toBe(true);
+  expect(holdsProcess(7, 'a', seams('a', true))).toBe(false);
+  expect(holdsProcess(7, 'a', seams('b', false))).toBe(false);
+  expect(holdsProcess(7, 'a', seams(null, false))).toBe(false);
 });
