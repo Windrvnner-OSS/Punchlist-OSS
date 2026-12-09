@@ -23,6 +23,16 @@ describe('the host keeps the error behind each fallback it takes', () => {
     expect(notes[0].text).toContain('access is denied');
   });
 
+  it('stays quiet when the PC has no OneDrive sync entries and records any other registry failure', async () => {
+    const absentText = 'Command failed: reg query\nERROR: The system was unable to find the specified registry key.';
+    const absent = Object.assign(new Error(absentText), { code: 1 });
+    expect(await syncedFolders('win32', () => Promise.reject(absent))).toEqual([]);
+    expect(notes).toEqual([]);
+    const denied = Object.assign(new Error('Command failed: reg query\nERROR: Access is denied.'), { code: 1 });
+    expect(await syncedFolders('win32', () => Promise.reject(denied))).toEqual([]);
+    expect(whats()).toEqual(['reading the synced OneDrive folders']);
+  });
+
   it('records a failed machine id read and falls back to an empty identity', () => {
     const run = () => { throw new Error('whoami: not found'); };
     expect(machineIdentity('win32', run)).toBe('');

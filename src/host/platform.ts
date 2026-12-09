@@ -49,6 +49,12 @@ export function placesFor(
 /** the person's OneDrive folders as Windows names them, the work account's first */
 const oneDrives = (env: NodeJS.ProcessEnv) =>
   [env.OneDriveCommercial, env.OneDrive, env.OneDriveConsumer].filter((folder): folder is string => !!folder);
+/** `reg query` exits with 1 and says so when a PC has no OneDrive sync entries at all, which is a normal PC. */
+function registryKeyMissing(error: unknown): boolean {
+  const failure = error as { code?: unknown; message?: unknown } | null;
+  return failure?.code === 1 && /unable to find the specified registry/i.test(String(failure.message));
+}
+
 /**
  * The folders OneDrive syncs on this PC besides the person's own OneDrive: each team site library or folder they chose
  * to sync, as Windows keeps them under HKCU\Software\SyncEngines\Providers\OneDrive (a MountPoint for each). Empty
@@ -63,7 +69,7 @@ export async function syncedFolders(
     const text = await run('reg', ['query', key, '/s', '/v', 'MountPoint']);
     return [...text.matchAll(/MountPoint\s+REG_SZ\s+(.+?)\s*$/gim)].map((match) => match[1]);
   } catch (error) {
-    noted(error, 'reading the synced OneDrive folders');
+    if (!registryKeyMissing(error)) noted(error, 'reading the synced OneDrive folders');
     return [];
   }
 }
