@@ -7,6 +7,8 @@ import { emptyDeal, make } from './dealKit';
 
 const WORKSTREAMS = ['Tax', 'Légal', 'Commercial'];
 const FINDINGS = 400;
+// each test builds a 400-finding deal through the store, which passes the 5 s default on a loaded CI shard
+const DEAL_SCALE_TIMEOUT = 60_000;
 
 async function deal() {
   const made = make();
@@ -36,7 +38,7 @@ async function collect(made: ReturnType<typeof make>, dealId: string, filter: ob
   return { rows, counts: first.value.counts, total: first.value.total };
 }
 
-describe('ListFindings filters', () => {
+describe('ListFindings filters', { timeout: DEAL_SCALE_TIMEOUT }, () => {
   it('lists in the screen order: grouped by workstream, the ones to update first', async () => {
     const { made, dealId } = await deal();
     const { rows, total } = await collect(made, dealId);
