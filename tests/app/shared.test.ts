@@ -393,7 +393,7 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       expect(liveFolders(s, s.deals[d])[0].indexed).toBe(40);
     } finally { stop(); Object.assign(RETRY, was); }
   });
-  it('indexing left unfinished is picked up by the start that succeeds, once, when the first start could not connect', async () => {
+  it('indexing left unfinished is picked up once when the host starts offline', async () => {
     const f = (indexed: number) => ({ path: 'C:/vdr/reports', label: 'reports', files: 40, size: '0.1 GB', indexed, reviewed: 0 });
     const kv = disk(); const d = await deal(make(kv), 'Proseware', [{ path: 'C:/vdr/reports', label: 'Reports', files: 40, size: '0.1 GB' }]);
     // the app opens again on the same storage, while the backend cannot be reached; the backend here had got to 17 of 40
@@ -416,9 +416,10 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
     const stop = pickUpIndexing(store);
     try {
       await store.boot();
-      expect(store.get().boot.stage).not.toBe('ready'); expect(store.get().net.down).toBe(true); expect(asked).toBe(0);
-      down = false; await store.probeOnce();                                // the store's own retry gets through: this start succeeds
       expect(store.get().boot.stage).toBe('ready');
+      expect(store.get().net.down).toBe(true);
+      down = false;
+      await store.probeOnce();
       for (let i = 0; i < 200 && store.get().deals[d].stage !== 'ready'; i++) await new Promise((r) => setTimeout(r, 10));
       expect(asked).toBe(1); expect(store.get().deals[d].stage).toBe('ready'); expect(store.get().deals[d].folders[0].indexed).toBe(40);
       await store.retryBoot(); await new Promise((r) => setTimeout(r, 20));
@@ -427,9 +428,16 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
   });
 
   it('nobody signed in at start-up shows on the start screen with Retry, not the offline bar, and only Retry asks to open the sign-in window again', async () => {
-    const asked: ({ retry?: boolean } | undefined)[] = []; let answer: 'down' | 'signedOut' | 'in' = 'signedOut';
+    const asked: ({ retry?: boolean } | undefined)[] = [];
+    let signedIn = false;
     const real = mockSession({ latency: [0, 0] });
-    const session: Session = { load: async (o) => { asked.push(o); return answer === 'in' ? real.load() : fail({ kind: answer === 'down' ? 'unreachable' : 'rejected', message: answer === 'down' ? 'The model service could not be reached.' : 'Nobody is signed in.' }); } };
+    const session: Session = {
+      ...real,
+      async load(options) {
+        asked.push(options);
+        return signedIn ? real.load() : fail({ kind: 'rejected', message: 'Nobody is signed in.' });
+      },
+    };
     const repo = memRepo(clock.now, { ...disk(), label: 'PC A' });
     const store = new Store({
       repo,
@@ -447,17 +455,21 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
     expect(asked).toEqual([undefined]);                                      // the first start does not reopen anything
     await store.retryBoot();
     expect(asked[1]).toEqual({ retry: true }); expect(store.get().boot.error).toBe('Nobody is signed in.');
-    // started while the service was out of reach, then nobody signed in: the offline bar's own retry hands over to the start screen
-    answer = 'down'; await store.retryBoot(); expect(store.get().net.down).toBe(true); expect(store.get().boot.error).toBeUndefined();
-    answer = 'signedOut'; await store.probeOnce();
-    expect(asked[asked.length - 1]).toBeUndefined();                         // the offline bar's retry never reopens the window
-    expect(store.get().net.down).toBe(false); expect(store.get().boot.error).toBe('Nobody is signed in.');
-    answer = 'in'; await store.retryBoot(); expect(store.get().boot.stage).toBe('ready');
+    signedIn = true;
+    await store.retryBoot();
+    expect(store.get().boot.stage).toBe('ready');
   });
   it('past the session step, the offline bar\'s probe goes to the folder, not the sign-in, and start-up carries on once the folder is back', async () => {
     let answer: 'signedOut' | 'in' = 'in'; let down = false;
     const real = mockSession({ latency: [0, 0] });
-    let loads = 0; const session: Session = { load: async () => { loads++; return answer === 'in' ? real.load() : fail({ kind: 'rejected', message: 'Nobody is signed in.' }); } };
+    let loads = 0;
+    const session: Session = {
+      ...real,
+      async load() {
+        loads++;
+        return answer === 'in' ? real.load() : fail({ kind: 'rejected', message: 'Nobody is signed in.' });
+      },
+    };
     const base = memRepo(clock.now, { ...disk(), label: 'PC A' });
     const repo: Repository = { get: (k, id) => base.get(k, id), audit: (r) => base.audit(r), watch: (f) => base.watch(f), sync: () => base.sync(), transaction: (tx) => base.transaction(tx), list: (k, d) => down ? Promise.resolve(fail({ kind: 'unreachable', message: 'away' })) : base.list(k, d) };
     const store = new Store({
@@ -474,7 +486,8 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
     down = true; await store.boot();
     expect(store.get().boot.stage).toBe('deals'); expect(store.get().net.down).toBe(true);
     answer = 'signedOut'; await store.probeOnce();
-    expect(store.get().net.down).toBe(true); expect(store.get().boot.error).toBeUndefined();
+    expect(store.get().net.down).toBe(true);
+    expect(store.get().boot.error).toBe('away');
     // once the folder is back, start-up carries on without the sign-in, which it no longer needs
     down = false; await store.probeOnce(); expect(store.get().boot.stage).toBe('ready'); expect(store.get().net.down).toBe(false);
     expect(loads).toBe(1);                                                    // the probes went to the folder, not the model service

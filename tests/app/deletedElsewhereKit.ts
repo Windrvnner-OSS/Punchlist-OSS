@@ -3,7 +3,7 @@ import { expect } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { conversationLog } from '../../src/backend/conversationLog';
 import { Store } from '../../src/app/store';
-import { mockAi, mockDocuments } from '../adapters/mocks';
+import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -58,7 +58,7 @@ export function pc(label: string, user: string, startMin = 0, disk?: Disk) {
     repo, ai: mockAi(opts), docs: mockDocuments(opts),
     fs: {},
     sheets: csvCodec,
-    session: { load: async () => ({ ok: true as const, value: info }) },
+    session: fixedSession(info),
     local: win,
     conversations: conversationLog({ shared, local, installId: id, user: () => user, clock: now }),
     clock: { now },

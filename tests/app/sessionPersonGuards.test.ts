@@ -20,7 +20,7 @@ async function signInAs(store: Store, name: string) {
   const load = vi.spyOn(store.services.session, 'load')
     .mockResolvedValueOnce(ok({ ...session, user: { ...session.user, name } }));
   try {
-    await store['reloadSession']();
+    await store['reloadSession'](undefined);
   } finally {
     load.mockRestore();
   }

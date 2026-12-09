@@ -39,6 +39,7 @@ test('lists the models by name without changing the session order and marks the 
     return {
       ...services,
       session: {
+        ...backend.session,
         async load(options) {
           const loaded = await services.session.load(options);
           return loaded.ok ? ok({ ...loaded.value, models: [...loaded.value.models].reverse() }) : loaded;

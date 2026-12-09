@@ -44,6 +44,7 @@ function heldSession() {
   let calls = 0;
   let release = () => {};
   const session: Session = {
+    ...base,
     async load() {
       const first = calls++ === 0;
       const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -286,7 +287,10 @@ describe('read-only while nobody is signed in', () => {
   });
   it('settling a sign-in whose session does not load says the app is still read-only', async () => {
     const si = signIn(false);
-    const failing: Session = { load: async () => fail({ kind: 'unreachable', message: 'The service is down' }) };
+    const failing: Session = {
+      ...mockSession(),
+      load: async () => fail({ kind: 'unreachable', message: 'The service is down' }),
+    };
     const store = makeStore(si.s, failing);
     await store.boot();
     si.st.signedIn = true;
@@ -339,6 +343,7 @@ describe('read-only while nobody is signed in', () => {
     const base = mockSession({ latency: [0, 0] });
     let calls = 0;
     const session: Session = {
+      ...base,
       load: async () => {
         calls++;
         const r = await base.load();
