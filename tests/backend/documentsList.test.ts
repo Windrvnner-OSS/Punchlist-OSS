@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
+import fs from 'node:fs';
 import {
   ATTACHED, ATTACHED_ROOM, attachedRoomFor, roomPath, shownAsked, shownFolder, shownPath,
 } from '../../src/backend/roomPath';
@@ -7,7 +8,7 @@ import { FA, folder, keepLines, pc, pdf, put, room, val } from './docsKit';
 
 const IN_APP = 'Attachments (in the app)';
 
-const LISTING_KEYS = ['docId', 'folder', 'name'];
+const LISTING_KEYS = ['docId', 'folder', 'name', 'state'];
 
 const indexed = async (root: string, vdr: string, o: Parameters<typeof pc>[3] = {}) => {
   const a = pc(root, 'office', undefined, o);
@@ -270,4 +271,26 @@ describe('the attached folder when a data-room folder has the same name (#1678)'
     expect(val(await a.docs.places('d1', 'doc_2')).map((p) => p.folder)).toEqual([ATTACHED_ROOM]);
     expect(val(await a.docs.list!('d1')).map((d) => d.folder)).toEqual(['Legal/Legal', ATTACHED_ROOM, ATTACHED_ROOM]);
   });
+});
+
+it('reports a PDF that cannot be opened as unreadable and keeps undescribed documents visible', async () => {
+  const { root, vdr } = room();
+  const fixture = (name: string) => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
+  put(vdr, 'Protected.pdf', fixture('PasswordProtected.pdf'));
+  put(vdr, 'Scan.pdf', fixture('ImageOnly.pdf'));
+  const office = await indexed(root, vdr);
+  const credit = val(await office.docs.list!('d1')).find(({ name }) => name === 'Credit Agreement.pdf')!;
+  for (let attempt = 0; attempt < 3; attempt++) office.docs.undescribed('d1', credit.docId);
+  const listed = val(await office.docs.list!('d1'));
+  expect(listed.find(({ name }) => name === 'Protected.pdf')).toMatchObject({
+    state: { present: true, read: { kind: 'unreadable', reason: expect.any(String) } },
+  });
+  expect(listed.find(({ name }) => name === 'Scan.pdf')).toMatchObject({
+    state: { present: true, read: { kind: 'unreadable', reason: 'No readable text' } },
+  });
+  expect(listed.find(({ docId }) => docId === credit.docId)).toMatchObject({
+    state: { present: true, read: { kind: 'undescribed', tries: 3 } },
+  });
+  const restarted = pc(root, 'office');
+  expect(val(await restarted.docs.list!('d1'))).toEqual(listed);
 });

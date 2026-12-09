@@ -1,0 +1,90 @@
+// @vitest-environment node
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { folder, idOf, pc, pdf, put, tmp, val } from './docsKit';
+
+async function index(office: ReturnType<typeof pc>, room: string) {
+  val(await office.docs.index('d1', [folder(room)]));
+  await office.docs.settled('d1');
+  return val(await office.docs.poll('d1'));
+}
+
+it('rehashes just the same-size and same-mtime replacement among 2,000 files', async () => {
+  const root = tmp();
+  const room = path.join(root, 'vdr');
+  const target = path.join(room, 'Target.pdf');
+  for (let entry = 0; entry < 1_999; entry++) put(room, `Document ${entry}.pdf`, pdf(`Document ${entry}`));
+  const original = pdf('Original contract');
+  const replacement = pdf('Replaced contract');
+  const date = new Date('2026-11-01T00:00:00Z');
+  put(room, 'Target.pdf', original);
+  fs.utimesSync(target, date, date);
+  const office = pc(root, 'office');
+  await index(office, room);
+  const before = fs.statSync(target);
+  fs.rmSync(target);
+  put(room, 'Target.pdf', replacement);
+  fs.utimesSync(target, date, date);
+  const after = fs.statSync(target);
+  expect([after.size, after.mtimeMs]).toEqual([before.size, before.mtimeMs]);
+  const progress = await index(office, room);
+  expect(office.docs.records('d1').find(({ name }) => name === 'Target.pdf')?.docId).toBe(idOf(replacement));
+  expect(progress.timing).toMatchObject({ brought: 1 });
+}, 120_000);
+
+it('keeps the old sighting when a replacement changes during hashing and retries the replacement', async () => {
+  const root = tmp();
+  const room = path.join(root, 'vdr');
+  const target = path.join(room, 'Target.pdf');
+  const old = pdf('Original contract');
+  const changing = pdf('Intermediate save');
+  const saved = pdf('Final saved contract');
+  for (let entry = 0; entry < 1_999; entry++) put(room, `Sibling ${entry}.pdf`, pdf(`Sibling ${entry}`));
+  put(room, 'Target.pdf', old);
+  const office = pc(root, 'office');
+  await index(office, room);
+  put(room, 'Target.pdf', changing);
+  const stream = fs.createReadStream.bind(fs);
+  const mock = vi.spyOn(fs, 'createReadStream').mockImplementation((file, options) => {
+    const read = stream(file, options);
+    if (file === target) read.once('end', () => put(room, 'Target.pdf', saved));
+    return read;
+  });
+  try {
+    const progress = await index(office, room);
+    expect(progress.log).toEqual(['Indexed 1,999 files', '1 file could not be read: Target.pdf']);
+    const ids = office.docs.records('d1').map(({ docId }) => docId);
+    expect(ids).toContain(idOf(old));
+    expect(ids).not.toContain(idOf(changing));
+  } finally {
+    mock.mockRestore();
+  }
+  expect(val(await office.docs.freshen!('d1'))).toBe('running');
+  await office.docs.settled('d1');
+  expect(office.docs.records('d1').find(({ name }) => name === 'Target.pdf')?.docId).toBe(idOf(saved));
+}, 120_000);
+
+it('keeps one place per document after moving 40% and renaming a subfolder', async () => {
+  const root = tmp();
+  const room = path.join(root, 'vdr');
+  for (let entry = 0; entry < 2_000; entry++) {
+    put(room, `Original/Document ${entry}.pdf`, pdf(`Document ${entry}`));
+  }
+  const office = pc(root, 'office');
+  const home = pc(root, 'home');
+  await index(office, room);
+  await index(home, room);
+  fs.mkdirSync(path.join(room, 'Moved'));
+  for (let entry = 0; entry < 800; entry++) {
+    const name = `Document ${entry}.pdf`;
+    fs.renameSync(path.join(room, 'Original', name), path.join(room, 'Moved', name));
+  }
+  fs.renameSync(path.join(room, 'Original'), path.join(room, 'Renamed'));
+  await index(home, room);
+  const records = office.docs.records('d1');
+  expect(records).toHaveLength(2_000);
+  expect(records.filter((record) => record.rel.startsWith('Moved/'))).toHaveLength(800);
+  expect(records.filter((record) => record.rel.startsWith('Renamed/'))).toHaveLength(1_200);
+  expect(records.some((record) => record.copies?.length)).toBe(false);
+}, 120_000);

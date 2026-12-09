@@ -463,13 +463,22 @@ export interface DocumentService {
   carryAttached?(fromDealId: string, toDealId: string): Promise<Result<{ written: number; unresolved: number }>>;
   /** Of these documents, those whose file this PC can't send now (#671). Left out, every document is sendable. */
   unsendable?(dealId: string, docIds: string[]): Promise<Result<string[]>>;
+  /** Cheap ranking pre-filter. It does not confirm what is on disk. */
+  hasLocalSighting?(dealId: string, docId: string): boolean;
+  /** Check the standing local sighting and confirm the document on disk. */
+  usableHere?(dealId: string, docId: string): Promise<boolean>;
+  confirmPresent?(dealId: string, docIds: readonly string[]): Promise<{
+    present: string[];
+    missing: { docId: string; reason: string }[];
+  }>;
   /** ids of the documents loaded in this user's store right now, across all deals. Read-only; changes as the store rotates. */
   cached(): Promise<Result<string[]>>;
   /**
    * Every document known in a deal that is still on it, each once, with where its first place is: its name, its
-   * `folder` inside the data room (as `places` gives it) and its pages when it has them. Read-only.
+   * `folder` inside the data room (as `places` gives it) and its pages when it has them. A detail read may include
+   * the requested departed document. Read-only.
    */
-  list?(dealId: string): Promise<Result<DocListing[]>>;
+  list?(dealId: string, includeGone?: string): Promise<Result<DocListing[]>>;
   /** Draft families and the stored links that need review. */
   families?(dealId: string): Promise<Result<{ families: DraftFamily[]; problems: FamilyLinkProblem[] }>>;
   /** Queue the listed draft ids for the ordinary background description read. */
@@ -513,7 +522,12 @@ export interface RoomMatch { dealId: string; files: number; matched: number }
 export interface DocumentRef { doc: string; docId: string }
 /** One point of an issues list, as `issuesList` reads it. `same`: the finding (`finding`, by id) or the earlier point (`point`, its place in the list) it repeats. */
 export interface IssuePoint { n: string; text: string; title: string; workstream: string; same?: { finding: string } | { point: number } }
+export type DocumentState = {
+  present: boolean;
+  read: { kind: 'read' } | { kind: 'unreadable'; reason: string } | { kind: 'undescribed'; tries: number };
+};
 export interface DocListing {
+  state?: DocumentState;
   docId: string;
   name: string;
   folder: string;
