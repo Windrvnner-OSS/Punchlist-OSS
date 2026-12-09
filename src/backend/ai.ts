@@ -115,7 +115,7 @@ import {
 } from './quoteCheck';
 import type { Family } from './families';
 import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder } from './roomPath';
-import { kindLinks, rememberDeal, sameKindLinks, searchMemo } from './searchMemo';
+import { describedWords, kindLinks, rememberDeal, sameKindLinks, searchMemo } from './searchMemo';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
 import {
@@ -1635,12 +1635,7 @@ export function nodeAi(o: AiOptions) {
     const by = ix.score(dealId, q, recs.map((rec) => ({
       docId: rec.docId, named: memo('named', rec.docId, [path(rec), rec.name], shorts),
     })));
-    const descriptions = recs.flatMap((rec) => {
-      const indexed = ix.has(dealId, rec.docId);
-      if (indexed && !rec.summary && !rec.keywords?.length) return [];
-      const parts = [rec.summary ?? '', ...(rec.keywords ?? []), ...(indexed ? [] : rec.words ?? [])];
-      return [{ docId: rec.docId, named: memo('told', rec.docId, parts, shorts) }];
-    });
+    const descriptions = describedWords(recs, (id) => ix.has(dealId, id), memo, shorts);
     const told = ix.score(dealId, q, descriptions, true);
     // Description words count as title words (4), not name words (10). For unread documents they include shared words.
     for (const [id, n] of told) by.set(id, (by.get(id) ?? 0) + (n * 4) / 10);

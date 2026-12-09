@@ -66,6 +66,22 @@ export function wordsMemo(derive: Tokenize) {
   };
 }
 
+/**
+ * The documents a search also scores on what the fast model said of them (summary and search terms, title weight),
+ * and, for a document this PC has not read yet, its shared most-used words.
+ */
+export function describedWords(
+  records: DocRecord[], indexed: (docId: string) => boolean,
+  memo: ReturnType<typeof wordsMemo>, shorts: ShortNames,
+): { docId: string; named: Set<string> }[] {
+  return records.flatMap((rec) => {
+    const read = indexed(rec.docId);
+    if (read && !rec.summary && !rec.keywords?.length) return [];
+    const parts = [rec.summary ?? '', ...(rec.keywords ?? []), ...(read ? [] : rec.words ?? [])];
+    return [{ docId: rec.docId, named: memo('told', rec.docId, parts, shorts) }];
+  });
+}
+
 type KindLink = { id: string; rev: number; inConflict: boolean };
 type DraftLink = KindLink & Pick<LinkRead['link'], 'docId' | 'mode' | 'family' | 'current'>;
 

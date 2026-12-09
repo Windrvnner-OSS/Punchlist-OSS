@@ -91,11 +91,12 @@ it('words memo recomputes when any input changes', () => {
 });
 
 it('a snapshot notices a name-only or copies-only change, and nothing else', () => {
-  const doc = record(1, 'Agreement.pdf', { copies: [{ folder: '/fixtures/Other', rel: 'Agreement.pdf', name: 'Agreement.pdf' }] });
+  const copy = { folder: '/fixtures/Other', rel: 'Agreement.pdf', name: 'Agreement.pdf' };
+  const doc = record(1, 'Agreement.pdf', { copies: [copy] });
   const snapshot = snapshotOf([doc]);
   expect(sameSnapshot(snapshot, [{ ...doc }])).toBe(true);
   expect(sameSnapshot(snapshot, [{ ...doc, name: 'Renamed.pdf' }])).toBe(false);
-  expect(sameSnapshot(snapshot, [{ ...doc, copies: [{ folder: '/fixtures/Other', rel: 'Moved.pdf', name: 'Agreement.pdf' }] }])).toBe(false);
+  expect(sameSnapshot(snapshot, [{ ...doc, copies: [{ ...doc.copies![0], rel: 'Moved.pdf' }] }])).toBe(false);
   expect(sameSnapshot(snapshot, [{ ...doc, copies: [] }])).toBe(false);
   expect(sameSnapshot(snapshot, [doc, record(2, 'More.pdf')])).toBe(false);
 });
