@@ -743,9 +743,9 @@ decisions. Beyond it, these rules apply:
   number of versions, with the totals (#1739).
 - Outside access is off by default (#1739).
 - Public socket hellos allow 4 KiB before the line feed and have five seconds by default (minimum one) for the
-  peer to answer. Reading the local key is not part of that wait. Later incoming public frames allow 48 MiB
-  before the line feed, enough for a 32 MiB staged chunk in base64 plus its
-  envelope. Whole files have no new limit (#1884).
+  peer to answer. Reading the local key is not part of that wait and has no limit of its own beyond the PowerShell
+  child's. Later incoming public frames allow 48 MiB before the line feed, enough for a 32 MiB staged chunk in base64
+  plus its envelope. Whole files have no new limit (#1884).
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
   filesystem socket. Reserving the abstract name can deny startup but does not prove the host's identity (#1739).
   macOS is unsupported.
