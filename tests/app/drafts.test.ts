@@ -6,6 +6,7 @@ import { draftRequestKey } from '../../src/app/actions/requestQuestionDraft';
 import { memRepo, disk, refuseNext, refuse, quota, toAQuestion, ELSEWHERE, type MemRepo } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateQuestion, EditQuestionField, SetResponse, DeleteQuestion } from '../../src/app/commands/questions';
 import { RequestDraft, DiscardDraft, AcceptDraft } from '../../src/app/commands/drafts';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -417,18 +418,43 @@ it.each([
   expect(loggedResponse(store.get().questions[qid])).toBe(expected);
 });
 
-it('leaves a marked response unchanged on a spacing-only edit', async () => {
+it('stores a spacing-only typed edit of a marked response as typed and keeps its origin and sources (#1215)', async () => {
   const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
   const { store } = make({ draft: async () => ok({ status: 'found', text: 'Terms agreed. [^1]', sources }) });
   const { dealId, qid } = await dealWithQuestion(store);
   await store.dispatch(RequestDraft, { dealId, questionId: qid });
   await settle(store, qid, 'found');
   expect((await store.dispatch(AcceptDraft, { dealId, questionId: qid })).ok).toBe(true);
-  const before = store.get().questions[qid];
+  const same = await store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Terms agreed.' });
+  expect(same).toMatchObject({ ok: true, value: { unchanged: true } });
   const edit = await store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Terms  agreed.' });
-  expect(edit).toMatchObject({ ok: true, value: { unchanged: true, message: 'Response unchanged' } });
-  expect(store.get().questions[qid]).toEqual(before);
-  expect(store.get().ui.toasts.at(-1)?.text).toBe('Response unchanged');
+  expect(edit.ok).toBe(true);
+  const after = store.get().questions[qid];
+  expect(after.response).toBe('Terms  agreed.');
+  expect(after.provenance?.sources).toEqual(sources);
+});
+
+it('imports its own plain cell unchanged and a spacing-only cell as the file has it (#1215, #288)', async () => {
+  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
+  const { store } = make({ draft: async () => ok({ status: 'found', text: 'Terms agreed. [^1]', sources }) });
+  const { dealId, qid } = await dealWithQuestion(store);
+  await store.dispatch(RequestDraft, { dealId, questionId: qid });
+  await settle(store, qid, 'found');
+  expect((await store.dispatch(AcceptDraft, { dealId, questionId: qid })).ok).toBe(true);
+  const stored = store.get().questions[qid];
+  const row = (response: string) => [{
+    n: stored.n, text: stored.text, askedBy: stored.askedBy, received: '', workstream: '', priority: '',
+    response, respondedBy: '', responded: '', status: '',
+  } as const];
+  const plain = await store.dispatch(ImportQuestions, { dealId, rows: row(loggedResponse(stored)) });
+  expect(plain.ok && plain.value.unchanged).toBe(true);
+  expect(store.get().questions[qid]).toEqual(stored);
+  const spaced = await store.dispatch(ImportQuestions, { dealId, rows: row('Terms  agreed.') });
+  expect(spaced.ok).toBe(true);
+  const after = store.get().questions[qid];
+  expect(after.response).toBe('Terms  agreed.');
+  expect(after.provenance?.origin).toBe(stored.provenance?.origin);
+  expect(after.provenance?.sources).toEqual(sources);
 });
 
 it('keeps the literal markers of a historical human response after taking a sourced draft', async () => {
