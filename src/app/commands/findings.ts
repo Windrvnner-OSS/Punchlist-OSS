@@ -4,7 +4,7 @@ import { control } from '../../control';
 import { define, type Plan } from '../command';
 import { Finding, FindingId, DealId, Source, Tombstone, docKey, wordingHash, type AuditKind } from '../../domain/model';
 import { setFindingStatus, reviewFinding, checkFinding } from '../../domain/transitions';
-import { ok, fail, notFound, rejected, invalid, type Result } from '../../domain/result';
+import { ok, fail, notFound, rejected, invalid, failureText, type Result } from '../../domain/result';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { inSources } from '../citations';
 import { cutByStop } from '../../backend/stopped';
@@ -329,11 +329,32 @@ export const Reassess = define({
         const r = await settled(() => services.ai.reassess({ dealId, findingId }));
         // #2009: a reassessment the host's stop ended writes nothing: the finding stays as it was
         if (cutByStop(r)) return null;
-        return { command: 'ApplyReassessment', input: { dealId, findingId, requestOpId, from, result: r.ok ? r.value : { error: 'Couldn’t update the finding. Nothing was changed.' } } };
+        const result = r.ok ? r.value : { error: `Finding not updated. ${failureText(r.error)}` };
+        return { command: 'ApplyReassessment', input: { dealId, findingId, requestOpId, from, result } };
       },
     });
   },
 });
+
+/** #326: Do not replace words or reviews edited while the model was reading. */
+function reassessmentRefusal(finding: Finding, from: z.infer<typeof From> | undefined) {
+  if (finding.status !== 'open') return 'Not updated: the finding was closed meanwhile';
+  if (!from) return undefined;
+  const changed = JSON.stringify(finding.body) !== JSON.stringify(from.body)
+    || JSON.stringify(finding.reviewed ?? null) !== JSON.stringify(from.reviewed ?? null);
+  return changed ? 'Not updated: the finding was changed meanwhile' : undefined;
+}
+
+function reassessedSources(finding: Finding, from: z.infer<typeof From> | undefined, citedSources: Source[]) {
+  const was = from?.sources.map((source) => JSON.stringify(source));
+  const cited = new Set(citedSources.map(docKey));
+  const added = was ? finding.sources.filter((source) => !was.includes(JSON.stringify(source))) : [];
+  const unread = added.filter((source) => !cited.has(docKey(source)));
+  const sources = citedSources.length ? [...citedSources, ...unread] : finding.sources;
+  const fromCited = added.some((source) => cited.has(docKey(source))
+    && markOf(finding) === JSON.stringify([true, `${source.doc} attached`, null]));
+  return { sources, unread, fromCited };
+}
 
 /**
  * The reply lands. It replaces the finding's words and the sources they cite, and nothing a person did while it ran:
@@ -351,6 +372,7 @@ export const ApplyReassessment = define({
       z.object({
         body: z.array(z.string()).describe('The new paragraphs of the finding\'s detail'),
         sources: z.array(Source).describe('The documents the new detail cites'),
+        notice: z.string().optional().describe('The explicit documents that left the deal'),
       }),
       z.object({ error: z.string().describe('Why the update failed') }),
     ]).describe('The model\'s reply: new detail and sources, or an error'),
@@ -360,26 +382,16 @@ export const ApplyReassessment = define({
     const f = live(state, input);
     if (!f) return ok({ upserts: [], audit: [] });
     if ('error' in input.result) return fail({ kind: 'failed', message: input.result.error });
-    // Only an open finding is updated from the documents. One a person closed while the update ran stays as they closed it
-    // (and the Undo on "Finding closed" still works); its mark stays, so the closed finding offers Reopen as any marked one does.
-    // Both refusals are said as 'failed': this runs as the update's follow-up, which says only a failure, and the person
-    // requested an update and waited, so the update ending with no word would read as one that did nothing.
-    if (f.status !== 'open') return fail({ kind: 'failed', message: 'Not updated: the finding was closed meanwhile' });
-    // someone changed the words or the review while the update ran: their work is not replaced; the update can be run again
-    if (input.from && (JSON.stringify(f.body) !== JSON.stringify(input.from.body) || JSON.stringify(f.reviewed ?? null) !== JSON.stringify(input.from.reviewed ?? null)))
-      return fail({ kind: 'failed', message: 'Not updated: the finding was changed meanwhile' });
+    const refusal = reassessmentRefusal(f, input.from);
+    if (refusal) return fail({ kind: 'failed', message: refusal });
     // A review is of the words that were read. When the update replaces them, the review no longer applies and is
     // cleared with it (Undo restores both). An update that leaves the words as they
     // were leaves the review standing.
-    const reworded = JSON.stringify(f.body) !== JSON.stringify(input.result.body); const cleared = reworded && f.reviewed ? f.reviewed : null;
+    const reworded = JSON.stringify(f.body) !== JSON.stringify(input.result.body);
+    const cleared = reworded && f.reviewed ? f.reviewed : null;
     // Sources a person added while the update ran. They go after the reply's own, so the [n] markers in the new words still
     // point at the sources they cite; one the reply cites too is listed once.
-    const was = input.from?.sources.map((x) => JSON.stringify(x)); const cited = new Set(input.result.sources.map(docKey));
-    const added = was ? f.sources.filter((x) => !was.includes(JSON.stringify(x))) : []; const unread = added.filter((x) => !cited.has(docKey(x)));
-    const sources = input.result.sources.length ? [...input.result.sources, ...unread] : f.sources;
-    // Keep the mark for evidence the reply did not read: a new mark, an uncited attachment or changed linked responses.
-    // A document the reply cites it has read, so the mark that attaching it set (its last change) does not count.
-    const fromCited = added.some((x) => cited.has(docKey(x)) && markOf(f) === JSON.stringify([true, `${x.doc} attached`, null]));
+    const { sources, unread, fromCited } = reassessedSources(f, input.from, input.result.sources);
     const responses = input.from ? responsesOn(state, f) : '';
     // Another check can leave the same display reason, or its mark can be followed by an attachment (#326).
     const news = !!input.from && (f.markedRound !== input.from.markedRound
@@ -395,7 +407,8 @@ export const ApplyReassessment = define({
       upserts: [{ kind: 'finding', record: next, expectedRev: f.rev }],
       audit: [{ kind: 'reassessed', recordId: f.id, dealId: f.dealId, from: f.body, to: input.result.body }, ...(cleared ? [{ kind: 'unreviewed' as const, recordId: f.id, dealId: f.dealId, from: cleared }] : [])],
       inverse: { command: 'RestoreFindingSnapshot', input: { dealId: f.dealId, findingId: f.id, snapshot: f } },
-      message: cleared ? 'Finding updated · review cleared' : 'Finding updated',
+      message: [cleared ? 'Finding updated · review cleared' : 'Finding updated', input.result.notice]
+        .filter(Boolean).join(' · '),
     });
   },
 });

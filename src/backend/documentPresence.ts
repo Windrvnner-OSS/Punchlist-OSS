@@ -1,7 +1,8 @@
 import { windowsPath } from '../domain/sheets';
 import type { DocPlace, DocRecord, DocumentsOptions } from './documents';
 import { isGone, type Journal } from './documentJournal';
-import { confirmDocumentPresence, hasLocalSighting } from './presence';
+import { confirmDocumentPresence, hasLocalSighting, MissingSourceRead, unavailableSource } from './presence';
+import { selectEvidence, type UnresolvedEvidence } from './evidenceSelection';
 import type { Listed } from './roomListing';
 import { ATTACHED } from './roomPath';
 import type { WantedDoc } from './storeKeeper';
@@ -9,6 +10,7 @@ import type { WantedDoc } from './storeKeeper';
 interface Locations extends Pick<DocumentsOptions, 'installId' | 'foldersNow'> {
   both(dealId: string): Journal;
   records(dealId: string): Map<string, DocRecord>;
+  goneRecords(dealId: string): DocRecord[];
   matchingSharedCopy(dealId: string, doc: DocRecord): string | null;
   locate(
     dealId: string, doc: DocRecord, update: boolean, walks: Map<string, Promise<Listed[]>>,
@@ -17,7 +19,7 @@ interface Locations extends Pick<DocumentsOptions, 'installId' | 'foldersNow'> {
 }
 
 export function documentPresence({
-  both, records, matchingSharedCopy, locate, wantedAt, installId, foldersNow,
+  both, records, goneRecords, matchingSharedCopy, locate, wantedAt, installId, foldersNow,
 }: Locations) {
   const inDeal = (dealId: string) => onDealPlaces(foldersNow?.(dealId));
   const keptPlaceOf = (dealId: string) => keptDocumentPlace(inDeal(dealId));
@@ -46,30 +48,72 @@ export function documentPresence({
       return at;
     });
   }
-  /** A direct request lists usable files now. Model requests defer the disk check to upload or dispatch. */
-  async function wanted(dealId: string, docIds: string[], mode?: 'model' | 'plan'): Promise<WantedDoc[]> {
-    const available = records(dealId);
+  const wanted = wantedDocuments({ both, records, goneRecords, locate, wantedAt, onDeal }, checkLocations);
+
+  return {
+    keptPlaceOf, onDeal, confirmPresent, wanted,
+    sightedForModel: (dealId: string, docIds: readonly string[]) => sightedForModel(both(dealId), docIds, installId),
+  };
+}
+
+type CheckLocations = (
+  dealId: string, docIds: readonly string[], located?: Map<string, string>, update?: boolean,
+) => ReturnType<typeof confirmDocumentPresence>;
+
+type WantedLocations = Pick<Locations, 'both' | 'records' | 'goneRecords' | 'locate' | 'wantedAt'> & {
+  onDeal(dealId: string): (record: DocRecord) => boolean;
+};
+
+/** #417: A direct read locates its files. Model reads keep named inputs for preparation and dispatch. */
+function wantedDocuments(
+  { both, records, goneRecords, locate, wantedAt, onDeal }: WantedLocations, checkLocations: CheckLocations,
+) {
+  return async (dealId: string, docIds: string[], mode?: 'model' | 'plan'): Promise<WantedDoc[]> => {
+    const { available, unavailable } = wantedInventory({ both, records, goneRecords, onDeal }, dealId, docIds, mode);
     const out: WantedDoc[] = [];
     const paths = new Map<string, string>();
     const walks = new Map<string, Promise<Listed[]>>();
     const confirm = (ids: readonly string[]) => checkLocations(dealId, ids, paths, true);
     for (const id of docIds) {
       const doc = available.get(id);
-      if (!doc) continue;
-      if (!mode) {
-        const at = await locate(dealId, doc, true, walks);
-        if (!at) continue;
-        paths.set(id, at);
+      if (!doc) {
+        const omitted = unavailable.get(id);
+        if (omitted) out.push(unresolvedWanted(omitted));
+        continue;
       }
+      if (!mode && !await cacheWantedPath(id, () => locate(dealId, doc, true, walks), paths)) continue;
       const source = wantedAt(dealId, doc, () => paths.get(id));
-      out.push({ ...source, confirm, ...(mode === 'model' ? { confirmAtDispatch: true } : {}) });
+      out.push(wantedConfirmation(source, confirm, mode));
     }
     return out;
-  }
+  };
+}
 
+function wantedConfirmation(
+  source: WantedDoc, confirm: NonNullable<WantedDoc['confirm']>, mode?: 'model' | 'plan',
+): WantedDoc {
+  return { ...source, confirm, ...(mode === 'model' ? { confirmAtDispatch: true } : {}) };
+}
+
+async function cacheWantedPath(id: string, locate: () => Promise<string | null>, paths: Map<string, string>) {
+  const at = await locate();
+  if (!at) return false;
+  paths.set(id, at);
+  return true;
+}
+
+function wantedInventory(
+  { both, records, goneRecords, onDeal }: Omit<WantedLocations, 'locate' | 'wantedAt'>,
+  dealId: string, docIds: string[], mode?: 'model' | 'plan',
+) {
+  if (!mode) return { available: records(dealId), unavailable: new Map<string, UnresolvedEvidence>() };
+  const selected = selectEvidence({
+    all: (id) => both(id).docs, onDeal, goneRecords,
+    records: (id) => [...records(id).values()].filter(onDeal(id)),
+  }, dealId, { explicit: docIds, candidates: [] }, 0);
   return {
-    keptPlaceOf, onDeal, confirmPresent, wanted,
-    sightedForModel: (dealId: string, docIds: readonly string[]) => sightedForModel(both(dealId), docIds, installId),
+    available: new Map(selected.records.map((doc) => [doc.docId, doc])),
+    unavailable: new Map(selected.unresolved.map((source) => [source.docId, source])),
   };
 }
 
@@ -90,4 +134,16 @@ function sightedForModel(journal: Journal, docIds: readonly string[], installId:
     const doc = journal.docs.get(id);
     return !!doc && [doc, ...(doc.copies ?? [])].some((place) => place.folder === ATTACHED);
   }));
+}
+
+/** #417: An unresolvable model input must reach the presence check with its own ID and reason. */
+function unresolvedWanted(source: UnresolvedEvidence): WantedDoc {
+  const { docId, name } = source;
+  const reason = source.kind === 'unreadable' ? `${name}: ${source.reason}` : unavailableSource(name);
+  return {
+    docId,
+    name,
+    read: () => { throw new MissingSourceRead(name, new Error(reason)); },
+    confirm: async () => ({ present: [], missing: [{ docId, reason }] }),
+  };
 }

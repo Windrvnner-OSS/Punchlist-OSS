@@ -49,7 +49,7 @@ type ReassessmentReads = {
 };
 
 /** A listed pair occupies one unit at the position of its first listed document. */
-function reassessmentBatches(docs: DealDoc[], clean: Map<string, DocRecord>, batchWidth: number) {
+export function reassessmentBatches(docs: DealDoc[], clean: Map<string, DocRecord>, batchWidth: number) {
   const blacklineFor = new Map<string, DealDoc>();
   for (const doc of docs) {
     const companion = clean.get(doc.rec.docId);

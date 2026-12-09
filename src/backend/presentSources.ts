@@ -60,6 +60,7 @@ export type Preparation = {
   listing: string;
   parts: ListingPart[];
   missing: Map<string, string>;
+  required?: ReadonlySet<string>;
 };
 export const sourceKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
 /** Use the same dispatch result for files, handles, and reply acceptance. */
@@ -131,7 +132,8 @@ export async function confirmPrepared<T extends PreparedInput>(
   if (!gone.size) return input;
   const allGone = !surviving.length
     || (prepared.sources.some(({ file }) => file !== undefined) && surviving.every(({ file }) => file === undefined));
-  if (allGone || (input.conversation && [...gone].some((key) => !alreadyMissing?.has(key)))) {
+  const requiredGone = [...gone].some((key) => prepared.required?.has(key));
+  if (allGone || requiredGone || (input.conversation && [...gone].some((key) => !alreadyMissing?.has(key)))) {
     const reason = [...new Set(prepared.missing.values())].join(' ');
     throw Object.assign(new Error(`Could not be checked: ${reason}`), {
       code: SOURCE_GONE, retryable: false, allGone,

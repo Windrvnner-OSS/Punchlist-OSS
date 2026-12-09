@@ -129,7 +129,7 @@ export async function acceptChecklistSources(
   });
   if (!gone.size) return item;
   const reason = removed.join(' ');
-  return checklistWithPresentSources(dealId, item, gone) ?? { kind: 'weak', why: reason, reason };
+  return checklistWithPresentSources(dealId, item, gone) ?? { kind: 'weak', away: true, why: reason, reason };
 }
 
 function checklistWithPresentSources(

@@ -278,10 +278,22 @@ async function pdfFor(name: string, differs: boolean, make: () => Promise<string
   }
 }
 
+function indexingConcurrency({ atOnce, local }: DocumentsOptions) {
+  let setting = atOnce;
+  if (setting === undefined) {
+    try {
+      const count = JSON.parse(local.read('settings.json') ?? '{}').indexAtOnce;
+      if (typeof count === 'number') setting = count;
+    } catch (error) {
+      noted(error, 'reading the indexing setting');
+    }
+  }
+  return Math.max(1, Math.min(16, Math.floor(setting ?? 3)));
+}
+
 export function nodeDocuments(o: DocumentsOptions) {
   const clock = o.clock ?? (() => new Date().toISOString());
   const attachments = path.join(o.sharedPath, 'attachments');
-
   /**
    * A folder that opens and holds nothing but files the system keeps for itself: emptied, or a network drive not connected,
    * which cannot be told apart. As `spot` takes a deal folder, only its own names count. Read only up to the first
@@ -307,7 +319,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     local: o.local, folders: (dealId) => o.folders(dealId), home: o.home, here, same,
   });
   const { localOf } = placements;
-
   const changeLists = new Map<string, ChangeList>();             // a document's id is its contents, so its changes never change
 
   // ---- conversion: made when needed, removed when done with
@@ -325,17 +336,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   for (const directory of [inbox, sourcePdfs]) {
     if (directory) fs.rmSync(directory, { recursive: true, force: true });
   }
-  let asked = o.atOnce;
-  if (asked === undefined) {
-    try {
-      const n = JSON.parse(o.local.read('settings.json') ?? '{}').indexAtOnce;
-      if (typeof n === 'number') asked = n;
-    } catch (error) {
-      noted(error, 'reading the indexing setting');
-      // not set
-    }
-  }
-  const atOnce = Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
+  const atOnce = indexingConcurrency(o);
   const { checkConverter, verifiedBytes, withVerifiedFile, wantedAt } = documentVerifiedReads({
     converter: o.convert, pdfOf, discard: (docId) => discard(docId), noteSend,
     forget: (at) => {
@@ -482,7 +483,6 @@ export function nodeDocuments(o: DocumentsOptions) {
       return null;
     }
   }
-
   // ---- the shared records
   const { read: both, append: say, goneFromEveryScope } = documentJournal({ ...o, clock });
   /** whether a folder is one of these or inside one of them */
@@ -544,7 +544,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     return { ...applied, byId };
   }
   const { keptPlaceOf, onDeal, confirmPresent, wanted, sightedForModel } = documentPresence({
-    both, records, matchingSharedCopy, locate, wantedAt, installId: o.installId, foldersNow: o.foldersNow,
+    both, records, goneRecords, matchingSharedCopy, locate, wantedAt, installId: o.installId, foldersNow: o.foldersNow,
   });
   const unpaged = (doc: DocRecord) => !!doc.readError && paged(doc.name) && !doc.words && doc.pages === undefined;
   const listOnDeal = (dealId: string, includeGone?: string): DocListing[] => {
@@ -1802,7 +1802,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   return Object.assign(service, {
-    /** every document known in a deal */
+    all, onDeal,
     records: (dealId: string) => [...records(dealId).values()].filter(onDeal(dealId)),
     /** the name the deal's attached folder is shown by, as `list` gives it (#1678) */
     attachedRoom: roomOf,

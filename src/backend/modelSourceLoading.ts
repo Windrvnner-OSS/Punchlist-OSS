@@ -1,6 +1,6 @@
 import { fail, ok } from '../domain/result';
 import type { AiService } from '../ports';
-import type { AiDocs, AiOptions } from './ai';
+import type { AiOptions } from './ai';
 import { failure, namedFailure } from './aiFailure';
 import type { DocRecord } from './documents';
 import { prepareSources, type MissingSource } from './presentSources';
@@ -33,12 +33,6 @@ export function modelSourceLoading(o: Pick<AiOptions, 'docs' | 'keeper'>, keptFa
     return docs.filter(({ docId }) => !!ids[docId]);
   }
   return { load: loadModelSources, sendable };
-}
-
-/** Use only this PC's standing sightings when ranking, without locating every candidate (#417). */
-export function sightedRecords(docs: AiDocs, dealId: string, records = docs.records(dealId)) {
-  const sighted = docs.sightedForModel?.(dealId, records.map(({ docId }) => docId));
-  return sighted ? records.filter(({ docId }) => sighted.has(docId)) : records;
 }
 
 // #1739: Preview supplies the source bytes without adding an attachment to the deal.

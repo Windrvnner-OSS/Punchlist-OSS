@@ -175,6 +175,7 @@ type PlanRow = {
   before: Readonly<Record<string, string>>;
   col: (field: ImportField) => number | null;
   cell: (source: string[], field: ImportField) => string;
+  response?: string;
 };
 
 type WrittenCell = 'answer' | 'change';
@@ -190,11 +191,13 @@ function planLogCell(
     if (log.trim()) now.n = log;
     return;
   }
-  const app = cellValue(question, field);
+  const app = (field === 'response' ? row.response : undefined) ?? cellValue(question, field);
   const read = row.imported ? String(row.imported[field] ?? '') : undefined;
   const action = logCellAction(field, app, log, row.before[field], read);
   if (action === 'skip') return;
-  if (action === 'take') noteLogTake(out, question.id, field, app, log, row.before[field]);
+  if (action === 'take') {
+    noteLogTake(out, question.id, field, cellValue(question, field), log, row.before[field]);
+  }
   now[field] = action === 'write' ? app : log;
   if (action !== 'write') return;
   out.steps.push({ kind: 'cell', row: row.row, col: column, value: app, ...dated(field) });
@@ -218,24 +221,34 @@ function appendedValue(
   return style?.pre || style?.post ? `${style.pre}${question.n}${style.post}` : question.n;
 }
 
-function appendLogRows(out: LogWrite, table: LogTable, mapping: Mapping, fresh: Question[]) {
+function appendLogRow(
+  out: LogWrite, table: LogTable, mapping: Mapping, row: number, question: Question,
+  style: NumberStyle | null | undefined, response?: string,
+) {
+  const now: Record<string, string> = {};
+  for (const field of FIELDS) {
+    const column = mapping[field];
+    const col = column == null ? null : table.cols[column];
+    if (col == null) continue;
+    const override = field === 'response' ? response : undefined;
+    const value = override ?? appendedValue(question, field, style);
+    if (value === '') continue;
+    out.steps.push({ kind: 'cell', row, col, value, ...dated(field) });
+    now[field] = String(value);
+  }
+  out.sent[question.id] = now;
+}
+
+function appendLogRows(
+  out: LogWrite, table: LogTable, mapping: Mapping, fresh: Question[], responses?: ReadonlyMap<string, string>,
+) {
   if (!fresh.length) return;
   // Keep the workbook's own numbering and append below its last used row.
   const style = table.rows.map((row) => numberParts(mappedCell(mapping, row, 'n'))).find((parts) => parts);
   const last = table.lastRow - 1;
   out.steps.push({ kind: 'rows', after: last, count: fresh.length });
   for (const [index, question] of fresh.sort((a, b) => a.n - b.n).entries()) {
-    const now: Record<string, string> = {};
-    for (const field of FIELDS) {
-      const column = mapping[field];
-      const col = column == null ? null : table.cols[column];
-      if (col == null) continue;
-      const value = appendedValue(question, field, style);
-      if (value === '') continue;
-      out.steps.push({ kind: 'cell', row: last + 1 + index, col, value, ...dated(field) });
-      now[field] = String(value);
-    }
-    out.sent[question.id] = now;
+    appendLogRow(out, table, mapping, last + 1 + index, question, style, responses?.get(question.id));
   }
   out.added = fresh.length;
 }
@@ -243,6 +256,7 @@ function appendLogRows(out: LogWrite, table: LogTable, mapping: Mapping, fresh: 
 /** Bring questions into the workbook using matchRows, comparing each cell with what the app last sent. */
 export function logWrite(
   table: LogTable, mapping: Mapping, questions: Question[], sent: SentCells = new Map(),
+  responses?: ReadonlyMap<string, string>,
 ): LogWrite {
   const rowOf = matchRows(table, mapping, questions, sent);
   const matchedRows = new Set(rowOf.values());
@@ -267,10 +281,10 @@ export function logWrite(
     if (index === undefined) continue;
     planMatchedRow(out, question, {
       row: table.lines[index] - 1, source: table.rows[index], imported: read.get(index),
-      before: sent.get(question.id) ?? {}, col, cell,
+      before: sent.get(question.id) ?? {}, col, cell, response: responses?.get(question.id),
     });
   }
-  appendLogRows(out, table, mapping, questions.filter((question) => !rowOf.has(question.id)));
+  appendLogRows(out, table, mapping, questions.filter((question) => !rowOf.has(question.id)), responses);
   return out;
 }
 

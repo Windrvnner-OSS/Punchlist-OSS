@@ -87,6 +87,8 @@ export type KeyInformationResult = {
   details: string;
 };
 
+type ReassessedFinding = { body: string[]; sources: Source[]; notice?: string };
+type ResponsesChecked = { heard: string[]; marked: string[]; withheld?: Record<string, string> };
 export interface AiService {
   usageLog(filter?: UsageFilter): Promise<UsageEntry[]>;
   /** One deal's document ranking before chat batching, with one-based positions and index coverage. */
@@ -143,7 +145,7 @@ export interface AiService {
   /** Propose deal parties and details from indexed documents, retaining parties that could not be cited. */
   keyInformation?(dealId: string): Promise<Result<KeyInformationResult>>;
   draft(input: { dealId: string; questionId: string; questionText: string }): Promise<Result<{ status: 'found' | 'none'; text: string; sources: Source[] }>>;
-  reassess(input: { dealId: string; findingId: string }): Promise<Result<{ body: string[]; sources: Source[] }>>;
+  reassess(input: { dealId: string; findingId: string }): Promise<Result<ReassessedFinding>>;
   /** Two short paragraphs on a deal's findings. A phrase may be marked {phrase|findingId} to link it. */
   dealBrief(dealId: string): Promise<Result<{ paragraphs: string[] }>>;
   /** Checklist items with no document behind them. */
@@ -151,7 +153,7 @@ export interface AiService {
   /**
    * Optional. The deal memo's model-written parts: a short summary of facts (a memo without one fails), and a rating
    * of each open finding, by id, against the control file's definitions. A rating holds until the finding's words
-   * change. An open finding the model could not rate is left out, and the memo lists it unrated.
+   * change. The memo lists an open finding the model could not rate as unrated.
    */
   memo?(dealId: string): Promise<Result<{ summary: string[]; ratings: Record<string, import('../domain/memo').Rating>; /** the open findings grouped into risks, the key ones written up (domain/memo `RiskGroup`); absent from a service that does not group them */ risks?: import('../domain/memo').RiskGroup[] }>>;
   /**
@@ -265,11 +267,9 @@ export interface AiService {
    * Optional. Told whenever a response may have been recorded on one of the deal's questions. The backend follows
    * through the responses on questions linked to no finding: it works out which open findings such a response could
    * change and marks for reassessment those that no longer stand (`heard` are the questions it looked at this time,
-   * `marked` the findings). A response it has looked at is not looked at again, so telling it twice costs nothing.
-   * The marks reach the app through `watch`. A response on a question linked to a finding marks that finding in the
-   * app itself.
+   * `marked` the findings). Completed looks are not repeated, and marks reach the app through `watch`.
    */
-  responses?(dealId: string): Promise<Result<{ heard: string[]; marked: string[] }>>;
+  responses?(dealId: string): Promise<Result<ResponsesChecked>>;
   /** Optional. How far the review of a deal has got, from what is recorded. Read-only and cheap: no model call. */
   progress?(dealId: string): Promise<Result<DealProgress>>;
   /** Optional. Every checklist item of a deal and how it stands, from what is recorded. Read-only and cheap: no model call. */

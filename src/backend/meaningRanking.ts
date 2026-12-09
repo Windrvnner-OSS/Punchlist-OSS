@@ -6,10 +6,12 @@ import type { MeaningSearch } from './meaningSearch';
 
 export interface DocumentRanking {
   records: DocRecord[];
+  filtered?: number;
   meaningIndex: MeaningIndexStatus;
 }
 
 type Order = {
+  filtered?: number;
   pathOf: (record: DocRecord) => string;
   present: (scored: DocRecord[]) => DocRecord[];
 };
@@ -24,7 +26,7 @@ export function emptyMeaningRanking(): DocumentRanking {
 export async function rankMeaning(
   meaning: MeaningSearch, dealId: string, query: string, eligible: DocRecord[], order: Order,
 ): Promise<Result<DocumentRanking>> {
-  if (!eligible.length) return ok(emptyMeaningRanking());
+  if (!eligible.length) return ok({ ...emptyMeaningRanking(), filtered: order.filtered });
   const { result, status } = await meaning.rank(dealId, query, eligible.map(({ docId }) => docId));
   if (!result.ok) {
     return result.error.kind === 'failed' ? fail({ ...result.error, meaningIndex: status }) : result;
@@ -34,7 +36,7 @@ export async function rankMeaning(
     compare(order.pathOf(left), order.pathOf(right)) || compare(left.docId, right.docId);
   const { scored, tail } = orderMeaning(eligible, result.value, ({ docId }) => docId, byPath);
   const records = [...order.present(scored), ...tail];
-  return ok({ records, meaningIndex: status });
+  return ok({ records, meaningIndex: status, filtered: order.filtered });
 }
 
 /** Order cosine matches before the unembedded tail, with the caller's stable tie order. */
@@ -70,11 +72,13 @@ export async function rankChatDocuments(
 ): Promise<Result<ChatDocumentRanking>> {
   const scored: DealDoc[][] = [];
   const tail: DealDoc[][] = [];
+  let filtered = 0;
   const meaning = enabled ? { ranked: 0, unembedded: 0 } : null;
   for (const dealId of deals) {
     const result = await rank(dealId);
     if (!result.ok) return result;
     const { records, meaningIndex } = result.value;
+    filtered += result.value.filtered ?? 0;
     const rows = records.map((rec) => ({ dealId, rec }));
     if (!meaning || !meaningIndex) {
       scored.push(rows);
@@ -86,5 +90,5 @@ export async function rankChatDocuments(
     scored.push(rows.slice(0, ranked));
     tail.push(rows.slice(ranked));
   }
-  return ok({ rows: [...interleave(scored), ...interleave(tail)], meaning });
+  return ok({ rows: [...interleave(scored), ...interleave(tail)], meaning, ...(filtered ? { filtered } : {}) });
 }

@@ -348,16 +348,16 @@ export function responseOrigin(question: Question): string {
  * stays in the app: an accepted draft says when, not by whom. Who responded on the outside (Responded by)
  * is carried as usual.
  */
-export function questionsSheet(rows: Question[]): (string | number)[][] {
+export function questionsSheet(rows: Question[], responses?: ReadonlyMap<string, string>): (string | number)[][] {
   const header = [
     '#', 'Workstream', 'Priority', 'Submitted by', 'Question', 'Received', 'Status', 'Response', 'Responded by',
     'Date responded', 'Response origin',
   ];
   return [header,
     ...rows.map((q) => {
-      const response = q.provenance?.origin === 'ai'
+      const response = responses?.get(q.id) ?? (q.provenance?.origin === 'ai'
         ? withoutAbsentMarkers(q.response, q.provenance.sources)
-        : q.response;
+        : q.response);
       return [q.n, q.workstream, q.priority, q.askedBy, q.text, q.received, STATUS_LABEL[q.status],
         response, q.respondedBy, q.responded, responseOrigin(q)];
     })];

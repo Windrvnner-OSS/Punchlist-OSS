@@ -7,7 +7,7 @@
 import { findingsToExport, questionsToExport, type FindingRowsFilter, type QuestionExportFilter } from './exportRows';
 import type { Store } from './store';
 import { recordFailure } from './failureLog';
-import { outputCitationPresence } from './outputCitationPresence';
+import { outputCitationPresence, outputResponseCitations } from './outputCitationPresence';
 import { sourceKey } from '../backend/presentSources';
 import { settled } from './settled';
 import type { SheetPreview } from '../ports';
@@ -51,7 +51,8 @@ export async function exportQuestions(store: Store, dealId: string, input: Desti
   const state = store.get();
   if (!state.deals[dealId]) return fail({ kind: 'notFound', message: 'Deal not found' });
   const rows = questionsToExport(state, dealId, input);
-  return saveSheet(store, input, 'Q&A log', questionsSheet(rows), rows.map(({ id }) => id));
+  const responses = await outputResponseCitations(store, dealId, rows);
+  return saveSheet(store, input, 'Q&A log', questionsSheet(rows, responses), rows.map(({ id }) => id));
 }
 
 export async function exportFindings(store: Store, dealId: string, input: Destination & FindingRowsFilter) {
