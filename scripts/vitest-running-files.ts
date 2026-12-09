@@ -37,7 +37,8 @@ export class RunningTestFiles implements Reporter {
       } finally {
         rmSync(temporaryFile, { force: true });
       }
-    } catch {
+    } catch (error) {
+      process.stderr.write(`Could not write the running files: ${error}\n`);
       // The next event writes the whole set again.
     }
   }

@@ -12,6 +12,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
+import { noted } from '../ports/errorNotes';
 
 /** the folders this process's runs hold right now */
 const holding = new Set<string>();
@@ -97,7 +98,7 @@ function ownedFolders(profile: string): Owned[] {
   let names: string[] = [];
   try {
     names = fs.readdirSync(parent);
-  } catch { return []; }
+  } catch (error) { noted(error, 'listing the settings folders'); return []; }
   return names.flatMap((name) => {
     const match = name.startsWith(prefix) ? /^(\d+)-(\d+)$/.exec(name.slice(prefix.length)) : null;
     return match ? [{ folder: path.join(parent, name), pid: Number(match[1]), slot: Number(match[2]) }] : [];
@@ -159,10 +160,10 @@ export function sweepCopies(dir: string): void {
   let names: string[] = [];
   try {
     names = fs.readdirSync(dir);
-  } catch { /* not made yet */ }
+  } catch (error) { noted(error, 'listing the settings folder'); /* not made yet */ }
   for (const name of names.filter((entry) => entry.startsWith('punchlist-in'))) {
     try {
       fs.rmSync(path.join(dir, name), { recursive: true, force: true });
-    } catch { /* still held */ }
+    } catch (error) { noted(error, 'removing a copied file'); /* still held */ }
   }
 }

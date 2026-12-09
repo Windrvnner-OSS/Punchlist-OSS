@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { control } from '../../src/control';
 import { chatgptSignIn, RefreshUnavailable } from '../../src/host/chatgptSignIn';
 import { browserThat, ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
+import { noted } from '../../src/ports/errorNotes';
 
 const SAVED = {
   hostId: 'urn:uuid:11111111-1111-4111-8111-111111111111', clientId: ISSUED, refreshToken: 'refresh-0',
@@ -99,7 +101,13 @@ describe('renewing a ChatGPT account sign-in', () => {
       () => ({ status: 503, body: { error: 'invalid_grant' } }),
       () => refreshed('refresh-1'),
     );
-    const result = run().then((credential) => credential.token, () => 'failed');
+    const result = run().then(
+      (credential) => credential.token,
+      (error) => {
+        noted(error, 'a refresh that fails');
+        return 'failed';
+      },
+    );
     for (const [wait, requests] of [[0, 1], [99, 1], [1, 2], [199, 2], [1, 3]]) {
       await vi.advanceTimersByTimeAsync(wait);
       expect(s.tokenBodies.map((body) => body.get('refresh_token'))).toEqual(Array(requests).fill('refresh-0'));
@@ -138,7 +146,9 @@ describe('renewing a ChatGPT account sign-in', () => {
     const result = run(undefined, fetcher).then(() => 'signed in', (error: Error) => error.message);
     await vi.advanceTimersByTimeAsync(300);
     expect(requests).toEqual(['manual']);
-    expect(await result).toBe('The account sign-in could not be renewed.');
+    expect(await result).toBe(
+      `The account sign-in could not be renewed (${control.models.service}, HTTP 302, invalid_grant)`,
+    );
     expect(writes).toEqual([]);
     expect(seen.url).toBeUndefined();
   });

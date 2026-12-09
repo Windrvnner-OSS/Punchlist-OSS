@@ -37,8 +37,8 @@ function branchBase() {
   for (const main of ['origin/main', 'main']) {
     try {
       return git('merge-base', 'HEAD', main).trim();
-    } catch {
-      // try the next name
+    } catch (error) {
+      if (error?.status !== 128) throw error; // git's own "no such ref": try the next name
     }
   }
   return null;
@@ -96,7 +96,8 @@ function addUntracked(changed) {
 function readLines(file) {
   try {
     return readFileSync(file, 'utf8').split(/\r?\n/);
-  } catch {
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
     return []; // deleted since the diff was taken
   }
 }
@@ -161,8 +162,8 @@ function complexFunctions(changed, spans) {
   let diagnostics;
   try {
     diagnostics = complexityDiagnostics(files);
-  } catch {
-    return ['(Biome could not be asked about complexity)'];
+  } catch (error) {
+    return [`(Biome could not be asked about complexity: ${error.message})`];
   }
   return diagnostics
     .filter((d) => d.category === `lint/${COMPLEXITY_RULE}`)
@@ -194,7 +195,8 @@ function lineCount(text) {
 function lineCountAt(base, file) {
   try {
     return lineCount(git('show', `${base}:${file}`));
-  } catch {
+  } catch (error) {
+    if (error?.status !== 128) throw error; // git's own "not in the base"
     return 0;
   }
 }

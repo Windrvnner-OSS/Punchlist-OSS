@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect } from 'vitest';
 // @ts-expect-error The production CLI builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
+import { noted } from '../../src/ports/errorNotes';
 
 type Provider = 'claude' | 'bedrock' | 'vertex' | 'chatgpt';
 type Run = (argv: string[], input?: string) => Promise<string>;
@@ -84,13 +85,15 @@ function serverFor(local: () => string, provider: Provider, serve: Serve, failur
 async function endHost(pid: number) {
   try {
     process.kill(pid);
-  } catch {
-    return; // The host has already stopped.
+  } catch (error) {
+    noted(error, 'the host has already stopped');
+    return;
   }
   for (let waited = 0; waited < 10_000; waited += 50) {
     try {
       process.kill(pid, 0);
-    } catch {
+    } catch (error) {
+      noted(error, 'the host has now stopped');
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -139,9 +142,17 @@ export async function providerProof(
     };
     await work({ run, home, invoke });
     expect(failures).toEqual([]);
-    expect(await readFile(blocked, 'utf8').catch(() => '')).toBe('');
+    expect(
+      await readFile(blocked, 'utf8').catch((error) => {
+        noted(error, 'reading a file a test checks');
+        return '';
+      }),
+    ).toBe('');
   } finally {
-    const pids = await readFile(path.join(home, 'pids'), 'utf8').catch(() => '');
+    const pids = await readFile(path.join(home, 'pids'), 'utf8').catch((error) => {
+      noted(error, 'reading a file a test checks');
+      return '';
+    });
     for (const pid of pids.trim().split(/\s+/).filter(Boolean)) {
       await endHost(Number(pid));
     }

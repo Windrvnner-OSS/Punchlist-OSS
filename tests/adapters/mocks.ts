@@ -15,6 +15,7 @@ import { mockProgress } from './mockProgress';
 import { mockSheetPage } from './mockSheetPage';
 import { mockFindingSeeds } from './mockFindingSeeds';
 import { mockTableReading, mockTextReads } from './mockListRead';
+import { noted } from '../../src/ports/errorNotes';
 
 /** A test repository with a peer-change notification hook. */
 export type Announcing = Repository & { announce(kind: RecordKind, id: string): void };
@@ -75,7 +76,8 @@ const attached = new Map<string, { dealId: string; name: string; bytes: Uint8Arr
 function attachedText(docId: string): string {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(attached.get(docId)?.bytes ?? new Uint8Array());
-  } catch {
+  } catch (error) {
+    noted(error, 'a failure this test lets happen');
     return '';
   }
 }

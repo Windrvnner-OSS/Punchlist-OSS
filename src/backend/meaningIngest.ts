@@ -1,5 +1,6 @@
 import { meaningLines, meaningWindows } from './meaningChunks';
 import type { MeaningSearch } from './meaningSearch';
+import { noted } from '../ports/errorNotes';
 
 // Bound the number of finished Stores sent per acknowledgment (#1823).
 const BATCH_SIZE = 32;
@@ -11,7 +12,8 @@ export async function ingestMeaning(
   try {
     if (await search.needs(dealId, docId)) await search.put(dealId, docId, windowBatches(windows));
     return true;
-  } catch {
+  } catch (error) {
+    noted(error, 'indexing a document for search');
     // Word indexing remains usable. The next pass can retry the missing frame.
     return false;
   }

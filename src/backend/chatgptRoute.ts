@@ -6,8 +6,9 @@
  */
 import { SERVICE } from '../control';
 import { tooLong } from './limits';
-import { busy, credentialRefused, readTextKeepingDenial, requestAborted } from './requestRetry';
+import { busy, credentialRefused, dropBody, readTextKeepingDenial, requestAborted } from './requestRetry';
 import type { ReportUse, TokenUse } from './service';
+import { expected } from '../domain/errors';
 
 /** fields the plan route refuses, so none is sent */
 const REFUSED_FIELDS = [
@@ -76,7 +77,7 @@ async function planFailure(response: Response, signal: AbortSignal): Promise<Pla
   // Sign-in and busy failures stay with the connector. Other 4xx failures keep only neutral details.
   const { status } = response;
   if (status < 400 || status >= 500 || credentialRefused(status) || busy(status)) return undefined;
-  void response.body?.cancel().catch(() => undefined);
+  dropBody(response);
   const message = (code && STOPS[code]) || 'this request was refused';
   const text = JSON.stringify({ error: { message, code, param: fieldOf(body) } });
   return { kind: 'reply', reply: { ok: false, status: response.status, text } };
@@ -87,14 +88,14 @@ function fieldOf(body: string): string | undefined {
   try {
     const param = (JSON.parse(body) as { error?: { param?: unknown } }).error?.param;
     return typeof param === 'string' && /^[\w.[\]-]{1,100}$/.test(param) ? param : undefined;
-  } catch { return undefined; }
+  } catch (error) { expected(error, SyntaxError); return undefined; }
 }
 
 function errorCode(body: string): string | undefined {
   try {
     const code = (JSON.parse(body) as { error?: { code?: unknown } }).error?.code;
     return typeof code === 'string' ? code : undefined;
-  } catch { return undefined; }
+  } catch (error) { expected(error, SyntaxError); return undefined; }
 }
 
 type StreamUsage = {
@@ -113,7 +114,7 @@ function endingUsage(stream: string): TokenUse | undefined {
         const cacheRead = typeof cached === 'number' ? { cacheRead: cached } : {};
         return { input: usage.input_tokens, output: usage.output_tokens, ...cacheRead };
       }
-    } catch { /* a line cut short is not an ending */ }
+    } catch (error) { expected(error, SyntaxError); /* a line cut short is not an ending */ }
   }
   return undefined;
 }
@@ -136,7 +137,7 @@ function finalResponse(stream: string): string | undefined {
       if (event.type === 'response.output_item.done' && event.item) finished.push(event.item);
       const status = event.type && endings[event.type];
       if (status && event.response) return ending(event.response, status, finished);
-    } catch { /* a line cut short is not an ending */ }
+    } catch (error) { expected(error, SyntaxError); /* a line cut short is not an ending */ }
   }
   return undefined;
 }

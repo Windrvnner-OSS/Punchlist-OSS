@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { expected } from '../domain/errors';
 
 const MAGIC = Buffer.from('Punchlist meaning\x00');
 const DIGEST_BYTES = 16;
@@ -57,7 +58,8 @@ function parseHeader(metadata: Buffer): Header | undefined {
       if (header.kind === 'batch') return header;
       if (header.kind === 'commit' && Number.isSafeInteger(header.parts) && (header.parts ?? -1) >= 0) return header;
     }
-  } catch {
+  } catch (error) {
+    expected(error, SyntaxError);
     // A malformed record is missing. Continue at the next verified frame.
   }
 }

@@ -5,8 +5,8 @@ import { ok, resultValue, type Failure, type Result } from '../domain/result';
 import type { Repository } from '../ports';
 
 export class UnreadCheckRecords extends Error {
-  constructor(readonly refusal: Failure) {
-    super(refusal.message);
+  constructor(readonly refusal: Failure, options?: ErrorOptions) {
+    super(refusal.message, options);
   }
 }
 export function checkedRecords<T>(result: Result<T>): T {

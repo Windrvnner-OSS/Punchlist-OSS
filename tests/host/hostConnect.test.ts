@@ -21,6 +21,7 @@ import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
 import { rawPublicHello, waitForQuietPublicPeerToClose } from './publicHelloFixture';
 
 import { processTimeout } from './hostLifecycleHarness';
+import { noted } from '../../src/ports/errorNotes';
 
 test('checks outside access as a rebuild-time Boolean', () => {
   expect(control.host.outsideAccess).toBe(false);
@@ -207,7 +208,7 @@ test.each([
       epoch: 'epoch',
       proof: 'ab'.repeat(32),
     } as const;
-    void writeFrame(peer, hello).catch(() => peer.destroy());
+    void writeFrame(peer, hello).catch((error) => { noted(error, 'a frame to a peer'); peer.destroy(); });
   });
   try {
     const refused = await enabled(install);

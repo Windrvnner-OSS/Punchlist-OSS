@@ -1,6 +1,7 @@
 /** A folder on disk. An append is forced to the disk before it returns, so a line the app was told is saved is saved. */
 import fs from 'node:fs'; import path from 'node:path';
 import type { LockableFolder } from './folder';
+import { notedUnless } from '../ports/errorNotes';
 import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
 
 /**
@@ -105,7 +106,8 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
     },
     move: (from, to) => whenFree(from, budget(from), () => fs.renameSync(at(from), at(to))),
     list: () => fs.readdirSync(dir),
-    size: (name) => { try { return fs.statSync(at(name)).size; } catch { return -1; } },
+    size: (name) => { try { return fs.statSync(at(name)).size; }
+    catch (error) { notedUnless(error, 'measuring a file', 'ENOENT'); return -1; } },
     read: (name) => { try { return fs.readFileSync(at(name), 'utf8'); } catch (e: any) { if (e?.code === 'ENOENT') return null; throw e; } },
     // only the opening is tried again: a write that fails part way may have left part of the line, which the caller deals with
     append: (name, text) => {

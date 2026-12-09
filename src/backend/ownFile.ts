@@ -7,6 +7,7 @@
  * the two agree. The change files (`logRepository.ts`) and conversations (`conversationLog.ts`) are kept the same way.
  */
 import type { Folder } from './logRepository';
+import { noted } from '../ports/errorNotes';
 
 /**
  * The lines of `text` from `from` on that have their line end, without empty ones: a last line with none is still being
@@ -57,7 +58,11 @@ export function appendLocal(local: Folder, name: string, text: string) {
   catch (error) {
     const failed = failedAppends.get(local) ?? new Map<string, number>();
     failedAppends.set(local, failed.set(name, before));
-    try { takeBackFailed(local, name); } catch { /* cut off before the next append or heal of this file */ }
+    try {
+      takeBackFailed(local, name);
+    } catch (error) {
+      noted(error, 'taking back a failed append'); /* cut off before the next append or heal of this file */
+    }
     throw error;
   }
 }
@@ -69,7 +74,7 @@ function sizeBefore(local: Folder, name: string) {
   try {
     const text = local.read(name);
     return text === null ? 0 : new TextEncoder().encode(text).length;
-  } catch { return -1; }
+  } catch (error) { noted(error, 'measuring a local file'); return -1; }
 }
 
 /** Make the local copy end where its last whole line ends. Throws when a failed append cannot be taken back. */
@@ -80,7 +85,12 @@ function mendLocal(local: Folder, name: string) {
   // a run that stopped part way through an append (a crash, a power cut) may have left the start of a line
   let text: string;
   try { text = local.read(name) ?? ''; }
-  catch { return; }                 // a file held for a moment: the append goes ahead, and its end is checked next time
+
+  catch (error) {
+    // a file held for a moment: the append goes ahead, and its end is checked next time
+    noted(error, 'reading the local file');
+    return;
+  }
   // a part line found here is cut off before anything is added, or nothing is (this throws when it cannot be cut)
   if (!text.endsWith('\n') && text) local.write(name, text.slice(0, text.lastIndexOf('\n') + 1));
   checkedEnds.set(local, checked.add(name));
@@ -120,9 +130,19 @@ function takeBackFailed(local: Folder, name: string) {
 export function shareOwn(shared: Pick<Folder, 'append'> & Partial<Pick<Folder, 'read'>>, local: Folder, name: string, text: string, landed = false) {
   try { shared.append(name, text); }
   catch (e) {
-    if (landed) { let there: string | null = null; try { there = shared.read?.(name) ?? null; } catch { /* not known: treated as not written */ } if (there?.endsWith(text)) return; }
+    if (landed) { let there: string | null = null; try { there = shared.read?.(name) ?? null; }
+    catch (error) {
+        noted(error, 'reading the shared file'); // not known: treated as not written
+      }
+      if (there?.endsWith(text)) return;
+    }
     // not shared: taken back out of the local copy, or it would be put back later as something the person was told had failed
-    try { const mine = local.read(name) ?? ''; if (mine.endsWith(text)) local.write(name, mine.slice(0, mine.length - text.length)); } catch { /* the next heal compares the two */ }
+    try {
+      const mine = local.read(name) ?? '';
+      if (mine.endsWith(text)) local.write(name, mine.slice(0, mine.length - text.length));
+    } catch (error) {
+      noted(error, 'taking back a failed append'); /* the next heal compares the two */
+    }
     throw e;
   }
 }
@@ -146,5 +166,5 @@ export function healOwn(
     const mine = wholeLines(local.read(name) ?? '');           // a last line with no end is what a failed write left
     const there = new Set(text.split('\n').filter(Boolean));
     const lost = mine.filter((l) => !there.has(l)); if (lost.length || lead) shared.append(name, lead + (lost.length ? lost.join('\n') + '\n' : ''));
-  } catch { /* tried again at the next read or write */ }
+  } catch (error) { noted(error, 'healing the shared file'); /* tried again at the next read or write */ }
 }

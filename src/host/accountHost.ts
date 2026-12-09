@@ -8,6 +8,8 @@
  */
 import type { Credential, TokenHolder } from '../backend/signInToken';
 import { control, SERVICE } from '../control';
+import { errorChainText } from '../domain/result';
+import { noted } from '../ports/errorNotes';
 import { SIGN_IN_WAIT_MS, type BrowserSignIn } from './oauth';
 
 export interface AccountHost {
@@ -48,8 +50,9 @@ function renewAt(credential: Credential, renew: () => void) {
 
 /** A renewal whose request can be sent again without asking the person to sign in (#1892). */
 export class RefreshUnavailable extends Error {
-  constructor() {
-    super('The account sign-in service could not be reached.');
+  /** `cause` is what the network or the service said, kept so the retry never hides it */
+  constructor(cause?: unknown) {
+    super('The account sign-in service could not be reached.', cause === undefined ? {} : { cause });
   }
 }
 
@@ -135,11 +138,13 @@ class Account implements AccountHost {
     if (this.attempt !== mine) return false;
     this.attempt = undefined;
     if (!credential && error instanceof RefreshUnavailable) {
+      noted(error, 'renewing the account sign-in');
       this.retryRenewal();
       return false;
     }
     if (!credential) {
-      this.failure = `Signing in to ${SERVICE} with the account did not work.`;
+      // what the provider or the network said stays in the failure; a refused request's text has no secrets in it
+      this.failure = `Signing in to ${SERVICE} with the account did not work: ${errorChainText(error)}`;
       this.holder.expectRenewal(false);
       // Release this attempt's callers, but allow a later call to ask for renewal again.
       this.holder.giveUp();

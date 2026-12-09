@@ -13,6 +13,7 @@ import type { Message } from './state';
 import type { Store } from './store';
 import { proposeQuestion } from './suggestedQuestion';
 import { answeredTexts, carriedThread } from './threads';
+import { noted } from '../ports/errorNotes';
 
 const activeAnswers = new WeakMap<Store, Map<string, Promise<Result<void>>>>();
 
@@ -36,7 +37,7 @@ export function answer(
   // (`store.detached` would drop it, `store.shared` would give it the host's): the caller hears of a pause, and
   // leaving releases the wait (decisions.md, #1739).
   const done = store.track(withStopSignal(store.stopping, async () => {
-    if (before) await before.catch(() => undefined);
+    if (before) await before.catch((error) => noted(error, 'waiting for the earlier answer'));
     queued?.leave();
     if (!live()) return ok(undefined);
     if (queued?.turn.stop) return stoppedInQueue(store, scope, messageId, queued.turn.stop.reason, model);

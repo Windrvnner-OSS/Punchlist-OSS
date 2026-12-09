@@ -42,12 +42,11 @@
   "overrides": [
     {
       "includes": [
-        "src/adapters/**",
-        "src/cli/**",
-        "src/control.ts",
-        "src/domain/**",
-        "src/ports/**",
-        "tests/domain/errorNotes.test.ts"
+        "src/**",
+        "tests/**",
+        "scripts/**",
+        "!src/host/connect.ts",
+        "!src/host/main.ts"
       ],
       "plugins": [
         "./scripts/grit/keep-the-error.grit"

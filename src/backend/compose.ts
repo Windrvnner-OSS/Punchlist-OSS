@@ -31,8 +31,9 @@ import { libreOfficeSheets } from './spreadsheets';
 import type {
   Repository, AiService, DocumentService, Session, ConversationStore, SpreadsheetCodec, QaLogFiles, FailureLog,
 } from '../ports';
-import { installErrorNotes } from '../ports/errorNotes';
+import { installErrorNotes, noted } from '../ports/errorNotes';
 import { errorNotesTo } from './errorNotesToLog';
+import { reportWorkingFilesTo } from './temporaryFile.mjs';
 import { nodeQaLogs } from './qaLogs';
 
 export interface BackendOptions {
@@ -144,7 +145,8 @@ export function composeBackend(o: BackendOptions): Backend {
   const clock = o.clock ?? (() => new Date().toISOString());
   const shared = nodeFolder(o.sharedPath, undefined, 'shared'), local = nodeFolder(o.localPath);
   // the shared folder as one name, however it was reached (a mapped drive, a link; Windows paths ignore case): another one has an install id of its own
-  let real = path.resolve(o.sharedPath); try { real = fs.realpathSync.native(o.sharedPath); } catch { /* not there yet: as given */ }
+  let real = path.resolve(o.sharedPath); try { real = fs.realpathSync.native(o.sharedPath); }
+  catch (error) { noted(error, 'resolving the Punchlist folder'); /* not there yet: as given */ }
   const place = process.platform === 'win32' ? real.toLowerCase() : real;
   const repo = new LogRepository({ shared, local, label: o.label, user: o.user, clock, machine: o.machine, place, inTouch: o.inTouch });
   const installId = repo.id;
@@ -164,6 +166,7 @@ export function composeBackend(o: BackendOptions): Backend {
   const failures = failureLog(local);
   // an error ignored on purpose is kept in this PC's failure log
   installErrorNotes(errorNotesTo(failures));
+  reportWorkingFilesTo((error) => noted(error, 'removing a working file'));
   const docs = nodeDocuments({
     index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
     meaning, settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),

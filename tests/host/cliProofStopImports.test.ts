@@ -42,8 +42,8 @@ type Kind = Parameters<Holds['hold']>[0];
 
 /**
  * Run a command with its `kind` of model ask held, close its terminal once the ask is held, and then let the model
- * answer again. A command's own call ends with its stop. A read that every caller of the same preview shares goes on
- * for the next caller (#2009): `shared` checks that it was not ended.
+ * answer again. A command's own call ends with its stop; so does a read the command alone waits on (#2009). A read
+ * another caller still waits on goes on: `shared` checks that it was not ended.
  */
 async function interrupted(kind: Kind, shared: 'own' | 'shared', ...argv: string[]) {
   holds.hold(kind);
@@ -70,10 +70,10 @@ office('an interrupted checklist preview frees the import for the next preview',
 office('an interrupted issues list preview and import free the list for the next one', async () => {
   const { id: dealId } = done(await pc.json('add', 'deals', '--name', 'Issues List Proof', '--folders', '[]'));
   const preview = ['import', 'issues', '--preview', '--text', ISSUES, '--deal', dealId];
-  // the list's read is shared by every caller that previews it, so a caller's stop leaves it running
-  await interrupted('ISSUES', 'shared', ...preview);
+  // the list's read ends when its only caller stops
+  await interrupted('ISSUES', 'own', ...preview);
   // its points are then sorted into workstreams, in the same shared read
-  await interrupted('POINTS', 'shared', ...preview);
+  await interrupted('POINTS', 'own', ...preview);
   const previewed = done(await pc.json(...preview));
   expect(previewed.items).toHaveLength(2);
   // bringing the points in makes no model call here, so there is nothing to hold; it works after the stops
@@ -82,9 +82,9 @@ office('an interrupted issues list preview and import free the list for the next
   await noFailures(pc);
 }, processTimeout * 2);
 
-office('an interrupted unresolved preview leaves its wording for the next preview and retry', async () => {
-  // the points' wording is shared by every caller, and kept for the next one
-  await interrupted('UNRESOLVED', 'shared', 'add', 'unresolved', '--preview', '--deal', '1');
+office('an interrupted unresolved preview frees its wording for the next preview and retry', async () => {
+  // the points' wording ends with its only caller, and the next preview phrases it again
+  await interrupted('UNRESOLVED', 'own', 'add', 'unresolved', '--preview', '--deal', '1');
   const unresolved = done(await pc.json('add', 'unresolved', '--preview', '--deal', '1'));
   expect(unresolved.points.map((point: { kind: string }) => point.kind)).toEqual(['finding', 'gap']);
   const retry = ['retry', 'unresolved', '--points', JSON.stringify([unresolved.points[0]]),

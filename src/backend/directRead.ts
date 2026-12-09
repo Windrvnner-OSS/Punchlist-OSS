@@ -3,6 +3,7 @@ import { OfficeAnnotationReadError, officeText } from './officeText';
 import { UnzipTooLarge } from './zipParts';
 import { topWords } from './words';
 import { countWords, type WordIndex } from './wordIndex';
+import { noted } from '../ports/errorNotes';
 
 /** the parts of a file read that reading a Word or PowerPoint file straight from the file fills in */
 export interface DirectRead {
@@ -36,7 +37,10 @@ export function readDirect(
     return true;
   } catch (error) {
     // The PDF fallback cannot recover Office annotations (#1780, #1784, #1786).
-    if (!(error instanceof UnzipTooLarge || error instanceof OfficeAnnotationReadError)) return false;
+    if (!(error instanceof UnzipTooLarge || error instanceof OfficeAnnotationReadError)) {
+      noted(error, 'reading the text of an Office file');
+      return false;
+    }
     fileRead.words = undefined;
     fileRead.textUnread = true;
     return true;

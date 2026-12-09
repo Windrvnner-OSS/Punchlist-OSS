@@ -1,13 +1,13 @@
 // @vitest-environment node
 import { expect, expectTypeOf, it, vi } from 'vitest';
 import { docsHash, type RLine, type RoundDef, view } from '../../src/backend/rounds';
-import { checkLines, deal, doc, itemsIn, Mem, nth, OK, setup, val } from './reviewKit';
+import { currentStopSignal } from '../../src/backend/signInToken';
+import { checkLines, deal, doc, itemsIn, Mem, OK, setup, val } from './reviewKit';
 import { realDiskWait, waitedTestTimeout } from './waits';
 
 const OFFICE = 'office';
 const PEER = 'peer';
 const SOURCE = 'r_B';
-const KEPT = 'r_A';
 const AT = '2026-11-12T09:00:00.000Z';
 const WATCH = 20;
 const LAPSE = 1000;
@@ -18,12 +18,13 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function roundLog(shared: Mem, docList: string[], item: { id: string; text: string }) {
+function roundLog(shared: Mem, docList: string[], item: { id: string; text: string }, gone?: { id: string; text: string }) {
   const docs = docsHash(docList);
   const plan = (id: string, by: string): RoundDef => ({
     id, by, kind: 'first', docs, docList,
-    sample: { percent: 10, least: 5 }, block: 1,
-    pieces: [{ key: `item:${item.id}`, text: item.text, reason: 'new', stage: 'check' }],
+    sample: { percent: 10, least: 5 }, block: gone ? 2 : 1,
+    // `gone` is an item that is no longer on the checklist, so a batch with it has an item to skip
+    pieces: [item, ...(gone ? [gone] : [])].map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' })),
   });
   const log = (): RLine[] => checkLines(shared);
   const say = (pc: string, line: Omit<RLine, 'at'>) => {
@@ -138,12 +139,12 @@ it('writes the document snapshot in new round plans', async () => {
   }
 });
 
-async function heldBatch(reply: Parameters<typeof setup>[0], openingNumber = 1) {
+async function heldBatch(reply: Parameters<typeof setup>[0], openingNumber = 1, gone?: { id: string; text: string }) {
   const shared = new Mem();
   const document = doc(1, 'Credit Agreement.pdf');
   const item = { id: 'margin', text: 'The margin is as agreed' };
   const docList = [document.docId];
-  const { log, plan, say } = roundLog(shared, docList, item);
+  const { log, plan, say } = roundLog(shared, docList, item, gone);
   const read = deferred<void>();
   const mayClaim = deferred<boolean>();
   const claimed = deferred<void>();
@@ -184,9 +185,9 @@ async function heldBatch(reply: Parameters<typeof setup>[0], openingNumber = 1) 
   return { ai, close, claimed, docList, item, log, mayClaim, mayReturn, plan, read, repo, run, say, svc, time };
 }
 
-it('drops a late merged result when the PC wakes between reading the round and claiming the batch (#823)', async () => {
+it('drops a held batch when the PC wakes between reading the round and claiming the batch (#823)', async () => {
   const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
-  const { claimed, close, docList, item, log, mayClaim, mayReturn, plan, read, run, say, time } = batch;
+  const { claimed, close, docList, item, log, mayClaim, mayReturn, read, run, say, time } = batch;
   try {
     await read.promise;
     time.now += LAPSE + 1;
@@ -195,11 +196,8 @@ it('drops a late merged result when the PC wakes between reading the round and c
     mayClaim.resolve(true);
     await claimed.promise;
 
-    say(PEER, { plan: plan(KEPT, PEER) });
-    await vi.advanceTimersByTimeAsync(WATCH);
-    expect(log().some((line) => line.member?.round === KEPT && line.pc === OFFICE)).toBe(true);
-    say(PEER, { item: item.id, result: 'ok', round: KEPT });
-    say(PEER, { done: { round: KEPT, items: [item.id], docs: docList } });
+    say(PEER, { item: item.id, result: 'ok', round: SOURCE });
+    say(PEER, { done: { round: SOURCE, items: [item.id], docs: docList } });
     await vi.advanceTimersByTimeAsync(WATCH);
 
     mayReturn.resolve();
@@ -210,207 +208,147 @@ it('drops a late merged result when the PC wakes between reading the round and c
   }
 });
 
-it('reads the revised deal and checklist when a background share resumes in the kept round', async () => {
-  const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
-  const { claimed, close, log, mayClaim, mayReturn, plan, read, repo, say, svc, time } = batch;
+it('ends the model call still out on a round when the round ends for an older one (#2009)', async () => {
+  const calls: (AbortSignal | undefined)[] = [];
+  const called = deferred<void>();
+  const answer = deferred<void>();
+  const batch = await heldBatch(async (call) => {
+    calls.push(currentStopSignal());
+    called.resolve();
+    const signal = currentStopSignal();
+    await Promise.race([answer.promise, new Promise((resolve) => signal?.addEventListener('abort', resolve))]);
+    // a cut call never answers: the service wait that saw the stop ends it
+    if (signal?.aborted) await new Promise(() => undefined);
+    return { items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) };
+  });
+  const { close, log, mayClaim, mayReturn, plan, read, say } = batch;
   try {
     await read.promise;
     mayClaim.resolve(true);
-    await claimed.promise;
-    const stored = val(await repo.get('deal', 'd1'))!;
-    const listRead = vi.spyOn(repo, 'list');
-    val(await repo.transaction({ writes: [{
-      kind: 'deal', id: 'd1', expectedRev: stored.rev,
-      data: { ...stored.envelope.data as object, memory: [{ topic: 'parties', text: '- Target: Revised party' }] },
-    }] }));
-    say(PEER, { plan: plan(KEPT, PEER) });
-    await vi.advanceTimersByTimeAsync(WATCH);
-    expect(log().some((line) => line.member?.round === KEPT && line.pc === OFFICE)).toBe(true);
-    // Drop the old batch, whose result could otherwise settle the kept round without a new read.
-    time.now += LAPSE + 1;
-    await vi.advanceTimersByTimeAsync(WATCH * 2);
     mayReturn.resolve();
-    await vi.waitFor(() => {
-      expect(svc.calls.some((call) => call.shared?.includes('- Target: Revised party'))).toBe(true);
-    }, realDiskWait);
-    expect(listRead.mock.calls.some(([kind]) => kind === 'item')).toBe(true);
+    await called.promise;
+    expect(calls[0]?.aborted).toBe(false);
+    say(PEER, { plan: plan('r_A', PEER) });
+    say(PEER, { member: { round: 'r_A', pc: PEER, epoch: 1, ok: true } });
+    await vi.advanceTimersByTimeAsync(WATCH * 3);
+    expect(log().some((line) => line.abandoned?.round === SOURCE && line.abandoned.to === 'r_A')).toBe(true);
+    expect(calls[0]?.aborted).toBe(true);
+    // the cut call is no failure of the first pass: it goes on in the older round
+    await vi.advanceTimersByTimeAsync(WATCH * 6);
+    expect(log().some((line) => line.member?.round === 'r_A' && line.pc === OFFICE)).toBe(true);
   } finally {
+    answer.resolve();
     await close();
   }
-}, waitedTestTimeout);
+});
 
-type HeldBatch = Awaited<ReturnType<typeof heldBatch>>;
-
-function finishRound({ docList, item, say }: HeldBatch, round: string) {
-  const pass = { item: item.id, result: 'ok' as const, docs: docList, round };
-  say(PEER, pass);
-  say(PEER, { done: { round, items: [item.id], docs: docList } });
-  return pass;
-}
-
-function finishChain(batch: HeldBatch) {
-  const { plan, say } = batch;
-  let target = KEPT;
-  for (let index = 51; index > 0; index--) {
-    const next = `r_0${String(index).padStart(3, '0')}`;
-    say(next, { plan: plan(next, next) });
-    say(next, { merged: { round: target, into: next, extra: [] } });
-    target = next;
-  }
-  return [finishRound(batch, target)];
-}
-
-function finishCompetingMerges(batch: HeldBatch, alternateFirst: boolean, laterCheck: boolean) {
-  const { plan, say } = batch;
-  const original = 'r_0001';
-  const alternate = 'r_0000';
-  const independent = 'r_later';
-  const alternateMerge = { merged: { round: KEPT, into: alternate, extra: [] } };
-
-  say(alternate, { opening: { id: alternate, kind: 'first', by: alternate } });
-  say(original, { plan: plan(original, original) });
-  if (laterCheck) say(PEER, { plan: { ...plan(independent, PEER), kind: 'deep' } });
-  say(alternate, { plan: plan(alternate, alternate) });
-
-  if (alternateFirst) say(alternate, alternateMerge);
-  say(original, { merged: { round: KEPT, into: original, extra: [] } });
-  const originalPass = finishRound(batch, original);
-  if (!alternateFirst) say(alternate, alternateMerge);
-  const alternatePass = finishRound(batch, alternate);
-  if (laterCheck) finishRound(batch, independent);
-  return [alternatePass, originalPass];
-}
-
-function finishWithYieldedOpening(batch: HeldBatch) {
-  const { plan, say } = batch;
-  const yielded = 'r_Z';
-  const independent = 'r_deep';
-  // These lines arrive after the office already started the batch, with their original sequence numbers.
-  say(yielded, { opening: { id: yielded, kind: 'first', by: yielded }, n: 1 });
-  say(independent, { opening: { id: independent, kind: 'deep', by: independent }, n: 2 });
-  say(independent, { plan: { ...plan(independent, independent), kind: 'deep' }, n: 3 });
-  say(yielded, { merged: { round: yielded, into: KEPT, extra: [] } });
-  finishRound(batch, KEPT);
-  finishRound(batch, independent);
-  return [];
-}
-
-it.each([
-  { name: '51 merges', finish: finishChain, keep: true },
-  {
-    name: 'competing merge records',
-    finish: (batch: HeldBatch) => finishCompetingMerges(batch, false, false),
-    keep: true,
-  },
-  {
-    name: 'competing merges and a later check',
-    finish: (batch: HeldBatch) => finishCompetingMerges(batch, false, true),
-    keep: false,
-  },
-  {
-    name: 'reversed competing merges and a later check',
-    finish: (batch: HeldBatch) => finishCompetingMerges(batch, true, true),
-    keep: false,
-  },
-  { name: 'a yielded opening and a later check', finish: finishWithYieldedOpening, keep: false, openingNumber: 9 },
-])('decides whether to keep a held finding after $name (#1457)', async ({ finish, keep, openingNumber }) => {
-  const batch = await heldBatch((call) => ({
-    items: itemsIn(call).map(({ tag }) => ({
-      id: tag, result: 'finding', title: 'Credit margin exceeds the agreed rate', workstream: 'Legal',
-      body: ['The margin is 3.25%. [1]'], next: '', sources: [{ doc: nth(call, 1), page: 1 }],
-    })),
-  }), openingNumber);
-  const { ai, close, claimed, item, log, mayClaim, mayReturn, plan, read, run, say } = batch;
+it('a first pass follows a yield another PC recorded for its round (#2009)', async () => {
+  const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
+  const { close, log, mayClaim, mayReturn, plan, read, say } = batch;
   try {
     await read.promise;
+    const OLDER = 'r_A';
+    say(PEER, { plan: plan(OLDER, PEER) });
+    say(PEER, { member: { round: OLDER, pc: PEER, epoch: 1, ok: true } });
+    // the round's starter is another PC here: it ends the round for the older one, and this PC only reads that
+    say(PEER, { abandoned: { round: SOURCE, to: OLDER } });
     mayClaim.resolve(true);
-    await claimed.promise;
-    say(PEER, { plan: plan(KEPT, PEER) });
-    await vi.advanceTimersByTimeAsync(WATCH);
-    expect(log().some((line) => line.member?.round === KEPT && line.pc === OFFICE)).toBe(true);
-
-    const passes = finish(batch);
-    await vi.advanceTimersByTimeAsync(WATCH);
-
     mayReturn.resolve();
-    val(await run);
-    const wroteFinding = log().some((line) => line.pc === OFFICE && line.item === item.id && line.result === 'finding');
-    expect(wroteFinding).toBe(keep);
-    if (keep) {
-      for (const pass of passes) say(PEER, pass);
-    }
-    expect(val(await ai.checklist('d1')).find((row) => row.id === item.id)?.result)
-      .toBe(keep ? 'finding' : 'satisfied');
+    await vi.advanceTimersByTimeAsync(WATCH * 6);
+    expect(log().some((line) => line.member?.round === OLDER && line.pc === OFFICE)).toBe(true);
   } finally {
     await close();
   }
 });
 
-const damagedMerges: [string, { round: string; into: string }[]][] = [
-  ['a round merged into itself', [{ round: 'r_Q', into: 'r_Q' }]],
-  ['two rounds merged into each other', [{ round: 'r_Q', into: 'r_P' }, { round: 'r_P', into: 'r_Q' }]],
-];
+it('a chain of yields ends in the oldest live round, each step written once (#2009)', async () => {
+  const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
+  const { close, log, mayClaim, mayReturn, plan, read, say, time } = batch;
+  try {
+    await read.promise;
+    const MIDDLE = 'r_AB';
+    const OLDEST = 'r_AA';
+    say(PEER, { plan: plan(MIDDLE, PEER) });
+    say(PEER, { member: { round: MIDDLE, pc: PEER, epoch: 1, ok: true } });
+    // the middle round's one piece is claimed by its starter, so this PC watches it and does not finish it
+    say(PEER, { claim: { keys: [`${MIDDLE}:block:check:0`], pc: PEER, until: '2099-01-01T00:00:00.000Z' } });
+    await vi.advanceTimersByTimeAsync(WATCH * 3);
+    mayClaim.resolve(true);
+    mayReturn.resolve();
+    await vi.advanceTimersByTimeAsync(WATCH * 3);
+    expect(log().some((line) => line.member?.round === MIDDLE && line.pc === OFFICE)).toBe(true);
+    // the middle round's starter goes quiet; a third PC is live in an older round
+    time.now += LAPSE + 1;
+    const at = new Date(time.now).toISOString();
+    say('third', { plan: plan(OLDEST, 'third'), at } as never);
+    say('third', { member: { round: OLDEST, pc: 'third', epoch: 1, ok: true }, at } as never);
+    await vi.advanceTimersByTimeAsync(WATCH * 6);
+    const yields = log().filter((line) => line.pc === OFFICE && line.abandoned?.to);
+    expect(yields.map((line) => line.abandoned)).toEqual([
+      { round: SOURCE, to: MIDDLE },
+      { round: MIDDLE, to: OLDEST },
+    ]);
+    expect(log().some((line) => line.member?.round === OLDEST && line.pc === OFFICE)).toBe(true);
+  } finally {
+    await close();
+  }
+});
 
-/** Counts reads once armed, and fails them past a bound, so a loop over the log fails a test instead of hanging it. */
-class LoopGuard extends Mem {
-  armed = false;
-  reads = 0;
-  private count() {
-    if (this.armed && ++this.reads > 2000) throw new Error('the log was read in a loop');
+it('writes nothing for a round another PC ended while a batch was out, before the watch ran (#2009)', async () => {
+  const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
+  const { claimed, close, item, log, mayClaim, mayReturn, read, say } = batch;
+  try {
+    await read.promise;
+    mayClaim.resolve(true);
+    await claimed.promise;
+    // another PC ends the round while the batch is out; no watcher tick has run since
+    say(PEER, { abandoned: { round: SOURCE } });
+    mayReturn.resolve();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(log().filter((line) => line.pc === OFFICE && line.item === item.id && line.round === SOURCE)).toEqual([]);
+  } finally {
+    await close();
   }
-  read(name: string) {
-    this.count();
-    return super.read(name);
-  }
-  list() {
-    this.count();
-    return super.list();
-  }
-  size(name: string) {
-    this.count();
-    return super.size(name);
-  }
-}
+});
 
-it.each(damagedMerges)('a check request still returns when the log holds %s (#1457)', async (_name, merges) => {
-  const shared = new LoopGuard();
-  const document = doc(1, 'Credit Agreement.pdf');
-  const item = { id: 'margin', text: 'The margin is as agreed' };
-  const docs = docsHash([document.docId]);
-  const { log, say } = roundLog(shared, [document.docId], item);
-  const gate = deferred<void>();
-  const { ai, repo } = setup((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }),
-    { d1: [document] }, {
-      shared,
-      installId: OFFICE,
-      checklist: () => ({ broad: [item], product: [], sector: [] }),
-      now: () => Date.parse(AT),
-      wanted: async (_deal, ids) => {
-        await gate.promise;
-        const read = () => new TextEncoder().encode(document.name);
-        return ids.includes(document.docId) ? [{ ...document, read }] : [];
-      },
-    });
-  await deal(repo);
-  const plan = (id: string): RoundDef => ({
-    id, by: PEER, kind: 'quick', docs, docList: [document.docId],
-    sample: { percent: 10, least: 5 }, block: 1,
-    pieces: [{ key: `item:${item.id}`, text: item.text, reason: 'new', stage: 'check' }],
-  });
-  say(PEER, { plan: plan('r_Q') });
-  const run = ai.checkAll({ dealId: 'd1' });
-  const joined = async () => {
-    while (!log().some((line) => line.member?.round === 'r_Q' && line.pc === OFFICE)) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-  };
-  await joined();
-  say(PEER, { plan: plan('r_P') });
-  for (const merged of merges) say(PEER, { merged: { ...merged, extra: [] } });
-  shared.armed = true;
-  gate.resolve();
-  // a loop in the log must not keep the request waiting for ever
-  await run.catch(() => undefined);
-  expect(shared.reads).toBeLessThan(2000);
-  await ai.close();
-}, 15000);
+it('writes nothing for a round another PC ended during the model call, in a batch that skips a removed item (#2009)', async () => {
+  const gone = { id: 'removed', text: 'An item taken off the checklist' };
+  const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }), 1, gone);
+  const { claimed, close, item, log, mayClaim, mayReturn, read, say } = batch;
+  try {
+    await read.promise;
+    mayClaim.resolve(true);
+    await claimed.promise;
+    // the round ends while the model call is out: the skipped line must not have spent the batch's read of the log
+    say(PEER, { abandoned: { round: SOURCE } });
+    mayReturn.resolve();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(log().filter((line) => line.pc === OFFICE && line.item === item.id && line.round === SOURCE)).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+it('ends its round for an older round of the same kind; the first pass goes on there (#2009)', async () => {
+  const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
+  const { close, log, plan, read, say } = batch;
+  try {
+    await read.promise;
+    const OLDER = 'r_A';
+    say(PEER, { plan: plan(OLDER, PEER) });
+    say(PEER, { member: { round: OLDER, pc: PEER, epoch: 1, ok: true } });
+    await vi.advanceTimersByTimeAsync(WATCH * 3);
+    const lines = log();
+    const yieldAt = lines.findIndex((line) => line.abandoned?.round === SOURCE);
+    expect(lines[yieldAt]?.abandoned).toEqual({ round: SOURCE, to: OLDER });
+    // nothing of the ended round is written after it: no member line for it follows
+    expect(lines.slice(yieldAt + 1).some((line) => line.member?.round === SOURCE && line.pc === OFFICE)).toBe(false);
+    // the batch it had out ended with the round, and its first pass goes on in the older round as a member
+    batch.mayClaim.resolve(true);
+    batch.mayReturn.resolve();
+    await vi.advanceTimersByTimeAsync(WATCH * 3);
+    expect(log().some((line) => line.member?.round === OLDER && line.pc === OFFICE)).toBe(true);
+  } finally {
+    await close();
+  }
+});

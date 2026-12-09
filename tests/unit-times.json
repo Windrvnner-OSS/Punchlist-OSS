@@ -104,7 +104,6 @@
     "tests/e2e/data-room-shut-first.test.ts": 26934,
     "tests/e2e/data-room-shut.test.ts": 15249,
     "tests/e2e/newDocuments.test.ts": 15405,
-    "tests/e2e/split-merge.test.ts": 113125,
     "tests/e2e/split.test.ts": 138572,
     "tests/e2e/together.test.ts": 10544,
     "tests/host/chatgptHostSignIn.test.ts": 2829,

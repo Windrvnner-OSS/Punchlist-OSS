@@ -329,17 +329,22 @@ stopped command's model calls end instead of running to their limit.
   stopped is not admitted: it returns that failure and starts nothing.
 - **Guarded workflows** flagged `stoppable` (`DraftAll`, `ApplyQaImport`) get the same scope: `stoppableReceipts`
   (`src/app/actionConfirmation.ts`) wraps each receipt run, and `guardHostedRequest` runs the prepare phase under it.
-- **Shared work outlives its first caller.** Background work a request starts (the folder look, automatic key
-  information, the indexing start and watcher, a check round) is created under the host's stop alone
-  (`store.detached`), so only `stop host` ends it. It runs outside the request's sign-in wait: background work never
-  waits for sign-in, so a refused or expired token fails it as the service not reached. A shared read that later
-  callers join (`previewReads`, the issues list attachment, the unresolved phrasing run) is created under the host's
-  stop alone too (`store.shared`), and only it gets a sign-in wait the host owns (`withHostSignIn`): a refused or
-  expired token still waits for its replacement, but the caller that started the read cannot end that wait by
-  leaving. That caller still gets the one pause notice. A chat answer outlives its request under the host's stop
-  too, but keeps its caller's sign-in wait. The Store tracks the work through its cleanup, so the host's drain waits
-  for it. Each caller waits with `waitUnlessStopped` on its own signal, so one caller's stop never ends another's
-  wait or the work itself. A failed shared read is dropped, never kept.
+- **Work belongs to the commands waiting on it.** Shared work (a check round on this PC, a preview read, the
+  unresolved phrasing run) is owned by the commands waiting on it (`WorkOwners`, `src/backend/workOwners.ts`). It ends
+  when the last of them is stopped, and goes on while another still waits; a caller's own stop always ends its own wait
+  at once (`waitUnlessStopped`, `untilStopped`). Finished results are kept. A check round is owned per round
+  (`checkOwnership.ts`; a round that ends for an older one drops its owners, and its commands join the older round as its owners): when its last owner is stopped, this PC's batch ends, writes `left` (and `abandoned` when no
+  other PC is in the round) and stops watching; other PCs take its pieces as for any PC that left. A command that
+  asked for a check waiting behind another round withdraws it (`unwanted`). Shared reads run through `store.shared`
+  with their owners' stop (`sharedRead.ts`); their sign-in wait is the host's, so a refused token still waits for its
+  replacement. A failed shared read is dropped, never kept.
+- **Work no command waits on is the app's.** A takeover of a round nobody is in, a check the host starts (the poll
+  check), a round that carries on by itself after its request gave up, indexing, descriptions, the owed first pass and
+  background watchers are created under the host's stop alone (`store.detached`), so only `stop host` ends them.
+  They run outside the request's sign-in wait: background work never waits for sign-in, so a refused or expired token
+  fails it as the service not reached. A chat answer outlives its request under the host's stop too, but keeps its
+  caller's sign-in wait. The issues list attachment is a file write that a stop does not touch, so it is shared under
+  the host's stop alone. The Store tracks all of it through its cleanup, so the host's drain waits for it.
 - **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
   Store, drains work or drains the backend, so a command still connected ends and the drain completes.
 
@@ -351,8 +356,9 @@ waiting for an earlier one in its chat asks no model and its reply fails for Ret
 failed, finished drafts stay, and the next run drafts the rest. `check everything` ends the caller's batch calls and
 waits, gives up its turn in the deal's lane when the stop comes first (`stoppableTurn`, `src/backend/laneTurn.ts`)
 and its wait for the deal's key-information lookup (`IndexedFirstPass`), without interrupting the work ahead or the
-lookup, releases its claims and busy state, and records no failed check; the background round carries on by itself and
-only `stop host` ends it. `index deal` and `scan docs` end only the caller's wait; the start and the look go on.
+lookup, releases its claims and busy state, and records no failed check. When it is the last command waiting on its
+round, the stop ends the round's work and this PC leaves it (`left`, and `abandoned` when no other PC is in it); a
+round another command waits on, or the app owns, carries on. `index deal` and `scan docs` end only the caller's wait; the start and the look go on.
 
 Commands that end only on `stop host` are fire-and-forget command effects, which outlive the receipt and the caller's
 connection: `RequestDraft` (draft questions), `Reassess` and the key-information look up. An effect keeps the stop of
@@ -362,7 +368,7 @@ finding stays as it was. Only a call the stop cut counts as stopped: the connect
 for the stop marks the error (`stopCut`, `src/backend/stopCut.ts`), and the failure carries the reason `stopped`
 (`cutByStop`, `src/backend/stopped.ts`). A provider's own failure, or a service still busy after its retries, that
 lands as the stop fires has no mark and is kept and logged as any other. The same rule holds wherever a failure might be the stop's (`endedByStop`): a suggestion check
-is marked failed, a check of everything is recorded as failed, a check share waits to be tried again, a checklist
+is marked failed, a check of everything is recorded as failed, a check share's failure is kept in the failure log, a checklist
 review keeps the failure in its preview, and an unresolved point search logs it.
 Index jobs end at a file boundary on `stop host`: the file being read finishes, earlier files stay recorded. A
 background description round also ends with the host, never with the read that queued it, and lets go of its claims
@@ -701,7 +707,7 @@ need a checklist. The first pass started by indexing waits for that lookup to en
 or finds nothing to read. If no lookup is due, the first pass starts without waiting.
 Once a lookup reads documents successfully, the deal's `keyInfoAt` marker prevents another automatic run.
 Startup picks up ready deals with documents and no marker. A failure does not change the marker, and
-`status` for the deal reports the reason. Two PCs that start before either applies can both pay to read the
+`status --deal <deal>` reports the reason. Two PCs that start before either applies can both pay to read the
 documents. Only one completed lookup is applied, so the two reads do not add duplicate lines.
 
 The first pass checks a deal's documents against the checklist once the deal's folders finish indexing. A person can ask for another check, either quick or deep. Each item comes out as satisfied, a finding (with a source that opens), a gap, or not settled, and a run never stops to ask anything (`firstPass` and `checkAll` in `src/backend/ai.ts`).
@@ -726,17 +732,15 @@ sampled item's later line replaces its pass.
 A deep check skips the look and has the standard model judge every item.
 A recheck of chosen items is a round of its own kind, `items`: its pieces are the chosen items at `check` (an item
 with a finding contributes that finding), so it skips the look and the spot check as a deep check does. It is never the
-check of everything: it serves no request and no round serves it, it never merges with another round, it writes no
+check of everything: it serves no request and no round serves it, it never ends for another round, it writes no
 full-check line, leaves out the documents of its `done` line, and `leftOf` skips it, so the last check, its date, the
 offer to check in depth and what the last check left out stay as they were. It waits behind any open round without
 leaving a `wanted` line.
-A merged check's held batch is dropped once a recheck began after that check (`recheckedSince`), so it cannot replace
-the recheck's results, even while that check is still running: its remaining results are not written, as when a later
-full check supersedes it (#795). A finding the recheck raises is set against earlier responses on its own: no
+A finding the recheck raises is set against earlier responses on its own: no
 other finding is marked and no mark owed is paid. Chosen items with nothing left to read (a deleted finding) are
 refused before any line is written.
 
-Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Two PCs that open a round of the same kind while out of sync merge them into the round with the lower id; a batch still running in the merged round writes its results for the kept round, even once that has ended, unless a later round has begun.
+Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Rounds never combine. Every look, a PC whose round has an older open round of the same kind (the lower round id, a recheck of chosen items never counting) ends its own with `abandoned` naming the older one, and the commands waiting on it join the older one as its owners; what the ended round wrote stays in the log, and a batch still out in it writes nothing more.
 
 New documents or responses go to the fast model, which says what they could change (and, for the latest drafts among
 new documents, describes them in the same reply), with the standard model confirming any doubts, before a finding is
@@ -914,7 +918,7 @@ what was being done and keeps the caught one as its `cause`, with its `code`, `s
 log, and with none installed the note is a line on stderr. `errorChainText` prints every error in the chain, and
 `failedAs` and `failedWith` use it, so a failed result carries what the service said. `scripts/grit/keep-the-error.grit`
 is a Biome plugin that fails lint on a catch that names no error or never uses it, a new error thrown from a catch
-without the caught one as its cause, and a `.catch` that ignores its error. `biome.json` turns it on per folder.
+without the caught one as its cause, and a `.catch` that ignores its error. `biome.json` turns it on for `src`, `tests` and `scripts`, apart from the files listed there that wait on other work.
 
 ## The command line
 

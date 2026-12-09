@@ -1,4 +1,24 @@
+import { chained } from '../domain/errors';
+import { errorChainText } from '../domain/result';
+import { noted } from '../ports/errorNotes';
 import { doubled } from './retry';
+
+/**
+ * A service that could not be reached, or stopped answering: it says so with `code: 'unreachable'` and keeps what the
+ * network said as its cause. Node's fetch fails with "fetch failed" and the real code (ECONNREFUSED, ENOTFOUND, a TLS
+ * fault) only in the cause, so the cause must stay on the error.
+ */
+export const unreachableError = (message: string, cause?: unknown): Error =>
+  Object.assign(cause === undefined ? new Error(message) : chained(message, cause), { code: 'unreachable' as const });
+
+/**
+ * Let go of a reply's body that is not read. A body whose read already failed was reported there, so it is left
+ * alone; any failure to cancel an unread body is recorded.
+ */
+export function dropBody(reply: Response): void {
+  if (reply.bodyUsed) return;
+  reply.body?.cancel().catch((error: unknown) => noted(error, 'canceling a reply body'));
+}
 
 export const REQUEST_RETRY_FIRST_MS = 1000;
 export const RETRY_AFTER_MAX_MS = 60_000;
@@ -27,10 +47,13 @@ export async function readTextKeepingDenial(reply: Response): Promise<string> {
   try {
     return await reply.text();
   } catch (error) {
-    if (permissionDenied(reply.status)) return '';
+    if (permissionDenied(reply.status)) return unreadBody(error);
     throw error;
   }
 }
+
+/** What stands in a refusal's text when its body could not be read: the reason, so the error still carries it. */
+export const unreadBody = (error: unknown): string => `(the reply could not be read: ${errorChainText(error)})`;
 
 type RequestFailure = { name?: unknown; code?: unknown; cause?: unknown };
 

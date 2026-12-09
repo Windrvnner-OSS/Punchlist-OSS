@@ -8,6 +8,7 @@ import { meaningSession, type MeaningCoverage, type MeaningEncoder, type Meaning
 import { serialQueue, type MeaningSearch } from './meaningSearch';
 import type { RetryOptions } from './retry';
 import { nodeFolder } from './nodeFolder';
+import { noted } from '../ports/errorNotes';
 
 const MEANING_MANIFEST_VERSION = 1;
 
@@ -36,7 +37,8 @@ function readManifest(folder: ReturnType<typeof nodeFolder>, dealId: string): Ma
     if (manifest?.version !== MEANING_MANIFEST_VERSION || !isModel(manifest.model)) return;
     if (manifest.superseded === undefined ||
       (isModel(manifest.superseded) && manifest.superseded !== manifest.model)) return manifest;
-  } catch {
+  } catch (error) {
+    noted(error, 'reading the search manifest');
     // Recover a published generation from its verified seal when the manifest cannot be read.
   }
 }
@@ -86,7 +88,7 @@ class LocalMeaningIndex implements MeaningSearch {
       if (--this.activity === 0 && !this.closing) {
         this.idle = setTimeout(() => {
           // A later operation or close retries encoder disposal if the idle cleanup failed.
-          void this.releaseIdle().catch(() => {});
+          void this.releaseIdle().catch((error) => noted(error, 'releasing the idle search index'));
         }, this.options.idleMs ?? 60_000);
         this.idle.unref();
       }
@@ -126,7 +128,8 @@ class LocalMeaningIndex implements MeaningSearch {
       this.files.delete(name);
       this.saveManifest(dealId, active);
       return active;
-    } catch {
+    } catch (error) {
+      noted(error, 'removing a retired index file');
       // A held file must not prevent reads of the published generation. Retry from the persisted marker.
       return manifest;
     }
@@ -151,7 +154,8 @@ class LocalMeaningIndex implements MeaningSearch {
     const recovered = { version: MEANING_MANIFEST_VERSION, model, superseded } as const;
     try {
       this.saveManifest(dealId, recovered);
-    } catch {
+    } catch (error) {
+      noted(error, 'saving the recovered manifest');
       // The verified generation can still serve if the manifest cannot be rewritten yet.
     }
     return this.retire(dealId, recovered);
@@ -294,7 +298,8 @@ class LocalMeaningIndex implements MeaningSearch {
     try {
       const current = readManifest(this.folder, dealId);
       if (current?.superseded && fileName(dealId, current.superseded) === name) await this.retire(dealId, current);
-    } catch {
+    } catch (error) {
+      noted(error, 'retiring a pinned index file');
       // The pinned result is already settled. A later operation can retry retirement from the manifest.
     }
   }

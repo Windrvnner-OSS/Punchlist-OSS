@@ -67,6 +67,8 @@ import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
+import { noted, notedUnless } from '../ports/errorNotes';
+import { whenSettled } from '../domain/errors';
 
 /**
  * What is kept about a document. `pages` is set for everything shown as pages, and `via` names the converter that made
@@ -396,8 +398,8 @@ export function nodeDocuments(o: DocumentsOptions) {
   const readsEmpty = (p: string) => {
     let dir: fs.Dir | undefined;
     try { dir = fs.opendirSync(p); for (let e = dir.readSync(); e; e = dir.readSync()) if (!idle(p, e.name)) return false; return true; }
-    catch { return false; }
-    finally { try { dir?.closeSync(); } catch { /* already closed */ } }
+    catch (error) { noted(error, 'reading a folder'); return false; }
+    finally { try { dir?.closeSync(); } catch (error) { noted(error, 'closing a folder'); /* already closed */ } }
   };
   /** whether a deal has documents recorded in one of its folders: only then can that folder reading as empty hold any back */
   const holds = (dealId: string, folder: string) => { for (const d of records(dealId).values()) if (d.folder === folder) return true; return false; };
@@ -414,14 +416,27 @@ export function nodeDocuments(o: DocumentsOptions) {
   const open: string[] = [];                                    // converted PDFs a person has opened, oldest first
   // the converter works on one file at a time: a second conversion asked for meanwhile (a document opened while indexing runs) waits its turn
   let converting: Promise<unknown> = Promise.resolve();
-  const oneConversion = <T>(fn: () => Promise<T>): Promise<T> => { const p = converting.then(fn, fn); converting = p.catch(() => undefined); return p; };
+  const oneConversion = <T>(fn: () => Promise<T>): Promise<T> => {
+    const p = converting.then(fn, fn);
+    converting = whenSettled(p);
+    return p;
+  };
   // Sweep indexing files and retained source PDFs left by the previous session.
   const inbox = o.workPath ? path.join(o.workPath, 'in') : null;
   const sourcePdfs = o.workPath ? path.join(o.workPath, 'source-pdfs') : null;
   for (const directory of [inbox, sourcePdfs]) {
     if (directory) fs.rmSync(directory, { recursive: true, force: true });
   }
-  let asked = o.atOnce; if (asked === undefined) { try { const n = JSON.parse(o.local.read('settings.json') ?? '{}').indexAtOnce; if (typeof n === 'number') asked = n; } catch { /* not set */ } }
+  let asked = o.atOnce;
+  if (asked === undefined) {
+    try {
+      const n = JSON.parse(o.local.read('settings.json') ?? '{}').indexAtOnce;
+      if (typeof n === 'number') asked = n;
+    } catch (error) {
+      noted(error, 'reading the indexing setting');
+      // not set
+    }
+  }
   const atOnce = Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
   async function asPdf(
     d: { docId: string; name: string; via?: string }, at: string, info?: ConvertInfo, retained = false,
@@ -492,13 +507,37 @@ export function nodeDocuments(o: DocumentsOptions) {
   let stoppedAt: Record<string, Record<string, DealFolder & { finished?: boolean }>> = {};   // `finished`: the run that covered this folder got to its end
   /** why a deal's last run broke, in words for a person, while this session knows it */
   const brokeWhy = new Map<string, string>();
-  try { stoppedAt = JSON.parse(o.local.read('indexing.json') ?? '{}'); } catch { /* nothing remembered */ }
-  const saveStopped = () => { try { o.local.write('indexing.json', JSON.stringify(stoppedAt)); } catch { /* only the count shown after a restart is lost */ } };
+  try {
+    stoppedAt = JSON.parse(o.local.read('indexing.json') ?? '{}');
+  } catch (error) {
+    noted(error, 'reading the stopped-indexing note');
+    // nothing remembered
+  }
+  const saveStopped = () => {
+    try {
+      o.local.write('indexing.json', JSON.stringify(stoppedAt));
+    } catch (error) {
+      noted(error, 'saving the stopped-indexing note');
+      // only the count shown after a restart is lost
+    }
+  };
   // ---- what each folder held when a run last read all of it (`listingPrint`), so that a later look can tell at once whether
   // anything was added, changed or removed since. Kept on this PC: each PC reads its own copy of the data room.
   let printed: Record<string, Record<string, string>> = {};
-  try { printed = JSON.parse(o.local.read('listings.json') ?? '{}'); } catch { /* read again in full at the next look */ }
-  const savePrinted = () => { try { o.local.write('listings.json', JSON.stringify(printed)); } catch { /* the next look reads the folder again in full */ } };
+  try {
+    printed = JSON.parse(o.local.read('listings.json') ?? '{}');
+  } catch (error) {
+    noted(error, 'reading the folder listings');
+    // read again in full at the next look
+  }
+  const savePrinted = () => {
+    try {
+      o.local.write('listings.json', JSON.stringify(printed));
+    } catch (error) {
+      noted(error, 'saving the folder listings');
+      // the next look reads the folder again in full
+    }
+  };
   /** `failed`, when given, is told the code of the error that stopped the reading */
   function hashOf(abs: string, st?: { size: number; mtimeMs: number }, failed?: { code?: string }): string | null {
     try {
@@ -735,13 +774,13 @@ export function nodeDocuments(o: DocumentsOptions) {
         docId: d.docId, hash: d.hash, size: d.size, name, folder, rel: file.rel,
         ...timesOf(file), ...fileReadingFields({ ...d, words: undefined, properties }),
       });
-    } catch { /* found all the same */ }
+    } catch (error) { noted(error, 'saying a found document'); /* found all the same */ }
   }
   function recordDeparture(dealId: string, d: DocRecord, state: ReturnType<typeof spot>, updateRecord: boolean) {
     if (!updateRecord || state !== 'left' || !seenHereAt(dealId, d.docId, d.folder, d.rel)) return;
     try {
       say(dealId, { docId: d.docId, left: { folder: d.folder, rel: d.rel } });
-    } catch { /* said at the next indexing */ }
+    } catch (error) { noted(error, 'saying a document left'); /* said at the next indexing */ }
   }
   async function locate(dealId: string, d: DocRecord, updateRecord = true): Promise<string | null> {
     const at = placeOf(dealId, d);
@@ -762,7 +801,13 @@ export function nodeDocuments(o: DocumentsOptions) {
     // it, which would list every folder and look at every file on each ask for one of its documents.
     if (shut) return null;
     // moved or renamed: look through the deal's folders for the same contents
-    let folders: string[] = []; try { folders = await o.folders(dealId); } catch { /* none to look in */ }
+    let folders: string[] = [];
+    try {
+      folders = await o.folders(dealId);
+    } catch (error) {
+      noted(error, 'listing the deal folders');
+      // none to look in
+    }
     for (const folder of folders) for (const f of await walk(localOf(dealId, folder))) {
       if (f.unreadable || f.size !== d.size || hashOf(f.abs, f) !== d.hash) continue;
       await recordMove(dealId, d, folder, f, updateRecord);
@@ -829,7 +874,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const at = insideRoot(candidate, d.rel);
       try {
         if (at !== null && fs.statSync(at).size === d.size && hashOf(at) === d.hash) matched++;
-      } catch { /* not there */ }
+      } catch (error) { noted(error, 'checking a document is still on disk'); /* not there */ }
     }
     saveHashes(true); return { folder, matched, checked: sample.length };
   }
@@ -897,7 +942,8 @@ export function nodeDocuments(o: DocumentsOptions) {
   ): Promise<void> {
     try {
       await setSheetWords(at, dealId, docId, read, index);
-    } catch {
+    } catch (error) {
+      noted(error, 'reading the words of a sheet');
       read.words = undefined;
       read.textUnread = true;
     }
@@ -952,7 +998,12 @@ export function nodeDocuments(o: DocumentsOptions) {
       + `${count(brought)} read from the data room (${size(bytes)}) in ${secs(readMs)}, ${perSecond} MB/s, `
       + `${atOnce} at a time; ${secs(workMs)} converting and reading pages, waits included, in parallel with `
       + `the reading; ${count(timing.known)} already known\n`;
-    try { o.local.write('indexing-last.txt', line); } catch { /* the times are a convenience */ }
+    try {
+      o.local.write('indexing-last.txt', line);
+    } catch (error) {
+      noted(error, 'writing the last indexing times');
+      // the times are a convenience
+    }
   }
 
   /** what reading a file gave; `stuck`: it did not turn into pages */
@@ -1067,7 +1118,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       try {
         const units = await readPages(dealId, docId, name, src, had?.via, r);
         await meaning.ingest(dealId, docId, units);
-      } catch {
+      } catch (error) {
+        noted(error, 'reading the pages of a document');
         r.stuck = true;
       }
     } else if (!paged(name) && unread) {
@@ -1168,8 +1220,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (shut.length) {
         try {
           fs.readdirSync(top);
-        } catch {
-          throw new Broken(AWAY);
+        } catch (error) {
+          throw new Broken(AWAY, { cause: error });
         }
       }
       found.push({ folder, files, shut: shut.map((x) => path.relative(top, x.dir).split(path.sep).join('/')) });
@@ -1282,7 +1334,18 @@ export function nodeDocuments(o: DocumentsOptions) {
       saveStopped();                                                         // however the run ends, where it got to is on disk
       await Promise.allSettled(coming);                                      // anything still on its way arrives before it is cleared
       if (dir) fs.rmSync(dir, { recursive: true, force: true });
-      if (inbox) { try { fs.rmdirSync(inbox); } catch { /* another deal is being indexed, or it was never made */ } }
+      if (inbox) {
+        try {
+          fs.rmdirSync(inbox);
+        } catch (error) {
+          notedUnless(
+            error,
+            'removing the inbox folder',
+            'ENOENT',
+            'ENOTEMPTY',
+          ); /* another deal is being indexed, or it was never made */
+        }
+      }
     }
     saveHashes(true);
     // what is no longer where it was seen in these folders has left that place; it may still be at another. A folder that reads as empty is taken as unreadable, not as emptied.
@@ -1405,7 +1468,10 @@ export function nodeDocuments(o: DocumentsOptions) {
         ...(shut.length ? { shut } : {}),
         ...(opened.length ? { opened } : {}),
       });
-    } catch { /* A refused note can wait for the next look; other folders may need indexing now. */ }
+    } catch (error) {
+      noted(error, 'saying a folder was read');
+      // A refused note can wait for the next look; other folders may need indexing now.
+    }
   }
   const meaning = new DocumentMeaning({
     search: o.meaning,
@@ -1553,7 +1619,8 @@ export function nodeDocuments(o: DocumentsOptions) {
   function keepAttachmentWords(writes: Parameters<WordSink['add']>[]) {
     try {
       for (const write of writes) o.index?.add(...write);
-    } catch {
+    } catch (error) {
+      noted(error, 'adding words to the index');
       // The attachment remains usable by the model, even without a local word index.
     }
   }
@@ -1631,7 +1698,13 @@ export function nodeDocuments(o: DocumentsOptions) {
       const folders = [...new Set([...Object.keys(kept), ...live.keys()])].map((p) => { const { finished: _f, ...f } = { ...kept[p], ...(live.get(p) ?? {}) } as DealFolder & { finished?: boolean }; return f; });
       if (j && !j.done) return ok({ folders, log: [...j.log], done: false });
       // a folder taken off the deal no longer holds it back: its part-way run is kept, for when it is put back
-      let on: Set<string> | null = null; try { on = new Set(await o.folders(dealId)); } catch { /* not known: every folder counts */ }
+      let on: Set<string> | null = null;
+      try {
+        on = new Set(await o.folders(dealId));
+      } catch (error) {
+        noted(error, 'listing the deal folders');
+        // not known: every folder counts
+      }
       if (Object.entries(kept).some(([p, f]) => !f.finished && (!on || on.has(p)))) return ok({ folders, log: [], done: false, stopped: true, ...(brokeWhy.has(dealId) ? { why: brokeWhy.get(dealId) } : {}) });
       return ok({ folders, log: j ? [...j.log] : [], done: true, ...(j?.timing ? { timing: { ...j.timing } } : {}) });
     }),
@@ -1759,7 +1832,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (!shown) for (const d of records(dealId).values()) {
       if (d.folder !== folder) continue;
       const at = insideRoot(candidate, d.rel);
-      try { if (at === null || fs.statSync(at).size !== d.size) return false; } catch { return false; }
+      try {
+        if (at === null || fs.statSync(at).size !== d.size) return false;
+      } catch (error) {
+        noted(error, 'checking the size of a document');
+        return false;
+      }
     }
     const m = compare(dealId, folder, candidate);
     return m.checked > 0 ? m.matched === m.checked : shown;

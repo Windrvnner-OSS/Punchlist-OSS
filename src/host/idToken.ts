@@ -4,6 +4,8 @@
  * token.
  */
 import { createPublicKey, createVerify } from 'node:crypto';
+import { chained } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 
 type Jwk = Record<string, unknown> & { kid?: string };
 
@@ -22,7 +24,7 @@ interface IdClaims { sub: string; [claim: string]: unknown }
 /** a token part as JSON; a part that is not JSON says nothing of what it held */
 function part(text: string): Record<string, unknown> {
   try { return JSON.parse(Buffer.from(text, 'base64url').toString('utf8')) as Record<string, unknown>; }
-  catch { throw new Error("The account's ID token was refused: it is not a token."); }
+  catch (error) { throw chained("The account's ID token was refused: it is not a token.", error); }
 }
 
 export async function verifyIdToken(token: string, check: IdTokenCheck): Promise<IdClaims> {
@@ -62,5 +64,9 @@ function signatureMatches(signed: string, signature: string, key: Jwk): boolean 
   try {
     return createVerify('RSA-SHA256').update(signed)
       .verify(createPublicKey({ key: key as never, format: 'jwk' }), Buffer.from(signature, 'base64url'));
-  } catch { return false; }
+  } catch (error) {
+    // a key that cannot be read cannot match; the token is refused, and why is recorded
+    noted(error, 'The ID token signature could not be checked');
+    return false;
+  }
 }

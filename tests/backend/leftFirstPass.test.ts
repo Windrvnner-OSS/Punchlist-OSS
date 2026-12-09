@@ -159,13 +159,15 @@ describe('a first pass whose PCs have all gone, with documents added since', () 
 });
 
 describe('a left round the watcher takes over, started while a stoppable request runs (#2009)', () => {
-  it('runs its model calls with no stop scope, so the stop of that request leaves it running', async () => {
+  it('runs its model calls under the round\'s own stop, so the stop of that request leaves it running', async () => {
     const items = [{ id: 'c1', text: 'The margin is as in the term sheet' }];
     const shared = new Mem();
     const d1 = doc(1, 'Credit Agreement.pdf');
     const seen: unknown[] = [];
+    const caller = new AbortController();
     const reply = (c: Call) => {
-      seen.push(currentStopSignal());
+      const stop = currentStopSignal();
+      seen.push(stop === caller.signal || stop?.aborted ? 'the request\'s stop, or ended' : 'the round\'s own');
       return allOk(c);
     };
     const recs = { d1: [] as ReturnType<typeof doc>[] };
@@ -175,11 +177,10 @@ describe('a left round the watcher takes over, started while a stoppable request
     val(await s.ai.firstPass('d1'));
     recs.d1 = [d1];
     leftFirst(shared, items, [d1.docId], []);
-    const caller = new AbortController();
     caller.abort(new Error('The connection closed'));
     withStopSignal(caller.signal, () => s.ai.watchDeals());
     await vi.waitFor(() => expect(roundsIn(shared).get(GHOST)?.end?.kind).toBe('done'), { timeout: 5000 });
     expect(seen.length).toBeGreaterThan(0);
-    expect(seen.every((signal) => signal === undefined)).toBe(true);
+    expect(seen.every((stop) => stop === 'the round\'s own')).toBe(true);
   });
 });

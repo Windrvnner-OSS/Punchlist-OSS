@@ -4,6 +4,7 @@ import path from 'node:path';
 import { BLOCK_BYTES, type Frame, readAll, scanFrames, writeAll, writeFrame } from './meaningFrames';
 import { BUSY_WAITS, nodeFolder, pause } from './nodeFolder';
 import { temporaryFileName } from './temporaryFile.mjs';
+import { noted } from '../ports/errorNotes';
 
 type Rows = { docId: string; vectors: Float32Array };
 
@@ -112,7 +113,8 @@ function compact(file: string, records: Iterable<RecordFrames>, generation: numb
   } catch (error) {
     try {
       folder.remove(temporary);
-    } catch {
+    } catch (error) {
+      noted(error, 'removing the temporary index file');
       // Keep the replacement error if the temporary file is also held.
     }
     throw error;

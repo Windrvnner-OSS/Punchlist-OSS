@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { TYPED_NAMES } from '../../../src/app/typedNames';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../../scripts/cli-build.mjs';
+import { noted } from '../../../src/ports/errorNotes';
 
 export type Run = { code: number; stdout: string; stderr: string };
 
@@ -83,10 +84,12 @@ export async function stopHostsUnder(folder: string) {
     const match = `$_.CommandLine -like '*${folder}*' -and $_.ProcessId -ne $PID`;
     const kill = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
     const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ${kill}`;
-    await execute('powershell', ['-NoProfile', '-Command', command]).catch(() => undefined);
+    await execute('powershell', ['-NoProfile', '-Command', command]).catch((error) =>
+      noted(error, 'a failure this test lets happen'),
+    );
     return;
   }
-  await execute('pkill', ['-f', folder]).catch(() => undefined);
+  await execute('pkill', ['-f', folder]).catch((error) => noted(error, 'a failure this test lets happen'));
   await waitForHostsToExit(execute, folder);
 }
 
@@ -96,12 +99,15 @@ async function waitForHostsToExit(execute: (file: string, args: string[]) => Pro
   while (Date.now() < end) {
     const running = await execute('pgrep', ['-f', folder]).then(
       () => true,
-      () => false,
+      (error) => {
+        noted(error, 'pgrep finds no host');
+        return false;
+      },
     );
     if (!running) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  await execute('pkill', ['-9', '-f', folder]).catch(() => undefined);
+  await execute('pkill', ['-9', '-f', folder]).catch((error) => noted(error, 'a failure this test lets happen'));
 }
 
 /** Run `read` until `done` accepts what it returned (the program has no wait of its own for background work). */

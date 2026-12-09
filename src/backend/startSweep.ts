@@ -4,6 +4,7 @@ import path from 'node:path';
 import { errorText } from '../domain/result';
 import type { FailureLog } from '../ports/failures';
 import { sweepLeftovers } from './leftovers';
+import { notedUnless } from '../ports/errorNotes';
 
 export interface StartSweepOptions {
   localPath: string;
@@ -27,7 +28,8 @@ export interface StartSweepOptions {
 const physical = (folder: string) => {
   try {
     return fs.realpathSync.native(folder);
-  } catch {
+  } catch (error) {
+    notedUnless(error, 'resolving a folder', 'ENOENT');
     return path.resolve(folder);
   }
 };

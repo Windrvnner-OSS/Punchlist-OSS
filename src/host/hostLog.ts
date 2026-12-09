@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { errorChainText } from '../domain/result';
+import { noted } from '../ports/errorNotes';
 import { processStartTime } from './processIdentity';
 
 interface EventLogOptions {
@@ -58,7 +59,8 @@ function recordedPid(file: string): number | null {
   try {
     const pid = (JSON.parse(first) as { pid?: unknown }).pid;
     return typeof pid === 'number' ? pid : null;
-  } catch {
+  } catch (error) {
+    noted(error, 'a host log whose first line is not a pid');
     return null;
   }
 }
@@ -70,7 +72,8 @@ function firstChunk(file: string): string {
     fd = openSync(file, 'r');
     const buffer = Buffer.alloc(512);
     return buffer.toString('utf8', 0, readSync(fd, buffer, 0, buffer.length, 0));
-  } catch {
+  } catch (error) {
+    noted(error, 'a host log whose start cannot be read');
     return '';
   } finally {
     if (fd !== undefined) closeHostLog(fd);
@@ -113,7 +116,8 @@ function describe(file: string) {
   try {
     const { size, mtimeMs } = statSync(file);
     return [{ file, size, at: mtimeMs, pid: recordedPid(file) }];
-  } catch {
+  } catch (error) {
+    noted(error, 'a host log that is gone before it is listed');
     return [];
   }
 }
@@ -122,7 +126,9 @@ function describe(file: string) {
 function remove(file: string): void {
   try {
     rmSync(file);
-  } catch { /* a later launch prunes it */ }
+  } catch (error) {
+    noted(error, 'a host log that cannot be deleted now; a later launch prunes it');
+  }
 }
 
 /** Whether a process is alive; a process this one may not signal is alive too. */
@@ -153,7 +159,9 @@ export function beginHostLog(folder: string, cap: number, startingMs: number): H
 export function closeHostLog(fd: number): void {
   try {
     closeSync(fd);
-  } catch { /* already closed */ }
+  } catch (error) {
+    noted(error, 'a host log that is already closed');
+  }
 }
 
 /** A start failure's message, with what the host wrote and where its log is (nothing is dropped). */
@@ -200,7 +208,8 @@ function liveMarks(folder: string, alive: (pid: number) => boolean): StartMark[]
   let names: string[];
   try {
     names = readdirSync(folder).filter((name) => name.startsWith(STARTING_PREFIX) && name.endsWith('.json'));
-  } catch {
+  } catch (error) {
+    noted(error, 'a folder with no start marks');
     return [];
   }
   return names.flatMap((name) => {
@@ -214,7 +223,8 @@ function liveMarks(folder: string, alive: (pid: number) => boolean): StartMark[]
       const text = readFileSync(path.join(folder, name), 'utf8');
       const marked = JSON.parse(text) as { at?: string; start?: string | null };
       return [{ pid, at: Date.parse(marked.at ?? ''), start: marked.start ?? null }];
-    } catch {
+    } catch (error) {
+      noted(error, 'a start mark that is gone or not readable');
       return [];
     }
   });

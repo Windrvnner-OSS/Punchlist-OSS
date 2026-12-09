@@ -3,6 +3,7 @@
  * the host's (`stopping`, aborted when the host stops). The Store runs its detached and shared work through these.
  */
 import { withHostSignIn, withHostStop, withoutSignInRequest, withStopSignal } from '../backend/signInToken';
+import { runAsWork } from '../backend/workOwners';
 
 /**
  * Runs background work a request starts that must outlive it (an index start or watcher, a folder look, an automatic
@@ -15,11 +16,15 @@ export function detachedRun<T>(stopping: AbortSignal | undefined, run: () => T):
 
 /**
  * Runs a shared read that later callers join (a preview read, the issues list attachment, the phrasing run) under the
- * host's stop only, and with a sign-in wait the host owns (`withHostSignIn`): a refused or expired token still waits
- * for its replacement, and the caller that started the read cannot end that wait by leaving.
+ * host's stop and the stop of the callers waiting on it (`owned`, from `WorkOwners`): it ends when the host stops, or
+ * when the last caller waiting on it is stopped. Its sign-in wait is the host's, so a refused or expired token still
+ * waits for its replacement, and a caller leaving while another waits cannot end that wait. Work no caller owns (the
+ * issues list attachment, a file write a stop does not touch) passes no `owned`.
  */
-export function sharedRun<T>(stopping: AbortSignal | undefined, run: () => T): T {
-  return withStopSignal(stopping, () => withHostSignIn(stopping, run));
+export function sharedRun<T>(stopping: AbortSignal | undefined, run: () => T, owned?: AbortSignal): T {
+  const stops = [stopping, owned].filter((stop) => stop !== undefined);
+  const stop = stops.length > 1 ? AbortSignal.any(stops) : stops[0];
+  return runAsWork(() => withStopSignal(stop, () => withHostSignIn(stop, run)));
 }
 
 /**

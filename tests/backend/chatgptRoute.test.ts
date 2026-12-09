@@ -7,6 +7,7 @@ import { planConversations } from '../../src/backend/chatgptTalk';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { planServer, type Plan } from './chatgptStandIn';
+import { errorChainText } from '../../src/domain/result';
 import { timedOutBody } from './fixtures/transportFailure';
 
 const MODELS = { fast: 'plan-small', standard: 'plan-mid', thorough: 'plan-large' };
@@ -142,8 +143,8 @@ describe('how a call to the ChatGPT account route ends', () => {
     const { server, key, s } = service([{ status: 429, error: { code: 'subscription_sharing_usage_limit_exceeded' } }]);
     const failure = await s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
     expect(failure).toMatchObject({ code: 'unreachable' });
-    expect(String((failure as Error).message)).toMatch(/usage limit/);
-    expect(String((failure as Error).message)).not.toMatch(/openai|chatgpt/i);
+    expect(errorChainText(failure)).toMatch(/usage limit/);
+    expect(errorChainText(failure)).not.toMatch(/openai|chatgpt/i);
     expect(posts(server)).toHaveLength(1);
     expect(key.signedIn()).toBe(true);
   });

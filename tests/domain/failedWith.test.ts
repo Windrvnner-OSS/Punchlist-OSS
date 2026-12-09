@@ -8,6 +8,10 @@ describe('a thrown error as a failed result', () => {
     expect(errorText('plain')).toBe('plain');
   });
 
+  it('has the fields of a thrown object that has no message', () => {
+    expect(errorText({ code: 'UND_ERR_SOCKET', detail: 1 })).toBe('{"code":"UND_ERR_SOCKET","detail":1}');
+  });
+
   it('says what was being done, then the error’s text', () => {
     expect(failedWith('The file could not be read', new Error('boom')))
       .toEqual({ ok: false, error: { kind: 'failed', message: 'The file could not be read: boom' } });

@@ -22,6 +22,7 @@
  */
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { noted } from '../../src/ports/errorNotes';
 
 export interface StandInFile {
   id: string;
@@ -195,7 +196,8 @@ function tokenExpiry(token: string) {
   if (token.split('.').length !== 3) return undefined;
   try {
     return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).exp as number | undefined;
-  } catch {
+  } catch (error) {
+    noted(error, 'a failure this test lets happen');
     return undefined;
   }
 }
@@ -249,7 +251,8 @@ async function uploadFile(s: StandIn, { req, body, reply }: Call) {
   let form: FormData;
   try {
     form = await new Request('http://x', { method: 'POST', headers, body: new Uint8Array(body) }).formData();
-  } catch {
+  } catch (error) {
+    noted(error, 'a failure this test lets happen');
     return reply.error(400, 'INVALID_MULTIPART', 'Expected a multipart form with a file.');
   }
   const f = form.get('file');
@@ -320,7 +323,8 @@ function chatBody(body: Buffer, reply: Reply) {
   let b: ChatBody;
   try {
     b = JSON.parse(body.toString());
-  } catch {
+  } catch (error) {
+    noted(error, 'a failure this test lets happen');
     return reply.error(400, 'INVALID_JSON', 'The request body is not JSON.') ?? null;
   }
   const roles = ['user', 'system', 'assistant', 'tool'];

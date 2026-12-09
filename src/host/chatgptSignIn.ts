@@ -12,11 +12,13 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Credential } from '../backend/signInToken';
 import { retrier } from '../backend/retry';
+import { unreadBody } from '../backend/requestRetry';
 import { control } from '../control';
+import { expected } from '../domain/errors';
 import { accessToken, accountAccessError } from './accessToken';
 import { RefreshUnavailable } from './accountHost';
 import {
-  authorize, exchange, nonce, refusalCode, SIGN_IN_WAIT_MS, takeTurn, type BrowserSignIn,
+  authorize, exchange, nonce, parsedReply, refusalCode, refusedRequest, SIGN_IN_WAIT_MS, takeTurn, type BrowserSignIn,
 } from './oauth';
 import { verifyIdToken } from './idToken';
 import type { ChatgptSession, SessionStore } from './chatgptSession';
@@ -97,8 +99,11 @@ async function browserSignIn(deps: ChatgptDeps, io: BrowserSignIn, session: Chat
     grant_type: 'authorization_code', client_id: clientId, code, code_verifier: verifier,
     redirect_uri: redirectUri, resource: RESOURCE,
   });
-  if (!reply.ok) throw new Error('The account sign-in refused the authorization code.');
-  const tokens = await reply.json() as Tokens;
+  const said = await reply.text();
+  if (!reply.ok) {
+    throw refusedRequest('The account sign-in refused the authorization code', reply.status, said, [code, verifier]);
+  }
+  const tokens = parsedReply<Tokens>(said, 'The account sign-in', [code, verifier]);
   const idToken = text(tokens.id_token);
   if (!idToken || !text(tokens.refresh_token)) throw new Error('The account sign-in returned no ID or refresh token.');
   if (!String(tokens.scope ?? '').split(/\s+/).includes(PLAN_SCOPE)) {
@@ -121,7 +126,7 @@ async function refresh(
   // The service wait running out is an outage to retry; only the caller leaving ends the renewal (#1739).
   const stopped = () => {
     caller.throwIfAborted();
-    if (signal.aborted) throw new RefreshUnavailable();
+    if (signal.aborted) throw new RefreshUnavailable(signal.reason);
   };
   const issuer = deps.issuer ?? ISSUER;
   const go = deps.fetch ?? fetch;
@@ -143,9 +148,9 @@ async function refresh(
       deps.store.write({ hostId: session.hostId, clientId: session.clientId });
       return undefined;
     }
-    throw new Error('The account sign-in could not be renewed.');
+    throw refusedRequest('The account sign-in could not be renewed', reply.status, body, [session.refreshToken!]);
   }
-  const tokens = JSON.parse(body) as Tokens;
+  const tokens = parsedReply<Tokens>(body, 'The account sign-in', [session.refreshToken]);
   // The old refresh token is spent. Save its replacement even if this attempt has been cancelled.
   deps.store.write({ ...session, refreshToken: text(tokens.refresh_token) ?? session.refreshToken });
   stopped();
@@ -162,14 +167,17 @@ async function refreshExchange(
   try {
     // Do not follow redirects or mistake their status for a network rejection.
     const reply = await exchange(go, url, either, form, 'manual')
-      .catch(() => { throw new RefreshUnavailable(); });
+      .catch((error: unknown) => { throw new RefreshUnavailable(error); });
     if (reply.status >= 500 && reply.status < 600) {
-      void reply.body?.cancel().catch(() => undefined);
-      throw new RefreshUnavailable();
+      // an outage's own words (its code and explanation) are kept for the failure log
+      const outage = await reply.text().catch((error: unknown) => unreadBody(error));
+      const secrets = [form.refresh_token];
+      const answered = refusedRequest('The account sign-in service answered', reply.status, outage, secrets);
+      throw new RefreshUnavailable(answered);
     }
-    const body = await reply.text().catch(() => {
-      if (reply.ok) throw new RefreshUnavailable();
-      return '';
+    const body = await reply.text().catch((error: unknown) => {
+      if (reply.ok) throw new RefreshUnavailable(error);
+      return unreadBody(error);
     });
     return { reply, body };
   } finally {
@@ -178,7 +186,13 @@ async function refreshExchange(
 }
 
 function readRefusal(body: string): unknown {
-  try { return JSON.parse(body) as unknown; } catch { return undefined; }
+  try {
+    return JSON.parse(body) as unknown;
+  } catch (error) {
+    // a refusal that is not JSON has no code; its text is kept in the error
+    expected(error, SyntaxError);
+    return undefined;
+  }
 }
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);

@@ -22,6 +22,7 @@ import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
 import { missingCopiedFact } from '../domain/suggestionPair';
 import { suggestionLog, type SuggestionLine } from './conversationLogSuggestions';
 import { appendOwn, healOwn, holdsFailedAppend, readOwn, wholeLines } from './ownFile';
+import { noted } from '../ports/errorNotes';
 
 interface ConversationLogOptions {
   shared: Folder; local: Folder;
@@ -74,7 +75,8 @@ function parse(text: string): Line[] {
     try {
       const line = parseLine(raw);
       if (line) out.push(line);
-    } catch {
+    } catch (error) {
+      noted(error, 'reading a conversation line');
       // A damaged line does not cost the others in its file.
     }
   }
@@ -131,7 +133,8 @@ function watchLog(watchers: Set<() => void>, changed: () => boolean, pollMs: num
       timer ??= setInterval(() => {
         try {
           if (changed()) for (const notify of watchers) notify();
-        } catch {
+        } catch (error) {
+          noted(error, 'checking the conversation files');
           // Look again at the next tick.
         }
       }, pollMs);
@@ -162,14 +165,16 @@ function readPeers(shared: Folder, sizes: Map<string, number>, each: (line: Line
   let names: string[];
   try {
     names = shared.list();
-  } catch {
+  } catch (error) {
+    noted(error, 'listing the conversation files');
     return;
   }
   for (const name of names) {
     if (!FILE.test(name)) continue;
     try {
       readChanged(shared, sizes, name, each);
-    } catch {
+    } catch (error) {
+      noted(error, 'reading a conversation file');
       // Read this file again next time.
     }
   }

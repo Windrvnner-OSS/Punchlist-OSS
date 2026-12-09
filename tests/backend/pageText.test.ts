@@ -119,6 +119,33 @@ describe('the text of a cited page or cell', () => {
       quotes.wordText = 'document';
     }
   });
+  it('reads a document once for two sequential asks, and again after a read that failed', async () => {
+    const root = tmp();
+    const converted = put(root, 'converted.pdf', FA);
+    const doc = 'Agreement.pptx';
+    const original = put(root, doc, 'original file');
+    let conversions = 0;
+    let fails = false;
+    const read = pageTextReader({
+      record: (_dealId, docId) => ({ docId, name: doc }),
+      locate: async () => original,
+      paged: () => true,
+      pdfOf: async () => {
+        conversions++;
+        if (fails) throw new Error('conversion failed');
+        return converted;
+      },
+      discard: () => {},
+      sheetsOf: async () => [],
+    });
+    await read('d1', doc, 'p. 2');
+    await read('d1', doc, 'p. 2');
+    expect(conversions).toBe(1);
+    fails = true;
+    await expect(read('d1', 'Other.pptx', 'p. 1')).rejects.toThrow('conversion failed');
+    await expect(read('d1', 'Other.pptx', 'p. 1')).rejects.toThrow('conversion failed');
+    expect(conversions).toBe(3);
+  });
   it('gives a spreadsheet cell as the file shows it, whatever the case or dollar signs of the place', async () => {
     const a = await room();
     expect(await a.docs.pageText('d1', idOf(MODEL), 'Debt!B3')).toBe('3');

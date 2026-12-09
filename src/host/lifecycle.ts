@@ -10,6 +10,7 @@ import { hostFolderRequests, hostPlace, teamFolderProblem } from './hostPlace';
 import type { Install } from './install';
 import { createFolderRuntime, type FolderRuntime, type StoreServices } from './runtime';
 import { onStop } from '../backend/stopped';
+import { noted } from '../ports/errorNotes';
 
 interface HostOptions {
   install: Install;
@@ -113,7 +114,7 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
         return releasedOnClose(createFolderRuntime(folder, backend, services, time), release);
       } catch (error) {
         release();
-        await backend.close().catch(() => undefined);
+        await backend.close().catch((closeError) => noted(closeError, 'closing the backend after a failed start'));
         startupError = error;
         throw error;
       }

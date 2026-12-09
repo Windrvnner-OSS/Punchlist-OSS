@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { noted } from '../ports/errorNotes';
 
 /** The state letter and start time (clock ticks since boot) of a `/proc/<pid>/stat` line. */
 export function parseProcStat(text: string): { state: string; start: string | null } {
@@ -52,7 +53,8 @@ export function processStartTime(pid: number): string | null {
 export function isZombie(pid: number): boolean {
   try {
     return process.platform === 'linux' && linuxStat(pid)?.state === 'Z';
-  } catch {
+  } catch (error) {
+    noted(error, 'a process whose state cannot be read');
     return false;
   }
 }

@@ -27,11 +27,56 @@ export const chained = (what: string, cause: unknown): ChainedError =>
   Object.assign(new Error(what, { cause }), copiedFields(cause));
 
 /**
+ * Resolves when `promise` has settled, however it settled, and never rejects. For work that must wait for an earlier
+ * step to end: the error stays with whoever awaits that step, so it is not thrown away here.
+ */
+export const whenSettled = (promise: Promise<unknown>): Promise<void> => {
+  // the one place a rejection is dropped on purpose: whoever awaits `promise` itself still gets it. It takes the same
+  // number of ticks as `.catch(() => undefined)`, which queues and ordering code relies on.
+  const settled = (): void => undefined;
+  return promise.then(settled, settled);
+};
+
+/**
  * Returns when `error` is the kind the caller expects: its `code` is one of `kinds`, or it is an instance of a class in
  * `kinds` (for example a missing file, or a tolerated bad JSON text). Any other error is thrown again unchanged.
  */
-export function expected(error: unknown, ...kinds: Array<string | (new (...args: never[]) => Error)>): void {
+export function expected(error: unknown, ...kinds: ErrorKind[]): void {
+  if (!isKind(error, ...kinds)) throw error;
+}
+
+/** A code (such as a file error's `ENOENT`) or an error class an error can be. */
+export type ErrorKind = string | (new (...args: never[]) => Error);
+
+/** Whether `error` has one of the codes in `kinds`, or is an instance of one of the classes in `kinds`. */
+export function isKind(error: unknown, ...kinds: ErrorKind[]): boolean {
   const code = (error as { code?: unknown } | null)?.code;
-  const fits = kinds.some((kind) => (typeof kind === 'string' ? code === kind : error instanceof kind));
-  if (!fits) throw error;
+  return kinds.some((kind) => (typeof kind === 'string' ? code === kind : error instanceof kind));
+}
+
+/** What a service said, with the credential removed in case the service echoed the request back. */
+export function withoutSecrets(text: string, secrets: string[]): string {
+  // every stretch of the text that any secret covers is masked once, and stretches that run into each other are joined
+  const covered: [number, number][] = [];
+  // an empty secret covers nothing, and would otherwise match at every position. A secret also hides in the forms a
+  // request or a reply carries it in: percent-encoded (a form body) and escaped (JSON).
+  const shapes = secrets.filter(Boolean).flatMap((secret) => [
+    secret, encodeURIComponent(secret), JSON.stringify(secret).slice(1, -1),
+  ]);
+  for (const secret of new Set(shapes)) {
+    for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1)) {
+      covered.push([at, at + secret.length]);
+    }
+  }
+  covered.sort((a, b) => a[0] - b[0]);
+  let shown = '';
+  let from = 0;
+  for (const [start, end] of covered) {
+    if (start > from) shown += text.slice(from, start);
+    if (end > from) {
+      if (start >= from) shown += '***';
+      from = end;
+    }
+  }
+  return shown + text.slice(from);
 }

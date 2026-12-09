@@ -8,11 +8,12 @@
  * The time the app was last opened, and the name shown while nobody is signed in, are kept in a small local file.
  */
 import os from 'node:os';
-import { ok, fail, signedOut } from '../domain/result';
+import { ok, fail, failedAs, signedOut } from '../domain/result';
 import type { Session } from '../ports';
 import type { ModelService } from './service';
 import type { Folder } from './logRepository';
 import { SERVICE, control } from '../control';
+import { noted } from '../ports/errorNotes';
 
 const TIERS = [['fast', 'Fast'], ['standard', 'Standard'], ['thorough', 'Thorough']] as const;
 
@@ -43,7 +44,8 @@ export function nodeSession(o: {
   const read = (): { lastSeen?: string; name?: string } => {
     try {
       return JSON.parse(o.local.read('profile.json') ?? '{}');
-    } catch {
+    } catch (error) {
+      noted(error, 'reading the profile');
       return {};
     }
   };
@@ -55,7 +57,8 @@ export function nodeSession(o: {
     if (!name) {
       try {
         name = signedIn();
-      } catch {
+      } catch (error) {
+        noted(error, 'reading who is signed in');
         name = '';
       }
     }
@@ -64,7 +67,8 @@ export function nodeSession(o: {
       before = profile.lastSeen ?? now;
       try {
         o.local.write('profile.json', JSON.stringify({ ...profile, lastSeen: now }));
-      } catch {
+      } catch (error) {
+        noted(error, 'saving the last-seen date');
         // only the "since you were last here" date is lost
       }
     }
@@ -78,18 +82,39 @@ export function nodeSession(o: {
       let offered: Awaited<ReturnType<ModelService['models']>>;
       try {
         offered = await capped(o.service.models());
-      } catch {
+      } catch (error) {
         // a saved sign-in whose renewal needed a new approval ended the wait: the app opens signed out, read-only (#1739)
         if (o.signedInNow && !o.signedInNow()) return openedSignedOut();
-        if (!o.signedOut?.()) return fail({ kind: 'unreachable', message: `${SERVICE} could not be reached.` });
+        if (!o.signedOut?.()) return failedAs('unreachable', `${SERVICE} could not be reached`, error);
         return fail(signedOut('Nobody is signed in. Run punchlist login.'));
       }
       if (!offered.models.length) return fail({ kind: 'failed', message: `${SERVICE} offers no models.` });
-      let name = ''; try { name = (await capped(o.service.whoami())).name.trim(); } catch { /* the PC's own user, below */ }
-      if (!name) { try { name = signedIn(); } catch { name = ''; } }
+      let name = '';
+      try {
+        name = (await capped(o.service.whoami())).name.trim();
+      } catch (error) {
+        noted(error, 'asking who is signed in');
+        // the PC's own user, below
+      }
+      if (!name) { try { name = signedIn(); } catch (error) { noted(error, 'reading who is signed in'); name = ''; } }
       const p = read(); const now = clock();
-      if (before === null) { before = p.lastSeen ?? now; try { o.local.write('profile.json', JSON.stringify({ ...p, lastSeen: now, name })); } catch { /* only the "since you were last here" date is lost */ } }
-      else if (name && p.name !== name) { try { o.local.write('profile.json', JSON.stringify({ ...p, name })); } catch { /* only the name shown while signed out is lost */ } }
+      if (before === null) {
+        before = p.lastSeen ?? now;
+        try {
+          o.local.write('profile.json', JSON.stringify({ ...p, lastSeen: now, name }));
+        } catch (error) {
+          noted(error, 'saving the last-seen date');
+          // only the "since you were last here" date is lost
+        }
+      }
+      else if (name && p.name !== name) {
+        try {
+          o.local.write('profile.json', JSON.stringify({ ...p, name }));
+        } catch (error) {
+          noted(error, 'saving the signed-in name');
+          // only the name shown while signed out is lost
+        }
+      }
       // one entry per tier turned on, by the tier's name; two tiers on the same model are one entry, under the first
       const models: { id: string; name: string }[] = [];
       for (const [tier, label] of TIERS) if ((o.picker ?? control.picker)[tier] && !models.some((m) => m.id === offered[tier])) models.push({ id: offered[tier], name: label });

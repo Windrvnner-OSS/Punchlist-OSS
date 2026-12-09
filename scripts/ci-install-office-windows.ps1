@@ -8,9 +8,13 @@ $soffice = Join-Path $program 'soffice.exe'
 $attempts = 5
 $retrySeconds = if ($env:PUNCHLIST_INSTALL_RETRY_SECONDS) { [int]$env:PUNCHLIST_INSTALL_RETRY_SECONDS } else { 20 }
 
+# A normal install takes under three minutes. Chocolatey's own limit is 45 minutes, longer than the job's 30, so one
+# hung download would end the job before any retry ran: each attempt is cut off after four minutes instead.
+$attemptSeconds = 240
+
 # Chocolatey can report success after a package feed error without installing anything (#1027).
 for ($attempt = 1; $attempt -le $attempts; $attempt++) {
-    choco install libreoffice-fresh --no-progress -y
+    choco install libreoffice-fresh --no-progress -y --execution-timeout $attemptSeconds
     $installExitCode = $LASTEXITCODE
     if ($installExitCode -eq 0 -and (Test-Path -LiteralPath $soffice -PathType Leaf)) {
         Add-Content -LiteralPath $env:GITHUB_PATH -Value $program -Encoding utf8

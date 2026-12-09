@@ -290,6 +290,8 @@ async function main() {
   const teardown = hostTeardown({
     host, owner, peers, replies,
     stopSocket: stop.socket,
+    holds: stop.holds,
+    destroyHeld: stop.destroyHeld,
     finishStop: stop.finish,
     refuseNewPeers: () => { accept = rejectPeer; },
     // A renewal already sent finishes and saves its token before ownership passes to the next host.

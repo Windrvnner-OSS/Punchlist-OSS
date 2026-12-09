@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Ending a process the launcher did not fork, as the next launcher ends a host whose start never finished.
+import { noted } from '../../src/ports/errorNotes';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { expect, it, vi } from 'vitest';
@@ -9,7 +10,8 @@ const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
+  } catch (error) {
+    noted(error, 'the process is gone');
     return false;
   }
 };

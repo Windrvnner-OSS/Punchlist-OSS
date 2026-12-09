@@ -12,6 +12,10 @@ interface TeardownParts {
   replies: Set<Promise<void>>;
   /** The connection that asked `stop host`, if one did, which is answered last. */
   stopSocket: () => Duplex | undefined;
+  /** A peer that asked to stop the host, kept until the endpoint is released. */
+  holds: (peer: Duplex) => boolean;
+  /** Ends the stopping peers when the shutdown failed, so none waits for an answer that will not come. */
+  destroyHeld: () => void;
   finishStop: (result: Result<void>) => Promise<void>;
   /** Stop letting new connections in. */
   refuseNewPeers: () => void;
@@ -41,11 +45,11 @@ export function hostTeardown(parts: TeardownParts): Teardown {
     parts.refuseNewPeers();
     // #1739: Shutdown must not signal caller loss to a request that the host is still draining.
     for (const peer of peers) {
-      if (peer !== stopSocket()) peer.destroy();
+      if (!parts.holds(peer)) peer.destroy();
     }
     step('releasing the endpoint');
     await owner.close(() => parts.finishStop(drained)).catch((error) => {
-      stopSocket()?.destroy();
+      parts.destroyHeld();
       throw error;
     });
     resultValue(drained);

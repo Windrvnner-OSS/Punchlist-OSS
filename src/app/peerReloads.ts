@@ -2,6 +2,7 @@ import type { RecordKind } from '../domain/model';
 import type { Loaded, Repository } from '../ports';
 import { bucketKey, conflictFor, type ConflictBuckets } from './recordBuckets';
 import type { State } from './state';
+import { noted } from '../ports/errorNotes';
 
 function targetKind(id: string): RecordKind {
   if (id.startsWith('q_')) return 'question';
@@ -100,7 +101,8 @@ export class PeerReloads {
     try {
       const result = await this.context.read(kind, id);
       return result.ok ? { kind, id, value: result.value } : null;
-    } catch {
+    } catch (error) {
+      noted(error, 'reading a record another PC changed');
       return null;
     }
   }

@@ -3,6 +3,7 @@ import { createSign, generateKeyPairSync, randomBytes, type KeyObject } from 'no
 import { vi } from 'vitest';
 import type { BrowserSignIn } from '../../src/host/oauth';
 import type { ChatgptSession, SessionStore } from '../../src/host/chatgptSession';
+import { noted } from '../../src/ports/errorNotes';
 
 export const ISSUER = 'https://auth.example.test';
 export const ISSUED = 'oaiapp_issued';
@@ -90,6 +91,6 @@ export function browserThat(
     const code = `code-${randomBytes(3).toString('hex')}`;
     const params = { state: url.searchParams.get('state')!, code, ...callback(url) };
     back.search = new URLSearchParams(params).toString();
-    void fetch(back).catch(() => undefined);
+    void fetch(back).catch((error) => noted(error, 'a failure this test lets happen'));
   };
 }
