@@ -17,6 +17,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Search is the `SearchAllDeals` and `SearchDeal` commands. They use the typed phrase rule below (#1889).
   Hits come grouped as Deals, Findings, Checklist Items, Questions, and Documents, a page of 50 at a time.
   A document hit says whether the document is loaded (#2).
+- Decision: Search lists data-room documents by name and folder beside per-citation hits; a listing failure keeps the other hits and is reported as unread (#493).
+- Decision: A question found by number lists the exact number before longer numbers starting with it, without dropping any (#1416).
 - Findings are grouped by workstream (A to Z, no workstream last), with open findings marked
   "May be out of date" first in each group. `deleted` lists deleted records.
 - "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization,
@@ -110,13 +112,16 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   never count as changes on their own. Replacing a different retained value with an export value counts as a change.
   The import keeps them when it creates, restores, or otherwise changes the question (#1779).
 - Marking imported questions that have a response as Answered is optional and off by default.
-- Q&A import, its preview, and Q&A log updates find each row’s question by number, exact text and matching sender,
+- Q&A import and its preview find each row’s question by number, exact text and matching sender,
   then by exact text and matching sender (Submitted by, under the name rule below). A blank sender matches any sender,
-  the same sender first. A matched deleted question is restored. A log update also checks the last sender it wrote.
+  the same sender first. A matched deleted question is restored.
   Counts and field changes come from the import plan
   (#1080). For unmatched rows, the preview can suggest a question with the same words after setting aside capitals,
   spacing and punctuation. Suggestions apply only when accepted. An unmatched row becomes a new question.
+- Decision: Update Q&A Log first pairs a row with an unchanged question whose last-written cells it still holds, then matches sender and text with number preferred; import and preview keep their own lookup (#2080).
+- Decision: With identical text and no number column, a newer file from another PC can pair wrongly in original row order if the local question and record are both old; a copied and revised twin row without a status column can also pair wrongly (#2080).
 - New imported questions take the next main-log numbers in file order, after every live and deleted number (#1770).
+- A log update also checks the last sender it wrote.
 - A row's number is preferred, as in an XLOOKUP, and rows the number does not settle match in file order. A lender
   file's own numbers can differ from the log's, so a row with a number matches the question of the same words and sender that holds it (#1770).
 - A question number is read one way, by the import and by log updates: digits with an optional prefix and a closing
@@ -233,7 +238,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
   (#43).
 - Code checks that every sentence of a cited answer has a citation with a document, a page or cell, and a quote,
-  or is labelled `[absent]`.
+  or has the absence marker.
+- Decision: Citation Stage A adds accessors, then uses `[^n]` at every boundary while storage stays strings; Stage B stores pieces and is tracked separately (#2062, #2080).
+- Decision: Model replies, CLI edits, prompts, and storage use `[^n]` and `[^absent]`; other brackets stay verbatim, and a citation with no source is retried in a model reply and refused in a person's edit (#1482, #9).
+- Decision: Exports, search, history, and Q&A log cells carry text without citation markers (#2080).
 - Word (.docx, .docm, .doc, .rtf) quotes are matched word for word against the file's own text. The converter supplies
   .doc and .rtf text. These formats are confirm-only. A match confirms the quote and a miss leaves it untouched.
   The control-file switch `quotes.wordText` can use the shown page instead. Spreadsheet quotes match against the
