@@ -6,6 +6,9 @@ import { automaticFamilies } from '../../src/backend/families';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { Mem } from '../adapters/memRepo';
+import type { DocRecord } from '../../src/backend/documents';
+import { searchMemo } from '../../src/backend/searchMemo';
+import { ATTACHED } from '../../src/backend/roomPath';
 import { clock, tmp, val } from './docsKit';
 
 vi.mock('../../src/backend/families', { spy: true });
@@ -122,4 +125,30 @@ it('groups the retained records automatically with null links or no link reader'
   for (const [drafts] of build.mock.calls) {
     expect(drafts.map(({ docId }) => docId)).toEqual([first.docId, second.docId]);
   }
+});
+
+it('regroups when an attached document is renamed', () => {
+  const grouping = searchMemo();
+  const attached = (docId: string, name: string) =>
+    ({ docId, folder: ATTACHED, name, rel: `${docId}.pdf` }) as DocRecord;
+  const records = [attached('a1', 'Side Letter v1.pdf'), attached('a2', 'Side Letter v2.pdf')];
+  const paths = (list: DocRecord[]) => grouping.groupedFamilies('d1', list, [], []).families
+    .flatMap(({ drafts }) => drafts.map(({ path }) => path));
+  const before = paths(records);
+  expect(before).toHaveLength(2);
+  const renamed = [records[0], { ...records[1], name: 'Side Letter v3.pdf' }];
+  const after = paths(renamed);
+  expect(after).not.toEqual(before);
+  expect(after).toEqual(paths(renamed.map((record) => ({ ...record }))));
+});
+
+it('regroups when a gone document keeps its name but its recorded place changes', async () => {
+  const { append, service } = fixture();
+  const docs = service();
+  append('d1', { docId: second.docId, left: { folder, rel: second.rel } });
+  const before = await read(docs, 'd1');
+  expect(before.drafts[1]).toMatchObject({ docId: second.docId, gone: true });
+  append('d1', { ...second, rel: 'Moved/SPA v2.pdf', left: { folder, rel: 'Moved/SPA v2.pdf' } });
+  const after = await read(docs, 'd1');
+  expect(after).toEqual(await read(service(), 'd1'));
 });
