@@ -1,6 +1,6 @@
 // @vitest-environment node
 // A PC's own log files (documents, checks, conversations) stay whole and healed through torn writes (#784, #756, #749).
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +20,8 @@ class Refusing extends Mem {
     super.write(n, t);
   }
 }
+
+afterEach(() => { vi.useRealTimers(); });
 
 describe('own log faults', () => {
   it('#784: a same-size shared copy with a line missing is repaired by an ordinary heal', () => {
@@ -59,6 +61,48 @@ describe('own log faults', () => {
     local.write = write; shared.refuse = false;
     healOwn(shared, local, 'g');
     expect(shared.read('g')).toBe('one\n');
+  });
+
+  it('#749: a note that outlived its failure never cuts lines appended after it', () => {
+    const shared = new Mem(); const local = new Mem();
+    local.write('f', 'one\nthree\n');                              // 'two' failed and was cut; then 'three' was kept
+    local.write('f.failed', JSON.stringify({ size: 4, text: 'two\n' }));   // the note could not be removed
+    healOwn(shared, local, 'f', { whole: true });
+    expect(local.read('f')).toBe('one\nthree\n');
+    expect(shared.read('f')).toBe('one\nthree\n');
+  });
+
+  it('#749: a note whose size matches the start of the failed text cuts only that', () => {
+    const shared = new Mem(); const local = new Mem();
+    local.write('f', 'one\ntw');
+    local.write('f.failed', JSON.stringify({ size: 4, text: 'two\nthree\n' }));
+    healOwn(shared, local, 'f', { whole: true });
+    expect(local.read('f')).toBe('one\n');
+    expect(shared.read('f')).toBe('one\n');
+  });
+
+  it('a torn end of the shared copy is ended before the first repaired line, so no line is glued to it', () => {
+    const shared = new Mem(); const local = new Mem();
+    local.write('f', 'one\ntwo\nthree\n');
+    shared.write('f', 'one\ntw');
+    healOwn(shared, local, 'f');
+    expect(shared.read('f')!.split('\n')).toEqual(['one', 'tw', 'two', 'three', '']);
+  });
+
+  it('a file compared a moment ago is not read again, and is compared again once the hint has expired (#784)', () => {
+    vi.useFakeTimers();
+    const local = new Mem();
+    const shared = Object.assign(new Mem(), { modifiedAt: () => 7 });          // a replacement that kept its time
+    local.write('f', 'one\ntwo\n');
+    shared.write('f', 'one\ntwo\n');
+    const read = vi.spyOn(shared, 'read');
+    healOwn(shared, local, 'f');
+    healOwn(shared, local, 'f');
+    expect(read).toHaveBeenCalledTimes(1);
+    shared.write('f', 'one\nXXX\n');
+    vi.advanceTimersByTime(61_000);
+    healOwn(shared, local, 'f');
+    expect(shared.read('f')!.split('\n')).toContain('two');
   });
 
   it('#756: after a failed append on a file holding an invalid byte, the take-back keeps every earlier byte', () => {

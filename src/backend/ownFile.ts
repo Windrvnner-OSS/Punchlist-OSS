@@ -36,15 +36,17 @@ export function appendOwn(
   shared: AppendTarget, local: Folder | undefined, name: string, text: string, keep = false,
 ): unknown {
   if (!local) { shared.append(name, text); return; }
-  const clean = alreadyCompared(shared, local, name);
+  const clean = compareHint(shared, local, name).same;
   appendLocal(local, name, text);
   if (!keep) { shareOwn(shared, local, name, text); noteComparedIf(clean, shared, local, name); return; }
   try { shared.append(name, text); } catch (e) { return e; }
   noteComparedIf(clean, shared, local, name);
 }
 
-/** Per local folder, the files whose last append failed and is not taken back yet: the size in bytes to cut each to. */
-const failedAppends = new WeakMap<Folder, Map<string, number>>();
+/** A failed append not taken back yet: the size in bytes to cut the file to, and the text that was being appended. */
+interface Failed { size: number; text: string }
+/** Per local folder, the files whose last append failed and is not taken back yet. */
+const failedAppends = new WeakMap<Folder, Map<string, Failed>>();
 /** Per local folder, the files whose end has been checked in this run of the app. */
 const checkedEnds = new WeakMap<Folder, Set<string>>();
 /** Per local folder, the files whose durable failure note has been looked for in this run of the app (#749). */
@@ -63,24 +65,24 @@ function bytesOf(folder: Pick<Folder, 'read' | 'readBytes'>, name: string): Uint
 function cutTo(folder: Folder, name: string, size: number) {
   if (folder.truncate) { folder.truncate(name, size); return; }
   const bytes = bytesOf(folder, name) ?? new Uint8Array();
-  folder.write(name, new TextDecoder().decode(bytes.subarray(0, size)));
+  folder.write(name, new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes.subarray(0, size)));
 }
 
-/** Remember in memory that a failed append must be cut back to `size` bytes. */
-function rememberFailed(local: Folder, name: string, size: number) {
-  failedAppends.set(local, (failedAppends.get(local) ?? new Map<string, number>()).set(name, size));
+/** Remember in memory that a failed append of `text` must be cut back to `size` bytes. */
+function rememberFailed(local: Folder, name: string, failed: Failed) {
+  failedAppends.set(local, (failedAppends.get(local) ?? new Map<string, Failed>()).set(name, failed));
 }
 
 /** Keep that in a note beside the file too, for a failed append not cut back, so a restart still knows (#749). */
-function keepFailedNote(local: Folder, name: string, size: number) {
-  try { local.write(failedNote(name), String(size)); }
+function keepFailedNote(local: Folder, name: string, failed: Failed) {
+  try { local.write(failedNote(name), JSON.stringify(failed)); }
   catch (error) { noted(error, `keeping the note of a failed append to ${name}`); }
 }
 
-/** The size a failed append is to be cut back to, from memory or from the note a stopped run left. */
-function failedSize(local: Folder, name: string): number | undefined {
+/** The failed append to cut back, from memory or from the note a stopped run left. */
+function failedOf(local: Folder, name: string): Failed | undefined {
   const known = failedAppends.get(local)?.get(name);
-  if (known !== undefined) return known;
+  if (known) return known;
   const read = notesRead.get(local) ?? new Set<string>();
   notesRead.set(local, read);
   if (read.has(name)) return undefined;
@@ -90,11 +92,21 @@ function failedSize(local: Folder, name: string): number | undefined {
     noted(error, `reading the note of a failed append to ${name}`);
     return undefined;                                       // looked for again next time
   }
-  const size = Number.parseInt(note ?? '', 10);
   read.add(name);
-  if (!Number.isInteger(size) || size < 0) return undefined;
-  failedAppends.set(local, (failedAppends.get(local) ?? new Map<string, number>()).set(name, size));
-  return size;
+  const failed = parseFailed(note);
+  if (failed) rememberFailed(local, name, failed);
+  return failed;
+}
+
+/** A note's content, or undefined when it is not one. */
+function parseFailed(note: string | null): Failed | undefined {
+  try {
+    const failed = JSON.parse(note ?? 'null');
+    return Number.isInteger(failed?.size) && typeof failed?.text === 'string' ? failed : undefined;
+  } catch (error) {
+    noted(error, 'reading a note of a failed append');
+    return undefined;
+  }
 }
 
 /** The failed append is taken back: its note, if one was kept, is removed. */
@@ -120,9 +132,10 @@ export function appendLocal(local: Folder, name: string, text: string) {
   const before = sizeBefore(local, name);
   try { local.append(name, text); }
   catch (error) {
-    rememberFailed(local, name, before);
+    const failed = { size: before, text };
+    rememberFailed(local, name, failed);
     try { takeBackFailed(local, name); }
-    catch (cut) { noted(cut, `cutting back a failed append to ${name}`); keepFailedNote(local, name, before); }
+    catch (cut) { noted(cut, `cutting back a failed append to ${name}`); keepFailedNote(local, name, failed); }
     throw error;
   }
 }
@@ -152,24 +165,35 @@ function mendLocal(local: Folder, name: string) {
 }
 
 /** Whether the local copy still holds part of a failed append that could not be taken back yet. */
-export const holdsFailedAppend = (local: Folder, name: string) => failedSize(local, name) !== undefined;
+export const holdsFailedAppend = (local: Folder, name: string) => failedOf(local, name) !== undefined;
 
 /** The local copy's text without what a failed append not yet taken back left in it: only lines that were written. */
 export function readOwn(local: Pick<Folder, 'read' | 'readBytes'>, name: string): string | null {
-  const size = failedSize(local as Folder, name);
-  if (size === undefined) return local.read(name);
+  const failed = failedOf(local as Folder, name);
+  if (!failed) return local.read(name);
   const bytes = bytesOf(local, name);
   if (bytes === null) return null;
-  // not measured: only the start of a line is known to be the failed append's
-  return new TextDecoder().decode(bytes.subarray(0, size < 0 ? wholeLinesSize(bytes) : size));
+  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes.subarray(0, sizeToKeep(bytes, failed)));
+}
+
+/**
+ * Where a failed append's leftovers begin: its recorded size, when the bytes there are the start of the text that was
+ * being appended (a note that outlived its failure, then more lines, must never cut those); otherwise the file is left
+ * as it is. A size that was not measured (-1) means only the start of a line is known to be the failed append's.
+ */
+function sizeToKeep(bytes: Uint8Array, failed: Failed): number {
+  if (failed.size < 0) return wholeLinesSize(bytes);
+  const tail = bytes.subarray(failed.size);
+  const text = new TextEncoder().encode(failed.text);
+  return tail.length <= text.length && tail.every((byte, i) => byte === text[i]) ? failed.size : bytes.length;
 }
 
 /** Cut a failed append back off the local copy: sizes are in bytes, as on a disk. Throws when it cannot. */
 function takeBackFailed(local: Folder, name: string) {
-  const size = failedSize(local, name);
-  if (size === undefined) return;
+  const failed = failedOf(local, name);
+  if (!failed) return;
   const bytes = bytesOf(local, name) ?? new Uint8Array();
-  const keep = size < 0 ? wholeLinesSize(bytes) : size;
+  const keep = sizeToKeep(bytes, failed);
   if (keep < bytes.length) cutTo(local, name, keep);
   clearFailed(local, name);
 }
@@ -204,79 +228,97 @@ function takeBackShared(local: Folder, name: string, text: string) {
     const tail = new TextEncoder().encode(text);
     const before = (bytes?.length ?? 0) - tail.length;
     if (!bytes || before < 0 || !tail.every((byte, i) => bytes[before + i] === byte)) return;
+    const failed = { size: before, text };
     try {
       cutTo(local, name, before);
     } catch (error) {
       noted(error, `taking back a failed append to ${name}`);
-      rememberFailed(local, name, before);
-      keepFailedNote(local, name, before);
+      rememberFailed(local, name, failed);
+      keepFailedNote(local, name, failed);
     }
   } catch (error) {
     noted(error, `reading ${name} to take back a failed append`);
   }
 }
 
-/** Per shared folder, the file's state as it was when this run last compared it whole and found nothing to put back. */
-const compared = new WeakMap<object, Map<string, string>>();
+/** How long a compared file is trusted unchanged without a new compare: what the hint can miss is bounded by it. */
+const HINT_MS = 60_000;
+
+/** Per shared folder, what a file's sizes and time were when this run last compared it whole and found it in order. */
+const compared = new WeakMap<object, Map<string, { key: string; at: number }>>();
 
 /** What the sizes and the shared copy's time say of a file; a shared folder may give no time. */
 type Seen = Pick<Folder, 'size' | 'modifiedAt'>;
 
-/** What marks a file as unchanged since it was compared: both sizes and the shared copy's time; null with no time. */
+/** What marks a file as unchanged: both sizes and the shared copy's time. Null for no file, or no time. */
 export function statKey(shared: Seen, local: Pick<Folder, 'size'>, name: string): string | null {
   try {
-    const at = shared.modifiedAt?.(name);
-    return at === undefined ? null : `${shared.size(name)}:${at}:${local.size(name)}`;
-  } catch (error) { noted(error, `looking at ${name}`); return null; }
-}
-
-/** Whether `unchangedSinceCompared` holds, for a shared folder that may give neither a size nor a time. */
-export function alreadyCompared(shared: Partial<Seen>, local: Pick<Folder, 'size'>, name: string) {
-  return !!shared.size && unchangedSinceCompared(shared as Seen, local, name);
+    const size = shared.size(name);
+    const at = size < 0 ? undefined : shared.modifiedAt?.(name);
+    return at === undefined ? null : `${size}:${at}:${local.size(name)}`;
+  } catch (error) {
+    noted(error, `looking at ${name}`);
+    return null;
+  }
 }
 
 /**
- * After this PC appended a line to both copies: when they were known to agree before it, they agree now, so the file
- * is noted as compared again (otherwise its own write would make the next look read it whole).
+ * Whether this run compared the file whole a short while ago and neither copy has changed since, and the key to note
+ * if it is compared again. A hint, never a size alone: it expires, and it is dropped when a heal fails or writes.
+ */
+export function compareHint(shared: Partial<Seen>, local: Pick<Folder, 'size'>, name: string) {
+  const key = shared.size ? statKey(shared as Seen, local, name) : null;
+  const was = compared.get(shared)?.get(name);
+  return { key, same: key !== null && was?.key === key && Date.now() - was.at < HINT_MS };
+}
+
+/** Note that the file was just compared whole, and was in order, with the key it had when the compare began. */
+export function noteCompared(shared: object, name: string, key: string | null) {
+  if (key === null) return;
+  const files = compared.get(shared) ?? new Map<string, { key: string; at: number }>();
+  compared.set(shared, files.set(name, { key, at: Date.now() }));
+}
+
+/** The file is not known to be in order. */
+export function forgetCompared(shared: object, name: string) {
+  compared.get(shared)?.delete(name);
+}
+
+/**
+ * After this PC appended a line to both copies: when they were known to agree just before, they agree now, so the
+ * file is noted as compared again (otherwise its own write would make the next look read it whole).
  */
 export function noteComparedIf(clean: boolean, shared: Partial<Seen>, local: Pick<Folder, 'size'>, name: string) {
-  if (clean && shared.size) noteCompared(shared as Seen, local, name);
-}
-
-/** Whether this run compared the file whole already and neither copy has changed since (a hint, never a size alone). */
-export function unchangedSinceCompared(shared: Seen, local: Pick<Folder, 'size'>, name: string) {
-  const key = statKey(shared, local, name);
-  return key !== null && compared.get(shared)?.get(name) === key;
-}
-
-/** Note that the file has just been compared whole, with the state to recognize it by. */
-export function noteCompared(shared: Seen, local: Pick<Folder, 'size'>, name: string) {
-  const key = statKey(shared, local, name);
-  if (key === null) return;
-  compared.set(shared, (compared.get(shared) ?? new Map<string, string>()).set(name, key));
+  if (clean && shared.size) noteCompared(shared, name, statKey(shared as Seen, local, name));
 }
 
 /**
  * Put back into the shared copy any line of this PC's own file that the local copy has and the shared copy has lost.
- * The two are compared whole, unless this run did so already and neither has changed since (`whole` compares anyway).
- * With `endTorn`, a last
- * line in the shared copy with no line end is ended: only this PC writes the file, so it is part of a write that failed,
- * and the next line must not be glued onto it.
+ * The two are compared whole, unless this run did so a short while ago and neither has changed since (`whole`
+ * compares anyway). A last line in the shared copy with no line end is ended: only this PC writes the file, so it is
+ * part of a write that failed, and the next line must not be glued onto it.
  */
 export function healOwn(
   shared: Pick<Folder, 'append' | 'read' | 'size' | 'modifiedAt'>, local: Folder | undefined,
-  name: string, how: { whole?: boolean; endTorn?: boolean } = {},
+  name: string, how: { whole?: boolean } = {},
 ) {
   if (!local) return;
   try {
     takeBackFailed(local, name);                                     // a failed append is never shared
-    if (!how.whole && (local.size(name) < 0 || unchangedSinceCompared(shared, local, name))) return;
+    if (!how.whole && local.size(name) < 0) return;                 // nothing of ours to put back
+    const hint = compareHint(shared, local, name);
+    if (!how.whole && hint.same) return;
     const text = shared.read(name) ?? '';
-    const lead = how.endTorn && text && !text.endsWith('\n') ? '\n' : '';
+    const lead = text && !text.endsWith('\n') ? '\n' : '';
     const mine = wholeLines(local.read(name) ?? '');           // a last line with no end is what a failed write left
     const there = new Set(text.split('\n').filter(Boolean));
-    const lost = mine.filter((l) => !there.has(l)); if (lost.length || lead) shared.append(name, lead + (lost.length ? lost.join('\n') + '\n' : ''));
-    // a torn end not ended yet is not "compared"
-    if (!text || text.endsWith('\n') || lead) noteCompared(shared, local, name);
-  } catch (error) { noted(error, 'healing the shared file'); /* tried again at the next read or write */ }
+    const lost = mine.filter((l) => !there.has(l));
+    const lines = lost.length ? `${lost.join('\n')}\n` : '';
+    if (lead || lines) shared.append(name, lead + lines);
+    // after a write of ours the file is looked at again next time; so it is after a failure
+    if (lead || lines) forgetCompared(shared, name); else noteCompared(shared, name, hint.key);
+  } catch (error) {
+    noted(error, 'healing the shared file');                         // tried again at the next read or write
+    forgetCompared(shared, name);
+  }
 }
