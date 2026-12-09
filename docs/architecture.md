@@ -499,7 +499,7 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   conflict is open, `deleted` hides only entries or copies whose snapshots match a competing version. When a deal
   is deleted on one PC, another PC keeps changes the deleting PC hadn't seen as a recovered copy
   (`src/domain/recovered.ts`).
-- **A local copy guards against sync loss.** Each PC keeps its own files outside the synced folder, and restores any lines that the shared copy loses, even when the shared folder lost all of them and the PC lost its install files too.
+- **A local copy guards against sync loss.** Each PC keeps its own files outside the synced folder, and restores any lines that the shared copy loses, even when the shared folder lost all of them and the PC lost its install files too. The two copies are compared line by line, never by size alone; a file is skipped only when this run compared it and neither copy's size or time has changed since. A failed append is cut back by bytes, and a note beside the file remembers it until it is (`src/backend/ownFile.ts`).
 - **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.
 - **Files are written safely.** A file that is replaced in full is written beside the old file, flushed, and then moved over it. When a sync client or virus scanner holds a file, the app waits briefly for it.
   `src/backend/temporaryFile.mjs` is the one place that does it, for every file the app keeps for itself (records, state,
