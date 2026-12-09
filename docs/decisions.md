@@ -233,7 +233,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
   (#43).
 - Code checks that every sentence of a cited answer has a citation with a document, a page or cell, and a quote,
-  or is labelled `[absent]`.
+  or is labelled `[^absent]`.
+- Decision: citation markers are `[^n]` and `[^absent]` unless followed by `:`. A citation written `[^1]:`
+  is prose and is sent back when it is the sentence's only citation (#1482, #9).
+- Decision: a person's text is never stripped of markers. Q&A cells and exports carry app-written text
+  without citation markers (#288).
 - Word (.docx, .docm, .doc, .rtf) quotes are matched word for word against the file's own text. The converter supplies
   .doc and .rtf text. These formats are confirm-only. A match confirms the quote and a miss leaves it untouched.
   The control-file switch `quotes.wordText` can use the shown page instead. Spreadsheet quotes match against the
