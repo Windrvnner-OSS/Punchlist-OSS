@@ -6,6 +6,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync } from 'node
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { createServer } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { noted } from '../../src/ports/errorNotes';
@@ -13,6 +14,7 @@ import type { Plugin } from 'vite';
 import { resultValue } from '../../src/domain/result';
 import { saveSharedFolder } from '../../src/host/folderKeeper';
 import { resolveInstall } from '../../src/host/install';
+import { ownershipEndpoint } from '../../src/host/ownership';
 import type { connectOrStart } from '../../src/host/connect';
 import { buildHostFixture } from './buildHostFixture';
 import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
@@ -60,6 +62,15 @@ function stuckDrainPlugin(): Plugin {
         const hung = replace(normalizeFixtureSource(source), start,
           `(async () => {
       if (process.env.PUNCHLIST_TEST_HANG_OWNED) await new Promise(() => setInterval(() => undefined, 1000));
+      if (process.env.PUNCHLIST_TEST_LINGER) {
+        // A dead host's name that is not free for one more start (Windows pipe names), then free
+        const marker = process.env.PUNCHLIST_TEST_LINGER;
+        const fs = process.getBuiltinModule('node:fs');
+        if (fs.existsSync(marker)) {
+          fs.unlinkSync(marker);
+          throw Object.assign(new Error('The pipe name is still held'), { code: 'EADDRINUSE' });
+        }
+      }
       return ${start};
     })()`);
         return replace(hung, ready, `${ready}
@@ -91,13 +102,6 @@ const processAlive = (pid: number) => {
 async function until(done: () => boolean, seconds = 60) {
   for (const end = Date.now() + seconds * 1000; !done(); await new Promise((resolve) => setTimeout(resolve, 100))) {
     if (Date.now() > end) throw new Error('waited too long');
-  }
-}
-/** Windows can keep a dead host's pipe name for a moment; ask again until the endpoint is free (5 s at most). */
-async function startOnceFree(install: Parameters<typeof start>[0]) {
-  for (const end = Date.now() + 5000; ; await new Promise((resolve) => setTimeout(resolve, 200))) {
-    const result = await start(install);
-    if (result.ok || Date.now() > end) return result;
   }
 }
 beforeAll(async () => {
@@ -155,6 +159,27 @@ test('a host that never becomes ready is ended at the start time, then killed, a
   const [log] = hostLogs(install.places().localPath);
   const pid = JSON.parse(readFileSync(path.join(install.places().localPath, log), 'utf8').split('\n')[0]).pid;
   await until(() => !processAlive(pid));
+}, processTimeout);
+
+test('a start whose endpoint name lingers after a host died is tried again and succeeds', async () => {
+  const marker = path.join(os.tmpdir(), `punchlist-linger-${process.pid}-${Date.now()}`);
+  await fs.writeFile(marker, '');
+  const install = await fixture({ PUNCHLIST_TEST_LINGER: marker });
+  const connection = resultValue(await start(install));
+  expect(existsSync(marker)).toBe(false);
+  await connection.stop();
+}, processTimeout);
+
+test('a connection closed before hello is tried again until the endpoint is free, then the host starts', async () => {
+  const install = await fixture({});
+  const endpoint = await ownershipEndpoint(install);
+  await fs.mkdir(path.dirname(endpoint), { recursive: true, mode: 0o700 });
+  // What a host that is ending (or still starting) does to a client: it accepts the connection and drops it
+  const dying = createServer((peer) => peer.destroy());
+  await new Promise<void>((done) => dying.listen(endpoint, done));
+  setTimeout(() => dying.close(), 700);
+  const connection = resultValue(await start(install));
+  await connection.stop();
 }, processTimeout);
 
 test('a launcher ends a host whose start never finished and starts a working one', async () => {
@@ -235,7 +260,7 @@ test('SIGTERM to a ready host ends it, and the endpoint is free for the next hos
   await until(() => !processAlive(pid));
   if (signalDrains) expect(readFileSync(path.join(localPath, log), 'utf8')).toContain('"event":"stopped"');
   await first.close();
-  const second = resultValue(await startOnceFree(install));
+  const second = resultValue(await start(install));
   await second.stop();
 }, processTimeout);
 

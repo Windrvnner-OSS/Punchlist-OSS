@@ -12,8 +12,9 @@ import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
 import { fileSession, type SessionStore } from './chatgptSession';
 import { takeTurn } from './oauth';
 import { hostTeardown } from './hostTeardown';
-import { clearStarting, hostEventLog, markStarting, type HostEventLog } from './hostLog';
-import { hostLifecycle, type Teardown } from './processLifecycle';
+import { markedStart, releaseAfterFailure } from './hostFailureRelease';
+import { clearStarting, hostEventLog, type HostEventLog } from './hostLog';
+import { hostLifecycle } from './processLifecycle';
 import { configuredAccount, hostAccount } from './hostAccount';
 import { hostKeyProbe, hostModelOptions, realBuild } from './hostModel';
 import { hostSetup } from './hostSetup';
@@ -215,44 +216,11 @@ function ownLifecycle() {
   return { log, lifecycle };
 }
 
-/**
- * Run the backend start under the start mark. Only a host that owns the endpoint marks it, and one that never becomes
- * ready leaves the mark for the next launcher (`wedgedStart`).
- */
-async function markedStart<T>(localFolder: string, start: () => Promise<T>): Promise<T> {
-  markStarting(localFolder, new Date());
-  try {
-    return await start();
-  } catch (error) {
-    clearStarting(localFolder, process.pid);
-    throw error;
-  }
-}
-
 function sendHello(local: Hello, log: HostEventLog) {
   if (!process.connected) return;
   process.send?.(local, (error) => {
     if (error) log.event('helloNotSent', { cause: errorChainText(error) });
   });
-}
-
-interface FailureRelease {
-  localFolder: string;
-  lifecycle: ReturnType<typeof hostLifecycle>;
-  log: HostEventLog;
-  teardown: Teardown;
-}
-
-/** #1739: Release ownership before the original setup failure is reported. */
-async function releaseAfterFailure({ localFolder, lifecycle, log, teardown }: FailureRelease) {
-  // A shutdown already draining (a signal raced this failure) releases the endpoint itself. The mark stays until
-  // the endpoint is released, so a release that stalls can still be recovered by the next launcher.
-  if (!lifecycle.stopping()) {
-    await teardown(() => undefined).catch((teardownError) => {
-      log.event('teardownFailed', { cause: errorChainText(teardownError) });
-    });
-  }
-  clearStarting(localFolder, process.pid);
 }
 
 /** The install the launcher named in the host's arguments. */
@@ -286,7 +254,8 @@ async function main() {
   lifecycle.step('starting the backend');
   const localFolder = install.places().localPath;
   const { value: host, owner } = await startOwned(install, async () => {
-    return markedStart(localFolder, () => startBackend({ install, soffice, setupMode, real, machine, holder, signin }));
+    const start = () => startBackend({ install, soffice, setupMode, real, machine, holder, signin });
+    return markedStart({ localFolder, start, log, lifecycle });
   }, (peer) => accept(peer));
   // Only the host that owns this install renews, so two starting hosts never spend one rotating refresh token.
   renewSaved();
@@ -317,7 +286,7 @@ async function main() {
     clearStarting(localFolder, process.pid);
     sendHello(local, log);
   } catch (error) {
-    await releaseAfterFailure({ localFolder, lifecycle, log, teardown });
+    await releaseAfterFailure({ localFolder, lifecycle, log, error });
     throw error;
   }
 }
