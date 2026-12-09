@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { IndexedFirstPass } from '../../src/backend/indexedFirstPass';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
 
 /** A local folder that keeps its files in memory. */
@@ -134,4 +135,22 @@ it('ends a check stopped while it waits for its owed lookup, and still runs the 
   await pass.idle();
   expect(calls).toEqual(['lookup ended', 'pass d1']);
   pass.close();
+});
+
+it('records a rejected background first pass without leaving a rejected derived promise (#1216)', async () => {
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const ai = {
+      checkAll: async () => { throw new Error('Unexpected check'); },
+      firstPass: async () => { throw new Error('First pass rejected'); },
+      settled: async () => undefined,
+    };
+    const pass = new IndexedFirstPass(memoryFolder(), () => ai, () => undefined);
+    pass.indexed('d1');
+    await pass.idle();
+    expect(notes).toEqual([expect.objectContaining({ text: 'First pass rejected' })]);
+  } finally {
+    installErrorNotes(undefined);
+  }
 });

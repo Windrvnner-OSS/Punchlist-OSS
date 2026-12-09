@@ -1,15 +1,17 @@
-import { chained } from '../domain/errors';
+import { expected, withoutSecrets } from '../domain/errors';
 import { errorChainText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
+import { ModelError, type ModelErrorFields } from './modelError';
 import { doubled } from './retry';
+import { retryWaitFor } from './sleep';
 
 /**
  * A service that could not be reached, or stopped answering: it says so with `code: 'unreachable'` and keeps what the
  * network said as its cause. Node's fetch fails with "fetch failed" and the real code (ECONNREFUSED, ENOTFOUND, a TLS
  * fault) only in the cause, so the cause must stay on the error.
  */
-export const unreachableError = (message: string, cause?: unknown): Error =>
-  Object.assign(cause === undefined ? new Error(message) : chained(message, cause), { code: 'unreachable' as const });
+export const unreachableError = (message: string, cause?: unknown, fields?: ModelErrorFields): ModelError =>
+  new ModelError(message, cause, { ...fields, code: 'unreachable' });
 
 /**
  * Let go of a reply's body that is not read. A body whose read already failed was reported there, so it is left
@@ -23,15 +25,32 @@ export function dropBody(reply: Response): void {
 export const REQUEST_RETRY_FIRST_MS = 1000;
 export const RETRY_AFTER_MAX_MS = 60_000;
 
-/** Numeric service guidance uses seconds. Zero requests an immediate retry. */
-export function retryAfterMs(seconds: unknown): number | undefined {
+/** Numeric guidance uses seconds. HTTP dates name the next retry time. */
+export function retryAfterMs(seconds: unknown, now = Date.now()): number | undefined {
   if (typeof seconds !== 'number' && (typeof seconds !== 'string' || !seconds.trim())) return undefined;
   const value = Number(seconds);
-  return Number.isFinite(value) && value >= 0 ? value * 1000 : undefined;
+  if (!Number.isNaN(value)) return Number.isFinite(value) && value >= 0 ? value * 1000 : undefined;
+  if (typeof seconds !== 'string') return undefined;
+  const delay = Date.parse(seconds) - now;
+  return Number.isFinite(delay) && delay >= 0 ? delay : undefined;
+}
+
+export function retryDelayMs(headers: Headers, now = Date.now(), milliseconds = false): number | undefined {
+  const hint = milliseconds ? headers.get('retry-after-ms') : null;
+  const delay = hint?.trim() ? Number(hint) : NaN;
+  const after = Number.isFinite(delay) && delay >= 0 ? delay : retryAfterMs(headers.get('retry-after'), now);
+  return after === undefined ? undefined : Math.min(after, RETRY_AFTER_MAX_MS);
+}
+
+export function shouldRetry(status: number | undefined, headers: Headers): boolean {
+  const hint = headers.get('x-should-retry');
+  if (hint === 'true') return true;
+  if (hint === 'false') return false;
+  return busy(status);
 }
 
 export function busy(status: number | undefined): boolean {
-  return status === 408 || status === 429 || (status !== undefined && status >= 500);
+  return status === 408 || status === 409 || status === 429 || (status !== undefined && status >= 500 && status < 600);
 }
 
 export function busyWait(retry: number, firstMs: number, afterMs?: number): number {
@@ -88,4 +107,53 @@ export function retryDroppedRequest(error: unknown, method: string, inference = 
   const failure = error as RequestFailure | null | undefined;
   const code = (failure?.cause as RequestFailure | null | undefined)?.code ?? failure?.code;
   return /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT)$/.test(String(code));
+}
+
+export type RetryAttempt<T> =
+  | { kind: 'done'; value: T }
+  | { kind: 'renew'; reset?: boolean }
+  | { kind: 'busy' | 'drop'; error: Error; after?: number };
+
+interface RequestRetries {
+  tries: number;
+  dropTries?: number;
+  firstMs: number;
+  busyCapMs?: number;
+  method?: string;
+  wait?: (ms: number) => Promise<void>;
+  random?: () => number;
+}
+
+/** Connectors own their attempts and budgets. Only North counts drops separately from busy replies. */
+export async function retrying<T>(attempt: () => Promise<RetryAttempt<T>>, options: RequestRetries): Promise<T> {
+  const wait = retryWaitFor(options.method, options.wait);
+  const random = options.random ?? Math.random;
+  let tries = 0;
+  let drops = 0;
+  for (;;) {
+    const result = await attempt();
+    if (result.kind === 'done') return result.value;
+    if (result.kind === 'renew') {
+      if (result.reset) tries = 0;
+      continue;
+    }
+    const separate = result.kind === 'drop' && options.dropTries !== undefined;
+    const count = separate ? drops++ : tries++;
+    const budget = (separate ? options.dropTries : options.tries) ?? options.tries;
+    if (count >= budget) throw result.error;
+    const next = busyWait(count, options.firstMs, result.after);
+    const delay = result.kind === 'busy' ? Math.min(next, options.busyCapMs ?? next) : next;
+    await wait(result.after === undefined ? delay * (1 - random() / 4) : delay);
+  }
+}
+
+/** A successful proxy page is a failed call, not an unreachable service. */
+export function readJsonBody<T>(text: string, secrets: string[] = []): T {
+  try {
+    return JSON.parse(text) as T;
+  } catch (error) {
+    expected(error, SyntaxError);
+  }
+  const said = withoutSecrets(text, secrets);
+  throw new ModelError(said, said);
 }

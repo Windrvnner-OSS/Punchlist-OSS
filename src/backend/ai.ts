@@ -49,7 +49,7 @@ import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import { keepsPlaces, keepsSourcePlaces, draftCitationStart, withoutMarkers } from '../domain/cite';
 import {
-  errorText, failedWith, ok, fail, resultValue, settled, rejected, signedOut, type Failure, type Result,
+  errorText, failedWith, ok, fail, resultError, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
 import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
@@ -151,7 +151,7 @@ import {
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
 import {
-  causeOf, failure, keepFailure, namedFailure, notRead, rejectedReply, unreadBecause, unreadReply,
+  causeOf, failure, keepFailure, namedFailure, notRead, quotaFailure, rejectedReply, unreadBecause, unreadReply,
 } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
@@ -594,7 +594,7 @@ const unreachable = (e: unknown) => (e as { code?: string })?.code === 'unreacha
 /** North can refuse a native tool result with a 500 even after the connector's busy retries (#1886). */
 function refusesToolMode(error: unknown, hasResults: boolean): boolean {
   const { code, status } = (error ?? {}) as { code?: string; status?: number };
-  if (code === 'unreachable') return hasResults && status === 500;
+  if (code === 'unreachable') return hasResults && status === 500 && !quotaFailure(error);
   if (code === 'gone' || code === 'toolong' || code === 'spent' || status === 403) return false;
   return hasResults || status === 400 || status === 422;
 }
@@ -2408,7 +2408,7 @@ export function nodeAi(o: AiOptions) {
         `What the project is, its capacity, sponsor, offtake and financing structure. The deal: ${facts}`, {},
         '{"paragraphs": ["…", "…"], "sources": [...]}', options);
       if (!fromDocs.ok && fromDocs.error.kind === 'unreachable') {
-        const stopped = Object.assign(new Error(fromDocs.error.message), { code: 'unreachable' });
+        const stopped = resultError(fromDocs.error);
         return failure(stopped, `${SERVICE} did not answer`);
       }
       // a read that failed is shown as failed: the summary is never quietly written from facts alone
@@ -3131,7 +3131,10 @@ export function nodeAi(o: AiOptions) {
         const sourceIds = fs.flatMap((f) => (f.sources ?? []).map((s) => s.docId)).filter((id): id is string => !!id);
         const r = await read('memoRisk', [dealId], m.standard, ask, fs.map(plain).join(' '), { [dealId]: sourceIds },
           MEMO_RISK_SHAPE, options);
-        if (!r.ok) { if (r.error.kind === 'unreachable') throw Object.assign(new Error(r.error.message), { code: 'unreachable' }); return g; }
+        if (!r.ok) {
+          if (r.error.kind === 'unreachable') throw resultError(r.error);
+          return g;
+        }
         if (!memoRiskKept(r.value.reply) || !r.value.sent.length) return g;
         const paras = writtenMemoRisk(r.value.reply, ids);
         const { reply, sent } = r.value;
@@ -3383,7 +3386,7 @@ export function nodeAi(o: AiOptions) {
           if (!isCutOff(e)) {
             const why = unreachable(e) ? 'unreachable' : 'failed';
             stop ??= why;
-            lost.lose(mine, why, causeOf(e));
+            lost.lose(mine, why, causeOf(e), quotaFailure(e));
             return;
           }
           cut = true; const partial = listOf((e as { partial?: { pairs?: unknown } | null }).partial?.pairs).slice(0, -1); if (partial.length) answered = true; take(partial);
@@ -3418,6 +3421,7 @@ export function nodeAi(o: AiOptions) {
       const items = lost.size;
       const kind = lost.kind();
       if (items && !answered) {
+        if (lost.quota) return fail({ ...lost.quota, cause: lost.cause });
         const message = kind === 'unreachable' ? `${SERVICE} could not be reached.` : UNREAD_REPLY;
         return fail({ kind, message, ...(lost.cause ? { cause: lost.cause } : {}) });
       }
@@ -5165,6 +5169,7 @@ export function nodeAi(o: AiOptions) {
     noOwnerSince?: number;
     /** what the last failed share said, kept for the check's refusal when this PC leaves */
     lastCause?: string;
+    lastQuota?: ReturnType<typeof quotaFailure>;
     left: boolean;
   }
   const mine = new Map<string, Mine>();
@@ -5357,6 +5362,7 @@ export function nodeAi(o: AiOptions) {
     nextTry: from.nextTry,
     signedOut: from.signedOut,
     lastCause: from.lastCause,
+    lastQuota: from.lastQuota,
   } : {};
   /** this PC in round R */
   async function join(dealId: string, R: RoundState, owner?: AbortSignal) {
@@ -5483,6 +5489,7 @@ export function nodeAi(o: AiOptions) {
     // #2009: a share that failed as its command was stopped is kept in the failure log; this PC has left the round
     if (e !== undefined && st.left) { keptFailure(STOPPED_SHARE_FAILED, st.round, e); return; }
     if (e !== undefined) st.lastCause = causeOf(e);
+    st.lastQuota = quotaFailure(e);
     const now = nowMs(); st.tries++; st.signedOut = signedOutErr(e); st.failingSince ??= st.signedOut ? now - T.giveUp : now;
     st.nextTry = now - st.failingSince < T.giveUp ? Math.min(now + Math.min(T.retryFirst * 2 ** (st.tries - 1), T.retryMax), st.failingSince + T.giveUp) : now + T.retryEvery;
     // signed out with no other PC working the round: try again soon rather than after the long wait, backing off from five seconds to
@@ -5514,6 +5521,7 @@ export function nodeAi(o: AiOptions) {
     st.failingSince = undefined;
     st.nextTry = undefined;
     st.signedOut = false;
+    st.lastQuota = undefined;
   }
   function runShare(dealId: string, st: Mine, kind: RoundKind) {
     if (st.running) return st.running;
@@ -5835,7 +5843,11 @@ export function nodeAi(o: AiOptions) {
     const timer = setInterval(renewOpening, T.renew);
     (timer as { unref?: () => void }).unref?.();
     try {
-      const c = given ? ok(given.x) : await open(dealId); if (!c.ok) throw Object.assign(new Error(c.error.message), { code: c.error.kind === 'unreachable' ? 'unreachable' : undefined, kind: c.error.kind });
+      const c = given ? ok(given.x) : await open(dealId);
+      if (!c.ok) {
+        const code = c.error.kind === 'unreachable' ? 'unreachable' : undefined;
+        throw Object.assign(resultError(c.error), { code, kind: c.error.kind });
+      }
       const x = c.value; const marked: string[] = [];
       const pieces = await prepare(dealId, kind, x, marked, chosen);
       const { v, ob } = await look(dealId);
@@ -6127,6 +6139,7 @@ export function nodeAi(o: AiOptions) {
       // the model service has been out of reach for two minutes: the person is not kept waiting; the check carries on by itself, and how it ended is told then
       if (st && st.round === id && awayLong(st)) {
         keepNote(dealId, { round: id, kind });
+        if (st.lastQuota) return fail({ ...st.lastQuota, kind: 'rejected', cause: st.lastCause });
         return fail(st.signedOut ? signedOut(SIGNED_OUT) : rejected(SERVICE_AWAY));
       }
       if (outTooLong() && othersIn(dealId, R, ob)) { keepNote(dealId, { round: id, kind }); return fail({ kind: 'rejected', message: NOT_SYNCING }); }
@@ -6181,7 +6194,15 @@ export function nodeAi(o: AiOptions) {
     const { v, ob } = await look(dealId); const R = v.rounds.get(st.round); if (!R || R.end) return undefined;
     const others = [...R.members.entries()].filter(([pc]) => pc !== me && !R.left.has(pc)); const names = [whoAmI().who, ...others.map(([, m]) => m.who)];
     const quiet = others.filter(([pc]) => !ob.live(pc, T.lapse)).map(([pc, m]) => ({ ...someone(m, names), since: new Date(ob.quietSince(pc) ?? nowMs()).toISOString() }));
-    return { with: others.filter(([pc]) => ob.live(pc, T.lapse)).map(([, m]) => someone(m, names)), quiet, ...(st.failingSince !== undefined && st.signedOut ? { signIn: true } : {}), ...(retryUntil(st) ? { retryUntil: retryUntil(st)! } : {}), ...(awayLong(st) ? { away: true } : {}) };
+    const waitingUntil = retryUntil(st);
+    const quota = st.lastQuota;
+    return {
+      with: others.filter(([pc]) => ob.live(pc, T.lapse)).map(([, m]) => someone(m, names)), quiet,
+      ...(st.failingSince !== undefined && st.signedOut ? { signIn: true } : {}),
+      ...(waitingUntil ? { retryUntil: waitingUntil } : {}),
+      ...(awayLong(st) ? { away: true } : {}),
+      ...(quota ? { why: { reason: quota.reason, message: quota.message, everyMs: T.retryEvery } } : {}),
+    };
   }
 
   // every entry that can ask a model is one run in the usage log

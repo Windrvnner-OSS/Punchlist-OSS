@@ -86,7 +86,32 @@ describe('North inference transport', () => {
       return reply;
     }, { busyTries: 3, sleep: async (ms) => { waits.push(ms); } });
     await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
-    expect(waits).toEqual(expected);
+    expect(waits).toHaveLength(2);
+    if (expected[0] === 1000) {
+      expect(waits[0]).toBeGreaterThanOrEqual(750);
+      expect(waits[0]).toBeLessThanOrEqual(1000);
+      expect(waits[1]).toBeGreaterThanOrEqual(1500);
+      expect(waits[1]).toBeLessThanOrEqual(2000);
+    } else {
+      expect(waits).toEqual(expected);
+    }
+  });
+
+  it('uses an HTTP date without jitter', async () => {
+    const now = Date.UTC(2026, 0, 1);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const replies = [
+        new Response(null, { status: 429, headers: { 'retry-after': new Date(now + 5000).toUTCString() } }),
+        answer(),
+      ];
+      const waits: number[] = [];
+      const north = service(async () => replies.shift()!, { sleep: async (ms) => { waits.push(ms); } });
+      await expect(north.complete(question)).resolves.toBe('second answer');
+      expect(waits).toEqual([5000]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('uses the second backoff wait when the service gives guidance only for the first retry', async () => {
@@ -94,7 +119,10 @@ describe('North inference transport', () => {
     const waits: number[] = [];
     const north = service(async () => replies.shift()!, { sleep: async (ms) => { waits.push(ms); } });
     await expect(north.complete(question)).resolves.toBe('second answer');
-    expect(waits).toEqual([7000, 2000]);
+    expect(waits).toHaveLength(2);
+    expect(waits[0]).toBe(7000);
+    expect(waits[1]).toBeGreaterThanOrEqual(1500);
+    expect(waits[1]).toBeLessThanOrEqual(2000);
   });
 
   it('does not retry an ordinary 400', async () => {

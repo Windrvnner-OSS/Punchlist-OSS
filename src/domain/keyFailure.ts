@@ -1,8 +1,9 @@
 import { SERVICE } from '../control';
 import type { Failure } from './result';
 
-/** #1739: Word key failures from their known causes, never from provider diagnostics. */
-export function keyFailureMessage(kind: Failure['kind'], reason?: string): string {
+/** #1739: Word key failures from their known causes. Spend caps show the provider’s message (#450). */
+export function keyFailureMessage(kind: Failure['kind'], reason?: string, said?: string): string {
+  if (kind === 'unreachable' && reason === 'quota' && said !== undefined) return said;
   if (kind === 'invalid') {
     if (reason === 'malformedKey') return 'That is not an API key.';
     return `${SERVICE} didn’t accept that key.`;
