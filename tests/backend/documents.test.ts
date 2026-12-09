@@ -25,6 +25,10 @@ import { memRepo } from '../adapters/memRepo';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { nodeSession, initialsOf } from '../../src/backend/session';
 import { control } from '../../src/control';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 const opened = vi.hoisted(() => ({ openPdfsKept: 20 }));
 vi.mock('../../src/control', async (original) => {

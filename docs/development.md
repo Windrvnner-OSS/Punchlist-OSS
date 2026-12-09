@@ -172,10 +172,10 @@ Vitest keeps its default test and hook deadlines, with a few exceptions:
   seconds on a loaded runner.
 - The provider sign-in polls wait up to 30 seconds for a request to reach the service.
 - Tests that write deal-scale files to disk or start processes pass `processTimeout` (`tests/deadlines.ts`, 60
-  seconds). Each one that timed out at the 5-second default on a CI shard sharing the CPU has it: the real-folder block
-  in `tests/backend/sameRoom.test.ts`, `tests/app/exportActions.test.ts`, `tests/e2e/familyLinks.test.ts`,
-  `tests/backend/searchRelevance/meaning.test.ts` and `tests/host/cliProofStop.test.ts`. They take 0.2 to 1.6
-  seconds on an idle CPU and over 5 seconds under load.
+  seconds), and so does every test file of that kind: it calls
+  `vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout })` after its imports. Such tests take 0.2 to
+  1.6 seconds on an idle CPU, and a CI shard sharing the CPU has stalled them past the 5-second default. A file that
+  does neither keeps the default.
 - The 2,100-name pair test in `tests/domain/nameRule.test.ts` sets its own deadline. It makes about 2.2 million
   comparisons and takes 2.6 seconds on an idle CPU.
 

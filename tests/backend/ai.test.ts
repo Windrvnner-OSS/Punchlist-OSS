@@ -9,7 +9,7 @@ import {
 } from './aiKit';
 import { holdUntil, recordMatches } from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 import { nodeAi, type AiDocs, type Checklist } from '../../src/backend/ai';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
@@ -38,6 +38,10 @@ import {
 } from './reviewKit';
 
 import { wordIndex as makeIndex, countWords } from '../../src/backend/wordIndex';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 /** the citations of documents the call listed: one it did not list would fail the reply (#1162) */
 const listedOnly = <T extends { doc: string }>(sources: T[]) => sources.filter((x) => x.doc !== 'doc_?');
 
