@@ -904,6 +904,7 @@ describe('two PCs share a deal\'s checks', () => {
         error: {
           kind: 'rejected', reason: 'signedOut',
           message: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.`,
+          cause: expect.stringContaining(`Waiting for someone to sign in to ${SERVICE}.`),
         },
       });
       out = false;                                                                                           // signed in again

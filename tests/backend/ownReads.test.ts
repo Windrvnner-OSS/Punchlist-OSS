@@ -3,7 +3,7 @@ import { docsHash } from '../../src/backend/rounds';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { combineOwnLooks, groupOwnChunks } from '../../src/backend/ownReads';
 import {
-  affectsShown, checkLines, deal, itemsIn, recordsIn, listedIds, Mem, OK, sentNames, setup, val,
+  affectsShown, checkLines, deal, itemsIn, recordsIn, listedIds, Mem, OK, seedCheckBaseline, sentNames, setup, val,
   type Call,
 } from './reviewKit';
 import {
@@ -60,16 +60,9 @@ const quotedPlace = (docId: string) => ({ doc: docId, page: 1, quote: 'As the it
 const places = nineSources.map((record) => quotedPlace(record.docId));
 const sourceChecklist = () => ({ broad: [sourceItem], product: [], sector: [] });
 
-function seedBaseline(
+const seedBaseline = (
   shared: Mem, settled = [sourceItem], sourcesFor: (item: typeof sourceItem) => typeof nineSources = () => nineSources,
-) {
-  const rows = settled.map((item, index) => ({
-    v: 1, at: '2026-01-01T00:00:00Z', n: index + 1, pc: 'pc',
-    item: item.id, text: item.text, result: 'ok',
-    where: sourcesFor(item).map((record) => ({ docId: record.docId, loc: 'p. 1' })),
-  }));
-  shared.write('checks-pc-d1.jsonl', rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
-}
+) => seedCheckBaseline(shared, settled, sourcesFor);
 
 it('sends every baseline file to each item when a shared-document batch rolls over', async () => {
   const shared = new Mem();

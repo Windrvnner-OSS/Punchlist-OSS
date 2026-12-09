@@ -85,7 +85,7 @@ import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
-import { whenSettled } from '../domain/errors';
+import { expected, whenSettled } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { key } from '../domain/checklist';
 import {
@@ -162,10 +162,13 @@ import {
 } from './rounds';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
-  citedByLooks, collectOwnBatch, finishHandfuls, groupOwnChunks, indexedOwnDocs, isWideOwn, markCutItems,
+  citedByLooks, collectHandfulReplies, collectOwnBatch, finishHandfuls, groupOwnChunks, indexedOwnDocs,
+  isWideOwn, markCutItems,
   markMissingOwnReply, packOwn, unreadOwnIds, weakOne, type Checked, type CheckHow, type HandfulOptions, type OwnGroup,
-  type OwnReader, type Seen,
+  type LookDocuments, type OwnReader, type Seen,
 } from './ownReads';
+import { awayReason, closedWhy, heldCheckGroup, isAway } from './checkAway';
+import { PunchlistFolderFault, punchlistJournal } from './punchlistFolderFault';
 import { retrier, type RetryOptions } from './retry';
 import { asData, asRecord, asRecords, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
@@ -386,10 +389,6 @@ const ADVISOR_RULE = `Some documents are ${ADVISOR_REPORTS}. ${NOT_ADVISOR_REPOR
 const RULES = `${BASE_RULES}\n${ADVISOR_RULE}`;
 
 type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
-/** why an item was left unsettled when the documents chosen for it could not be read here */
-const AWAY = 'The documents chosen for it could not be opened on this PC.';
-/** whether a reason is that one: its documents' folder could not be reached, whichever files it names */
-const isAway = (why: string | undefined) => !!why && (why.startsWith(AWAY.slice(0, -1)) || /^The folders? .+ could not be opened on this PC\.$/.test(why));
 /** One line of a deal's checklist results: what the first pass made of one item, or that a run got to the end. */
 /**
  * `run` names the deal's set of documents when the item was checked, `docs` are the ones it was checked against, and
@@ -601,6 +600,22 @@ function refusesToolMode(error: unknown, hasResults: boolean): boolean {
 
 /** a call that waited for a sign-in as long as it may (src/backend/signInToken.ts): the service may be fine, nobody is signed in to it */
 const signedOutErr = (e: unknown) => !!(e as { signedOut?: boolean } | undefined)?.signedOut;
+
+type ShareFault = 'service' | 'storage' | 'other';
+const STORAGE_AWAY = "The Punchlist folder can't be reached.";
+const PART_FAILED = 'A check part failed.';
+
+function shareFault(error: unknown): ShareFault {
+  if (error instanceof PunchlistFolderFault) return 'storage';
+  if (error instanceof UnreadCheckRecords && error.refusal.kind === 'unreachable'
+    && error.refusal.reason === 'punchlistFolder') return 'storage';
+  return unreachable(error) || signedOutErr(error) ? 'service' : 'other';
+}
+
+function localShareFailure(kind: 'storage' | 'other', cause: string): Result<never> {
+  return fail({ kind: 'failed', message: kind === 'storage' ? STORAGE_AWAY : PART_FAILED, cause });
+}
+
 /** what a check asked for ends with when this PC is signed out: never that the service cannot be reached */
 const SIGNED_OUT = `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.`;
 
@@ -1939,19 +1954,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** whether, of the documents meant to be sent, one that was not is one whose folder cannot be reached just now */
   const lostSome = (sent: Sent[], got: Sent[]) => got.length < sent.length && [...new Set(sent.map((s) => s.dealId))].some((d) => awayAmong(d, sent.filter((s) => s.dealId === d && !got.includes(s)).map((s) => s.rec.docId)));
-  /** names as a reason lists them: the first three, then how many more */
-  const namesOf = (all: string[]) => { const shown = all.slice(0, 3); const more = all.length - shown.length; return more ? `${shown.join(', ')} and ${more} more` : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown[0]; };
-  /** the reason an item waits on documents in folders this person may not open: the folders are named, not each file in them */
-  const closedWhy = (folders: string[]) => `The folder${folders.length === 1 ? '' : 's'} ${namesOf(folders)} could not be opened on this PC.`;
-  /** the reason an item could not be checked when some of its documents cannot be read just now, naming them (the first three, then how many more) */
-  const awayWhy = (dealId: string, docIds: string[]) => {
-    const ids = docIds.length ? [...new Set(o.docs.away?.(dealId, [...new Set(docIds)]) ?? [])] : []; if (!ids.length) return AWAY;
-    // out of reach because a folder may not be opened by this person: the folder is named, not each file in it
-    const shut = o.docs.shut?.(dealId, ids) ?? new Map<string, string>(); const folders = [...new Set(shut.values())].filter(Boolean);
-    if (folders.length && shut.size === ids.length) return closedWhy(folders);
-    const names = new Map(o.docs.records(dealId).map((r) => [r.docId, r.name])); const all = [...new Set(ids.map((id) => names.get(id) ?? '').filter(Boolean))]; if (!all.length) return AWAY;
-    return `${AWAY.slice(0, -1)}: ${namesOf(all)}.`;
-  };
+  const awayWhy = (dealId: string, docIds: string[]) => awayReason(o.docs, dealId, docIds);
   /** whether any of these documents, which could not be sent, is one whose folder cannot be reached just now */
   const awayAmong = (dealId: string, docIds: string[]) => docIds.length > 0 && (o.docs.away?.(dealId, docIds).length ?? 0) > 0;
   /** Keep the sources we can stand behind, in order, and renumber the markers in the text to match. */
@@ -2439,6 +2442,7 @@ export function nodeAi(o: AiOptions) {
       else runContext.delete(dealId);
     }
   }
+  const checkLog = o.shared && punchlistJournal(o.shared);
   const checksName = (dealId: string) => `checks-${o.installId ?? 'local'}-${dealId}.jsonl`;
   /**
    * One cached reader per deal (docs/architecture.md, Checks, and how PCs share them): a file whose size has not changed is not read; one that has
@@ -2460,14 +2464,17 @@ export function nodeAi(o: AiOptions) {
   async function lines(dealId: string): Promise<CheckLine[]> {
     const r = await readLog(dealId);
     seen.set(dealId, r.rows.reduce((top, x) => Math.max(top, x.l.n ?? 0), seen.get(dealId) ?? 0));
+    return orderedLines(r);
+  }
+  function orderedLines(reader: ReturnType<typeof freshReader>): CheckLine[] {
     const byAt = (x: CheckLine, y: CheckLine) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0);
-    return [...r.rows]
+    return [...reader.rows]
       .sort((x, y) => (x.l.n ?? 0) - (y.l.n ?? 0) || byAt(x.l, y.l) || x.i - y.i)
       .map((x) => x.l);
   }
   /** reads what is new in the deal's log files into its reader: the lines in the order they were read */
   async function readLog(dealId: string) {
-    if (o.shared?.size) healOwn(o.shared as Pick<Folder, 'append' | 'read' | 'size'>, o.local, checksName(dealId));
+    if (checkLog?.size) healOwn(checkLog as Pick<Folder, 'append' | 'read' | 'size'>, o.local, checksName(dealId));
     let r = readers.get(dealId) ?? freshReader(); readers.set(dealId, r);
     // a line in a file and in a conflict copy of it counts once
     const take = (text: string, from = 0) => {
@@ -2479,7 +2486,7 @@ export function nodeAi(o: AiOptions) {
         for (const id of roundsEndedBy(l)) r.ended.add(id);
       }
     };
-    if (!o.shared) {
+    if (!checkLog) {
       // the held log only grows: read what is new in it, not the whole of it again at every read (#2009)
       const name = checksName(dealId);
       const text = held.get(name) ?? '';
@@ -2487,13 +2494,13 @@ export function nodeAi(o: AiOptions) {
       r.files.set(name, { len: text.length, bytes: -1 });
     }
     else {
-      const names = dealFiles(await o.shared.list(), 'checks', dealId);          // each PC's own, and any conflict copy, whose lines are read like any other
+      const names = dealFiles(await checkLog.list(), 'checks', dealId);          // each PC's own, and any conflict copy, whose lines are read like any other
       for (let pass = 0; pass < 2; pass++) {
         let whole = [...r.files.keys()].some((n) => !names.includes(n));          // a file gone (a conflict copy cleared away): its lines must go too
         for (const name of whole ? [] : names) {
-          const had = r.files.get(name); const size = o.shared.size?.(name) ?? -2;
+          const had = r.files.get(name); const size = checkLog.size?.(name) ?? -2;
           if (had && size >= 0 && size === had.bytes) continue;                    // unchanged: not read
-          const text = o.shared.read(name) ?? '';
+          const text = checkLog.read(name) ?? '';
           if (had && (text.length < had.len || (had.len > 0 && text.charCodeAt(had.len - 1) !== 10))) { whole = true; break; }
           const upto = text.lastIndexOf('\n') + 1; take(text, had?.len ?? 0); r.files.set(name, { len: upto, bytes: upto === text.length ? size : -1 });   // with a line still being written, read again next time
         }
@@ -2513,7 +2520,8 @@ export function nodeAi(o: AiOptions) {
     if (!seen.has(dealId)) await lines(dealId);
     const n = (seen.get(dealId) ?? 0) + 1; seen.set(dealId, n);
     const at = clock(); const text = JSON.stringify({ v: 1, at, n, pc: o.installId ?? 'local', ...line }) + '\n'; const name = checksName(dealId);
-    if (o.shared) appendOwn(o.shared, o.local, name, text); else held.set(name, (held.get(name) ?? '') + text);
+    if (checkLog) appendOwn(checkLog, o.local, name, text);
+    else held.set(name, (held.get(name) ?? '') + text);
     return at;
   }
   /**
@@ -2651,11 +2659,13 @@ export function nodeAi(o: AiOptions) {
     return !!said;
   }
   async function check(
-    items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix, shared, scope }: CheckHow,
+    items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix, shared, scope, cacheDocuments }: CheckHow,
   ): Promise<Checked> {
     const { files, listing, got, listedHandles } = await sendForDeals(sent, false, share);
-    // the folder of one of them stopped answering since they were chosen: the items are not settled on the rest
-    if (lostSome(sent, got)) { const why = awayWhy(sent[0].dealId, sent.filter((x) => !got.includes(x)).map((x) => x.rec.docId)); return new Map(items.map((it) => [it.id, { kind: 'weak' as const, why, reason: why }])); }
+    if (lostSome(sent, got)) {
+      const missing = sent.filter((doc) => !got.includes(doc)).map((doc) => doc.rec.docId);
+      return heldCheckGroup(items, sent[0].dealId, missing, o.docs);
+    }
     if (!got.length) return null; sent = got;
     const out: NonNullable<Checked> = Object.assign(new Map<string, Seen>(), { docs: got.map((s) => s.rec.docId) });
     // a reply cut off at the length limit keeps the items that came back whole: the caller asks about the rest in smaller parts
@@ -2668,6 +2678,7 @@ export function nodeAi(o: AiOptions) {
       const asked: Ask = {
         kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files,
         prompt: checkPrompt(listing, items, quick, redo, scope?.rule), unusable, ...(shared ? { shared } : {}),
+        ...(cacheDocuments ? { cacheDocuments } : {}),
       };
       reply = await askJson<{ items?: unknown }>(asked, ['items'], undefined, fix && !redo);
     }
@@ -3992,6 +4003,32 @@ export function nodeAi(o: AiOptions) {
         readFor.set(it.id, new Set([...(readFor.get(it.id) ?? []), ...docs]));
       }
     };
+    // Use only the item's recorded candidates within this read, never a new ranking or the pooled evidence (#464).
+    const isolateAwayItems = async (
+      part: ChecklistItem[], docs: DocRecord[], model: string, options: HandfulOptions,
+      awayByItem: Map<string, ReadonlySet<string>>,
+    ) => {
+      const isolated = new Map<string, Seen | undefined>();
+      if (!awayByItem.size) return isolated;
+      const available = new Set(docs.map((doc) => doc.docId));
+      for (const item of part) {
+        const away = awayByItem.get(item.id);
+        if (!away) continue;
+        const own = options.own?.get(item.id)?.filter((doc) => available.has(doc.docId));
+        if (!own?.length) continue;
+        options.isolated?.add(item.id);
+        readFor.delete(item.id);
+        const missing = own.filter((doc) => away.has(doc.docId)).map((doc) => doc.docId);
+        if (missing.length) {
+          const why = awayWhy(dealId, missing);
+          isolated.set(item.id, { kind: 'weak', why, reason: why });
+          continue;
+        }
+        const reply = await askHandfuls([item], own, model, { ...options, track: true });
+        isolated.set(item.id, reply.get(item.id));
+      }
+      return isolated;
+    };
     /**
      * What the model says of some items: an item left out had a reply that could not be read, or a call that failed. Only
      * a service that cannot be reached stops the run. The items go in parts that fit the service's limits (parts.ts): a
@@ -4005,8 +4042,9 @@ export function nodeAi(o: AiOptions) {
      */
     const askHandfuls = async (
       items: ChecklistItem[], docs: DocRecord[], model: string,
-      { redo, fix = true, quick = false, track = false }: HandfulOptions,
+      options: HandfulOptions,
     ): Promise<Map<string, Seen>> => {
+      const { redo, fix = true, quick = false, track = false } = options;
       const out = new Map<string, Seen>(); const r = room.get(model) ?? { items: Infinity, docs: Infinity, stuck: 0 }; room.set(model, r);
       const tooLongAlone = tooLong.get(model) ?? new Set<string>(); tooLong.set(model, tooLongAlone);
       const open = new Map<string, Extract<Seen, { kind: 'none' }>>();           // items no handful has settled yet, with what the first said they need
@@ -4018,29 +4056,38 @@ export function nodeAi(o: AiOptions) {
         const replyRoom = { out: replyEach, outLimit: outLimit(model) };
         const size = Math.min(r.items,
           partSize({ cap: todo.length, ...replyRoom, in: inEach, inLimit: inLimit(model) }));
+        const awayByItem = new Map<string, ReadonlySet<string>>();
         const done = await inParts(todo, size, async (part) => {
           for (;;) {
             try {
               const seen = await checkHandful(part, sentOf(dealId, using), {
-                model, quick, redo, fix, shared, scope,
+                model, quick, redo, fix, shared, scope, cacheDocuments: part.length < todo.length,
               });
+              if (seen?.away?.length && options.own) {
+                const away = new Set(seen.away);
+                for (const item of part) awayByItem.set(item.id, away);
+              }
               if (seen?.docs) rememberSentDocs(part, seen.docs, track);
-              return { got: new Map(part.flatMap((it, k) => (seen?.has(it.id) ? [[k, seen.get(it.id)!] as const] : []))), ...(seen?.cut ? { cut: seen.cut.map((it) => part.indexOf(it)) } : {}) };
+              return {
+                got: new Map(part.flatMap((item, index) =>
+                  seen?.has(item.id) ? [[index, seen.get(item.id)!] as const] : [],
+                )),
+                ...(seen?.cut ? { cut: seen.cut.map((item) => part.indexOf(item)) } : {}),
+              };
             } catch (e) {
               if (!isTooLong(e)) throw e;
-              // fewer items would not shorten it much: the documents are halved, and one too long alone ends this handful
+              // Reuse document halving, including when an isolated item needs a smaller request (#464).
               if (using.length <= 1) throw Object.assign(e as Error, { code: 'doctoolong' });
-              using = using.slice(0, Math.ceil(using.length / 2)); r.docs = using.length;
+              using = using.slice(0, Math.ceil(using.length / 2));
+              r.docs = using.length;
             }
           }
         }, r);
         if (unreachable(done.stopped)) throw done.stopped;
         const alone = (done.stopped as { code?: string } | undefined)?.code === 'doctoolong';
         if (done.size < size && !alone) r.items = done.size;                       // only a size a cut-off shrank is carried on
-        const next: ChecklistItem[] = []; const left = new Set(done.left);
-        for (const [k, v] of done.got) { if (v.kind === 'none') { if (!open.has(todo[k].id)) open.set(todo[k].id, v); next.push(todo[k]); } else { open.delete(todo[k].id); out.set(todo[k].id, v); } }
-        // an item this handful gave no answer on (a reply that could not be read) is left out, to be asked again, whatever an earlier handful said of it
-        todo.forEach((it, k) => { if (!done.got.has(k) && !left.has(k)) open.delete(it.id); });
+        const isolated = await isolateAwayItems(todo, docs, model, options, awayByItem);
+        const next = collectHandfulReplies(todo, done, isolated, out, open);
         if (alone) {
           // the halving may all have been that document's doing: it is left out, and the items still open are asked against the others afresh, from full size
           tooLongAlone.add(using[0].docId); rest = docs.filter((d) => !tooLongAlone.has(d.docId)); r.docs = Infinity; pending = [...next, ...done.left.map((k) => todo[k])]; continue;
@@ -4064,7 +4111,9 @@ export function nodeAi(o: AiOptions) {
       return askHandfuls(items, docs, model, options);
     };
     /** Retry unusable replies on Standard, then Thorough, for this handful. */
-    const settleReplies = async (items: ChecklistItem[], docs: DocRecord[], track = false) => {
+    const settleReplies = async (
+      items: ChecklistItem[], docs: DocRecord[], track = false, own?: HandfulOptions['own'],
+    ) => {
       const correctionDocs = new Map<Seen, Set<string>>();
       const rememberCorrectionDocs = (replies: Map<string, Seen>) => {
         for (const [id, reply] of replies) {
@@ -4073,7 +4122,7 @@ export function nodeAi(o: AiOptions) {
           if (sent) correctionDocs.set(reply, sent);
         }
       };
-      const seen = await ask(items, docs, m.standard, { track });
+      const seen = await ask(items, docs, m.standard, { track, own });
       rememberCorrectionDocs(seen);
       // A disconnected folder or a reply that was cut off even alone ends the look.
       const lost = (x: Seen) => x.kind === 'weak' && isAway(x.reason);
@@ -4092,12 +4141,12 @@ export function nodeAi(o: AiOptions) {
         return [it.id, { why: reply.why, said: reply.said }];
       }));
       const second = new Map([
-        ...(unasked.length ? await ask(unasked, docs, m.standard, { track }) : []),
-        ...(worn.length ? await ask(worn, docs, m.standard, { redo, track }) : []),
+        ...(unasked.length ? await ask(unasked, docs, m.standard, { track, own }) : []),
+        ...(worn.length ? await ask(worn, docs, m.standard, { redo, track, own }) : []),
       ]);
       rememberCorrectionDocs(second);
       const weaker = weak.filter((it) => again(second.get(it.id) ?? weakOne));
-      const third = weaker.length ? await ask(weaker, docs, m.thorough, { fix: false, track }) : null;
+      const third = weaker.length ? await ask(weaker, docs, m.thorough, { fix: false, track, own }) : null;
       return new Map(items.map((it) => {
         const first = seen.get(it.id) ?? weakOne;
         const secondLook = again(first) ? second.get(it.id) ?? weakOne : first;
@@ -4122,12 +4171,14 @@ export function nodeAi(o: AiOptions) {
       }
       return false;
     };
-    const settle = async (items: ChecklistItem[], docs: DocRecord[], last: boolean): Promise<ChecklistItem[]> => {
+    const settle = async (
+      items: ChecklistItem[], docs: DocRecord[], last: boolean, own: HandfulOptions['own'],
+    ): Promise<ChecklistItem[]> => {
       const docIds = docs.map((doc) => doc.docId);
       for (const it of items) {
         if (!named.get(it.id)?.length) readFor.set(it.id, new Set([...(readFor.get(it.id) ?? []), ...docIds]));
       }
-      const seen = await settleReplies(items, docs);
+      const seen = await settleReplies(items, docs, false, own);
       const wanting: ChecklistItem[] = [];
       for (const it of items) {
         if (await settleReply(it, seen.get(it.id) ?? weakOne, last)) wanting.push(it);
@@ -4232,7 +4283,7 @@ export function nodeAi(o: AiOptions) {
     ): Promise<ChecklistItem[]> => {
       const back: ChecklistItem[] = [];
       const wide = items.filter((it) => wideOwn(it, own));
-      const wideReplies = await readWideOwn(wide, own, (part, docs) => settleReplies(part, docs, true));
+      const wideReplies = await readWideOwn(wide, own, (part, docs) => settleReplies(part, docs, true, own));
       for (const it of wide) {
         if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last)) back.push(it);
       }
@@ -4250,7 +4301,7 @@ export function nodeAi(o: AiOptions) {
           for (const it of r.items) await note(it, 'unsettled', undefined, { why: awayWhy(dealId, r.unsent) });
           continue;
         }
-        back.push(...await settle(r.items, r.docs, last));
+        back.push(...await settle(r.items, r.docs, last, own));
       }
       return back;
     };
@@ -4317,18 +4368,18 @@ export function nodeAi(o: AiOptions) {
      * the settled-on documents leave open, are searched for by the agent. An item with nothing left to read it against
      * is left unsettled: it is not satisfied and it is not a gap.
      */
-    const work = async (todo: ChecklistItem[], recorded = false, from = new Map<string, string[] | null>()) => {
+    const work = async (todo: ChecklistItem[], recorded = false, from = new Map<string, LookDocuments>()) => {
       // a flagged or sampled item starts from the documents its look cited, all of them or none (#1553)
-      const cited = (it: ChecklistItem) => {
-        const ids = from.get(it.id) ?? [];
+      const cited = (ids: string[]) => {
         return ids.length && ids.every((id) => byId.has(id)) ? ids.map((id) => byId.get(id)!) : [];
       };
       const own = new Map(todo.map((it) => {
         const baseline = settledOn(it);
         // A wide weak look can flag the item without supplying a full list of evidence.
-        const keepBaseline = named.get(it.id)?.length
-          || (from.has(it.id) && withClean(dealId, baseline).length > width);
-        const first = from.get(it.id) ? cited(it) : recorded ? baseline : [];
+        const look = from.get(it.id);
+        const keepBaseline = named.get(it.id)?.length || look?.held
+          || (look && withClean(dealId, baseline).length > width);
+        const first = look?.docs ? cited(look.docs) : recorded ? baseline : [];
         const docs = keepBaseline ? [...first, ...baseline] : first;
         return [it.id, ownWithArrivals(it, docs)] as const;
       }));
@@ -4352,11 +4403,36 @@ export function nodeAi(o: AiOptions) {
       if (result === 'gap') { await note(it, 'gap', undefined, { pass: true }); return; }
       await note(it, 'ok', undefined, { where: base ? l?.where : where, pass: true });
     };
-    const glanceOwn = async (items: ChecklistItem[], docs: DocRecord[], track = false) => {
+    const glanceOwn = async (items: ChecklistItem[], docs: DocRecord[], options: HandfulOptions) => {
       // Clear a pause from whole replies followed by cutoffs before starting the next handful.
       const fast = room.get(m.fast);
       if (fast?.whole) fast.stuck = 0;
-      return docs.length ? ask(items, docs, m.fast, { quick: true, track }) : null;
+      return docs.length ? ask(items, docs, m.fast, { ...options, quick: true }) : null;
+    };
+    // A split look logs the successful item's actual read, not the group's document list (#464).
+    const glancePacked = async (
+      items: ChecklistItem[], own: Map<string, DocRecord[]>, open: ChecklistItem[],
+      report: (item: ChecklistItem, result: string | undefined, docs: string[], reply?: Seen) => void,
+    ) => {
+      const { rounds, lost } = await sendOwn(items.filter((it) => own.get(it.id)!.length), own);
+      for (const [it] of lost) report(it, named.get(it.id)?.length ? 'held' : undefined, []);
+      for (const r of rounds) {
+        if (r.chosen.length && !r.docs.length && !awayAmong(dealId, r.unsent)) {
+          open.push(...r.items);
+          continue;
+        }
+        const isolated = new Set<string>();
+        const seen = await glanceOwn(r.items, r.docs, { own, isolated });
+        for (const it of r.items) {
+          const hasArrivals = !!named.get(it.id)?.length;
+          const docs = hasArrivals || isolated.has(it.id)
+            ? [...(readFor.get(it.id) ?? [])]
+            : r.docs.map((doc) => doc.docId);
+          const reply = seen?.get(it.id);
+          const held = (hasArrivals || isolated.has(it.id)) && reply?.kind === 'weak' && isAway(reply.reason);
+          report(it, held ? 'held' : reply?.kind, docs, reply);
+        }
+      }
     };
     /** Read the baseline and named arrivals together before searching for other documents. */
     const glanceDocuments = (items: ChecklistItem[]) => new Map(items.map((it) => {
@@ -4393,7 +4469,9 @@ export function nodeAi(o: AiOptions) {
         const pass = result === 'ok' || result === 'gap';
         if (same && (record || !base) && pass) writes.push(() => passWritten(it, result, docs, where));
       };
-      const wideReplies = await readWideOwn(wideItems, own, (part, docs) => glanceOwn(part, docs, true));
+      const wideReplies = await readWideOwn(wideItems, own, (part, docs) =>
+        glanceOwn(part, docs, { track: true, own }),
+      );
       for (const it of wideItems) {
         const reply = wideReplies.get(it.id) ?? weakOne;
         const docs = [...(readFor.get(it.id) ?? [])];
@@ -4401,20 +4479,10 @@ export function nodeAi(o: AiOptions) {
         markUnlabeled(it, reply);
         judge(it, now, docs, reply.kind === 'ok' ? reply.where : undefined);
       }
-      const { rounds, lost } = await sendOwn(items.filter((it) => own.get(it.id)!.length), own);
-      for (const [it] of lost) judge(it, named.get(it.id)?.length ? 'held' : undefined, []);
-      for (const r of rounds) {
-        if (r.chosen.length && !r.docs.length && !awayAmong(dealId, r.unsent)) { open.push(...r.items); continue; }   // as in `settleOwn`
-        const seen = await glanceOwn(r.items, r.docs);
-        for (const it of r.items) {
-          const hasArrivals = !!named.get(it.id)?.length;
-          const docs = hasArrivals ? [...(readFor.get(it.id) ?? [])] : r.docs.map((x) => x.docId);
-          const reply = seen?.get(it.id);
-          const held = hasArrivals && reply?.kind === 'weak' && isAway(reply.reason);
-          markUnlabeled(it, reply);
-          judge(it, held ? 'held' : reply?.kind, docs);
-        }
-      }
+      await glancePacked(items, own, open, (item, result, docs, reply) => {
+        markUnlabeled(item, reply);
+        judge(item, result, docs);
+      });
       const searchable = open.filter((it) => !named.get(it.id)?.length);
       for (const it of open.filter((it) => named.get(it.id)?.length)) judge(it, 'held', []);
       // agent runs go together, up to `limits.modelAtOnce`; each is judged in order (askInOrder.ts, #1996)
@@ -5012,15 +5080,7 @@ export function nodeAi(o: AiOptions) {
         }));
     }),
     /** When everything on the deal was last checked, and whether that check's sample suggests a deeper one. No model is asked. */
-    checked: unreadChecks(async (dealId: string): Promise<Result<CheckState>> => {
-        const all = await lines(dealId);
-        const { full, latest } = await outcomes(dealId, all);
-        const [ended, checking] = [await endedNote(dealId), await checkingNow(dealId)];
-        // what the latest check left out and is still not settled, and whether the documents have changed since
-        const lo = leftOf(view(all), latest); const end = lo?.round.end?.kind === 'done' ? lo.round.end.at : '';
-        const left = lo && (lo.items.length || lo.findings.length) ? { items: lo.items.length, findings: lo.findings.length, at: end, changed: lo.round.def.docs !== docsHash(o.docs.records(dealId).map((r) => r.docId)) } : null;
-        return ok({ at: full?.at ?? null, offerDeep: deeper(full), left, ...whatIsOn(ended, checking) });
-    }),
+    checked: unreadChecks(readCheckStatus),
     /**
      * Follow through the responses received on questions that are linked to no finding. (A response on a question
      * linked to a finding marks that finding in the app, with no model.) Such a response is treated as a new document
@@ -5170,6 +5230,7 @@ export function nodeAi(o: AiOptions) {
     /** what the last failed share said, kept for the check's refusal when this PC leaves */
     lastCause?: string;
     lastQuota?: ReturnType<typeof quotaFailure>;
+    lastFault?: ShareFault;
     left: boolean;
   }
   const mine = new Map<string, Mine>();
@@ -5363,6 +5424,7 @@ export function nodeAi(o: AiOptions) {
     signedOut: from.signedOut,
     lastCause: from.lastCause,
     lastQuota: from.lastQuota,
+    lastFault: from.lastFault,
   } : {};
   /** this PC in round R */
   async function join(dealId: string, R: RoundState, owner?: AbortSignal) {
@@ -5468,15 +5530,29 @@ export function nodeAi(o: AiOptions) {
     try {
       await inLane(dealId, () => share(dealId, roundId));
     } catch (e) {
-      // the round ended for an older one and its batch out ended with it: the first pass goes on there, no failure
-      if (isStopCut(e) && yielded.has(roundId)) return undefined;
+      // #2009: the caller follows the older round when it cut this share short.
+      if (isStopCut(e) && yielded.has(roundId)) {
+        return fail({ kind: 'failed', reason: 'stopped', message: COULD_NOT, cause: causeOf(e) });
+      }
       await failedShare(dealId, st, e);
-      if (signedOutErr(e)) return fail(signedOut(SIGNED_OUT));
-      if (e instanceof UnreadCheckRecords) return fail(e.refusal);
-      if (unreachable(e)) return failure(e, '');
+      if (signedOutErr(e)) return fail(Object.assign(signedOut(SIGNED_OUT), { cause: causeOf(e) }));
+      const kind = st.lastFault ?? shareFault(e);
+      if (e instanceof UnreadCheckRecords && kind !== 'storage') {
+        const hasCause = 'cause' in e.refusal && e.refusal.cause !== undefined;
+        if (hasCause || e.cause === undefined) return fail(e.refusal);
+        return fail(Object.assign({}, e.refusal, { cause: causeOf(e) }));
+      }
+      if (kind === 'service') return failure(e, '');
+      return localShareFailure(kind, causeOf(e));
     }
     return halted() ? refusedClosing() : undefined;
   }
+  /** #2009: a share cut by yielding follows the older round; a real fault is still returned. */
+  function followedShare(roundId: string, refused: Result<never> | undefined) {
+    if (!yielded.has(roundId)) return false;
+    return !refused || (!refused.ok && refused.error.kind === 'failed' && refused.error.reason === 'stopped');
+  }
+
   /**
    * A share that failed (most often, the model service cannot be reached). For the first two minutes it is tried again
    * soon: five seconds after the first failure, twice as long after each. Then the person's request ends, saying the
@@ -5485,23 +5561,37 @@ export function nodeAi(o: AiOptions) {
    * failed for want of a sign-in has already kept the person waiting the whole two minutes (`withSignInCap`), so that
    * wait counts: the request ends now rather than after two minutes more.
    */
-  async function failedShare(_dealId: string, st: Mine, e?: unknown) {
+  async function failedShare(dealId: string, st: Mine, e: unknown) {
     // #2009: a share that failed as its command was stopped is kept in the failure log; this PC has left the round
-    if (e !== undefined && st.left) { keptFailure(STOPPED_SHARE_FAILED, st.round, e); return; }
-    if (e !== undefined) st.lastCause = causeOf(e);
+    if (st.left) {
+      keptFailure(STOPPED_SHARE_FAILED, st.round, e);
+      return;
+    }
+    // #457: keep the actual cause without logging the same fault on every retry.
+    const cause = causeOf(e);
+    if (st.failingSince === undefined || st.lastCause !== cause) {
+      keptFailure('checking a share of a round', st.round, e);
+    }
+    st.lastCause = cause;
     st.lastQuota = quotaFailure(e);
-    const now = nowMs(); st.tries++; st.signedOut = signedOutErr(e); st.failingSince ??= st.signedOut ? now - T.giveUp : now;
-    st.nextTry = now - st.failingSince < T.giveUp ? Math.min(now + Math.min(T.retryFirst * 2 ** (st.tries - 1), T.retryMax), st.failingSince + T.giveUp) : now + T.retryEvery;
+    st.lastFault = shareFault(e);
+    const now = nowMs();
+    st.tries++;
+    st.signedOut = signedOutErr(e);
+    st.failingSince ??= st.signedOut ? now - T.giveUp : now;
+    const soon = Math.min(T.retryFirst * 2 ** (st.tries - 1), T.retryMax);
+    const until = st.failingSince + T.giveUp;
+    st.nextTry = now < until ? Math.min(now + soon, until) : now + T.retryEvery;
     // signed out with no other PC working the round: try again soon rather than after the long wait, backing off from five seconds to
     // a minute, so the check carries on soon after someone signs in, as the line says. A try mostly waits on the sign-in, up to
     // the cap; once single sign-on has given up it fails at once, and the backoff keeps its claim lines in the shared log to one pair a
     // minute. With others in the round it keeps the long wait, so its pieces stay unclaimed long enough for them to take over.
     if (st.signedOut) {
       try {
-        const { v, ob } = await look(_dealId);
+        const { v, ob } = await look(dealId);
         const R = v.rounds.get(st.round);
-        if (R && !R.end && !othersIn(_dealId, R, ob)) {
-          st.nextTry = now + Math.min(T.retryFirst * 2 ** (st.tries - 1), T.retryMax);
+        if (R && !R.end && !othersIn(dealId, R, ob)) {
+          st.nextTry = now + soon;
         }
       } catch (error) {
         noted(error, 'working out the next try');
@@ -5522,6 +5612,7 @@ export function nodeAi(o: AiOptions) {
     st.nextTry = undefined;
     st.signedOut = false;
     st.lastQuota = undefined;
+    st.lastFault = undefined;
   }
   function runShare(dealId: string, st: Mine, kind: RoundKind) {
     if (st.running) return st.running;
@@ -5964,8 +6055,8 @@ export function nodeAi(o: AiOptions) {
           await join(dealId, R);
           const mineNow = o.docs.records(dealId).map((r) => r.docId); if (mineNow.some((id) => !R.def.docList.includes(id))) await say(dealId, { due: { round: R.def.id, by: me, docs: docsHash(mineNow) } });
           const refused = await shareOrRefuse(dealId, R.def.id);
+          if (followedShare(R.def.id, refused)) continue;
           if (refused) return refused;
-          if (yielded.has(R.def.id)) continue;
           const elsewhere = R.def.by !== me ? R.def.label ?? 'another PC' : undefined;
           if (await doneShort(dealId, R)) {
             keepEarlier(before, await passResult(dealId, R, elsewhere, since), elsewhere);
@@ -5986,8 +6077,8 @@ export function nodeAi(o: AiOptions) {
         if (b.yielded || b.busy) continue;
         const R2 = (await look(dealId)).v.rounds.get(b.round!)!;
         const refused = await shareOrRefuse(dealId, R2.def.id);
+        if (followedShare(R2.def.id, refused)) continue;
         if (refused) return refused;
-        if (yielded.has(R2.def.id)) continue;
         return result(R2);
       } });
     }).finally(() => passing.delete(dealId));
@@ -6114,15 +6205,54 @@ export function nodeAi(o: AiOptions) {
       });
     });
   }
+  /** A failed log read uses the rest of the retry window rather than ending the foreground wait (#457). */
+  async function waitForRoundRead(dealId: string, id: string, kind: RoundKind) {
+    let since: number | undefined;
+    let lastCause: string | undefined;
+    for (;;) {
+      const ended = endedNow();
+      if (ended) return ended;
+      try {
+        return ok(await look(dealId));
+      } catch (error) {
+        expected(error, PunchlistFolderFault);
+        const state = mine.get(dealId);
+        const share = state?.round === id ? state : undefined;
+        since ??= share?.failingSince ?? nowMs();
+        const cause = causeOf(error);
+        if (cause !== lastCause && cause !== share?.lastCause) {
+          keptFailure('reading a check round while waiting', dealId, error);
+        }
+        lastCause = cause;
+        if (nowMs() - since >= T.giveUp) {
+          keepNote(dealId, { round: id, kind });
+          return localShareFailure('storage', cause);
+        }
+      }
+      await sleepUnlessStopped(poll, false);
+    }
+  }
+
+  /** #457: the foreground retry window ended; report the recorded fault, not a generic model outage. */
+  function waitingFailure(st: Mine): Result<never> {
+    if (st.lastQuota) return fail({ ...st.lastQuota, kind: 'rejected', cause: st.lastCause });
+    if (st.lastFault === 'storage' || st.lastFault === 'other') {
+      return localShareFailure(st.lastFault, st.lastCause!);
+    }
+    const refusal = st.signedOut ? signedOut(SIGNED_OUT) : rejected(SERVICE_AWAY);
+    return fail(Object.assign(refusal, { cause: st.lastCause }));
+  }
+
   async function waitEnd(
     dealId: string, roundId: string, kind: RoundKind, mark?: CheckMark,
   ): Promise<Result<CheckSummary>> {
     let id = roundId;
     let joined = true;                                       // this command joined its first round before it waited
     for (;;) {
-      const ended = endedNow();
-      if (ended) return ended;
-      const { v, ob } = await look(dealId); const R = v.rounds.get(id);
+      const read = await waitForRoundRead(dealId, id, kind);
+      if (!read.ok) return read;
+      const { v, ob } = read.value;
+      const R = v.rounds.get(id);
       if (R?.end?.kind === 'done') return ok(await summaryOf(dealId, v, R));
       // a round that ended for an older one: this command follows it there, as its owner, and waits on that round's end
       // (its ids only fall, so following ends; the same as a workflow that continues as a new run)
@@ -6136,11 +6266,10 @@ export function nodeAi(o: AiOptions) {
         if (!othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: id } });
         return fail({ kind: 'failed', message: COULD_NOT, ...(st.lastCause ? { cause: st.lastCause } : {}) });
       }
-      // the model service has been out of reach for two minutes: the person is not kept waiting; the check carries on by itself, and how it ended is told then
+      // The foreground retry window is over. The share carries on by itself and its outcome is told later.
       if (st && st.round === id && awayLong(st)) {
         keepNote(dealId, { round: id, kind });
-        if (st.lastQuota) return fail({ ...st.lastQuota, kind: 'rejected', cause: st.lastCause });
-        return fail(st.signedOut ? signedOut(SIGNED_OUT) : rejected(SERVICE_AWAY));
+        return waitingFailure(st);
       }
       if (outTooLong() && othersIn(dealId, R, ob)) { keepNote(dealId, { round: id, kind }); return fail({ kind: 'rejected', message: NOT_SYNCING }); }
       // every command that waits owns the round it waits on, also when another command of this PC joined it first
@@ -6149,7 +6278,7 @@ export function nodeAi(o: AiOptions) {
     }
   }
   /** How a request that ended out of touch came out, once this PC is back in touch; told once. */
-  async function endedNote(dealId: string): Promise<CheckState['ended']> {
+  async function endedNote(dealId: string, all: CheckLine[]): Promise<CheckState['ended']> {
     let n: { round?: string; wanted?: string; kind: RoundKind } | null = null;
     try {
       const t = o.local ? o.local.read(noteName(dealId)) : notes.get(dealId);
@@ -6158,7 +6287,7 @@ export function nodeAi(o: AiOptions) {
       notedUnless(error, 'reading the note of an ended request', SyntaxError);
     }
     if (!n || !(await inTouch())) return undefined;
-    const v = view(await lines(dealId)); let id = n.round;
+    const v = view(all); let id = n.round;
     if (n.wanted) { const w = v.wanted.find((y) => y.id === n!.wanted); const R = w ? [...v.rounds.values()].filter((r) => r.n > w.n && serves(r.def.kind, w.kind)).sort((a, b) => a.n - b.n)[0] : undefined; id = R?.def.id; }
     const forget = () => {
       try {
@@ -6188,20 +6317,84 @@ export function nodeAi(o: AiOptions) {
   /** another PC in a round, as the person is told of it: the person at it, that PC's device id, and whether a second PC in the check (this one included) has the same person name */
   type Someone = { who?: string; pc: string; same: boolean };
   const someone = (m: { label?: string; who?: string }, names: (string | undefined)[]): Someone => ({ ...(m.who ? { who: m.who } : {}), pc: m.label ?? 'another PC', same: !!m.who && names.filter((x) => x === m.who).length > 1 });
+  async function readCheckStatus(dealId: string): Promise<Result<CheckState>> {
+    const read = await checkStatusLog(dealId);
+    const { all, checking, cached } = read;
+    const status = await checkStatus(dealId, all, cached);
+    // An outage defers the end notice. Consume it only after the rest of the status can be returned.
+    const ended = cached ? undefined : await endedNote(dealId, all);
+    return ok({ ...status, ...whatIsOn(ended, checking) });
+  }
+
+  /** The retry status is still useful when the Punchlist folder cannot be read (#457). */
+  async function checkStatusLog(dealId: string) {
+    try {
+      const all = await lines(dealId);
+      return { all, checking: await checkingNow(dealId), cached: false };
+    } catch (error) {
+      const st = mine.get(dealId);
+      const cached = readers.get(dealId);
+      if (st?.lastFault !== 'storage' || !cached) throw error;
+      expected(error, PunchlistFolderFault);
+      const all = orderedLines(cached);
+      if (!view(all).rounds.has(st.round)) throw error;
+      noted(error, 'reading check status from the Punchlist folder');
+      return { all, checking: { with: [], quiet: [], ...shareRetryState(st) }, cached: true };
+    }
+  }
+
+  function currentCheckDocs(dealId: string, cached: boolean): string | undefined {
+    try {
+      return docsHash(o.docs.records(dealId).map((record) => record.docId));
+    } catch (error) {
+      if (!cached) throw error;
+      expected(error, PunchlistFolderFault);
+      noted(error, 'reading current documents for check status');
+      // A round's starting inventory is not evidence of what is here now.
+      return undefined;
+    }
+  }
+
+  async function checkStatus(dealId: string, all: CheckLine[], cached: boolean): Promise<CheckState> {
+    const { full, latest } = await outcomes(dealId, all);
+    const base = { at: full?.at ?? null, offerDeep: deeper(full) };
+    const lo = leftOf(view(all), latest);
+    if (!lo || (!lo.items.length && !lo.findings.length)) return { ...base, left: null };
+    const docs = currentCheckDocs(dealId, cached);
+    if (docs === undefined) return base;
+    const end = lo.round.end?.kind === 'done' ? lo.round.end.at : '';
+    const left = { items: lo.items.length, findings: lo.findings.length, at: end, changed: lo.round.def.docs !== docs };
+    return { ...base, left };
+  }
+
+  /** #457: a non-service fault must not take on the service's wording while the share retries. */
+  function shareWaitingWhy(st: Mine): NonNullable<CheckState['checking']>['why'] {
+    const everyMs = T.retryEvery;
+    if (st.lastQuota) return { reason: st.lastQuota.reason, message: st.lastQuota.message, everyMs };
+    if (st.lastFault === 'storage') return { reason: 'storage', message: STORAGE_AWAY, everyMs };
+    if (st.lastFault === 'other') return { reason: 'other', message: st.lastCause!, everyMs };
+    return undefined;
+  }
   /** what the person is shown while a round runs: who else is in it, who went quiet and since when, and whether this PC is retrying */
   async function checkingNow(dealId: string): Promise<CheckState['checking']> {
     const st = mine.get(dealId); if (!st) return waitingOn.has(dealId) ? { with: [], quiet: [], waitingFor: waitingOn.get(dealId)! } : undefined;
     const { v, ob } = await look(dealId); const R = v.rounds.get(st.round); if (!R || R.end) return undefined;
     const others = [...R.members.entries()].filter(([pc]) => pc !== me && !R.left.has(pc)); const names = [whoAmI().who, ...others.map(([, m]) => m.who)];
     const quiet = others.filter(([pc]) => !ob.live(pc, T.lapse)).map(([pc, m]) => ({ ...someone(m, names), since: new Date(ob.quietSince(pc) ?? nowMs()).toISOString() }));
-    const waitingUntil = retryUntil(st);
-    const quota = st.lastQuota;
     return {
       with: others.filter(([pc]) => ob.live(pc, T.lapse)).map(([, m]) => someone(m, names)), quiet,
+      ...shareRetryState(st),
+    };
+  }
+
+  function shareRetryState(st: Mine) {
+    const waitingUntil = retryUntil(st);
+    const why = shareWaitingWhy(st);
+    return {
       ...(st.failingSince !== undefined && st.signedOut ? { signIn: true } : {}),
       ...(waitingUntil ? { retryUntil: waitingUntil } : {}),
       ...(awayLong(st) ? { away: true } : {}),
-      ...(quota ? { why: { reason: quota.reason, message: quota.message, everyMs: T.retryEvery } } : {}),
+      ...(why ? { why } : {}),
     };
   }
 
