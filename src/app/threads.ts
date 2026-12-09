@@ -6,7 +6,7 @@ import { editLocal } from './localSettings';
 import { z } from 'zod';
 import type { Message } from './state';
 import { Source } from '../domain/model';
-import { FINDING_LINKS, withoutMarkers } from '../domain/cite';
+import { FINDING_LINKS, plainText } from '../domain/cite';
 import type { ConversationStore, KeptMessage, LocalStore } from '../ports';
 import { modelThreadSchema } from '../ports/modelThread';
 import { fail, ok } from '../domain/result';
@@ -16,7 +16,7 @@ import { groupSuggestionPairs, missingCopiedFact, sameSuggestionPair, suggestion
 /** Answer text for a response or question, with finding links as words and citation markers removed. */
 export const withoutFindingLinks = (text: string) => text.replace(FINDING_LINKS, '$1');
 export const answerText = (message: Message) =>
-  withoutMarkers(withoutFindingLinks(message.text), message.sources?.length ?? 0);
+  plainText(withoutFindingLinks(message.text), message.sources?.length ?? 0);
 
 /** The texts of a conversation's answers as they leave it, which a suggested question's response may already be. */
 export const answeredTexts = (list: readonly Message[]) => new Set(list.map(answerText));

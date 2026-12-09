@@ -1,3 +1,4 @@
+import { responseWithCitations } from '../domain/cite';
 import { windowsPath } from '../domain/sheets';
 import { samePerson } from '../domain/names';
 import { sameConfirmationValue } from './confirmationValues';
@@ -240,7 +241,7 @@ function responseObservation(state: State, question: Question): Observation {
       { kind: 'question', id: question.id, rev: question.rev },
       ...(linked ? [{ kind: 'finding' as const, id: linked, rev: state.findings[linked]?.rev ?? 0 }] : []),
     ],
-    impact: { response: question.response, linkedFinding: linked, draft: question.draft },
+    impact: { response: responseWithCitations(question), linkedFinding: linked, draft: question.draft },
   };
 }
 
@@ -430,10 +431,11 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
   const actor = store.get().user?.name;
   const question = store.get().questions[questionId];
   if (question?.dealId !== dealId) return fail(notFound('Question not found', questionId));
-  const typed = replacement?.typed ?? question.response;
-  if (replacement && replacement.over !== question.response) {
+  const currentResponse = responseWithCitations(question);
+  const typed = replacement?.typed ?? currentResponse;
+  if (replacement && replacement.over !== currentResponse) {
     return fail(changedElsewhere('conflict', {
-      recordId: questionId, intent: typed, base: replacement.over, current: question.response,
+      recordId: questionId, intent: typed, base: replacement.over, current: currentResponse,
     }));
   }
   const target = { dealId, questionId };
@@ -444,14 +446,14 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
         const current = state.questions[questionId];
         return current ? ok(responseObservation(state, current)) : fail(notFound('Question not found', questionId));
       },
-      shouldConfirm: () => !!typed.trim() || !!question.response.trim(),
+      shouldConfirm: () => !!typed.trim() || !!currentResponse.trim(),
     });
   }
   const savedText = responseText(typed);
-  const first = prepare(AcceptDraft, { ...target, replace: true, over: question.response });
+  const first = prepare(AcceptDraft, { ...target, replace: true, over: currentResponse });
   if (!first.ok) return first;
-  if (question.response === savedText) {
-    return replacement ? ok({ ...first.value, impact: { response: question.response, typed } }) : first;
+  if (currentResponse === savedText) {
+    return replacement ? ok({ ...first.value, impact: { response: currentResponse, typed } }) : first;
   }
   const base = shownDraftBase(store.get(), question);
   if (!base) return fail(rejected('There is no draft to take'));

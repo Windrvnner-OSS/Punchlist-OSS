@@ -1,3 +1,4 @@
+import { responseWithCitations } from '../../domain/cite';
 /**
  * No choice between versions throws a version away (no design may lose or hide typed work). A version of a
  * question or finding that a choice did not keep, and the copy in a second deletion note when two PCs deleted different
@@ -80,7 +81,8 @@ export function displacedResponses(
 ): Upsert[] {
   return before.flatMap((previous) => {
     const next = after.get(previous.id)!;
-    if (!previous.response.trim() || sameWords(previous.response, next.response)) return [];
+    const response = responseWithCitations(previous);
+    if (!response.trim() || sameWords(response, responseWithCitations(next))) return [];
     const aside = keepDisplacedQuestion(previous, next, actor, state.tombstones);
     // An entry already in Deleted was not created by this import and does not belong to its Undo.
     return aside.upserts.filter(({ record }) => !state.tombstones[record.id])

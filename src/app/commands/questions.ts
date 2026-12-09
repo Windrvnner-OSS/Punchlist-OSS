@@ -1,3 +1,4 @@
+import { citedString } from '../../domain/cite';
 import { z } from 'zod';
 import { define, type Plan } from '../command';
 import {
@@ -231,7 +232,7 @@ export const SetQuestionsStatus = define({
 });
 
 /** Use the existing response field's empty-value rule while keeping exact nonblank text (#1739). */
-export const responseText = (text: string): string => text.trim() ? text : '';
+export const responseText = (text: string): string => text.trim() ? citedString(text, 0) : '';
 
 /** A person types or clears a response. Linked finding is marked/unmarked in the same transaction. */
 export const SetResponse = define({

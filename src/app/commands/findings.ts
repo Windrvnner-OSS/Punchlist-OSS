@@ -1,3 +1,4 @@
+import { citedParagraphs } from '../../domain/cite';
 import { settled } from '../settled';
 import { z } from 'zod';
 import { control } from '../../control';
@@ -37,7 +38,8 @@ export const CreateFinding = define({
     const id = ctx.ids.next('f');
     const f = Finding.parse({
       id, dealId: d.id, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, title: input.title, workstream: input.workstream,
-      raisedAt: ctx.at, body: input.body, sources: input.sources, origin: input.origin, raisedBy: ctx.actor,
+      raisedAt: ctx.at, body: citedParagraphs(input.body, input.sources.length),
+      sources: input.sources, origin: input.origin, raisedBy: ctx.actor,
     });
     const chk = checkFinding(f); if (!chk.ok) return chk;
     return ok({
@@ -74,7 +76,8 @@ function mergeFindingWords(input: FindingWords & { base?: FindingWords }, held: 
   const before = base ?? held;
   const title = input.title === before.title ? before.title : input.title.trim();
   if (!title) return fail(invalid('Give the finding a title', { title: 'Give the finding a title' }));
-  const body = sameWords(input.body, before.body) ? before.body : typedParagraphs(input.body, before.body);
+  const typed = citedParagraphs(input.body, held.sources.length);
+  const body = sameWords(typed, before.body) ? before.body : typedParagraphs(typed, before.body);
   if (!base) return ok({ title, workstream: input.workstream, body });
 
   const clashes: string[] = [];
@@ -387,7 +390,8 @@ export const ApplyReassessment = define({
       || responses !== input.from.responses);
     const mark = reassessedMark(f, news, input.from?.responses, responses);
     const next: Finding = {
-      ...f, body: input.result.body, sources, ownWords: reworded ? undefined : f.ownWords, ...mark,
+      ...f, body: citedParagraphs(input.result.body, sources.length),
+      sources, ownWords: reworded ? undefined : f.ownWords, ...mark,
       updatedAt: ctx.at, ...(cleared ? { reviewed: null } : {}),
     };
     return ok({

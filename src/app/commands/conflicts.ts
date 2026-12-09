@@ -1,3 +1,4 @@
+import { citedString } from '../../domain/cite';
 /**
  * A record changed on two PCs before either saw the other's change has two versions. The app never chooses between
  * them: a person does, here. The choice is one write of that one record. The version set aside is kept in the record's
@@ -64,7 +65,8 @@ function withCarriedDraft(kind: string, kept: Version, aside: Version[]): Versio
   if (!own && kept.drafts?.includes(opId)) return keeps;
   const furthest = drafts.reduce((a, b) => (draftProgress(b) > draftProgress(a) ? b : a));
   if (own && draftProgress(own) >= draftProgress(furthest)) return keeps;
-  return { ...keeps, draft: furthest };
+  const draft = { ...furthest, text: citedString(furthest.text, furthest.sources.length) };
+  return { ...keeps, draft };
 }
 
 /**

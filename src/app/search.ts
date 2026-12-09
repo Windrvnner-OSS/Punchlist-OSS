@@ -1,3 +1,4 @@
+import { responseWithCitations } from '../domain/cite';
 /**
  * Search across the person's own deals: deals, findings, checklist items, the documents findings cite, and
  * questions. The search actions load unvisited deals' records first.
@@ -90,7 +91,7 @@ type TextMatches = (text: string) => boolean;
 
 /** Match within each field, including the displayed question number (#1889). */
 function questionHits(questions: Question[], matches: TextMatches, inDeal: InDeal): Hit[] {
-  return questions.filter((q) => [q.text, `q${q.n}`, q.response].some(matches)).map((q) => ({
+  return questions.filter((q) => [q.text, `q${q.n}`, responseWithCitations(q)].some(matches)).map((q) => ({
     key: q.id, kind: 'question', title: q.text || `Q${q.n}`, ...inDeal(`Q${q.n}`),
   }));
 }

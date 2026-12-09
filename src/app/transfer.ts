@@ -1,3 +1,4 @@
+import { responseWithCitations } from '../domain/cite';
 /**
  * Import and export orchestration. Choosing rows and building tables is pure
  * (domain/importExport); reading and writing workbooks goes through the
@@ -244,8 +245,8 @@ function previewRow(
 
 function importChanges(was: Question, next: Question): ImportChange[] {
   return PREVIEW_FIELDS.flatMap(([key, field]) => {
-    const from = String(was[key] ?? '');
-    const to = String(next[key] ?? '');
+    const from = key === 'response' ? responseWithCitations(was) : String(was[key] ?? '');
+    const to = key === 'response' ? responseWithCitations(next) : String(next[key] ?? '');
     return from === to ? [] : [{ n: next.n, field, from, to, ...(sameWords(from, to) ? { spacing: true } : {}) }];
   });
 }

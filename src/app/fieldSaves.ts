@@ -1,3 +1,4 @@
+import { responseWithCitations } from '../domain/cite';
 /**
  * Field saves: which record and field a save of one field is of, and what that field holds now, so the Store can
  * tell a later save of a field from an earlier one, and whether the field moved while a save waited its turn.
@@ -25,8 +26,10 @@ export function fieldKey(command: string, input: unknown): string | null {
 export function fieldValue(state: State, command: string, input: unknown): string | undefined {
   const i = (input ?? {}) as Record<string, unknown>;
   if (command === 'EditQuestionField' || command === 'SetResponse') {
-    const q = state.questions[i.questionId as string] as unknown as Record<string, unknown> | undefined;
-    const v = q?.[command === 'SetResponse' ? 'response' : (i.field as string)];
+    const question = state.questions[i.questionId as string];
+    if (command === 'SetResponse') return question && responseWithCitations(question);
+    const fields = question as unknown as Record<string, unknown> | undefined;
+    const v = fields?.[i.field as string];
     return typeof v === 'string' ? v : undefined;
   }
   if (command === 'EditDeal') {

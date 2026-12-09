@@ -5,7 +5,7 @@
  * so a late or superseded response can never land on a question that moved on. A draft remembers
  * the wording it answered; once the wording changes it is stale and can only be redrafted or discarded.
  */
-import { withoutAbsentMarkers } from '../../domain/cite';
+import { citedString, withoutAbsentMarkers } from '../../domain/cite';
 import { settled } from '../settled';
 import { TEXT_MAX } from '../../domain/importExport';
 import { z } from 'zod';
@@ -127,7 +127,10 @@ export const ApplyDraft = define({
     // a draft longer than one cell holds is a failed draft, to try again: it is never cut
     const draft = r.status === 'failed' || r.text.length > TEXT_MAX
       ? { ...q.draft, status: 'failed' as const, error: r.status === 'failed' ? r.error : TOO_LONG }
-      : { status: r.status, text: r.text, sources: r.sources, forWording: q.draft.forWording, opId: q.draft.opId };
+      : {
+        status: r.status, text: citedString(r.text, r.sources.length), sources: r.sources,
+        forWording: q.draft.forWording, opId: q.draft.opId,
+      };
     return ok({ dealId: q.dealId, upserts: [{ kind: 'question', record: { ...q, draft, updatedAt: ctx.at }, expectedRev: q.rev }], audit: [] });
   },
 });
