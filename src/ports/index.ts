@@ -394,12 +394,12 @@ export interface CheckState {
     with: Someone[];
     quiet: (Someone & { since: string })[];
     retryUntil?: string;
-    /** The foreground wait has ended. The check carries on by itself when the service is back. */
+    /** The foreground retry wait has ended. The check carries on by itself. */
     away?: boolean;
     waitingFor?: Someone;
     signIn?: boolean;
-    /** A spend cap shows the provider's message and retries on the outage schedule (#450). */
-    why?: { reason: 'quota'; message: string; everyMs: number };
+    /** A spend cap, storage fault, or other fault has its own retry wording (#450, #457). */
+    why?: { reason: 'quota' | 'storage' | 'other'; message: string; everyMs: number };
   };
 }
 /** The first rows of one sheet, cells cut short: enough to see where a table starts. `first` is the sheet row number of rows[0]. */

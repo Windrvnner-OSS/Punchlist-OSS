@@ -6,7 +6,9 @@ import type { Repository } from '../ports';
 
 export class UnreadCheckRecords extends Error {
   constructor(readonly refusal: Failure, options?: ErrorOptions) {
-    super(refusal.message, options);
+    // #457: a failure rebuilt as an exception must still report the original read error.
+    const cause = options?.cause ?? ('cause' in refusal ? refusal.cause : undefined);
+    super(refusal.message, { cause });
   }
 }
 export function checkedRecords<T>(result: Result<T>): T {

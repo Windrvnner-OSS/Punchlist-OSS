@@ -30,13 +30,21 @@ export interface ModelService {
   models(): Promise<{ models: { id: string; name: string }[]; default: string; fast: string; standard: string; thorough: string }>;
   /**
    * `shared` is text that many calls repeat, sent first.
+   * `cacheDocuments` opts in when several parts repeat the same files (#455).
    * Text in, text out. `files` are ids returned by upload(); the service reads those files itself.
    * Throw when the call fails; give the error `code: 'unreachable'` when the service could not be reached at all, so the
    * app shows that it is retrying rather than that one answer failed.
    * If the connector joins `shared` and `prompt`, report the resulting character count once for this call.
    */
   complete(
-    input: { model: string; system?: string; prompt: string; files?: string[]; shared?: string },
+    input: {
+      model: string;
+      system?: string;
+      prompt: string;
+      files?: string[];
+      shared?: string;
+      cacheDocuments?: boolean;
+    },
     report?: ReportUse,
     recordPromptChars?: (chars: number) => void,
   ): Promise<string>;

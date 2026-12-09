@@ -581,6 +581,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   after Standard fails twice.
 - Keep cost low by using the cheaper model, never by guessing. Batch work to fit the service's limits and report
   items left unchecked.
+- Decision: An away file holds back only items that need it, or the group if documents were chosen together (#464).
 - The check loop. A check works through the checklist in small batches of items, each run
   independently. The fast model runs the loop as an agent, and the standard model confirms its findings and a sample
   of its passes. The agent opens a folder, which shows only its direct contents (each subfolder with a count of what
@@ -607,6 +608,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Local meaning inference uses the existing `limits.aiRetries` budget (#1823).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
+- Decision: Check parts opt in to a direct Claude cache breakpoint on the last repeated document (#455).
 - Decision: Connectors retry 408, 409, 429 and 5xx, honoring Retry-After. An `x-should-retry` header overrides
   the default retry status, after credential refusals, spend caps and non-retryable request refusals are classified.
   The budget is `limits.aiRetries` (default 2), except North uses `limits.busyTries` total attempts and

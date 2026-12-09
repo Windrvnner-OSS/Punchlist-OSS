@@ -13,6 +13,18 @@ import { roomPath } from '../../src/backend/roomPath';
 import { ID_ON_MARKERS } from '../../src/backend/documentData';
 
 export { Mem };
+/** Seed settled checklist items so a deep check starts with their recorded evidence. */
+export function seedCheckBaseline<Item extends { id: string; text: string }>(
+  shared: Mem, items: Item[], sourcesFor: (item: Item) => DocRecord[],
+) {
+  const rows = items.map((item, index) => ({
+    v: 1, at: '2026-01-01T00:00:00Z', n: index + 1, pc: 'pc',
+    item: item.id, text: item.text, result: 'ok',
+    where: sourcesFor(item).map((record) => ({ docId: record.docId, loc: 'p. 1' })),
+  }));
+  shared.write('checks-pc-d1.jsonl', rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+}
+
 /** A disk that fills part way through a write: `tear` keeps that many characters of the next append, then throws. */
 export class Tearing extends Mem {
   tear: number | null = null;
