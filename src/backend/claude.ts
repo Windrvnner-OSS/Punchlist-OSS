@@ -181,7 +181,14 @@ function untilAbort<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
 /** the text calls repeat, as the first block of a message, marked so that the service caches it up to here */
 const sharedBlock = (shared?: string): Anthropic.TextBlockParam[] =>
   (shared ? [{ type: 'text', text: shared, cache_control: { type: 'ephemeral' } }] : []);
-/** a one-shot call's request: the shared block (cached), then the documents, then the prompt */
+/** Put the #455 breakpoint at the end of repeated documents, before the varying question. */
+function cacheLastDocument(docs: Anthropic.ContentBlockParam[], enabled?: boolean): Anthropic.ContentBlockParam[] {
+  const last = docs.at(-1);
+  if (!enabled || last?.type !== 'document') return docs;
+  return [...docs.slice(0, -1), { ...last, cache_control: { type: 'ephemeral' } }];
+}
+
+/** A one-shot request sends shared text, documents, then the prompt. */
 const oneShotRequest = (
   model: string,
   input: Parameters<ModelService['complete']>[0],
@@ -193,7 +200,11 @@ const oneShotRequest = (
   ...(input.system ? { system: input.system } : {}),
   messages: [{
     role: 'user',
-    content: [...sharedBlock(input.shared), ...docs, { type: 'text', text: input.prompt }],
+    content: [
+      ...sharedBlock(input.shared),
+      ...cacheLastDocument(docs, input.cacheDocuments),
+      { type: 'text', text: input.prompt },
+    ],
   }],
 });
 /** every input token of a reply, cache reads and writes included (the service reports them apart) */
@@ -317,7 +328,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const docs = documents(input.files);
       let r: Anthropic.Message;
       try {
-        const requestInput = o.transport ? withJoinedShared(input, recordPromptChars) : input;
+        const requestInput = o.transport
+          ? withJoinedShared({ ...input, cacheDocuments: false }, recordPromptChars)
+          : input;
         r = await send(oneShotRequest(model, requestInput, docs, MAX_TOKENS));
       } catch (e) { return failed(e); }
       countUsage(r.usage, report);
