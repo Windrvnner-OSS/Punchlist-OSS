@@ -14,6 +14,7 @@
  */
 import type { RoundKind } from '../domain/checkRounds';
 import { createHash } from 'node:crypto';
+import { expected } from '../domain/errors';
 import type { Source } from '../domain/model';
 import { inPool, isOpenGap } from './roundsLook';
 
@@ -498,7 +499,8 @@ export function parseCheckLine(row: string): RLine | undefined {
   try {
     const line = JSON.parse(row) as RLine & { v?: number };
     return line?.v === 1 && typeof line.at === 'string' ? line : undefined;
-  } catch {
+  } catch (error) {
+    expected(error, SyntaxError);          // a line cut short by a crash or a sync is skipped
     return undefined;
   }
 }

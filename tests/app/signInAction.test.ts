@@ -48,7 +48,9 @@ function withSignIn(
 
 const action = (data: unknown) => ok({ kind: 'action', data });
 const request = (input: unknown, submissionId?: string) => ({ name: 'SignIn', input, submissionId });
-const refusal = (kind: string, message: string) => ({ ok: false, error: { kind, message } });
+const refusal = (kind: string, message: string, cause?: string) => ({
+  ok: false, error: { kind, message, ...(cause ? { cause } : {}) },
+});
 
 test('one peer can paste a key and another can read the same status', async () => {
   const holder = tokenHolder({ waitMs: 0 });
@@ -100,7 +102,8 @@ test('a failed probe uses the host wording and keeps the active key', async () =
   }));
   const signin = hostSignIn({ holder, validate });
   await withSignIn(signin, async (session) => {
-    const expected = refusal('unreachable', `${SERVICE} couldn’t check that key.`);
+    const said = 'Unexpected service response for ***';
+    const expected = refusal('unreachable', `${SERVICE} couldn’t check that key.`, said);
     expect(await signin.paste(key)).toMatchObject(expected);
     expect(await session.dispatch(request({ key }))).toEqual(expected);
     expect(await holder.get()).toBe(current);
@@ -113,7 +116,7 @@ test.each(['invalid', 'unreachable'] as const)('a %s check leaves the current ke
   const signin = hostSignIn({ holder, validate: async () => fail({ kind, message: 'Check failed' }) });
   await withSignIn(signin, async (session) => {
     const message = kind === 'invalid' ? `${SERVICE} didn’t accept that key.` : `${SERVICE} can’t be reached.`;
-    expect(await session.dispatch(request({ key }))).toEqual(refusal(kind, message));
+    expect(await session.dispatch(request({ key }))).toEqual(refusal(kind, message, 'Check failed'));
     expect(await holder.get()).toBe(current);
     expect(await session.dispatch(request({ status: true }))).toEqual(action(signedIn));
   });
@@ -167,6 +170,8 @@ async function observedSignIn(runtime: FolderRuntime) {
   }
 }
 
+const refusedProblem = 'The account sign-in refused the token request';
+
 test('the public entry neither echoes nor retains the key', async () => {
   const signin: AiSignIn = {
     paste: vi.fn<AiSignIn['paste']>()
@@ -174,7 +179,7 @@ test('the public entry neither echoes nor retains the key', async () => {
       .mockResolvedValueOnce(fail({ kind: 'invalid', message: key, fields: { key } }))
       .mockResolvedValueOnce(fail({ kind: 'unreachable', message: key }))
       .mockImplementationOnce(() => { throw new Error(key); }),
-    status: async () => ok({ ...signedIn, sso: true, problem: key, credential: key }),
+    status: async () => ok({ ...signedIn, sso: true, problem: refusedProblem, credential: key }),
     signIn: async () => ok(undefined),
   };
   await withSignIn(signin, async (session, runtime) => {
@@ -191,15 +196,15 @@ test('the public entry neither echoes nor retains the key', async () => {
     const logs = logMethods.map((method) => vi.spyOn(console, method).mockImplementation(() => undefined));
     const transactions = vi.spyOn(repo, 'transaction');
     try {
-      const status = { ...signedIn, sso: true, problem: 'Single sign-on did not work. Use an API key.' };
+      const status = { ...signedIn, sso: true, problem: `${refusedProblem}. Use an API key.` };
       const results = [await session.dispatch(submission)];
       expect(results[0]).toEqual(action(status));
       results.push(await session.dispatch(submission));
-      expect(results[1]).toEqual(refusal('invalid', `${SERVICE} didn’t accept that key.`));
+      expect(results[1]).toEqual(refusal('invalid', `${SERVICE} didn’t accept that key.`, '***'));
       results.push(await session.dispatch(submission));
-      expect(results[2]).toEqual(refusal('unreachable', `${SERVICE} can’t be reached.`));
+      expect(results[2]).toEqual(refusal('unreachable', `${SERVICE} can’t be reached.`, '***'));
       results.push(await session.dispatch(submission));
-      expect(results[3]).toEqual(refusal('failed', `${SERVICE} couldn’t check that key.`));
+      expect(results[3]).toEqual(refusal('failed', `${SERVICE} couldn’t check that key.`, '***'));
       const malformed = await session.dispatch(request({ key: { value: key } }));
       expect(malformed).toEqual(refusal('invalid', 'The key must be a string.'));
       const extra = await session.dispatch(request({ key, [key]: true }));
@@ -324,7 +329,7 @@ test('SignIn logout signs the host out and reports the status', async () => {
 test('SignIn logout says so when the saved sign-in could not be removed, and where it is not offered', async () => {
   const failing = accountSignIn({ signOut: async () => fail({ kind: 'failed', message: 'could not remove it' }) });
   await withSignIn(failing, async (session) => {
-    expect(await session.dispatch(request({ logout: true }))).toEqual(refusal('failed', 'Signing out did not work.'));
+    expect(await session.dispatch(request({ logout: true }))).toEqual(refusal('failed', 'could not remove it'));
   });
   await withSignIn(accountSignIn(), async (session) => {
     expect(await session.dispatch(request({ logout: true }))).toEqual(refusal('notFound', 'Action is not available'));

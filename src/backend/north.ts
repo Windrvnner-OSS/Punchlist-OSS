@@ -29,10 +29,12 @@ import {
 } from './service';
 import { callSignal, type SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
+import { expected } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import {
-  busy, busyWait, credentialRefused, permissionDenied, REQUEST_RETRY_FIRST_MS, requestAborted, RETRY_AFTER_MAX_MS,
-  retryAfterMs, retryDroppedRequest,
+  busy, busyWait, credentialRefused, dropBody, permissionDenied, REQUEST_RETRY_FIRST_MS, requestAborted,
+  RETRY_AFTER_MAX_MS, retryAfterMs, retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { modelGate } from './modelGate';
 import { doubled } from './retry';
@@ -70,7 +72,7 @@ class NorthError extends Error {
   constructor(message: string, public status: number, public northCode: string, public retryable: boolean, public retryAfterMs?: number) { super(message); }
 }
 
-const unreachable = (why: string) => Object.assign(new Error(`${SERVICE} could not be reached: ${why}`), { code: 'unreachable' });
+const unreachable = (cause: unknown) => unreachableError(`${SERVICE} could not be reached`, cause);
 
 /** the name sent to North: letters outside the Latin alphabet become an underscore, as "My files" requires; nothing else */
 export const latinName = (name: string) => name.replace(/(?!\p{Script=Latin})\p{L}/gu, '_');
@@ -147,7 +149,8 @@ async function processedOrRemoved(
   try {
     await waitForProcessing(uploaded, name, wait, poll);
   } catch (error) {
-    await remove().catch(() => undefined);
+    // the upload could not be waited for; taking it back off is best effort, and why it failed is recorded
+    await remove().catch((removing: unknown) => noted(removing, 'An upload that was not processed was not removed'));
     throw error;
   }
 }
@@ -193,10 +196,10 @@ export function northService(o: NorthOptions): NorthService {
           await waitFor(doubled(REQUEST_RETRY_FIRST_MS, dropped - 1), method);
           continue;
         }
-        throw cutIfStopped(unreachable((error as Error).message), init.signal);
+        throw cutIfStopped(unreachable(error), init.signal);
       }
       if (credentialRefused(reply.status)) {
-        void reply.body?.cancel().catch(() => undefined);
+        dropBody(reply);
         o.token.refused(token);
         continue;
       }
@@ -334,29 +337,42 @@ function textOf(content: unknown): string {
   return content.map((c) => (c?.type === 'text' && typeof c.text === 'string' ? c.text : '')).join('');
 }
 
+interface NorthBody {
+  error_code?: string;
+  message?: string;
+  is_retryable?: boolean;
+  details?: { retry_after_seconds?: unknown };
+}
+
+/** North's error shape read from a reply's text; text that is not JSON (a proxy's page) has none, and is kept whole */
+function northBody(raw: string): NorthBody {
+  try {
+    return (JSON.parse(raw) as NorthBody | null) ?? {};
+  } catch (error) {
+    expected(error, SyntaxError);
+    return {};
+  }
+}
+
 /** a failed response as a NorthError, read from North's error shape where it is one */
 async function failure(r: Response, signal: AbortSignal): Promise<NorthError> {
   const { status } = r;
   const isBusy = busy(status);
   const denied = permissionDenied(status);
-  let b: {
-    error_code?: string;
-    message?: string;
-    is_retryable?: boolean;
-    details?: { retry_after_seconds?: unknown };
-  } = {};
+  let raw = '';
   try {
-    b = (await r.json()) ?? {};
+    raw = await r.text();
   } catch (error) {
     // A busy status or permission refusal is already known even when its error body times out (#1886).
     if (!isBusy && !denied && (signal.aborted || requestAborted(error))) {
-      throw cutIfStopped(unreachable((error as Error).message), signal);
+      throw cutIfStopped(unreachable(error), signal);
     }
-    // When the body is missing or not North's shape, the status says enough.
+    // The body could not be read: the status says what it can.
   }
+  const b = northBody(raw);
   const code = b.error_code ?? r.headers.get('x-north-error-code') ?? '';
   const after = retryAfterMs(r.headers.get('retry-after')) ?? retryAfterMs(b.details?.retry_after_seconds);
   const retryable = !denied && (isBusy || b.is_retryable === true);
-  const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${b.message ?? r.statusText}`;
+  const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${b.message ?? (raw.trim() || r.statusText)}`;
   return new NorthError(message, status, code, retryable, after);
 }

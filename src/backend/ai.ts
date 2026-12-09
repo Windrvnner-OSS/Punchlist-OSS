@@ -85,6 +85,8 @@ import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
+import { expected, whenSettled } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 import { key } from '../domain/checklist';
 import {
   checkedRecords, headsOf, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
@@ -1470,7 +1472,12 @@ export function nodeAi(o: AiOptions) {
   function missedDescription(dealId: string, id: string, was?: DocRecord) {
     const k = descriptionKey(dealId, id);
     failed.set(k, { tries: Math.max(failed.get(k)?.tries ?? 0, was?.undescribed?.tries ?? 0) + 1, at: clock() });
-    try { o.docs.undescribed?.(dealId, id); } catch { /* counted here all the same */ }
+    try {
+      o.docs.undescribed?.(dealId, id);
+    } catch (error) {
+      noted(error, 'marking a document as not described');
+      // counted here all the same
+    }
   }
   /** what a description round's groups use of this backend (descriptionRound.ts) */
   const describing: DescriptionPort = {
@@ -1513,7 +1520,7 @@ export function nodeAi(o: AiOptions) {
         // cleared in the same step as the queue is seen empty: a document queued after that starts a new round
         q.run = null;
       }
-    }).catch(() => undefined);
+    }).catch((error) => noted(error, 'the description queue'));
   }
   // ── third-party reports: every issue an outside advisor raises is a finding (reports.ts) ──
   const writes = { repo: o.repo, clock, announce: o.announce };
@@ -1537,7 +1544,12 @@ export function nodeAi(o: AiOptions) {
     const all = o.docs.records(dealId);
     if (!all.length) return;
     let shut = new Map<string, string>();
-    try { shut = o.docs.shut?.(dealId, all.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
+    try {
+      shut = o.docs.shut?.(dealId, all.map((r) => r.docId)) ?? shut;
+    } catch (error) {
+      noted(error, 'reading the documents that are shut');
+      // none known
+    }
     const { docs, earlier, familyOf } = reportCandidates(
       all, { where: roomPath, shut, blacklines: cleanOf(dealId) }, linkReads(dealId) ?? [],
     );
@@ -1558,7 +1570,10 @@ export function nodeAi(o: AiOptions) {
       lines: async () => (await lines(dealId)).flatMap((l) => (l.report ? [l.report] : [])),
       say: async (report) => { await say(dealId, { report }); },
       claim: (keys) => claimFree(dealId, keys),
-      release: async (keys) => { if (o.shared) await release(dealId, keys).catch(() => undefined); },
+      release: async (keys) => {
+        if (!o.shared) return;
+        await release(dealId, keys).catch((error) => noted(error, 'releasing report claims'));
+      },
       again: () => reportsSoon(dealId),
       ask: (input, keys, back) => back
         ? askSentBack(input, keys, back.usable, back.wrong, undefined, back.citations, back.complete)
@@ -2018,7 +2033,7 @@ export function nodeAi(o: AiOptions) {
     try {
       const ids = [...o.docs.records(dealId), ...gone].map(({ docId }) => docId);
       return o.docs.shut?.(dealId, ids) ?? new Map();
-    } catch {
+    } catch (error) { noted(error, 'reading the shut documents'); 
       return new Map();
     }
   }
@@ -2519,9 +2534,17 @@ export function nodeAi(o: AiOptions) {
   const claimed = <A, R>(key: string, busy: (a: A, who: string) => Promise<R> | R, go: (a: A) => Promise<R>) => async (a: A): Promise<R> => {
     const d = dealOf(a); if (!d || !o.shared) return go(a);
     const other = (await claimedElsewhere(d, [key])).get(key); if (other) return busy(a, other);
-    await claim(d, [key]); const timer = setInterval(() => void claim(d, [key]).catch(() => undefined), RENEW_MS); (timer as { unref?: () => void }).unref?.();
+    await claim(d, [key]);
+    const renew = () => void claim(d, [key]).catch((error) => noted(error, 'renewing a claim'));
+    const timer = setInterval(renew, RENEW_MS);
+    (timer as { unref?: () => void }).unref?.();
     // signed out mid-run: fail after the cap and let go of the claim, so another PC's run is not held until someone signs in here
-    try { return await withSignInCap(T.giveUp, () => go(a)); } finally { clearInterval(timer); await release(d, [key]).catch(() => undefined); }
+    try {
+      return await withSignInCap(T.giveUp, () => go(a));
+    } finally {
+      clearInterval(timer);
+      await release(d, [key]).catch((error) => noted(error, 'releasing a claim'));
+    }
   };
 
   /**
@@ -3021,7 +3044,12 @@ export function nodeAi(o: AiOptions) {
       const plain = (f: (typeof open)[number]) => `${f.title}. ${withoutMarks(f.body.join(' '))}`;
       const keyOf = (f: (typeof open)[number]) => createHash('sha256').update(JSON.stringify([f.title, f.workstream, f.body])).digest('hex').slice(0, 16);
       const ratings: Record<string, Rating> = {}; const kept = new Map<string, { key: string; rating: Rating }>();
-      try { for (const l of await lines(dealId)) for (const x of l.rated ?? []) kept.set(x.id, x); } catch { /* an unreadable log: rate afresh */ }
+      try {
+        for (const l of await lines(dealId)) for (const x of l.rated ?? []) kept.set(x.id, x);
+      } catch (error) {
+        noted(error, 'reading the earlier ratings');
+        // an unreadable log: rate afresh
+      }
       for (const f of open) { const k = kept.get(f.id); if (k && k.key === keyOf(f) && RATINGS.includes(k.rating)) ratings[f.id] = k.rating; }
       const ids = new Set(open.map((f) => f.id)); const d = control.memo;
       // with no open finding there is nothing to rate, but the memo still opens with what the deal is
@@ -3517,7 +3545,13 @@ export function nodeAi(o: AiOptions) {
    */
   async function respondedOn(dealId: string, findingId: string, also: Asked[] = []): Promise<Asked[]> {
     const all = await answered(dealId); let heard = new Set<string>();
-    try { heard = new Set((await lines(dealId)).filter((l) => l.heard?.findings?.includes(findingId)).map((l) => l.heard!.question)); } catch { /* the linked ones still count */ }
+    try {
+      const heardLines = (await lines(dealId)).filter((l) => l.heard?.findings?.includes(findingId));
+      heard = new Set(heardLines.map((l) => l.heard!.question));
+    } catch (error) {
+      noted(error, 'reading who heard a finding');
+      // the linked ones still count
+    }
     const said = all.filter((q) => q.linkedFinding === findingId || (!q.linkedFinding && heard.has(q.id)) || also.some((a) => a.id === q.id));
     return said;
   }
@@ -3527,7 +3561,7 @@ export function nodeAi(o: AiOptions) {
       return responsesText(await respondedOn(dealId, finding.id, also));
     } catch (error) {
       if (unreachable(error)) throw error;
-      throw new UnreadCheckRecords({ kind: 'failed', message: errorText(error) });
+      throw new UnreadCheckRecords({ kind: 'failed', message: errorText(error) }, { cause: error });
     }
   }
   /** responses for the prompt, each named by its question's id, which code puts back as its number (questionsForIds) */
@@ -4767,7 +4801,7 @@ export function nodeAi(o: AiOptions) {
       try {
         o.docs.describe?.(attached.dealId, row.docId, review);
         open.delete(row.docId);
-      } catch { /* counted as a failed try */ }
+      } catch (error) { noted(error, 'describing a document'); /* counted as a failed try */ }
     }
   }
   /** arrivals as the record has them now, so a description just kept shows in the next question */
@@ -4785,7 +4819,12 @@ export function nodeAi(o: AiOptions) {
     const due = part.filter((r) => canDescribe(dealId, r, now));
     if (!due.length) return [];
     let shut = new Map<string, string>();
-    try { shut = o.docs.shut?.(dealId, due.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
+    try {
+      shut = o.docs.shut?.(dealId, due.map((r) => r.docId)) ?? shut;
+    } catch (error) {
+      noted(error, 'reading the shut documents');
+      // none known
+    }
     const candidates = reportCandidates(
       o.docs.records(dealId), { where: roomPath, shut, blacklines: cleanOf(dealId) }, linkReads(dealId) ?? [],
     );
@@ -4823,7 +4862,8 @@ export function nodeAi(o: AiOptions) {
       return done.result;
     } finally {
       for (const r of docs) asked.delete(descriptionKey(dealId, r.docId));
-      await release(dealId, docs.map((r) => descriptionClaim(r.docId))).catch(() => undefined);
+      await release(dealId, docs.map((r) => descriptionClaim(r.docId)))
+        .catch((error) => noted(error, 'releasing description claims'));
     }
   }
   /** the files of `docs` put in the store, or undefined when none could be (their descriptions wait for a read) */
@@ -5073,10 +5113,23 @@ export function nodeAi(o: AiOptions) {
   const T: Timing = { ...TIMING, ...(o.timing ?? {}) };
   // the runs that write a deal's checklist results and findings take turns on a deal, on this PC: two at once would each raise the same findings
   const lanes = new Map<string, Promise<void>>();
-  const inLane = <R>(dealId: string, go: () => Promise<R>): Promise<R> => { const run = (lanes.get(dealId) ?? Promise.resolve()).then(go); lanes.set(dealId, run.then(() => undefined, () => undefined)); return run; };
+  const inLane = <R>(dealId: string, go: () => Promise<R>): Promise<R> => {
+    const run = (lanes.get(dealId) ?? Promise.resolve()).then(go);
+    lanes.set(dealId, whenSettled(run));
+    return run;
+  };
   const me = o.installId ?? 'local';
   /** this PC as the others name it: the person at it, and the PC's own name */
-  const whoAmI = () => { let who = ''; try { who = o.person?.() ?? ''; } catch { /* unnamed */ } return { ...(o.label ? { label: o.label } : {}), ...(who ? { who } : {}) }; };
+  const whoAmI = () => {
+    let who = '';
+    try {
+      who = o.person?.() ?? '';
+    } catch (error) {
+      noted(error, 'reading who this PC is');
+      // unnamed
+    }
+    return { ...(o.label ? { label: o.label } : {}), ...(who ? { who } : {}) };
+  };
   const nowMs = o.now ?? (() => Date.parse(clock()));
   /** how often a PC waiting on the log looks again */
   const poll = Math.min(T.watch, 500);
@@ -5086,8 +5139,6 @@ export function nodeAi(o: AiOptions) {
   const NOT_SYNCING = 'This PC is not syncing with the Punchlist folder, so it has stopped its part of the check. You will be told how the check ended once syncing resumes.';
   const NOT_STARTED = 'This PC is not syncing with the Punchlist folder, so the check has not started yet. It starts once syncing resumes.';
   const COULD_NOT = 'The check could not finish';
-  const RELEASE_FAILED = 'releasing a check claim';
-  const WRITE_OFF_FAILED = 'writing off a round that could not begin';
   const STOPPED_SHARE_FAILED = 'a check share that failed as its command was stopped';
   const refusedClosing = () => fail({ kind: 'failed', message: COULD_NOT });
   const SERVICE_AWAY = `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back.`;
@@ -5132,7 +5183,13 @@ export function nodeAi(o: AiOptions) {
   // ── in touch with the shared folder ──
   let outSince: number | undefined;
   async function inTouch(): Promise<boolean> {
-    let t = true; try { t = (await o.inTouch?.()) ?? true; } catch { /* taken as in touch */ }
+    let t = true;
+    try {
+      t = (await o.inTouch?.()) ?? true;
+    } catch (error) {
+      noted(error, 'asking whether this PC is in touch');
+      // taken as in touch
+    }
     if (!t) outSince ??= nowMs();
     else if (outSince !== undefined) { outSince = undefined; for (const st of mine.values()) { st.epoch++; st.rejoin = true; } }   // back in touch: a new epoch, and the log is read again
     return t;
@@ -5387,7 +5444,7 @@ export function nodeAi(o: AiOptions) {
       } catch (e) { if (e !== STALE) throw e; }
       finally {
         guards.delete(dealId);
-        await release(dealId, units).catch((e) => keptFailure(RELEASE_FAILED, roundId, e));
+        await release(dealId, units).catch((error) => noted(error, 'releasing claims after a check'));
       }
     }
     return 'ended';
@@ -5426,7 +5483,18 @@ export function nodeAi(o: AiOptions) {
     // a minute, so the check carries on soon after someone signs in, as the line says. A try mostly waits on the sign-in, up to
     // the cap; once single sign-on has given up it fails at once, and the backoff keeps its claim lines in the shared log to one pair a
     // minute. With others in the round it keeps the long wait, so its pieces stay unclaimed long enough for them to take over.
-    if (st.signedOut) { try { const { v, ob } = await look(_dealId); const R = v.rounds.get(st.round); if (R && !R.end && !othersIn(_dealId, R, ob)) st.nextTry = now + Math.min(T.retryFirst * 2 ** (st.tries - 1), T.retryMax); } catch { /* the long wait stands */ } }
+    if (st.signedOut) {
+      try {
+        const { v, ob } = await look(_dealId);
+        const R = v.rounds.get(st.round);
+        if (R && !R.end && !othersIn(_dealId, R, ob)) {
+          st.nextTry = now + Math.min(T.retryFirst * 2 ** (st.tries - 1), T.retryMax);
+        }
+      } catch (error) {
+        noted(error, 'working out the next try');
+        // the long wait stands
+      }
+    }
   }
   /** while the person is still kept waiting: until when; after that, nothing (the check carries on by itself) */
   const retryUntil = (st: Mine) => (st.failingSince !== undefined && nowMs() - st.failingSince < T.giveUp ? new Date(st.failingSince + T.giveUp).toISOString() : undefined);
@@ -5476,7 +5544,7 @@ export function nodeAi(o: AiOptions) {
       if (await finishIfDone(dealId, v, R, false)) return;
       if (st.running || (st.nextTry && nowMs() < st.nextTry) || (!touch && outTooLong())) return;
       if (myWork(dealId, v, R, ob).todo.length) void runShare(dealId, st, R.def.kind);
-    } catch { /* the next tick tries again */ }
+    } catch (error) { noted(error, 'a round check'); /* the next tick tries again */ }
     finally { st.ticking = false; }
   }
   /**
@@ -5756,7 +5824,10 @@ export function nodeAi(o: AiOptions) {
     if (halted()) throw STALE;
     const id = `r_${ulid()}_${me}`; preparing.add(id);                 // with this PC's id, so two PCs never open rounds of the same id
     await say(dealId, { opening: { id, kind, by: me, ...whoAmI() } });
-    const timer = setInterval(() => void say(dealId, { opening: { id, kind, by: me, ...whoAmI() } }).catch(() => undefined), T.renew); (timer as { unref?: () => void }).unref?.();
+    const renewOpening = () => void say(dealId, { opening: { id, kind, by: me, ...whoAmI() } })
+      .catch((error) => noted(error, 'renewing an opening'));
+    const timer = setInterval(renewOpening, T.renew);
+    (timer as { unref?: () => void }).unref?.();
     try {
       const c = given ? ok(given.x) : await open(dealId); if (!c.ok) throw Object.assign(new Error(c.error.message), { code: c.error.kind === 'unreachable' ? 'unreachable' : undefined, kind: c.error.kind });
       const x = c.value; const marked: string[] = [];
@@ -5797,7 +5868,8 @@ export function nodeAi(o: AiOptions) {
       if (made) await join(dealId, made, ownership.ownerStop());
       return { round: id };
     } catch (e) {
-      await say(dealId, { abandoned: { round: id } }).catch((again) => keptFailure(WRITE_OFF_FAILED, id, again));
+      await say(dealId, { abandoned: { round: id } })
+        .catch((error) => noted(error, 'saying a round was abandoned'));
       throw e;
     }
     finally { clearInterval(timer); preparing.delete(id); }
@@ -5941,7 +6013,7 @@ export function nodeAi(o: AiOptions) {
         }
         for (const [id, op] of v.openings) if (!op.ended && !v.rounds.has(id) && op.by !== me && !ob.live(op.by, T.lapse)) { await say(dealId, { abandoned: { round: id } }); if (op.kind === 'first') later(() => entries.firstPass(dealId)); }
       }
-    } catch { /* looked at again next time */ }
+    } catch (error) { noted(error, 'looking at the rounds'); /* looked at again next time */ }
     finally { looking = false; }
   }
   let watchAll: ReturnType<typeof setInterval> | null = null;
@@ -5955,7 +6027,7 @@ export function nodeAi(o: AiOptions) {
     try {
       if (o.local) o.local.write(noteName(dealId), JSON.stringify(n));
       else notes.set(dealId, JSON.stringify(n));
-    } catch { /* best effort */ }
+    } catch (error) { noted(error, 'keeping the note of an ended request'); /* best effort */ }
   };
   /** why a check cannot start (checkRefusal.ts) */
   const refusals: CheckRefusalPort<Ctx> = {
@@ -6059,11 +6131,26 @@ export function nodeAi(o: AiOptions) {
   }
   /** How a request that ended out of touch came out, once this PC is back in touch; told once. */
   async function endedNote(dealId: string): Promise<CheckState['ended']> {
-    let n: { round?: string; wanted?: string; kind: RoundKind } | null = null; try { const t = o.local ? o.local.read(noteName(dealId)) : notes.get(dealId); n = t ? JSON.parse(t) : null; } catch { n = null; }
+    let n: { round?: string; wanted?: string; kind: RoundKind } | null = null;
+    try {
+      const t = o.local ? o.local.read(noteName(dealId)) : notes.get(dealId);
+      n = t ? JSON.parse(t) : null;
+    } catch (error) {
+      expected(error, SyntaxError);
+      n = null;
+    }
     if (!n || !(await inTouch())) return undefined;
     const v = view(await lines(dealId)); let id = n.round;
     if (n.wanted) { const w = v.wanted.find((y) => y.id === n!.wanted); const R = w ? [...v.rounds.values()].filter((r) => r.n > w.n && serves(r.def.kind, w.kind)).sort((a, b) => a.n - b.n)[0] : undefined; id = R?.def.id; }
-    const forget = () => { try { if (o.local) o.local.write(noteName(dealId), ''); else notes.delete(dealId); } catch { /* told again next time */ } };
+    const forget = () => {
+      try {
+        if (o.local) o.local.write(noteName(dealId), '');
+        else notes.delete(dealId);
+      } catch (error) {
+        noted(error, 'clearing the note of an ended request');
+        // told again next time
+      }
+    };
     // a check wanted while out of touch that no round has met, with none under way that could still meet it: once back in
     // touch it is started (in place of an older "told it did not start")
     if (n.wanted && !id) {
@@ -6136,7 +6223,10 @@ export function nodeAi(o: AiOptions) {
       for (const [dealId, st] of [...mine]) {
         if (st.timer) clearInterval(st.timer);
         mine.delete(dealId);
-        said.push(say(dealId, { left: { round: st.round, pc: me } }, true).catch(() => undefined));
+        said.push(
+          say(dealId, { left: { round: st.round, pc: me } }, true)
+            .catch((error) => noted(error, 'saying this PC left a round')),
+        );
       }
       return Promise.allSettled(said).then(() => undefined);
     },

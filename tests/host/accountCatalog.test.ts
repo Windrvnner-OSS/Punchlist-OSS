@@ -8,14 +8,15 @@ import { deferred } from '../fixtures/deferred';
 
 const place = { get: async () => ok({ path: null, found: [], suggested: null }), use: async () => ok(undefined) };
 
-it('never returns identity-provider diagnostics in a sign-in failure', async () => {
+it('keeps what the identity provider said in a sign-in failure', async () => {
   const signin = hostSignIn({
     holder: tokenHolder({ waitMs: 0 }), apiKey: false, validate: async () => ok(undefined),
-    browserSignIn: async () => { throw new Error('diagnostics might contain a refresh token'); },
+    browserSignIn: async () => { throw new Error('The provider refused the sign-in (HTTP 400, invalid_client)'); },
   });
   const setup = hostSetup({ signin, place });
   const result = await setup({ method: 'catalog.dispatch', payload: { name: 'SignIn', input: { sso: true } } });
-  expect(result).toEqual({ ok: false, error: { kind: 'failed', message: 'Single sign-on did not work.' } });
+  const message = 'Single sign-on did not work: The provider refused the sign-in (HTTP 400, invalid_client)';
+  expect(result).toEqual({ ok: false, error: { kind: 'failed', message } });
   signin.close();
 });
 

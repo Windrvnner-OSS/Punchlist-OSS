@@ -689,7 +689,7 @@ need a checklist. The first pass started by indexing waits for that lookup to en
 or finds nothing to read. If no lookup is due, the first pass starts without waiting.
 Once a lookup reads documents successfully, the deal's `keyInfoAt` marker prevents another automatic run.
 Startup picks up ready deals with documents and no marker. A failure does not change the marker, and
-`status` for the deal reports the reason. Two PCs that start before either applies can both pay to read the
+`status --deal <deal>` reports the reason. Two PCs that start before either applies can both pay to read the
 documents. Only one completed lookup is applied, so the two reads do not add duplicate lines.
 
 The first pass checks a deal's documents against the checklist once the deal's folders finish indexing. A person can ask for another check, either quick or deep. Each item comes out as satisfied, a finding (with a source that opens), a gap, or not settled, and a run never stops to ask anything (`firstPass` and `checkAll` in `src/backend/ai.ts`).
