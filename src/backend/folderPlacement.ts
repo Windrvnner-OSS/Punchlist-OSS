@@ -6,6 +6,7 @@ import type { DealFolder, Rule } from '../domain/relink';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { FolderPlace, FolderSearch } from '../ports';
 import type { Folder } from './logRepository';
+import { noted, notedUnless } from '../ports/errorNotes';
 
 interface FolderPlacementSource {
   folders(dealId: string): Promise<string[]>;
@@ -25,7 +26,8 @@ export function checkFolderPaths(paths: readonly string[]): Result<void> {
 export function isDir(file: string | null): boolean {
   try {
     return file !== null && fs.statSync(file).isDirectory();
-  } catch {
+  } catch (error) {
+    notedUnless(error, 'checking a folder', 'ENOENT', 'ENOTDIR');
     return false;
   }
 }
@@ -90,14 +92,16 @@ function readRules(local: PlacementOptions['local']): Rule[] {
     const rules = JSON.parse(local.read('folder-rules.json') ?? '[]');
     if (!Array.isArray(rules)) return [];
     return rules.filter((rule) => typeof rule?.from === 'string' && typeof rule?.to === 'string');
-  } catch {
+  } catch (error) {
+    noted(error, 'reading the folder rules');
     return [];
   }
 }
 
 export function folderPlacement({ local, folders, home, here, same }: PlacementOptions) {
   let places: Placements = {};
-  try { places = JSON.parse(local.read('folders.json') ?? '{}'); } catch { /* none set */ }
+  try { places = JSON.parse(local.read('folders.json') ?? '{}'); }
+  catch (error) { noted(error, 'reading the folder places'); /* none set */ }
   let rules = readRules(local);
   const localOf = (dealId: string, folder: string) => places[dealId]?.[folder] ?? folder;
   const savePlaces = () => local.write('folders.json', JSON.stringify(places));

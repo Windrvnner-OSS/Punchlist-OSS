@@ -138,7 +138,7 @@ class Account implements AccountHost {
     if (this.attempt !== mine) return false;
     this.attempt = undefined;
     if (!credential && error instanceof RefreshUnavailable) {
-      noted(error, 'The account sign-in renewal will be tried again');
+      noted(error, 'renewing the account sign-in');
       this.retryRenewal();
       return false;
     }

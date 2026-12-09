@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import manifest from '../../package.json';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
+import { noted } from '../../src/ports/errorNotes';
 import {
   buildFixture, cleanFixture, fixture, processHost, processTimeout, seed,
 } from '../host/hostLifecycleHarness';
@@ -119,10 +120,12 @@ async function stopHostsStartedIn(profile: string) {
     const match = `$_.CommandLine -like '*${profile}*' -and $_.ProcessId -ne $PID`;
     const stop = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
     const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ${stop}`;
-    await execute('powershell', ['-NoProfile', '-Command', command]).catch(() => undefined);
+    await execute('powershell', ['-NoProfile', '-Command', command]).catch((error) =>
+      noted(error, 'a failure this test lets happen'),
+    );
     return;
   }
-  await execute('pkill', ['-f', profile]).catch(() => undefined);
+  await execute('pkill', ['-f', profile]).catch((error) => noted(error, 'a failure this test lets happen'));
 }
 
 async function seededTeamFolder() {

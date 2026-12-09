@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { noted } from '../ports/errorNotes';
 
 /** A file of the app's records, as logRepository names them. */
 const RECORDS = /^changes-.+\.jsonl$/;
@@ -28,7 +29,7 @@ export function unusable(folder: string): string | null {
   } finally {
     try {
       fs.rmSync(probe, { force: true });
-    } catch { /* An empty probe that cannot be removed is ignored. */ }
+    } catch (error) { noted(error, 'removing the probe file'); /* An empty probe that cannot be removed is ignored. */ }
   }
 }
 

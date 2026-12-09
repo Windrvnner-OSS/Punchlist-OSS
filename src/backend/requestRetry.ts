@@ -1,4 +1,5 @@
 import { chained } from '../domain/errors';
+import { errorChainText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { doubled } from './retry';
 
@@ -46,10 +47,13 @@ export async function readTextKeepingDenial(reply: Response): Promise<string> {
   try {
     return await reply.text();
   } catch (error) {
-    if (permissionDenied(reply.status)) return '';
+    if (permissionDenied(reply.status)) return unreadBody(error);
     throw error;
   }
 }
+
+/** What stands in a refusal's text when its body could not be read: the reason, so the error still carries it. */
+export const unreadBody = (error: unknown): string => `(the reply could not be read: ${errorChainText(error)})`;
 
 type RequestFailure = { name?: unknown; code?: unknown; cause?: unknown };
 

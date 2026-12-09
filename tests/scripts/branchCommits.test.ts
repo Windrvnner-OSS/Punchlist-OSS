@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error the script is plain JavaScript
 import { addedFiles, addedText, branchRange } from '../../scripts/branch-commits.mjs';
+import { noted } from '../../src/ports/errorNotes';
 
 const directories: string[] = [];
 
@@ -61,7 +62,8 @@ describe('the branch commits', { timeout: 20_000 }, () => {
     git('checkout', '-q', 'feature');
     try {
       git('merge', '-q', 'main');
-    } catch {
+    } catch (error) {
+      noted(error, 'a failure this test lets happen');
       // the conflict is resolved by hand below
     }
     writeFileSync(path.join(dir, 'a.txt'), 'resolved by hand\n');

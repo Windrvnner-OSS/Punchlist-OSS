@@ -1,5 +1,6 @@
 import { causeOf } from './aiFailure';
 import type { Folder } from './logRepository';
+import { noted } from '../ports/errorNotes';
 
 /** The folder operations a numbered log needs; rotation also needs `createExclusive` and `remove`. */
 export type NumberedFolder = Pick<Folder, 'append' | 'read' | 'list' | 'size'>
@@ -57,7 +58,8 @@ export function numberedLog(local: NumberedFolder, prefix: string, cap: () => nu
     if (!wanted || !local.createExclusive || !local.remove) return { target: nameOf(current) };
     try {
       local.createExclusive(nameOf(current + 1));
-    } catch {
+    } catch (error) {
+      noted(error, 'rotating the log');
       return { target: nameOf(generationsOf().at(-1) ?? current) }; // another process rotated first
     }
     const through = size + runSize > limit ? current : current - 1;
@@ -69,7 +71,7 @@ export function numberedLog(local: NumberedFolder, prefix: string, cap: () => nu
     for (const generation of generations.filter((number) => number <= through)) {
       try {
         local.remove?.(nameOf(generation));
-      } catch { /* a later rotation deletes it */ }
+      } catch (error) { noted(error, 'removing an old log file'); /* a later rotation deletes it */ }
     }
   }
 

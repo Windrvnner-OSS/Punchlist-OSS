@@ -1,6 +1,6 @@
 import { control } from '../control';
 import type { FailureLog } from '../ports';
-import type { ErrorNote } from '../ports/errorNotes';
+import { toStderr, type ErrorNote } from '../ports/errorNotes';
 
 /**
  * Where `noted` errors go once a runtime exists (Decision: No error is thrown away): one line in the failure log, which
@@ -10,7 +10,7 @@ import type { ErrorNote } from '../ports/errorNotes';
 export function errorNotesTo(log: FailureLog, now: () => string = () => new Date().toISOString()) {
   return ({ what, text }: ErrorNote): void => {
     if (!control.debug.failureLog) {
-      process.stderr.write(`${what}: ${text}\n`);
+      toStderr({ what, text });
       return;
     }
     const kept = log.record({ at: now(), what, id: 'ignored', cause: text });

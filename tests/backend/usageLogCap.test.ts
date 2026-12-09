@@ -10,6 +10,7 @@ vi.mock('../../src/control', async (importOriginal) => {
 });
 import { usageLog } from '../../src/backend/usageLog';
 import { memoryFolder } from '../adapters/memoryFolder';
+import { noted } from '../../src/ports/errorNotes';
 
 const line = (kind: string) => ({
   kind, model: 'claude-haiku-5-5', calls: 12, docs: 96, sent: 2_208_000, received: 48_000,
@@ -236,7 +237,11 @@ it('stays within the cap when a run that rotated could not be added and is added
   };
   const retrying = usageLog(failing as never);
   for (let attempt = 0; attempt < 3; attempt++) {
-    try { retrying.append(run(`again-${attempt}`, 1)); } catch { /* the caller keeps its own copy and tries later */ }
+    try {
+      retrying.append(run(`again-${attempt}`, 1));
+    } catch (error) {
+      noted(error, 'a failure this test lets happen'); /* the caller keeps its own copy and tries later */
+    }
     expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
   }
 });

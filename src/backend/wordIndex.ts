@@ -21,6 +21,7 @@ import type { Folder } from './logRepository';
 import { appendLocal, readOwn, wholeLines } from './ownFile';
 import { DealPages, type IndexLine } from './pageIndex';
 import { indexWords } from './words';
+import { notedUnless } from '../ports/errorNotes';
 
 /** BM25's usual constants: how soon repeated use levels off, and how much a long document's length is held against it */
 const K1 = 1.2, B = 0.75;
@@ -182,7 +183,8 @@ export function wordIndex(local: Folder): WordIndex {
     deals.set(dealId, pages);
     for (const line of wholeLines(readOwn(local, file(dealId)) ?? '')) {
       // a line cut short when the PC stopped: that document is read again
-      try { pages.put(JSON.parse(line) as IndexLine); } catch { /* read again later */ }
+      try { pages.put(JSON.parse(line) as IndexLine); }
+      catch (error) { notedUnless(error, 'reading an index line', SyntaxError); /* read again later */ }
     }
     return pages;
   };

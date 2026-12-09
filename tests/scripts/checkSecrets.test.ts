@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { noted } from '../../src/ports/errorNotes';
 
 const script = path.resolve('scripts/check-secrets.mjs');
 // built at run time, so this file itself holds nothing that looks like a key
@@ -122,7 +123,8 @@ describe('the secrets check over a branch', () => {
     r.git('checkout', '-q', 'feature');
     try {
       r.git('merge', '-q', 'main');
-    } catch {
+    } catch (error) {
+      noted(error, 'a failure this test lets happen');
       // the conflict is resolved by hand below
     }
     r.write('a.ts', `const k = '${fake.anthropic}';\n`);

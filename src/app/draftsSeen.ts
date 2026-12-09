@@ -6,6 +6,7 @@
  */
 import { editLocal } from './localSettings';
 import type { LocalStore } from '../ports';
+import { noted } from '../ports/errorNotes';
 
 /** The stored times for one deal, by request. Anything unreadable counts as never seen. */
 const storedTimes = (value: unknown) =>
@@ -47,7 +48,8 @@ export function seenSince(local: LocalStore, dealId: string, opIds: string[], no
     });
     if (saved.ok) return pendingTimes(saved.value, opIds, now);
     return pendingTimes(local.read(keyOf(dealId)), opIds, now);
-  } catch {
+  } catch (error) {
+    noted(error, 'reading the times drafts were seen');
     return pendingTimes(null, opIds, now);
   }
 }

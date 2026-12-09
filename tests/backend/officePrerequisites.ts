@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { noted } from '../../src/ports/errorNotes';
 
 // check:all checks this converter first (scripts/office-check.mjs) and requires it: the LibreOffice tests then run
 // and fail without it, rather than being skipped (#85). A plain test run skips them when /usr/bin/soffice is missing.
@@ -24,7 +25,8 @@ export function hasMetricFont(font: 'Calibri'): boolean {
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     return families.split(',').some((family) => family === font || family === 'Carlito');
-  } catch {
+  } catch (error) {
+    noted(error, 'a failure this test lets happen');
     return false;
   }
 }

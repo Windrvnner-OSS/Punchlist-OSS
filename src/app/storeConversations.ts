@@ -9,6 +9,8 @@ import { settled } from './settled';
 import type { Message, State } from './state';
 import type { Store } from './store';
 import { localConversations, merged } from './threads';
+import { noted } from '../ports/errorNotes';
+import { whenSettled } from '../domain/errors';
 
 type SuggestionWrite = { key: string; entry: SuggestedEntry; mode?: 'copy' };
 
@@ -255,7 +257,7 @@ export class ConversationThreads {
   /** A restore or peer read must publish before a queued suggestion write can update the same state. */
   private inSuggestionOrder<T>(work: () => Promise<T>): Promise<T> {
     const run = this.suggestionWork.then(work);
-    this.suggestionWork = run.catch(() => undefined);
+    this.suggestionWork = whenSettled(run);
     return run;
   }
 
@@ -272,7 +274,7 @@ export class ConversationThreads {
     const restoring = this.restore;
     this.reloaded = loading.then((result) => {
       if (result.ok && (this.restore === restoring || this.restore === undefined)) this.restore = loading;
-    }, () => undefined);
+    }, (error) => noted(error, 'loading the conversations'));
   }
 
   private async loadThreads(person: string | undefined, resume: boolean): Promise<Result<void>> {
