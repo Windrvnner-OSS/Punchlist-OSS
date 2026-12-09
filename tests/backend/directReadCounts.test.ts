@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { slidePart, relsPart } from './fixtures/officeParts';
 import { expect, it } from 'vitest';
 import { readDirect, type DirectRead } from '../../src/backend/directRead';
 import { wordIndex } from '../../src/backend/wordIndex';
@@ -45,8 +46,10 @@ it.each([
   ['notesSlide', '../notesSlides/notesSlide1.xml', 'Deck.ppsx'],
 ])('names a deck with a missing %s part as unread so indexing can retry it', (kind, target, name) => {
   const bytes = zipOf({
-    'ppt/slides/slide1.xml': '<a:p><a:t>Body</a:t></a:p>',
-    'ppt/slides/_rels/slide1.xml.rels': `<Relationship Type="urn:office/${kind}" Target="${target}"/>`,
+    'ppt/slides/slide1.xml': slidePart('<a:p><a:t>Body</a:t></a:p>'),
+    'ppt/slides/_rels/slide1.xml.rels': relsPart(
+      `<Relationship Id="annotation" Type="urn:office/${kind}" Target="${target}"/>`,
+    ),
   });
   const deck = directReadFixture(name, bytes, 'body');
   expect(deck.read.textUnread).toBe(true);

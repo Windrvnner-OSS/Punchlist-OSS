@@ -2,34 +2,39 @@
 // and reads back as the value (#1149).
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { libreOfficeConverter } from '../../src/backend/convert';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
+import { libreOfficeSheets } from '../../src/backend/spreadsheets';
+import { xlsxCells } from '../../src/backend/xlsxReadBack';
 import { readZip, partText } from '../../src/backend/zipParts';
 import { sha256 } from '../../src/backend/qaLogFolder';
-import { exportDocument } from '../../src/domain/sheets';
-import { cachedWorkbook } from './workbookCache';
-import { hasOffice as has, soffice } from './officePrerequisites';
+import { zipOf } from './fixtures/zipOf';
+import { OFFICE_REL, PACKAGE_REL, SPREADSHEET } from '../../src/backend/ooxmlNames';
 
-const lo = libreOfficeConverter({ soffice, profile: fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-ctl-test-lo-')) });
-const workbook = cachedWorkbook(lo);
 const SHEET = 'Q&A log';
-const rows = [['No.', 'Question', 'Response'], [1, 'Is there a lender?', ''], [2, 'Who is the EPC?', '']];
+const book = () => zipOf({
+  'xl/workbook.xml': `<workbook xmlns="${SPREADSHEET.transitional}" xmlns:r="${OFFICE_REL.transitional}">
+    <sheets><sheet name="Q&amp;A log" sheetId="1" r:id="sheet"/></sheets></workbook>`,
+  'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${PACKAGE_REL}">
+    <Relationship Id="sheet" Type="${OFFICE_REL.transitional}/worksheet" Target="worksheets/sheet1.xml"/>
+    </Relationships>`,
+  'xl/worksheets/sheet1.xml': `<worksheet xmlns="${SPREADSHEET.transitional}"><sheetData/></worksheet>`,
+});
 
 /** a log in a new folder, saved through the app's own save with `value` as the response to question 1 */
 async function saveResponse(value: string) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-ctl-test-'));
   const file = path.join(folder, 'log.xlsx');
-  fs.writeFileSync(file, await workbook(exportDocument(SHEET, rows)));
-  const saved = await nodeQaLogs({ convert: lo }).save({
+  fs.writeFileSync(file, book());
+  const saved = await nodeQaLogs({}).save({
     folder, file: 'log.xlsx', sheet: SHEET, stamp: sha256(fs.readFileSync(file)),
     steps: [{ kind: 'cell', row: 1, col: 2, value }],
   });
-  const [log] = await lo.sheets!(file);
+  const cell = xlsxCells(fs.readFileSync(file), 'xl/worksheets/sheet1.xml', new Set(['C2'])).get('C2');
   const sheetXml = partText(readZip(fs.readFileSync(file)), 'xl/worksheets/sheet1.xml')!;
-  return { saved, cell: log.grid[1][2], sheetXml };
+  return { saved, cell, sheetXml };
 }
 
-describe.skipIf(!has)('a response with a control character, saved through the log save', () => {
+describe('a response with a control character, saved through the log save', () => {
   it('keeps a manual line break (U+000B) and the save succeeds', async () => {
     const r = await saveResponse('line one\u000bline two');
     expect(r.saved).toMatchObject({ ok: true, value: { status: 'written' } });
@@ -68,10 +73,12 @@ describe.skipIf(!has)('a response with a control character, saved through the lo
     expect(r.saved).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(r.cell).toBe(value);
   }, 60_000);
-  it('stores a carriage return and a CRLF as a line feed, with no code', async () => {
-    const r = await saveResponse('a\rb\r\nc');
-    expect(r.cell).toBe('a\nb\nc');
-    expect(r.sheetXml).not.toContain('_x000D_');
+  it('stores CR and CRLF without changing either', async () => {
+    const value = 'a\rb\r\nc _x000D_ _x000d_';
+    const r = await saveResponse(value);
+    expect(r.saved).toMatchObject({ ok: true, value: { status: 'written' } });
+    expect(r.cell).toBe(value);
+    expect(r.sheetXml).toContain('a_x000D_b_x000D_\nc _x005F_x000D_ _x005F_x000d_');
   }, 60_000);
   it('leaves plain text as it is', async () => {
     const r = await saveResponse('Fabrikam & Co <ok>');
@@ -79,4 +86,46 @@ describe.skipIf(!has)('a response with a control character, saved through the lo
     expect(r.cell).toBe('Fabrikam & Co <ok>');
     expect(r.sheetXml).toContain('Fabrikam &amp; Co &lt;ok&gt;');
   }, 60_000);
+});
+
+it.each(['xls', 'ods'])('refuses a %s log read-back that lost a character without replacing it', async (ext) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-legacy-log-'));
+  try {
+    const original = Buffer.from('original');
+    const file = `log.${ext}`;
+    fs.writeFileSync(path.join(folder, file), original);
+    const convert = Object.assign(async () => '', {
+      id: 'test',
+      edit: async () => Buffer.from('edited'),
+      sheets: async (file: string) => [{
+        name: SHEET, grid: [[path.basename(file).startsWith('out') ? 'a\nb' : 'old']],
+      }],
+    });
+    const result = await nodeQaLogs({ convert }).save({
+      folder, file, sheet: SHEET, stamp: sha256(original),
+      steps: [{ kind: 'cell', row: 0, col: 0, value: 'a\rb' }],
+    });
+    expect(result).toMatchObject({
+      ok: false, error: { kind: 'rejected', message: expect.stringMatching(/Q&A log!A1.*U\+000D/) },
+    });
+    expect(fs.readFileSync(path.join(folder, file))).toEqual(original);
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+it('restores export text that OpenDocument cannot carry', async () => {
+  const converter = Object.assign(async () => '', { id: 'test', workbook: async () => book() });
+  const value = 'a\u000bb\rc\r\nd';
+  const result = await libreOfficeSheets(converter).write(SHEET, [[value]]);
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const cells = xlsxCells(result.value.bytes, 'xl/worksheets/sheet1.xml', new Set(['A1']));
+  expect(cells.get('A1')).toBe(value);
+});
+
+it('names the unrepresentable export sheet-name character', async () => {
+  const converter = Object.assign(async () => '', { id: 'test', workbook: async () => book() });
+  const result = await libreOfficeSheets(converter).write('Invalid\u000bname', [['text']]);
+  expect(result).toMatchObject({ ok: false, error: { message: expect.stringMatching(/sheet name.*U\+000B/i) } });
 });

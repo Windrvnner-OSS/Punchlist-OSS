@@ -1,6 +1,7 @@
 // @vitest-environment node
 import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
+import { wordPart } from './fixtures/officeParts';
 import { deflatedZip } from './zipFixture';
 import { tmp, put, pc, folder, val } from './docsKit';
 
@@ -22,7 +23,7 @@ describe('a Word file past limits.unzippedMB', () => {
     const root = tmp();
     const vdr = path.join(root, 'vdr');
     const body = '<w:p><w:r><w:t>margin ratio</w:t></w:r></w:p>'.repeat(40_000);
-    const big = deflatedZip({ 'word/document.xml': Buffer.from(`<w:document><w:body>${body}</w:body></w:document>`) });
+    const big = deflatedZip({ 'word/document.xml': Buffer.from(wordPart(`<w:body>${body}</w:body>`)) });
     put(vdr, 'Huge.docx', big);
     const office = pc(root, 'office', undefined, { index: true });
     limit.unzippedMB = 1;

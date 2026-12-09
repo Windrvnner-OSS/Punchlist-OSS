@@ -302,3 +302,14 @@ it('hands the stop to the model calls it makes, so a call in flight ends with th
   await first;
   expect(modelCall?.aborted).toBe(true);
 });
+
+it('reports an unwritable memo character before converting or saving either output', async () => {
+  const { store, dealId, summary, document, writePath } = await setup();
+  summary.summary = ['First\u000bsecond'];
+  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' })).toMatchObject({
+    ok: false,
+    error: { kind: 'rejected', message: expect.stringContaining('Summary paragraph 1 contains U+000B') },
+  });
+  expect(document).not.toHaveBeenCalled();
+  expect(writePath).not.toHaveBeenCalled();
+});

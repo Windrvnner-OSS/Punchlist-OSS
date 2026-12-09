@@ -249,8 +249,13 @@ it.skipIf(!has)('keeps a structured-reference column name that resembles a works
 
 describe('the edit job', () => {
   it('escapes line breaks, tabs and backslashes, so one step stays on one line', () => {
-    expect(editJob('file:///a.xlsx', 'Q&A\tlog', [{ kind: 'rows', after: 4, count: 2 }, { kind: 'cell', row: 5, col: 0, value: 3 }, { kind: 'cell', row: 5, col: 1, value: 'Two\r\nlines \\ a\ttab' }]))
-      .toBe('file:///a.xlsx\nQ&A\\tlog\nR\t4\t2\nN\t5\t0\t3\nS\t5\t1\tTwo\\nlines \\\\ a\\ttab\n');
+    const steps = [
+      { kind: 'rows', after: 4, count: 2 },
+      { kind: 'cell', row: 5, col: 0, value: 3 },
+      { kind: 'cell', row: 5, col: 1, value: 'Two\r\nlines \\ a\ttab' },
+    ] as const;
+    expect(editJob('file:///a.xlsx', 'Q&A\tlog', [...steps]))
+      .toBe('file:///a.xlsx\nQ&A\\tlog\nR\t4\t2\nN\t5\t0\t3\nS\t5\t1\tTwo\\r\\nlines \\\\ a\\ttab\n');
   });
 });
 
