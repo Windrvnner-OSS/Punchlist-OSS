@@ -1,9 +1,9 @@
-import { citedString } from './cite';
 /**
  * The only functions that change a record's state. Commands call these; the
  * UI never does. Each returns the changed record(s) plus the audit kinds the
  * change implies. Pure: no I/O, no clock — `at` and `actor` are passed in.
  */
+import { responseWithCitations } from './cite';
 import type { Question, QuestionStatus, Finding, FindingStatus, Provenance } from './model';
 import { wordingHash } from './model';
 import { sameWords } from './importExport';
@@ -60,15 +60,17 @@ export function setResponse(
   linked: Finding | undefined,
   ctx: Ctx,
 ): Result<{ question: Changed<Question>; finding?: Changed<Finding> }> {
-  response = citedString(response, prov?.sources?.length ?? 0);
-  const had = !!q.response.trim();
+  response = responseWithCitations({ response, provenance: prov });
+  const previous = responseWithCitations(q);
+  const had = !!previous.trim();
   const has = !!response.trim();
   const question: Changed<Question> = {
     record: { ...q, response, provenance: has ? prov : undefined, updatedAt: ctx.at },
-    audit: has ? [{ kind: 'response', field: 'response', to: response }] : [{ kind: 'responseWithdrawn', field: 'response', from: q.response }],
+    audit: has ? [{ kind: 'response', field: 'response', to: response }]
+      : [{ kind: 'responseWithdrawn', field: 'response', from: previous }],
   };
   // A response reworded (other words, not only other spacing) is a new response for the finding
-  const reworded = had && has && !sameWords(q.response, response);
+  const reworded = had && has && !sameWords(previous, response);
   if (!linked || (had === has && !reworded)) return ok({ question });
   // A response arriving on a linked question marks the finding, naming the question; withdrawing it takes away only
   // what that response put there. A mark set for another reason (a check, a document) is never added to or cleared here:

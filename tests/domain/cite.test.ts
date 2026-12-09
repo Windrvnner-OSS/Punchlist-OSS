@@ -5,7 +5,7 @@ import {
   findingTextWithoutNumericMarkers, findQuote, fitCitedText, keepsPlaces, keepsSourcePlaces,
   labelCitations, markerPieces, withoutCitedTokens,
   sentenceProblems,
-  parseCited, plainText, renderCited, splitCited, withoutMarkers,
+  parseCited, plainText, renderCited, responseWithCitations, splitCited,
 } from '../../src/domain/cite';
 
 const flat = (t: string, n = 3) => splitCited(t, n).map((p) => [p.text, p.refs]);
@@ -121,7 +121,7 @@ describe('required sentence citations', () => {
     const text = 'The reset date is unknown. [absent]';
     expect(sentenceProblems(text, [])).toEqual([]);
     expect(splitCited(text, 0)).toEqual([{ text: 'The reset date is unknown.', refs: [], absent: true }]);
-    expect(withoutMarkers(text, 0)).toBe('The reset date is unknown.');
+    expect(plainText(text, 0)).toBe('The reset date is unknown.');
   });
 
   it('keeps a finding link intact when splitting out an absent sentence', () => {
@@ -234,4 +234,8 @@ describe('legacy citation projections', () => {
   it('preserves the prompt projection’s one replacement per token', () => {
     expect(withoutCitedTokens('Clause   [1][2019].  [absent]', ' ')).toBe('Clause  . ');
   });
+});
+
+it('treats a missing response as empty at the citation boundary', () => {
+  expect(responseWithCitations({ response: undefined })).toBe('');
 });

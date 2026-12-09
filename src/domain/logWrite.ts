@@ -1,4 +1,4 @@
-import { citedString } from './cite';
+import { responseWithCitations } from './cite';
 import { isNameField, namesMatch } from './names';
 /**
  * What the app writes back into the deal's Q&A log. The log stays the person's own file, in its own
@@ -25,7 +25,7 @@ const dated = (k: ImportField) => (k === 'received' || k === 'responded' ? { dat
 export function cellValue(q: Question, k: ImportField): string {
   if (k === 'status') return STATUS_LABEL[q.status] ?? '';
   if (k === 'n') return String(q.n);
-  if (k === 'response') return citedString(String(q.response ?? ''), q.provenance?.sources?.length ?? 0);
+  if (k === 'response') return responseWithCitations({ ...q, response: String(q.response ?? '') });
   return String((q as unknown as Record<string, unknown>)[k] ?? '');
 }
 

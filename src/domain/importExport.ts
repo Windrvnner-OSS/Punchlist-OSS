@@ -355,9 +355,8 @@ export function questionsSheet(rows: Question[]): (string | number)[][] {
   ];
   return [header,
     ...rows.map((q) => {
-      const response = q.provenance?.origin === 'ai'
-        ? withoutAbsentMarkers(q.response, q.provenance.sources)
-        : responseWithCitations(q);
+      const kept = responseWithCitations(q);
+      const response = q.provenance?.origin === 'ai' ? withoutAbsentMarkers(kept, q.provenance.sources) : kept;
       return [q.n, q.workstream, q.priority, q.askedBy, q.text, q.received, STATUS_LABEL[q.status],
         response, q.respondedBy, q.responded, responseOrigin(q)];
     })];
