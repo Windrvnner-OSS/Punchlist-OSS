@@ -25,7 +25,7 @@ test('a quiet in-memory connection reports busy and is closed', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     const install = resolveInstall({ appData: home, env: {} });
-    const places = vi.fn(() => { throw new Error('preflight ran'); });
+    const places = vi.fn(() => ({ localPath: home }) as ReturnType<typeof install.places>);
     const result = connectOrStart({ ...install, places });
     expect((await readFrames(remote).next()).value).toMatchObject({ kind: 'publicClientHello' });
     await vi.advanceTimersByTimeAsync(5_000);
@@ -33,7 +33,7 @@ test('a quiet in-memory connection reports busy and is closed', async () => {
       ok: false, error: { kind: 'rejected', reason: 'busy' },
     });
     expect(peer.destroyed).toBe(true);
-    expect(places).not.toHaveBeenCalled();
+    expect(places).toHaveBeenCalledTimes(1); // only the wedged-start lookup; no launch preflight
   } finally {
     vi.useRealTimers();
     connect.mockRestore();
@@ -69,7 +69,7 @@ async function withPublicProbe(
   const install = resolveInstall({ appData: home, env: {} });
   const hello = { ...hostHello, installId: await installIdentity(install) };
   const connect = vi.spyOn(localSocket, 'connectLocal');
-  const places = vi.fn(() => { throw new Error('preflight ran'); });
+  const places = vi.fn(() => ({ localPath: home }) as ReturnType<typeof install.places>);
   const probe = () => {
     const [local, peer] = duplexPair();
     peers.push(local, peer);

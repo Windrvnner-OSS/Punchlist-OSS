@@ -716,6 +716,19 @@ decisions. Beyond it, these rules apply:
 - Decision: a stopped check leaves its round. A round ends when its last waiting command is stopped: this PC writes
   `left`, writes the round off when no other PC is in it, and a check that waited behind another round withdraws what
   it asked for (#2009).
+- Decision: the host ends the same way for `stop host`, SIGTERM, SIGINT, SIGHUP and a fatal error: replies in flight
+  finish, then the runtime closes and the endpoint is released.
+- Decision: a clean stop exits 0; a fatal error, a second signal or a missed deadline exits 1. A fatal error
+  runs the same drain, so a token renewal already sent still saves its token.
+- Decision: the drain is bounded by `timings.modelWait` plus `timings.hostStopGrace`; work still running then is
+  abandoned and the host's log names the step.
+- Decision: a launcher waits `timings.hostStart` plus `timings.hostHello` for a starting host, then sends it
+  SIGTERM and, after the same stop wait, SIGKILL. A launcher that finds a host that never
+  became ready, past that time, ends it.
+- Decision: each host start writes its output, events and errors to its own `host.<id>.log` in this PC's local folder;
+  the files of hosts that are gone are deleted oldest first past `debug.hostLogBytes`.
+- Decision: a launcher ends a stuck host only while the host's pid still has the start time the host recorded for
+  itself; a pid given to another process since is never signalled.
 - Decision: a failure is a stop's only when the connector or wait that saw the stop end its call marks it. A real
   outage or provider failure that lands as the stop fires is kept and logged (#2009).
 - Decision: `keep text <target> <text>` saves unsent text on this PC, `texts [target]` reads it in full with whether its

@@ -1,0 +1,291 @@
+// @vitest-environment node
+// What the program that starts the host shows when the start goes wrong (the host process lifecycle): the host's own
+// output is kept in a start file and quoted, and a host that never becomes ready ends itself.
+import childProcess from 'node:child_process';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { noted } from '../../src/ports/errorNotes';
+import type { Plugin } from 'vite';
+import { resultValue } from '../../src/domain/result';
+import { saveSharedFolder } from '../../src/host/folderKeeper';
+import { resolveInstall } from '../../src/host/install';
+import type { connectOrStart } from '../../src/host/connect';
+import { buildHostFixture } from './buildHostFixture';
+import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
+import { normalizeFixtureSource, replaceFixtureSource as replace } from './fixtureSource';
+import { processTimeout } from './hostLifecycleHarness';
+
+/** The start time is its five-second least here, as the hello time is in the other launch tests. */
+function shortStartPlugin(): Plugin {
+  return {
+    name: 'short-host-start',
+    enforce: 'pre',
+    transform(source, id) {
+      if (id.endsWith('/src/control.ts')) {
+        const text = normalizeFixtureSource(source);
+        return replace(text, 'hostStart: time(\n      2 * MINUTE', 'hostStart: time(\n      5 * SECOND');
+      }
+      if (!id.endsWith('/src/host/main.ts')) return;
+      return replace(normalizeFixtureSource(source), 'lifecycle.begin();', `lifecycle.begin();
+        if (process.env.PUNCHLIST_TEST_NOISE) {
+          process.stderr.write('native module failed to load: libexample.so\\n');
+          process.exit(3);
+        }
+        if (process.env.PUNCHLIST_TEST_HANG) await new Promise(() => setInterval(() => undefined, 1000));`);
+    },
+  };
+}
+
+/** A drain that never ends, and a stop time of eleven seconds (the least `modelWait`, ten, plus a one-second grace). */
+function stuckDrainPlugin(): Plugin {
+  return {
+    name: 'stuck-host-drain',
+    enforce: 'pre',
+    transform(source, id) {
+      if (id.endsWith('/src/control.ts')) {
+        const text = normalizeFixtureSource(source);
+        const grace = replace(
+          text, 'hostStopGrace: time(\n      30 * SECOND', 'hostStopGrace: time(\n      1 * SECOND',
+        );
+        return replace(grace, 'modelWait: time(\n      2 * MINUTE', 'modelWait: time(\n      10 * SECOND');
+      }
+      if (id.endsWith('/src/host/main.ts')) {
+        // A start that holds the endpoint and then never finishes
+        const start = 'startBackend({ install, soffice, setupMode, real, machine, holder, signin })';
+        const ready = '    lifecycle.ready();';
+        const hung = replace(normalizeFixtureSource(source), start,
+          `(async () => {
+      if (process.env.PUNCHLIST_TEST_HANG_OWNED) await new Promise(() => setInterval(() => undefined, 1000));
+      return ${start};
+    })()`);
+        return replace(hung, ready, `${ready}
+    if (process.env.PUNCHLIST_TEST_REJECT) {
+      setTimeout(() => void Promise.reject(new Error('test rejection text')), 500);
+    }`);
+      }
+      if (!id.endsWith('/src/host/hostTeardown.ts')) return;
+      const closing = "step('closing the folder runtime');";
+      return replace(normalizeFixtureSource(source), closing, `${closing}
+    if (process.env.PUNCHLIST_TEST_STUCK_DRAIN) await new Promise(() => setInterval(() => undefined, 1000));`);
+    },
+  };
+}
+
+let output: string;
+let start: typeof connectOrStart;
+const roots: string[] = [];
+const realFork = childProcess.fork;
+const processAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    noted(error, 'the process is gone');
+    return false;
+  }
+};
+async function until(done: () => boolean, seconds = 60) {
+  for (const end = Date.now() + seconds * 1000; !done(); await new Promise((resolve) => setTimeout(resolve, 100))) {
+    if (Date.now() > end) throw new Error('waited too long');
+  }
+}
+/** Windows can keep a dead host's pipe name for a moment; ask again until the endpoint is free (5 s at most). */
+async function startOnceFree(install: Parameters<typeof start>[0]) {
+  for (const end = Date.now() + 5000; ; await new Promise((resolve) => setTimeout(resolve, 200))) {
+    const result = await start(install);
+    if (result.ok || Date.now() > end) return result;
+  }
+}
+beforeAll(async () => {
+  await fs.mkdir('out', { recursive: true });
+  output = await fs.mkdtemp(path.resolve('out/host-launch-'));
+  await buildHostFixture(output, [hostConnectFixturePlugin(true), shortStartPlugin(), stuckDrainPlugin()]);
+  start = (await import(/* @vite-ignore */ pathToFileURL(path.join(output, 'connect.mjs')).href)).connectOrStart;
+}, 60_000);
+afterAll(async () => {
+  if (output) await fs.rm(output, { recursive: true, force: true });
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
+});
+
+async function fixture(env: Record<string, string>) {
+  const fork = realFork;
+  vi.spyOn(childProcess, 'fork').mockImplementation((file, args, options) =>
+    fork(file, args, { ...options, env: { ...process.env, ...env } }));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'punchlist-launch-'));
+  roots.push(root);
+  const soffice = path.join(root, 'soffice');
+  await fs.writeFile(soffice, '');
+  const shared = path.join(root, 'shared');
+  await fs.mkdir(shared);
+  const install = { ...resolveInstall({ appData: root, env: {} }), soffice: () => soffice };
+  saveSharedFolder(install.places().localPath, shared);
+  return install;
+}
+
+/** The start mark of whichever host is starting in `localPath` (`host.starting.<pid>.json`), or its path pattern. */
+const startMarks = (localPath: string) => readdirSync(localPath)
+  .filter((name) => /^host\.starting\.\d+\.json$/.test(name));
+const startMark = (localPath: string, pid?: number) => path.join(localPath, `host.starting.${pid ?? 'none'}.json`);
+const hostLogs = (localPath: string) => readdirSync(localPath).filter((name) => /^host\.[^.]+\.log$/.test(name));
+
+test('a host that dies before its own code runs: the failure quotes what it printed and names the folder', async () => {
+  const install = await fixture({ PUNCHLIST_TEST_NOISE: '1' });
+  const result = await start(install);
+  expect(result.ok).toBe(false);
+  const text = JSON.stringify(result);
+  expect(text).toContain('native module failed to load: libexample.so');
+  expect(JSON.parse(text).error.message).toContain(install.places().localPath);
+  expect(hostLogs(install.places().localPath)).toHaveLength(1);
+}, processTimeout);
+
+test('a host that never becomes ready is ended at the start time, then killed, and the failure says so', async () => {
+  const install = await fixture({ PUNCHLIST_TEST_HANG: '1' });
+  const began = Date.now();
+  const result = await start(install);
+  expect(result.ok).toBe(false);
+  expect(JSON.stringify(result)).toContain('did not say hello');
+  expect(Date.now() - began).toBeLessThan(60_000);
+  const [log] = hostLogs(install.places().localPath);
+  const pid = JSON.parse(readFileSync(path.join(install.places().localPath, log), 'utf8').split('\n')[0]).pid;
+  await until(() => !processAlive(pid));
+}, processTimeout);
+
+test('a launcher ends a host whose start never finished and starts a working one', async () => {
+  const install = await fixture({});
+  const { localPath } = install.places();
+  const wedged = realFork(path.join(output, 'host.mjs'), [install.home, install.soffice() as string], {
+    execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], detached: true,
+    env: { ...process.env, PUNCHLIST_TEST_HANG_OWNED: '1' },
+  });
+  wedged.unref();
+  await until(() => startMarks(localPath).length === 1);
+  // Past its start time (five seconds plus the hello wait, five on Windows) and still silent
+  await new Promise((resolve) => setTimeout(resolve, 12_000));
+  const connection = resultValue(await start(install));
+  await connection.close();
+  expect(processAlive(wedged.pid as number)).toBe(false);
+  expect(startMarks(localPath)).toEqual([]);
+}, processTimeout);
+
+test('a second host that loses the endpoint leaves the wedged host\'s start mark alone', async () => {
+  const install = await fixture({});
+  const { localPath } = install.places();
+  const spawn = (extra: Record<string, string>) => realFork(
+    path.join(output, 'host.mjs'), [install.home, install.soffice() as string],
+    { execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], detached: true, env: { ...process.env, ...extra } },
+  );
+  const wedged = spawn({ PUNCHLIST_TEST_HANG_OWNED: '1' });
+  wedged.unref();
+  await until(() => startMarks(localPath).length === 1);
+  const mark = path.join(localPath, startMarks(localPath)[0]);
+  const before = readFileSync(mark, 'utf8');
+  const loser = spawn({});
+  await new Promise((resolve) => loser.once('exit', resolve));
+  expect(readFileSync(mark, 'utf8')).toBe(before);
+  expect(JSON.parse(before).pid).toBe(wedged.pid);
+  process.kill(wedged.pid as number, 'SIGKILL');
+}, processTimeout);
+
+/** A host forked straight to a log file, as the launcher forks it, for tests that signal it themselves. */
+function forkLogged(install: ReturnType<typeof resolveInstall>, env: Record<string, string>) {
+  const { localPath } = install.places();
+  const file = path.join(localPath, 'direct.log');
+  const fd = openSync(file, 'a');
+  const child = realFork(path.join(output, 'host.mjs'), [install.home, install.soffice() as string], {
+    execArgv: [], stdio: ['ignore', fd, fd, 'ipc'], detached: true, env: { ...process.env, ...env },
+  });
+  closeSync(fd);
+  child.unref();
+  return { child, text: () => readFileSync(file, 'utf8') };
+}
+const exitOf = (child: childProcess.ChildProcess) => new Promise<number | null>((resolve) => {
+  child.once('exit', (code) => resolve(code));
+});
+
+// Windows ends a process at SIGTERM without running its handler (Node docs): the process still ends, but there is no
+// drain and no log line from it, so the log assertions below are for the platforms that deliver the signal.
+const signalDrains = process.platform !== 'win32';
+
+test('SIGTERM to a host held in its start ends it at the stop bound, the step in its log', async () => {
+  const install = await fixture({});
+  const { child, text } = forkLogged(install, { PUNCHLIST_TEST_HANG_OWNED: '1' });
+  await until(() => startMarks(install.places().localPath).length === 1);
+  child.kill('SIGTERM');
+  const code = await exitOf(child);
+  if (!signalDrains) return expect(processAlive(child.pid as number)).toBe(false);
+  expect(code).toBe(1);
+  expect(text()).toContain('"event":"stopTimeout"');
+  expect(text()).toContain('starting the backend');
+}, processTimeout);
+
+test('SIGTERM to a ready host ends it, and the endpoint is free for the next host', async () => {
+  const install = await fixture({});
+  const first = resultValue(await start(install));
+  const { localPath } = install.places();
+  const [log] = hostLogs(localPath);
+  const pid = JSON.parse(readFileSync(path.join(localPath, log), 'utf8').split('\n')[0]).pid;
+  process.kill(pid, 'SIGTERM');
+  await until(() => !processAlive(pid));
+  if (signalDrains) expect(readFileSync(path.join(localPath, log), 'utf8')).toContain('"event":"stopped"');
+  await first.close();
+  const second = resultValue(await startOnceFree(install));
+  await second.stop();
+}, processTimeout);
+
+test('an unhandled rejection in a ready host is logged with its text and drained', async () => {
+  const install = await fixture({ PUNCHLIST_TEST_REJECT: '1' });
+  const connection = resultValue(await start(install));
+  const { localPath } = install.places();
+  const [log] = hostLogs(localPath);
+  const pid = JSON.parse(readFileSync(path.join(localPath, log), 'utf8').split('\n')[0]).pid;
+  await until(() => !processAlive(pid));
+  const text = readFileSync(path.join(localPath, log), 'utf8');
+  expect(text).toMatch(/"event":"fatal".*test rejection text/);
+  expect(text).toContain('"event":"stopped"');
+  await connection.close();
+}, processTimeout);
+
+test('a stale start mark naming an unrelated live process never gets that process ended', async () => {
+  const install = await fixture({});
+  const { localPath } = install.places();
+  const bystander = childProcess.spawn('node', ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
+  await fs.mkdir(localPath, { recursive: true });
+  await fs.writeFile(startMark(localPath, bystander.pid),
+    JSON.stringify({ pid: bystander.pid, at: new Date(Date.now() - 3_600_000).toISOString() }));
+  const connection = resultValue(await start(install));
+  await connection.stop();
+  expect(processAlive(bystander.pid as number)).toBe(true);
+  bystander.kill('SIGKILL');
+}, processTimeout);
+
+
+test('a fork that fails leaves no log descriptor open and says why', async () => {
+  const install = await fixture({});
+  vi.spyOn(childProcess, 'fork').mockImplementation(() => { throw new Error('fork refused for test'); });
+  const openFiles = () => existsSync('/proc/self/fd') ? readdirSync('/proc/self/fd').length : 0; // Linux only
+  const before = openFiles();
+  const result = await start(install);
+  expect(JSON.stringify(result)).toContain('fork refused for test');
+  expect(openFiles()).toBe(before);
+}, processTimeout);
+
+test('a drain that never ends is abandoned at the stop time and stop host says it ended unconfirmed', async () => {
+  const install = await fixture({ PUNCHLIST_TEST_STUCK_DRAIN: '1' });
+  const connection = resultValue(await start(install));
+  const stopped = await connection.stop();
+  expect(stopped.ok).toBe(false);
+  expect(JSON.stringify(stopped)).toContain('ended without confirming');
+  expect((stopped as { error: { message: string } }).error.message).toContain(install.places().localPath);
+  expect(JSON.stringify(stopped)).toContain('host.<id>.log');
+  const events = hostLogs(install.places().localPath)
+    .map((name) => readFileSync(path.join(install.places().localPath, name), 'utf8')).join('\n');
+  expect(events).toContain('"event":"stopTimeout"');
+  expect(events).toContain('closing the folder runtime');
+}, processTimeout);

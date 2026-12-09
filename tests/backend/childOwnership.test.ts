@@ -24,6 +24,7 @@ const startsChildren: Record<string, string> = {
   'src/backend/officeProcess.ts': 'LibreOffice: ends with the host (see ownedCommand.ts)',
   'src/host/connect.ts': 'the background host is detached on purpose and owned by the host lifecycle',
   'src/host/openSystemBrowser.ts': 'a hand-off to the person\'s browser, which must outlive the app',
+  'src/host/processIdentity.ts': 'short, time-bounded lookups of one process\'s start time (ps, PowerShell)',
   'src/host/platform.ts': 'short, time-bounded lookups (reg, whoami, tasklist)',
   'src/host/windowsHostKey.ts': 'one time-bounded PowerShell call with no children',
   'src/host/windowsPipeAccess.ts': 'one time-bounded PowerShell call with no children',

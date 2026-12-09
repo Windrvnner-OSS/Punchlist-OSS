@@ -369,7 +369,7 @@ test('post-ownership setup failure releases ownership before reporting failure',
   barrier = true;
   onHeld = (child) => { child.send('fail setup'); };
   expect(await enabled(install)).toMatchObject({
-    ok: false, error: { kind: 'failed', message: 'Post-ownership setup failed' },
+    ok: false, error: { kind: 'failed', message: expect.stringContaining('Post-ownership setup failed') },
   });
   expect(opened.get(children[0])).toBe(1);
   barrier = false;

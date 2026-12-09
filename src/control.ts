@@ -317,6 +317,12 @@ const SPEC = {
       'Keep a debugging log on this PC with the error text reported by model calls. ' +
       'Off stops new entries being added. Read it with the failures command.',
     ),
+    hostLogBytes: count(
+      20_000_000,
+      'The most the log files of hosts that have ended hold together, in bytes. Each host start writes its own file; ' +
+      'the oldest files of ended hosts are deleted past this when a host starts.',
+      1_000,
+    ),
     failureLogBytes: count(
       20_000_000,
       'The most the failure log holds, in UTF-8 bytes. The log is kept in numbered files, a few at a time; a failure ' +
@@ -511,6 +517,18 @@ const SPEC = {
   },
   timings: {
     hostHello: time(5 * SECOND, 'How long the local public host and its client wait to exchange hellos.', SECOND),
+    hostStart: time(
+      2 * MINUTE,
+      'How long the program that starts a host waits for it to be ready, plus timings.hostHello, before it tells the ' +
+      'host to end (SIGTERM, then SIGKILL after the stop wait). Opening the saved folder on a slow share is inside it.',
+      5 * SECOND,
+    ),
+    hostStopGrace: time(
+      30 * SECOND,
+      'How long a host that was told to stop gives the work still running, beyond timings.modelWait (a token renewal ' +
+      'already sent waits that long), before it exits anyway and logs what it left.',
+      SECOND,
+    ),
     roundLapse: time(
       15 * MINUTE,
       'A PC in a shared check that is quiet this long has gone; the others take its work.',
@@ -762,6 +780,12 @@ const ACROSS: ((c: Control) => string | null)[] = [
   (c) => c.picker.fast || c.picker.standard || c.picker.thorough ? null : 'picker.fast, picker.standard and picker.thorough cannot all be off: the model picker needs one',
   (c) => c.signIn.sso || c.signIn.apiKey ? null : 'signIn.sso and signIn.apiKey cannot both be off, or nobody could sign in',
   cloudProblem,
+  // The host waits these sums on one timer each (`connect.ts`, `main.ts`), and a timer cannot hold more.
+  (c) => c.timings.hostStart + c.timings.hostHello <= TIMER_MAX ? null
+    : 'timings.hostStart plus timings.hostHello must not pass the longest timer, 2,147,483,647 ms',
+  (c) => c.timings.modelWait + c.timings.hostStopGrace + c.timings.hostHello <= TIMER_MAX ? null
+    : 'timings.modelWait plus timings.hostStopGrace plus timings.hostHello must not pass the longest timer, '
+      + '2,147,483,647 ms',
   // Direct services without account sign-in still require a key.
   (c) => c.models.service !== 'chatgpt' || !c.signIn.apiKey ? null
     : "signIn.apiKey must be off with models.service 'chatgpt': it signs in with the account",

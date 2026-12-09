@@ -13,6 +13,11 @@ permissions:
   contents: read
   issues: read
 
+# onnxruntime-node's install step downloads CUDA libraries from a package feed on Linux. The meaning search runs on the
+# CPU, so skip the download; a timeout there failed unit shards.
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+
 # a newer run for the same pull request replaces its run still going; every other run has a group of its own, so
 # runs on main are never cancelled or dropped from the queue
 concurrency:

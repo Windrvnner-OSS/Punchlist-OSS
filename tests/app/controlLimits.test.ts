@@ -24,6 +24,8 @@ const RETRIES: Limit[] = [
   ['timings.recordWait', 2 * SECOND, SECOND, null],
   ['limits.replanNow', 10, 1, null],
   ['timings.convertWait', 2 * MINUTE, 10 * SECOND, null],
+  ['timings.hostStart', 2 * MINUTE, 5 * SECOND, null],
+  ['timings.hostStopGrace', 30 * SECOND, SECOND, null],
 ];
 
 /** limits on how much goes into one model call, and how many calls or reads run at once */

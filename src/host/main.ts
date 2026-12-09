@@ -7,16 +7,18 @@ import { startupFailure } from './startupFailure';
 import { validateKey } from '../backend/keyCheck';
 import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
-import { failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
+import { errorChainText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
 import { fileSession, type SessionStore } from './chatgptSession';
 import { takeTurn } from './oauth';
+import { hostTeardown } from './hostTeardown';
+import { clearStarting, hostEventLog, markStarting, type HostEventLog } from './hostLog';
+import { hostLifecycle, type Teardown } from './processLifecycle';
 import { configuredAccount, hostAccount } from './hostAccount';
 import { hostKeyProbe, hostModelOptions, realBuild } from './hostModel';
 import { hostSetup } from './hostSetup';
 import { hostSignIn } from './hostSignIn';
 import { startHost, type RunningHost } from './lifecycle';
-import { endModelWork } from './modelShutdown';
 import { hostMeaning } from './meaningWorkerClient';
 import { hostServices, type FolderRuntime } from './runtime';
 import { inTouchWith, machineIdentity } from './platform';
@@ -34,6 +36,8 @@ import { hostStopPeer } from './stopPeer';
 interface HostEnding {
   stop: ReturnType<typeof hostStopPeer>;
   replies: Set<Promise<void>>;
+  /** True from the moment any shutdown starts (a stop request, a signal or a fatal error). */
+  closing: () => boolean;
 }
 
 const requestFailed = (error: unknown) => failedWith('The Punchlist host request failed', error);
@@ -74,10 +78,10 @@ async function publicPeer(
 
   /** A lifecycle peer may only stop the host; a stopping host answers nothing else. */
   function route(frame: Extract<WireFrame, { kind: 'request' }>, lifecycle: boolean) {
-    const { stop, replies } = ending;
+    const { stop, replies, closing } = ending;
     if (frame.method === 'host.stop') {
       void stop.request(socket, frame).catch(() => socket.destroy());
-    } else if (lifecycle || stop.socket()) {
+    } else if (lifecycle || closing()) {
       const payload = unavailable(lifecycle
         ? 'This connection can only stop the Punchlist host.' : 'The Punchlist host is stopping.');
       void writeFrame(socket, { kind: 'response', id: frame.id, payload }).catch(() => socket.destroy());
@@ -123,22 +127,20 @@ function bindBootstrap(shutdown: () => Promise<void>) {
     if (message !== 'shutdown') return;
     detach();
     if (process.connected) process.disconnect?.();
-    void shutdown().catch(reportFailure);
+    void shutdown();
   };
   process.on('message', receive);
-  process.on('error', detach);
   process.once('disconnect', detach);
 }
 
 function reportFailure(error: unknown) {
   const { code, message } = startupFailure(error);
   process.exitCode = 1;
+  process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), event: 'startupFailed', code, message })}\n`);
   if (process.connected) {
     process.send?.({ kind: 'startupFailed', code, message }, () => {
       if (process.connected) process.disconnect?.();
     });
-  } else {
-    process.stderr.write(`${message}\n`);
   }
 }
 
@@ -187,15 +189,82 @@ async function startBackend(o: BackendStart) {
   }));
 }
 
+/** The signals that end the host the way `stop host` does; SIGBREAK is a console's Ctrl-Break on Windows. */
+const HOST_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP', ...(process.platform === 'win32' ? ['SIGBREAK'] : [])];
+
+/** The first line of the host's log file: its pid, so a later launch can tell a live file from a dead one. */
+const recordStart = () => process.stderr.write(
+  `${JSON.stringify({ at: new Date().toISOString(), event: 'start', pid: process.pid })}\n`,
+);
+
+/** The host's one owner of its signals, drain and exit (`processLifecycle.ts`), logging to its own log file. */
+function ownLifecycle() {
+  const log = hostEventLog({ stderr: (text) => process.stderr.write(text), now: () => new Date().toISOString() });
+  const lifecycle = hostLifecycle({
+    process: { on: (event, listener) => process.on(event, listener as never), exit: (code) => process.exit(code) },
+    log,
+    // A token renewal already sent waits up to modelWait for the service, so the drain gets that and some more.
+    stopMs: control.timings.modelWait + control.timings.hostStopGrace,
+    signals: HOST_SIGNALS,
+  });
+  return { log, lifecycle };
+}
+
+/**
+ * Run the backend start under the start mark. Only a host that owns the endpoint marks it, and one that never becomes
+ * ready leaves the mark for the next launcher (`wedgedStart`).
+ */
+async function markedStart<T>(localFolder: string, start: () => Promise<T>): Promise<T> {
+  markStarting(localFolder, new Date());
+  try {
+    return await start();
+  } catch (error) {
+    clearStarting(localFolder, process.pid);
+    throw error;
+  }
+}
+
+function sendHello(local: Hello, log: HostEventLog) {
+  if (!process.connected) return;
+  process.send?.(local, (error) => {
+    if (error) log.event('helloNotSent', { cause: errorChainText(error) });
+  });
+}
+
+interface FailureRelease {
+  localFolder: string;
+  lifecycle: ReturnType<typeof hostLifecycle>;
+  log: HostEventLog;
+  teardown: Teardown;
+}
+
+/** #1739: Release ownership before the original setup failure is reported. */
+async function releaseAfterFailure({ localFolder, lifecycle, log, teardown }: FailureRelease) {
+  // A shutdown already draining (a signal raced this failure) releases the endpoint itself. The mark stays until
+  // the endpoint is released, so a release that stalls can still be recovered by the next launcher.
+  if (!lifecycle.stopping()) {
+    await teardown(() => undefined).catch((teardownError) => {
+      log.event('teardownFailed', { cause: errorChainText(teardownError) });
+    });
+  }
+  clearStarting(localFolder, process.pid);
+}
+
+/** The install the launcher named in the host's arguments. */
+function launchedInstall() {
+  const [home, soffice, mode] = process.argv.slice(2);
+  const { OneDrive, OneDriveCommercial, OneDriveConsumer } = process.env;
+  const env = { PUNCHLIST_HOME: home, OneDrive, OneDriveCommercial, OneDriveConsumer };
+  return { install: resolveInstall({ appData: home, env }), soffice, setupMode: mode === 'setup' };
+}
+
 async function main() {
+  recordStart();
   assertControl();
   if (!process.send) throw new Error('The Punchlist host requires inherited bootstrap IPC.');
-  const [home, soffice, mode] = process.argv.slice(2);
-  const setupMode = mode === 'setup';
-  const { OneDrive, OneDriveCommercial, OneDriveConsumer } = process.env;
-  const install = resolveInstall({
-    appData: home, env: { PUNCHLIST_HOME: home, OneDrive, OneDriveCommercial, OneDriveConsumer },
-  });
+  const { install, soffice, setupMode } = launchedInstall();
+  const { log, lifecycle } = ownLifecycle();
+  lifecycle.begin();
   const local = {
     kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: randomUUID(),
   } satisfies Hello;
@@ -209,48 +278,41 @@ async function main() {
   // #1739: Ownership can accept connections while the backend is still starting.
   const rejectPeer = (peer: Duplex) => { peer.destroy(); };
   let accept = rejectPeer;
+  lifecycle.step('starting the backend');
+  const localFolder = install.places().localPath;
   const { value: host, owner } = await startOwned(install, async () => {
-    return startBackend({ install, soffice, setupMode, real, machine, holder, signin });
+    return markedStart(localFolder, () => startBackend({ install, soffice, setupMode, real, machine, holder, signin }));
   }, (peer) => accept(peer));
   // Only the host that owns this install renews, so two starting hosts never spend one rotating refresh token.
   renewSaved();
 
-  let closing: Promise<void> | undefined;
-  const shutdown = () => closing ??= teardown();
-  const stop = hostStopPeer(shutdown, () => closing !== undefined);
-
-  async function teardown() {
-    if (!stop.socket()) accept = rejectPeer;
-    // #2009: the stop fires before the wait for replies, so a request waiting on the model ends instead of holding it
-    await endModelWork({
-      signin,
-      holder,
-      // A renewal already sent finishes and saves its token before ownership passes to the next host.
-      finishRenewal: () => takeTurn(session, async () => undefined),
-      stopHost: () => host.stop(),
-    });
-    // A socket stop must finish replies too: a TeamFolder reply can commit its folder after sending success.
-    if (stop.socket()) await Promise.all(replies);
-    const drained = await host.close().then(ok, requestFailed);
-    accept = rejectPeer;
-    // #1739: Shutdown must not signal caller loss to a request that the host is still draining.
-    for (const peer of peers) {
-      if (!stop.holds(peer)) peer.destroy();
-    }
-    await owner.close(() => stop.finish(drained)).catch((error) => {
-      stop.destroyHeld();
-      throw error;
-    });
-    resultValue(drained);
-  }
+  const stop = hostStopPeer(lifecycle.shutdown, lifecycle.stopping);
+  const teardown = hostTeardown({
+    host, owner, peers, replies,
+    stopSocket: stop.socket,
+    holds: stop.holds,
+    destroyHeld: stop.destroyHeld,
+    finishStop: stop.finish,
+    refuseNewPeers: () => { accept = rejectPeer; },
+    // A renewal already sent finishes and saves its token before ownership passes to the next host.
+    modelWork: {
+      signin, holder, finishRenewal: () => takeTurn(session, async () => undefined), stopHost: () => host.stop(),
+    },
+    failed: requestFailed,
+  });
+  lifecycle.attach(teardown);
   try {
+    lifecycle.step('opening the host to peers');
     const setup = hostSetup({ place: host.place, signin });
-    if (control.host.outsideAccess) accept = await publicPeerHandler(install, local, host, setup, peers, { stop, replies });
-    bindBootstrap(shutdown);
-    if (process.connected) process.send(local, () => undefined);
+    const ending = { stop, replies, closing: lifecycle.stopping };
+    if (control.host.outsideAccess) accept = await publicPeerHandler(install, local, host, setup, peers, ending);
+    bindBootstrap(() => lifecycle.shutdown(0));
+    // Ready whether or not the launcher is still there to hear the hello: a detached host may outlive it.
+    lifecycle.ready();
+    clearStarting(localFolder, process.pid);
+    sendHello(local, log);
   } catch (error) {
-    // #1739: Release ownership before reporting the original setup failure.
-    await shutdown().catch(() => undefined);
+    await releaseAfterFailure({ localFolder, lifecycle, log, teardown });
     throw error;
   }
 }
