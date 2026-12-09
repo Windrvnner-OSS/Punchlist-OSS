@@ -1,4 +1,4 @@
-import { appWritten, findingCitationScope, markerProblem, newInvalidMarker } from '../../domain/cite';
+import { addsMarker, appWritten, findingCitationScope, markerProblem, newInvalidMarker } from '../../domain/cite';
 import { settled } from '../settled';
 import { z } from 'zod';
 import { control } from '../../control';
@@ -127,7 +127,8 @@ export const EditFinding = define({
     if (!words.ok) return words;
     const { title, workstream, body } = words.value;
     // A detached source can leave a dangling marker. Only a newly introduced one blocks an edit (#1482).
-    if (appWritten(findingCitationScope(f).origin) && f.sources.length) {
+    const typedOwn = f.origin === 'human' && f.aiDetail && addsMarker(f.body.join('\n'), body.join('\n'));
+    if (appWritten(findingCitationScope(f).origin) && f.sources.length && !typedOwn) {
       const bad = newInvalidMarker(f.body.join('\n'), body.join('\n'), f.sources.length);
       if (bad !== undefined) return fail(rejected(markerProblem(bad)));
     }
@@ -145,6 +146,8 @@ export const EditFinding = define({
     const record: Finding = {
       ...f, title, workstream, body, updatedAt: ctx.at,
       ...(changed.includes('detail') ? { ownWords: true } : {}),
+      // A marker the person typed is their own bracket, not the model's citation (#288).
+      ...(f.aiDetail && addsMarker(f.body.join('\n'), body.join('\n')) ? { aiDetail: undefined } : {}),
       ...(changed.includes('title') ? { aiTitle: undefined } : {}),
       ...(changed.includes('workstream') ? { aiWorkstream: undefined } : {}),
     };

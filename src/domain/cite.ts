@@ -141,6 +141,18 @@ export function newInvalidMarker(before: string, after: string, sourceCount: num
   }
 }
 
+/** True when `after` holds a citation marker that `before` does not: a person typed one (#288). */
+export function addsMarker(before: string, after: string): boolean {
+  const markers = (text: string) => parseCited(text).filter((token) => typeof token === 'object').map(renderToken);
+  const existing = markers(before);
+  return markers(after).some((marker) => {
+    const at = existing.indexOf(marker);
+    if (at < 0) return true;
+    existing.splice(at, 1);
+    return false;
+  });
+}
+
 export type CitationProvenance = { origin?: string; sources?: readonly Source[]; quotesEarlierResponses?: boolean };
 
 /** The subject's citation context, without copying its sources into an audit entry. */

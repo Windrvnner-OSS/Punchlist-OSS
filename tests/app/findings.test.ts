@@ -104,6 +104,11 @@ describe('findings', () => {
     const edited = (e as any).value.upserts.find((u: any) => u.kind === 'finding').record;
     expect(edited.aiDetail).toBe(true);
     expect(findingText(edited, edited.body[0])).toBe('The revised rate is 5.5%.');
+    const typed = EditFinding.input.safeParse({ dealId, findingId: reassessed.id, ...base,
+      body: ['Human note, see footnote [^2]'], base });
+    const t = EditFinding.plan(state, typed.data!, { ...ctx, opId: 'op_t' } as any);
+    const own = (t as any).value.upserts.find((u: any) => u.kind === 'finding').record;
+    expect(findingText(own, own.body[0])).toBe('Human note, see footnote [^2]');
   });
 
   it('a finding with no workstream, as from an issues list, has its title edited alone (#1062)', async () => {
