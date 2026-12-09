@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { it, expect } from 'vitest';
 import { sweep } from '../../src/backend/reports';
+import { citePresentFinding } from '../../src/backend/reportsKit';
+import { memRepo } from '../adapters/memRepo';
+import { clock, deal, finding } from './reviewKit';
 import { read } from '../../src/backend/reportRead';
 import { confirmPrepared, sourceKey } from '../../src/backend/presentSources';
 import { prepareSources } from '../../src/backend/presentSources';
@@ -79,4 +82,20 @@ it('does not record a family’s selected draft after dispatch withholds it', as
   const result = await read(k, record, [], false);
   expect(result).toMatchObject({ doc: record.docId, issues: [] });
   expect(result).not.toHaveProperty('current');
+});
+
+it('does not copy a report citation after its file leaves', async () => {
+  const repo = memRepo();
+  await deal(repo);
+  await finding(repo, 'f_1', 'Report issue');
+  const [report] = room();
+  const missing: string[] = [];
+  const copied = await citePresentFinding({ repo, clock }, 'f_1', 'd1',
+    [{ doc: report.name, docId: report.docId, loc: 'p. 1' }],
+    async () => ({ present: [], missing: [{ docId: report.docId, reason: 'Report is unavailable.' }] }),
+    (_, reason) => missing.push(reason));
+  expect(copied).toBe(true);
+  const saved = await repo.get('finding', 'f_1');
+  expect(saved.ok && saved.value?.envelope.data).toMatchObject({ sources: [] });
+  expect(missing).toEqual(['Report is unavailable.']);
 });

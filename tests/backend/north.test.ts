@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The North connector against the stand-in North server (tests/backend/northStandIn.ts), which follows North's
 // published API reference. Real North is never reached from here.
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { describe, it, expect, afterEach } from 'vitest';
 import { northService, latinName } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -149,11 +150,11 @@ describe('asking', () => {
     const clock = () => '2026-11-15T09:00:00.000Z'; const DOC = { docId: 'doc_1', hash: 'h', name: 'Credit Agreement.pdf', folder: 'vdr', rel: 'Credit Agreement.pdf', size: 1, pages: 3 };
     const ai = nodeAi({
       service: svc,
-      docs: {
+      docs: withEvidenceDocs({
         attachedRoom: () => 'Attachments',
         records: () => [DOC],
         wanted: async () => [{ docId: 'doc_1', name: DOC.name, read: () => text('The lock-up ratio is 1.25x.') }],
-      },
+      }),
       keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }),
       repo: memRepo(clock),
       clock,

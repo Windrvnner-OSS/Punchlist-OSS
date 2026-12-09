@@ -1,3 +1,4 @@
+import { withEvidenceDocs } from './evidenceDocsKit';
 import path from 'node:path';
 import { expect, vi } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist } from '../../src/backend/ai';
@@ -177,7 +178,7 @@ function docsFor(
   recs: Record<string, DocRecord[]>,
   { describes, wordIndex, changes, notes, deckComments, pageText, wanted, clock: now }: SetupMore,
 ): AiDocs {
-  const docs: AiDocs = {
+  const docs: AiDocs = withEvidenceDocs({
     ...(wordIndex ? { wordIndex } : {}),
     ...(changes ? { changes } : {}),
     ...(notes ? { notes } : {}),
@@ -188,7 +189,7 @@ function docsFor(
       (recs[d] ?? [])
         .filter((r) => ids.includes(r.docId))
         .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
-  };
+  });
   if (pageText) docs.pageText = pageText;
 
   if (describes) {

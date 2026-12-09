@@ -379,7 +379,7 @@ it('settles a checklist item only on the source still present when the reply arr
 
 it('rechecks a completed risk write-up when its memo summary runs later', async () => {
   const { root, room, records: [removed, kept] } = roomAtScale();
-  const search = agentFinds({ d1: [removed, kept] }, [[kept]]);
+  const search = agentFinds({ d1: [removed, kept] }, [[removed, kept]]);
   const svc = new StandInService((call) => {
     const { prompt } = call;
     if (isAgentAsk(call)) return JSON.stringify(search(call));
@@ -405,7 +405,7 @@ it('rechecks a completed risk write-up when its memo summary runs later', async 
   const { docs, keeper } = pc(root, 'office', svc);
   const repo = memRepo();
   await deal(repo);
-  const sources = [removed, kept].map(({ name, docId }) => ({ doc: name, docId, loc: 'p. 1' }));
+  const sources = [{ doc: kept.name, docId: kept.docId, loc: 'p. 1' }];
   await finding(repo, 'f_1', 'Contract terms differ', { sources });
   const ai = nodeAi({ docs, keeper, service: svc, repo, width: 2, retry: { sleep: async () => {} } });
   const memo = val(await ai.memo!('d1'));
@@ -437,10 +437,16 @@ it('keeps a risk group but drops its write-up when every risk source is gone', a
   const { docs, keeper } = pc(root, 'office', svc);
   const repo = memRepo();
   await deal(repo);
-  await finding(repo, 'f_1', 'Contract terms differ', {
-    sources: [{ doc: removed.name, docId: removed.docId, loc: 'p. 1' }],
-  });
+  await finding(repo, 'f_1', 'Contract terms differ');
   const ai = nodeAi({ docs, keeper, service: svc, repo, retry: { sleep: async () => {} } });
   const memo = val(await ai.memo!('d1'));
   expect(memo.risks?.[0]).toMatchObject({ title: 'Contract terms differ', findings: ['f_1'], body: [], sources: [] });
+});
+
+it('records a disappeared file when confirming a planned read', async () => {
+  const { room, office, records: [removed] } = roomAtScale([], 2);
+  const [wanted] = await office.docs.wanted('d1', [removed.docId], 'plan');
+  fs.unlinkSync(path.join(room, removed.rel));
+  await wanted.confirm!([removed.docId]);
+  expect(office.docs.goneRecords('d1').map(({ docId }) => docId)).toEqual([removed.docId]);
 });

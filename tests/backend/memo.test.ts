@@ -50,7 +50,9 @@ async function scriptedScaleMemo(testCase: (typeof ratingCases)[number]) {
   const reply = (call: Call) => ({ ratings: rate(call).ratings.filter((row) => row.rating) });
   const s = setup(reply, summaryFromPrompt);
   await deal(s.repo);
-  for (const f of findings) await finding(s.repo, f.id, f.title, { ...f, dealId: 'd1' });
+  for (const f of findings) {
+    await finding(s.repo, f.id, f.title, { ...f, dealId: 'd1', sources: [] });
+  }
   const result = val(await s.ai.memo!('d1'));
   const content = memoContent({
     ...scaleMemoInput, findings, summary: result.summary, ratings: result.ratings, groups: result.risks,

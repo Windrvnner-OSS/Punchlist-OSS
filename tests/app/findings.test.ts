@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
+import { ok } from '../../src/domain/result';
 import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession, mockFirstPass } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -335,4 +336,17 @@ it('hides absence markers from the previous version of a finding', () => {
     from: ['Date unknown. [absent] Rate agreed. [1]'], to: ['Date agreed. [1]'],
   }] } }, 'finding');
   expect(history.previous?.text).toBe('Date unknown. Rate agreed.');
+});
+
+it('shows named departures when a reassessment updates the finding', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  await store.dispatch(CreateFinding, { dealId, title: 'Terms', workstream: 'Legal', body: ['Earlier.'] });
+  const [{ id }] = dealFindings(store.get(), dealId);
+  store.services.ai.reassess = async () => ok({
+    body: ['Updated.'], sources: [], notice: 'Amendment.pdf left the deal.',
+  });
+  await reassess(store, dealId, id);
+  expect(store.get().ui.toasts.at(-1)?.text).toBe('Finding updated · Amendment.pdf left the deal.');
+  expect(store.get().findings[id].body).toEqual(['Updated.']);
 });

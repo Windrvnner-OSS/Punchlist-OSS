@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { deepStrictEqual } from 'node:assert';
 import { expect, it, vi } from 'vitest';
 import { treeKit } from '../../src/backend/agentTreeKit';
@@ -126,12 +127,12 @@ function searchFixture(size: number) {
   const other = [record(1, 'Revenue.pdf', { summary: 'Offtake' })];
   const index = wordIndex(new Mem());
   index.add('deal', records[1].docId, countPages(['Generation forecast']));
-  const docs: AiDocs = {
+  const docs: AiDocs = withEvidenceDocs({
     wordIndex: index,
     records: (dealId) => dealId === 'deal' ? records : other,
     attachedRoom: (dealId) => attachedRoomFor(docs.records(dealId)),
     wanted: async () => [],
-  };
+  });
   const links = records.slice(0, 2).map(({ docId }): LinkRead => ({
     link: {
       docId, id: `link-${docId}`, rev: 1, mode: 'linked', family: 'agreement', current: false, dealId: 'deal',

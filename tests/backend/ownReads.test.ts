@@ -137,11 +137,20 @@ it('sends all nine agent citations to Standard', async () => {
 
 const retryArrival = arrivals[0];
 
-async function arrivalRetry(reply: (call: Call) => unknown, available = () => true) {
+async function arrivalRetry(reply: (call: Call) => unknown, available = () => true, departAfterPlan = false) {
   const shared = new Mem();
   const recs = { d1: [base] };
+  let gone: typeof recs.d1 = [];
+  if (departAfterPlan) {
+    const append = shared.append.bind(shared);
+    vi.spyOn(shared, 'append').mockImplementation((name, text) => {
+      append(name, text);
+      if (!text.includes('"plan":') || !text.includes(`"also":["${retryArrival.docId}"]`)) return;
+      gone = [retryArrival];
+    });
+  }
   const s = setup(reply, recs, {
-    shared, installId: 'pc', checklist: sourceChecklist,
+    shared, installId: 'pc', checklist: sourceChecklist, goneRecords: () => gone,
     affects: () => ({ affected: [`${sourceItem.id} ${retryArrival.docId}`] }),
     wanted: async (_dealId, ids) => recs.d1.filter((record) =>
       ids.includes(record.docId) && (record !== retryArrival || available()))
@@ -156,6 +165,17 @@ async function arrivalRetry(reply: (call: Call) => unknown, available = () => tr
 
 const okItems = (call: Call) => ({ items: itemsIn(call).map(({ tag }) => ({ id: tag, ...OK(call) })) });
 
+it('names a departed triggering arrival and judges on the surviving baseline', async () => {
+  const s = await arrivalRetry(okItems, () => true, true);
+  val(await s.ai.firstPass('d1'));
+  const lines = checkLines(s.shared);
+  expect(lines.flatMap((line) => line.plan?.pieces ?? []).at(-1)?.also).toEqual([retryArrival.docId]);
+  const look = lines.flatMap((line) => line.looked?.items ?? []).at(-1);
+  expect(look).toMatchObject({ result: 'ok', docs: [base.docId] });
+  const [item] = val(await s.ai.checklist('d1'));
+  expect(item).toMatchObject({ result: 'satisfied', why: expect.stringContaining(retryArrival.name) });
+});
+
 it.each(['missing', 'too long'])('flags a baseline-only fast reply when a named arrival is %s', async (failure) => {
   const s = await arrivalRetry((call) => {
     if (failure === 'too long' && call.model === 'fast' && sentNames(call).includes(retryArrival.name)) {
@@ -165,11 +185,11 @@ it.each(['missing', 'too long'])('flags a baseline-only fast reply when a named 
   }, () => failure !== 'missing');
   val(await s.ai.firstPass('d1'));
   const fast = s.calls.filter((call) => call.model === 'fast');
-  expect(sentNames(fast.at(-1)!)).toEqual([base.name]);
+  expect(fast.flatMap(sentNames).includes(base.name)).toBe(failure !== 'missing');
   const look = checkLines(s.shared).flatMap((line) => line.looked?.items ?? []).at(-1);
-  expect(look).toMatchObject({ result: 'held', docs: [base.docId] });
+  expect(look).toMatchObject({ result: 'held', docs: failure === 'missing' ? [] : [base.docId] });
   const standard = s.calls.filter((call) => call.model === 'standard');
-  expect(allNames(standard)).toEqual(namesOf(failure === 'missing' ? [base] : [base, retryArrival]));
+  expect(allNames(standard)).toEqual(namesOf(failure === 'missing' ? [] : [base, retryArrival]));
 });
 
 it.each(['missing', 'too long'])('leaves a baseline-only standard reply unsettled when an arrival is %s', async (
@@ -184,7 +204,8 @@ it.each(['missing', 'too long'])('leaves a baseline-only standard reply unsettle
   }, () => failure !== 'missing');
   val(await s.ai.firstPass('d1'));
   const standard = s.calls.filter((call) => call.model === 'standard');
-  expect(sentNames(standard.at(-1)!)).toEqual([base.name]);
+  expect(standard.length ? sentNames(standard.at(-1)!) : [])
+    .toEqual(failure === 'missing' ? [] : [retryArrival.name]);
   const check = checkLines(s.shared).filter((line) => line.item === sourceItem.id).at(-1);
   expect(check?.result).toBe('unsettled');
 });
@@ -225,7 +246,7 @@ it('does not credit an arrival from an unusable standard reply to a baseline-onl
   }, () => available);
   val(await s.ai.firstPass('d1'));
   const standard = s.calls.filter((call) => call.model === 'standard');
-  expect(standard.map(sentNames)).toEqual([namesOf([base, retryArrival]), [base.name]]);
+  expect(standard.map(sentNames)).toEqual([namesOf([base, retryArrival])]);
   const check = checkLines(s.shared).filter((line) => line.item === sourceItem.id).at(-1);
   expect(check?.result).toBe('unsettled');
 });
@@ -377,15 +398,16 @@ it.each(['ok', 'halved', 'none', 'unsendable', 'refused'])('combines a wide look
   }
 });
 
-it('combines successful citations, keeps weak replies, and gives findings precedence', () => {
+it('keeps weak replies and uses the latest successful conclusion', () => {
   const first = { kind: 'ok' as const, where: [{ doc: base.name, docId: base.docId, loc: 'p. 1' }] };
   const second = { kind: 'ok' as const, where: [{ doc: arrivals[0].name, docId: arrivals[0].docId, loc: 'p. 2' }] };
   const weak = { kind: 'weak' as const, why: 'A batch failed.' };
   const finding = { kind: 'finding' as const, title: 'Issue', workstream: 'Legal', body: [], sources: [] };
   expect(combineOwnLooks(first, second)).toEqual({ kind: 'ok', where: [...first.where, ...second.where] });
   expect(combineOwnLooks(first, weak)).toBe(weak);
-  expect(combineOwnLooks(weak, finding)).toBe(finding);
-  expect(combineOwnLooks(finding, weak)).toBe(finding);
+  expect(combineOwnLooks(weak, finding)).toBe(weak);
+  expect(combineOwnLooks(finding, weak)).toBe(weak);
+  expect(combineOwnLooks(finding, second)).toBe(second);
 });
 
 it('groups identical chunks in document ID order without changing the source lists', () => {
@@ -397,4 +419,52 @@ it('groups identical chunks in document ID order without changing the source lis
     { items: [first, second], docs: nineSources.slice(8) },
   ]);
   expect(reversed).toEqual([...nineSources].reverse());
+});
+
+it('carries an earlier checklist finding into the next batch and accepts the final conclusion', async () => {
+  const shared = new Mem();
+  seedBaseline(shared);
+  const earlier = 'Earlier evidence does not satisfy this item.';
+  const later = nineSources.at(-1)!;
+  const s = setup((call) => {
+    const ids = listedIds(call);
+    if (ids.includes(later.docId)) {
+      expect(call.prompt).toContain(earlier);
+      return citedItems(call);
+    }
+    return {
+      items: itemsIn(call).map(({ tag }) => ({
+        id: tag, result: 'finding', title: 'Coverage is incomplete', workstream: 'Legal',
+        body: [`${earlier} [1]`], sources: ids.slice(0, 1).map(quotedPlace),
+      })),
+    };
+  }, { d1: nineSources }, { shared, installId: 'pc', checklist: sourceChecklist });
+  await deal(s.repo);
+  val(await s.ai.checkAll({ dealId: 'd1' }));
+  const look = checkLines(shared).flatMap((line) => line.looked?.items ?? []).at(-1);
+  expect(look).toMatchObject({ result: 'ok', same: true });
+});
+
+it('carries the first half into the second when a narrow explicit check is refused', async () => {
+  const shared = new Mem();
+  const pair = nineSources.slice(0, 2);
+  seedBaseline(shared, [sourceItem], () => pair);
+  const earlier = 'The first term is not supported.';
+  const s = setup((call) => {
+    const ids = listedIds(call);
+    if (ids.length > 1) throw Object.assign(new Error('Request too long'), { code: 'toolong' });
+    if (ids.includes(pair[1].docId)) {
+      expect(call.prompt).toContain(earlier);
+      return citedItems(call);
+    }
+    return { items: itemsIn(call).map(({ tag }) => ({
+      id: tag, result: 'finding', title: 'Coverage is incomplete', workstream: 'Legal',
+      body: [`${earlier} [1]`], sources: ids.slice(0, 1).map(quotedPlace),
+    })) };
+  }, { d1: pair }, { shared, installId: 'pc', checklist: sourceChecklist });
+  await deal(s.repo);
+  val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
+  const check = checkLines(shared).filter((line) => line.item === sourceItem.id).at(-1);
+  expect(check).toMatchObject({ result: 'ok' });
+  expect(check?.docs?.sort()).toEqual(pair.map(({ docId }) => docId).sort());
 });

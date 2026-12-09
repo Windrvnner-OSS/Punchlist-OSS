@@ -3,6 +3,7 @@
  * The chat's search of documents comes in fixed pages of 8 from the keyword ranking, which the search helper reads as
  * they are: no fast-model pick, and a blackline's clean draft beside it, within the 8 (#1102).
  */
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { describe, it, expect, vi } from 'vitest';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { fail, ok, resultValue } from '../../src/domain/result';
@@ -54,12 +55,13 @@ function setupIn(
   });
   (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs = {
+  const records = (dealId: string) => dealId === 'd1' ? room : other;
+  const docs = withEvidenceDocs({
     attachedRoom: () => 'Attachments',
-    records: (dealId: string) => dealId === 'd1' ? room : other,
-    wanted: async (dealId: string, ids: string[]) => docs.records(dealId).filter((r) => ids.includes(r.docId))
+    records,
+    wanted: async (dealId: string, ids: string[]) => records(dealId).filter((r) => ids.includes(r.docId))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-  };
+  });
   const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8, meaning });
   return { ai, turns, reads, picks };
 }
@@ -286,7 +288,7 @@ describe('a turn whose reply cannot be read', () => {
       const svc = new StandInService(async (c) => (isTurn(c as Call) ? 'Sorry, I cannot help with that.' : '{}'));
       if (afresh) (svc as { converse?: unknown }).converse = undefined;
       const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-      const docs = { attachedRoom: () => 'Attachments', records: () => ROOM, wanted: async () => [] };
+      const docs = withEvidenceDocs({ attachedRoom: () => 'Attachments', records: () => ROOM, wanted: async () => [] });
       const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8 });
       const result = await ai.answer(ask('Hello'));
       expect(result.ok).toBe(false);
@@ -304,7 +306,7 @@ describe('a repair the service refuses in a kept conversation', () => {
       return isTurn(c as Call) ? 'Sorry, I cannot help with that.' : '{}';
     });
     const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-    const docs = { attachedRoom: () => 'Attachments', records: () => ROOM, wanted: async () => [] };
+    const docs = withEvidenceDocs({ attachedRoom: () => 'Attachments', records: () => ROOM, wanted: async () => [] });
     const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8 });
     const result = await ai.answer(ask('Hello'));
     expect(result.ok).toBe(false);

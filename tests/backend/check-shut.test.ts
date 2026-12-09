@@ -2,6 +2,7 @@
 // A check while a folder of the data room may not be opened by this person: the check agent never sees, finds or cites
 // a document in it, and an item whose search could only have been answered there waits, naming the folder, while the
 // rest are checked. A folder that does not answer (a drive that dropped) holds back only the items that need its file.
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { quotedPage } from './citedReplyKit';
 import { describe, it, expect, vi } from 'vitest';
 import { setup, doc, val, deal, Mem, OK, LISTED_ID, runState, type Call, recordMatches } from './reviewKit';
@@ -66,14 +67,14 @@ function kit(DOCS: DocRecord[], items: string[], want: (text: string) => string[
   const folder = (id: string) => DOCS.find((r) => r.docId === id)!.rel.split('/')[0];
   const readable = o.readable ?? ((r: DocRecord) => r.rel.startsWith('Open/'));
   const closed = o.closed ?? ((r: DocRecord) => r.rel.startsWith('Legal/'));
-  const docs: AiDocs = {
+  const docs: AiDocs = withEvidenceDocs({
     attachedRoom: () => 'Attachments', records: () => DOCS,
     wanted: async (_d, ids) => DOCS.filter((r) => ids.includes(r.docId) && readable(r))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
     away: (_d, ids) => ids,                                         // of those not sent, every one that has not left
     shut: (_d, ids) => new Map(ids.filter((id) => closed(DOCS.find((r) => r.docId === id)!))
       .map((id) => [id, folder(id)])),
-  };
+  });
   // the standard model settles each item on the document its first word names
   const script = (c: Call) => ({ items: recordMatches(c.prompt).map((m) => {
     const id = new RegExp(`^(${LISTED_ID}): (?:.*/)?${m[2].split(' ')[0]}\\.`, 'm').exec(c.prompt)?.[1];

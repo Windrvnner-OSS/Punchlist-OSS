@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { expect, test } from 'vitest';
 import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
 import { nodeAi } from '../../src/backend/ai';
@@ -58,12 +59,12 @@ function stoppableFolder() {
   const ai = nodeAi({
     service, repo: memRepo(clock), clock, folderDocs: records.length, width: 1,
     keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0, clock }),
-    docs: {
+    docs: withEvidenceDocs({
       records: () => records,
       attachedRoom: () => 'Attachments',
       wanted: async (_dealId, ids) => records.filter(({ docId }) => ids.includes(docId))
         .map(({ docId, name }) => ({ docId, name, read: () => Buffer.from('%PDF-1.7\n') })),
-    },
+    }),
   });
   return { ai, quote, result: () => ({ waiting, blocked, keptId, turns, aborts }) };
 }
@@ -111,7 +112,7 @@ test('a Stop during the final answer leaves that call on the host signal', async
   const ai = nodeAi({
     service, clock, repo: memRepo(clock), turns: 2,
     keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0, clock }),
-    docs: { records: () => records, attachedRoom: () => 'Attachments', wanted: async () => [] },
+    docs: withEvidenceDocs({ records: () => records, attachedRoom: () => 'Attachments', wanted: async () => [] }),
   });
   try {
     const result = withStopSignal(ambient.signal, () => ai.answer({ ...ask('Any updates?'), runId: 'answering' }));
@@ -154,7 +155,7 @@ test('stops a brief call in flight and finishes the chat without it', async () =
   const ai = nodeAi({
     service, clock, repo,
     keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0, clock }),
-    docs: { records: () => [], attachedRoom: () => 'Attachments', wanted: async () => [] },
+    docs: withEvidenceDocs({ records: () => [], attachedRoom: () => 'Attachments', wanted: async () => [] }),
   });
   const ambient = new AbortController();
   try {

@@ -1,3 +1,4 @@
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { expect } from 'vitest';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
@@ -56,7 +57,9 @@ export function setup(
     const answer = reply(call, calls.length);
     return typeof answer === 'string' ? answer : JSON.stringify(answer);
   });
-  const docs: AiDocs = { attachedRoom: () => 'Attachments', records: () => [], wanted: async () => [] };
+  const docs: AiDocs = withEvidenceDocs({
+    attachedRoom: () => 'Attachments', records: () => [], wanted: async () => [],
+  });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const retry = { sleep: async () => {} };
   const ai = nodeAi({ service: svc, docs, keeper, repo, shared, installId: pc, clock, retry });

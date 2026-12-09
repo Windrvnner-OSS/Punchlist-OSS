@@ -1,4 +1,5 @@
 /** The stand-in model service and the deals the folder-read tests share. */
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -104,14 +105,14 @@ export function setup(
     keeper,
     repo: memRepo(clock),
     clock,
-    docs: {
+    docs: withEvidenceDocs({
       attachedRoom: (d) => attachedRoomFor(d === 'd1' ? recs : []),
       records: (d) => (d === 'd1' ? recs : []),
       wanted: async (_d, ids) =>
         recs
           .filter((r) => ids.includes(r.docId))
           .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-    },
+    }),
     width: 8,
     ...options,
   });

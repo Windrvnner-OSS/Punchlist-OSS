@@ -4,6 +4,7 @@
  * search's BM25 keyword scoring, 25 a page, each record whole and each Q&A row in full; the model asks for any page
  * (#1102).
  */
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { describe, it, expect, vi } from 'vitest';
 import { tooLong } from '../../src/backend/limits';
 import { planConversations } from '../../src/backend/chatgptTalk';
@@ -18,7 +19,6 @@ import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
 import { qaRow } from '../../src/backend/qaRow';
 import { expectFencedEvidence } from './fence';
 import { qid } from './reviewKit';
-
 /** the settings the chat reads when its options give none; a test sets the ones it needs */
 const setting = vi.hoisted(() => ({ compactAt: 125_000, searchPage: 25 }));
 vi.mock('../../src/control', async (original) => {
@@ -68,7 +68,7 @@ function setup(
   if (!kept) (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const repo = memRepo(clock);
-  const docs = { attachedRoom: () => 'Attachments', records: () => [MEMO], wanted: async () => [] };
+  const docs = withEvidenceDocs({ attachedRoom: () => 'Attachments', records: () => [MEMO], wanted: async () => [] });
   const ai = nodeAi({
     service: svc, keeper, repo, clock, docs, width: 8, searchPage: 25, retry: { sleep: async () => {} }, ...options,
   });
@@ -181,10 +181,10 @@ describe('searching the Q&A log from the chat, a page at a time', () => {
     const query = 'lock-up ratio';
     const tool = (what: string, page = 1) => ({ tool: 'search', what, query, page });
     const memo = { ...MEMO, name: 'Lock-up ratio.pdf', rel: 'Lock-up ratio.pdf' };
-    const docs = {
+    const docs = withEvidenceDocs({
       attachedRoom: () => 'Attachments', records: () => [memo],
       wanted: async () => [{ docId: memo.docId, name: memo.name, read: () => Buffer.from('Lock-up ratio') }],
-    };
+    });
     const excerpt = 'The memo confirms the lock-up ratio. '.repeat(65).trim();
     const s = setup(calls(tool('all'), tool('findings'), tool('qa')), { compactAt: 4_200, docs },
       false, undefined, excerpt);
@@ -472,7 +472,7 @@ it.each([{ tool: 'search' }, { text: '' }])('keeps notes separate when the last 
 it.each([{ dealId: 'd1', findingId: 'f_0' }, { dealId: undefined, dealIds: ['d1'] }])(
   'searches Q&A before documents are indexed for %j',
   async (scope) => {
-    const docs = { attachedRoom: () => 'Attachments', records: () => [], wanted: async () => [] };
+    const docs = withEvidenceDocs({ attachedRoom: () => 'Attachments', records: () => [], wanted: async () => [] });
     const s = setup(calls(qa(), answer), { docs });
     await questions(s.repo, 2_026, 'd1', {}, {}, 2_026);
     if ('findingId' in scope) await findings(s.repo, 1);

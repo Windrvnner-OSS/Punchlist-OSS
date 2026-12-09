@@ -2,7 +2,8 @@
 // A check while some of the deal's documents cannot be reached: an item is never settled on the part of its
 // documents that could be read, and the check is not a complete one. At deal scale: 2,000 items, 120 documents.
 import { describe, it, expect } from 'vitest';
-import { heldCheckGroup } from '../../src/backend/checkAway';
+import { heldChecklistSources } from '../../src/backend/evidenceAvailability';
+import { prepareSources } from '../../src/backend/presentSources';
 import { setup, doc, val, deal, finding, itemsIn, Mem, OK, seedCheckBaseline } from './reviewKit';
 
 const N_ITEMS = 2000, N_DOCS = 120;
@@ -33,7 +34,8 @@ async function kit(items = N_ITEMS) {
   const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: DOCS }, {
     shared: new Mem(), installId: 'pc', checklist: list(items),
     wanted: async (_d, ids) => { state.onWanted(); return DOCS.filter((r) => ids.includes(r.docId) && !((state.away || state.gone) && out(r.docId))).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })); },
-    away: (_d, ids) => (state.away ? ids : []),                                 // as the document service answers: every one asked about that has not left
+    away: (_d, ids) => state.away ? ids : [],
+    goneRecords: () => state.gone ? DOCS.filter((doc) => out(doc.docId)) : [],
   });
   await deal(s.repo); val(await s.ai.firstPass('d1')); expect(await tally(s)).toEqual(items ? { satisfied: items } : {});
   return { s, state };
@@ -107,11 +109,16 @@ describe('a check while part of the data room cannot be reached', () => {
     expect((await rows(s)).filter((r) => r.result === 'unsettled').every((r) => named(r.why))).toBe(true);
   }, 120000);
 
-  it('a document this PC has seen leave its copy is not out of reach: the check reads the rest and is complete, as before', async () => {
+  it('checks surviving explicit evidence and leaves items with no surviving sources unsettled', async () => {
     const { s, state } = await kit();
     state.gone = true;
     const r = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
-    expect(r.at).not.toBeNull(); expect(r.unchecked).toEqual({ items: 0, findings: 0 }); expect(await tally(s)).toEqual({ satisfied: N_ITEMS });
+    const checked = await rows(s);
+    const held = checked.filter(({ result }) => result === 'unsettled');
+    expect(r.unchecked?.items).toBe(held.length);
+    expect(held.length).toBeGreaterThan(0);
+    expect(held.every(({ why }) => why?.includes('left the deal'))).toBe(true);
+    expect(checked.some(({ result }) => result === 'satisfied')).toBe(true);
   }, 120000);
 
   it('when every document chosen drops out of reach before it is sent, the items say so, and the model is asked nothing', async () => {
@@ -127,7 +134,8 @@ describe('a check while part of the data room cannot be reached', () => {
     // its sources: one document that can drop and one that cannot
     await finding(s.repo, 'f_1', 'Agreement 1 is not signed', { sources: [{ doc: DOCS[0].name, loc: 'p. 1', docId: DOCS[0].docId }, { doc: DOCS[1].name, loc: 'p. 1', docId: DOCS[1].docId }] });
     state.away = true; const n = s.all.length;
-    const r = await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' }); expect(!r.ok && r.error.message).toBe('The documents for this could not be opened on this PC');
+    const r = await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
+    expect(r).toMatchObject({ ok: false, error: { cause: expect.stringContaining(DOCS[0].name) } });
     // dropping between the choice and the sending
     state.away = false; let asked = 0; state.onWanted = () => { if (++asked === 2) state.away = true; };
     const c = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
@@ -182,19 +190,13 @@ describe('a check while part of the data room cannot be reached', () => {
   );
 });
 
-it.each([
-  { closed: false, why: 'The documents chosen for this group could not be opened on this PC: Agreement 1.pdf.' },
-  { closed: true, why: 'The folder Finance for the documents chosen for this group could not be opened on this PC.' },
-])('leaves a handful with no per-item document list unsettled when closed=$closed', ({ closed, why }) => {
+it('holds the group when a missing document cannot be scoped to one item', () => {
   const items = list(2)().broad;
-  const [missing, present] = DOCS;
-  const replies = heldCheckGroup(items, 'd1', [missing.docId], {
-    records: () => [missing, present],
-    away: (_dealId, ids) => ids,
-    shut: () => closed ? new Map([[missing.docId, 'Finance']]) : new Map(),
-  });
-  expect([...replies]).toEqual([
-    ['c1', { kind: 'weak', why, reason: why }],
-    ['c2', { kind: 'weak', why, reason: why }],
+  const [missing, present] = DOCS.map((rec) => ({ dealId: 'd1', rec }));
+  const replies = heldChecklistSources(items, [missing, present], [present], prepareSources([]), true);
+  const why = "Agreement 1.pdf left this PC's copy or is not available here.";
+  expect([...replies ?? []]).toEqual([
+    ['c1', { kind: 'weak', away: true, why, reason: why }],
+    ['c2', { kind: 'weak', away: true, why, reason: why }],
   ]);
 });

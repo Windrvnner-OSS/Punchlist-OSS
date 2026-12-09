@@ -35,6 +35,9 @@ function testKit(overrides: object): AgentKit {
     askJson: async () => ({ text: 'Done.' }),
     fit: async (text: string) => ({ text, sources: [] }),
     records: () => DOCS,
+    explicitEvidence: async (_: string, ids: string[]) => ({
+      available: DOCS.filter(({ docId }) => ids.includes(docId)), missing: [],
+    }),
     folder: async () => ({ folders: ['Permits'], near: [], docs: DOCS.map((rec) => ({ dealId: 'd1', rec })) }),
     where: () => '',
     send: async () => ({ files: [], listing: '', got: [] }),

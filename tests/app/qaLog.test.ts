@@ -6,6 +6,7 @@ import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
+import { AcceptDraft, RequestDraft } from '../../src/app/commands/drafts';
 import { CreateQuestion, SetResponse, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
 import { KeepQaLog, MoveQaLogFolder, RestoreQaLogs } from '../../src/app/commands/qaLogs';
 import { Undo } from '../../src/app/commands/undo';
@@ -439,4 +440,24 @@ describe('a deal\'s Q&A log', () => {
       ok: false, error: { message: 'create gone' },
     });
   });
+});
+
+it('projects only AI citation markers when writing a linked log', async () => {
+  const { f, saves } = files();
+  const { store, dealId } = await make(f);
+  const [{ id: questionId }] = dealQuestions(store.get(), dealId);
+  const response = 'Terms are unchanged [1].';
+  store.services.ai.draft = async () => ok({
+    status: 'found', text: response, sources: [{ doc: 'Terms.pdf', docId: 'gone', loc: 'p. 1' }],
+  });
+  await store.dispatch(RequestDraft, { dealId, questionId });
+  await expect.poll(() => store.get().questions[questionId].draft?.status).toBe('found');
+  expect(await store.dispatch(AcceptDraft, { dealId, questionId })).toMatchObject({ ok: true });
+  store.services.docs.confirmPresent = async () => ({
+    present: [], missing: [{ docId: 'gone', reason: 'Terms.pdf is unavailable.' }],
+  });
+  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated' });
+  const changes = saves.flatMap(({ steps }) => steps);
+  expect(changes).toContainEqual(expect.objectContaining({ kind: 'cell', value: 'Terms are unchanged.' }));
+  expect(store.get().questions[questionId].response).toBe(response);
 });

@@ -380,6 +380,12 @@ it('does not dispatch an attachment read if its only source disappeared before u
   const svc = new StandInService(() => '{"text":"The agreement was reviewed.","sources":[]}');
   (svc as { converse?: unknown }).converse = undefined;
   const { docs, keeper } = pc(root, 'office', svc);
+  let attempted = false;
+  const wanted = docs.wanted;
+  docs.wanted = async (dealId, ids, mode) => {
+    if (ids.includes(record.docId)) attempted = true;
+    return wanted(dealId, ids, mode);
+  };
   const ai = nodeAi({ docs, keeper, service: svc, repo: memRepo(), turns: 1 });
   try {
     const result = await ai.answer({
@@ -389,6 +395,7 @@ it('does not dispatch an attachment read if its only source disappeared before u
     expect(result).toMatchObject({
       ok: false, error: { cause: expect.stringContaining("Agreement.pdf left this PC's copy") },
     });
+    expect(attempted).toBe(false);
     expect(svc.calls.filter(({ system }) => system?.includes('You work in turns'))).toEqual([]);
   } finally {
     await ai.close();
@@ -451,4 +458,29 @@ it('keeps a provider upload refusal as the answer cause instead of answering wit
     error: { kind: 'failed', cause: 'claude (claude-opus-5-5): claude said 413: file refused' },
   });
   expect(s.turns).toHaveLength(0);
+});
+
+it.each(['remote', 'unreadable'])('names a %s document when asked to read its folder', async (mode) => {
+  const { root, records: [remote, local], records } = roomAtScale(['Permits/Remote.pdf', 'Permits/Local.pdf']);
+  const unavailable = mode === 'remote' ? { ...remote, pc: 'remote' }
+    : { ...remote, words: undefined, pages: undefined, readError: 'Cannot read pages' };
+  keepLines(root, [unavailable, local, ...records.slice(2)]);
+  let turns = 0;
+  let returned = '';
+  const svc = new StandInService(({ prompt, system }) => {
+    if (prompt.includes('which is being read a batch at a time')) return '{"text":"Reviewed","sources":[]}';
+    if (!system?.includes('You work in turns')) return '{}';
+    if (++turns === 1) return '{"tool":"folder","folder":"Permits","lookFor":"permit expiry"}';
+    returned = prompt;
+    return '{"text":"Reviewed the available files.","sources":[]}';
+  });
+  (svc as { converse?: unknown }).converse = undefined;
+  const { docs, keeper } = pc(root, 'office', svc);
+  const ai = nodeAi({ docs, keeper, service: svc, repo: memRepo(), turns: 2, retry: { sleep: async () => {} } });
+  try {
+    val(await ai.answer({ dealId: 'd1', message: 'Check the permits', history: [], model: 'standard' }));
+    expect(returned).toContain('Unavailable files:\n- vdr/Permits/Remote.pdf');
+  } finally {
+    await ai.close();
+  }
 });

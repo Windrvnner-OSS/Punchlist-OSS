@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { MemoryFailures } from '../adapters/failures';
 import { expectFencedEvidence, fenced, fencedPattern } from './fence';
 import {
@@ -446,7 +447,6 @@ describe('answers', () => {
     expect(r.sources).toEqual([quoted({ doc: 'Credit Agreement.pdf', loc: 'p. 2', docId: FA.docId })]);
     expect(r.text).toBe('A. B. C. D. [1]');
   });
-
 
   it('a draft branches out once, for the reason the model gives, and records why', async () => {
     const draft = (x: ReturnType<typeof setup>, text: string) =>
@@ -1566,8 +1566,6 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     expect(s.calls[1].prompt).toContain('That cannot be used: "verdict" is not "yes", "partly" or "no"');
   });
 
-
-
   it('reports an unreachable service on the send-back as unreachable, for Check (#1058)', async () => {
     const down = () => { throw Object.assign(new Error('down'), { code: 'unreachable' }); };
     const checking = setup((_c, n) => (n === 1 ? { verdict: 'maybe', why: '' } : down()));
@@ -1658,7 +1656,9 @@ async function setupMemoReplies(
   }, { d1: [FA, TS] });
   await deal(standIn.repo, 'd1', memoDeal.name);
   for (const { id, title, workstream, status, body, sources } of memoFindings) {
-    await finding(standIn.repo, id, title, { workstream, status, body, sources });
+    await finding(standIn.repo, id, title, {
+      workstream, status, body, sources: memoEvidence.has(id) ? sources : [],
+    });
   }
   return standIn;
 }
@@ -3341,13 +3341,13 @@ describe('documents and runners together, on a real folder', () => {
     const docs = nodeDocuments({ shared, local, sharedPath: path.join(root, 'shared'), installId: 'office', keeper, folders: async () => [vdr], onIndexed: (d) => { passes.push(ai.firstPass(d)); } });
     ai = nodeAi({
       service: svc,
-      docs: {
+      docs: withEvidenceDocs({
         attachedRoom: () => 'Attachments',
         records: docs.records,
         wanted: docs.wanted,
         describe: docs.describe,
         undescribed: docs.undescribed,
-      },
+      }),
       keeper,
       repo,
       shared,
@@ -3377,7 +3377,7 @@ describe('documents and runners together, on a real folder', () => {
       val(
         await nodeAi({
           service: svc,
-          docs: { attachedRoom: () => 'Attachments', records: docs.records, wanted: docs.wanted },
+          docs: withEvidenceDocs({ attachedRoom: () => 'Attachments', records: docs.records, wanted: docs.wanted }),
           keeper,
           repo,
           shared,
