@@ -2,7 +2,7 @@
 import { sha256Hex } from '../domain/checklist';
 import type { Folder } from './logRepository';
 import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
-import { alreadyCompared, noteCompared, noteComparedIf, shareOwn, unchangedSinceCompared, wholeLines } from './ownFile';
+import { compareHint, forgetCompared, noteCompared, noteComparedIf, shareOwn, wholeLines } from './ownFile';
 import { expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 
@@ -145,20 +145,29 @@ export class LocalChanges {
   /** Record files exclude pending lines; an incomplete shared tail is invalidated only for the active owner. */
   heal(shared: Folder, name: string, whole = false): void {
     try {
-      // a size alone never says the copies agree (#784)
-      if (!whole && unchangedSinceCompared(shared, this.local, name)) return;
-      const mine = wholeLines(this.repair(name)).filter((line) => !this.has(line));
+      // a size alone never says the copies agree (#784); a hint (sizes and time) holds only for a short while
+      const hint = compareHint(shared, this.local, name);
+      if (!whole && hint.same) return;
       const there = shared.read(name) ?? '';
-      const seen = new Set(wholeLines(there));
-      const lost = mine.filter((line) => !seen.has(line));
-      const lead = !whole && there && !there.endsWith('\n') ? ' (incomplete append)\n' : '';
-      if (lead || lost.length) shared.append(name, lead + (lost.length ? lost.join('\n') + '\n' : ''));
-      // a torn end not ended yet is not "compared"
-      if (!there || there.endsWith('\n') || lead) noteCompared(shared, this.local, name);
+      const torn = !!there && !there.endsWith('\n');
+      const missing = this.missingFrom(there, name, !whole && torn);
+      if (missing) shared.append(name, missing);
+      // after a write of ours, or with a torn end not ended yet, the file is not "compared"
+      if (missing || torn) forgetCompared(shared, name);
+      else noteCompared(shared, name, hint.key);
     } catch (error) {
+      forgetCompared(shared, name);
       if (error instanceof OwnershipError) throw error;
-      // Tried again at the next read or write.
+      noted(error, `healing the change file ${name}`);          // tried again at the next read or write
     }
+  }
+
+  /** The text to add to a shared copy `there`: the lines of this PC's file it lacks, after a mark on a torn end. */
+  private missingFrom(there: string, name: string, markTorn: boolean): string {
+    const mine = wholeLines(this.repair(name)).filter((line) => !this.has(line));
+    const seen = new Set(wholeLines(there));
+    const lost = mine.filter((line) => !seen.has(line));
+    return (markTorn ? ' (incomplete append)\n' : '') + (lost.length ? lost.join('\n') + '\n' : '');
   }
 
   private save(next: typeof this.attempts, sidecar: string): void {
@@ -175,7 +184,7 @@ export class LocalChanges {
     const localFailure = (error: unknown) => (full(error)
       ? fail<void>({ kind: 'storageFull', message: 'The disk is full' })
       : failedWith('This PC’s own copy of the changes cannot be written to', error));
-    const clean = alreadyCompared(shared, this.local, file);
+    const clean = compareHint(shared, this.local, file).same;
     let attempt: Attempt;
     try {
       attempt = this.append(file, text);

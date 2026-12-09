@@ -729,7 +729,8 @@ export class LogRepository implements Repository {
   /**
    * This PC's own files: when the synced copy of one has lost lines that the copy kept here holds (a sync client put back an older
    * copy, say), they are put back. Checked at every look at the shared folder and before every write, not only at start.
-   * A file this run already compared whole, and that has not changed since, is not read again. A last line with no line end is part of
+   * A file this run compared whole a moment ago, and that has not changed since, is not read again. A last line
+   * with no line end is part of
    * a write that failed: it is ended, and read as damaged.
    */
   private healAll() {
