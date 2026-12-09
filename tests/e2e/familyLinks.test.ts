@@ -12,6 +12,7 @@ import { resultValue } from '../../src/domain/result';
 import { createFolderRuntime, hostServices, type FolderRuntime } from '../../src/host/runtime';
 import { clock, keepLines, pdf, put, tmp } from '../backend/docsKit';
 import { isAgentAsk, isDescribeAsk, itemsIn } from '../backend/reviewKit';
+import { processTimeout } from '../deadlines';
 
 const roomName = 'Data Room';
 const dealName = 'Project Collateral';
@@ -167,4 +168,4 @@ it(task, async () => {
   } finally {
     await runtime.close();
   }
-});
+}, processTimeout);
