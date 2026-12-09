@@ -1,4 +1,4 @@
-import { WORKSTREAMS } from '../domain/model';
+import { type Source, WORKSTREAMS } from '../domain/model';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sharedLists } from './affectsText';
 import { checkText, HEADINGS_NOTE } from './agentCheck';
@@ -6,7 +6,7 @@ import { SENTENCE_CITATIONS } from './agentPrompts';
 import type { ChangeList } from './convert';
 import { asData, asRecords, asStableData, ID_ON_MARKERS } from './documentData';
 import { AI_DRAFTED } from './qaRow';
-import type { Seen } from './ownReads';
+import { checklistPlaces, type Seen } from './ownReads';
 
 export const withoutMarks = (text: string, space = '') => text.replace(/\s*\[(?:\d+|absent)\]/g, space);
 
@@ -25,18 +25,29 @@ function secondLook(items: CheckPromptItem[], redo?: Redo) {
     + `Put each right. ${ID_ON_MARKERS}\n${fixes}`;
 }
 
+export function earlierSourceListing(sources: Source[]): string {
+  if (!sources.length) return '';
+  const listed = sources.map((source, index) => {
+    const quote = source.quote ? ` — ${source.quote}` : '';
+    return `[${index + 1}] ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
+  });
+  return listed.join('\n');
+}
+
 /** #417: A later part revisits the earlier conclusion on the same item. */
 function earlierCheck(items: CheckPromptItem[], earlier?: ReadonlyMap<string, Seen>): string {
   const conclusions = items.flatMap(({ id }) => {
     const reply = earlier?.get(id);
     if (!reply || reply.kind === 'weak') return [];
-    const text = reply.kind === 'finding' ? [reply.title, ...reply.body].map((part) => withoutMarks(part)).join(' ')
+    const text = reply.kind === 'finding' ? [reply.title, ...reply.body].join('\n')
       : reply.kind === 'none' ? `Not settled. Needed: ${reply.need}`
-      : `Satisfied. ${reply.where.map(({ doc, quote }) => quote ? `${doc}: ${quote}` : doc).join(' ')}`;
-    return [{ id, text }];
+      : 'Satisfied.';
+    const sources = earlierSourceListing(checklistPlaces(reply));
+    return [{ id, text: sources ? `${text}\nEarlier sources:\n${sources}` : text }];
   });
   return conclusions.length
-    ? `\n\nReconsider these earlier conclusions in light of the additional evidence.\n${asRecords(conclusions)}`
+    ? '\n\nReconsider these earlier conclusions in light of the additional evidence. '
+      + `Cite earlier sources only for the item that lists them.\n${asRecords(conclusions)}`
     : '';
 }
 

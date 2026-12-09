@@ -75,7 +75,7 @@ import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder, usageWhenOn } from './usageRecorder';
 import {
-  modelRequestPresence, preparedHandles, preparedPresent, presentSources,
+  extendPreparation, modelRequestPresence, preparedHandles, preparedPresent, presentSources,
   prepareSources, sourceKey, SOURCE_GONE, unopenedSources, type Preparation,
   type ConfirmPresent,
 } from './presentSources';
@@ -165,7 +165,7 @@ import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import {
   docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, promptIdsIn, sentAs,
-  unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
+  unknownInPairs, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
 import { codeOf, type Talked } from './agentKit';
 import type { SendBack } from './reportTypes';
@@ -199,13 +199,16 @@ import {
   itemOf, findingOf, counts, Observer,
   type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem,
 } from './rounds';
+import {
+  carryChecklistSources, checklistSources, checkRows, checklistRejections, checkUnusable,
+} from './checklistEvidence';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, checklistLook, collectHandfulReplies, finishChecklistRows, finishStoppedHandfuls,
   readHandfulPart, readOwnChain, readOwnGroup,
   recheckOwnEvidence,
   isWideOwn,
-  ownEvidenceRounds, weakOne,
+  keepBatchRejection, ownEvidenceRounds, weakOne,
   type Checked, type CheckHow, type HandfulOptions,
   type LookDocuments, type Seen,
 } from './ownReads';
@@ -2626,23 +2629,6 @@ export function nodeAi(o: AiOptions) {
     const text = typeof it?.text === 'string' ? it.text : '';
     return { id, text, heads: headsOf(it ?? {}) };
   }
-  /** the rows of a check reply: a list of items, or the same keyed by item id: {"i_…": {…}} */
-  const checkRows = (items: unknown): Record<string, unknown>[] => (Array.isArray(items) ? items
-    : Object.entries(items as Record<string, unknown>)
-      .map(([id, v]) => (v && typeof v === 'object' ? { id, ...(v as object) } : { id, result: v })));
-  /**
-   * A check reply its caller cannot use (retry.ts): it cites a document it was not given, or names an item, in its
-   * words or as a row's id, by an id it was not shown (#1162)
-   */
-  const checkUnusable = (sent: () => Sent[], items: ChecklistItem[], listedHandles: () => string[]) => {
-    const ids = items.map((it) => it.id);
-    return (text: string) => {
-      const docs = docsUnusable(sent(), false, ['items'], where, ids, [], listedHandles());
-      const said = readJson(text, ['items'])?.items;
-      const rows = isObject(said) || Array.isArray(said) ? checkRows(said) : [];
-      return docs(text) || unknownValuesReason(rows.map((r) => r?.id), ids) || overlongText(text);
-    };
-  };
   /** the party label of each cited place that found its document (party scoping) */
   const labelsFor = (cited: unknown, sent: Sent[], unplaced?: number[]) => citedLabels(cited, sent, where, unplaced);
   /** `check`, listing fewer tracked changes while a refusal as too long can be met that way (#1381) */
@@ -2671,8 +2657,10 @@ export function nodeAi(o: AiOptions) {
   }
   /** Keep complete rows from a cut so the caller can ask for the rest in smaller parts. */
   async function askChecklistRows(asked: Ask, fix: boolean) {
+    const why: Why = {};
     try {
-      return { reply: await askJson<{ items?: unknown }>(asked, ['items'], undefined, fix), cut: false };
+      const reply = await askJson<{ items?: unknown }>({ ...asked, why }, ['items'], undefined, fix);
+      return { reply, cut: false, error: why.error };
     } catch (error) {
       if (!isCutOff(error)) throw error;
       const cut = error as { text?: string; partial?: { items?: unknown } | null };
@@ -2683,25 +2671,33 @@ export function nodeAi(o: AiOptions) {
   async function check(
     items: ChecklistItem[], sent: Sent[], how: CheckHow,
   ): Promise<Checked> {
-    const { model, share, quick, redo, fix, shared, scope, cacheDocuments, earlier, explicit = false } = how;
+    const { model, share, quick, redo, fix, shared, scope, cacheDocuments, earlier, earlierSent, explicit } = how;
     const { files, preparation, listing, got, listedHandles } = await sendForDeals(sent, false, share, model);
-    const held = heldChecklistSources(items, sent, got, preparation, explicit);
+    const held = heldChecklistSources(items, sent, got, preparation, !!explicit);
     if (held) return held;
     if (!got.length) return null;
     if (explicit) requirePreparedEvidence(preparation, new Set(got.map(({ rec }) => rec.docId)));
     const present = () => got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
-    const unusable = checkUnusable(present, items, () =>
-      preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, false)));
+    const carried = carryChecklistSources(items, earlier, earlierSent);
+    extendPreparation(preparation, [...carried.values()].flat(), []);
+    const earlierFor = (id: string) => (carried.get(id) ?? []).filter(({ dealId, rec }) =>
+      preparedPresent(preparation, dealId, rec.docId));
+    const unusable = checkUnusable(items, present, earlierFor, () =>
+      preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, false)), where);
     const asked: Ask = {
       kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files, preparation,
       prompt: checkPrompt(listing, items, quick, redo, scope?.rule, earlier), unusable, ...(shared ? { shared } : {}),
       ...(cacheDocuments ? { cacheDocuments } : {}),
     };
     const answer = await askChecklistRows(asked, fix && !redo);
-    const surviving = await survivingChecklistSources(explicit, present(), preparation);
-    const blocked = heldChecklistSources(items, sent, surviving, preparation, explicit);
+    const survived = await survivingChecklistSources(!!explicit,
+      checklistSources(present(), items.flatMap(({ id }) => earlierFor(id))), preparation);
+    const current = present().filter((doc) => survived.includes(doc));
+    const blocked = heldChecklistSources(items, sent, current, preparation, !!explicit);
     if (blocked) return blocked;
-    return checkRowsAgainstSources(items, surviving, { model, quick, scope, fix, unusable, ...answer });
+    const sourcesFor = (id: string) =>
+      checklistSources(current, earlierFor(id).filter((doc) => survived.includes(doc)));
+    return checkRowsAgainstSources(items, current, sourcesFor, { model, quick, scope, fix, unusable, ...answer });
   }
 
   function survivingChecklistSources(explicit: boolean, present: Sent[], preparation: Preparation) {
@@ -2713,20 +2709,22 @@ export function nodeAi(o: AiOptions) {
   }
 
   async function checkRowsAgainstSources(
-    items: ChecklistItem[], sent: Sent[],
-    { model, quick, scope, fix, unusable, reply, cut, cutText }:
+    items: ChecklistItem[], sent: Sent[], sourcesFor: (id: string) => Sent[],
+    { model, quick, scope, fix, unusable, reply, cut, cutText, error }:
       Pick<CheckHow, 'model' | 'quick' | 'scope' | 'fix'> & { unusable: ReturnType<typeof checkUnusable> }
       & Awaited<ReturnType<typeof askChecklistRows>>,
   ): Promise<Checked> {
-    const out: NonNullable<Checked> = Object.assign(new Map<string, Seen>(), { docs: sent.map((s) => s.rec.docId) });
+    const out: NonNullable<Checked> = Object.assign(new Map<string, Seen>(), {
+      sent, docs: sent.map(({ rec }) => rec.docId),
+    });
     if (cut && !reply) return Object.assign(out, { cut: items });
     const rows = checklistReplyRows(reply, cut);
-    if (!rows) return out;
+    if (!rows) return checklistRejections(out, items, unusable.rejectedItems(error));
     if (cut && cutRowsRefused(unusable, rows, cutText, checklistLook(quick), model)) return out;
     for (const row of rows) {
       const item = items.find(({ id }) => id === row?.id);
       if (!item || out.has(item.id)) continue;
-      out.set(item.id, await acceptedChecklistRow(item, row, sent, { quick, scope, fix }));
+      out.set(item.id, await acceptedChecklistRow(item, row, sourcesFor(item.id), { quick, scope, fix }));
     }
     return finishChecklistRows(out, items, cut);
   }
@@ -4035,6 +4033,7 @@ export function nodeAi(o: AiOptions) {
     };
     /** by model, carried through the run: the most items a call's reply has fitted, and the most documents a call's request has, once a cut-off or a refusal has shown them smaller; and how many items in a row were cut off even alone (parts.ts), so a model whose every reply is cut is not asked on and on */
     const room = new Map<string, { items: number; docs: number; stuck: number; whole?: boolean }>();
+    const earlierSent = new Map<string, Sent>();
     const missingArrival = (it: ChecklistItem, sent: ReadonlySet<string> | undefined) =>
       named.get(it.id)?.some((id) => !sent?.has(id) && !departedOwn.get(it.id)?.ids.has(id));
     const leaveForArrival = (it: ChecklistItem) =>
@@ -4045,6 +4044,19 @@ export function nodeAi(o: AiOptions) {
         if (!track && !named.get(it.id)?.length) continue;
         readFor.set(it.id, new Set([...(readFor.get(it.id) ?? []), ...docs]));
       }
+    };
+    const rememberCheckPart = (
+      part: ChecklistItem[], seen: NonNullable<Checked>, track: boolean,
+      awayByItem?: Map<string, ReadonlySet<string>>,
+    ) => {
+      if (seen.docs) rememberSentDocs(part, seen.docs, track);
+      if (!awayByItem) return;
+      seen.sent?.forEach((doc) => {
+        earlierSent.set(doc.rec.docId, doc);
+      });
+      if (!seen.away?.length) return;
+      const away = new Set(seen.away);
+      for (const item of part) awayByItem.set(item.id, away);
     };
     // Use only the item's recorded candidates within this read, never a new ranking or the pooled evidence (#464).
     const isolateAwayItems = async (
@@ -4092,14 +4104,10 @@ export function nodeAi(o: AiOptions) {
       const awayByItem = new Map<string, ReadonlySet<string>>();
       const check = (part: ChecklistItem[], using: DocRecord[]) => checkHandful(part, sentOf(dealId, using), {
         model, quick, redo, fix, shared, scope, cacheDocuments: part.length < items.length,
-        earlier: options.earlier, explicit: !!options.own,
+        earlier: options.earlier, earlierSent, explicit: !!options.own,
       });
       const remember = (part: ChecklistItem[], seen: NonNullable<Checked>) => {
-        if (seen.away?.length && options.own) {
-          const away = new Set(seen.away);
-          for (const item of part) awayByItem.set(item.id, away);
-        }
-        if (seen.docs) rememberSentDocs(part, seen.docs, track);
+        rememberCheckPart(part, seen, track, options.own ? awayByItem : undefined);
       };
       const done = await inParts(items, size, readHandfulPart(first, checkDrafts, r, check, remember), r);
       if (unreachable(done.stopped)) throw done.stopped;
@@ -4158,7 +4166,8 @@ export function nodeAi(o: AiOptions) {
       return new Map(items.map((it) => {
         const first = seen.get(it.id) ?? weakOne;
         const secondLook = again(first) ? second.get(it.id) ?? weakOne : first;
-        const reply = again(secondLook) ? third?.get(it.id) ?? weakOne : secondLook;
+        const final = again(secondLook) ? third?.get(it.id) ?? weakOne : secondLook;
+        const reply = keepBatchRejection(final, first, secondLook);
         if (lost(reply)) return [it.id, reply];
         return [it.id, keepChecklistPlaces(it.id, reply, [first, secondLook], correctionDocs, readFor)];
       }));

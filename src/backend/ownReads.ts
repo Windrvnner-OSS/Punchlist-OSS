@@ -1,4 +1,5 @@
 // Group checklist evidence into model calls and combine the replies from those calls.
+import type { Sent } from './agentKit';
 import type { Source } from '../domain/model';
 import type { ChecklistItem } from './ai';
 import type { DocRecord } from './documents';
@@ -17,6 +18,7 @@ export type Seen =
   | { kind: 'none'; need: string }
   | {
     kind: 'weak'; why: string; said?: unknown; reason?: string; away?: true;
+    unshownCitation?: true;
     beforeCorrection?: Extract<Seen, { kind: 'ok' | 'finding' }>;
     /** cut off or too long even alone: not asked again in this look */
     last?: boolean;
@@ -24,13 +26,25 @@ export type Seen =
     unasked?: boolean;
   }
   | { kind: 'finding'; title: string; workstream: string; body: string[]; sources: Source[] };
+export function checklistPlaces(reply: Seen | undefined): Source[] {
+  return reply?.kind === 'ok' ? reply.where : reply?.kind === 'finding' ? reply.sources : [];
+}
+
 /** #417: The latest conclusion decides, but a failed batch cannot settle the item. */
 export function combineOwnLooks(previous: Seen | undefined, reply: Seen): Seen {
   if (previous?.kind === 'weak') return previous;
+  // An unshown citation supplies no contrary evidence. Real failed reads still block settlement (#417).
+  if (previous?.kind === 'finding' && reply.kind === 'weak' && reply.unshownCitation) return previous;
   if (previous?.kind === 'ok' && reply.kind === 'ok') {
     return { kind: 'ok', where: [...previous.where, ...reply.where] };
   }
   return reply;
+}
+
+/** #417: A citation rejection does not hide a different failure in an earlier attempt. */
+export function keepBatchRejection(reply: Seen, ...attempts: Seen[]): Seen {
+  if (reply.kind !== 'weak' || !reply.unshownCitation) return reply;
+  return attempts.find((attempt) => attempt.kind === 'weak' && !attempt.unshownCitation) ?? reply;
 }
 
 /** how a handful of checklist items is checked: the tracked changes `share` leaves (#1381), and items sent back */
@@ -45,9 +59,12 @@ export type CheckHow = {
   redo?: Map<string, { why: string; said?: unknown }>;
   earlier?: ReadonlyMap<string, Seen>;
   explicit?: boolean;
+  earlierSent?: ReadonlyMap<string, Sent>;
   fix: boolean;
 };
-export type Checked = (Map<string, Seen> & { cut?: ChecklistItem[]; docs?: string[]; away?: string[] }) | null;
+export type Checked = (Map<string, Seen> & {
+  cut?: ChecklistItem[]; docs?: string[]; sent?: Sent[]; away?: string[];
+}) | null;
 
 export type HandfulOptions = {
   redo?: CheckHow['redo'];
