@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { isZombie } from './processIdentity';
+import { isZombie } from '../backend/processIdentity';
 
 function alive(pid: number): boolean {
   try {

@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { expect, it } from 'vitest';
-import { holdsProcess, parseProcStat, processStartTime } from '../../src/host/processIdentity';
+import { holdsProcess, parseProcStat, processStartTime } from '../../src/backend/processIdentity';
 
 it('gives this process the same start time every time', () => {
   const first = processStartTime(process.pid);

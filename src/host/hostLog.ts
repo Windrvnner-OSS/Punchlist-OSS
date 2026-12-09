@@ -11,7 +11,7 @@ import {
 import path from 'node:path';
 import { errorChainText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
-import { processStartTime } from './processIdentity';
+import { processStartTime } from '../backend/processIdentity';
 
 interface EventLogOptions {
   /** The host's standard error, which is its log file. */
