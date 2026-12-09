@@ -9,7 +9,7 @@ describe('conversations', () => {
       id: 'conv_1',
       model: 'standard',
       tokens: 150,
-      opened: [{ dealId: 'd', docId: 'credit-agreement' }],
+      opened: [{ dealId: 'd', docId: 'credit-agreement', listed: true }],
       questions: ['q_covenant'],
       transcript: 'transcript_1',
       call: 'call_answer',

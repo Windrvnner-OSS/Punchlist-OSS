@@ -79,3 +79,10 @@ export function findPage(
   const batches = batchesOf(ranking, cleanDrafts, width);
   return { items: batches[page - 1]?.recs ?? [], page, pages: batches.length, total: ranking.length };
 }
+
+/** Skip a paired comparison if its identified clean draft is unavailable (#1430). */
+export function missingCleanDraft(
+  draft: string | null | false | undefined, available: (id: string) => boolean,
+): draft is string {
+  return typeof draft === 'string' && !available(draft);
+}

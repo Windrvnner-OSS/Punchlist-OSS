@@ -1,3 +1,4 @@
+import { chatAttachments } from './chatAttachments';
 import { noted } from '../ports/errorNotes';
 import type { DealDoc, Sent } from './agentKit';
 import type { DocRecord } from './documents';
@@ -68,18 +69,24 @@ function byDeal(sent: Sent[]): Map<string, Sent[]> {
 }
 
 export function modelDocumentListing(port: ListingPort) {
-  return async (sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: RetryPath, model: string) => {
+  return async (sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: RetryPath, model: string,
+    chatEvidence = false) => {
+    const comparisonNotices: string[] = [];
     const out: Listing = { files: [], lines: [], got: [], handles: new Set(), sources: [], parts: [] };
     // The passages this request lists are counted afresh (#1381).
     share.listed = 0;
     for (const [id, mine] of byDeal(sent)) {
       const ids = await port.load(id, mine.map(({ rec }) => rec), model);
-      const attached = mine.filter(({ rec }) => ids[rec.docId]);
-      if (!attached.length) continue;
-      port.describe(id, attached.map(({ rec }) => rec.docId));
+      // Retain unopened identities so dispatch can name them and refuse a read with no evidence (#417).
+      out.sources.push(...mine.filter(({ rec }) => !ids[rec.docId]));
+      const loaded = mine.filter(({ rec }) => ids[rec.docId]);
+      if (loaded.length) port.describe(id, loaded.map(({ rec }) => rec.docId));
       const known = port.records(id);
       const records = new Map(known.map((rec) => [rec.docId, rec]));
       const kinds = port.kinds(id, known);
+      const attached = chatEvidence ? chatAttachments(mine, ids, kinds.pairs, retryPath, records, comparisonNotices)
+        : loaded;
+      if (!attached.length) continue;
       const deal: DealListing = {
         id, ids, attached, records, kinds, hidden: kinds.candidates.size ? port.shut(id) : new Set(),
         families: new Set(), handle: (docId) => docHandle({ dealId: id, rec: { docId } }, spansDeals),
@@ -88,9 +95,9 @@ export function modelDocumentListing(port: ListingPort) {
       for (const doc of attached) await listDocument(port, deal, doc, out);
       for (const family of deal.families) listFamily(deal, family, port.room(id), out);
     }
-    const listing = out.lines.join('\n');
+    const listing = [...out.lines, ...comparisonNotices].join('\n');
     const preparation = prepareSources(out.sources, listing, out.parts);
-    return { files: out.files, preparation, listing, got: out.got, listedHandles: [...out.handles] };
+    return { files: out.files, preparation, listing, got: out.got, listedHandles: [...out.handles], comparisonNotices };
   };
 }
 

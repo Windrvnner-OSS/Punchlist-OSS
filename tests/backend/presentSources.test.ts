@@ -242,8 +242,8 @@ it('does not validate a PDF quote from replacement bytes found after locate', as
   }
 });
 
-it('cannot cite an earlier chat source that disappeared between questions', async () => {
-  const { root, room, records: [removed, kept] } = roomAtScale();
+it.each([false, true])('drops an earlier source and its kept context after removal (indexed: %s)', async (indexed) => {
+  const { root, room, records: [removed, kept] } = roomAtScale([], 2);
   const svc = new StandInService((call) => {
     if (!call.conversation) return '{}';
     return JSON.stringify({
@@ -261,8 +261,16 @@ it('cannot cite an earlier chat source that disappeared between questions', asyn
   const first = val(await ai.answer({ ...question, message: 'Read both contracts', attachments }));
   expect(first.sources.map(({ docId }) => docId)).toEqual([removed.docId, kept.docId]);
   fs.unlinkSync(path.join(room, removed.name));
+  if (indexed) {
+    keepLines(root, [removed, kept, {
+      v: 1, pc: 'office', at: '2026-11-01T01:00:00.000Z', docId: removed.docId,
+      left: { folder: room, rel: removed.rel },
+    }]);
+    expect(docs.records('d1').map(({ docId }) => docId)).not.toContain(removed.docId);
+  }
   const next = val(await ai.answer({ ...question, message: 'Confirm those sources', thread: first.thread }));
   expect(next.sources.map(({ docId }) => docId)).toEqual([kept.docId]);
+  expect(next.thread?.id).not.toBe(first.thread?.id);
 });
 
 it('does not read or cite a report removed after the report-sort call', async () => {

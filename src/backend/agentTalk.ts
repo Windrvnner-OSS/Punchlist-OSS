@@ -1,17 +1,23 @@
+import { chained } from '../domain/errors';
+import { causeOf } from './aiFailure';
+import { control } from '../control';
+import { SOURCE_GONE, type Preparation } from './presentSources';
 /**
  * The conversation the model service keeps for a chat (agent.ts, `talk`; decisions: Long conversations): the
  * first turn of a new conversation is asked in full, and each later turn sends only what is new. It is compacted into
  * a new conversation, with the transcript attached, when it is full, gone or refused as too long; and it steps down to
  * a plainer way of calling tools when the model refuses one.
  */
-import { SOURCE_GONE, type Preparation } from './presentSources';
 import type { ModelThread } from '../ports';
 import { noted } from '../ports/errorNotes';
 import { curable } from './retry';
 import { dealDocKey, type AgentRun } from './agentRun';
-import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type ToolMode, type Unusable }
+import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type Talked, type ToolMode, type Unusable }
   from './agentKit';
 import type { ToolSpec } from './service';
+import { estimateTokens, RequestCount } from './agentBudget';
+import { withDataRule } from './documentData';
+import { compactResearch, type Checkpoint } from './agentCheckpoint';
 
 /** one turn of the main session, as the agent's loop puts it together */
 export interface Turn {
@@ -19,7 +25,8 @@ export interface Turn {
    * the turn's whole prompt; `history`: with the conversation's last messages and its transcript, for a new
    * conversation
    */
-  full(history: boolean): string;
+  full(history: boolean, research?: string): string;
+  compact?: boolean;
   /** the documents attached to the main session, as the store has them, and as listed for its prompt */
   files: string[];
   preparation: Preparation;
@@ -42,6 +49,15 @@ export interface Turn {
 /** a turn's message to the kept conversation */
 type Message = { prompt: string; results?: { id: string; text: string }[]; files: string[] };
 
+function messageTokens(message: Message): number {
+  return estimateTokens(message.prompt)
+    + (message.results?.reduce((total, result) => total + estimateTokens(result.text), 0) ?? 0);
+}
+
+function systemTokens(system: string): number {
+  return estimateTokens(withDataRule({ prompt: '', system }).system);
+}
+
 /**
  * One turn put to the model, the way every agent loop asks it: in the kept conversation where the service keeps one,
  * else asked afresh, in full.
@@ -51,12 +67,18 @@ export async function askTurn(
 ): Promise<Record<string, unknown> | null> {
   conversation.unreadWhy = undefined;
   if (kit.talk) return conversation.ask(turn);
+  await conversation.fit(turn, turn.system);
   const why: { error?: Error } = {};
   const ask = {
-    kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files: turn.files,
+    kind: 'answer', model: question.model, system: turn.system, files: turn.files,
     preparation: turn.preparation, unusable: turn.unusable, why,
   };
-  const reply = await kit.askJson(ask, turn.keys, turn.shape);
+  const send = () => kit.askJson({ ...ask, prompt: turn.full(true) }, turn.keys, turn.shape);
+  const reply = await send().catch(async (error: unknown) => {
+    if (!turn.compact || codeOf(error) !== 'toolong') throw error;
+    await conversation.refused(turn, turn.system, error);
+    return send();
+  });
   conversation.unreadWhy = reply ? undefined : why.error;
   return reply;
 }
@@ -67,7 +89,7 @@ export class KeptConversation {
   /** why the last turn asked afresh gave no reply, when the model's reply was refused or not JSON */
   unreadWhy: Error | undefined;
   /** how many tokens the conversation holds */
-  private tokens: number;
+  private readonly count: RequestCount;
   /** the store's file with the transcript of the last compaction */
   transcript: string | undefined;
   /** whether this run has put the conversation so far in the store as a transcript */
@@ -93,7 +115,7 @@ export class KeptConversation {
     const { thread } = question;
     const was = kit.talk && thread?.model === question.model ? thread : undefined;
     this.id = was && was.tokens < compactAt(question.model) ? was.id : undefined;
-    this.tokens = this.id ? was!.tokens : 0;
+    this.count = new RequestCount(this.id ? was!.tokens : 0);
     this.transcript = kit.talk ? thread?.transcript : undefined;
     this.mode = kit.talk ? kit.toolMode?.(question.model) ?? 'inline' : 'inline';
     this.calls = this.id && was?.call ? [was.call] : [];
@@ -104,38 +126,141 @@ export class KeptConversation {
    * (`charsPerToken` characters each) and what is new since; in a new one, the whole prompt (#480)
    */
   held(turn: Turn, charsPerToken: number): number {
-    const kept = this.id && this.tokens < this.compactAt(this.run.question.model);
-    if (!kept) return turn.full(true).length;
+    const kept = this.id && this.count.next(0) < this.compactAt(this.run.question.model);
+    if (!kept) return (systemTokens(turn.system) + this.messageTokens(this.message(turn, true, ''))) * charsPerToken;
     const now = this.run.whole.map(dealDocKey).join(',');
-    return this.tokens * charsPerToken + this.message(turn, false, now).prompt.length;
+    return this.count.next(this.messageTokens(this.message(turn, false, now))) * charsPerToken;
   }
 
   /** one turn in the kept conversation: in full when it is new (or this question is), else only what is new since */
-  async ask(turn: Turn, tried = 0, reason = ''): Promise<Record<string, unknown> | null> {
+  async ask(turn: Turn, tried = 0, reason = '', shortened = false): Promise<Record<string, unknown> | null> {
     const { kit, question } = this.run;
-    // full: carried on in a new conversation
-    if (this.id && this.tokens >= this.compactAt(question.model)) this.id = undefined;
+    const system = this.mode !== 'inline' ? `${turn.native}\n\n${kit.rules}` : turn.system;
+    if (turn.compact) await this.fit(turn, system, true);
+    else if (this.id && this.count.next(0) >= this.compactAt(question.model)) this.forget();
     const fresh = !this.id;
     const now = this.run.whole.map(dealDocKey).join(',');
     if (fresh) await this.keepTranscript();
     const message = this.message(turn, fresh, now);
-    const system = this.mode !== 'inline' ? `${turn.native}\n\n${kit.rules}` : turn.system;
     const input = this.talkAsk(turn, message, fresh ? { system } : { conversation: this.id }, tried, reason);
     try {
       const talked = await kit.talk!(input, turn.keys, turn.shape);
-      this.id = talked.conversation;
-      if (talked.tokens !== undefined) this.tokens = talked.tokens;
-      this.told = this.run.done.length;
-      if (fresh) this.listed.clear();
-      for (const doc of this.run.shown()) this.listed.add(doc);
-      this.attached = now;
-      this.alreadyMissing = new Set(turn.preparation.missing.keys());
-      this.calls = talked.calls ?? [];
-      this.unreadWhy = talked.reply ? undefined : talked.unread;
+      this.recordReply(talked, message, fresh, now, system, turn.preparation);
       return talked.reply;
     } catch (e) {
+      if (turn.compact && codeOf(e) === 'toolong' && (!fresh || !shortened)) {
+        await this.refused(turn, system, e);
+        return this.ask(turn, tried, reason, shortened || fresh);
+      }
+      if (turn.compact && codeOf(e) === 'toolong') throw e;
       return this.afterFailure(e, turn, fresh, !!message.results, tried);
     }
+  }
+
+  private recordReply(
+    talked: Talked, message: Message, fresh: boolean, now: string, system: string, preparation: Preparation,
+  ): void {
+    this.id = talked.conversation;
+    const estimate = this.messageTokens(message) + (talked.extraTokens ?? 0) + (fresh ? systemTokens(system) : 0);
+    this.count.record(estimate, talked.tokens);
+    this.told = this.run.ledger.entries.length;
+    if (fresh) this.listed.clear();
+    for (const doc of this.run.shown()) this.listed.add(doc);
+    this.attached = now;
+    this.alreadyMissing = new Set(preparation.missing.keys());
+    this.calls = talked.calls ?? [];
+    this.unreadWhy = talked.reply ? undefined : talked.unread;
+  }
+
+  private messageTokens(message: Message): number {
+    const inline = this.run.kit.inlineTextBytes?.(message.files) ?? 0;
+    return messageTokens(message) + Math.ceil(inline / control.limits.charsPerToken);
+  }
+
+  private fixedTokens(turn: Turn, system: string): number {
+    const fixed = { ...turn, full: () => turn.full(true, '') };
+    return systemTokens(system) + this.messageTokens(this.message(fixed, true, ''));
+  }
+
+  private get inputLimit(): number {
+    const { kit, question } = this.run;
+    return kit.inputLimit?.(question.model) ?? control.limits.inputTokens;
+  }
+
+  private applyCheckpoint(checkpoint: Checkpoint, previous?: Checkpoint): void {
+    const { ledger } = this.run;
+    ledger.checkpoint = checkpoint;
+    for (const entry of ledger.entries.slice(previous?.covers ?? 0, checkpoint.covers)) {
+      if (!entry.pinned) entry.rerun();
+    }
+  }
+
+  async refused(turn: Turn, system: string, error: unknown): Promise<void> {
+    const fresh = !this.id;
+    this.forget();
+    const fixed = this.fixedTokens(turn, system);
+    const entries = this.run.ledger.entries;
+    if (entries.length - (this.run.ledger.checkpoint?.covers ?? 0) > 1) {
+      noted(error, 'compacting a refused chat request');
+      try {
+        const previous = this.run.ledger.checkpoint;
+        const budget = Math.min(this.compactAt(this.run.question.model), this.inputLimit);
+        const checkpoint = await compactResearch(this.run, budget, fixed, this.inputLimit, 'half');
+        this.applyCheckpoint(checkpoint, previous);
+      } catch (compactionError) {
+        throw chained(`Could not shorten the refused request: ${causeOf(compactionError)}`, error);
+      }
+    } else if (fresh) {
+      throw error;
+    } else {
+      noted(error, 'retrying a refused kept request in a fresh conversation');
+    }
+  }
+
+  async fit(turn: Turn, system: string, kept = false): Promise<void> {
+    if (!turn.compact) return;
+    if (kept && !this.id) await this.keepTranscript();
+    const { question, ledger } = this.run;
+    const inputLimit = this.inputLimit;
+    const trigger = Math.min(this.compactAt(question.model), inputLimit);
+    const now = this.run.whole.map(dealDocKey).join(',');
+    if (this.id && this.count.next(this.messageTokens(this.message(turn, false, now))) < trigger) return;
+    this.forget();
+    if (kept) await this.keepTranscript();
+    const freshSize = () => systemTokens(system) + this.messageTokens(this.message(turn, true, now));
+    const fresh = freshSize();
+    if (fresh < trigger) return;
+    const fixed = this.fixedTokens(turn, system);
+    if (fixed > inputLimit) {
+      const limit = inputLimit.toLocaleString('en-US');
+      throw new Error(`The fixed request exceeds the input limit of ${limit} tokens for ${question.model}.`);
+    }
+    if ((ledger.checkpoint?.covers ?? 0) < ledger.entries.length - 1) {
+      await this.compactTo(freshSize, trigger, fixed);
+    }
+    if (freshSize() > inputLimit) {
+      throw new Error(`The request cannot fit within the input limit for ${question.model}.`);
+    }
+  }
+
+  private async compactTo(size: () => number, target: number, fixed: number): Promise<void> {
+    const { ledger } = this.run;
+    const previous = ledger.checkpoint;
+    const original = size();
+    let checkpoint = await compactResearch(this.run, target, fixed, this.inputLimit);
+    try {
+      ledger.checkpoint = checkpoint;
+      const firstSize = size();
+      if (firstSize >= target && checkpoint.covers < ledger.entries.length - 1) {
+        ledger.checkpoint = await compactResearch(this.run, target, fixed, this.inputLimit, 'all');
+        if (size() < firstSize) checkpoint = ledger.checkpoint;
+        else ledger.checkpoint = checkpoint;
+      }
+      if (size() >= original && original <= this.inputLimit) return;
+    } finally {
+      ledger.checkpoint = previous;
+    }
+    this.applyCheckpoint(checkpoint, previous);
   }
 
   /** what one turn asks of the model service: the message, the tools and results it carries, and its try and reason */
@@ -150,9 +275,9 @@ export class KeptConversation {
       prompt: message.prompt,
       files: message.files,
       preparation: turn.preparation,
-      alreadyMissing: this.alreadyMissing,
       ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
       ...(message.results ? { results: message.results } : {}),
+      alreadyMissing: this.alreadyMissing,
       ...(tried ? { tried } : {}),
       ...(reason ? { reason } : {}),
       unusable: turn.unusable,
@@ -164,12 +289,14 @@ export class KeptConversation {
     if (!this.id) return undefined;
     const { opened, gone, question } = this.run;
     const listedHandles = this.run.keptListedHandles();
-    const kept = [...opened.map((s) => ({ dealId: s.dealId, docId: s.rec.docId })), ...gone];
+    const kept = opened.map((doc) => ({
+      dealId: doc.dealId, docId: doc.rec.docId, listed: !this.run.quiet.has(doc),
+    }));
     return {
       id: this.id,
       model: question.model,
-      tokens: this.tokens,
-      opened: kept,
+      tokens: this.count.next(0),
+      opened: [...kept, ...gone],
       questions: [...this.run.questionsShown],
       ...(listedHandles ? { listedHandles } : {}),
       ...(this.transcript ? { transcript: this.transcript } : {}),
@@ -201,15 +328,21 @@ export class KeptConversation {
    * attached to it: a document goes again only in a new conversation or a new read.
    */
   private message(turn: Turn, fresh: boolean, now: string): Message {
-    const found = this.told < 0 ? '' : this.run.done.slice(this.told).join('\n\n');
+    const found = this.told < 0 ? '' : this.run.ledger.entries.slice(this.told).map(({ text }) => text).join('\n\n');
     const asResult = this.mode === 'native' && !fresh && this.calls.length > 0;
     const results = asResult ? this.results(found) : undefined;
-    const rest = this.newSince(turn, now);
-    const body = fresh ? turn.full(true) : this.told < 0 ? turn.full(false) : asResult ? rest : `${found}\n\n${rest}`;
+    const body = this.messageBody(turn, fresh, now, asResult ? undefined : found);
     const documents = fresh || now !== this.attached ? turn.files : [];
     const files = [...documents, ...(fresh && this.transcript ? [this.transcript] : [])];
     const prompt = fresh && this.transcript ? `The final attachment is the earlier conversation.\n\n${body}` : body;
     return { prompt, files, ...(results ? { results } : {}) };
+  }
+
+  private messageBody(turn: Turn, fresh: boolean, now: string, found?: string): string {
+    if (fresh) return turn.full(true);
+    if (this.told < 0) return turn.full(false);
+    const rest = this.newSince(turn, now);
+    return found === undefined ? rest : `${found}\n\n${rest}`;
   }
 
   /** the results of the model's tool calls: what the last tool found, for the first; one tool is run at a time */
@@ -225,7 +358,8 @@ export class KeptConversation {
     const opensSince = newDocs.length
       ? `Documents opened since (cite them by id):\n${newDocs.map(turn.docLine).join('\n')}\n\n`
       : '';
-    const attaching = now && now !== this.attached ? `Given to you whole with this message:\n${turn.listing}\n\n` : '';
+    const attaching = turn.listing && (!now || now !== this.attached)
+      ? `${now ? 'Given to you whole with this message:\n' : ''}${turn.listing}\n\n` : '';
     return `${opensSince}${attaching}${turn.turnLine}`;
   }
 
@@ -275,7 +409,7 @@ export class KeptConversation {
   /** start a new conversation at the next turn */
   private forget(): void {
     this.id = undefined;
-    this.tokens = 0;
+    this.count.reset();
     this.calls = [];
   }
 }

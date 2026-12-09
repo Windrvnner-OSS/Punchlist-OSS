@@ -1,0 +1,176 @@
+// @vitest-environment node
+import { expect, test } from 'vitest';
+import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
+import { nodeAi } from '../../src/backend/ai';
+import { openAiService } from '../../src/backend/openai';
+import { StoreKeeper } from '../../src/backend/storeKeeper';
+import { StandInService } from '../../src/backend/service';
+import { quotedPage } from './citedReplyKit';
+import { ask, clock, doc, Mem } from './folderReadKit';
+import { deal, finding, holdUntil } from './reviewKit';
+import { memRepo } from '../adapters/memRepo';
+
+function response(reply: object, id: number): Response {
+  return Response.json({
+    id: `response_${id}`, status: 'completed',
+    output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(reply) }] }],
+  });
+}
+
+function stoppableFolder() {
+  const records = Array.from({ length: 2_000 }, (_, index) =>
+    doc(`Permits/Permit ${index.toString().padStart(4, '0')}.pdf`));
+  const quote = 'The permit expires in 2030.';
+  let waiting = 0;
+  let blocked = 0;
+  let keptId = '';
+  let turns = 0;
+  let sent = 0;
+  let aborts = 0;
+  const fetch: typeof globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body));
+    const id = ++sent;
+    if (body.model !== 'fast') {
+      turns++;
+      return response(turns === 1 ? { tool: 'folder', folder: 'Permits', lookFor: 'expiry' }
+        : { text: `${quote} [1]`, sources: [quotedPage(keptId, 1, quote)] }, id);
+    }
+    if (!keptId) {
+      const text = JSON.stringify(body.input);
+      keptId = /doc_[0-9a-f]{24}/.exec(text)?.[0] ?? '';
+      return response({ text: `${quote} [1]`, sources: [quotedPage(keptId, 1, quote)] }, id);
+    }
+    waiting++;
+    blocked++;
+    return new Promise((resolve, reject) => {
+      const wait = setTimeout(() => resolve(response({ text: '', sources: [] }, id)), 800);
+      init?.signal?.addEventListener('abort', () => {
+        clearTimeout(wait);
+        aborts++;
+        reject(init.signal?.reason);
+      }, { once: true });
+    });
+  };
+  const service = openAiService({
+    base: 'https://models.example/v1', route: 'azure', key: 'fixture',
+    models: { fast: 'fast', standard: 'standard', thorough: 'thorough' }, fetch, maxRetries: 0,
+  });
+  const ai = nodeAi({
+    service, repo: memRepo(clock), clock, folderDocs: records.length, width: 1,
+    keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0, clock }),
+    docs: {
+      records: () => records,
+      attachedRoom: () => 'Attachments',
+      wanted: async (_dealId, ids) => records.filter(({ docId }) => ids.includes(docId))
+        .map(({ docId, name }) => ({ docId, name, read: () => Buffer.from('%PDF-1.7\n') })),
+    },
+  });
+  return { ai, quote, result: () => ({ waiting, blocked, keptId, turns, aborts }) };
+}
+
+test.each(['person', 'host'])('handles a %s stop during a connector folder batch', async (kind) => {
+  const { ai, quote, result: state } = stoppableFolder();
+  try {
+    const ambient = new AbortController();
+    const input = { ...ask('Check the permits.'), runId: 'stoppable' };
+    const result = withStopSignal(ambient.signal, () => ai.answer(input));
+    // Three parallel workers are blocked only after the first one has recorded its successful batch.
+    await holdUntil(() => state().waiting >= 3, 5_000);
+    if (kind === 'person') {
+      expect(await ai.stop!('stoppable')).toMatchObject({ ok: true, value: true });
+      expect(await result).toMatchObject({
+        ok: true, value: { ending: 'stopped', text: `${quote} [1]`, sources: [{ docId: state().keptId }] },
+      });
+    } else {
+      ambient.abort(new Error('Host is stopping'));
+      expect(await result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+      expect(state().turns).toBe(1);
+    }
+    expect(state().aborts).toBe(state().blocked);
+  } finally {
+    await ai.close();
+  }
+}, 15_000);
+
+test('a Stop during the final answer leaves that call on the host signal', async () => {
+  const records = Array.from({ length: 2_000 }, (_, index) => doc(`Folder/File ${index}.pdf`));
+  const ambient = new AbortController();
+  let waiting = false;
+  let release!: () => void;
+  const final = new Promise<void>((resolve) => { release = resolve; });
+  const signals: (AbortSignal | undefined)[] = [];
+  const service = new StandInService(async ({ prompt, system }) => {
+    if (!system?.includes('You work in turns')) return '{}';
+    if (prompt.includes('This is turn 1')) return JSON.stringify({ tool: 'search', what: 'qa', query: 'status' });
+    signals.push(currentStopSignal());
+    waiting = true;
+    await final;
+    return JSON.stringify({ text: 'No additional evidence.', sources: [] });
+  });
+  (service as { converse?: unknown }).converse = undefined;
+  const ai = nodeAi({
+    service, clock, repo: memRepo(clock), turns: 2,
+    keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0, clock }),
+    docs: { records: () => records, attachedRoom: () => 'Attachments', wanted: async () => [] },
+  });
+  try {
+    const result = withStopSignal(ambient.signal, () => ai.answer({ ...ask('Any updates?'), runId: 'answering' }));
+    await holdUntil(() => waiting);
+    expect(await ai.stop!('answering')).toMatchObject({ ok: true, value: true });
+    release();
+    expect(await result).toMatchObject({ ok: true, value: { text: 'No additional evidence.' } });
+    expect(signals).toEqual([ambient.signal]);
+  } finally {
+    release();
+    await ai.close();
+  }
+});
+
+test('stops a brief call in flight and finishes the chat without it', async () => {
+  let briefing = false;
+  let aborted = false;
+  let calls = 0;
+  const fetch: typeof globalThis.fetch = async (_url, init) => {
+    const id = ++calls;
+    const { input } = JSON.parse(String(init?.body));
+    if (!JSON.stringify(input).includes('These are the open findings on a deal')) {
+      return response(id === 1 ? { tool: 'brief' } : { text: 'The brief was not completed.', sources: [] }, id);
+    }
+    briefing = true;
+    return new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        aborted = true;
+        reject(init.signal?.reason);
+      }, { once: true });
+    });
+  };
+  const service = openAiService({
+    base: 'https://models.example/v1', route: 'azure', key: 'fixture',
+    models: { fast: 'fast', standard: 'standard', thorough: 'thorough' }, fetch, maxRetries: 0,
+  });
+  const repo = memRepo(clock);
+  await deal(repo);
+  await finding(repo, 'f_1', 'Interconnection permit expires before commissioning');
+  const ai = nodeAi({
+    service, clock, repo,
+    keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0, clock }),
+    docs: { records: () => [], attachedRoom: () => 'Attachments', wanted: async () => [] },
+  });
+  const ambient = new AbortController();
+  try {
+    const input = { ...ask('Catch me up.'), runId: 'briefing' };
+    const result = withStopSignal(ambient.signal, () => ai.answer(input));
+    await holdUntil(() => briefing);
+    expect(await ai.stop!('briefing')).toMatchObject({ ok: true, value: true });
+    expect(await result).toMatchObject({
+      ok: true, value: {
+        ending: 'stopped', text: 'The brief was not completed.',
+        research: { steps: expect.arrayContaining([expect.objectContaining({ result: 'stopped', done: true })]) },
+      },
+    });
+    expect(aborted).toBe(true);
+  } finally {
+    ambient.abort();
+    await ai.close();
+  }
+});

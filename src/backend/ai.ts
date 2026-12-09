@@ -37,6 +37,7 @@
  *
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
+import { estimateTokens } from './agentBudget';
 import { checklistWorkstream, workstreamOf } from '../domain/workstreams';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sleep as wait, sleepUnlessStopped } from './sleep';
@@ -116,16 +117,16 @@ import { UNREAD_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
 import type { Compare } from './sameSplit';
-import { distinctWordOverlap, fold, searchTerms, tokens } from '../domain/words';
+import { distinctWordOverlap } from '../domain/words';
 import type { WordIndex } from './wordIndex';
 import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE, SENTENCE_CITATIONS } from './agentPrompts';
 import {
   answerProblem, checkPassageCitations, completePassages, confirming, placesNamed, quoteFields, type CitationCheck,
 } from './quoteCheck';
-import { families, type Family } from './families';
-import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder, shownPath } from './roomPath';
+import type { Family } from './families';
+import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder } from './roomPath';
+import { describedWords, kindLinks, rememberDeal, sameKindLinks, searchMemo } from './searchMemo';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
-import { shortNamesIn } from './shortNames';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
 import {
   ReportSweeps, knownFindings, raiseFinding, citePresentFinding, reportCandidates, reportFamilyPresence,
@@ -164,7 +165,8 @@ import { memoStages, memoUnusable, plain, unid, type MemoFinding, type MemoLine 
 export { unid } from './memoStages';
 import { SERVICE, control } from '../control';
 import {
-  causeOf, failure, keepFailure, namedFailure, notRead, quotaFailure, rejectedReply, unreachable, unreadBecause,
+  causeOf, emptyReply, failure, keepFailure, namedFailure, notRead, quotaFailure, rejectedReply, unreachable,
+  unreadBecause,
   unreadReply,
 } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
@@ -253,7 +255,7 @@ export interface AiOptions {
   failures?: FailureLog;
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> &
-    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit'>>;
+    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
@@ -333,8 +335,6 @@ const TIMING: Timing = {
 };
 
 
-/** the library's abbreviations, each with the first long name in its group: searched as their long forms too, as a deal's own short names are */
-const libraryShort: Record<string, string> = Object.fromEntries((control.lists.synonyms as string[][]).flatMap((g) => { const long = g.find((m) => /\s/.test(m) || !/^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)); return long ? g.filter((m) => m !== long && /^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)).map((m) => [m, long]) : []; }));
 const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i;
 /** the whole numbers from `from` up to, not including, `to` */
 const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from) }, (_, k) => from + k);
@@ -683,15 +683,14 @@ const noneIndexed = (inDeal: boolean) =>
 /**
  * What a chat request sets up for adding the questions a person pasted, which only a deal's own conversation does (not
  * Home, a finding or a question): the texts the model may take, and, with no document indexed, the model still being
- * asked, since adding needs no documents; it is told there are none and says so, in these words, if the question needs
- * them. Every other chat with none indexed gets `reply` at once.
+ * asked even without indexed documents. All chat scopes may search records without documents; the model is told
+ * what is missing so it can say so if the question needs documents.
  */
 function pastedQuestionsSetup(
   i: Parameters<AiService['answer']>[0], about: string, noneIndexedYet: boolean,
-): { about: string; reply?: string; pasted?: string[] } {
+): { about: string; pasted?: string[] } {
   const none = noneIndexed(!!i.dealId);
   const adds = !!i.dealId && !i.findingId && !i.questionId;
-  if (noneIndexedYet && !adds) return { about, reply: none };
   const note = `${about}${about ? '\n' : ''}${none} If the question needs documents, answer that: "${none}"`;
   return { about: noneIndexedYet ? note : about, ...(adds ? { pasted: personWrote(i.history, i.message) } : {}) };
 }
@@ -734,11 +733,6 @@ function unreadChecks<Args extends unknown[], Value>(read: (...args: Args) => Pr
 }
 
 export function nodeAi(o: AiOptions) {
-  function whereIn(dealId: string): (rec: DocRecord) => string {
-    let room: string | undefined;
-    return (rec) => rec.folder === ATTACHED ? shownPath(rec, room ??= o.docs.attachedRoom(dealId)) : roomPath(rec);
-  }
-
   const where = (rec: DocRecord, dealId: string) => whereIn(dealId)(rec);
   const clock = o.clock ?? (() => new Date().toISOString());
   const L = control.limits;
@@ -746,38 +740,11 @@ export function nodeAi(o: AiOptions) {
   const batch = Math.max(1, o.batch ?? L.itemsPerCall);
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
-  // ── the words a search compares ─────────────────────────────────────────────────────────────────────────────────────
-  /** a short name as a search compares it: "O&M" and "PPAs" as "om" and "ppa" */
-  const shortKey = (k: string) => fold(tokens(k).join(''));
-  /** Short names are learned from paths, so edits to indexed words and descriptions leave the cache valid. */
-  const shorts = new Map<string, { from: string; map: Map<string, string[]> }>();
-
-  function shortNamesFor(dealId: string): void {
-    // #1587: built-in synonyms and learned initials expand a search only when the control file switches them on
-    if (!control.search.builtInSynonyms) return;
-    const path = whereIn(dealId);
-    const paths = o.docs.records(dealId).map((rec) => path(rec));
-    const from = JSON.stringify(paths);
-    const cached = shorts.get(dealId);
-    if (cached?.from === from) return;
-    const learned = shortNamesIn(paths);
-    const entries = Object.entries({ ...learned, ...libraryShort });
-    const map = new Map(entries.map(([key, value]) => [shortKey(key), searchTerms(value)]));
-    shorts.set(dealId, { from, map });
-  }
-  /**
-   * The words of a text as they are compared: the word index's split (`indexWords`), with the search's filler words
-   * left out, and, with `dealId`, every short name the deal's files use given its long form as well.
-   */
-  const words = (t: string, dealId?: string): Set<string> => {
-    const long = dealId ? shorts.get(dealId)?.map : undefined;
-    const out = new Set<string>();
-    for (const w of searchTerms(t)) {
-      out.add(w);
-      for (const x of long?.get(w) ?? []) out.add(x);
-    }
-    return out;
-  };
+  const search = searchMemo();
+  const whereIn = (dealId: string) => search.whereIn(dealId, () => o.docs.attachedRoom(dealId));
+  const shortNamesFor = (dealId: string, all?: DocRecord[]) =>
+    search.shortNamesFor(dealId, () => all ?? o.docs.records(dealId), whereIn(dealId));
+  const { words, shortMap } = search;
 
   // ── what it costs ───────────────────────────────────────────────────────────────────────────────────────────────────
   const costs = usageRecorder({ local: o.local, usage: o.usage && usageWhenOn(o.usage), clock });
@@ -1215,7 +1182,7 @@ export function nodeAi(o: AiOptions) {
     if (read.got) return trackMemoReply(input, read.got, raw);
     if (read.unusable) return unread(why, rejectedReply(input.model, undefined, read.unusable));
     // an empty reply was kept by `complete`, try by try
-    if (!String(raw ?? '').trim()) return unread(why, rejectedReply(input.model, undefined, true, 'It was empty.'));
+    if (!String(raw ?? '').trim()) return unread(why, emptyReply(input.model));
     if (!fix) return keptUnread(input, raw, why);
     const fixed = await repairedText(input, keys, shape, raw, why);
     if (typeof fixed !== 'string') return null;
@@ -1420,6 +1387,7 @@ export function nodeAi(o: AiOptions) {
   };
   /** a turn's result: its reply, or null with `unread`, why the model's reply could not be read (agentKit.ts Talked) */
   const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens, unread?: Error) => ({
+    extraTokens: estimateTokens(conversedText(r)),
     reply,
     conversation: r.conversation,
     ...(tokens !== undefined ? { tokens } : {}),
@@ -1462,11 +1430,11 @@ export function nodeAi(o: AiOptions) {
     if (!got && input.conversation && empty && !r.calls?.length) {
       // a turn inside a kept conversation never reaches `converse`'s tries, so its empty reply is kept here
       keptRejection('empty reply (kept conversation)', input.kind, input.model, '', true);
-      throw namedFailure(new Error('The reply was empty.'), input.model);
+      throw Object.assign(namedFailure(new Error('The reply was empty.'), input.model) as Error, { emptyReply: true });
     }
     if (got) return out(r, got);
     // an empty reply to a turn that begins a conversation: no answer, and the cause says so
-    if (empty) return out(r, null, r.tokens, rejectedReply(input.model, undefined, true, 'It was empty.'));
+    if (empty) return out(r, null, r.tokens, emptyReply(input.model));
     return sentBackOnce(input, keys, shape, r);
   }
   /** a reply that could not be read as JSON, kept as it came, with the error that says so */
@@ -1682,10 +1650,10 @@ export function nodeAi(o: AiOptions) {
   /** resolves when the documents of a deal that were waiting to be described have been */
   const described = (dealId: string): Promise<void> => waiting.get(dealId)?.run ?? Promise.resolve();
 
-  /** how well a document's record answers to these words: its folder and name, the words it uses most, and what the fast model said of it if it has been described */
+  /** Without an index, count the search words matched by the path, name, most-used words, or description. */
   function score(d: DocRecord, path: string, q: Set<string>, dealId: string): number {
     const terms = [path, d.name, ...(d.words ?? []), d.summary ?? '', ...(d.keywords ?? [])];
-    const have = words(terms.join(' '), dealId);
+    const have = search.get(dealId).words('fallback', d.docId, terms, shortMap(dealId));
     return distinctWordOverlap(q, have);
   }
   /**
@@ -1697,52 +1665,53 @@ export function nodeAi(o: AiOptions) {
     const path = whereIn(dealId);
     const ix = o.docs.wordIndex;
     if (!ix) return new Map(recs.map((r) => [r.docId, score(r, path(r), q, dealId)]));
-    const by = ix.score(dealId, q, recs.map((r) => ({
-      docId: r.docId, named: words(`${path(r)} ${r.name}`, dealId),
+    const memo = search.get(dealId).words;
+    const shorts = shortMap(dealId);
+    const by = ix.score(dealId, q, recs.map((rec) => ({
+      docId: rec.docId, named: memo('named', rec.docId, [path(rec), rec.name], shorts),
     })));
-    const told = ix.score(dealId, q, recs.filter((r) => r.summary || r.keywords?.length || !ix.has(dealId, r.docId)).map((r) => ({ docId: r.docId, named: words(`${r.summary ?? ''} ${(r.keywords ?? []).join(' ')} ${ix.has(dealId, r.docId) ? '' : (r.words ?? []).join(' ')}`, dealId) })), true);
-    // `told` is scored on those words alone (not the index's title and body again), as if they were the name (10); the summary and search terms count as the title (4). A document this PC has not read yet is found by its shared most-used words too.
+    const descriptions = describedWords(recs, (id) => ix.has(dealId, id), memo, shorts);
+    const told = ix.score(dealId, q, descriptions, true);
+    // Description words count as title words (4), not name words (10). For unread documents they include shared words.
     for (const [id, n] of told) by.set(id, (by.get(id) ?? 0) + (n * 4) / 10);
     return by;
   };
   const linkReads = (dealId: string): LinkRead[] | null => o.linksNow ? o.linksNow(dealId) : [];
 
-  function draftsInOrder(dealId: string, all: DocRecord[], order: DocRecord[]): DocRecord[] {
-    const found = families(all.map((rec) => ({ docId: rec.docId, path: roomPath(rec) })), linkReads(dealId) ?? []);
+  function draftsInOrder(
+    dealId: string, all: DocRecord[], order: DocRecord[], context = searchRoom(dealId, all),
+  ): DocRecord[] {
+    const { snapshot, records, links } = context;
+    const found = search.get(dealId).drafts(snapshot, records, links ?? []);
     return keepFamiliesTogether(found, order);
   }
-  /** each blackline of a deal, by id, with its clean draft's id; null when that is unclear, false when it stands alone (blacklines.ts) */
+
+  function searchRoom(dealId: string, records = o.docs.records(dealId)) {
+    return { records, snapshot: search.fullSnapshot(dealId, records), links: linkReads(dealId) };
+  }
+  /** Each blackline's clean draft id, null when unclear, or false when it stands alone. */
+  const kindsOf = (dealId: string, records?: DocRecord[]) => kindsForRoom(dealId, searchRoom(dealId, records));
   const cleanOf = (dealId: string) => kindsOf(dealId).pairs;
-  /**
-   * A deal's blacklines, what each was compared against (docs/blackline-provenance-design.md),
-   * worked out again only when the deal's documents change: every ranking and every answer asks for them.
-   */
   const SECONDARY_AHEAD = 2;
   interface Kinds {
-    key: string;
+    snapshot: ReturnType<typeof searchRoom>['snapshot'];
+    links: ReturnType<typeof kindLinks>;
     pairs: Map<string, string | null | false>;
     against: Map<string, Against>;
     secondary: Set<string>;
     candidates: Map<string, Family[]>;
   }
-  let kinds = new Map<string, Kinds>();
-  function kindsOf(dealId: string, recs = o.docs.records(dealId)) {
-    const links = linkReads(dealId);
-    const documents = recs.map((r) => {
-      const copies = (r.copies ?? []).map((c) => [c.folder, c.rel]);
-      return [r.docId, r.folder, r.rel, r.name, copies];
-    });
-    const key = JSON.stringify([documents, links?.map(({ link, inConflict }) => [link.id, link.rev, inConflict])]);
+  const kinds = new Map<string, Kinds>();
+  /** Blackline provenance uses the same document snapshot as draft grouping. */
+  function kindsForRoom(dealId: string, { records, snapshot, links }: ReturnType<typeof searchRoom>) {
     const had = kinds.get(dealId);
-    if (links !== null && had?.key === key) return had;
+    if (links !== null && had?.snapshot === snapshot && sameKindLinks(had.links, links)) return had;
     const candidates = new Map<string, Family[]>();
-    const pairs = cleanDrafts(recs, links ?? [], candidates);
-    const against = againstOf(recs, pairs, links ?? []);
+    const pairs = cleanDrafts(records, links ?? [], candidates);
+    const against = againstOf(records, pairs, links ?? []);
     const secondary = new Set([...against].filter(([, relation]) => relation !== 'own').map(([id]) => id));
-    const k = { key, pairs, against, secondary, candidates };
-    if (links !== null) kinds.set(dealId, k);
-    if (kinds.size > 50) kinds = new Map([...kinds].slice(-25));
-    return k;
+    const current = { snapshot, links: kindLinks(links ?? []), pairs, against, secondary, candidates };
+    return links === null ? current : rememberDeal(kinds, dealId, current);
   }
   /** whether a source cited from these documents is one of this deal's own, which may be a main source */
   const mainIn = (sent: Sent[], x: Source) => { const sec = new Map<string, Set<string>>(); const of = (d: string) => sec.get(d) ?? (sec.set(d, kindsOf(d).secondary), sec.get(d)!); return sent.some((s) => s.rec.docId === x.docId && (!x.dealId || x.dealId === s.dealId) && !of(s.dealId).has(x.docId)); };
@@ -1781,32 +1750,29 @@ export function nodeAi(o: AiOptions) {
    */
   const hasNoLocalText = (r: DocRecord) => r.words !== undefined && !r.words.length;
   /** With `hits`, rank only documents that answer to the words. */
-  function ranked(
-    dealId: string,
-    what: string,
-    not: Set<string>,
-    hits = false,
-    pre?: { all: DocRecord[]; bl: ReturnType<typeof cleanOf> },
-  ): DocRecord[] {
+  function ranked(dealId: string, what: string, not: Set<string>, hits = false, pre = searchRoom(dealId)) {
+    shortNamesFor(dealId, pre.records);
     const q = words(what, dealId);
-    const all = pre?.all ?? sightedRecords(o.docs, dealId);
-    const bl = pre?.bl ?? cleanOf(dealId);
-    const recs = eligibleForSearch(all, bl).filter((r) => !not.has(r.docId));
+    const kinds = kindsForRoom(dealId, pre);
+    const available = sightedRecords(o.docs, dealId, pre.records);
+    const recs = eligibleForSearch(available, kinds.pairs).filter((r) => !not.has(r.docId));
     const s = scores(dealId, recs, q);
     const path = whereIn(dealId);
     const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) }))
       .filter((x) => !hits || x.n > 0 || hasNoLocalText(x.r))
       .sort(byScoreAndPath).map((x) => x.r);
-    return presentSearch(dealId, all, order);
+    return { list: presentSearch(dealId, order, pre, kinds), scores: s };
   }
   /**
    * Sources that are never a main one take at most `SECONDARY_AHEAD` places among this deal's own documents: the rest
    * follow all of them, in their order, so a data room with a hundred blacklines never crowds the
    * deal's own documents out of a call, and nothing is left out of the ranking (docs/blackline-provenance-design.md).
    */
-  function aside(dealId: string, order: DocRecord[], all?: DocRecord[]): DocRecord[] {
-    const sec = kindsOf(dealId, all).secondary; if (!sec.size) return order;
-    const ahead: DocRecord[] = []; const after: DocRecord[] = []; let n = 0;
+  function aside(order: DocRecord[], sec: Set<string>): DocRecord[] {
+    if (!sec.size) return order;
+    const ahead: DocRecord[] = [];
+    const after: DocRecord[] = [];
+    let n = 0;
     for (const r of order) (sec.has(r.docId) && n++ >= SECONDARY_AHEAD ? after : ahead).push(r);
     return [...ahead, ...after];
   }
@@ -1815,21 +1781,29 @@ export function nodeAi(o: AiOptions) {
     return all.filter(({ docId }) => pairs.get(docId) !== null);
   }
 
-  function presentSearch(dealId: string, all: DocRecord[], order: DocRecord[]): DocRecord[] {
-    return draftsInOrder(dealId, all, aside(dealId, order, all));
+  function presentSearch(
+    dealId: string, order: DocRecord[], context: ReturnType<typeof searchRoom>, kinds: Kinds,
+  ): DocRecord[] {
+    return draftsInOrder(dealId, context.records, aside(order, kinds.secondary), context);
   }
 
   async function rankForSearch(dealId: string, query: string): Promise<Result<DocumentRanking>> {
     if (!o.meaning) {
-      shortNamesFor(dealId);
       return ok({ records: top(dealId, query, new Set(), Infinity), meaningIndex: null });
     }
     if (!query.trim()) return ok(emptyMeaningRanking());
-    const all = o.docs.records(dealId);
-    const eligible = eligibleForSearch(sightedRecords(o.docs, dealId), kindsOf(dealId, all).pairs);
+    const context = searchRoom(dealId);
+    const eligible = eligibleForSearch(
+      sightedRecords(o.docs, dealId, context.records), kindsForRoom(dealId, context).pairs,
+    );
     return rankMeaning(o.meaning, dealId, query, eligible, {
       pathOf: whereIn(dealId),
-      present: (scored) => presentSearch(dealId, all, scored),
+      present: (scored) => {
+        // Meaning search awaits the index. Recheck the room inputs when presenting its results.
+        const current = searchRoom(dealId);
+        const available = sightedRecords(o.docs, dealId, scored);
+        return presentSearch(dealId, available, current, kindsForRoom(dealId, current));
+      },
     });
   }
 
@@ -1850,10 +1824,14 @@ export function nodeAi(o: AiOptions) {
     return ok({ items, meaningIndex: ranked.value.meaningIndex });
   }
   /** one page of the chat's document search, read by the helper under a search's budget of calls (`budgetOf`) */
-  function readSearchPage(budgetOf: { left: number }, deals: string[], model: string, ask: string,
+  async function readSearchPage(budgetOf: { left: number }, deals: string[], model: string, ask: string,
     docs: DealDoc[]): Promise<Looked> {
     const shape = '{"text": "what they say, with [n] or [absent]", "sources": [...]}';
-    return budget.run(budgetOf, () => read('search', deals, model, ask, '', {}, shape, undefined, { page: docs }));
+    const comparisonNotices: string[] = [];
+    const result = await budget.run(budgetOf, () =>
+      read('search', deals, model, ask, '', {}, shape, undefined, { page: docs, comparisonNotices }));
+    return result.ok && comparisonNotices.length
+      ? ok({ ...result.value, comparisonNotices: [...new Set(comparisonNotices)] }) : result;
   }
   /**
    * The documents in a folder a person named, in the order to read them for something, across the deals asked
@@ -1889,10 +1867,8 @@ export function nodeAi(o: AiOptions) {
   }
   /** The agent's search: the top of the ranking by the words the agent chose, only files that answer to them. */
   function top(dealId: string, what: string, not: Set<string>, room: number): DocRecord[] {
-    const q = words(what, dealId);
-    const list = ranked(dealId, what, not);
-    const s = scores(dealId, list, q);
-    return list.filter((r) => (s.get(r.docId) ?? 0) > 0 || hasNoLocalText(r)).slice(0, Math.max(0, room));
+    const { list, scores } = ranked(dealId, what, not);
+    return list.filter((r) => (scores.get(r.docId) ?? 0) > 0 || hasNoLocalText(r)).slice(0, Math.max(0, room));
   }
   /** several lists as one, taking each list's first, then each one's second, and so on: no list crowds out the others */
 
@@ -2060,7 +2036,16 @@ export function nodeAi(o: AiOptions) {
   }
   /** what the chat agent is made of: the main session's turns, with search (the helper below reads on the fast model) and read */
   const agentKit: AgentKit = {
-    models, records: (d) => o.docs.records(d), send, fit: fitConfirmed, where,
+    inputLimit: inLimit,
+    models,
+    inlineTextBytes: (files) => o.service.inlineTextBytes?.(files) ?? 0,
+    summaryTier: async () => {
+      const { standard } = await models();
+      return { model: standard, limit: inLimit(standard) };
+    },
+    records: (d) => o.docs.records(d),
+    send,
+    fit: fitConfirmed, where,
     words: (text, dealId) => {
       if (dealId) shortNamesFor(dealId);
       return words(text, dealId);
@@ -2093,10 +2078,7 @@ export function nodeAi(o: AiOptions) {
         clean: cleanOf(dealId), where: whereIn(dealId),
         attachedRoom: o.docs.attachedRoom(dealId),
         describe: (ids) => describeSoon(dealId, ids), links: linkReads(dealId) ?? [],
-        rank: (not, query) => {
-          shortNamesFor(dealId);
-          return ranked(dealId, query, not, true);
-        },
+        rank: (not, query) => ranked(dealId, query, not, true).list,
       });
     },
     readPage: (deals, model, ask, docs) =>
@@ -2157,6 +2139,7 @@ export function nodeAi(o: AiOptions) {
     const prompt = await readCorrection(ask.prompt, reply, { wrong: checked?.problem || wrong });
     try {
       const corrected = await askJson<T>({ ...ask, prompt, why }, keys, shape, false);
+      if (codeOf(why.error) === SOURCE_GONE) return null;
       if (reply && corrected && checked?.problem && checked.usable && readable && citations
         && (
           ((ask.kind === 'search' || ask.kind === 'folder') && corrected.text === '')
@@ -2202,7 +2185,7 @@ export function nodeAi(o: AiOptions) {
   /** what an answer's read asks with, and the model it is on */
   type ReadAsking = {
     kind: string; ask: string; shape: string; keys: string[]; deals: string[]; again?: ReadAgain; shared?: string;
-    shown?: string[]; using: string; canRetry: boolean; why: Why;
+    shown?: string[]; using: string; canRetry: boolean; why: Why; comparisonNotices?: string[];
   };
   function readRound(sent: Sent[], round: number, asking: ReadAsking) {
     const readOnce = () => readRoundOnce(sent, round, asking);
@@ -2222,22 +2205,32 @@ export function nodeAi(o: AiOptions) {
     const gone = earlier.map(({ dealId, rec }) => ({ dealId, docId: rec.docId }));
     return withFewerChanges(async (share) => {
       const spansDeals = asking.deals.length > 1;
-      const { files, preparation, listing, got, listedHandles } =
-        await sendForDeals(sent, spansDeals, share, asking.using, asking.deals);
+      const { files, preparation, listing, got, listedHandles, comparisonNotices } = await sendForDeals(
+        sent, spansDeals, share, asking.using, asking.deals, asking.kind === 'search',
+      );
+      asking.comparisonNotices?.push(...comparisonNotices);
       // a finding is not reassessed on part of what was chosen while the rest is out of reach
       if (asking.kind === 'reassess' && lostSome(sent, got)) {
         return fail(unopenedSources(sent.filter((x) => !got.includes(x))));
       }
-      if (!got.length) return fail(unopenedSources(sent));
+      if (!got.length) {
+        const failure = unopenedSources(sent);
+        return fail(comparisonNotices.length ? { ...failure, message: comparisonNotices.join('\n') } : failure);
+      }
       if (got.length < sent.length) sent.splice(0, sent.length, ...got);
       const unusable = readReplyCheck(asking.kind,
         docsUnusable(sent, spansDeals, asking.keys, where, asking.shown, gone, listedHandles));
       const prompt = readPrompt(listing, sent.length, round, asking);
       const reply = await askRead(asking, { files, preparation }, prompt, unusable, [...earlier, ...sent]);
-      const missing = preparation.missing;
-      if (missing.size && sent.every(({ dealId, rec }) => missing.has(sourceKey(dealId, rec.docId)))) {
-        return fail(unopenedSources(sent, missing.values()));
+      const { missing } = preparation;
+      const omitted = ({ dealId, rec }: Sent) => missing.has(sourceKey(dealId, rec.docId));
+      const unread = sent.filter(omitted);
+      if (unread.length) sent.splice(0, sent.length, ...sent.filter((doc) => !omitted(doc)));
+      // A reassessment cannot keep a revision made without some of its chosen evidence (#417).
+      if (!sent.length || (asking.kind === 'reassess' && unread.length)) {
+        return fail(unopenedSources(unread, missing.values()));
       }
+      asking.comparisonNotices?.push(...missing.values());
       return ok(reply);
     });
   }
@@ -2340,7 +2333,8 @@ export function nodeAi(o: AiOptions) {
    */
   async function read(
     kind: string, deals: string[], model: string, ask: string, lookFor: string, must: Record<string, string[]>,
-    shape: string, again?: ReadAgain, { page, shared }: { page?: DealDoc[]; shared?: string } = {},
+    shape: string, again?: ReadAgain,
+    { page, shared, comparisonNotices }: { page?: DealDoc[]; shared?: string; comparisonNotices?: string[] } = {},
   ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[]; original?: MemoOriginal }>> {
     const keys = [...shape.matchAll(/"([a-z]+)":/g)].map((m) => m[1]).concat('need');                // the fields this question asks for
     const sent: Sent[] = [];
@@ -2363,7 +2357,7 @@ export function nodeAi(o: AiOptions) {
     // the documents it was given (#1105, #1162)
     const shown = again?.shown ?? idsOfPage(page, ask);
     const asking: ReadAsking = {
-      kind, ask, shape, keys, deals, again, shown, shared, using: model,
+      kind, ask, shape, keys, deals, again, shown, shared, comparisonNotices, using: model,
       canRetry: !!again?.cited || readCanRetry(model, again), why: {},
     };
     for (let round = 1; ; round++) {
@@ -2373,6 +2367,7 @@ export function nodeAi(o: AiOptions) {
         if (!asked.ok) return fail(asked.error);
         reply = asked.value;
       } catch (e) {
+        if (page && isStopCut(e)) throw e;
         // a request the service refuses as too long is asked again with the likeliest half of the documents, down to one (limits.ts)
         // one too long even alone is left out, and the others are tried without it
         if (isTooLong(e) && sent.length > 1) { pool ??= [...sent]; sent.splice(Math.ceil(sent.length / 2)); round--; continue; }
@@ -3001,7 +2996,6 @@ export function nodeAi(o: AiOptions) {
         }
       }
       const adding = pastedQuestionsSetup(i, about, !deals.some((d) => o.docs.records(d).length));
-      if (adding.reply) return ok({ text: adding.reply, sources: [] });
       about = adding.about;
       const history = answerHistory(i.history.slice(-control.limits.historyTurns));
       // the chat agent works it out in turns, with search and read (agent.ts); how much was read goes back with the answer, so that "none" is never taken to mean none in the whole data room
@@ -3649,6 +3643,7 @@ export function nodeAi(o: AiOptions) {
   ): Promise<DealDoc[]> {
     const found = await readsFor(dealId, f, model).catch((e: unknown) => {
       if (unreachable(e)) throw e;
+      keptFailure('finding reassessment documents', f.id, e);
       return [] as string[];
     });
     const own = f.sources.map((s) => s.docId).filter((x): x is string => !!x);
@@ -4789,6 +4784,8 @@ export function nodeAi(o: AiOptions) {
     const why: Why = {};
     const input = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, unusable, why };
     const asked = await askCombined(input, attached);
+    attached.docs = attached.docs.filter(({ docId }) =>
+      !text.preparation.missing.has(sourceKey(attached.dealId, docId)));
     if (!asked?.reply) {
       const gone = text.preparation.missing;
       if (codeOf(why.error) === SOURCE_GONE && part.every(({ docId }) => gone.has(sourceKey(attached.dealId, docId)))) {

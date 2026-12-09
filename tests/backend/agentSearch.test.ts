@@ -5,6 +5,8 @@
  * (#1102).
  */
 import { describe, it, expect, vi } from 'vitest';
+import { tooLong } from '../../src/backend/limits';
+import { planConversations } from '../../src/backend/chatgptTalk';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -51,19 +53,26 @@ const answer = { text: 'ok', sources: [] };
 const longText = (i: number) =>
   `Response ${i}: the lock-up ratio is conformed. ${'The lenders accept it. '.repeat(50)}`;
 
-function setup(turn: (c: Call, n: number) => unknown, options: Partial<AiOptions> = {}) {
+function setup(
+  turn: (c: Call, n: number) => unknown, options: Partial<AiOptions> = {}, kept = false,
+  summary = (_call: Call) => ({ summary: 'The search continues.' }),
+  documentReply = '',
+) {
   const turns: Call[] = [];
   const svc = new StandInService(async (c) => {
     const call = c as Call;
-    const reply = isTurn(call) ? (turns.push(call), turn(call, turns.length)) : { text: '', sources: [] };
+    if (call.system?.startsWith('Summarize the supplied research.')) return JSON.stringify(summary(call));
+    const reply = isTurn(call) ? (turns.push(call), turn(call, turns.length)) : { text: documentReply, sources: [] };
     return JSON.stringify(reply);
   });
-  (svc as { converse?: unknown }).converse = undefined;
+  if (!kept) (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const repo = memRepo(clock);
   const docs = { attachedRoom: () => 'Attachments', records: () => [MEMO], wanted: async () => [] };
-  const ai = nodeAi({ service: svc, keeper, repo, clock, docs, width: 8, searchPage: 25, ...options });
-  return { ai, repo, turns };
+  const ai = nodeAi({
+    service: svc, keeper, repo, clock, docs, width: 8, searchPage: 25, retry: { sleep: async () => {} }, ...options,
+  });
+  return { ai, repo, turns, svc };
 }
 type Repo = ReturnType<typeof setup>['repo'];
 type Fields = Record<string, unknown>;
@@ -73,7 +82,7 @@ const questionId = (i: number, dealId = 'd1') => qid(`${dealId.slice(1)}${String
 
 /** 2,500 questions, `matching` of them on the lock-up, each with a long response; `extra` sets fields on question 1 */
 async function questions(
-  repo: Repo, matching: number, dealId = 'd1', extra: Fields = {}, every: Fields = {},
+  repo: Repo, matching: number, dealId = 'd1', extra: Fields = {}, every: Fields = {}, total = 2_500,
 ): Promise<void> {
   const id = (i: number) => questionId(i, dealId);
   const data = (i: number) => {
@@ -82,7 +91,7 @@ async function questions(
     const base = { id: id(i), dealId, n: i + 1, text, status: 'answered' };
     return { ...base, response: on ? longText(i) : 'Provided.', ...(on ? every : {}), ...(i === 0 ? extra : {}) };
   };
-  const ids = Array.from({ length: 2_500 }, (_v, i) => i);
+  const ids = Array.from({ length: total }, (_v, i) => i);
   const writes = ids.map((i) => ({ kind: 'question' as const, id: id(i), data: data(i), expectedRev: null }));
   const add = ids.map((i) => ({ kind: 'question' as const, id: id(i) }));
   expect((await repo.transaction({ writes, index: { dealId, add } })).ok).toBe(true);
@@ -131,8 +140,8 @@ describe('searching the Q&A log from the chat, a page at a time', () => {
   }, 60_000);
 
   it('a page holds fewer rows, each whole, when 25 would outgrow what the conversation holds', async () => {
-    // half of 4,000 tokens of 3 characters each: about four of these rows a page
-    const s = setup(calls(qa(), qa(2)), { compactAt: 4_000 });
+    // half of 4,200 tokens of 3 characters each: about four of these rows a page
+    const s = setup(calls(qa(), qa(2)), { compactAt: 4_200 });
     await questions(s.repo, 40);
     expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
     const first = result(s, 2);
@@ -140,14 +149,14 @@ describe('searching the Q&A log from the chat, a page at a time', () => {
     expect(shown).toBeGreaterThan(1);
     expect(shown).toBeLessThan(25);
     for (let i = 0; i < shown; i++) expect(first).toContain(longText(i).trim());
-    expect(first.length).toBeLessThan(12_000 + 500);
+    expect(first.length).toBeLessThan(12_600 + 500);
     const pages = Number(/Page 1 of (\d+)\./.exec(first)?.[1]);
     expect(pages).toBeGreaterThan(2);
     expect(result(s, 3)).toContain(longText(shown).trim());                // page 2 starts where page 1 stopped
   }, 60_000);
 
   it('a page holds as many rows as limits.compactAt allows when the options give no number', async () => {
-    setting.compactAt = 4_000;
+    setting.compactAt = 4_200;
     try {
       const s = setup(calls(qa(), qa(2)));
       await questions(s.repo, 40);
@@ -168,26 +177,41 @@ describe('searching the Q&A log from the chat, a page at a time', () => {
     } finally { setting.searchPage = 25; }
   }, 60_000);
 
-  it('a search of everything keeps its findings and Q&A pages within what the conversation holds', async () => {
-    const all = { tool: 'search', what: 'all', query: 'lock-up ratio' };
-    const next = (what: string) => ({ tool: 'search', what, query: 'lock-up ratio', page: 2 });
-    const s = setup(calls(all, next('findings'), next('qa')), { compactAt: 4_000 });
+  it('bounds an all result with a document reply and gives exact follow-ups for deferred pages', async () => {
+    const query = 'lock-up ratio';
+    const tool = (what: string, page = 1) => ({ tool: 'search', what, query, page });
+    const memo = { ...MEMO, name: 'Lock-up ratio.pdf', rel: 'Lock-up ratio.pdf' };
+    const docs = {
+      attachedRoom: () => 'Attachments', records: () => [memo],
+      wanted: async () => [{ docId: memo.docId, name: memo.name, read: () => Buffer.from('Lock-up ratio') }],
+    };
+    const excerpt = 'The memo confirms the lock-up ratio. '.repeat(65).trim();
+    const s = setup(calls(tool('all'), tool('findings'), tool('qa')), { compactAt: 4_200, docs },
+      false, undefined, excerpt);
     await questions(s.repo, 40);
     await findings(s.repo, 40);
-    expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
-    const got = result(s, 2);
-    const records = got.slice(got.indexOf('Findings:'));
-    const [found, asked] = records.split('\nQ&A:');
-    const findingsShown = (found.match(/^Finding “/gm) ?? []).length;
-    const questionsShown = (asked.match(/^Question: /gm) ?? []).length;
-    expect(findingsShown).toBeGreaterThan(0);
-    expect(questionsShown).toBeGreaterThan(0);
-    expect(records.length).toBeLessThan(12_000 + 500);                     // 4,000 tokens of 3 characters, and footers
-    expect(found).toContain('Ask for page 2 of "findings" for more.');
-    // the page its footer asks for starts where the search of everything stopped: no record is skipped
-    expect(result(s, 3)).toContain(`Finding “Lock-up ratio differs ${findingsShown}”`);
-    expect(result(s, 4)).toContain(`Question: Confirm the lock-up ratio (${questionsShown})`);
-  }, 60_000);
+    expect(await s.ai.answer(ask(query))).toMatchObject({ ok: true });
+    const combined = result(s, 2);
+    expect(combined).toContain(excerpt);
+    expect(Buffer.byteLength(combined)).toBeLessThan(6_300);
+    expect(combined).toContain('Ask for page 1 of "findings"');
+    expect(combined).toContain('Ask for page 1 of "qa"');
+    expect(result(s, 3)).toContain('Finding “Lock-up ratio differs 0”');
+    expect(result(s, 4)).toContain('Question: Confirm the lock-up ratio (0)');
+  });
+
+  it('pages non-ASCII rows by their UTF-8 size and does not skip the next row', async () => {
+    const s = setup(calls(qa(), qa(2)), { compactAt: 4_200 });
+    const response = '契約条件の確認。'.repeat(100);
+    await questions(s.repo, 12, 'd1', {}, { response }, 12);
+    expect(await s.ai.answer(ask('What is outstanding?'))).toMatchObject({ ok: true });
+    const first = result(s, 2);
+    const shown = (first.match(/^Question: /gm) ?? []).length;
+    expect(shown).toBeGreaterThan(0);
+    expect(Buffer.byteLength(first)).toBeLessThan(6_300);
+    expect(first).toContain(response);
+    expect(result(s, 3)).toContain(`Question: Confirm the lock-up ratio (${shown})`);
+  });
 
   it('a Q&A result is the full row, found by any of its fields', async () => {
     const extra = { askedBy: 'Lender counsel', received: '2026-10-01', workstream: 'Legal', priority: 'High',
@@ -419,4 +443,98 @@ describe('the chat stops using tools once the same call has been refused twice',
     expect(s.turns).toHaveLength(4);
     expect(s.turns[3].prompt).not.toContain('with no tool');
   }, 60_000);
+});
+
+it('bounds full requests through 25 turns and can repeat a compacted search', async () => {
+  const compactAt = 40_000;
+  const s = setup((_call, turn) => turn < 25 ? qa(turn === 24 ? 1 : turn) : answer,
+    { compactAt, turns: 25 });
+  await questions(s.repo, 600);
+  expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
+  expect(s.turns).toHaveLength(25);
+  for (const { system, prompt } of s.turns) {
+    expect(Buffer.byteLength((system ?? '') + prompt)).toBeLessThan(compactAt * 3);
+  }
+  const final = s.turns.at(-1)?.prompt;
+  expect(final).toContain('Earlier research index:');
+  expect(final?.slice(final.lastIndexOf('You searched'))).toContain(longText(0).trim());
+}, 60_000);
+
+it.each([{ tool: 'search' }, { text: '' }])('keeps notes separate when the last reply is %j', async (last) => {
+  const s = setup(calls(qa(), { ...last, notes: 'There is still a mismatch.' }), { turns: 2 });
+  await questions(s.repo, 2_500);
+  const result = await s.ai.answer(ask('What is outstanding?'));
+  expect(result).toMatchObject({
+    ok: true, value: { ending: 'ranOut', text: '', notes: 'There is still a mismatch.', sources: [] },
+  });
+});
+
+it.each([{ dealId: 'd1', findingId: 'f_0' }, { dealId: undefined, dealIds: ['d1'] }])(
+  'searches Q&A before documents are indexed for %j',
+  async (scope) => {
+    const docs = { attachedRoom: () => 'Attachments', records: () => [], wanted: async () => [] };
+    const s = setup(calls(qa(), answer), { docs });
+    await questions(s.repo, 2_026, 'd1', {}, {}, 2_026);
+    if ('findingId' in scope) await findings(s.repo, 1);
+    expect(await s.ai.answer({ ...ask('What is outstanding?'), ...scope })).toMatchObject({ ok: true });
+    expect(s.turns).toHaveLength(2);
+    expect(s.turns[1].prompt).toContain(longText(0).trim());
+  },
+);
+
+it.each([false, true])('bounds the account route replay at scale (reported tokens: %s)', async (reported) => {
+  const compactAt = 40_000;
+  const s = setup(calls(), { compactAt, turns: 25 }, true);
+  await questions(s.repo, 2_500);
+  const requests: number[] = [];
+  s.svc.converse = planConversations({
+    model: (tier) => tier,
+    parts: (_files, prompt) => [{ text: prompt }],
+    ask: async ({ instructions, input }) => {
+      const history = input as { content: { text: string }[] }[];
+      const messages = history.flatMap(({ content }) => content.map(({ text }) => text));
+      const tokens = Math.ceil(Buffer.byteLength(String(instructions ?? '') + messages.join('')) / 3);
+      requests.push(tokens);
+      const turn = requests.length;
+      const text = JSON.stringify(turn < 25 ? { ...qa(turn), notes: 'a'.repeat(9_000) } : answer);
+      return { text, ...(reported ? { tokens: tokens + Math.ceil(text.length / 3) } : {}) };
+    },
+  });
+  expect(await s.ai.answer(ask('What is outstanding?'))).toMatchObject({ ok: true });
+  expect(requests).toHaveLength(25);
+  expect(Math.max(...requests)).toBeLessThan(compactAt);
+}, 60_000);
+
+it('does not send a request whose fixed text exceeds the model input limit', async () => {
+  const s = setup(calls(), { compactAt: 30_000 });
+  s.svc.inputLimit = () => 40_000;
+  const result = await s.ai.answer(ask('a'.repeat(120_000)));
+  expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining('40,000 tokens') } });
+  expect(s.svc.calls).toHaveLength(0);
+});
+
+it('retries a summary that names an unshown document', async () => {
+  const unshown = `doc_${'f'.repeat(24)}`;
+  let attempts = 0;
+  const s = setup(calls(qa(), qa(2), qa(3), qa(4)), { compactAt: 40_000 }, false, () => {
+    attempts++;
+    return { summary: attempts === 1 ? `It was in ${unshown}.` : 'The search continues.' };
+  });
+  await questions(s.repo, 2_500);
+  expect(await s.ai.answer(ask('What is outstanding?'))).toMatchObject({ ok: true });
+  expect(attempts).toBeGreaterThan(1);
+  expect(s.turns.at(-1)?.prompt).not.toContain(unshown);
+});
+
+it('returns the original model error when the shortened fresh request is also refused', async () => {
+  let refused = 0;
+  const s = setup((_call, turn) => {
+    if (turn <= 4) return qa(turn);
+    refused++;
+    throw tooLong(`Provider refusal ${refused}`);
+  }, { compactAt: 125_000 });
+  await questions(s.repo, 2_500);
+  const result = await s.ai.answer(ask('What is outstanding?'));
+  expect(result).toMatchObject({ ok: false, error: { cause: expect.stringMatching(/standard.*Provider refusal 2/) } });
+  expect(refused).toBe(2);
 });

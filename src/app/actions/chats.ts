@@ -1,3 +1,4 @@
+import { endingNotice } from '../../domain/answerEnding';
 import type { Page } from '../../domain/page';
 import { z } from 'zod';
 import { samePerson } from '../../domain/names';
@@ -25,10 +26,14 @@ function chatMessage(state: State, message: Message, scope: Scope) {
 
 export function chatReply(state: State, message: Message) {
   const { id, text, model, attached, sources, offer } = message;
+  const notice = endingNotice(message.ending, text);
   const research = message.state === 'pending' ? state.activity.researching[id] : message.research;
   const waitingForSignIn = message.state === 'pending' && state.signin?.out === true;
   return {
     text, state: message.state === 'pending' ? 'answering' as const : message.state,
+    ...(message.ending && message.ending !== 'answered' ? { ending: message.ending } : {}),
+    ...(notice ? { notice } : {}),
+    ...(message.notes ? { notes: message.notes } : {}),
     ...(model ? { model } : {}),
     ...(attached ? { attached } : {}),
     ...(sources ? { sources } : {}),

@@ -1,3 +1,5 @@
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { prepareImport, questionsSheet, suggestMapping } from '../../src/domain/importExport';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { ask } from './conversationFixtures';
 import { applyShownAnswer, shownAnswer } from './shownAnswerFixture';
@@ -17,7 +19,7 @@ import type { SuggestedEntry } from '../../src/domain/suggested';
 import { deal, make } from './conversationsKit';
 import { dealList } from '../backend/dealList';
 import { qid, val } from '../backend/reviewKit';
-import { suggestedCards } from '../../src/app/suggestedQuestion';
+import { proposeQuestion, suggestedCards } from '../../src/app/suggestedQuestion';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -75,7 +77,7 @@ describe('conversations', () => {
       answer: async (i) => {
         given.push(i.thread);
         n++;
-        const opened = [{ dealId: 'd', docId: 'x' }];
+        const opened = [{ dealId: 'd', docId: 'x', listed: true }];
         const thread = {
           id: 'conv_1', model: i.model, tokens: 100 * n, opened, questions: ['q_1'], listedHandles: ['doc_unread'],
         };
@@ -321,4 +323,103 @@ describe('actions the model offers under its answer (#1054)', () => {
     expect(odd.get().threads[convKey(oddScope)][1]).toMatchObject({ text: 'Here it is.', state: 'done' });
     expect(odd.get().threads[convKey(oddScope)][1].offer).toBeUndefined();
   });
+});
+
+it('does not suggest an answer for the question logged from it, including after reload', async () => {
+  const text = 'A rewritten question';
+  const ai = proposing(text);
+  const { store, kv, local } = make({ ai });
+  const dealId = await deal(store);
+  const scope: Scope = { kind: 'deal', dealId };
+  await ask(store, scope, 'What needs a follow-up?');
+  const key = convKey(scope);
+  const answer = store.get().threads[key][1];
+  const input = { dealId, text, answerOrigin: answer.id };
+  const session = createCatalogSession(store);
+  expect(await session.dispatch({ name: 'CreateQuestion', input })).toMatchObject({ ok: true });
+  const [headers, ...rows] = questionsSheet(Object.values(store.get().questions)).map((row) => row.map(String));
+  expect(rows.flat()).not.toContain(answer.id);
+  const imported = prepareImport(rows, suggestMapping(headers));
+  expect((await store.dispatch(ImportQuestions, { dealId, rows: imported.rows })).ok).toBe(true);
+  await proposeQuestion(store, key, dealId, answer, new Set());
+  expect(suggestedCards(store.get(), key).cards.has(answer.id)).toBe(false);
+
+  const { store: reloaded } = make({ ai, kv, local });
+  await reloaded.boot();
+  await reloaded.loadDeal(dealId);
+  expect(Object.values(reloaded.get().questions)).toMatchObject([{ text, answerOrigin: answer.id }]);
+  await proposeQuestion(reloaded, key, dealId, answer, new Set());
+  expect(suggestedCards(reloaded.get(), key).cards.has(answer.id)).toBe(false);
+});
+
+it('carries an unfinished reply\'s research notes, labelled, into the next question\'s history', async () => {
+  const histories: { role: string; text: string }[][] = [];
+  let calls = 0;
+  const ai: Partial<AiService> = {
+    answer: async (input) => {
+      histories.push(input.history);
+      return ok(calls++ === 0
+        ? { ending: 'ranOut', sources: [], text: '', notes: 'One question remains.' }
+        : { sources: [], text: 'Done.' });
+    },
+  };
+  const { store } = make({ ai });
+  const dealId = await deal(store);
+  const session = createCatalogSession(store);
+  await session.dispatch({ name: 'Chat', input: { dealId, message: 'Find the evidence.' } });
+  const key = Object.keys(store.get().threads)[0];
+  await session.dispatch({ name: 'Chat', input: { dealId, chat: key, message: 'Continue.' } });
+  const earlier = histories[1].find((m) => m.role === 'ai');
+  expect(earlier?.text).toContain('One question remains.');
+  expect(earlier?.text).toContain('Research notes');
+});
+
+it('returns an unfinished reply with a separate notice and notes from ask and chats after reload', async () => {
+  const ai: Partial<AiService> = {
+    answer: async () => ok({ ending: 'ranOut', sources: [], text: '', notes: 'One question remains.' }),
+  };
+  const { store, kv, local } = make({ ai });
+  const dealId = await deal(store);
+  const session = createCatalogSession(store);
+  const expected = {
+    ending: 'ranOut', notice: 'Stopped before an answer: ran out of turns',
+    text: '', notes: 'One question remains.', sources: [],
+  };
+  const reply = await session.dispatch({ name: 'Chat', input: { dealId, message: 'Find the evidence.' } });
+  expect(reply).toMatchObject({ ok: true, value: { data: expected } });
+  const key = Object.keys(store.get().threads)[0];
+  const { store: reloaded } = make({ ai, kv, local });
+  await reloaded.boot();
+  const transcript = await createCatalogSession(reloaded).dispatch({
+    name: 'Chats', input: { deal: dealId, chat: key },
+  });
+  expect(transcript).toMatchObject({ ok: true, value: { data: { messages: [{ role: 'me' }, expected] } } });
+});
+
+it('rejects a question carrying a chat answer from another deal', async () => {
+  const { store } = make({ ai: proposing('A follow-up question') });
+  const original = await deal(store, 'Kestrel');
+  const dealId = await deal(store, 'Osprey');
+  const scope: Scope = { kind: 'deal', dealId: original };
+  await ask(store, scope, 'What needs a follow-up?');
+  const answerOrigin = store.get().threads[convKey(scope)][1].id;
+  const session = createCatalogSession(store);
+  const result = await session.dispatch({
+    name: 'CreateQuestion', input: { dealId, text: 'A follow-up question', answerOrigin },
+  });
+  expect(result).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  expect(Object.values(store.get().questions)).toEqual([]);
+});
+
+it('does not store an ending for an ordinary answer', async () => {
+  const ai: Partial<AiService> = {
+    answer: async () => ok({ ending: 'answered', sources: [], text: 'An ordinary answer.' }),
+  };
+  const { store } = make({ ai });
+  const dealId = await deal(store);
+  const scope: Scope = { kind: 'deal', dealId };
+  await ask(store, scope, 'What did you find?');
+  const answer = store.get().threads[convKey(scope)][1];
+  expect(answer.text).toBe('An ordinary answer.');
+  expect(answer).not.toHaveProperty('ending');
 });

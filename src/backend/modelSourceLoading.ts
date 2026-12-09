@@ -36,8 +36,7 @@ export function modelSourceLoading(o: Pick<AiOptions, 'docs' | 'keeper'>, keptFa
 }
 
 /** Use only this PC's standing sightings when ranking, without locating every candidate (#417). */
-export function sightedRecords(docs: AiDocs, dealId: string) {
-  const records = docs.records(dealId);
+export function sightedRecords(docs: AiDocs, dealId: string, records = docs.records(dealId)) {
   const sighted = docs.sightedForModel?.(dealId, records.map(({ docId }) => docId));
   return sighted ? records.filter(({ docId }) => sighted.has(docId)) : records;
 }

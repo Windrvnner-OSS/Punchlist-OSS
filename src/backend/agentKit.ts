@@ -61,14 +61,14 @@ export type TalkAsk = Ask & {
 };
 /** what a turn of a kept conversation gives back */
 export type Talked = {
-  reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[];
+  reply: Record<string, unknown> | null; conversation: string; tokens?: number; extraTokens?: number; calls?: string[];
   /** why `reply` is null: the model's reply, refused or not JSON */
   unread?: Error;
 };
 /** the documents in a folder a person named, as `folder` finds them; `asked` is the name it was found by (#1678) */
 export type FolderFound = { folders: string[]; docs: DealDoc[]; near: string[]; asked?: string };
 /** what the search helper read: its reply and the documents it gave the model */
-export type Looked = Result<{ reply: Record<string, unknown>; sent: Sent[] }>;
+export type Looked = Result<{ reply: Record<string, unknown>; sent: Sent[]; comparisonNotices?: string[] }>;
 type FindingRecord = { id: string; title: string; body: string[]; status: string };
 /** a question of the Q&A log as the store holds it (qaRow.ts) */
 export type QuestionRecord = QaRecord;
@@ -76,6 +76,9 @@ export type QuestionRecord = QaRecord;
 /** what the agent needs of the AI runners (ai.ts), which make it */
 export interface AgentKit {
   models(): Promise<{ fast: string }>;
+  inputLimit?(model: string): number;
+  summaryTier?(): Promise<{ model: string; limit: number }>;
+  inlineTextBytes?(files: readonly string[]): number;
   /**
    * ask and read one JSON object, repairing it once if need be; null when it cannot be read. Throws when the service
    * fails.
@@ -110,8 +113,10 @@ export interface AgentKit {
    */
   send(
     sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: (doc: DealDoc) => string, model: string,
+    chatEvidence?: boolean,
   ):
-    Promise<{ files: string[]; preparation?: Preparation; listing: string; got: Sent[]; listedHandles?: string[] }>;
+    Promise<{ files: string[]; preparation?: Preparation; listing: string; got: Sent[];
+      listedHandles?: string[]; comparisonNotices?: string[] }>;
   /** keep the citations that can be stood behind, renumbering the markers in the text */
   fit(
     text: string,
@@ -129,6 +134,8 @@ export interface AgentKit {
   recordMeaning?: ReturnType<typeof meaningRecords>;
   /** Only the Q&A search tool may be used for the filtered gap check. */
   gapSearch?: boolean;
+  /** Non-chat consumers require a completed search answer. */
+  requireSearchAnswer?: boolean;
   recordWords?: ReturnType<typeof recordWordCounts>;
   questions(dealId: string): Promise<QuestionRecord[] | null>;
   dealName(dealId: string): Promise<string>;
@@ -206,6 +213,6 @@ export interface AgentQuestion {
   pasted?: string[];
 }
 /** an answer being worked on: its steps so far, when it started, and whether the person has stopped it */
-export type Run = { steps: ResearchStep[]; t0: number; stopped: boolean };
+export type Run = { steps: ResearchStep[]; t0: number; stopped: boolean; toolStop: AbortController };
 /** the error code a service or the agent's own tools threw with, if any */
 export const codeOf = (error: unknown) => (error as { code?: string })?.code;

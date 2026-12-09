@@ -1,0 +1,24 @@
+import { asData } from './documentData';
+import { missingCleanDraft } from './agentBatches';
+import type { DealDoc, Sent } from './agentKit';
+import type { DocRecord } from './documents';
+
+/**
+ * The documents of one deal that chat sends: those the store holds, less a comparison paired with an unavailable
+ * clean draft, which is withheld and named in `comparisonNotices` (#1430).
+ */
+export function chatAttachments(
+  mine: Sent[], ids: Record<string, string>, pairs: ReadonlyMap<string, string | null | false>,
+  retryPath: (doc: DealDoc) => string, records: Map<string, DocRecord>, comparisonNotices: string[],
+): Sent[] {
+  return mine.filter((doc) => {
+    if (!ids[doc.rec.docId]) return false;
+    const clean = pairs.get(doc.rec.docId);
+    if (!missingCleanDraft(clean, (id) => !!ids[id])) return true;
+    const record = records.get(clean);
+    const name = retryPath(doc);
+    const draft = record ? retryPath({ dealId: doc.dealId, rec: record }) : clean;
+    comparisonNotices.push(`Comparison not read:\n${asData(name)}\nUnavailable clean draft:\n${asData(draft)}`);
+    return false;
+  });
+}

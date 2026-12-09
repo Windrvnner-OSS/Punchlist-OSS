@@ -142,6 +142,7 @@ type SetupMore = Partial<AiOptions> & {
   notes?: AiDocs['notes'];
   deckComments?: AiDocs['deckComments'];
   pageText?: AiDocs['pageText'];
+  wanted?: AiDocs['wanted'];
   talks?: boolean;
 };
 /** The AI under test on the stand-in ports: its repository, the traces it announces, and a counter for new ids. */
@@ -174,7 +175,7 @@ function nodeAiFor({ svc, docs, keeper, usage, options }: {
 
 function docsFor(
   recs: Record<string, DocRecord[]>,
-  { describes, wordIndex, changes, notes, deckComments, pageText, clock: now }: SetupMore,
+  { describes, wordIndex, changes, notes, deckComments, pageText, wanted, clock: now }: SetupMore,
 ): AiDocs {
   const docs: AiDocs = {
     ...(wordIndex ? { wordIndex } : {}),
@@ -183,10 +184,10 @@ function docsFor(
     ...(deckComments ? { deckComments } : {}),
     attachedRoom: () => 'Attachments',
     records: (d) => recs[d] ?? [],
-    wanted: async (d, ids) =>
+    wanted: wanted ?? (async (d, ids) =>
       (recs[d] ?? [])
         .filter((r) => ids.includes(r.docId))
-        .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
+        .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
   };
   if (pageText) docs.pageText = pageText;
 
@@ -270,7 +271,9 @@ export function setup(
   // Most tests use a service that keeps no conversations.
   if (!talks) (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs = docsFor(recs, { describes, wordIndex, changes, notes, deckComments, pageText, clock: more.clock });
+  const docs = docsFor(recs, {
+    describes, wordIndex, changes, notes, deckComments, pageText, wanted: more.wanted, clock: more.clock,
+  });
   const { ai, repo, trace, announced } = nodeAiFor({ svc, docs, keeper, usage, options });
   return {
     ai, svc, calls, turns, agentCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls,

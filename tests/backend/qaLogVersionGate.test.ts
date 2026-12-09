@@ -3,7 +3,7 @@
 // drop the ID, and this build would then refuse to read the deal. The schema gate keeps it off those deals only.
 import { describe, it, expect, vi } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
-import { schemaOf } from '../../src/domain/model';
+import { QUESTION_ANSWER_ORIGIN_SCHEMA, schemaOf } from '../../src/domain/model';
 
 const build = vi.hoisted(() => ({ schema: 4 }));
 vi.mock('../../src/domain/model', async (original) => ({
@@ -53,4 +53,27 @@ describe('the Q&A log update ID schema gate (#1739)', () => {
     const edit = await older.transaction({ writes: [write(deal([{ questionId: 'q_1', last: { at: stamp } }]), 1)] });
     expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer });
   });
+});
+
+it('keeps an older build from rewriting a question with chat answer provenance', async () => {
+  const shared = new Memory();
+  const question = { id: 'q_1', dealId: 'd1', text: 'When does the permit expire?', answerOrigin: 'answer_1' };
+  const write = (data: typeof question | Omit<typeof question, 'answerOrigin'>, expectedRev: number | null) =>
+    ({ kind: 'question' as const, id: data.id, data, expectedRev });
+  build.schema = QUESTION_ANSWER_ORIGIN_SCHEMA;
+  try {
+    const writer = repository(shared, 'new');
+    expect((await writer.transaction({ writes: [write(question, null)] })).ok).toBe(true);
+    build.schema = QUESTION_ANSWER_ORIGIN_SCHEMA - 1;
+    const older = repository(shared, 'old');
+    await older.sync();
+    const kept = await older.get('question', question.id);
+    expect(kept).toMatchObject({ ok: true, value: { envelope: { schema: QUESTION_ANSWER_ORIGIN_SCHEMA } } });
+    const edit = await older.transaction({
+      writes: [write({ id: question.id, dealId: question.dealId, text: 'Has the permit expired?' }, 1)],
+    });
+    expect(edit).toMatchObject({ ok: false, error: { kind: 'rejected', message: newer } });
+  } finally {
+    build.schema = 4;
+  }
 });

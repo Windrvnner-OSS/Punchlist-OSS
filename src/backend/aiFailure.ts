@@ -80,6 +80,13 @@ export function rejectedReply(model: string, reply: string | undefined, said: bo
   return namedFailure(error, model) as Error;
 }
 
+export function emptyReply(model: string): Error {
+  return Object.assign(rejectedReply(model, undefined, true, 'It was empty.'), { emptyReply: true });
+}
+
+export const isEmptyReply = (error: unknown): boolean =>
+  (error as { emptyReply?: boolean } | null | undefined)?.emptyReply === true;
+
 /** A reply that is not the JSON asked for, even after repair: tagged with the model, holding the text as it came. */
 export function unreadReply(model: string, reply?: string): Error {
   const held = reply === undefined ? {} : { reply };

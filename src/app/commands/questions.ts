@@ -12,6 +12,7 @@ import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { AskOrigin, linksForAsk } from '../askSubmission';
 import { changedElsewhere } from '../changedElsewhere';
 import { repeatedId } from '../repeatedIds';
+import { dealIdOf, scopeOfKey } from '../conversationScope';
 
 const Field = z.enum(['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded'])
   .describe('Which field of the question to change');
@@ -29,6 +30,14 @@ const onChecklist = (state: State, dealId: string, id: string): boolean => {
   const rows = state.checklists[dealId]; return Array.isArray(rows) && rows.some((r) => r.id === id);
 };
 
+function hasDealAnswer(state: State, dealId: string, answerId: string): boolean {
+  return Object.entries(state.threads).some(([key, messages]) => {
+    const scope = scopeOfKey(key);
+    return scope && dealIdOf(scope) === dealId
+      && messages.some((message) => message.id === answerId && message.role === 'ai' && message.state === 'done');
+  });
+}
+
 const createQuestionInput = z.object({
   dealId: DealId,
   text: z.string().default('').describe('The question as asked'),
@@ -37,6 +46,7 @@ const createQuestionInput = z.object({
   received: YMDorBlank.default('').describe('The date it was received, as YYYY-MM-DD, or blank'),
   linkedFinding: FindingId.optional().describe('The finding the question is about'),
   linkedItem: z.string().min(1).optional().describe('The id of the checklist item the question is for'),
+  answerOrigin: z.string().min(1).optional().describe('The answer message id from ask or chats'),
   askOrigin: AskOrigin.optional().describe('Where the question is asked from; its links are worked out from it'),
 });
 
@@ -55,6 +65,10 @@ export const CreateQuestion = define({
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
     if (!d) return fail(notFound('Deal not found', input.dealId));
+    const origin = input.answerOrigin;
+    if (origin && !hasDealAnswer(state, d.id, origin)) {
+      return fail(notFound('Chat answer not found', origin));
+    }
     const links = input.askOrigin ? linksForAsk(state, d.id, input.askOrigin) : ok(input);
     if (!links.ok) return links;
     const { linkedFinding, linkedItem, workstream } = links.value;
@@ -67,6 +81,7 @@ export const CreateQuestion = define({
     const id = ctx.ids.next('q');
     const q = Question.parse({
       linkedFinding,
+      ...(origin ? { answerOrigin: origin } : {}),
       ...(linkedItem ? { linkedItem: { id: linkedItem } } : {}),
       id, dealId: d.id, rev: 0, createdAt: ctx.at, updatedAt: ctx.at,
       n: nextQuestionNumber(state, d.id), text: input.text, workstream,

@@ -112,8 +112,13 @@ it('keeps a deep-check finding unchecked when the only document disappears on re
   }
 });
 
-it('does not send a folder batch again if its only evidence disappears on retry', async () => {
-  const { root, room, records: [record] } = roomAtScale(['Permits/Permit.pdf']);
+it.each([
+  { remaining: 0, calls: 1 },
+  { remaining: 1, calls: 2 },
+])('counts only $remaining accessible files when a folder batch loses evidence on retry', async (scenario) => {
+  const { remaining, calls } = scenario;
+  const names = ['Permits/Permit.pdf', 'Permits/Other.pdf'];
+  const { root, room, records: [record, other] } = roomAtScale(names, remaining + 1);
   let batches = 0;
   let turns = 0;
   let returnedToAgent = '';
@@ -123,7 +128,10 @@ it('does not send a folder batch again if its only evidence disappears on retry'
         fs.unlinkSync(path.join(room, record.rel));
         return '';
       }
-      return '{"text":"The permit was checked.","sources":[]}';
+      return JSON.stringify({
+        text: 'The remaining permit was checked. [1]',
+        sources: [{ doc: other?.docId, page: 1, quote: 'Contract 1' }],
+      });
     }
     if (!system?.includes('You work in turns')) return '{}';
     if (++turns === 1) return '{"tool":"folder","folder":"Permits","lookFor":"permit expiry"}';
@@ -135,9 +143,9 @@ it('does not send a folder batch again if its only evidence disappears on retry'
   const ai = nodeAi({ docs, keeper, service: svc, repo: memRepo(), turns: 2, retry: { sleep: async () => {} } });
   try {
     const result = val(await ai.answer({ dealId: 'd1', message: 'Check the permits', history: [], model: 'standard' }));
-    expect(batches).toBe(1);
+    expect(batches).toBe(calls);
     expect(returnedToAgent).toContain("Permit.pdf left this PC's copy");
-    expect(result.research?.read?.docs ?? 0).toBe(0);
+    expect(result.research?.read?.docs ?? 0).toBe(remaining);
   } finally {
     await ai.close();
   }
@@ -329,3 +337,58 @@ it.each(['before listing', 'during annotations'])(
     }
   },
 );
+
+it('does not reassess a finding on a partial batch when a document goes missing at dispatch', async () => {
+  const { root, room, records: [here, lost] } = roomAtScale(['Agreement.pdf', 'Amendment.pdf'], 2);
+  const svc = new StandInService(({ prompt }) => {
+    if (!prompt.includes('Title: Contract terms differ')) return '{}';
+    return JSON.stringify({
+      body: ['The original agreement still applies. [1]'],
+      sources: [{ doc: here.docId, page: 1, quote: 'Contract 0' }],
+    });
+  });
+  const { docs, keeper } = pc(root, 'office', svc);
+  const confirm = docs.confirmPresent;
+  let removed = false;
+  docs.confirmPresent = (dealId, ids) => {
+    if (!removed && ids.includes(here.docId) && ids.includes(lost.docId)) {
+      fs.unlinkSync(path.join(room, lost.rel));
+      removed = true;
+    }
+    return confirm(dealId, ids);
+  };
+  const repo = memRepo();
+  await deal(repo);
+  await finding(repo, 'f_1', 'Contract terms differ', {
+    sources: [here, lost].map(({ docId, name }) => ({ docId, doc: name, loc: 'p. 1' })),
+  });
+  const ai = nodeAi({ docs, keeper, service: svc, repo });
+  try {
+    expect(await ai.reassess({ dealId: 'd1', findingId: 'f_1' })).toMatchObject({
+      ok: false, error: { cause: expect.stringContaining("Amendment.pdf left this PC's copy") },
+    });
+  } finally {
+    await ai.close();
+  }
+});
+
+it('does not dispatch an attachment read if its only source disappeared before upload', async () => {
+  const { root, room, records: [record] } = roomAtScale(['Agreement.pdf'], 1);
+  fs.unlinkSync(path.join(room, record.rel));
+  const svc = new StandInService(() => '{"text":"The agreement was reviewed.","sources":[]}');
+  (svc as { converse?: unknown }).converse = undefined;
+  const { docs, keeper } = pc(root, 'office', svc);
+  const ai = nodeAi({ docs, keeper, service: svc, repo: memRepo(), turns: 1 });
+  try {
+    const result = await ai.answer({
+      dealId: 'd1', message: 'Review this agreement', history: [], model: 'standard',
+      attachments: [{ doc: record.name, docId: record.docId }],
+    });
+    expect(result).toMatchObject({
+      ok: false, error: { cause: expect.stringContaining("Agreement.pdf left this PC's copy") },
+    });
+    expect(svc.calls.filter(({ system }) => system?.includes('You work in turns'))).toEqual([]);
+  } finally {
+    await ai.close();
+  }
+});

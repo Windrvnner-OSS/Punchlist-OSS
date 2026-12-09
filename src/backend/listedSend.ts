@@ -13,7 +13,8 @@ export function createListedSend<Result extends Awaited<ReturnType<Send>>>(
   { records, where, send, docHandle }: ListingDependencies<Result>,
 ) {
   return async function sendForDeals(
-    sent: Sent[], spansDeals: boolean, share: ChangeShare, model: string, deals = sent.map((doc) => doc.dealId),
+    sent: Sent[], spansDeals: boolean, share: ChangeShare, model: string,
+    deals = sent.map((doc) => doc.dealId), chatEvidence = false,
   ) {
     const listedHandles: string[] = [];
     const listed = listedDocumentPath(
@@ -25,7 +26,8 @@ export function createListedSend<Result extends Awaited<ReturnType<Send>>>(
         return handle;
       },
     );
-    const result = await send(sent, spansDeals, share, (doc) => listed(where(doc.rec, doc.dealId), doc), model);
+    const result = await send(sent, spansDeals, share, (doc) => listed(where(doc.rec, doc.dealId), doc),
+      model, chatEvidence);
     return { ...result, listedHandles: [...new Set([...listedHandles, ...(result.listedHandles ?? [])])] };
   };
 }
