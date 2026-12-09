@@ -63,9 +63,9 @@ function modelReply(echo = false, grouped = false, move = () => false) {
   };
 }
 
-async function seed(repo: ReturnType<typeof memRepo>) {
+async function seed(repo: ReturnType<typeof memRepo>, count = allFindings) {
   await deal(repo);
-  const records = Array.from({ length: allFindings }, (_, index) => ({
+  const records = Array.from({ length: count }, (_, index) => ({
     ...findings[index % findings.length], dealId: 'd1', sources,
     title: `${findingTitle(index)} (${findings[index % findings.length].title})`,
     id: `f_01HZZZZZZZZZZZZZZZZZZZ${String(index).padStart(4, '0')}`,
@@ -228,4 +228,23 @@ it('keeps a write-up whose only citation is an absence marker', async () => {
   expect(val(await fixture.ai.memo('d1')).risks).toEqual([
     { title: data.title, findings: [id], body: [paragraph], sources: [] },
   ]);
+});
+
+it('writes a key risk up again when a document its findings cite has changed', async () => {
+  const cited = { ...FA };
+  const run = setup(modelReply(), { d1: [cited] });
+  await seed(run.repo, highRisks);
+  val(await run.ai.memo('d1'));
+  const firstWriteUps = run.calls.filter(isWriteUp).length;
+  expect(firstWriteUps).toBeGreaterThan(0);
+
+  run.calls.length = 0;
+  val(await run.ai.memo('d1'));
+  expect(run.calls.filter(isWriteUp)).toHaveLength(0);
+
+  cited.hash = 'changed-document-hash';
+  run.calls.length = 0;
+  val(await run.ai.memo('d1'));
+  expect(run.calls.filter(isWriteUp)).toHaveLength(firstWriteUps);
+  expect(run.calls.filter(isGroup)).toHaveLength(0);
 });
