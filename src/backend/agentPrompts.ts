@@ -36,7 +36,7 @@ const FOLDER_WHEN = 'Have every document in a folder read, the most important fi
   + 'review a folder, or when the answer needs all of a folder rather than a few documents from it.';
 const FOLDER_NAMED = 'Name the folder as it is named in the data room, or as the question names it.';
 const BRIEF_HELP = 'Have the deal\'s open findings summed up in two short paragraphs: what matters most and why. '
-  + 'Use it when you are asked to catch up on a deal or for an overview of where it stands.';
+  + 'Use it when you are asked to catch up on a deal or for an overview of where it stands. Ask for any page.';
 const ADD_HELP = 'Add the questions the person pasted into this conversation to this deal\'s Q&A log. Pass them as '
   + '"questions", a list of texts, each copied exactly as the person wrote it, with the same spelling, spacing, '
   + 'punctuation and numbering: a text you changed is refused. Send about a hundred at a time until every question of '
@@ -59,7 +59,7 @@ export const inlineTools = (width: number, adding = false) => [
   `  ${readHelp(width)}`,
   '{"tool": "folder", "folder": "Permits", "lookFor": "what to look for in it", "notes": "…"}',
   `  ${FOLDER_WHEN} ${FOLDER_NAMED} ${FOLDER_RESULT} add "all": true once they have.`,
-  '{"tool": "brief", "notes": "…"}',
+  '{"tool": "brief", "page": 1, "notes": "…"}',
   `  ${BRIEF_HELP}`,
   ...(adding ? [
     '{"tool": "add_questions", "questions": ["a question, exactly as the person wrote it"], "notes": "…"}',
@@ -165,7 +165,10 @@ export const toolSpecs = (width: number, adding = false): ToolSpec[] => [
   {
     name: 'brief',
     description: BRIEF_HELP,
-    parameters: { type: 'object', properties: { notes } },
+    parameters: {
+      type: 'object',
+      properties: { notes, page: { type: 'integer', minimum: 1, description: 'Page number, starting at 1.' } },
+    },
   },
   ...(adding ? [ADD_QUESTIONS_SPEC] : []),
   {

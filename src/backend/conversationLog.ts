@@ -38,7 +38,7 @@ interface ConversationLogOptions {
 }
 
 export interface LineHeader {
-  v: 1;
+  v: 1 | 2;
   pc: string;
   seq: number;
   at: string;
@@ -54,18 +54,24 @@ const later = (a: LineHeader, b: LineHeader) =>
 
 function parseLine(raw: string): Line | null {
   const line = JSON.parse(raw);
-  if (!line || line.v !== 1 || typeof line.pc !== 'string' || !Number.isInteger(line.seq)
+  if (!line || (line.v !== 1 && line.v !== 2) || typeof line.pc !== 'string' || !Number.isInteger(line.seq)
       || typeof line.at !== 'string' || typeof line.by !== 'string' || typeof line.key !== 'string') return null;
   if ('s' in line) {
     const entry = decodeSuggested(line.s);
-    if (!entry || 'm' in line || (line.copy !== undefined && line.copy !== true)) return null;
+    if (line.v !== 1 || !entry || 'm' in line || (line.copy !== undefined && line.copy !== true)) return null;
     return { ...line, s: entry };
   }
   const message = line.m;
   if (!message || typeof message.id !== 'string' || typeof message.text !== 'string'
       || (message.role !== 'me' && message.role !== 'ai')
       || (message.state !== 'done' && message.state !== 'failed')) return null;
+  if (line.v !== messageVersion(message)) return null;
   return line;
+}
+
+/** Older readers must not treat unfinished replies or the new thread layout as ordinary messages. */
+function messageVersion(message: KeptMessage): 1 | 2 {
+  return message.ending !== undefined || message.thread !== undefined ? 2 : 1;
 }
 
 function parse(text: string): Line[] {
@@ -292,7 +298,8 @@ function logWriter(o: ConversationLogOptions, position: Position, log: ReturnTyp
       if (!payloads.length) return ok(undefined);
       const at = clock();
       const out = payloads.map((payload): Line => ({
-        v: 1, pc: o.installId, seq: ++position.seq, at, by, key, ...payload,
+        v: 'm' in payload ? messageVersion(payload.m) : 1,
+        pc: o.installId, seq: ++position.seq, at, by, key, ...payload,
       }));
       const text = out.map((line) => JSON.stringify(line)).join('\n') + '\n';
       const size = o.local.size(own());

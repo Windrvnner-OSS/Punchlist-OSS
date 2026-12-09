@@ -3,6 +3,8 @@
  * a page of documents read by the search helper on the fast model, and the deal's findings and Q&A log, the records
  * the app holds, with no model call.
  */
+import { noted } from '../ports/errorNotes';
+import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { int, prose } from './lenient';
 import { asData } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
@@ -31,7 +33,14 @@ export type What = keyof typeof LABEL;
 /** `shown`: how many of the kinds searched listed something, counted as their result is put together */
 interface Asked { what: What; page: number; words: Set<string>; query: string; shown: number }
 /** what one search found, as it is put together: for the main session, for the step's result, and for the step */
-interface Report { out: string[]; said: string[]; found: { where: string; quote: string }[] }
+interface Report {
+  out: string[];
+  said: string[];
+  found: { where: string; quote: string }[];
+  questions: string[];
+}
+
+const emptyReport = (): Report => ({ out: [], said: [], found: [], questions: [] });
 /** the records of each deal, with the deal's name when there are several; `missed` the deals that could not be read */
 type DealRecord = { deal: string; dealId: string };
 type Gathered<T> = { all: (T & DealRecord)[]; missed: string[] };
@@ -53,19 +62,66 @@ export async function search(run: AgentRun, what: What, query: string, page = 1)
   run.searched.add(key);
   const onPage = page > 1 ? ` · page ${page}` : '';
   const step = run.step({ kind: 'search', text: `Searched ${LABEL[what]} for ${quoted(query)}${onPage}` });
-  const report: Report = { out: [], said: [], found: [] };
+  const report = emptyReport();
   const asked: Asked = { what, page, query, words: queryWords(run, query), shown: 0 };
-  if (what === 'documents' || what === 'all') await searchDocuments(run, asked, query, report);
-  if (what === 'findings' || what === 'all') await searchFindings(run, asked, report);
-  if (what === 'qa' || what === 'all') await searchQuestions(run, asked, report);
+  await searchKinds(run, asked, report).catch((error: unknown) => {
+    if (!stoppedBy(run, error)) throw error;
+    noted(error, 'stopping search research');
+    report.out.push(STOPPED_TOOL);
+    report.said.push(STOPPED_TOOL);
+  });
+  for (const id of report.questions) run.questionsShown.add(id);
   const found = report.found.length ? { found: report.found } : {};
   const noSuchPage = page > 1 && asked.shown === 0;
   Object.assign(step, { result: report.said.join(' · '), done: !noSuchPage || !run.kit.gapSearch }, found);
   const searched = noSuchPage ? `\n${asData(query)}\n` : quoted(query);
   const result = `You searched ${LABEL[what]} for ${searched}.\n${report.out.join('\n')}`;
-  if (!noSuchPage) return result;
+  if (!noSuchPage) {
+    run.rerunResult = () => { run.searched.delete(key); };
+    return result;
+  }
   run.searched.delete(key);   // a declined call is not "made already": asked again, it is declined again
   return run.refuse(result);
+}
+
+const searchKind = {
+  documents: searchDocuments,
+  findings: searchFindings,
+  qa: searchQuestions,
+};
+
+async function searchKinds(run: AgentRun, asked: Asked, report: Report): Promise<void> {
+  if (asked.what !== 'all') return searchKind[asked.what](run, asked, report);
+  await searchAll(run, asked, report);
+}
+
+/** Keep each kind's page intact so a deferred page can be requested by the same number. */
+async function searchAll(run: AgentRun, asked: Asked, report: Report): Promise<void> {
+  const kinds = ['documents', 'findings', 'qa'] as const;
+  const header = `You searched ${LABEL.all} for ${quoted(asked.query)}.`;
+  const pages = kinds.map((kind) => `Ask for page ${asked.page} of "${kind}" to see its results.`);
+  for (const [index, kind] of kinds.entries()) {
+    const section = emptyReport();
+    const page = { ...asked, shown: 0 };
+    try {
+      await searchKind[kind](run, page, section);
+    } finally {
+      const text = section.out.join('\n');
+      const candidate = pages.map((previous, slot) => slot === index ? text : previous);
+      if (Buffer.byteLength([header, ...candidate].join('\n')) <= run.pages.chars) {
+        pages[index] = text;
+        report.found.push(...section.found);
+        report.questions.push(...section.questions);
+      }
+      asked.shown += page.shown;
+      report.out.push(pages[index]);
+      report.said.push(...section.said);
+    }
+  }
+}
+
+function unreachableRead(error: Extract<Failure, { kind: 'unreachable' }>): Error {
+  return Object.assign(resultError(error), { stopCut: error.reason === 'stopped' });
 }
 
 /** the query's words as each deal's documents are searched by them: its short names given their long form too */
@@ -76,7 +132,7 @@ function queryWords(run: AgentRun, query: string): Set<string> {
 }
 
 function documentReadError(report: Report, error: Failure): void {
-  if (error.kind === 'unreachable') throw resultError(error);
+  if (error.kind === 'unreachable') throw unreachableRead(error);
   report.out.push(`Documents: ${error.message}.`);
   report.said.push(error.message);
 }
@@ -93,8 +149,9 @@ function reportMeaning(report: Report, meaning: ChatDocumentRanking['meaning'], 
 }
 
 /** A page of the shared document ranking, read by the search helper. */
-async function searchDocuments(run: AgentRun, asked: Asked, query: string, report: Report): Promise<void> {
+async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Promise<void> {
   const { kit, question } = run;
+  const { query } = asked;
   const ranked = await kit.ranking(question.deals, query);
   if (!ranked.ok) {
     documentReadError(report, ranked.error);
@@ -117,7 +174,8 @@ async function searchDocuments(run: AgentRun, asked: Asked, query: string, repor
     documentReadError(report, looked.error);
     return;
   }
-  const { reply, sent } = looked.value;
+  const { reply, sent, comparisonNotices } = looked.value;
+  if (comparisonNotices?.length) report.out.push(...comparisonNotices);
   const { text, sources } = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], sent, true);
   // what the helper opened was read by a model: it may be cited
   for (const s of sent) run.open(s.dealId, s.rec);
@@ -191,7 +249,7 @@ async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Pro
     : noneFound('Q&A', 'no question answers to these words', missed.length, deals.length);
   report.out.push(listing + await unread(run, 'Questions', missed));
   for (const x of shown.items) {
-    run.questionsShown.add(x.id);
+    report.questions.push(x.id);
     const where = `Q${x.n}${x.response?.trim() ? ' · response received' : ''}`;
     report.found.push({ where, quote: shorten(oneLine(x.response?.trim() || x.text || ''), 160) });
   }
@@ -270,7 +328,7 @@ function noPage<T>(heading: string, kind: What, asked: Asked, shown: Page<T>): s
  * The brief is one model call, which is not made again while the deal's findings are unchanged (ai.ts dealBrief). A
  * deal whose findings cannot be read just now is named as such, as a search of findings does, never taken for empty.
  */
-export async function catchUp(run: AgentRun): Promise<string> {
+export async function catchUp(run: AgentRun, page = 1): Promise<string> {
   const { kit, question } = run;
   const step = run.step({ kind: 'search', text: 'Caught up on the open findings' });
   const multi = question.deals.length > 1;
@@ -278,30 +336,52 @@ export async function catchUp(run: AgentRun): Promise<string> {
   const said: string[] = [];
   for (const dealId of question.deals) {
     const heading = multi ? `${await kit.dealName(dealId)}:` : '';
-    // stopped by the person: no further deal is briefed (decisions: Stop answers from what was found)
-    const { text, result } = run.progress.stopped
-      ? { text: 'not briefed, since the person stopped the research.', result: 'stopped' }
-      : await briefOf(run, dealId);
-    parts.push(heading ? `${heading}\n${text}` : text);
+    const { paragraphs, result, fence } = await catchUpDeal(run, dealId);
+    const chunk = paragraphs.join('\n');
+    const texts = Buffer.byteLength(chunk) <= run.pages.chars ? [chunk] : paragraphs;
+    for (const text of texts) {
+      const excerpt = fence ? asData(text) : text;
+      parts.push(heading ? `${heading}\n${excerpt}` : excerpt);
+    }
     said.push(heading ? `${heading} ${result}` : result);
   }
   Object.assign(step, { result: said.join(' · '), done: true });
-  return `The catch-up on the open findings:\n${parts.join('\n\n')}`;
+  const shown = pageOfList(parts, page, run.pages.searchPage, run.pages.chars, (text) => `${text}\n`);
+  const heading = 'The catch-up on the open findings:';
+  if (!shown.items.length) return run.refuse(`${heading} There is no page ${page}.`);
+  const pages = shown.pages > 1 ? ` Page ${page} of ${shown.pages}.` : '';
+  return `${heading}${pages}\n${shown.items.join('\n\n')}`;
+}
+
+type Brief = { paragraphs: string[]; result: string; fence?: true };
+
+async function catchUpDeal(run: AgentRun, dealId: string): Promise<Brief> {
+  if (run.progress.stopped) {
+    return { paragraphs: ['not briefed, since the person stopped the research.'], result: 'stopped' };
+  }
+  try {
+    return await briefOf(run, dealId);
+  } catch (error) {
+    if (!stoppedBy(run, error)) throw error;
+    noted(error, 'stopping a brief');
+    return { paragraphs: [STOPPED_TOOL], result: 'stopped' };
+  }
 }
 
 /** one deal's brief, for the main session (`text`) and for the step (`result`); throws when the service is down */
-async function briefOf(run: AgentRun, dealId: string): Promise<{ text: string; result: string }> {
+async function briefOf(run: AgentRun, dealId: string): Promise<Brief> {
   if (!await run.kit.findings(dealId)) {
-    return { text: 'its findings could not be read just now.', result: 'findings could not be read' };
+    return { paragraphs: ['its findings could not be read just now.'], result: 'findings could not be read' };
   }
   const brief = await run.kit.brief(dealId);
   if (brief.ok) {
     const count = brief.value.length;
     const result = count ? `${count} ${noun(count, 'paragraph')}` : 'no open findings';
-    return { text: count ? asData(brief.value.join('\n')) : 'no open findings.', result };
+    return count ? { paragraphs: brief.value, result, fence: true }
+      : { paragraphs: ['no open findings.'], result };
   }
-  if (brief.error.kind === 'unreachable') throw resultError(brief.error);
-  return { text: `the catch-up could not be written: ${brief.error.message}.`, result: 'could not be written' };
+  if (brief.error.kind === 'unreachable') throw unreachableRead(brief.error);
+  return { paragraphs: [`the catch-up could not be written: ${brief.error.message}.`], result: 'could not be written' };
 }
 
 /**

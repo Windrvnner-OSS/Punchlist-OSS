@@ -37,6 +37,8 @@
  *
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
+import { estimateTokens } from './agentBudget';
+import { chatAttachments } from './chatAttachments';
 import { checklistWorkstream, workstreamOf } from '../domain/workstreams';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sleep as wait, sleepUnlessStopped } from './sleep';
@@ -155,7 +157,8 @@ import { memoStages, memoUnusable, plain, unid, type MemoFinding, type MemoLine 
 export { unid } from './memoStages';
 import { SERVICE, control } from '../control';
 import {
-  causeOf, failure, keepFailure, namedFailure, notRead, quotaFailure, rejectedReply, unreachable, unreadBecause,
+  causeOf, emptyReply, failure, keepFailure, namedFailure, notRead, quotaFailure, rejectedReply, unreachable,
+  unreadBecause,
   unreadReply,
 } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
@@ -241,7 +244,7 @@ export interface AiOptions {
   failures?: FailureLog;
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> &
-    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit'>>;
+    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
@@ -669,15 +672,14 @@ const noneIndexed = (inDeal: boolean) =>
 /**
  * What a chat request sets up for adding the questions a person pasted, which only a deal's own conversation does (not
  * Home, a finding or a question): the texts the model may take, and, with no document indexed, the model still being
- * asked, since adding needs no documents; it is told there are none and says so, in these words, if the question needs
- * them. Every other chat with none indexed gets `reply` at once.
+ * asked even without indexed documents. All chat scopes may search records without documents; the model is told
+ * what is missing so it can say so if the question needs documents.
  */
 function pastedQuestionsSetup(
   i: Parameters<AiService['answer']>[0], about: string, noneIndexedYet: boolean,
-): { about: string; reply?: string; pasted?: string[] } {
+): { about: string; pasted?: string[] } {
   const none = noneIndexed(!!i.dealId);
   const adds = !!i.dealId && !i.findingId && !i.questionId;
-  if (noneIndexedYet && !adds) return { about, reply: none };
   const note = `${about}${about ? '\n' : ''}${none} If the question needs documents, answer that: "${none}"`;
   return { about: noneIndexedYet ? note : about, ...(adds ? { pasted: personWrote(i.history, i.message) } : {}) };
 }
@@ -1172,7 +1174,7 @@ export function nodeAi(o: AiOptions) {
     if (read.got) return trackMemoReply(input, read.got, raw);
     if (read.unusable) return unread(why, rejectedReply(input.model, undefined, read.unusable));
     // an empty reply was kept by `complete`, try by try
-    if (!String(raw ?? '').trim()) return unread(why, rejectedReply(input.model, undefined, true, 'It was empty.'));
+    if (!String(raw ?? '').trim()) return unread(why, emptyReply(input.model));
     if (!fix) return keptUnread(input, raw, why);
     const fixed = await repairedText(input, keys, shape, raw, why);
     if (typeof fixed !== 'string') return null;
@@ -1370,6 +1372,7 @@ export function nodeAi(o: AiOptions) {
   };
   /** a turn's result: its reply, or null with `unread`, why the model's reply could not be read (agentKit.ts Talked) */
   const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens, unread?: Error) => ({
+    extraTokens: estimateTokens(conversedText(r)),
     reply,
     conversation: r.conversation,
     ...(tokens !== undefined ? { tokens } : {}),
@@ -1412,11 +1415,11 @@ export function nodeAi(o: AiOptions) {
     if (!got && input.conversation && empty && !r.calls?.length) {
       // a turn inside a kept conversation never reaches `converse`'s tries, so its empty reply is kept here
       keptRejection('empty reply (kept conversation)', input.kind, input.model, '', true);
-      throw namedFailure(new Error('The reply was empty.'), input.model);
+      throw Object.assign(namedFailure(new Error('The reply was empty.'), input.model) as Error, { emptyReply: true });
     }
     if (got) return out(r, got);
     // an empty reply to a turn that begins a conversation: no answer, and the cause says so
-    if (empty) return out(r, null, r.tokens, rejectedReply(input.model, undefined, true, 'It was empty.'));
+    if (empty) return out(r, null, r.tokens, emptyReply(input.model));
     return sentBackOnce(input, keys, shape, r);
   }
   /** a reply that could not be read as JSON, kept as it came, with the error that says so */
@@ -1800,10 +1803,14 @@ export function nodeAi(o: AiOptions) {
     return ok({ items, meaningIndex: ranked.value.meaningIndex });
   }
   /** one page of the chat's document search, read by the helper under a search's budget of calls (`budgetOf`) */
-  function readSearchPage(budgetOf: { left: number }, deals: string[], model: string, ask: string,
+  async function readSearchPage(budgetOf: { left: number }, deals: string[], model: string, ask: string,
     docs: DealDoc[]): Promise<Looked> {
     const shape = '{"text": "what they say, with [n] or [absent]", "sources": [...]}';
-    return budget.run(budgetOf, () => read('search', deals, model, ask, '', {}, shape, undefined, { page: docs }));
+    const comparisonNotices: string[] = [];
+    const result = await budget.run(budgetOf, () =>
+      read('search', deals, model, ask, '', {}, shape, undefined, { page: docs, comparisonNotices }));
+    return result.ok && comparisonNotices.length
+      ? ok({ ...result.value, comparisonNotices: [...new Set(comparisonNotices)] }) : result;
   }
   /**
    * The documents in a folder a person named, in the order to read them for something, across the deals asked
@@ -1905,56 +1912,83 @@ export function nodeAi(o: AiOptions) {
       + `tool; ${of}. Read ${id} only for what changed, and give each change as what ${id} appears to show, citing `
       + `its page.${sees}${vs}${alone}`;
   }
+  interface SendListing {
+    files: string[];
+    lines: string[];
+    got: Sent[];
+    listedHandles: Set<string>;
+    comparisonNotices: string[];
+  }
+
   async function send(
     sent: Sent[], spansDeals: boolean, share: ChangeShare,
-    retryPath: (doc: DealDoc) => string,
-  ): Promise<{ files: string[]; listing: string; got: Sent[]; listedHandles: string[] }> {
-    const files: string[] = []; const lines: string[] = []; const got: Sent[] = [];
-    const listedHandles = new Set<string>();
-    const idOf = (s: Sent) => docHandle(s, spansDeals);
-    // the passages this request lists are counted afresh (#1381)
+    retryPath: (doc: DealDoc) => string, chatEvidence = false,
+  ): Promise<{
+    files: string[]; listing: string; got: Sent[]; listedHandles: string[]; comparisonNotices: string[];
+  }> {
+    const output: SendListing = { files: [], lines: [], got: [], listedHandles: new Set(), comparisonNotices: [] };
+    // The passages this request lists are counted afresh (#1381).
     share.listed = 0;
-    for (const dealId of new Set(sent.map((s) => s.dealId))) {
-      const path = whereIn(dealId);
-      const mine = sent.filter((s) => s.dealId === dealId); const ids = await o.keeper.ensure(await o.docs.wanted(dealId, mine.map((s) => s.rec.docId)));
-      describeSoon(dealId, mine.map((s) => s.rec.docId));                          // a document that is read is worth describing: once, and not waited for
-      const attached = mine.filter((s) => ids[s.rec.docId]);
-      const records = new Map(o.docs.records(dealId).map((rec) => [rec.docId, rec]));
-      const kinds = kindsOf(dealId, [...records.values()]);
-      const shownFamilies = new Set<Family>();
-      const hidden = kinds.candidates.size ? shutOf(dealId) : new Map<string, string>();
-      for (const s of attached) {
-        files.push(ids[s.rec.docId]);
-        got.push(s);
-        const rec = records.get(s.rec.docId) ?? s.rec;
-        lines.push(`${idOf(s)}: ${path(rec)}${rec.pages ? ` (${rec.pages} pages)` : ''}`);
-        // a draft's pages show its tracked changes as markup: say so, and send the changes themselves, read from the
-        // file, which are fact
-        if (rec.tracked) {
-          lines.push(`  ${idOf(s)} has ${rec.tracked} tracked changes. Its pages show them as markup, `
-            + 'so its wording is proposed, not agreed.');
-        }
-        lines.push(...await annotationLines(dealId, rec, idOf(s), share));
-        const against = kinds.against.get(rec.docId) ?? 'own';
-        if (kinds.pairs.has(rec.docId)) {
-          const candidates = kinds.candidates.get(rec.docId) ?? [];
-          const visible = candidates.filter((family) => family.drafts.some(({ docId }) => !hidden.has(docId)));
-          lines.push(blacklineLine(s, attached, kinds.pairs.get(rec.docId) ?? null, against,
-            idOf, retryPath, visible.length > 0));
-          for (const family of visible) shownFamilies.add(family);
-        }
+    for (const dealId of new Set(sent.map((doc) => doc.dealId))) {
+      const mine = sent.filter((doc) => doc.dealId === dealId);
+      await listSentDeal(dealId, mine, { spansDeals, share, retryPath, chatEvidence }, output);
+    }
+    const { files, lines, got, listedHandles, comparisonNotices } = output;
+    return {
+      files, listing: [...lines, ...comparisonNotices].join('\n'), got, listedHandles: [...listedHandles],
+      comparisonNotices,
+    };
+  }
+
+  async function listSentDeal(
+    dealId: string, mine: Sent[],
+    options: { spansDeals: boolean; share: ChangeShare; retryPath: (doc: DealDoc) => string; chatEvidence: boolean },
+    output: SendListing,
+  ): Promise<void> {
+    const { spansDeals, share, retryPath, chatEvidence } = options;
+    const { files, lines, got, listedHandles, comparisonNotices } = output;
+    const idOf = (doc: Sent) => docHandle(doc, spansDeals);
+    const docIds = mine.map((doc) => doc.rec.docId);
+    const ids = await o.keeper.ensure(await o.docs.wanted(dealId, docIds));
+    // A document that is read is worth describing once, without delaying the read.
+    describeSoon(dealId, docIds);
+    const path = whereIn(dealId);
+    const records = new Map(o.docs.records(dealId).map((rec) => [rec.docId, rec]));
+    const kinds = kindsOf(dealId, [...records.values()]);
+    const attached = chatEvidence ? chatAttachments(mine, ids, kinds.pairs, retryPath, records, comparisonNotices)
+      : mine.filter((doc) => !!ids[doc.rec.docId]);
+    const shownFamilies = new Set<Family>();
+    const hidden = kinds.candidates.size ? shutOf(dealId) : new Map<string, string>();
+    for (const s of attached) {
+      files.push(ids[s.rec.docId]);
+      got.push(s);
+      const rec = records.get(s.rec.docId) ?? s.rec;
+      lines.push(`${idOf(s)}: ${path(rec)}${rec.pages ? ` (${rec.pages} pages)` : ''}`);
+      // a draft's pages show its tracked changes as markup: say so, and send the changes themselves, read from the
+      // file, which are fact
+      if (rec.tracked) {
+        lines.push(`  ${idOf(s)} has ${rec.tracked} tracked changes. Its pages show them as markup, `
+          + 'so its wording is proposed, not agreed.');
       }
-      for (const family of shownFamilies) {
-        const candidates = visibleFamily(family, hidden);
-        const handle = (docId: string) => {
-          const id = docHandle({ dealId, rec: { docId } }, spansDeals);
-          if (records.has(docId)) listedHandles.add(id);
-          return id;
-        };
-        lines.push(asData(familyBlock(candidates, records, handle, o.docs.attachedRoom(dealId))));
+      lines.push(...await annotationLines(dealId, rec, idOf(s), share));
+      const against = kinds.against.get(rec.docId) ?? 'own';
+      if (kinds.pairs.has(rec.docId)) {
+        const candidates = kinds.candidates.get(rec.docId) ?? [];
+        const visible = candidates.filter((family) => family.drafts.some(({ docId }) => !hidden.has(docId)));
+        lines.push(blacklineLine(s, attached, kinds.pairs.get(rec.docId) ?? null, against,
+          idOf, retryPath, visible.length > 0));
+        for (const family of visible) shownFamilies.add(family);
       }
     }
-    return { files, listing: lines.join('\n'), got, listedHandles: [...listedHandles] };
+    for (const family of shownFamilies) {
+      const candidates = visibleFamily(family, hidden);
+      const handle = (docId: string) => {
+        const id = docHandle({ dealId, rec: { docId } }, spansDeals);
+        if (records.has(docId)) listedHandles.add(id);
+        return id;
+      };
+      lines.push(asData(familyBlock(candidates, records, handle, o.docs.attachedRoom(dealId))));
+    }
   }
   const sendForDeals = createListedSend({ records: (dealId) => o.docs.records(dealId), where, send, docHandle });
 
@@ -2061,7 +2095,16 @@ export function nodeAi(o: AiOptions) {
   }
   /** what the chat agent is made of: the main session's turns, with search (the helper below reads on the fast model) and read */
   const agentKit: AgentKit = {
-    models, records: (d) => o.docs.records(d), send, fit: fitConfirmed, where,
+    inputLimit: inLimit,
+    models,
+    inlineTextBytes: (files) => o.service.inlineTextBytes?.(files) ?? 0,
+    summaryTier: async () => {
+      const { standard } = await models();
+      return { model: standard, limit: inLimit(standard) };
+    },
+    records: (d) => o.docs.records(d),
+    send,
+    fit: fitConfirmed, where,
     words: (text, dealId) => {
       if (dealId) shortNamesFor(dealId);
       return words(text, dealId);
@@ -2198,7 +2241,7 @@ export function nodeAi(o: AiOptions) {
   /** what an answer's read asks with, and the model it is on */
   type ReadAsking = {
     kind: string; ask: string; shape: string; keys: string[]; deals: string[]; again?: ReadAgain; shared?: string;
-    shown?: string[]; using: string; canRetry: boolean; why: Why;
+    shown?: string[]; using: string; canRetry: boolean; why: Why; comparisonNotices?: string[];
   };
   function readRound(sent: Sent[], round: number, asking: ReadAsking) {
     const readOnce = () => readRoundOnce(sent, round, asking);
@@ -2219,11 +2262,14 @@ export function nodeAi(o: AiOptions) {
     const gone = earlier.map(({ dealId, rec }) => ({ dealId, docId: rec.docId }));
     return withFewerChanges(async (share) => {
       const spansDeals = asking.deals.length > 1;
-      const { files, listing, got, listedHandles } = await sendForDeals(sent, spansDeals, share, asking.deals);
+      const { files, listing, got, listedHandles, comparisonNotices } = await sendForDeals(
+        sent, spansDeals, share, asking.deals, asking.kind === 'search',
+      );
+      asking.comparisonNotices?.push(...comparisonNotices ?? []);
       // a finding is not reassessed on part of what was chosen while the rest is out of reach
       if (asking.kind === 'reassess' && lostSome(sent, got)) return fail(unopened);
       if (got.length < sent.length) sent.splice(0, sent.length, ...got);
-      if (!sent.length) return fail(unopened);
+      if (!sent.length) return fail(listing ? { ...unopened, message: listing } : unopened);
       const unusable = readReplyCheck(asking.kind,
         docsUnusable(sent, spansDeals, asking.keys, where, asking.shown, gone, listedHandles));
       const prompt = readPrompt(listing, sent.length, round, asking);
@@ -2328,7 +2374,8 @@ export function nodeAi(o: AiOptions) {
    */
   async function read(
     kind: string, deals: string[], model: string, ask: string, lookFor: string, must: Record<string, string[]>,
-    shape: string, again?: ReadAgain, { page, shared }: { page?: DealDoc[]; shared?: string } = {},
+    shape: string, again?: ReadAgain,
+    { page, shared, comparisonNotices }: { page?: DealDoc[]; shared?: string; comparisonNotices?: string[] } = {},
   ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[]; original?: MemoOriginal }>> {
     const keys = [...shape.matchAll(/"([a-z]+)":/g)].map((m) => m[1]).concat('need');                // the fields this question asks for
     const sent: Sent[] = [];
@@ -2351,7 +2398,7 @@ export function nodeAi(o: AiOptions) {
     // the documents it was given (#1105, #1162)
     const shown = again?.shown ?? idsOfPage(page, ask);
     const asking: ReadAsking = {
-      kind, ask, shape, keys, deals, again, shown, shared, using: model,
+      kind, ask, shape, keys, deals, again, shown, shared, comparisonNotices, using: model,
       canRetry: !!again?.cited || readCanRetry(model, again), why: {},
     };
     for (let round = 1; ; round++) {
@@ -2361,6 +2408,7 @@ export function nodeAi(o: AiOptions) {
         if (!asked.ok) return fail(asked.error);
         reply = asked.value;
       } catch (e) {
+        if (page && isStopCut(e)) throw e;
         // a request the service refuses as too long is asked again with the likeliest half of the documents, down to one (limits.ts)
         // one too long even alone is left out, and the others are tried without it
         if (isTooLong(e) && sent.length > 1) { pool ??= [...sent]; sent.splice(Math.ceil(sent.length / 2)); round--; continue; }
@@ -2987,7 +3035,6 @@ export function nodeAi(o: AiOptions) {
         }
       }
       const adding = pastedQuestionsSetup(i, about, !deals.some((d) => o.docs.records(d).length));
-      if (adding.reply) return ok({ text: adding.reply, sources: [] });
       about = adding.about;
       const history = answerHistory(i.history.slice(-control.limits.historyTurns));
       // the chat agent works it out in turns, with search and read (agent.ts); how much was read goes back with the answer, so that "none" is never taken to mean none in the whole data room

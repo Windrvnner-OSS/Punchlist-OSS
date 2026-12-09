@@ -8,6 +8,7 @@ export const modelThreadSchema = z.object({
   opened: z.array(z.object({
     dealId: z.string().describe('The deal the document is in'),
     docId: z.string().describe('The document'),
+    listed: z.boolean().describe('Whether the document is listed to the main model'),
   })).describe('The documents it has opened'),
   listedHandles: z.array(z.string()).optional().describe('Document handles shown for use in read calls'),
   // The questions this thread may name in its answers (#1665).

@@ -7,7 +7,7 @@ type ListingDependencies = Pick<AgentKit, 'records' | 'where' | 'send'> & { docH
 /** Use the agent's shared-path formatting for unattached clean drafts in direct model calls (#1685). */
 export function createListedSend({ records, where, send, docHandle }: ListingDependencies) {
   return async function sendForDeals(
-    sent: Sent[], spansDeals: boolean, share: ChangeShare, deals = sent.map((doc) => doc.dealId),
+    sent: Sent[], spansDeals: boolean, share: ChangeShare, deals = sent.map((doc) => doc.dealId), chatEvidence = false,
   ) {
     const listedHandles: string[] = [];
     const listed = listedDocumentPath(
@@ -19,7 +19,7 @@ export function createListedSend({ records, where, send, docHandle }: ListingDep
         return handle;
       },
     );
-    const result = await send(sent, spansDeals, share, (doc) => listed(where(doc.rec, doc.dealId), doc));
+    const result = await send(sent, spansDeals, share, (doc) => listed(where(doc.rec, doc.dealId), doc), chatEvidence);
     return { ...result, listedHandles: [...new Set([...listedHandles, ...(result.listedHandles ?? [])])] };
   };
 }

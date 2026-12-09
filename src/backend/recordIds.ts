@@ -21,8 +21,11 @@ export const recordIdsIn = (text: string): string[] => [...new Set(text.match(RE
 export const documentHandlesIn = (text: string): string[] => [...new Set(text.match(DOCUMENT_HANDLE) ?? [])];
 
 /** Record IDs shown in a helper's question, including exact qualified document handles. */
-export const promptIdsIn = (text: string): string[] =>
-  [...new Set([...recordIdsIn(text), ...documentHandlesIn(text)])];
+export function promptIdsIn(text: string): string[] {
+  const qualified = documentHandlesIn(text).filter((handle) => handle.includes('/'));
+  const rest = text.replace(DOCUMENT_HANDLE, (handle) => handle.includes('/') ? ' ' : handle);
+  return [...qualified, ...recordIdsIn(rest)];
+}
 
 /** whether every permanent id in a model's text is one it was shown */
 export const namesOnlyShown = (text: string, shown: readonly string[]): boolean =>
