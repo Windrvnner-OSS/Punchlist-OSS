@@ -378,7 +378,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   missing folders without a notice action. `LocateDealFolder` finds local copies and `UseLocatedFolders` applies
   the chosen nonempty copies. The typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
-- ListDocuments and GetDocument cover every document in the deal's data room, with the findings that cite each, and each cited document no longer in it under its cited name (#1616).
+- Decision: The backend exposes local-sighting and on-disk presence selectors. Model dispatch, uploaded-copy reuse,
+  and citation acceptance do not yet use on-disk confirmation (#417).
+- An attachment is present on any PC that can read the matching shared copy when it is checked (#417).
+- A departure supersedes earlier sightings of that place. Only a PC that saw the file can record its departure,
+  and a later sighting restores the place (#413, #414, #415, #418).
+- Indexing compares file size, modification time, change time and inode. A file still changing is named and
+  retried on the next look without blocking settled files (#420, #421).
+- ListDocuments covers the documents in the deal's data room and cited departed documents. GetDocument also
+  reads a known departed document by id and keeps its last name and place (#1616).
 - Indexing builds each PC's word index and, when enabled, its local meaning index using the same readers.
   Spreadsheet words are saved before inference starts. Indexing calls no shared model service, uploads nothing,
   and resumes when the data room is available again (#1823).
@@ -581,7 +589,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of the ok items, and searches again for every open gap, and offers **Check Again in Depth** when more than `limits.deepOfferPercent` (20) percent of the spot check is overturned. It runs the check loop above on every item.
 - Every check rechecks every open gap: it is searched for again even when the documents have not changed. The standard model's spot-check of the other passes (ok items) is a flat 5 of them (all when fewer),
   set by `limits.samplePercent` (0) and `limits.sampleLeast` (5) in the control file (#1553).
-- A folder found on a PC is taken as the deal's folder without a person only when every recorded document is there at its recorded size; a sample of them, spread evenly through the folder in path order (`limits.sameFolderSample`, 25), must also match by content hash. Matching is by size and content hash; a modified time only lets a PC skip reading again a file it has already hashed.
+- A folder found on a PC is taken as the deal's folder without a person only when every recorded document is there
+  at its recorded size. A sample spread evenly through the folder in path order (`limits.sameFolderSample`, 25) must
+  also match by content hash. A matching stat key only lets a PC skip reading again a file it has already hashed.
 - Status shows when other deals hold the same files (by content, whatever the name) as more than `limits.dealOverlapPercent` (10) percent of this deal's documents, at least `limits.dealOverlapLeast` (2) of them, as one flag with `docs`, `of` and the deals holding them, most first. The share is out of all of this deal's documents. A document `limits.dealOverlapCommonIn` (3) or more other deals hold is common material and is not counted. It is worked out again when this deal's documents change, or after `limits.dealOverlapMinutes` (10).
 - `check <item>...` checks only the chosen checklist items again, in full, as a deep check does (an item with a finding
   is its finding's recheck). It leaves every other item, the date of the last check and the offer to check in depth as

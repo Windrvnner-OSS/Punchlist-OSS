@@ -2,6 +2,7 @@
 import { APP_VERSION } from '../appVersion';
 import { z } from 'zod';
 import type { Deal } from '../../domain/model';
+import { documentCounts } from '../documentCounts';
 import { ok } from '../../domain/result';
 import { defineAction } from '../action';
 import {
@@ -95,7 +96,11 @@ export const DealStatus = defineAction({
     if (!deal.ok) return deal;
     const { id } = deal.value;
     await Promise.all([store.refreshChecked(id), store.refreshProgress(id), store.refreshChecklist(id)]);
-    return ok(dealStatus(store, store.get().deals[id] ?? deal.value));
+    const status = dealStatus(store, store.get().deals[id] ?? deal.value);
+    const documents = await documentCounts(store.services.docs, id);
+    if (!documents.ok) return documents;
+    if (!documents.value) return ok(status);
+    return ok({ ...status, indexing: { ...status.indexing, documents: documents.value } });
   },
 });
 

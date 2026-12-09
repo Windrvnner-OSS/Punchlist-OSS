@@ -33,7 +33,9 @@ describe('the indexing progress action', () => {
   it('says done with no folders before indexing starts', async () => {
     const { store, dealId } = await dealWithFolders();
     const result = await IndexingProgress.run(store, { dealId });
-    expect(result.ok && result.value.indexing).toEqual({ folders: [], log: [], done: true });
+    expect(result.ok && result.value.indexing).toEqual({
+      folders: [], log: [], done: true, documents: { read: 0, unreadable: 0, undescribed: 0, notHere: 0 },
+    });
   });
 
   it('shows the indexed count rising to the files and then done', async () => {
@@ -90,5 +92,25 @@ describe('the indexing progress action', () => {
     const { store } = await dealWithFolders();
     const result = await IndexingProgress.run(store, { dealId: 'missing' });
     expect(result).toEqual({ ok: false, error: { kind: 'notFound', message: 'Deal not found', recordId: 'missing' } });
+  });
+});
+
+it('counts document read states separately from review progress', async () => {
+  const { store, dealId } = await dealWithFolders();
+  store.services.docs.list = async () => ({
+    ok: true,
+    value: [
+      { docId: 'scan', name: 'Scan.pdf', folder: 'Legal',
+        state: { present: true, read: { kind: 'read' } } },
+      { docId: 'locked', name: 'Protected.pdf', folder: 'Legal',
+        state: { present: true, read: { kind: 'unreadable', reason: 'Password required' } } },
+      { docId: 'remote', name: 'Remote.pdf', folder: 'Tax',
+        state: { present: false, read: { kind: 'read' } } },
+      { docId: 'draft', name: 'Draft.pdf', folder: 'Legal',
+        state: { present: true, read: { kind: 'undescribed', tries: 3 } } },
+    ],
+  });
+  expect(await IndexingProgress.run(store, { dealId })).toMatchObject({
+    ok: true, value: { indexing: { documents: { read: 1, unreadable: 1, undescribed: 1, notHere: 1 } } },
   });
 });
