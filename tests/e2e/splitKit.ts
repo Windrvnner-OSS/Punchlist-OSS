@@ -26,33 +26,37 @@ import { noted } from '../../src/ports/errorNotes';
 export const FAST: Partial<Timing> = { lapse: 900, renew: 200, watch: 40, retryFirst: 40, retryMax: 200, giveUp: 400, retryEvery: 150 };
 export const roots: string[] = [];
 
-/** OneDrive between two sync folders: every few milliseconds each gets what the other has that it lacks, unless that way is paused */
-export function link(a: string, b: string, every = 20) {
+type SyncFile = (file: string, direction: 'ab' | 'ba') => boolean;
+
+/** A shared file may still be in flight when the sync loop tries to copy it. */
+function copyNewer(from: string, to: string, allowed: (file: string) => boolean, rel = '') {
+  for (const entry of fs.readdirSync(path.join(from, rel), { withFileTypes: true })) {
+    const file = path.join(rel, entry.name);
+    const dst = path.join(to, file);
+    if (entry.isDirectory()) {
+      fs.mkdirSync(dst, { recursive: true });
+      copyNewer(from, to, allowed, file);
+      continue;
+    }
+    if (entry.name.endsWith('.tmp') || !allowed(file)) continue;
+    try {
+      const bytes = fs.readFileSync(path.join(from, file));
+      const have = fs.existsSync(dst) ? fs.statSync(dst).size : -1;
+      if (bytes.length <= have) continue;
+      fs.writeFileSync(dst + '.sync', bytes);
+      fs.renameSync(dst + '.sync', dst);
+    } catch (error) {
+      noted(error, 'copying a shared test file');
+    }
+  }
+}
+
+/** OneDrive between two sync folders: each gets the other's files unless paused or held by the test. */
+export function link(a: string, b: string, every = 20, syncFile?: SyncFile) {
   const on = { ab: true, ba: true };
   const one = (from: string, to: string) => {
-    const walk = (rel: string) => {
-      for (const e of fs.readdirSync(path.join(from, rel), { withFileTypes: true })) {
-        const r = path.join(rel, e.name);
-        if (e.isDirectory()) {
-          fs.mkdirSync(path.join(to, r), { recursive: true });
-          walk(r);
-          continue;
-        }
-        if (e.name.endsWith('.tmp')) continue;
-        try {
-          const src = fs.readFileSync(path.join(from, r));
-          const dst = path.join(to, r);
-          const have = fs.existsSync(dst) ? fs.statSync(dst).size : -1;
-          if (src.length > have) {
-            fs.writeFileSync(dst + '.sync', src);
-            fs.renameSync(dst + '.sync', dst);
-          }
-        } catch (error) {
-          noted(error, 'a failure this test lets happen'); /* being written: next time */
-        }
-      }
-    };
-    walk('');
+    const direction = from === a ? 'ab' : 'ba';
+    copyNewer(from, to, (file) => syncFile?.(file, direction) !== false);
   };
   const timer = setInterval(() => { if (on.ab) one(a, b); if (on.ba) one(b, a); }, every);
   return { pause(way: 'ab' | 'ba' | 'both') { if (way !== 'ba') on.ab = false; if (way !== 'ab') on.ba = false; }, resume() { on.ab = true; on.ba = true; }, stop() { clearInterval(timer); }, now() { one(a, b); one(b, a); } };
@@ -177,6 +181,7 @@ interface PairOptions {
   scriptA?: Script;
   scriptB?: Script;
   timing?: Partial<Timing>;
+  syncFile?: SyncFile;
   nowA?: () => number;
   nowB?: () => number;
   clockB?: () => string;
@@ -246,7 +251,7 @@ export async function pair(o: PairOptions = {}): Promise<Pair> {
   const touch = { A: true, B: true };
   const svcA = model(o.scriptA);
   const svcB = model(o.scriptB);
-  const net = link(sync.A, sync.B);
+  const net = link(sync.A, sync.B, undefined, o.syncFile);
   let office: PcApp | undefined;
   let laptop: PcApp | undefined;
   const close = async () => {

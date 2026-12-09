@@ -8,7 +8,7 @@ import type { DocRecord } from './documents';
  * clean draft, which is withheld and named in `comparisonNotices` (#1430).
  */
 export function chatAttachments(
-  mine: Sent[], ids: Record<string, string>, pairs: Map<string, string | null | false>,
+  mine: Sent[], ids: Record<string, string>, pairs: ReadonlyMap<string, string | null | false>,
   retryPath: (doc: DealDoc) => string, records: Map<string, DocRecord>, comparisonNotices: string[],
 ): Sent[] {
   return mine.filter((doc) => {

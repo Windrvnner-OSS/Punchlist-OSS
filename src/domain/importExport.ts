@@ -2,7 +2,7 @@
  * Spreadsheet import and export, as pure functions over plain tables. Reading and
  * writing the file format itself is the SpreadsheetCodec port's job (LibreOffice in the app).
  */
-import type { Question, Finding, QuestionStatus } from './model';
+import type { Question, Finding, QuestionStatus, Source } from './model';
 import { localYmd } from './model';
 import { splitCited, withoutAbsentMarkers } from './cite';
 import { numberParts } from './questionNumber';
@@ -364,14 +364,17 @@ export function questionsSheet(rows: Question[]): (string | number)[][] {
 }
 /** A person's finding whose title the model wrote (an issues-list point) carries the AI mark on its title (#1063). */
 const personOrigin = (f: Finding) => (f.aiTitle ? `${AI_LABEL} title` : 'Person');
-export function findingsSheet(rows: Finding[]): (string | number)[][] {
+export function findingsSheet(
+  rows: Finding[], confirmed: (source: Source) => boolean = () => true,
+): (string | number)[][] {
   // the finding's own words, without the citation markers (the Sources column lists what they point to)
   const detail = (f: Finding) => f.body.map((p) => splitCited(p, f.sources.length).map((x) => x.text).join('')).join('\n\n');
   const origin = (f: Finding) => (
     f.origin === 'ai' ? AI_LABEL : f.origin === 'chat' ? 'From conversation' : personOrigin(f)
   );
   // no Reviewed by: a person in the app is never named in a spreadsheet
-  const sources = (f: Finding) => f.sources.map((s) => s.doc + (s.loc ? ` · ${s.loc}` : '')).join('\n');
+  const sources = (f: Finding) => f.sources.filter(confirmed)
+    .map((s) => s.doc + (s.loc ? ` · ${s.loc}` : '')).join('\n');
   const reviewedOn = (f: Finding) => (f.reviewed ? longDate(f.reviewed.at) : '');
   return [['Title', 'Detail', 'Workstream', 'Status', 'Raised', 'Origin', 'Reviewed on', 'Sources', 'Note'],
     ...rows.map((f) => [

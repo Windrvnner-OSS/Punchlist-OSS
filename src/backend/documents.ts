@@ -1,6 +1,8 @@
+import { documentPresence } from './documentPresence';
+import { documentVerifiedReads, paged, PDF, pdfName } from './documentVerifiedReads';
 import type { IndexProgress } from '../ports/indexProgress';
 import { documentState } from './documentState';
-import { allSighted, confirmDocumentPresence, hasLocalSighting, recordDepartures } from './presence';
+import { allSighted, hasLocalSighting, recordDepartures } from './presence';
 import { deferChangingFile, deferredFiles } from './settleFiles';
 import { stableHash } from './stableHash';
 import { statKey, type FileStat } from './statKey';
@@ -47,7 +49,7 @@ import { pageTextReader } from './pageText';
 import { openSheet, selectSheetRectangle } from './sheetRead';
 import { documentFileView, retainDocumentPdf } from './documentFile';
 import {
-  CSV_SHEET, isSheetName, parseCsv, sheetPart, windowsPath, type Sheet,
+  CSV_SHEET, parseCsv, sheetPart, windowsPath, type Sheet,
 } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import { topWords } from './words';
@@ -75,7 +77,7 @@ import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
 import { noted, notedUnless } from '../ports/errorNotes';
-import { chained, whenSettled } from '../domain/errors';
+import { whenSettled } from '../domain/errors';
 
 /**
  * What is kept about a document. `pages` is set for everything shown as pages, and `via` names the converter that made
@@ -201,11 +203,6 @@ export interface DocumentsOptions {
 const DAY = 24 * 60 * 60 * 1000;
 const size = (bytes: number) => (!bytes ? '0 KB' : bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' KB');
 const tick = () => new Promise<void>((r) => setImmediate(r));
-const PDF = /\.pdf$/i;
-/** shown and sent as pages: everything that is not a spreadsheet */
-const paged = (name: string) => !isSheetName(name);
-const pdfName = (name: string) => (PDF.test(name) ? name : `${name}.pdf`);
-
 async function previewPdf(name: string, bytes: Uint8Array, convert?: Converter): Promise<Uint8Array> {
   if (!convert) throw new Error('No document converter is available');
   const work = makeStagingFolder(os.tmpdir());
@@ -339,15 +336,19 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
   }
   const atOnce = Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
+  const { checkConverter, verifiedBytes, withVerifiedFile, wantedAt } = documentVerifiedReads({
+    converter: o.convert, pdfOf, discard: (docId) => discard(docId), noteSend,
+    forget: (at) => {
+      prints.forget(at);
+      saveHashes(true);
+    },
+  });
   async function asPdf(
     d: { docId: string; name: string; via?: string }, at: string, info?: ConvertInfo, retained = false,
   ): Promise<string> {
     if (PDF.test(d.name)) return at;
     if (!o.convert || !o.workPath) throw new Error('no converter');
-    // Pages must use the converter that indexed the document.
-    if (d.via !== undefined && d.via !== o.convert.id) {
-      throw new Error(`${d.name} was indexed with a different converter (${d.via}) than this PC has (${o.convert.id})`);
-    }
+    checkConverter(d);
     const convert = o.convert;
     const make = (directory: string) => convert(at, directory, `${d.docId}.pdf`, info, d.name);
     return convertDocumentPdf(d, o.workPath, make, retained, info);
@@ -483,7 +484,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   // ---- the shared records
-  const { read: both, append: say } = documentJournal({ ...o, clock });
+  const { read: both, append: say, goneFromEveryScope } = documentJournal({ ...o, clock });
   /** whether a folder is one of these or inside one of them */
   const within = (shut: string[], rel: string) => shut.some((s) => s === rel || rel.startsWith(`${s}/`));
   /**
@@ -542,23 +543,9 @@ export function nodeDocuments(o: DocumentsOptions) {
     const byId = new Map([...live, ...gone].map((record) => [record.docId, record]));
     return { ...applied, byId };
   }
-  /**
-   * The first place of a document that is in a folder the deal still has, or was attached; none when it has no
-   * such place. A folder a person took off the deal stops feeding checks and questions; its documents stay known,
-   * so findings already made still open them.
-   */
-  const keptPlaceOf = (dealId: string) => {
-    const now = o.foldersNow?.(dealId);
-    if (!now) return (d: DocRecord): DocPlace => d;
-    const have = new Set(now.map(windowsPath));
-    const kept = (p: DocPlace) => p.folder === ATTACHED || have.has(windowsPath(p.folder));
-    return (d: DocRecord): DocPlace | undefined => [d, ...(d.copies ?? [])].find(kept);
-  };
-  /** Whether a document is in a folder the deal still has, at any of its places, or was attached. */
-  const onDeal = (dealId: string) => {
-    const keptPlace = keptPlaceOf(dealId);
-    return (d: DocRecord) => !!keptPlace(d);
-  };
+  const { keptPlaceOf, onDeal, confirmPresent, wanted, sightedForModel } = documentPresence({
+    both, records, matchingSharedCopy, locate, wantedAt, installId: o.installId, foldersNow: o.foldersNow,
+  });
   const unpaged = (doc: DocRecord) => !!doc.readError && paged(doc.name) && !doc.words && doc.pages === undefined;
   const listOnDeal = (dealId: string, includeGone?: string): DocListing[] => {
     const journal = both(dealId);
@@ -760,24 +747,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
     saveHashes(true); return null;
   }
-  function confirmPresent(dealId: string, docIds: readonly string[]) {
-    const journal = both(dealId);
-    const walks = new Map<string, Promise<Listed[]>>();
-    return confirmDocumentPresence(journal, docIds, async (doc) => {
-      if (!hasLocalSighting(journal, doc.docId, o.installId)) return matchingSharedCopy(dealId, doc);
-      return locate(dealId, doc, false, walks);
-    });
-  }
-  /** what the store keeper needs to upload these documents, each as the PDF it is shown as; a document whose file cannot be found is left out */
-  async function wanted(dealId: string, docIds: string[]): Promise<WantedDoc[]> {
-    const docs = records(dealId); const out: WantedDoc[] = [];
-    for (const id of docIds) {
-      const d = docs.get(id); const at = d ? await locate(dealId, d) : null; if (!d || !at) continue;
-      out.push(wantedAt(dealId, d, at));
-    }
-    return out;
-  }
-
   /** #1739: Prepare an issues-list source without indexing or recording an attachment. */
   function wantedPreview({ docId, doc: name }: DocumentRef, bytes: Uint8Array): WantedDoc {
     const converted = paged(name) && !PDF.test(name);
@@ -795,31 +764,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     // it by sync later. A stored file reused ends a count already known, and otherwise writes nothing.
     if (outcome.ok) return outcome.reused && !record.failedSends ? undefined : say(dealId, { docId, sentOk: true });
     say(dealId, { docId, failedSend: { error: outcome.error, service: control.models.service } });
-  }
-
-  function wantedAt(dealId: string, doc: DocRecord, at: string): WantedDoc {
-    const { docId, name } = doc;
-    return {
-      docId, name: paged(name) ? pdfName(name) : name,
-      sent: (outcome) => noteSend(dealId, docId, outcome),
-      async read() {
-        const bytes = await readIndexedBytes(at, doc);
-        if (!bytes.ok) {
-          prints.forget(at);
-          saveHashes(true);
-          throw Object.assign(chained('Reading indexed bytes', bytes.error), { kind: bytes.error.kind });
-        }
-        if (!paged(name) || PDF.test(name)) return bytes.value;
-        const snapshot = await stageVerifiedBytes(os.tmpdir(), at, bytes.value);
-        try {
-          const pdf = await pdfOf(dealId, doc, snapshot.staged);
-          return fs.readFileSync(pdf);
-        } finally {
-          discard(docId);
-          snapshot.remove();
-        }
-      },
-    };
   }
 
   /**
@@ -875,10 +819,13 @@ export function nodeDocuments(o: DocumentsOptions) {
     record: (dealId, docId) => records(dealId).get(docId),
     locate,
     paged,
-    pdfOf,
+    pdfOf: (dealId, doc, at) => PDF.test(doc.name) ? pdfOf(dealId, doc, at)
+      : withVerifiedFile(doc, at, (file) => pdfOf(dealId, doc, file)),
+    indexedPdfBytes: verifiedBytes,
     discard,
-    sheetsOf: (at) => sheetsOf(at, true),
+    sheetsOf: (at, doc) => withVerifiedFile(doc, at, (file) => sheetsOf(file, true)),
     wordTextOf: o.convert?.text?.bind(o.convert),
+    withVerifiedFile,
   });
   /** Keep the converter and the counts the conversion supplied. */
   function convertedBy(read: FileRead, info: ConvertInfo): void {
@@ -1568,7 +1515,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (reuse.length) return await loadAttachment(reuse, name);
       const properties = await fileProperties(name, () => bytes);
       const record = { ...doc, ...fileReadingFields({ ...read, properties }) };
-      const loaded = await loadAttachment([wantedAt(dealId, record, staged)], name);
+      const loaded = await loadAttachment([wantedAt(dealId, record, () => staged)], name);
       if (!loaded.ok) return loaded;
       fs.renameSync(staged, at);
       try {
@@ -1598,10 +1545,13 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   async function loadAttachment(docs: WantedDoc[], name: string): Promise<Result<void>> {
     try {
-      await o.keeper.ensure(docs);
+      const loaded = await o.keeper.ensure(docs);
+      if (docs.some(({ docId }) => !loaded[docId])) {
+        return fail({ kind: 'failed', message: `${name} could not be loaded from this PC.` });
+      }
       return ok(undefined);
     } catch (error) {
-      return fail({ kind: 'failed', message: (error as Error).message || `${name} could not be loaded` });
+      return failedAs('failed', (error as Error).message || `${name} could not be loaded`, error);
     }
   }
 
@@ -1612,7 +1562,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     const hash = hashBytes(bytes);
     const docId = docIdFor(hash);
     // A copy this PC can still find is reused. A missing copy is saved again (#34).
-    const sent = await wanted(dealId, [docId]);
+    const { present } = await confirmPresent(dealId, [docId]);
+    const sent = present.length ? await wanted(dealId, present) : [];
     // A prior copy may have been read in another format. Chat validates the incoming file before reusing it (#1739).
     const requireReadable = options?.requireReadable === true;
     const rel = `${dealId}/${o.installId}/${docId}${shortExt(name)}`;
@@ -1856,6 +1807,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     /** the name the deal's attached folder is shown by, as `list` gives it (#1678) */
     attachedRoom: roomOf,
     goneRecords,
+    trimModelStore: () => o.keeper.trim(goneFromEveryScope),
     familyRecords,
     wanted,
     usableHere: async (dealId: string, docId: string) => {
@@ -1863,6 +1815,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     },
     hasLocalSighting: (dealId: string, docId: string) => hasLocalSighting(both(dealId), docId, o.installId),
     confirmPresent,
+    sightedForModel,
     wantedPreview,
     /** the text of a cited page or cell, null when it cannot be read just now (`textAt`) */
     pageText: textAt,
