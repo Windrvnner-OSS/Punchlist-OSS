@@ -18,7 +18,7 @@
  */
 import { control } from '../control';
 import type { Folder } from './logRepository';
-import { appendLocal, readOwn, wholeLines } from './ownFile';
+import { appendLocal, wholeLines } from './ownFile';
 import { DealPages, type IndexLine } from './pageIndex';
 import { indexWords } from './words';
 import { notedUnless } from '../ports/errorNotes';
@@ -183,7 +183,7 @@ export function wordIndex(local: Folder): WordIndex {
     if (pages) return pages;
     pages = new DealPages();
     deals.set(dealId, pages);
-    for (const line of wholeLines(readOwn(local, file(dealId)) ?? '')) {
+    for (const line of wholeLines(local.read(file(dealId)) ?? '')) {
       // a line cut short when the PC stopped: that document is read again
       try { pages.put(JSON.parse(line) as IndexLine); }
       catch (error) { notedUnless(error, 'reading an index line', SyntaxError); /* read again later */ }

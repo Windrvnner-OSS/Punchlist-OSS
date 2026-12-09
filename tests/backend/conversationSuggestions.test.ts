@@ -120,8 +120,17 @@ it('reuses refused local numbers and shares a locally committed suggestion when 
   expect(await open(shared).loadSuggested()).toEqual({ ok: true, value: { [key]: [dismissal] } });
 });
 
+/** A synced folder whose files have a modification time that moves on every change, as a disk's do. */
+class Versioned extends Mem {
+  private versions = new Map<string, number>();
+  private bump(name: string) { this.versions.set(name, (this.versions.get(name) ?? 0) + 1); }
+  append(name: string, text: string) { super.append(name, text); this.bump(name); }
+  write(name: string, text: string) { super.write(name, text); this.bump(name); }
+  modifiedAt(name: string) { return this.versions.get(name) ?? 0; }
+}
+
 it('reloads all 2,500 put-aways for 100 answers across all log segments', async () => {
-  const shared = new Mem();
+  const shared = new Versioned();
   const local = new Mem();
   const options = { shared, local, installId: 'office', user: () => 'reader', segmentBytes: 16_384 };
   const office = conversationLog(options);

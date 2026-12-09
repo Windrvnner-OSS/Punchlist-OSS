@@ -111,7 +111,7 @@ it.each([
   Object.assign(new Error('ENOENT: no such file or directory, open /local/model.bin'), {
     code: 'ENOENT', path: '/local/model.bin',
   }),
-])('does not blame the Punchlist folder for %s (#457)', async (error) => {
+])('a local disk failure on the check log neither fails the check nor blames the folder: %s (#457)', async (error) => {
   const { message } = error;
   const shared = new Mem();
   const local = new Mem();
@@ -125,11 +125,10 @@ it.each([
   });
   try {
     await deal(repo);
+    // the line was shared first; the local copy catches up at the next heal (#2071)
     const result = await ai.firstPass('d1');
-    expect(result).toMatchObject({
-      ok: false, error: { kind: 'failed', message: 'A check part failed.', cause: message },
-    });
-    expect(val(await ai.checked('d1')).checking?.why).toMatchObject({ reason: 'other', message });
+    expect(result.ok, message).toBe(true);
+    expect(val(await ai.checked('d1')).checking?.why).toBeUndefined();
   } finally {
     vi.restoreAllMocks();
     await ai.close();
