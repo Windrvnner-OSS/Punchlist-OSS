@@ -23,13 +23,13 @@ test('stopping without a running host is a successful no-op', async () => {
   const pc = profile(program.file, path.join(root, 'absent'));
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'notRunning' });
   expect(done(await pc.json('stop', 'host', '--restart'))).toEqual({ host: 'notRunning' });
-});
+}, processTimeout);
 
 test('stop validates arguments before contacting the host', async () => {
   const pc = profile(program.file, path.join(root, 'invalid'));
   expect((await pc.json('stop', 'host', '--base', '1')).code).toBe(2);
   expect((await pc.json('stop', 'host', 'unexpected')).code).toBe(2);
-});
+}, processTimeout);
 
 test.skipIf(!hasHostOffice)('stopping a setup host releases it before the next CLI connection', async () => {
   const pc = profile(program.file, path.join(root, 'setup'));
