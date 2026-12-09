@@ -273,11 +273,12 @@ describe('the attached folder when a data-room folder has the same name (#1678)'
   });
 });
 
-it('reports a PDF that cannot be opened as unreadable and keeps undescribed documents visible', async () => {
+it('distinguishes readable scans, protected PDFs and undescribed documents', async () => {
   const { root, vdr } = room();
   const fixture = (name: string) => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
   put(vdr, 'Protected.pdf', fixture('PasswordProtected.pdf'));
-  put(vdr, 'Scan.pdf', fixture('ImageOnly.pdf'));
+  const scanBytes = fixture('ImageOnly.pdf');
+  put(vdr, 'Scan.pdf', scanBytes);
   const office = await indexed(root, vdr);
   const credit = val(await office.docs.list!('d1')).find(({ name }) => name === 'Credit Agreement.pdf')!;
   for (let attempt = 0; attempt < 3; attempt++) office.docs.undescribed('d1', credit.docId);
@@ -285,9 +286,13 @@ it('reports a PDF that cannot be opened as unreadable and keeps undescribed docu
   expect(listed.find(({ name }) => name === 'Protected.pdf')).toMatchObject({
     state: { present: true, read: { kind: 'unreadable', reason: expect.any(String) } },
   });
-  expect(listed.find(({ name }) => name === 'Scan.pdf')).toMatchObject({
-    state: { present: true, read: { kind: 'unreadable', reason: 'No readable text' } },
+  const scan = listed.find(({ name }) => name === 'Scan.pdf')!;
+  expect(scan).toMatchObject({
+    state: { present: true, read: { kind: 'read' } },
   });
+  const [wanted] = await office.docs.wanted('d1', [scan.docId]);
+  expect(wanted.name).toBe('Scan.pdf');
+  expect(Buffer.from(await wanted.read())).toEqual(scanBytes);
   expect(listed.find(({ docId }) => docId === credit.docId)).toMatchObject({
     state: { present: true, read: { kind: 'undescribed', tries: 3 } },
   });

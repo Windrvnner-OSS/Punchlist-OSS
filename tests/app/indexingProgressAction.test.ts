@@ -101,7 +101,9 @@ it('counts document read states separately from review progress', async () => {
     ok: true,
     value: [
       { docId: 'scan', name: 'Scan.pdf', folder: 'Legal',
-        state: { present: true, read: { kind: 'unreadable', reason: 'No readable text' } } },
+        state: { present: true, read: { kind: 'read' } } },
+      { docId: 'locked', name: 'Protected.pdf', folder: 'Legal',
+        state: { present: true, read: { kind: 'unreadable', reason: 'Password required' } } },
       { docId: 'remote', name: 'Remote.pdf', folder: 'Tax',
         state: { present: false, read: { kind: 'read' } } },
       { docId: 'draft', name: 'Draft.pdf', folder: 'Legal',
@@ -109,6 +111,6 @@ it('counts document read states separately from review progress', async () => {
     ],
   });
   expect(await IndexingProgress.run(store, { dealId })).toMatchObject({
-    ok: true, value: { indexing: { documents: { read: 0, unreadable: 1, undescribed: 1, notHere: 1 } } },
+    ok: true, value: { indexing: { documents: { read: 1, unreadable: 1, undescribed: 1, notHere: 1 } } },
   });
 });
