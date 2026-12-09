@@ -152,7 +152,10 @@ export function fingerprintStore(local: FingerprintFolder, capBytes: () => numbe
       try {
         local.append('hashes-new.jsonl', lead + fingerprintLine(abs, entry));
         lead = '';
-      } catch (error) { noted(error, 'saving a hash'); /* worked out again next time */ }
+      } catch (error) {
+        lead = '\n';
+        noted(error, 'saving a hash');
+      }
     },
     save(force = false): void {
       if (!unsaved || (!force && unsaved < 200)) return;

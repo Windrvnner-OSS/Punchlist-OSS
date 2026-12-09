@@ -161,3 +161,18 @@ it('persists change time and inode for 2,000 files and discards the earlier tupl
   expect(unpackFingerprints(packFingerprints(all, 1_000_000).text)).toEqual(all);
   expect(readFingerprintLine(JSON.stringify(["old.pdf", 1, 2, "A".repeat(43)]))).toBeNull();
 });
+
+it('keeps a hash learned after an append tears in the same run', () => {
+  const local = memoryLocal();
+  const append = local.append;
+  local.append = (name, text) => {
+    local.append = append;
+    append(name, text.slice(0, 5));
+    throw new Error('ENOSPC');
+  };
+  const store = fingerprintStore(local, () => 1_000_000);
+  const entry = { size: 1, mtimeMs: 1, ctimeMs: 1, ino: 1, hash: hashOf(1) };
+  store.learned('first', entry);
+  store.learned('second', entry);
+  expect(fingerprintStore(local, () => 1_000_000).all()).toEqual({ second: entry });
+});
