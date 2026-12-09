@@ -3,11 +3,13 @@
  * with them, the writes it makes to them, the documents it may read, and when it runs.
  */
 import { settled } from '../domain/result';
+import { checkPlacedSources, presentPlacedText } from './presentCitations';
+import { familyPresencePart, type ConfirmPresent, type MissingSource } from './presentSources';
 import type { Repository } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
-import { families } from './families';
-import { visibleFamily } from './familyClues';
+import { families, type Family } from './families';
+import { familyBlock, visibleFamily } from './familyClues';
 import type { LinkRead } from './familyLinks';
 import { doubled } from './retry';
 import type { Known, Issue } from './reports';
@@ -233,4 +235,27 @@ export class ReportSweeps {
     (t as { unref?: () => void }).unref?.();
     this.retry.set(dealId, t);
   }
+}
+
+export async function citePresentFinding(
+  writes: FindingWrites, id: string, dealId: string, add: Source[],
+  confirm: ConfirmPresent | undefined, missing: MissingSource,
+): Promise<boolean> {
+  const gone = await checkPlacedSources(confirm, dealId, add, missing);
+  const { sources } = presentPlacedText(dealId, [], add, gone);
+  return !sources.length || citeFinding(writes, id, sources);
+}
+
+export function reportFamilyPresence(
+  dealId: string, family: Family | undefined, records: ReadonlyMap<string, DocRecord>, room: () => string,
+) {
+  if (!family) return undefined;
+  const handle = (docId: string) => docId;
+  const attachedRoom = room();
+  return {
+    text: familyBlock(family, records, handle, attachedRoom),
+    selected: family.chosen ? family.selectedDocId : null,
+    handles: family.drafts.map(({ docId }) => docId),
+    prepared: familyPresencePart(dealId, family, records, handle, attachedRoom),
+  };
 }

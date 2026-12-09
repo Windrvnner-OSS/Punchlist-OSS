@@ -9,6 +9,8 @@ import { memRepo } from '../adapters/memRepo';
 import { keepLines, pc, val } from './docsKit';
 import { agentFinds, deal, finding, isAffectsAsk, isAgentAsk, itemsIn, recordsIn } from './reviewKit';
 import { roomAtScale } from './presenceRoom';
+import { fencedPattern } from './fence';
+import { asData } from '../../src/backend/documentData';
 
 const departed = { dealId: 'd1', rec: { docId: 'gone' }, file: 'gone-file', listing: 'Gone.pdf\n' };
 const surviving = {
@@ -259,3 +261,71 @@ it('does not settle a checklist item on a retry with no source left', async () =
     await ai.close();
   }
 });
+
+it('does not correct a kept fence echo after its only document leaves', async () => {
+  const { root, room, records: [record] } = roomAtScale(['Terms.pdf'], 1);
+  let sentEvidence = false;
+  let corrections = 0;
+  const svc = new StandInService(({ prompt, files, conversation }) => {
+    if (!conversation) return '{}';
+    if (prompt.includes('not a name or a source')) {
+      corrections++;
+      return '{"text":"Stale terms.","sources":[]}';
+    }
+    if (files.some(({ name }) => name.endsWith(record.name))) {
+      sentEvidence = true;
+      const code = fencedPattern('[\\s\\S]*?').exec(asData('Contract terms'))![1];
+      fs.unlinkSync(path.join(room, record.rel));
+      return `[Document ${code}]`;
+    }
+    return '{"tool":"read","docs":["vdr/Terms.pdf"]}';
+  });
+  const { docs, keeper } = pc(root, 'office', svc);
+  const ai = nodeAi({ docs, keeper, service: svc, repo: memRepo(), turns: 2, retry: { sleep: async () => {} } });
+  try {
+    const reply = await ai.answer({ dealId: 'd1', message: 'Check the terms', history: [], model: 'standard' });
+    expect(sentEvidence).toBe(true);
+    expect(corrections).toBe(0);
+    expect(reply).toMatchObject({ ok: false, error: { cause: expect.stringContaining(record.name) } });
+  } finally {
+    await ai.close();
+  }
+});
+
+it.each(['before listing', 'during annotations'])(
+  'skips a cached deck deleted %s and still reads the surviving PDF', async (when) => {
+    const { root, room, records: [deck, pdf] } = roomAtScale(['Approval.pptx', 'Terms.pdf'], 2);
+    keepLines(root, [{ ...deck, notes: 1 }, pdf]);
+    const readFiles: string[][] = [];
+    const svc = new StandInService(({ prompt, files, conversation }) => {
+      if (!conversation) return '{}';
+      if (prompt.includes('This is turn 1 of')) return '{"tool":"read","docs":["vdr/Approval.pptx","vdr/Terms.pdf"]}';
+      readFiles.push(files.map(({ name }) => path.basename(name)));
+      return '{"text":"The terms are in the PDF. [absent]","sources":[]}';
+    });
+    const { docs, keeper } = pc(root, 'office', svc);
+    const cached = await keeper.ensure(await docs.wanted('d1', [deck.docId], 'model'));
+    expect(cached[deck.docId]).toBeDefined();
+    const removeDeck = () => fs.unlinkSync(path.join(room, deck.rel));
+    if (when === 'before listing') removeDeck();
+    else {
+      const notes = docs.notes;
+      docs.notes = (dealId, docId) => {
+        removeDeck();
+        return notes(dealId, docId);
+      };
+    }
+    const ai = nodeAi({ docs, keeper, service: svc, repo: memRepo(), turns: 2, retry: { sleep: async () => {} } });
+    try {
+      const answer = await ai.answer({ dealId: 'd1', message: 'Check the terms', history: [], model: 'standard' });
+      expect(answer).toMatchObject({ ok: true });
+      const reply = val(answer);
+      expect(readFiles).toEqual([[expect.stringMatching(/Terms\.pdf$/)]]);
+      expect(reply.research?.steps).toEqual(expect.arrayContaining([
+        expect.objectContaining({ text: expect.stringContaining(deck.name), result: 'Not sent' }),
+      ]));
+    } finally {
+      await ai.close();
+    }
+  },
+);

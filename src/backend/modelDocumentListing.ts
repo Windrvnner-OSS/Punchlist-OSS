@@ -1,3 +1,4 @@
+import { noted } from '../ports/errorNotes';
 import type { DealDoc, Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import type { ChangeShare } from './limits';
@@ -6,7 +7,8 @@ import type { Against } from './blacklines';
 import { docHandle } from './recordIds';
 import { visibleFamily } from './familyClues';
 import {
-  familyPresencePart, prepareSources, sourceKey, type ListingPart, type PreparedSource,
+  familyPresencePart, prepareSources, presentSources, sourceKey,
+  type ConfirmPresent, type ListingPart, type MissingSource, type PreparedSource,
 } from './presentSources';
 
 interface Kinds {
@@ -17,6 +19,8 @@ interface Kinds {
 
 type RetryPath = (doc: DealDoc) => string;
 interface ListingPort {
+  confirm?: ConfirmPresent;
+  missing: MissingSource;
   load(dealId: string, docs: DocRecord[], model: string): Promise<Record<string, string>>;
   describe(dealId: string, ids: string[]): void;
   records(dealId: string): DocRecord[];
@@ -93,6 +97,13 @@ export function modelDocumentListing(port: ListingPort) {
 async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out: Listing) {
   const rec = deal.records.get(doc.rec.docId) ?? doc.rec;
   const id = deal.handle(rec.docId);
+  const file = deal.ids[rec.docId];
+  const annotations = await readPresentAnnotations(port, doc, rec, id, deal.share);
+  if (!annotations) {
+    // Keep the source identity so dispatch can refuse a conversation that already saw the document (#417).
+    out.sources.push({ ...doc, file });
+    return;
+  }
   const pages = rec.pages ? ` (${rec.pages} pages)` : '';
   const lines = [`${id}: ${port.path(deal.id)(rec)}${pages}`];
   // A draft's pages show its tracked changes as markup.
@@ -100,14 +111,29 @@ async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out
     lines.push(`  ${id} has ${rec.tracked} tracked changes. Its pages show them as markup, `
       + 'so its wording is proposed, not agreed.');
   }
-  lines.push(...await port.annotations(deal.id, rec, id, deal.share));
+  lines.push(...annotations);
   if (deal.kinds.pairs.has(rec.docId)) lines.push(listBlackline(port, deal, doc, out));
   const text = lines.join('\n');
-  const file = deal.ids[rec.docId];
   out.lines.push(text);
   out.files.push(file);
   out.got.push(doc);
   out.sources.push({ ...doc, file, listing: text });
+}
+
+/** The store can reuse a cached file id, but local annotations still need the original document (#417). */
+async function readPresentAnnotations(
+  port: ListingPort, doc: Sent, rec: DocRecord, id: string, share: ChangeShare,
+): Promise<string[] | undefined> {
+  if (!rec.tracked && !rec.comments && !rec.notes) return [];
+  const present = async () => (await presentSources(port.confirm, [doc], port.missing)).length > 0;
+  if (!await present()) return undefined;
+  try {
+    return await port.annotations(doc.dealId, rec, id, share);
+  } catch (error) {
+    if (await present()) throw error;
+    noted(error, `reading annotations for ${rec.name}`);
+    return undefined;
+  }
 }
 
 function listBlackline(port: ListingPort, deal: DealListing, doc: Sent, out: Listing): string {

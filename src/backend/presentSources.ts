@@ -8,7 +8,7 @@ export const SOURCE_GONE = 'source-gone';
 
 export type ConfirmPresent = (dealId: string, docIds: readonly string[]) => Promise<PresenceCheck>;
 export type SourceRef = { dealId: string; rec: { docId: string } };
-type Missing = (doc: SourceRef, reason: string) => void;
+export type MissingSource = (doc: SourceRef, reason: string) => void;
 
 /** Share one confirmation per scope, retaining the input order and any repeated references. */
 export async function confirmSourceGroups<T, Group>(
@@ -40,7 +40,7 @@ export async function confirmSourceGroups<T, Group>(
 }
 
 export async function presentSources<T extends SourceRef>(
-  confirm: ConfirmPresent | undefined, docs: readonly T[], missing: Missing,
+  confirm: ConfirmPresent | undefined, docs: readonly T[], missing: MissingSource,
 ): Promise<T[]> {
   return confirm ? confirmSourceGroups(docs, (doc) => doc.dealId, (doc) => doc.rec.docId, confirm, missing) : [...docs];
 }
@@ -112,7 +112,7 @@ interface PreparedInput {
 }
 
 export async function confirmPrepared<T extends PreparedInput>(
-  input: T, confirm: ConfirmPresent | undefined, missing: Missing, alreadyMissing?: ReadonlySet<string>,
+  input: T, confirm: ConfirmPresent | undefined, missing: MissingSource, alreadyMissing?: ReadonlySet<string>,
 ): Promise<T> {
   const prepared = input.preparation;
   if (!prepared || !confirm) return input;
@@ -151,4 +151,24 @@ export async function confirmPrepared<T extends PreparedInput>(
   };
   const results = input.results?.map((result) => ({ ...result, text: project(result.text) }));
   return { ...input, files, prompt: project(input.prompt), ...(results ? { results } : {}) };
+}
+
+export function modelRequestPresence(
+  confirm: ConfirmPresent | undefined, keep: (what: string, id: string, error: unknown) => void,
+) {
+  const missingSource: MissingSource = (doc, reason) => keep('document presence', doc.rec.docId, reason);
+  async function requestWithPresentSources<T extends PreparedInput>(input: T, alreadyMissing?: ReadonlySet<string>) {
+    const { kind: _kind, preparation: _preparation, ...request } =
+      await confirmPrepared(input, confirm, missingSource, alreadyMissing);
+    return request;
+  }
+  return { requestWithPresentSources, missingSource };
+}
+
+/** Name the documents that could not be opened when the read cannot proceed (#417). */
+export function unopenedSources(docs: readonly { rec: Pick<DocRecord, 'name'> }[], reasons?: Iterable<string>) {
+  return {
+    kind: 'failed' as const, message: 'The documents for this could not be opened on this PC',
+    cause: reasons ? [...reasons].join(' ') : docs.map(({ rec }) => rec.name).join(', '),
+  };
 }

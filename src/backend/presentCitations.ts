@@ -1,5 +1,7 @@
+import type { RiskGroup } from '../domain/memo';
+import type { Seen } from './ownReads';
 import type { Cited, FittedAnswer, Sent } from './agentKit';
-import { presentSources, sourceKey, type ConfirmPresent, type SourceRef } from './presentSources';
+import { presentSources, sourceKey, type ConfirmPresent, type MissingSource } from './presentSources';
 import type { Source } from '../domain/model';
 import { markerPieces } from '../domain/cite';
 
@@ -10,7 +12,7 @@ interface CitationPort {
   quotes: (...args: Parameters<Fit>) => Promise<FittedAnswer>;
   resolve: (citation: Cited, sent: Sent[]) => Sent | undefined;
   confirm?: ConfirmPresent;
-  missing: (doc: SourceRef, reason: string) => void;
+  missing: MissingSource;
 }
 
 /** Resolve once against the original attachment set, so a duplicate name cannot replace a missing source. */
@@ -40,7 +42,6 @@ export function presentCitations(port: CitationPort) {
     return { ...accepted, sources, missing: [...missing.values()] };
   };
 }
-
 
 /** A carried citation is accepted at the moment it is copied into a new result or record. */
 export async function checkPlacedSources(
@@ -93,4 +94,42 @@ function renumberPlacedMarkers(paragraph: string, count: number, keep: ReadonlyM
     if (!next || /^[\s.,;!?]/.test(next)) written = written.trimEnd();
   }
   return written;
+}
+
+/** Recheck staged write-ups after the summary. A risk group keeps no write-up without a source (#417, #810). */
+export async function memoWithPresentSources<M extends { risks?: RiskGroup[] }>(
+  confirm: ConfirmPresent | undefined, missing: MissingSource, dealId: string, memo: M,
+): Promise<M> {
+  const gone = await checkPlacedSources(
+    confirm, dealId, (memo.risks ?? []).flatMap((risk) => risk.sources ?? []), missing,
+  );
+  const risks = memo.risks?.map((risk) => risk.body && risk.sources
+    ? { ...risk, ...presentPlacedText(dealId, risk.body, risk.sources, gone) } : risk);
+  return { ...memo, risks };
+}
+
+export async function acceptChecklistSources(
+  confirm: ConfirmPresent | undefined, missing: MissingSource, dealId: string, item: Seen,
+): Promise<Seen> {
+  if (item.kind !== 'ok' && item.kind !== 'finding') return item;
+  const removed: string[] = [];
+  const sources = item.kind === 'ok' ? item.where : item.sources;
+  const gone = await checkPlacedSources(confirm, dealId, sources, (doc, reason) => {
+    missing(doc, reason);
+    removed.push(reason);
+  });
+  if (!gone.size) return item;
+  const reason = removed.join(' ');
+  return checklistWithPresentSources(dealId, item, gone) ?? { kind: 'weak', why: reason, reason };
+}
+
+function checklistWithPresentSources(
+  dealId: string, item: Extract<Seen, { kind: 'ok' | 'finding' }>, gone: ReadonlySet<string>,
+): Seen | undefined {
+  if (item.kind === 'ok') {
+    const where = item.where.filter(({ dealId: scope, docId }) => !gone.has(sourceKey(scope ?? dealId, docId)));
+    return where.length ? { ...item, where } : undefined;
+  }
+  const kept = presentPlacedText(dealId, item.body, item.sources, gone);
+  return kept.sources.length ? { ...item, ...kept } : undefined;
 }

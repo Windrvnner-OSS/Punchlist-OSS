@@ -74,15 +74,17 @@ import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder, usageWhenOn } from './usageRecorder';
 import {
-  confirmPrepared, documentListingPart, familyPresencePart,
-  prepareSources, sourceKey, SOURCE_GONE, type Preparation,
-  type ConfirmPresent, type SourceRef,
+  modelRequestPresence,
+  prepareSources, sourceKey, SOURCE_GONE, unopenedSources, type Preparation,
+  type ConfirmPresent,
 } from './presentSources';
-import { checkPlacedSources, presentCitations, presentPlacedText } from './presentCitations';
+import { preparedImpact, presentDescriptionIds } from './presentArrivals';
+import { acceptChecklistSources, memoWithPresentSources, presentCitations } from './presentCitations';
+import { noteUnavailableInCheck, recordVerdict } from './presentChecks';
+import { issuesListFile, modelSourceLoading, sightedRecords } from './modelSourceLoading';
 import { modelDocumentListing } from './modelDocumentListing';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
-import { familyBlock } from './familyClues';
 import { findingWithText, issuesListSortPrompt } from './issuesListSortPrompt';
 import { meaningRecords } from './meaningRecords';
 import type { MeaningSearch } from './meaningSearch';
@@ -126,7 +128,7 @@ import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { shortNamesIn } from './shortNames';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
 import {
-  ReportSweeps, knownFindings, raiseFinding, citeFinding, reportCandidates,
+  ReportSweeps, knownFindings, raiseFinding, citePresentFinding, reportCandidates, reportFamilyPresence,
 } from './reportsKit';
 import { changeLines, deckCommentLines, notesLines } from './commentLines';
 import type { ChangeList } from './convert';
@@ -176,7 +178,8 @@ import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, collectHandfulReplies, collectOwnBatch, finishHandfuls, groupOwnChunks, indexedOwnDocs,
   isWideOwn, markCutItems,
-  markMissingOwnReply, packOwn, unreadOwnIds, weakOne, type Checked, type CheckHow, type HandfulOptions, type OwnGroup,
+  markMissingOwnReply, ownEvidenceRounds, unreadOwnIds, weakOne,
+  type Checked, type CheckHow, type HandfulOptions, type OwnGroup,
   type LookDocuments, type OwnReader, type Seen,
 } from './ownReads';
 import { awayReason, closedWhy, heldCheckGroup, isAway } from './checkAway';
@@ -845,6 +848,7 @@ export function nodeAi(o: AiOptions) {
 
   /** keep a failure the work carried on from, in the failure log */
   const keptFailure = (what: string, id: string, error: unknown) => keepFailure(o.failures, what, id, error, clock());
+  const { requestWithPresentSources, missingSource } = modelRequestPresence(o.docs.confirmPresent, keptFailure);
   /**
    * Keep a model reply the app could not use, once for each try, with why, the reply, and the provider and model id
    * (Decision: a failure keeps its reason). `said` is what the call's `Unusable` answered, `true` for an empty reply.
@@ -883,9 +887,7 @@ export function nodeAi(o: AiOptions) {
     const tries = reasonedTries(first);
     let fence: string | false = false;
     const raw = await retried(async () => {
-      const { kind: _kind, preparation: _preparation, ...prepared } = await confirmPrepared(
-        { ...input, kind }, o.docs.confirmPresent, missingSource,
-      );
+      const prepared = await requestWithPresentSources(input);
       spend(b);
       const asked = withDataRule(tries.prompted(prepared));
       let sentChars: number | undefined;
@@ -1105,27 +1107,6 @@ export function nodeAi(o: AiOptions) {
   };
   /** a reply's text with its white space collapsed */
   const clean = (t: unknown) => oneLine(String(t ?? ''));
-  // #1739: Preview supplies the source bytes without adding an attachment to the deal.
-  async function issuesListFile(input: Parameters<NonNullable<AiService['issuesList']>>[0], model: string) {
-    const { dealId, doc, bytes } = input;
-    try {
-      const preview = bytes && o.docs.wantedPreview?.(doc, bytes);
-      const wanted = bytes ? (preview ? [preview] : []) : await o.docs.wanted(dealId, [doc.docId], 'model');
-      const file = (await o.keeper.ensure(wanted))[doc.docId];
-      if (!file) {
-        const cause = `${doc.doc} left this PC's copy or is not available here.`;
-        missingSource({ dealId, rec: doc }, cause);
-        return fail({ kind: 'failed', message: 'The file could not be read', cause });
-      }
-      const preparation = bytes ? undefined : prepareSources([{ dealId, rec: doc, file }]);
-      return ok({ files: [file], preparation });
-    } catch (error) {
-      const named = namedFailure(error, model);
-      keptFailure('sending issues list', doc.docId, named);
-      return failure(named, 'The file could not be read');
-    }
-  }
-
   /** the findings an issues-list call shows, from and to: a share of them, or all when there is no share */
   type FindingShare = [number, number];
   /** the ids of the findings an issues-list call shows (#1162) */
@@ -1313,6 +1294,7 @@ export function nodeAi(o: AiOptions) {
    * `code: 'gone'` when it no longer has the conversation.
    */
   /** `tried`: tries a turn already had in the conversation it failed in, before the chat asked it again as a new one (agent.ts) */
+  type TalkInput = ConverseInput & Pick<Ask, 'preparation'>;
   type Talk = Ask & ConverseInput & {
     tried?: number; reason?: string; alreadyMissing?: ReadonlySet<string>;
   };
@@ -1351,9 +1333,7 @@ export function nodeAi(o: AiOptions) {
     const once = async (
       request: ConverseInput & { preparation?: Preparation },
     ): Promise<Conversed & { cut?: true }> => {
-      const { kind: _kind, preparation: _preparation, ...prepared } = await confirmPrepared(
-        { ...request, kind }, o.docs.confirmPresent, missingSource, alreadyMissing,
-      );
+      const prepared = await requestWithPresentSources(request, alreadyMissing);
       spend(b);
       const asked = withDataRule(prepared);
       let reply = '';
@@ -1394,8 +1374,8 @@ export function nodeAi(o: AiOptions) {
 
   /** Reply to the rejected turn itself, including refusals for any tool calls that must receive results. */
   async function correctKeptFence(
-    first: Conversed & { cut?: true }, input: ConverseInput, kind: string, tried: number | undefined,
-    once: (request: ConverseInput) => Promise<Conversed & { cut?: true }>,
+    first: Conversed & { cut?: true }, input: TalkInput, kind: string, tried: number | undefined,
+    once: (request: TalkInput) => Promise<Conversed & { cut?: true }>,
   ): Promise<Conversed> {
     let reply = first;
     let fence = conversationFenceReason(reply);
@@ -1408,7 +1388,8 @@ export function nodeAi(o: AiOptions) {
         const prompt = String(fence).trim();
         const results = reply.calls?.map(({ id }) => ({ id, text: prompt }));
         try {
-          return { reply: await once({ model: input.model, conversation: reply.conversation, prompt,
+          return { reply: await once({
+            model: input.model, preparation: input.preparation, conversation: reply.conversation, prompt,
             ...(input.tools ? { tools: input.tools } : {}), ...(results?.length ? { results } : {}) }) };
         } catch (error) {
           // Do not replay a correction the service may already have received.
@@ -1668,18 +1649,7 @@ export function nodeAi(o: AiOptions) {
     const m = await models();
     await sweepReports({
       dealId, docs, earlier,
-      family: (id) => {
-        const family = familyOf.get(id);
-        if (!family) return undefined;
-        const room = o.docs.attachedRoom(dealId);
-        const handle = (docId: string) => docId;
-        return {
-          text: familyBlock(family, records, handle, room),
-          selected: family.chosen ? family.selectedDocId : null,
-          handles: family.drafts.map((draft) => draft.docId),
-          prepared: familyPresencePart(dealId, family, records, handle, room),
-        };
-      },
+      family: (id) => reportFamilyPresence(dealId, familyOf.get(id), records, () => o.docs.attachedRoom(dealId)),
       where: whereIn(dealId), system: BASE_RULES, models: { fast: m.fast, standard: m.standard },
       workstreams: WORKSTREAMS, workstreamOf,
       lines: async () => (await lines(dealId)).flatMap((l) => (l.report ? [l.report] : [])),
@@ -1703,11 +1673,7 @@ export function nodeAi(o: AiOptions) {
       fit: (text, cited, sent) => fitConfirmed(text, cited, sent, false, true),
       findings: () => knownFindings(o.repo, dealId),
       raise: (id, issue) => raiseFinding(writes, dealId, id, issue),
-      cite: async (id, add) => {
-        const gone = await checkPlacedSources(o.docs.confirmPresent, dealId, add, missingSource);
-        const { sources } = presentPlacedText(dealId, [], add, gone);
-        return !sources.length || citeFinding(writes, id, sources);
-      },
+      cite: (id, add) => citePresentFinding(writes, id, dealId, add, o.docs.confirmPresent, missingSource),
       mark: async (id, why) => { await mark(id, why); },
       newId: () => `f_${(o.newId ?? ulid)()}`,
     });
@@ -1815,13 +1781,6 @@ export function nodeAi(o: AiOptions) {
    */
   const hasNoLocalText = (r: DocRecord) => r.words !== undefined && !r.words.length;
   /** With `hits`, rank only documents that answer to the words. */
-  /** Use only this PC's standing sightings when ranking, without locating every candidate (#417). */
-  const sightedRecords = (dealId: string) => {
-    const records = o.docs.records(dealId);
-    const sighted = o.docs.sightedForModel?.(dealId, records.map(({ docId }) => docId));
-    return sighted ? records.filter(({ docId }) => sighted.has(docId)) : records;
-  };
-
   function ranked(
     dealId: string,
     what: string,
@@ -1830,7 +1789,7 @@ export function nodeAi(o: AiOptions) {
     pre?: { all: DocRecord[]; bl: ReturnType<typeof cleanOf> },
   ): DocRecord[] {
     const q = words(what, dealId);
-    const all = pre?.all ?? sightedRecords(dealId);
+    const all = pre?.all ?? sightedRecords(o.docs, dealId);
     const bl = pre?.bl ?? cleanOf(dealId);
     const recs = eligibleForSearch(all, bl).filter((r) => !not.has(r.docId));
     const s = scores(dealId, recs, q);
@@ -1867,7 +1826,7 @@ export function nodeAi(o: AiOptions) {
     }
     if (!query.trim()) return ok(emptyMeaningRanking());
     const all = o.docs.records(dealId);
-    const eligible = eligibleForSearch(sightedRecords(dealId), kindsOf(dealId, all).pairs);
+    const eligible = eligibleForSearch(sightedRecords(o.docs, dealId), kindsOf(dealId, all).pairs);
     return rankMeaning(o.meaning, dealId, query, eligible, {
       pathOf: whereIn(dealId),
       present: (scored) => presentSearch(dealId, all, scored),
@@ -1914,7 +1873,7 @@ export function nodeAi(o: AiOptions) {
       shownAs.add(shown);
       folders.push(...found);
       const bl = cleanOf(dealId);
-      const recs = sightedRecords(dealId).filter((r) => includes(r) && bl.get(r.docId) !== null);
+      const recs = sightedRecords(o.docs, dealId).filter((r) => includes(r) && bl.get(r.docId) !== null);
       if (!recs.length) continue;
       shortNamesFor(dealId);
       const s = scores(dealId, recs, q);
@@ -1941,7 +1900,7 @@ export function nodeAi(o: AiOptions) {
   type Trail = { q: string; n: number }[];
   /** the records of `ids` this deal has, each once, in the order given: the first `room` of them (nothing is picked) */
   function recordsFor(dealId: string, ids: string[], room: number): DocRecord[] {
-    const recs = sightedRecords(dealId);
+    const recs = sightedRecords(o.docs, dealId);
     const given = ids.map((id) => recs.find((r) => r.docId === id)).filter((r): r is DocRecord => !!r);
     return given.filter((r, i, all) => all.indexOf(r) === i).slice(0, Math.max(0, room));
   }
@@ -1998,37 +1957,15 @@ export function nodeAi(o: AiOptions) {
       + `tool; ${of}. Read ${id} only for what changed, and give each change as what ${id} appears to show, citing `
       + `its page.${sees}${vs}${alone}`;
   }
+  const { load: loadModelSources, sendable } = modelSourceLoading(o, keptFailure);
   const send = modelDocumentListing({
     load: loadModelSources, describe: describeSoon, records: (dealId) => o.docs.records(dealId),
     path: whereIn, room: (dealId) => o.docs.attachedRoom(dealId), kinds: kindsOf, shut: shutOf,
-    annotations: annotationLines, blackline: blacklineLine,
+    annotations: annotationLines, blackline: blacklineLine, confirm: o.docs.confirmPresent,
+    missing: missingSource,
   });
   const sendForDeals = createListedSend({ records: (dealId) => o.docs.records(dealId), where, send, docHandle });
 
-  /** Unavailable files do not hold up the other uploads in the same request (#417). */
-  async function loadModelSources(
-    dealId: string, docs: DocRecord[], model: string, mode: 'model' | 'plan' = 'model',
-  ): Promise<Record<string, string>> {
-    if (!docs.length) return {};
-    try {
-      const wanted = await o.docs.wanted(dealId, docs.map(({ docId }) => docId), mode);
-      return await o.keeper.ensure(wanted);
-    } catch (error) {
-      const named = namedFailure(error, model);
-      keptFailure('sending documents', dealId, named);
-      throw named;
-    }
-  }
-
-  /** The unfitted ids are kept so a check can name the files that were not sent. */
-  async function sendable(
-    dealId: string, docs: DocRecord[], model: string, unsent?: string[],
-  ): Promise<DocRecord[]> {
-    // This planning step splits items that depend on closed folders before forming the actual model calls.
-    const ids = await loadModelSources(dealId, docs, model, 'plan');
-    unsent?.push(...docs.filter(({ docId }) => !ids[docId]).map(({ docId }) => docId));
-    return docs.filter(({ docId }) => !!ids[docId]);
-  }
   /** whether, of the documents meant to be sent, one that was not is one whose folder cannot be reached just now */
   const lostSome = (sent: Sent[], got: Sent[]) => got.length < sent.length && [...new Set(sent.map((s) => s.dealId))].some((d) => awayAmong(d, sent.filter((s) => s.dealId === d && !got.includes(s)).map((s) => s.rec.docId)));
   const awayWhy = (dealId: string, docIds: string[]) => awayReason(o.docs, dealId, docIds);
@@ -2072,7 +2009,6 @@ export function nodeAi(o: AiOptions) {
     return { text: out, sources, unplaced };
   }
   const fitQuotes = confirming(fit, o.docs.pageText, (s, e) => keptFailure('quote check', s.docId, e));
-  const missingSource = (doc: SourceRef, reason: string) => keptFailure('document presence', doc.rec.docId, reason);
   const fitConfirmed = presentCitations({
     fit, quotes: fitQuotes, resolve: (citation, sent) => sentAs(citation.doc ?? citation.document, sent, where),
     confirm: o.docs.confirmPresent, missing: missingSource,
@@ -2153,7 +2089,7 @@ export function nodeAi(o: AiOptions) {
     tree: (dealId) => {
       const gone = o.docs.goneRecords?.(dealId) ?? [];
       return treeKit({
-        dealId, records: sightedRecords(dealId), gone, shut: shutOf(dealId, gone),
+        dealId, records: sightedRecords(o.docs, dealId), gone, shut: shutOf(dealId, gone),
         clean: cleanOf(dealId), where: whereIn(dealId),
         attachedRoom: o.docs.attachedRoom(dealId),
         describe: (ids) => describeSoon(dealId, ids), links: linkReads(dealId) ?? [],
@@ -2282,10 +2218,6 @@ export function nodeAi(o: AiOptions) {
    */
   async function readRoundOnce(sent: Sent[], round: number, asking: ReadAsking):
     Promise<Result<Record<string, unknown> | null>> {
-    const unopened = (docs: Sent[]) => ({
-      kind: 'failed' as const, message: 'The documents for this could not be opened on this PC',
-      cause: docs.map(({ rec }) => rec.name).join(', '),
-    });
     const earlier = asking.again?.earlier ?? [];
     const gone = earlier.map(({ dealId, rec }) => ({ dealId, docId: rec.docId }));
     return withFewerChanges(async (share) => {
@@ -2294,9 +2226,9 @@ export function nodeAi(o: AiOptions) {
         await sendForDeals(sent, spansDeals, share, asking.using, asking.deals);
       // a finding is not reassessed on part of what was chosen while the rest is out of reach
       if (asking.kind === 'reassess' && lostSome(sent, got)) {
-        return fail(unopened(sent.filter((x) => !got.includes(x))));
+        return fail(unopenedSources(sent.filter((x) => !got.includes(x))));
       }
-      if (!got.length) return fail(unopened(sent));
+      if (!got.length) return fail(unopenedSources(sent));
       if (got.length < sent.length) sent.splice(0, sent.length, ...got);
       const unusable = readReplyCheck(asking.kind,
         docsUnusable(sent, spansDeals, asking.keys, where, asking.shown, gone, listedHandles));
@@ -2304,7 +2236,7 @@ export function nodeAi(o: AiOptions) {
       const reply = await askRead(asking, { files, preparation }, prompt, unusable, [...earlier, ...sent]);
       const missing = preparation.missing;
       if (missing.size && sent.every(({ dealId, rec }) => missing.has(sourceKey(dealId, rec.docId)))) {
-        return fail({ ...unopened(sent), cause: [...missing.values()].join(' ') });
+        return fail(unopenedSources(sent, missing.values()));
       }
       return ok(reply);
     });
@@ -2484,15 +2416,6 @@ export function nodeAi(o: AiOptions) {
     }
   }
 
-  /** Recheck staged write-ups after the summary. A risk group keeps no write-up without a source (#417, #810). */
-  async function memoWithPresentSources<M extends { risks?: RiskGroup[] }>(dealId: string, memo: M): Promise<M> {
-    const gone = await checkPlacedSources(
-      o.docs.confirmPresent, dealId, (memo.risks ?? []).flatMap((risk) => risk.sources ?? []), missingSource,
-    );
-    const risks = memo.risks?.map((risk) => risk.body && risk.sources
-      ? { ...risk, ...presentPlacedText(dealId, risk.body, risk.sources, gone) } : risk);
-    return { ...memo, risks };
-  }
   /** Read the memo summary from its documents, or from the deal facts when none are available. */
   async function readMemoSummary(
     dealId: string, tiers: { standard: string; thorough: string }, prompt: string, facts: string,
@@ -2780,21 +2703,6 @@ export function nodeAi(o: AiOptions) {
     if (said) keptRejection('rejected reply (cut off)', kind, model, cutText ?? prefix, said);
     return !!said;
   }
-  function noteUnavailableInCheck(
-    out: NonNullable<Checked>, preparation: Preparation, got: Sent[], items: ChecklistItem[],
-  ): boolean {
-    const unavailable = preparation.missing;
-    if (!unavailable.size) return false;
-    const present = got.filter(({ dealId, rec }) => !unavailable.has(sourceKey(dealId, rec.docId)));
-    out.docs = present.map(({ rec }) => rec.docId);
-    const blocked = present.length > 0 && lostSome(got, present);
-    if (out.docs.length && !blocked) return false;
-    const missingIds = got.filter((doc) => !present.includes(doc)).map(({ rec }) => rec.docId);
-    const reason = blocked ? awayWhy(got[0].dealId, missingIds) : [...unavailable.values()].join(' ');
-    for (const item of items) out.set(item.id, { kind: 'weak', why: reason, reason });
-    return true;
-  }
-
   async function check(
     items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix, shared, scope, cacheDocuments }: CheckHow,
   ): Promise<Checked> {
@@ -2826,7 +2734,7 @@ export function nodeAi(o: AiOptions) {
       cutText = (e as { text?: string }).text;
       reply = (e as { partial?: { items?: unknown } | null }).partial ?? null;
     }
-    if (noteUnavailableInCheck(out, preparation, got, items)) return out;
+    if (noteUnavailableInCheck(out, preparation, got, items, lostSome, awayWhy)) return out;
     if (cut && !reply) return Object.assign(out, { cut: items });
     if (!reply || !reply.items || typeof reply.items !== 'object') return out;
     const all = checkRows(reply.items);
@@ -2911,30 +2819,6 @@ export function nodeAi(o: AiOptions) {
     const sent = correctionDocs.get(fallback.attempt);
     if (sent) readFor.set(id, sent);
     return fallback.item;
-  }
-
-  async function acceptChecklistSources(dealId: string, item: Seen): Promise<Seen> {
-    if (item.kind !== 'ok' && item.kind !== 'finding') return item;
-    const removed: string[] = [];
-    const sources = item.kind === 'ok' ? item.where : item.sources;
-    const gone = await checkPlacedSources(o.docs.confirmPresent, dealId, sources, (doc, reason) => {
-      missingSource(doc, reason);
-      removed.push(reason);
-    });
-    if (!gone.size) return item;
-    const reason = removed.join(' ');
-    return checklistWithPresentSources(dealId, item, gone) ?? { kind: 'weak', why: reason, reason };
-  }
-
-  function checklistWithPresentSources(
-    dealId: string, item: Extract<Seen, { kind: 'ok' | 'finding' }>, gone: ReadonlySet<string>,
-  ): Seen | undefined {
-    if (item.kind === 'ok') {
-      const where = item.where.filter(({ dealId: scope, docId }) => !gone.has(sourceKey(scope ?? dealId, docId)));
-      return where.length ? { ...item, where } : undefined;
-    }
-    const kept = presentPlacedText(dealId, item.body, item.sources, gone);
-    return kept.sources.length ? { ...item, ...kept } : undefined;
   }
 
   /** Send back citation errors through the checklist retry, keeping the readable item if no correction comes back. */
@@ -3250,7 +3134,9 @@ export function nodeAi(o: AiOptions) {
             (why) => keptMemoReply('memo write-up', dealId, result.value.original, why));
         },
       });
-      return staged.ok ? ok(await memoWithPresentSources(dealId, staged.value)) : staged;
+      return staged.ok
+        ? ok(await memoWithPresentSources(o.docs.confirmPresent, missingSource, dealId, staged.value))
+        : staged;
     },
     /** Checklist items with no document behind them, as the first pass left them. No model is asked. */
     gaps: unreadChecks(async (dealId: string): Promise<Result<{ title: string }[]>> => {
@@ -3524,7 +3410,7 @@ export function nodeAi(o: AiOptions) {
       // are sorted into workstreams and compared with the deal's findings and each other, with no file: the whole
       // list in one call when it fits, otherwise in parts. A point that cannot be read or sorted fails the import.
       const fast = (await models()).fast;
-      const file = await issuesListFile(i, fast);
+      const file = await issuesListFile(o, keptFailure, missingSource, i, fast);
       if (!file.ok) return file;
       const got = await readIssuePoints(i.doc.doc, file.value, fast);
       if (!got.ok) return got;
@@ -4240,7 +4126,7 @@ export function nodeAi(o: AiOptions) {
       }));
     };
     const settleReply = async (it: ChecklistItem, reply: Seen, last: boolean): Promise<boolean> => {
-      reply = await acceptChecklistSources(dealId, reply);
+      reply = await acceptChecklistSources(o.docs.confirmPresent, missingSource, dealId, reply);
       if (reply.kind !== 'weak' && missingArrival(it, readFor.get(it.id))) {
         await leaveForArrival(it);
       } else if (reply.kind === 'ok') {
@@ -4271,37 +4157,8 @@ export function nodeAi(o: AiOptions) {
       return wanting;
     };
     const wideOwn = (it: ChecklistItem, own: Map<string, DocRecord[]>) => isWideOwn(it, own, width);
-    const pack = (items: ChecklistItem[], own: Map<string, DocRecord[]>) => packOwn(items, own, width);
-    /**
-     * These items in rounds on their own documents, put in the store. A document that cannot be reached now for another
-     * reason (a drive that dropped) holds back only the items whose own include it (`lost`, with them); the rest of its
-     * round go in rounds of their own, and if one of those cannot be sent either, its items wait too.
-     */
-    const sendOwn = async (items: ChecklistItem[], own: Map<string, DocRecord[]>) => {
-      const rounds: { items: ChecklistItem[]; chosen: DocRecord[]; docs: DocRecord[]; unsent: string[] }[] = []; const lost: [ChecklistItem, string[]][] = [];
-      for (const r of pack(items, own)) {
-        const unsent: string[] = [];
-        const docs = await sendable(dealId, r.docs, m.standard, unsent);
-        const gone = new Set(o.docs.away?.(dealId, unsent) ?? []);
-        const rest: ChecklistItem[] = [];
-        // A closed folder holds back only the items that depended on it.
-        if (!gone.size) {
-          rounds.push({ items: r.items, chosen: r.docs, docs, unsent });
-          continue;
-        }
-        for (const it of r.items) { const ids = (own.get(it.id) ?? []).map((x) => x.docId).filter((id) => gone.has(id)); if (ids.length) lost.push([it, ids]); else rest.push(it); }
-        for (const smaller of pack(rest, own)) {
-          const unsent: string[] = [];
-          const docs = await sendable(dealId, smaller.docs, m.standard, unsent);
-          if (smaller.docs.length && !docs.length) {
-            for (const item of smaller.items) lost.push([item, unsent]);
-          } else {
-            rounds.push({ items: smaller.items, chosen: smaller.docs, docs, unsent });
-          }
-        }
-      }
-      return { rounds, lost };
-    };
+    const sendOwn = ownEvidenceRounds(width, (docs, unsent) => sendable(dealId, docs, m.standard, unsent),
+      (ids) => o.docs.away?.(dealId, ids) ?? []);
     /** A service refusal can shrink this handful. Read any remainder even after it gives an answer. */
     const readOwnParts = async (
       pending: OwnGroup[], read: OwnReader, seen: Map<string, Seen>, sent: Map<string, Set<string>>,
@@ -4716,21 +4573,8 @@ export function nodeAi(o: AiOptions) {
   function affectsPrompt(
     dealId: string, part: DocRecord[], findings: Raised[], items: ChecklistItem[], attached?: Attached,
   ) {
-    const files = attached?.files ?? [];
-    const lines = arrivalLines(dealId, part);
-    const parts = lines.map((line) => documentListingPart(dealId, line.id, fencedArrivals([line])));
-    const base = attached?.preparation;
-    const preparation = prepareSources(
-      [...(base?.sources ?? []), ...part.map((rec) => ({ dealId, rec }))],
-      base?.listing, [...(base?.parts ?? []), ...parts],
-    );
-    return {
-      files, preparation,
-      ...documentImpactPrompt(
-        parts.map(({ text }) => text).join('\n'), findings.map(findingLine), findings.some((f) => f.closed),
-        items.map(itemLine), attached && { listing: attached.listing, descriptionFields: describeFields() },
-      ),
-    };
+    return preparedImpact(dealId, part, arrivalLines(dealId, part), findings.map(findingLine),
+      findings.some((f) => f.closed), items.map(itemLine), attached, describeFields());
   }
   /**
    * The fast model's answer on some arrivals and targets, by place in `these`: for each target the answer covers, the
@@ -4999,13 +4843,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** keep each usable description of an attached document, once; a row for any other document is not looked at */
   async function saveDescriptions(attached: Attached, preparation: Preparation, rows: unknown[]) {
-    const refs = attached.docs.map((rec) => ({ docId: rec.docId }));
-    const gone = await checkPlacedSources(o.docs.confirmPresent, attached.dealId, refs, missingSource);
-    const missing = preparation.missing;
-    const open = new Set(refs.map(({ docId }) => docId).filter((id) => {
-      const key = sourceKey(attached.dealId, id);
-      return !gone.has(key) && !missing.has(key);
-    }));
+    const open = await presentDescriptionIds(o.docs.confirmPresent, missingSource, attached, preparation);
     for (const row of rows) {
       if (!isObject(row) || typeof row.docId !== 'string' || !open.has(row.docId)) continue;
       const review = reviewOf(row);
@@ -5518,19 +5356,10 @@ export function nodeAi(o: AiOptions) {
       // a closed one is marked as one that may need reopening
       marked = await mark(f.id, arrived, { round: R.def.id }, !!f.closed);
     }
-    await recordVerdict(dealId, R.def.id, { finding: f.id, stage: nd === 'fast' ? 'fast' : 'standard',
+    await recordVerdict(say, dealId, R.def.id, { finding: f.id, stage: nd === 'fast' ? 'fast' : 'standard',
       stands: v?.stands ?? null, marked, why });
   }
 
-  async function recordVerdict(
-    dealId: string, round: string, verdict: {
-      finding: string; stage: 'fast' | 'standard'; stands: boolean | null; marked: boolean; why: Why;
-    },
-  ) {
-    const { stage, why, ...answer } = verdict;
-    const reason = answer.stands === null && why.error ? { reason: causeOf(why.error) } : {};
-    await say(dealId, { verified: { round, stage, findings: [{ ...answer, ...reason }] } });
-  }
   /** Before anything from a batch is written: has this PC slept, or rejoined, since it took the batch? */
   function guard(dealId: string, took: Mine, epoch: number) {
     if (closing || took.left) throw STALE;                 // this PC has left the round (it closed, or gave up)
