@@ -193,7 +193,7 @@ export class LocalChanges {
       return localFailure(error);
     }
     try {
-      shareOwn(shared, this.local, file, text, true);
+      shareOwn(shared, file, text);
     } catch (error) {
       return full(error) ? fail({ kind: 'storageFull', message: 'The disk is full' })
         : failedAs('unreachable', 'The Punchlist folder cannot be written to', error);

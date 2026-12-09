@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { appendOwn, healOwn, holdsFailedAppend } from '../../src/backend/ownFile';
+import { appendOwn, healOwn } from '../../src/backend/ownFile';
 import { Mem, Tearing } from './reviewKit';
 
 class Refusing extends Mem {
@@ -14,10 +14,6 @@ class Refusing extends Mem {
   append(n: string, t: string) {
     if (this.refuse) throw this.full();
     super.append(n, t);
-  }
-  write(n: string, t: string) {
-    if (this.refuse) throw this.full();
-    super.write(n, t);
   }
 }
 
@@ -35,48 +31,57 @@ describe('own log faults', () => {
     expect((shared.read('f') ?? '').split('\n')).toContain('line-01000');
   });
 
-  it('#749: lines of a failed local append whose take-back also fails are not shared after a restart', () => {
-    const shared = new Mem(); const files = new Map<string, string>();
-    // the log file is held (its cut-back is refused) while the note beside it can still be written
-    const local = new Tearing(); local.files = files;
-    const rewrite = local.write.bind(local);
-    local.write = (n: string, t: string) => { if (n === 'f') throw new Error('EBUSY'); rewrite(n, t); };
-    appendOwn(shared, local, 'f', 'one\n');
-    local.tear = 6;
-    expect(() => appendOwn(shared, local, 'f', 'two\nthree\n')).toThrow('ENOSPC');
-    const restarted = new Tearing(); restarted.files = files;
-    shared.write('f', 'one\n');
-    healOwn(shared, restarted, 'f', { whole: true });
+  it('a shared refusal never attempts the local append', () => {
+    const shared = new Refusing();
+    const local = new Tearing();
+    shared.refuse = true;
+    local.tear = 1;
+    expect(() => appendOwn(shared, local, 'f', 'one\n')).toThrow('ENOSPC');
+    expect(local.read('f')).toBeNull();
+    expect(local.tear).toBe(1);
+    shared.refuse = false;
+    healOwn(shared, local, 'f');
+    expect(shared.read('f')).toBeNull();
+  });
+
+  it('a shared commit survives local failure and a restart before local backfill', () => {
+    const shared = new Mem();
+    const local = new Tearing();
+    local.tear = 0;
+    expect(() => appendOwn(shared, local, 'f', 'one\n')).not.toThrow();
     expect(shared.read('f')).toBe('one\n');
+    const restarted = new Mem();
+    healOwn(shared, restarted, 'f');
+    healOwn(shared, restarted, 'f');
     expect(restarted.read('f')).toBe('one\n');
   });
 
-  it('#749: a line whose shared append failed and whose local take-back failed is not shared by the next heal', () => {
-    const shared = new Refusing(); const local = new Refusing();
-    appendOwn(shared, local, 'g', 'one\n');
-    shared.refuse = true;
-    const write = local.write.bind(local);
-    local.write = () => { throw new Error('ENOSPC'); };
-    expect(() => appendOwn(shared, local, 'g', 'two\n')).toThrow();
-    local.write = write; shared.refuse = false;
-    healOwn(shared, local, 'g');
-    expect(shared.read('g')).toBe('one\n');
+  it('the next shared-first append marks the previous fragment and accepts a write that landed', () => {
+    const shared = new Tearing();
+    const local = new Mem();
+    shared.tear = 2;
+    expect(() => appendOwn(shared, local, 'f', 'one\n')).toThrow('ENOSPC');
+    expect(local.read('f')).toBeNull();
+    healOwn(shared, local, 'f');
+    shared.tear = 4;
+    expect(() => appendOwn(shared, local, 'f', 'two\n')).not.toThrow();
+    expect(shared.read('f')).toBe('on (incomplete append)\ntwo\n');
+    healOwn(shared, local, 'f', { whole: true });
+    expect(local.read('f')).toBe('two\n');
   });
 
-  it('#749: a note that outlived its failure never cuts lines appended after it', () => {
-    const shared = new Mem(); const local = new Mem();
-    local.write('f', 'one\nthree\n');                              // 'two' failed and was cut; then 'three' was kept
-    local.write('f.failed', JSON.stringify({ size: 4, text: 'two\n' }));   // the note could not be removed
-    healOwn(shared, local, 'f', { whole: true });
-    expect(local.read('f')).toBe('one\nthree\n');
-    expect(shared.read('f')).toBe('one\nthree\n');
+  it('a shared refusal without a local folder still throws even if the line landed', () => {
+    const shared = new Tearing();
+    shared.tear = 4;
+    expect(() => appendOwn(shared, undefined, 'f', 'one\n')).toThrow('ENOSPC');
+    expect(shared.read('f')).toBe('one\n');
   });
 
-  it('#749: a note whose size matches the start of the failed text cuts only that', () => {
-    const shared = new Mem(); const local = new Mem();
-    local.write('f', 'one\ntw');
-    local.write('f.failed', JSON.stringify({ size: 4, text: 'two\nthree\n' }));
-    healOwn(shared, local, 'f', { whole: true });
+  it('a local append that throws after landing is committed and shared', () => {
+    const shared = new Mem();
+    const local = new Tearing();
+    local.tear = 4;
+    expect(appendOwn(shared, local, 'f', 'one\n', 'local-first')).toBeUndefined();
     expect(local.read('f')).toBe('one\n');
     expect(shared.read('f')).toBe('one\n');
   });
@@ -99,58 +104,14 @@ describe('own log faults', () => {
     expect(lines).toContain('b');
   });
 
-  it('#749: a failure note that cannot be removed stops the next append, so a retry of the same text survives', () => {
-    const shared = new Mem(); const local = new Mem();
-    local.write('f', 'one\ntwo\n');
-    local.write('f.failed', JSON.stringify({ size: 4, text: 'two\n' }));
-    const write = local.write.bind(local);
-    local.write = (n: string, t: string) => { if (n === 'f.failed') throw new Error('EBUSY'); write(n, t); };
-    expect(() => appendOwn(shared, local, 'f', 'two\n')).toThrow();
-    expect(local.read('f')).toBe('one\n');
-  });
-
-  it('#749: a note that cannot be read leaves the file unhealed rather than sharing a failed line', () => {
-    const shared = new Mem(); const local = new Mem();
-    local.write('f', 'one\ntwo\n');
-    local.write('f.failed', JSON.stringify({ size: 4, text: 'two\n' }));
-    const read = local.read.bind(local);
-    local.read = (n: string) => { if (n === 'f.failed') throw new Error('EBUSY'); return read(n); };
-    healOwn(shared, local, 'f', { whole: true });
-    expect(shared.read('f') ?? '').not.toContain('two');
-  });
-
   it('a torn local end that cannot be read is not glued to by an append', () => {
     const shared = new Mem(); const local = new Mem();
     local.write('f', 'one\ntw');
     const read = local.read.bind(local);
     local.read = (n: string) => { if (n === 'f') throw new Error('EBUSY'); return read(n); };
-    expect(() => appendOwn(shared, local, 'f', 'three\n')).toThrow('reading the end of f');
+    expect(() => appendOwn(shared, local, 'f', 'three\n', 'local-first')).toThrow('reading the end of f');
     local.read = read;
     expect(local.read('f')).toBe('one\ntw');
-  });
-
-  it('#749: a failed shared append whose local take-back cannot read the file is still not shared later', () => {
-    const shared = new Refusing(); const local = new Mem();
-    appendOwn(shared, local, 'g', 'one\n');
-    shared.refuse = true;
-    const read = local.read.bind(local);
-    local.read = () => { throw new Error('EBUSY'); };
-    expect(() => appendOwn(shared, local, 'g', 'two\n')).toThrow();
-    local.read = read; shared.refuse = false;
-    healOwn(shared, local, 'g');
-    expect(shared.read('g')).toBe('one\n');
-  });
-
-  it('#749: a note whose stat fails (reads as absent) is still found, so a retry of its text survives a restart', () => {
-    const shared = new Mem(); const local = new Mem();
-    local.write('f', 'one\n');
-    local.write('f.failed', JSON.stringify({ size: 4, text: 'two\n' }));
-    const size = local.size.bind(local);
-    local.size = (n: string) => (n === 'f.failed' ? -1 : size(n));
-    appendOwn(shared, local, 'f', 'two\n');
-    const restarted = new Mem(); restarted.files = local.files;
-    healOwn(shared, restarted, 'f', { whole: true });
-    expect(restarted.read('f')).toBe('one\ntwo\n');
   });
 
   it('a shared line with no line end that the local copy holds is quarantined and restored in one heal', () => {
@@ -161,13 +122,6 @@ describe('own log faults', () => {
     const lines = shared.read('f')!.split('\n');
     expect(lines).toContain('two (incomplete append)');
     expect(lines).toContain('two');
-  });
-
-  it('an unreadable note counts as a failed append that is held, so conversation numbers are kept', () => {
-    const local = new Mem();
-    local.write('f.failed', '{}');
-    local.read = () => { throw new Error('EBUSY'); };
-    expect(holdsFailedAppend(local, 'f')).toBe(true);
   });
 
   it('a clock moved backward does not extend the hint', () => {
@@ -182,6 +136,23 @@ describe('own log faults', () => {
     vi.advanceTimersByTime(61_000);
     healOwn(shared, local, 'f');
     expect(shared.read('f')!.split('\n')).toContain('two');
+  });
+
+  it('a shared-first append marks a part line left by the previous append before adding its own', () => {
+    const shared = new Tearing(); const local = new Mem();
+    appendOwn(shared, local, 'f', 'one\n');
+    shared.tear = 2;
+    expect(() => appendOwn(shared, local, 'f', 'two\n')).toThrow('ENOSPC');
+    appendOwn(shared, local, 'f', 'three\n');
+    expect(shared.read('f')).toBe('one\ntw (incomplete append)\nthree\n');
+  });
+
+  it('a shared-first append whose shared end cannot be read throws and writes nothing', () => {
+    const shared = new Mem(); const local = new Mem();
+    appendOwn(shared, local, 'f', 'one\n');
+    shared.read = () => { throw new Error('EBUSY'); };
+    expect(() => appendOwn(shared, local, 'f', 'two\n')).toThrow('EBUSY');
+    expect(local.read('f')).toBe('one\n');
   });
 
   it('own appends do not renew the hint: a same-size bad copy is found a minute after the last compare', () => {
@@ -215,19 +186,31 @@ describe('own log faults', () => {
     expect(shared.read('f')!.split('\n')).toContain('two');
   });
 
-  it('#756: after a failed append on a file holding an invalid byte, the take-back keeps every earlier byte', () => {
+  it('#756: after a failed append on a file holding an invalid byte, the next append cuts only the fragment', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'own-756-'));
-    const real = nodeFolder(dir);
-    const file = path.join(dir, 'f');
-    fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff]), Buffer.from('bad\ngood line\n')]));
-    let tear = true;
-    const local = { ...real, append: (n: string, t: string) => {
-      if (tear) { tear = false; real.append(n, t.slice(0, 3)); throw new Error('ENOSPC'); }
-      real.append(n, t);
-    } };
-    expect(() => appendOwn(new Mem(), local, 'f', 'next\n')).toThrow('ENOSPC');
-    appendOwn(new Mem(), local, 'f', 'later\n');
-    expect(fs.readFileSync(file).toString('latin1')).toBe('\xffbad\ngood line\nlater\n');
+    try {
+      const real = nodeFolder(dir);
+      const file = path.join(dir, 'f');
+      fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff]), Buffer.from('bad\ngood line\n')]));
+      let tear = true;
+      const local = {
+        ...real,
+        append(name: string, text: string) {
+          if (tear) {
+            tear = false;
+            real.append(name, text.slice(0, 3));
+            throw new Error('ENOSPC');
+          }
+          real.append(name, text);
+        },
+      };
+      const shared = new Mem();
+      expect(() => appendOwn(shared, local, 'f', 'next\n', 'local-first')).toThrow('ENOSPC');
+      appendOwn(shared, local, 'f', 'later\n', 'local-first');
+      expect(fs.readFileSync(file).toString('latin1')).toBe('\xffbad\ngood line\nlater\n');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

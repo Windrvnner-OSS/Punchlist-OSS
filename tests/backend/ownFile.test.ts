@@ -1,7 +1,6 @@
 // @vitest-environment node
 // A PC's own notes and check files are kept whole: lines lost from the synced copy are put back from the copy kept on the
-// PC, before the file is read or written again; a line that cannot be kept here is not shared; one that cannot be shared is
-// not kept.
+// PC, before the file is read or written again.
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,23 +16,23 @@ import { Mem, Tearing, recordsIn } from './reviewKit';
 class Refusing extends Mem { refuse = false; append(n: string, t: string) { if (this.refuse) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); super.append(n, t); } }
 
 describe('own files', () => {
-  it('appends to the local copy first; a failed shared write takes the line back out; lost lines are put back once', () => {
-    const shared = new Refusing(), local = new Refusing();
-    appendOwn(shared, local, 'f', 'one\n'); appendOwn(shared, local, 'f', 'two\n');
-    local.refuse = true; expect(() => appendOwn(shared, local, 'f', 'three\n')).toThrow(); expect(shared.files.get('f')).toBe('one\ntwo\n'); local.refuse = false;
-    shared.refuse = true; expect(() => appendOwn(shared, local, 'f', 'four\n')).toThrow(); expect(local.files.get('f')).toBe('one\ntwo\n'); shared.refuse = false;
-    shared.files.set('f', 'one\n');                                                     // the sync client put back an older copy
-    healOwn(shared, local, 'f'); expect(shared.files.get('f')).toBe('one\ntwo\n'); healOwn(shared, local, 'f'); expect(shared.files.get('f')).toBe('one\ntwo\n');
-  });
-
-  it('with keep, a line the shared folder refuses stays in the local copy and is shared by the next heal', () => {
-    const shared = new Refusing(), local = new Refusing();
-    expect(appendOwn(shared, local, 'f', 'one\n', true)).toBeUndefined();
-    shared.refuse = true; expect((appendOwn(shared, local, 'f', 'two\n', true) as { code?: string }).code).toBe('ENOSPC');
-    expect(local.files.get('f')).toBe('one\ntwo\n'); expect(shared.files.get('f')).toBe('one\n');
-    healOwn(shared, local, 'f'); expect(shared.files.get('f')).toBe('one\n');            // still refused: tried again at the next look
-    shared.refuse = false; healOwn(shared, local, 'f'); expect(shared.files.get('f')).toBe('one\ntwo\n');
-    local.refuse = true; expect(() => appendOwn(shared, local, 'f', 'three\n', true)).toThrow(); expect(shared.files.get('f')).toBe('one\ntwo\n');
+  it('a refused shared write in local-first mode is kept and shared once by heal', () => {
+    const shared = new Refusing();
+    const local = new Refusing();
+    expect(appendOwn(shared, local, 'f', 'one\n', 'local-first')).toBeUndefined();
+    shared.refuse = true;
+    expect(appendOwn(shared, local, 'f', 'two\n', 'local-first')).toMatchObject({ code: 'ENOSPC' });
+    expect(local.files.get('f')).toBe('one\ntwo\n');
+    expect(shared.files.get('f')).toBe('one\n');
+    healOwn(shared, local, 'f');
+    expect(shared.files.get('f')).toBe('one\n');
+    shared.refuse = false;
+    healOwn(shared, local, 'f');
+    healOwn(shared, local, 'f');
+    expect(shared.files.get('f')).toBe('one\ntwo\n');
+    local.refuse = true;
+    expect(() => appendOwn(shared, local, 'f', 'three\n', 'local-first')).toThrow('ENOSPC');
+    expect(shared.files.get('f')).toBe('one\ntwo\n');
   });
 
   it('the check log: results lost from the synced copy are back when it is read again, and every PC reads them', async () => {
@@ -64,12 +63,12 @@ describe('own files', () => {
   it('a local append that fails part way is cut off, so a later line is kept whole and put back whole (#126)', () => {
     const shared = new Tearing();
     const local = new Tearing();
-    appendOwn(shared, local, 'f', 'one\n');
+    appendOwn(shared, local, 'f', 'one\n', 'local-first');
     local.tear = 2;
-    expect(() => appendOwn(shared, local, 'f', 'two\n')).toThrow('ENOSPC');
-    expect(local.files.get('f')).toBe('one\n');
+    expect(() => appendOwn(shared, local, 'f', 'two\n', 'local-first')).toThrow('ENOSPC');
+    expect(local.files.get('f')).toBe('one\ntw');
     expect(shared.files.get('f')).toBe('one\n');
-    appendOwn(shared, local, 'f', 'three\n');
+    appendOwn(shared, local, 'f', 'three\n', 'local-first');
     shared.files.set('f', 'one\n');                                     // the sync client put back an older copy
     healOwn(shared, local, 'f');
     expect(shared.files.get('f')).toBe('one\nthree\n');
@@ -80,13 +79,13 @@ describe('own files', () => {
     const dirs = [1, 2].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'own-file-')));
     const [shared, local] = dirs.map((dir) => nodeFolder(dir, []));
     try {
-      appendOwn(shared, local, 'f', 'one\n');
+      appendOwn(shared, local, 'f', 'one\n', 'local-first');
       const real = fs.writeSync.bind(fs) as (...a: any[]) => number;
       const twoBytes = (fd: number, bytes: Buffer, at: number) => real(fd, bytes.subarray(at, at + 2));
       vi.spyOn(fs, 'writeSync').mockImplementationOnce(twoBytes as any).mockImplementationOnce((() => 0) as any);
-      expect(() => appendOwn(shared, local, 'f', 'two\n')).toThrow('ENOSPC');
+      expect(() => appendOwn(shared, local, 'f', 'two\n', 'local-first')).toThrow('ENOSPC');
       vi.restoreAllMocks();
-      appendOwn(shared, local, 'f', 'three\n');
+      appendOwn(shared, local, 'f', 'three\n', 'local-first');
       shared.write('f', 'one\n');                                       // the sync client put back an older copy
       healOwn(shared, local, 'f');
       expect([shared.read('f'), local.read('f')]).toEqual(['one\nthree\n', 'one\nthree\n']);
@@ -101,46 +100,19 @@ describe('own files', () => {
     const local = new Tearing();
     const note = (n: number) => `Revenue recognition on contract ${n} – see §4.2`;
     const line = (n: number) => `${JSON.stringify({ v: 1, n, note: note(n) })}\n`;
-    appendOwn(shared, local, 'f', line(1));
+    appendOwn(shared, local, 'f', line(1), 'local-first');
     local.refuseWrites = true;
     local.tear = 30;
-    expect(() => appendOwn(shared, local, 'f', line(2) + line(3), true)).toThrow('ENOSPC');
-    expect(() => appendOwn(shared, local, 'f', line(4))).toThrow('ENOSPC');    // still full: refused, not glued on
+    expect(() => appendOwn(shared, local, 'f', line(2), 'local-first')).toThrow('ENOSPC');
+    expect(() => appendOwn(shared, local, 'f', line(4), 'local-first')).toThrow('ENOSPC');
     shared.files.set('f', '');                                                  // the sync client lost every line
     healOwn(shared, local, 'f');
-    expect(shared.files.get('f')).toBe('');                                     // the torn part is not put back
+    expect(shared.files.get('f')).toBe(line(1));                                     // the torn part is not put back
     local.refuseWrites = false;
-    appendOwn(shared, local, 'f', line(5));
+    appendOwn(shared, local, 'f', line(5), 'local-first');
     expect(local.files.get('f')).toBe(line(1) + line(5));
     healOwn(shared, local, 'f');
-    expect(wholeLines(shared.files.get('f')!).map((l) => JSON.parse(l).n)).toEqual([5, 1]);
-  });
-
-  it('a failed write of several lines is taken back whole, including lines it finished', () => {
-    const shared = new Tearing();
-    const local = new Tearing();
-    appendOwn(shared, local, 'f', 'café\n');
-    local.tear = 7;
-    expect(() => appendOwn(shared, local, 'f', 'naïve\nrésumé\n', true)).toThrow('ENOSPC');
-    expect(local.files.get('f')).toBe('café\n');
-    healOwn(shared, local, 'f', { whole: true });
-    expect(shared.files.get('f')).toBe('café\n');
-  });
-
-  it('a file that cannot be measured is read to measure it; failing that, it loses only a part line', () => {
-    const shared = new Tearing();
-    const local = new Tearing();
-    appendOwn(shared, local, 'f', 'one\ntwo\n');
-    local.size = () => -1;                                              // the disk would not say how big the file is
-    local.tear = 6;
-    expect(() => appendOwn(shared, local, 'f', 'three\nfour\n')).toThrow('ENOSPC');
-    expect(local.files.get('f')).toBe('one\ntwo\n');
-    vi.spyOn(local, 'read').mockImplementationOnce(() => {
-      throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
-    });
-    local.tear = 6;
-    expect(() => appendOwn(shared, local, 'f', 'three\nfour\n')).toThrow('ENOSPC');
-    expect(local.files.get('f')).toBe('one\ntwo\nthree\n');            // never a line from before the append
+    expect(wholeLines(shared.files.get('f')!).map((l) => JSON.parse(l).n)).toEqual([1, 5]);
   });
 
   it('a file held for a moment when its end is checked refuses the append, and is checked at the next one', () => {
@@ -148,16 +120,16 @@ describe('own files', () => {
     const local = new Tearing();
     local.files.set('f', 'one\n');
     const readFile = local.read.bind(local);
-    let held = true;
+    let held = 2;                                                        // the heal's read, then the end check's
     vi.spyOn(local, 'read').mockImplementation((name: string) => {
       if (name !== 'f') return readFile(name);                           // only this file is held
-      if (held) { held = false; throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); }
+      if (held-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
       return readFile(name);
     });
-    expect(() => appendOwn(shared, local, 'f', 'two\n')).toThrow('reading the end of f');
+    expect(() => appendOwn(shared, local, 'f', 'two\n', 'local-first')).toThrow('reading the end of f');
     expect([local.files.get('f'), shared.files.get('f')]).toEqual(['one\n', undefined]);   // nothing was added
     local.files.set('f', `${local.files.get('f')}{"v":1,"cut`);          // a run that stopped part way
-    appendOwn(shared, local, 'f', 'three\n');
+    appendOwn(shared, local, 'f', 'three\n', 'local-first');
     expect(local.files.get('f')).toBe('one\nthree\n');                  // the part line was cut off first
   });
 
@@ -167,10 +139,10 @@ describe('own files', () => {
     shared.files.set('f', 'one\n');
     local.files.set('f', 'one\ntw');
     local.refuseWrites = true;                                          // too full to rewrite the file, not to append
-    expect(() => appendOwn(shared, local, 'f', 'three\n')).toThrow('ENOSPC');
+    expect(() => appendOwn(shared, local, 'f', 'three\n', 'local-first')).toThrow('ENOSPC');
     expect([local.files.get('f'), shared.files.get('f')]).toEqual(['one\ntw', 'one\n']);
     local.refuseWrites = false;
-    appendOwn(shared, local, 'f', 'three\n');
+    appendOwn(shared, local, 'f', 'three\n', 'local-first');
     shared.files.set('f', 'one\n');                                     // the sync client put back an older copy
     healOwn(shared, local, 'f');
     expect([local.files.get('f'), shared.files.get('f')]).toEqual(['one\nthree\n', 'one\nthree\n']);
@@ -183,7 +155,7 @@ describe('own files', () => {
     shared.files.set('f', 'one\n');
     healOwn(shared, local, 'f');
     expect(shared.files.get('f')).toBe('one\n');
-    appendOwn(shared, local, 'f', 'three\n');
+    appendOwn(shared, local, 'f', 'three\n', 'local-first');
     expect(local.files.get('f')).toBe('one\nthree\n');
     expect(shared.files.get('f')).toBe('one\nthree\n');
   });
