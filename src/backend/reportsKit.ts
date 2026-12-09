@@ -4,7 +4,12 @@
  */
 import { settled } from '../domain/result';
 import { checkPlacedSources, presentPlacedText } from './presentCitations';
-import { familyPresencePart, type ConfirmPresent, type MissingSource } from './presentSources';
+import {
+  extendPreparation, familyPresencePart, preparedPresent, type ConfirmPresent, type MissingSource, type Preparation,
+} from './presentSources';
+import { list as listOf, readJson, isObject } from './lenient';
+import { unknownValuesReason } from './recordIds';
+import type { ReportKit, SentDoc } from './reportTypes';
 import type { Repository } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
@@ -259,3 +264,28 @@ export function reportFamilyPresence(
     prepared: familyPresencePart(dealId, family, records, handle, attachedRoom),
   };
 }
+
+
+/** Project report family handles through the dispatch decision (#1802, #417). */
+export function survivingReportHandles(sent: SentDoc, dealId: string, handles: readonly string[]) {
+  return [...sent.listedHandles, ...handles].filter((id) => preparedPresent(sent.preparation, dealId, id));
+}
+
+export function reportReadFamily(kit: ReportKit, docId: string, preparation?: Preparation) {
+  const family = kit.family?.(docId);
+  if (family?.prepared && preparation) {
+    extendPreparation(preparation, family.prepared.sources, [family.prepared.part]);
+  }
+  return family;
+}
+
+/**
+ * A reply whose "covered" or "earlier" is not exactly the id of a finding it was shown, asked again (#1162); none
+ * given, or "", is not an id
+ */
+export const knownUnusable = (known: Known[], keys: string[]) => (text: string) => {
+  const ids = known.map((f) => f.id);
+  const rows = listOf(readJson(text, keys)?.issues).filter(isObject);
+  const named = rows.flatMap((row) => [row.covered, row.earlier]).filter((v) => v !== undefined && v !== '');
+  return unknownValuesReason(named, ids);
+};

@@ -48,6 +48,7 @@ export async function presentSources<T extends SourceRef>(
 export interface PreparedSource extends SourceRef {
   file?: string;
   listing?: string;
+  requires?: { docId: string; name: string; dependent: string; attach: boolean };
 }
 
 export type ListingPart = {
@@ -61,6 +62,19 @@ export type Preparation = {
   missing: Map<string, string>;
 };
 export const sourceKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
+/** Use the same dispatch result for files, handles, and reply acceptance. */
+export function preparedPresent(preparation: Preparation | undefined, dealId: string, docId: string): boolean {
+  return !preparation?.missing.has(sourceKey(dealId, docId));
+}
+
+export function preparedHandles(
+  handles: readonly string[], preparation: Preparation | undefined, handleOf: (doc: SourceRef) => string,
+): string[] {
+  const removed = new Set(preparation?.sources.filter(({ dealId, rec }) =>
+    !preparedPresent(preparation, dealId, rec.docId)).map(handleOf));
+  return handles.filter((handle) => !removed.has(handle));
+}
+
 /** Preserve deal identity independently of the provider file array. */
 export function prepareSources(
   sources: PreparedSource[], listing = '', parts: ListingPart[] = [],
@@ -79,10 +93,7 @@ export function familyPresencePart(
   dealId: string, family: Family, records: ReadonlyMap<string, DocRecord>,
   handle: (id: string) => string, room?: string,
 ) {
-  const sources = family.drafts.flatMap(({ docId }) => {
-    const rec = records.get(docId);
-    return rec ? [{ dealId, rec }] : [];
-  });
+  const sources = family.drafts.map(({ docId }) => ({ dealId, rec: records.get(docId) ?? { docId } }));
   const render = (part: Family) => asData(familyBlock(part, records, handle, room));
   const text = render(family);
   const part: ListingPart = {
@@ -116,13 +127,7 @@ export async function confirmPrepared<T extends PreparedInput>(
 ): Promise<T> {
   const prepared = input.preparation;
   if (!prepared || !confirm) return input;
-  const gone = new Set<string>();
-  prepared.missing.clear();
-  const surviving = await presentSources(confirm, prepared.sources, (doc, reason) => {
-    gone.add(sourceKey(doc.dealId, doc.rec.docId));
-    prepared.missing.set(sourceKey(doc.dealId, doc.rec.docId), reason);
-    missing(doc, reason);
-  });
+  const { gone, surviving } = await confirmPreparation(prepared, confirm, missing);
   if (!gone.size) return input;
   const allGone = !surviving.length
     || (prepared.sources.some(({ file }) => file !== undefined) && surviving.every(({ file }) => file === undefined));
@@ -151,6 +156,27 @@ export async function confirmPrepared<T extends PreparedInput>(
   };
   const results = input.results?.map((result) => ({ ...result, text: project(result.text) }));
   return { ...input, files, prompt: project(input.prompt), ...(results ? { results } : {}) };
+}
+
+/** #1430: a paired comparison needs its clean draft, attached when this request was to send it. */
+async function confirmPreparation(prepared: Preparation, confirm: ConfirmPresent, missing: MissingSource) {
+  prepared.missing.clear();
+  const reject: MissingSource = (doc, reason) => {
+    prepared.missing.set(sourceKey(doc.dealId, doc.rec.docId), reason);
+    missing(doc, reason);
+  };
+  const confirmed = await presentSources(confirm, prepared.sources, reject);
+  const keyOf = ({ dealId, rec }: SourceRef) => sourceKey(dealId, rec.docId);
+  const present = new Set(confirmed.map(keyOf));
+  const attached = new Set(confirmed.filter(({ file }) => file !== undefined).map(keyOf));
+  const surviving = confirmed.filter((doc) => {
+    const required = doc.requires;
+    if (!required || (required.attach ? attached : present).has(sourceKey(doc.dealId, required.docId))) return true;
+    reject(doc,
+      `Comparison ${required.dependent} was not read because its clean draft ${required.name} is unavailable.`);
+    return false;
+  });
+  return { gone: new Set(prepared.missing.keys()), surviving };
 }
 
 export function modelRequestPresence(

@@ -56,6 +56,7 @@ interface DealListing {
   handle: (id: string) => string;
   retryPath: RetryPath;
   share: ChangeShare;
+  chatEvidence: boolean;
 }
 
 function byDeal(sent: Sent[]): Map<string, Sent[]> {
@@ -76,29 +77,42 @@ export function modelDocumentListing(port: ListingPort) {
     // The passages this request lists are counted afresh (#1381).
     share.listed = 0;
     for (const [id, mine] of byDeal(sent)) {
-      const ids = await port.load(id, mine.map(({ rec }) => rec), model);
-      // Retain unopened identities so dispatch can name them and refuse a read with no evidence (#417).
-      out.sources.push(...mine.filter(({ rec }) => !ids[rec.docId]));
-      const loaded = mine.filter(({ rec }) => ids[rec.docId]);
-      if (loaded.length) port.describe(id, loaded.map(({ rec }) => rec.docId));
-      const known = port.records(id);
-      const records = new Map(known.map((rec) => [rec.docId, rec]));
-      const kinds = port.kinds(id, known);
-      const attached = chatEvidence ? chatAttachments(mine, ids, kinds.pairs, retryPath, records, comparisonNotices)
-        : loaded;
-      if (!attached.length) continue;
-      const deal: DealListing = {
-        id, ids, attached, records, kinds, hidden: kinds.candidates.size ? port.shut(id) : new Set(),
-        families: new Set(), handle: (docId) => docHandle({ dealId: id, rec: { docId } }, spansDeals),
-        retryPath, share,
-      };
-      for (const doc of attached) await listDocument(port, deal, doc, out);
-      for (const family of deal.families) listFamily(deal, family, port.room(id), out);
+      await listDeal(port, { id, mine, model, chatEvidence, spansDeals, retryPath, share }, out, comparisonNotices);
     }
     const listing = [...out.lines, ...comparisonNotices].join('\n');
     const preparation = prepareSources(out.sources, listing, out.parts);
     return { files: out.files, preparation, listing, got: out.got, listedHandles: [...out.handles], comparisonNotices };
   };
+}
+
+async function listDeal(
+  port: ListingPort,
+  input: {
+    id: string; mine: Sent[]; model: string; chatEvidence: boolean;
+    spansDeals: boolean; retryPath: RetryPath; share: ChangeShare;
+  },
+  out: Listing,
+  comparisonNotices: string[],
+) {
+  const { id, mine, model, chatEvidence, spansDeals, retryPath, share } = input;
+  const ids = await port.load(id, mine.map(({ rec }) => rec), model);
+  // Retain unopened identities so dispatch can name them and refuse a read with no evidence (#417).
+  out.sources.push(...mine.filter(({ rec }) => !ids[rec.docId]));
+  const loaded = mine.filter(({ rec }) => ids[rec.docId]);
+  if (loaded.length) port.describe(id, loaded.map(({ rec }) => rec.docId));
+  const known = port.records(id);
+  const records = new Map(known.map((rec) => [rec.docId, rec]));
+  const kinds = port.kinds(id, known);
+  const attached = chatEvidence ? chatAttachments(mine, ids, kinds.pairs, retryPath, records, comparisonNotices)
+    : loaded;
+  if (!attached.length) return;
+  const deal: DealListing = {
+    id, ids, attached, records, kinds, hidden: kinds.candidates.size ? port.shut(id) : new Set(),
+    families: new Set(), handle: (docId) => docHandle({ dealId: id, rec: { docId } }, spansDeals),
+    retryPath, share, chatEvidence,
+  };
+  for (const doc of attached) await listDocument(port, deal, doc, out);
+  for (const family of deal.families) listFamily(deal, family, port.room(id), out);
 }
 
 async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out: Listing) {
@@ -108,7 +122,7 @@ async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out
   const annotations = await readPresentAnnotations(port, doc, rec, id, deal.share);
   if (!annotations) {
     // Keep the source identity so dispatch can refuse a conversation that already saw the document (#417).
-    out.sources.push({ ...doc, file });
+    out.sources.push(doc);
     return;
   }
   const pages = rec.pages ? ` (${rec.pages} pages)` : '';
@@ -124,7 +138,16 @@ async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out
   out.lines.push(text);
   out.files.push(file);
   out.got.push(doc);
-  out.sources.push({ ...doc, file, listing: text });
+  out.sources.push({ ...doc, file, listing: text, requires: cleanDependency(deal, rec) });
+}
+
+function cleanDependency(deal: DealListing, comparison: DocRecord): PreparedSource['requires'] {
+  const cleanId = deal.kinds.pairs.get(comparison.docId);
+  if (!cleanId) return undefined;
+  const sent = deal.attached.find(({ rec }) => rec.docId === cleanId);
+  const clean = deal.records.get(cleanId) ?? sent?.rec;
+  if (!clean) return undefined;
+  return { docId: cleanId, name: clean.name, dependent: comparison.name, attach: deal.chatEvidence || !!sent };
 }
 
 /** The store can reuse a cached file id, but local annotations still need the original document (#417). */

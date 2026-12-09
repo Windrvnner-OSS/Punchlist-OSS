@@ -14,7 +14,7 @@ import type { Source } from '../domain/model';
 import { batchAsk, noun, quoted } from './agentPrompts';
 import { docsUnusable, promptIdsIn } from './recordIds';
 import { withFewerChanges, type ChangeShare } from './limits';
-import { SOURCE_GONE, sourceKey } from './presentSources';
+import { preparedHandles, preparedPresent, SOURCE_GONE, sourceKey } from './presentSources';
 
 /** The fields a batch's reply is read for. */
 const BATCH_KEYS = ['text', 'sources'];
@@ -181,7 +181,7 @@ export class FolderPass {
       reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc), this.fast, true,
     );
     if (comparisonNotices?.length) reading.outcome.failures.push(...comparisonNotices);
-    const present = ({ dealId, rec }: Sent) => !preparation?.missing.has(sourceKey(dealId, rec.docId));
+    const present = ({ dealId, rec }: Sent) => preparedPresent(preparation, dealId, rec.docId);
     const available = got.filter(present);
     const attached = new Set(available.map(dealDocKey));
     reading.attempt = { recs: reading.batch.recs, attached };
@@ -196,7 +196,12 @@ export class FolderPass {
     // given its documents and what its prompt says, which carries what the main model looked for
     const shown = promptIdsIn(body);
     const listed = [...this.run.handlesInListing(listing), ...listedHandles];
-    const unusable = docsUnusable(available, this.run.spansDeals, BATCH_KEYS, kit.where, shown, [], listed);
+    const unusable = (text: string) => {
+      const handles = preparedHandles(listed, preparation, (doc) => this.run.idOf(doc));
+      const opened = available.filter(present);
+      const check = docsUnusable(opened, this.run.spansDeals, BATCH_KEYS, kit.where, shown, [], handles);
+      return check(text);
+    };
     const why: { error?: Error } = {};
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, preparation, prompt, unusable, why };
     const fitted = (reply: Record<string, unknown>) =>

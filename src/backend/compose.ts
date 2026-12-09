@@ -176,14 +176,7 @@ export function composeBackend(o: BackendOptions): Backend {
   });
   ai = nodeAi({
     failures, service: o.service, linksNow, meaning,
-    docs: {
-      records: docs.records, goneRecords: docs.goneRecords, attachedRoom: docs.attachedRoom,
-      sightedForModel: docs.sightedForModel, confirmPresent: docs.confirmPresent,
-      wanted: docs.wanted, wantedPreview: docs.wantedPreview, away: docs.away, shut: docs.shut,
-      unread: docs.unread, describe: docs.describe, undescribed: docs.undescribed, wordIndex: index,
-      pageText: docs.pageText,
-      changes: docs.changes, notes: docs.notes, deckComments: docs.deckComments, indexing: docs.indexing,
-    },
+    docs: { ...docs, wordIndex: index },
     keeper, repo, shared, local, installId, clock, usage: usageLog(local).append,
     // Announce records written here like peer changes so the Store reads them again.
     checklist: o.checklist, label: o.label, person: o.user, announce: (kind, id) => repo.announce(kind, id),

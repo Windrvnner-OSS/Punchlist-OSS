@@ -75,7 +75,7 @@ import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder, usageWhenOn } from './usageRecorder';
 import {
-  modelRequestPresence,
+  modelRequestPresence, preparedHandles, preparedPresent,
   prepareSources, sourceKey, SOURCE_GONE, unopenedSources, type Preparation,
   type ConfirmPresent,
 } from './presentSources';
@@ -2140,25 +2140,27 @@ export function nodeAi(o: AiOptions) {
     try {
       const corrected = await askJson<T>({ ...ask, prompt, why }, keys, shape, false);
       if (codeOf(why.error) === SOURCE_GONE) return null;
-      if (reply && corrected && checked?.problem && checked.usable && readable && citations
-        && (
-          ((ask.kind === 'search' || ask.kind === 'folder') && corrected.text === '')
-          || (await complete?.(reply, corrected)) === false
-          || !await usableCitationCorrection(corrected, usable, citations)
-        )) {
-        return reply;
-      }
-      return corrected ?? (checked?.problem ? reply : null);
+      const keepOriginal = await originalCorrectionIsBetter(
+        ask.kind, reply, corrected, checked, readable, usable, citations, complete,
+      );
+      return keepOriginal ? reply : corrected;
     } catch (error) {
       if (checked?.problem && (isTooLong(error) || isCutOff(error) || codeOf(error) === 'spent')) return reply;
       throw error;
     }
   }
 
-  async function usableCitationCorrection<T extends Record<string, unknown>>(
-    corrected: T, usable: (reply: T | null) => boolean | Promise<boolean>, citations: CitationCheck,
+  async function originalCorrectionIsBetter<T extends Record<string, unknown>>(
+    kind: string, original: T | null, corrected: T | null,
+    checked: Awaited<ReturnType<CitationCheck>> | null | undefined, readable: boolean,
+    usable: (reply: T | null) => boolean | Promise<boolean>, citations?: CitationCheck,
+    complete?: SendBack['complete'],
   ): Promise<boolean> {
-    return await usable(corrected) && (await citations(corrected)).usable;
+    if (!corrected) return !!checked?.problem;
+    if (!original || !checked?.problem || !checked.usable || !readable || !citations) return false;
+    if ((kind === 'search' || kind === 'folder') && corrected.text === '') return true;
+    if ((await complete?.(original, corrected)) === false) return true;
+    return !await usable(corrected) || !(await citations(corrected)).usable;
   }
 
   function readCanRetry(model: string, again: { escalate: string; retrySharedModel?: boolean } | undefined): boolean {
@@ -2218,22 +2220,32 @@ export function nodeAi(o: AiOptions) {
         return fail(comparisonNotices.length ? { ...failure, message: comparisonNotices.join('\n') } : failure);
       }
       if (got.length < sent.length) sent.splice(0, sent.length, ...got);
-      const unusable = readReplyCheck(asking.kind,
-        docsUnusable(sent, spansDeals, asking.keys, where, asking.shown, gone, listedHandles));
+      const unusable = (text: string) => {
+        const present = sent.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
+        const handles = preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, spansDeals));
+        return readReplyCheck(asking.kind,
+          docsUnusable(present, spansDeals, asking.keys, where, asking.shown, gone, handles))(text);
+      };
       const prompt = readPrompt(listing, sent.length, round, asking);
       const reply = await askRead(asking, { files, preparation }, prompt, unusable, [...earlier, ...sent]);
-      const { missing } = preparation;
-      const omitted = ({ dealId, rec }: Sent) => missing.has(sourceKey(dealId, rec.docId));
-      const unread = sent.filter(omitted);
-      if (unread.length) sent.splice(0, sent.length, ...sent.filter((doc) => !omitted(doc)));
-      // A reassessment cannot keep a revision made without some of its chosen evidence (#417).
-      if (!sent.length || (asking.kind === 'reassess' && unread.length)) {
-        return fail(unopenedSources(unread, missing.values()));
-      }
-      asking.comparisonNotices?.push(...missing.values());
-      return ok(reply);
+      return acceptedRead(asking, sent, preparation, reply);
     });
   }
+  /** A reassessment cannot keep a revision made without some of its chosen evidence (#417). */
+  function acceptedRead(
+    asking: ReadAsking, sent: Sent[], preparation: Preparation, reply: Record<string, unknown> | null,
+  ) {
+    const { missing } = preparation;
+    const omitted = ({ dealId, rec }: Sent) => missing.has(sourceKey(dealId, rec.docId));
+    const unread = sent.filter(omitted);
+    if (unread.length) sent.splice(0, sent.length, ...sent.filter((doc) => !omitted(doc)));
+    if (!sent.length || (asking.kind === 'reassess' && unread.length)) {
+      return fail(unopenedSources(unread, missing.values()));
+    }
+    asking.comparisonNotices?.push(...missing.values());
+    return ok(reply);
+  }
+
   /** the prompt of an answer's read: in the first round the model may say what else it needs */
   function readPrompt(listing: string, count: number, round: number, asking: ReadAsking): string {
     const inAll = asking.deals.reduce((sum, d) => sum + o.docs.records(d).length, 0);
@@ -2663,10 +2675,10 @@ export function nodeAi(o: AiOptions) {
    * A check reply its caller cannot use (retry.ts): it cites a document it was not given, or names an item, in its
    * words or as a row's id, by an id it was not shown (#1162)
    */
-  const checkUnusable = (sent: Sent[], items: ChecklistItem[], listedHandles: string[]) => {
+  const checkUnusable = (sent: () => Sent[], items: ChecklistItem[], listedHandles: () => string[]) => {
     const ids = items.map((it) => it.id);
-    const docs = docsUnusable(sent, false, ['items'], where, ids, [], listedHandles);
     return (text: string) => {
+      const docs = docsUnusable(sent(), false, ['items'], where, ids, [], listedHandles());
       const said = readJson(text, ['items'])?.items;
       const rows = isObject(said) || Array.isArray(said) ? checkRows(said) : [];
       return docs(text) || unknownValuesReason(rows.map((r) => r?.id), ids) || overlongText(text);
@@ -2698,38 +2710,40 @@ export function nodeAi(o: AiOptions) {
     if (said) keptRejection('rejected reply (cut off)', kind, model, cutText ?? prefix, said);
     return !!said;
   }
+  /** Keep complete rows from a cut so the caller can ask for the rest in smaller parts. */
+  async function askChecklistRows(asked: Ask, fix: boolean) {
+    try {
+      return { reply: await askJson<{ items?: unknown }>(asked, ['items'], undefined, fix), cut: false };
+    } catch (error) {
+      if (!isCutOff(error)) throw error;
+      const cut = error as { text?: string; partial?: { items?: unknown } | null };
+      return { reply: cut.partial ?? null, cut: true, cutText: cut.text };
+    }
+  }
+
+  /** Do not settle checklist items while one of their chosen folders cannot be reached (#417). */
+  function checkBlockedByFolder(items: ChecklistItem[], sent: Sent[], got: Sent[]) {
+    const missing = sent.filter((doc) => !got.includes(doc)).map((doc) => doc.rec.docId);
+    return heldCheckGroup(items, sent[0].dealId, missing, o.docs);
+  }
   async function check(
     items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix, shared, scope, cacheDocuments }: CheckHow,
   ): Promise<Checked> {
     const { files, preparation, listing, got, listedHandles } = await sendForDeals(sent, false, share, model);
-    // the folder of one of them stopped answering since they were chosen: the items are not settled on the rest
-    if (lostSome(sent, got)) {
-      const missing = sent.filter((doc) => !got.includes(doc)).map((doc) => doc.rec.docId);
-      return heldCheckGroup(items, sent[0].dealId, missing, o.docs);
-    }
-    if (!got.length) return null; sent = got;
+    if (lostSome(sent, got)) return checkBlockedByFolder(items, sent, got);
+    if (!got.length) return null;
     const out: NonNullable<Checked> = Object.assign(new Map<string, Seen>(), { docs: got.map((s) => s.rec.docId) });
-    // a reply cut off at the length limit keeps the items that came back whole: the caller asks about the rest in smaller parts
-    let reply: { items?: unknown } | null;
-    let cut = false;
-    let cutText: string | undefined;
-    const unusable = checkUnusable(sent, items, listedHandles);
-    try {
-      // a reply naming a document it was not given, or an item it was not shown, is asked again (#1162)
-      const asked: Ask = {
-        kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files, preparation,
-        prompt: checkPrompt(listing, items, quick, redo, scope?.rule), unusable, ...(shared ? { shared } : {}),
-        ...(cacheDocuments ? { cacheDocuments } : {}),
-      };
-      reply = await askJson<{ items?: unknown }>(asked, ['items'], undefined, fix && !redo);
-    }
-    catch (e) {
-      if (!isCutOff(e)) throw e;
-      cut = true;
-      cutText = (e as { text?: string }).text;
-      reply = (e as { partial?: { items?: unknown } | null }).partial ?? null;
-    }
+    const present = () => got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
+    const unusable = checkUnusable(present, items, () =>
+      preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, false)));
+    const asked: Ask = {
+      kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files, preparation,
+      prompt: checkPrompt(listing, items, quick, redo, scope?.rule), unusable, ...(shared ? { shared } : {}),
+      ...(cacheDocuments ? { cacheDocuments } : {}),
+    };
+    const { reply, cut, cutText } = await askChecklistRows(asked, fix && !redo);
     if (noteUnavailableInCheck(out, preparation, got, items, lostSome, awayWhy)) return out;
+    sent = present();
     if (cut && !reply) return Object.assign(out, { cut: items });
     if (!reply || !reply.items || typeof reply.items !== 'object') return out;
     const all = checkRows(reply.items);
@@ -4599,8 +4613,8 @@ export function nodeAi(o: AiOptions) {
       keptRejection('rejected reply (cut off)', 'affects', model, cutText ?? prefix, said);
       throw unreadBecause('The part of the reply that came back before it was cut off could not be used.');
     }
-    const missing = input.preparation?.missing ?? new Map<string, string>();
-    return affectedPart(part.filter(({ docId }) => !missing.has(sourceKey(dealId, docId))), these, whole, cut);
+    const present = part.filter(({ docId }) => preparedPresent(input.preparation, dealId, docId));
+    return affectedPart(present, these, whole, cut);
   }
   /** the affects call for some arrivals and targets: a reply naming what was not shown is refused; `first` is why */
   function affectsAsk(
@@ -4784,15 +4798,8 @@ export function nodeAi(o: AiOptions) {
     const why: Why = {};
     const input = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, unusable, why };
     const asked = await askCombined(input, attached);
-    attached.docs = attached.docs.filter(({ docId }) =>
-      !text.preparation.missing.has(sourceKey(attached.dealId, docId)));
-    if (!asked?.reply) {
-      const gone = text.preparation.missing;
-      if (codeOf(why.error) === SOURCE_GONE && part.every(({ docId }) => gone.has(sourceKey(attached.dealId, docId)))) {
-        throw why.error;
-      }
-      return undefined;
-    }
+    const present = presentCombinedSources(attached, part, text.preparation, why);
+    if (!asked?.reply) return undefined;
     const { reply, cut } = asked;
     // a reply cut off is kept as it was cut, not as the reader rebuilt it
     const arrived = asked.text ?? lastReply;
@@ -4803,14 +4810,20 @@ export function nodeAi(o: AiOptions) {
     const impactCut = cut && !('descriptions' in reply);
     const pairs = strings(reply.affected);
     const whole = impactCut ? pairs.slice(0, -1) : pairs;
-    const missing = text.preparation.missing;
-    const present = part.filter(({ docId }) => !missing.has(sourceKey(attached.dealId, docId)));
     if (shownOnly(whole, these, part)) return affectedPart(present, these, whole, impactCut);
     // the impact named what was not shown: kept with the reply and why, before it is asked again without the files
     const named = idsNotGiven(unknownInPairs(whole, these.map((t) => t.id), part.map((r) => r.docId)));
     keptRejection('rejected reply', 'affects', model, arrived ?? JSON.stringify(reply), named || true);
     attached.refused = named || undefined;
     return undefined;
+  }
+  /** An impact read with no accessible arrivals cannot fall back to a read of their paths (#417). */
+  function presentCombinedSources(attached: Attached, part: DocRecord[], preparation: Preparation, why: Why) {
+    const present = ({ docId }: DocRecord) => preparedPresent(preparation, attached.dealId, docId);
+    attached.docs = attached.docs.filter(present);
+    const arrivals = part.filter(present);
+    if (!arrivals.length && codeOf(why.error) === SOURCE_GONE) throw why.error;
+    return arrivals;
   }
   type Combined = { descriptions?: unknown; affected?: unknown };
   /** the reply to a question that carries files, as far as it was written; undefined if it failed, the service apart */
@@ -5311,22 +5324,31 @@ export function nodeAi(o: AiOptions) {
     }
   }
   type Ctx = Extract<Awaited<ReturnType<typeof open>>, { ok: true }>['value'];
-  /** One batch: what it writes belongs to the round; effects (a finding, a mark) are written before the line that says the piece is done. */
-  async function runBatch(dealId: string, R: RoundState, ts: Todo[], x: Ctx, facts: Map<string, PieceFacts>) {
-    const nd = ts[0].nd;
-    if (isItem(ts[0].p)) {
-      const on: ChecklistItem[] = [];
-      const gone: string[] = [];
-      for (const t of ts) { const it = x.list.find((y) => y.id === itemOf(t.p)); if (it) on.push(it); else gone.push(t.p.key); }
-      const fullCheck = R.def.kind !== 'first' && ts[0].p.stage !== 'glance';
-      if (!on.length) { /* nothing to ask */ }
-      else if (nd === 'check') await x.work(on, fullCheck, citedByLooks(on, facts, R));
+  async function runItemBatch(dealId: string, R: RoundState, ts: Todo[], x: Ctx, facts: Map<string, PieceFacts>) {
+    const on: ChecklistItem[] = [];
+    const gone: string[] = [];
+    for (const { p } of ts) {
+      const item = x.list.find((row) => row.id === itemOf(p));
+      if (item) on.push(item);
+      else gone.push(p.key);
+    }
+    const { nd, p } = ts[0];
+    const fullCheck = R.def.kind !== 'first' && p.stage !== 'glance';
+    if (on.length) {
+      if (nd === 'check') await x.work(on, fullCheck, citedByLooks(on, facts, R));
       else if (nd === 'glance') await lookAt(dealId, R, on, x);
       else if (nd === 'sample') await sampleOf(dealId, R, on, x, facts);
-      // #2009: written after the model call, so the batch's one read of the round log is not spent before it answers
-      for (const key of gone) await say(dealId, { skipped: { round: R.def.id, key, why: 'It is no longer on the checklist' } });
-      return;
     }
+    // #2009: wait until the call has answered before spending the batch's round-log read.
+    for (const key of gone) {
+      await say(dealId, { skipped: { round: R.def.id, key, why: 'It is no longer on the checklist' } });
+    }
+  }
+
+  /** Write the batch’s effects before the line that says the piece is done. */
+  async function runBatch(dealId: string, R: RoundState, ts: Todo[], x: Ctx, facts: Map<string, PieceFacts>) {
+    const nd = ts[0].nd;
+    if (isItem(ts[0].p)) return runItemBatch(dealId, R, ts, x, facts);
     const p = ts[0].p; const f = x.findings.find((y) => y.id === findingOf(p)) ?? x.closed.find((y) => y.id === findingOf(p));
     if (!f) { await say(dealId, { skipped: { round: R.def.id, key: p.key, why: 'It is no longer on the deal' } }); return; }
     const named = p.also ?? []; let v: Awaited<ReturnType<typeof verify>> = null;

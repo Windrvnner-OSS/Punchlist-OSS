@@ -96,6 +96,15 @@ function renumberPlacedMarkers(paragraph: string, count: number, keep: ReadonlyM
   return written;
 }
 
+/** Project copies for new outputs without changing the saved findings (#417). */
+export function presentFindingCopies<F extends { body: string[]; sources: Source[] }>(
+  dealId: string, findings: F[], gone: ReadonlySet<string>,
+): F[] {
+  if (!gone.size) return findings;
+  return findings.map((finding) =>
+    ({ ...finding, ...presentPlacedText(dealId, finding.body, finding.sources, gone) }));
+}
+
 /** Recheck staged write-ups after the summary. A risk group keeps no write-up without a source (#417, #810). */
 export async function memoWithPresentSources<M extends { risks?: RiskGroup[] }>(
   confirm: ConfirmPresent | undefined, missing: MissingSource, dealId: string, memo: M,

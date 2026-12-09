@@ -2,7 +2,7 @@
  * Step 3 of the third-party reports sweep (reports.ts): the standard model reads one report through for the issues it
  * raises, in one call, and each issue becomes a finding, unless a finding on the deal already covers it.
  */
-import { extendPreparation } from './presentSources';
+import { knownUnusable, reportReadFamily, survivingReportHandles } from './reportsKit';
 import { SENTENCE_CITATIONS } from './agentPrompts';
 import { answerProblem } from './quoteCheck';
 import type { DocRecord } from './documents';
@@ -11,8 +11,7 @@ import { keepsSourcePlaces } from '../domain/cite';
 import type { Source } from '../domain/model';
 import { asData, asRecords, ID_ON_MARKERS } from './documentData';
 import { overlongText } from './overlongText';
-import { list as listOf, readJson, isObject, strings, tagNumber, prose, PARAGRAPH_SEAM } from './lenient';
-import { unknownValuesReason } from './recordIds';
+import { list as listOf, isObject, strings, tagNumber, prose, PARAGRAPH_SEAM } from './lenient';
 import { withFewerChanges } from './limits';
 import {
   type ReportKit, type ReadLine, type ReadIssue, type Known, type Issue, type SentDoc,
@@ -276,8 +275,10 @@ class ReportRead {
     const advisor = typeof said === 'string' && said.trim() ? said : '';
     if (advisor && !this.advisor) this.advisor = advisor;
     const family = this.k.family?.(this.rec.docId);
-    const current = family?.selected ?? reply.current;
-    this.current = typeof current === 'string' ? current : null;
+    const accepted = survivingReportHandles(this.s, this.k.dealId, family?.handles ?? []);
+    const current = [family?.selected, reply.current].find((id): id is string =>
+      typeof id === 'string' && (id === this.rec.docId || accepted.includes(id)));
+    this.current = current ?? null;
     if (family && this.current !== this.rec.docId) return;
     for (const e of strings(reply.dropped)) {
       const f = this.prior[(tagNumber(e, 'E') ?? 0) - 1]?.finding;
@@ -299,17 +300,6 @@ class ReportRead {
     };
   }
 }
-
-/**
- * A reply whose "covered" or "earlier" is not exactly the id of a finding it was shown, asked again (#1162); none
- * given, or "", is not an id
- */
-const knownUnusable = (known: Known[], keys: string[]) => (text: string) => {
-  const ids = known.map((f) => f.id);
-  const rows = listOf(readJson(text, keys)?.issues).filter(isObject);
-  const named = rows.flatMap((row) => [row.covered, row.earlier]).filter((v) => v !== undefined && v !== '');
-  return unknownValuesReason(named, ids);
-};
 
 type KeptIssue = { link?: string; title?: string; body?: string; sources: Source[] };
 
@@ -379,22 +369,20 @@ function completeIssues(r: ReportRead, known: Known[]) {
 /** the report's issues from the model in one call; a reply cut off at the length limit comes back with `cut` */
 async function ask(r: ReportRead, known: Known[]) {
   const k = r.k;
-  const family = k.family?.(r.rec.docId);
-  const preparation = r.s.preparation;
-  if (family?.prepared && preparation) {
-    extendPreparation(preparation, family.prepared.sources, [family.prepared.part]);
-  }
+  const family = reportReadFamily(k, r.rec.docId, r.s.preparation);
   const prompt = readAsk(r, known, family);
   const keys = ['issues', 'report'];
   // a reply citing a document other than the report, naming a finding it was not shown, or with a text over the
   // target for a cell, is asked again (#1162)
   // the family clues name the other drafts, so "current" may name one of them, though no citation may (#1802)
-  const named = [...r.s.listedHandles, ...(family?.handles ?? [])];
-  const cites = k.unusable(r.s.sent, keys, known.map((f) => f.id), named);
   const knownIds = knownUnusable(known, keys);
-  const unusable = async (text: string) => (await cites(text)) || knownIds(text) || overlongText(text);
+  const shown = known.map((finding) => finding.id);
+  const unusable = async (text: string) => {
+    const named = survivingReportHandles(r.s, k.dealId, family?.handles ?? []);
+    return (await k.unusable(r.s.sent, keys, shown, named)(text)) || knownIds(text) || overlongText(text);
+  };
   const input = { kind: 'report', split: true, model: k.models.standard, system: k.system, files: r.s.files,
-    preparation, prompt, unusable };
+    preparation: r.s.preparation, prompt, unusable };
   // a reply with no issues list is sent back with what is wrong, once (#1212); "advisor" is a key too, so a reply with
   // only it is such a reply, not one that cannot be read
   const sentBack = {
@@ -472,16 +460,12 @@ export async function read(
   // refused as too long, it is sent again with fewer of its tracked changes listed, while any are (#1381)
   const sentAndAsked = await withFewerChanges(async (share) => {
     const s = await k.send(rec, share, k.models.standard);
-    if (!s) {
-      return null;
-    }
+    if (!s) return null;
     const r = new ReportRead(k, rec, s, before);
     return { r, got: await ask(r, known) };
   });
   // cannot be sent from this PC: left for one that can, not a try
-  if (!sentAndAsked) {
-    return 'lost';
-  }
+  if (!sentAndAsked) return 'lost';
   const { r, got } = sentAndAsked;
   if (got.cut) await raiseBeforeCut(r, got, known);
   if (!got.reply || !hasIssuesOrIsNotReport(got.reply)) return null;

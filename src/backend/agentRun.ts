@@ -17,7 +17,7 @@ import { isObject, readJson } from './lenient';
 import { familyNoteFor } from './agentTree';
 import type { TreeKit } from './agentTreeKit';
 import {
-  documentListingPart, extendPreparation, familyPresencePart, sourceKey, type Preparation,
+  documentListingPart, extendPreparation, familyPresencePart, preparedHandles, sourceKey, type Preparation,
 } from './presentSources';
 import { RunLedger, type Entry } from './agentLedger';
 import type { Family } from './families';
@@ -105,8 +105,9 @@ export class AgentRun {
   }
 
   /** The handles to keep for the next question, if any. */
-  keptListedHandles(): string[] | undefined {
-    return this.listedHandles.size ? [...this.listedHandles] : undefined;
+  keptListedHandles(preparation?: Preparation): string[] | undefined {
+    const shown = preparedHandles([...this.listedHandles], preparation, (doc) => this.idOf(doc));
+    return shown.length ? shown : undefined;
   }
 
   /**
@@ -169,20 +170,23 @@ export class AgentRun {
   }
 
   /** handles shown in listings are valid read arguments before their documents can be cited */
-  textForIdCheck(text: string, keys: string[]): string {
-    if (!this.listedHandles.size) return text;
+  textForIdCheck(text: string, keys: string[], preparation?: Preparation): string {
+    const shown = new Set(this.keptListedHandles(preparation));
+    if (!shown.size) return text;
     const reply = readJson(text, keys);
-    if (reply?.tool === 'read') return JSON.stringify(this.withoutListedReads(reply));
+    if (reply?.tool === 'read') return JSON.stringify(this.withoutListedReads(reply, shown));
     // Native tool calls reach the same check as a list of calls (ai.ts checkedText).
     const calls = reply?.[keys[0]];
     if (!Array.isArray(calls) || !text.trimStart().startsWith('[')) return text;
     return JSON.stringify(calls.map((call) => isObject(call) && call.name === 'read' && isObject(call.args)
-      ? { ...call, args: this.withoutListedReads(call.args) } : call));
+      ? { ...call, args: this.withoutListedReads(call.args, shown) } : call));
   }
 
-  private withoutListedReads(args: Record<string, unknown>): Record<string, unknown> {
+  private withoutListedReads(
+    args: Record<string, unknown>, shown: ReadonlySet<string>,
+  ): Record<string, unknown> {
     if (!Array.isArray(args.docs)) return args;
-    const docs = args.docs.filter((name) => typeof name !== 'string' || !this.listedHandles.has(name));
+    const docs = args.docs.filter((name) => typeof name !== 'string' || !shown.has(name));
     return { ...args, docs };
   }
 
@@ -431,6 +435,7 @@ export class AgentRun {
     for (const [key, reason] of missing) {
       const doc = known.find(({ dealId, rec }) => sourceKey(dealId, rec.docId) === key);
       if (doc) this.forgetUnavailable(doc);
+      if (doc && preparation.missing.has(key)) this.listedHandles.delete(this.idOf(doc));
       if (!this.steps.some(({ text }) => text === reason)) {
         this.steps.push({ kind: 'read', text: reason, result: 'Not sent', done: true });
       }

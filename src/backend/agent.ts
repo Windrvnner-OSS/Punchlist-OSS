@@ -37,7 +37,8 @@ import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
 import { inlineTools, nativeTools, toolSpecs } from './agentPrompts';
-import { questionIdsIn, questionsForIds } from './qaRow';
+import { questionsForIds } from './qaRow';
+import { draftedQuestion, idsOnTheirOwn, offerOf } from './agentAnswerQuestions';
 import { PastedQuestions } from '../domain/pastedQuestions';
 import { docsUnusable } from './recordIds';
 
@@ -301,10 +302,12 @@ class Answering {
    */
   private namesUngiven(text: string): string | false {
     const { kit, run } = this;
+    const prepared = this.turnNow?.preparation;
     const check = docsUnusable(
-      run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown], run.gone, run.keptListedHandles(),
+      run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown],
+      run.gone, run.keptListedHandles(prepared),
     );
-    return check(run.textForIdCheck(text, REPLY_KEYS));
+    return check(run.textForIdCheck(text, REPLY_KEYS, prepared));
   }
 
   /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */
@@ -470,24 +473,6 @@ class Answering {
       if (places.length) step.result = [...new Set(places)].join(', ');
     }
   }
-}
-
-/** the question ids a text gives on a line of their own (each is the whole line), in order */
-const idsOnTheirOwn = (text: string): string[] => text.split('\n')
-  .map((line) => line.trim())
-  .filter((line) => questionIdsIn(line)[0] === line);
-
-/** the question an offer drafts for the log, if it drafts one */
-function draftedQuestion(offer: unknown): string | undefined {
-  const drafted = (offer as { question?: unknown } | null | undefined)?.question;
-  return typeof drafted === 'string' ? drafted : undefined;
-}
-
-/** the offer as the model gave it, with the questions a drafted question names by id put back as `numbers` (#1105) */
-function offerOf(offer: unknown, numbers: ReadonlyMap<string, number>): unknown {
-  const drafted = draftedQuestion(offer);
-  if (drafted === undefined) return offer;
-  return { ...(offer as object), question: questionsForIds(drafted, numbers) };
 }
 
 /** what the person is told when an answer failed */

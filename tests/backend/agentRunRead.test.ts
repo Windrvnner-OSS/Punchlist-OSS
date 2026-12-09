@@ -247,3 +247,14 @@ it('keeps 2,000 quiet documents out of a restored listing without losing access'
   run.confirmRead(run.whole);
   expect(run.shown().map(({ rec }) => rec.docId)).toEqual([records[0].docId]);
 });
+
+it('does not retain a family handle removed during dispatch', () => {
+  const run = runOver(['Draft one.pdf', 'Draft two.pdf']);
+  const sources = ['d0', 'd1'].map((docId) => ({ dealId: 'deal', rec: { docId } }));
+  run.noteListing('', ['d0', 'd1']);
+  const preparation: Preparation = {
+    sources, listing: '', parts: [], missing: new Map([['deal/d1', 'Draft two.pdf is missing.']]),
+  };
+  run.noteUnavailable(preparation, [], []);
+  expect(run.keptListedHandles()).toEqual(['d0']);
+});

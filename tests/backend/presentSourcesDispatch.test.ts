@@ -3,12 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
 import { nodeAi } from '../../src/backend/ai';
+import { modelDocumentListing } from '../../src/backend/modelDocumentListing';
 import { confirmPrepared, prepareSources } from '../../src/backend/presentSources';
 import { StandInService } from '../../src/backend/service';
 import { memRepo } from '../adapters/memRepo';
 import { keepLines, pc, val } from './docsKit';
 import { agentFinds, deal, finding, isAffectsAsk, isAgentAsk, itemsIn, recordsIn } from './reviewKit';
 import { roomAtScale } from './presenceRoom';
+import { ask, FA, setup } from './aiKit';
 import { fencedPattern } from './fence';
 import { asData } from '../../src/backend/documentData';
 
@@ -391,4 +393,62 @@ it('does not dispatch an attachment read if its only source disappeared before u
   } finally {
     await ai.close();
   }
+});
+
+it.each([
+  { route: 'chat', chat: true, annotations: false },
+  { route: 'chat annotation preparation', chat: true, annotations: true },
+  { route: 'check', chat: false, annotations: false },
+])('withholds a cached comparison when its clean draft is unavailable in $route',
+  async ({ chat, annotations }) => {
+    const cleanName = 'Clean.pdf';
+    const { room, office, records: roomRecords } = roomAtScale([cleanName, 'Blackline.pdf', 'Other.pdf']);
+    const records = roomRecords.slice(0, 3).map((record) =>
+      annotations && record.name === cleanName ? { ...record, tracked: 1 } : record);
+    const [clean, comparison] = records;
+    const docs = records.map((rec) => ({ dealId: 'd1', rec }));
+    const ids = Object.fromEntries(records.map(({ docId, name }) => [docId, name]));
+    const listing = modelDocumentListing({
+      load: async () => ids, describe: () => {}, records: () => records, path: () => (doc) => doc.name,
+      missing: () => {}, room: () => '', shut: () => new Set(), annotations: async () => [],
+      confirm: office.docs.confirmPresent,
+      blackline: () => 'Comparison details',
+      kinds: () => ({
+        pairs: new Map([[comparison.docId, clean.docId]]), against: new Map(), candidates: new Map(),
+      }),
+    });
+    const cleanPath = path.join(room, clean.name);
+    const original = fs.readFileSync(cleanPath);
+    if (annotations) fs.unlinkSync(cleanPath);
+    const { files, preparation, listing: prompt } = await listing(
+      docs, false, { listed: 0 } as Parameters<typeof listing>[2], ({ rec }) => rec.name, 'standard', chat,
+    );
+    const missing: string[] = [];
+    if (annotations) fs.writeFileSync(cleanPath, original);
+    else fs.unlinkSync(cleanPath);
+    const checked = await confirmPrepared(
+      { files, preparation, prompt }, office.docs.confirmPresent, (_, reason) => missing.push(reason),
+    );
+    expect(checked.files).toEqual(['Other.pdf']);
+    expect(checked.prompt).not.toContain('Blackline.pdf');
+    expect(missing.join(' ')).toContain('Blackline.pdf');
+    expect(missing.join(' ')).toContain('Clean.pdf');
+  });
+
+it('keeps a provider upload refusal as the answer cause instead of answering without the document', async () => {
+  const s = setup(() => ({ text: 'The agreement says 1.2x.', sources: [] }), { d1: [FA] });
+  const cause = Object.assign(new Error('claude said 413: file refused'), {
+    provider: 'claude', model: 'claude-opus-5-5', status: 413,
+  });
+  s.svc.upload = async () => { throw cause; };
+
+  const result = await s.ai.answer(ask('What does the agreement say?', {
+    attachments: [{ doc: FA.name, docId: FA.docId }],
+  }));
+
+  expect(result).toMatchObject({
+    ok: false,
+    error: { kind: 'failed', cause: 'claude (claude-opus-5-5): claude said 413: file refused' },
+  });
+  expect(s.turns).toHaveLength(0);
 });

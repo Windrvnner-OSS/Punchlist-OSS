@@ -191,6 +191,40 @@ function replay(shared: Pick<Folder, 'read'>, files: string[], sizes: Map<string
 
 const JOURNAL_SCOPE = new RegExp(`^docs-.+-(d_${ULID}|me_[a-f0-9]{16})(?:[- ][^/]*)?\\.jsonl$`);
 
+function knownDocumentScopes(shared: Pick<Folder, 'list' | 'size'>): Set<string> | undefined {
+  const scopes = new Set<string>();
+  for (const file of shared.list()) {
+    if (!file.startsWith('docs-') || !file.endsWith('.jsonl')) continue;
+    const scope = JOURNAL_SCOPE.exec(file)?.[1];
+    // An unknown or unreadable scope is not proof that it lost the document.
+    if (!scope || shared.size(file) < 0) return undefined;
+    scopes.add(scope);
+  }
+  return scopes;
+}
+
+function gatherScopeDepartures(journal: Journal, ids: readonly string[], gone: Set<string>, standing: Set<string>) {
+  for (const id of ids) {
+    if (journal.docs.has(id)) (isGone(journal.sight, id) ? gone : standing).add(id);
+  }
+}
+
+/** Store ids are content ids and can be shared by multiple deals or Home attachments. */
+function goneFromEveryScope(
+  shared: Pick<Folder, 'list' | 'size'>, read: (dealId: string) => Journal, ids: readonly string[],
+): Set<string> {
+  const scopes = knownDocumentScopes(shared);
+  if (!scopes) return new Set();
+  const gone = new Set<string>();
+  const standing = new Set<string>();
+  for (const scope of scopes) {
+    gatherScopeDepartures(read(scope), ids, gone, standing);
+  }
+  for (const id of standing) gone.delete(id);
+  return gone;
+}
+
+
 export function documentJournal({ shared: folder, local, installId, clock }: JournalOptions) {
   const shared = punchlistJournal(folder);
   const cache = new Map<string, Journal>();
@@ -225,36 +259,5 @@ export function documentJournal({ shared: folder, local, installId, clock }: Jou
     journal.sizes.set(name, (journal.sizes.get(name) ?? 0) + Buffer.byteLength(text));
   }
 
-  function knownDocumentScopes(): Set<string> | undefined {
-    const scopes = new Set<string>();
-    for (const file of shared.list()) {
-      if (!file.startsWith('docs-') || !file.endsWith('.jsonl')) continue;
-      const scope = JOURNAL_SCOPE.exec(file)?.[1];
-      // An unknown or unreadable scope is not proof that it lost the document.
-      if (!scope || shared.size(file) < 0) return undefined;
-      scopes.add(scope);
-    }
-    return scopes;
-  }
-
-  function gatherScopeDepartures(journal: Journal, ids: readonly string[], gone: Set<string>, standing: Set<string>) {
-    for (const id of ids) {
-      if (journal.docs.has(id)) (isGone(journal.sight, id) ? gone : standing).add(id);
-    }
-  }
-
-  /** Store ids are content ids and can be shared by multiple deals or Home attachments. */
-  function goneFromEveryScope(ids: readonly string[]): Set<string> {
-    const scopes = knownDocumentScopes();
-    if (!scopes) return new Set();
-    const gone = new Set<string>();
-    const standing = new Set<string>();
-    for (const scope of scopes) {
-      gatherScopeDepartures(read(scope), ids, gone, standing);
-    }
-    for (const id of standing) gone.delete(id);
-    return gone;
-  }
-
-  return { read, append, goneFromEveryScope };
+  return { read, append, goneFromEveryScope: (ids: readonly string[]) => goneFromEveryScope(shared, read, ids) };
 }

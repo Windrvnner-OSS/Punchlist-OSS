@@ -1,8 +1,10 @@
 import { expect, it, vi } from 'vitest';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
+import { CreateFinding } from '../../src/app/commands/findings';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import { MEMO_RUNNING, MEMO_STOPPED } from '../../src/app/memo';
 import { callSignal } from '../../src/backend/signInToken';
+import type { SpreadsheetCodec } from '../../src/ports';
 import { fail, ok } from '../../src/domain/result';
 import { deferred } from '../fixtures/deferred';
 import { emptyDeal, make } from './dealKit';
@@ -12,7 +14,7 @@ async function setup() {
   const pdf = new Uint8Array([2]);
   const checkPath = vi.fn(async (_path: string) => ok(undefined));
   const writePath = vi.fn(async (path: string, _bytes: Uint8Array) => ok({ path }));
-  const document = vi.fn(async () => ok({ docx, pdf }));
+  const document = vi.fn(async (_input: Parameters<NonNullable<SpreadsheetCodec['document']>>[0]) => ok({ docx, pdf }));
   const made = make({ fs: { checkPath, writePath }, document });
   const { store } = made;
   const dealId = await emptyDeal(made);
@@ -301,4 +303,29 @@ it('hands the stop to the model calls it makes, so a call in flight ends with th
   connection.abort();
   await first;
   expect(modelCall?.aborted).toBe(true);
+});
+
+it.each(['High', 'Low'] as const)('does not export departed finding sources for a %s risk', async (rating) => {
+  const { store, dealId, document, summary } = await setup();
+  const created = await store.dispatch(CreateFinding, {
+    dealId, title: 'Risk title', workstream: 'Legal', body: ['Departed evidence [1].'],
+    sources: [{ docId: 'missing', doc: 'Missing', loc: 'p. 1' }],
+  });
+  expect(created.ok).toBe(true);
+  const id = Object.keys(store.get().findings)[0];
+  let present = true;
+  store.services.docs.confirmPresent = async (_, ids) => present
+    ? { present: [...ids], missing: [] }
+    : { present: [], missing: [{ docId: 'missing', reason: 'Missing left this PC’s copy.' }] };
+  store.services.ai.memo = async () => {
+    present = false;
+    return ok({
+      ...summary, ratings: { [id]: rating }, risks: [{ title: 'Risk title', findings: [id], body: [], sources: [] }],
+    });
+  };
+  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.docx' })).toMatchObject({ ok: true });
+  const output = JSON.stringify(document.mock.calls[0][0]);
+  expect(output).toContain('Risk title');
+  expect(output).not.toContain('Missing');
+  expect(output).not.toContain('Departed evidence');
 });
