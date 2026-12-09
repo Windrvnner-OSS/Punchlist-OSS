@@ -167,3 +167,13 @@ describe('notRead and unreadBecause', () => {
     expect(causeOf(error)).toContain('The reply had no "items" list.');
   });
 });
+
+it('retains the exact spend-cap message and model through a failed read rebuilt as an exception', () => {
+  const message = 'Budget reached. Resets at 00:00 UTC.';
+  const original = Object.freeze(Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' }));
+  const result = failure(namedFailure(original, 'fast-model'), 'No reply');
+  expect(result).toMatchObject({ error: { kind: 'unreachable', reason: 'quota', message,
+    cause: expect.stringContaining(`(fast-model): ${message}`),
+  } });
+  expect(() => resultValue(result)).toThrow(expect.objectContaining({ message, reason: 'quota' }));
+});

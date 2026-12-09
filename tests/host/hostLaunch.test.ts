@@ -9,7 +9,7 @@ import path from 'node:path';
 import { createServer } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
-import { noted } from '../../src/ports/errorNotes';
+import { processRunning } from '../../src/backend/processIdentity';
 import type { Plugin } from 'vite';
 import { resultValue } from '../../src/domain/result';
 import { saveSharedFolder } from '../../src/host/folderKeeper';
@@ -90,15 +90,7 @@ let output: string;
 let start: typeof connectOrStart;
 const roots: string[] = [];
 const realFork = childProcess.fork;
-const processAlive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    noted(error, 'the process is gone');
-    return false;
-  }
-};
+const processAlive = processRunning;
 async function until(done: () => boolean, seconds = 60) {
   for (const end = Date.now() + seconds * 1000; !done(); await new Promise((resolve) => setTimeout(resolve, 100))) {
     if (Date.now() > end) throw new Error('waited too long');

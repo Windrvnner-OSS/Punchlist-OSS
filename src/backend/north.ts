@@ -20,7 +20,7 @@
  *
  * Connection drops on reads, deletes and new inference requests are retried. File creation and turns continuing
  * a kept conversation only retry a connection that never opened. An exhausted drop budget or a request that
- * takes longer than `timeoutMs` is `code: 'unreachable'`. A 408, 429 or 5xx is retried after the wait North asks for
+ * takes longer than `timeoutMs` is `code: 'unreachable'`. A retryable status is retried after the wait North asks for
  * (Retry-After, or details.retry_after_seconds), with backoff, then counts as unreachable. North's explicit retry
  * hints are also honored except on permission refusals. An error not retried keeps North's message and error code.
  */
@@ -31,15 +31,16 @@ import { callSignal, type SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
 import { expected, withoutSecrets } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
-import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
+import { classify, ModelError } from './modelError';
+import { cutOff, limitsOf } from './limits';
 import {
-  busy, busyWait, credentialRefused, dropBody, permissionDenied, REQUEST_RETRY_FIRST_MS, requestAborted,
-  RETRY_AFTER_MAX_MS, retryAfterMs, retryDroppedRequest, unreachableError, unreadBody,
+  busy, credentialRefused, dropBody, permissionDenied, readJsonBody, REQUEST_RETRY_FIRST_MS, requestAborted,
+  RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retrying, shouldRetry,
+  unreachableError, unreadBody,
 } from './requestRetry';
 import { modelGate } from './modelGate';
-import { doubled } from './retry';
-import { retryWaitFor } from './sleep';
 import { cutIfStopped } from './stopped';
+import { retryWaitFor } from './sleep';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 
@@ -68,8 +69,13 @@ interface NorthOptions {
 }
 
 /** an error from North: its HTTP status, North's error code and whether North said to retry */
-class NorthError extends Error {
-  constructor(message: string, public status: number, public northCode: string, public retryable: boolean, public retryAfterMs?: number) { super(message); }
+class NorthError extends ModelError {
+  declare readonly status: number;
+  declare readonly retryable: boolean;
+
+  constructor(message: string, status: number, readonly northCode: string, retryable: boolean, after?: number) {
+    super(message, message, { status, providerCode: northCode, retryable, retryAfterMs: after });
+  }
 }
 
 const unreachable = (cause: unknown) => unreachableError(`${SERVICE} could not be reached`, cause);
@@ -138,10 +144,6 @@ function retriesDrop(
   return mayReplay && !signal.aborted && retryDroppedRequest(error, method, inference);
 }
 
-/** The wait before the next try at a busy service: its own Retry-After, doubled per try, within the cap. */
-const busyPause = (retries: number, retryAfterMs?: number) =>
-  Math.min(busyWait(retries - 1, REQUEST_RETRY_FIRST_MS, retryAfterMs), RETRY_AFTER_MAX_MS);
-
 /** wait for a new upload to be processed, and take it back off North when it never is (#1739) */
 async function processedOrRemoved(
   uploaded: UploadedFile, name: string, wait: number, poll: () => Promise<UploadedFile>, remove: () => Promise<void>,
@@ -163,7 +165,6 @@ type NorthService = ModelService & {
 export function northService(o: NorthOptions): NorthService {
   const base = `${o.address.replace(/\/+$/, '')}/api`;
   const fetch = o.fetch ?? globalThis.fetch;
-  const waitFor = (ms: number, method?: string) => retryWaitFor(method, o.sleep)(ms);
   const tiers = o.models;
   const pick = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? tiers[m] : m);
   /**
@@ -180,39 +181,41 @@ export function northService(o: NorthOptions): NorthService {
     method: string, path: string, body?: BodyInit, { json = true, continuation = false } = {},
   ): Promise<T> {
     const inference = path === '/v1/chat' && !continuation;
-    let busyRetries = 0;
-    let dropped = 0;
-    for (;;) {
+    return retrying<T>(async () => {
       const token = await o.token.get();
       const init = requestInit(o, token, method, json, body);
       let reply: Response | undefined;
+      let raw: string | undefined;
       try {
         reply = await fetch(base + path, init);
-        if (reply.ok) return (await reply.json()) as T;
+        if (reply.ok) raw = await reply.text();
       } catch (error) {
-        if (reply && error instanceof SyntaxError) throw error;
-        if (retriesDrop(error, init, inference, reply !== undefined)
-          && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
-          await waitFor(doubled(REQUEST_RETRY_FIRST_MS, dropped - 1), method);
-          continue;
-        }
-        throw cutIfStopped(unreachable(error), init.signal);
+        const ended = cutIfStopped(unreachable(error), init.signal);
+        if (retriesDrop(error, init, inference, reply !== undefined)) return { kind: 'drop', error: ended };
+        throw ended;
       }
+      if (raw !== undefined) return { kind: 'done', value: readJsonBody<T>(raw, [token]) };
       if (credentialRefused(reply.status)) {
         dropBody(reply);
         o.token.refused(token);
-        continue;
+        return { kind: 'renew' };
       }
       const e = await failure(reply, init.signal, token);
-      if (busy(reply.status)) modelGate.throttled(e.retryAfterMs);
-      if (e.retryable && ++busyRetries < (o.busyTries ?? control.limits.busyTries)) {
-        await waitFor(busyPause(busyRetries, e.retryAfterMs), method);
-        continue;
-      }
-      if (e.retryable) throw Object.assign(e, { code: 'unreachable' });
-      if (saysTooLong(e.status, e.message, method === 'POST' && path === '/v1/files')) throw Object.assign(tooLong(e.message, e.status), { northCode: e.northCode });   // see limits.ts
-      throw e;
-    }
+      const classified = classify({
+        provider: 'north', status: e.status, headers: reply.headers, providerCode: e.northCode,
+        text: e.message, upload: method === 'POST' && path === '/v1/files', cause: e,
+      });
+      if (classified?.code === 'toolong') throw Object.assign(classified, { northCode: e.northCode });
+      if (!e.retryable) throw e;
+      if (e.status !== 409 && busy(e.status)) modelGate.throttled(e.retryAfterMs);
+      const error = unreachableError(e.message, e, {
+        status: e.status, providerCode: e.northCode, retryAfterMs: e.retryAfterMs,
+      });
+      return { kind: 'busy', error: Object.assign(error, { northCode: e.northCode }), after: e.retryAfterMs };
+    }, {
+      tries: (o.busyTries ?? control.limits.busyTries) - 1, dropTries: o.dropTries ?? control.limits.dropTries,
+      firstMs: REQUEST_RETRY_FIRST_MS, busyCapMs: RETRY_AFTER_MAX_MS, method, wait: o.sleep,
+    });
   }
   return {
     async checkSignIn() { await call('GET', '/v1/users/me'); },
@@ -277,7 +280,7 @@ export function northService(o: NorthOptions): NorthService {
       const form = await uploadForm(file, o.convert);
       const uploaded = await call<UploadedFile>('POST', '/v1/files', form, { json: false });
       const poll = async () => {
-        await waitFor(o.pollMs ?? 1000);
+        await retryWaitFor(undefined, o.sleep)(o.pollMs ?? 1000);
         return call<UploadedFile>('GET', `/v1/files/${encodeURIComponent(uploaded.id)}`);
       };
       await processedOrRemoved(uploaded, file.name, processWait(o), poll, () => this.remove(uploaded.id));
@@ -372,8 +375,11 @@ async function failure(r: Response, signal: AbortSignal, token: string): Promise
   }
   const b = northBody(raw);
   const code = b.error_code ?? r.headers.get('x-north-error-code') ?? '';
-  const after = retryAfterMs(r.headers.get('retry-after')) ?? retryAfterMs(b.details?.retry_after_seconds);
-  const retryable = !denied && (isBusy || b.is_retryable === true);
+  const after = retryDelayMs(r.headers) ?? retryAfterMs(b.details?.retry_after_seconds);
+  const directive = r.headers.get('x-should-retry');
+  const retryable = !denied && directive !== 'false' && (
+    isBusy || b.is_retryable === true || (status !== 400 && status !== 413 && shouldRetry(status, r.headers))
+  );
   // a service may echo the request back: the credential it carried is removed
   const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}`, [token]);
   const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${said}`;

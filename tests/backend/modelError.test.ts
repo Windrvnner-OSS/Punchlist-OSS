@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { classify } from '../../src/backend/modelError';
+
+describe('model refusal classification', () => {
+  it.each([
+    'prompt is too long', 'input is too long', 'too many tokens', 'too many input tokens',
+    'too many prompt tokens', 'context length', 'context window', 'context limit', 'maximum context',
+    'input token count', 'exceeds the context', 'exceeds available input tokens', 'exceeds prompt',
+    'exceeds maximum number of tokens', 'exceeds token limit', 'request too large', 'request entity too large',
+    'inputs tokens', 'inputs must have less than 100 tokens',
+  ])('recognizes the existing length wording %s', (text) => {
+    expect(classify({ provider: 'north', status: 400, text })?.code).toBe('toolong');
+  });
+
+  it('classifies 2,000 generated refusals without mistaking a throttle or upload for length', () => {
+    const providers = ['openai', 'claude', 'north', 'bedrock', 'vertex'] as const;
+    for (let index = 0; index < 2000; index++) {
+      const provider = providers[index % providers.length];
+      const text = `Request ${index}: too many tokens`;
+      const status = [400, 429, 413, 422][Math.floor(index / providers.length) % 4];
+      const upload = status === 413;
+      const error = classify({ provider, status, text, upload });
+      expect(error?.code).toBe(status === 429 ? 'unreachable' : upload ? undefined : 'toolong');
+      expect(error?.cause).toBe(text);
+    }
+  });
+
+  it.each([400, 413])('does not retry a refusal on HTTP %s merely because of a header', (status) => {
+    const headers = new Headers({ 'x-should-retry': 'true' });
+    expect(classify({ provider: 'openai', status, headers, text: 'Refused' })?.retryable).toBe(false);
+  });
+
+  it('does not let the outer retry override a provider refusal to retry', () => {
+    const headers = new Headers({ 'x-should-retry': 'false' });
+    expect(classify({ provider: 'openai', status: 503, headers, text: 'Unavailable' })?.retryable).toBe(false);
+  });
+
+  it('uses a provider context code before wording', () => {
+    expect(classify({
+      provider: 'openai', status: 400, providerCode: 'context_length_exceeded', text: 'Request refused',
+    })?.code).toBe('toolong');
+  });
+});
+
+it.each([
+  ['openai', 'insufficient_quota'],
+  ['openai', 'credit_balance_exhausted'],
+  ['openai', 'project_spend_limit_exceeded'],
+  ['openai', 'api_key_spend_limit_exceeded'],
+  ['openai', 'organization_usage_limit_exceeded'],
+  ['chatgpt', 'subscription_sharing_usage_limit_exceeded'],
+] as const)('%s recognizes its cap code %s', (provider, providerCode) => {
+  const text = 'This account is capped until midnight.';
+  const headers = new Headers({ 'x-should-retry': 'true' });
+  expect(classify({ provider, providerCode, status: 429, text, headers })).toMatchObject({
+    reason: 'quota', retryable: false, code: 'unreachable', providerCode, message: text, cause: text,
+  });
+});
+
+it.each([
+  ['north', 'insufficient_quota'],
+  ['bedrock', 'ThrottlingException'],
+  ['vertex', 'RESOURCE_EXHAUSTED'],
+] as const)('%s keeps %s in the ordinary busy path', (provider, providerCode) => {
+  const error = classify({ provider, providerCode, status: 429, text: 'Account quota exceeded' });
+  expect(error).toMatchObject({ code: 'unreachable', providerCode });
+  expect(error).not.toHaveProperty('reason');
+});

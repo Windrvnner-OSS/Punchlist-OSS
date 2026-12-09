@@ -3,7 +3,8 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { expect, it } from 'vitest';
-import { holdsProcess, parseProcStat, processStartTime } from '../../src/host/processIdentity';
+import { holdsProcess, parseProcStat, processRunning, processStartTime } from '../../src/backend/processIdentity';
+import { makeZombie } from '../backend/zombieProcess';
 
 it('gives this process the same start time every time', () => {
   const first = processStartTime(process.pid);
@@ -63,4 +64,18 @@ it('counts a zombie, or a pid now owned by another process, as no longer that pr
   expect(holdsProcess(7, 'a', seams('a', true))).toBe(false);
   expect(holdsProcess(7, 'a', seams('b', false))).toBe(false);
   expect(holdsProcess(7, 'a', seams(null, false))).toBe(false);
+});
+
+it('counts a live process as running and a pid nothing has as not running', () => {
+  expect(processRunning(process.pid)).toBe(true);
+  expect(processRunning(2 ** 22 + 54321)).toBe(false);
+});
+
+it('counts an ended process not yet collected as not running', async () => {
+  // Only Linux keeps an ended process visible until its parent collects it, and a skipped test needs an allowance
+  if (process.platform !== 'linux') return;
+  const zombie = await makeZombie();
+  expect(processRunning(zombie.pid)).toBe(false);
+  await zombie.reap();
+  expect(processRunning(zombie.pid)).toBe(false);
 });

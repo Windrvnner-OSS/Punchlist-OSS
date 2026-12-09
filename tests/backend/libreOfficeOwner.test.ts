@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/libreOfficeConverter';
 import { processesUsing } from '../../src/backend/libreOfficeProfile';
+import { processRunning } from '../../src/backend/processIdentity';
 import { ownedCommand } from '../../src/backend/ownedCommand';
 import { findSoffice } from '../../src/backend/soffice';
 import { noted } from '../../src/ports/errorNotes';
@@ -20,13 +21,7 @@ const scratch = () => {
 afterEach(() => {
   for (const dir of roots.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
-/** true while the process exists and is not a zombie (a killed process of this container is not reaped) */
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return !fs.readFileSync(`/proc/${pid}/stat`, 'utf8').includes(') Z ');
-  } catch (error) { noted(error, 'a process that has gone'); return false; }
-};
+const alive = processRunning;
 const until = async (done: () => boolean, ms = 8000) => {
   const end = Date.now() + ms;
   while (!done() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 50));

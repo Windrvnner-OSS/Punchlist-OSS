@@ -16,7 +16,7 @@
  * The store keeper lists and trims files with that purpose. Azure sends the documents inline. LibreOffice converts
  * spreadsheets to .txt so they can be read as text. The connector calls the API with fetch.
  *
- * The connector retries HTTP 408, 429 and 5xx responses up to `maxRetries`. After a connection drop it repeats only
+ * The connector uses the shared HTTP retry policy up to `maxRetries`. After a connection drop it repeats only
  * reads, deletes, new inference or requests that never went out (#454, #1886). A request past `timeoutMs`
  * (control: timings.modelCall) or one that cannot be repeated counts as `unreachable` immediately. A refused key from
  * a sign-in (401) asks for a new one and waits. A permission refusal (403) fails that call without dropping the key.
@@ -29,16 +29,17 @@ import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 import { SERVICE, control } from '../control';
-import { expected, withoutSecrets } from '../domain/errors';
-import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
+import { withoutSecrets } from '../domain/errors';
+import { classify, errorEnvelope, ModelError } from './modelError';
+import { cutOff as cutOffError, limitsOf } from './limits';
 import {
-  busy, busyWait, credentialRefused, dropBody, readTextKeepingDenial, REQUEST_RETRY_FIRST_MS, retryAfterMs,
+  busy, credentialRefused, dropBody, readJsonBody, readTextKeepingDenial, REQUEST_RETRY_FIRST_MS,
+  retryDelayMs, retrying, shouldRetry, unreadBody,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { modelGate } from './modelGate';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
-import { retryWaitFor } from './sleep';
 import { cutIfStopped } from './stopped';
 
 interface OpenAiOptions {
@@ -66,11 +67,23 @@ interface OpenAiOptions {
   timeoutMs?: number;
 }
 
-type Reply = Pick<Response, 'ok' | 'status'> & { text: string };
+type Reply = Pick<Response, 'ok' | 'status'> & {
+  text: string;
+  failure?: ModelError;
+  diagnostic?: string;
+  secrets?: string[];
+};
 type Attempt =
   | { kind: 'reply'; reply: Reply }
   | { kind: 'signedOut' }
-  | { kind: 'retry'; problem: string; cause?: unknown; retryAfterMs?: number };
+  | {
+    kind: 'retry';
+    problem: string;
+    cause?: unknown;
+    retryAfterMs?: number;
+    status?: number;
+    providerCode?: string;
+  };
 type SkipBody = (status: number) => boolean;
 
 type RequestOptions = { skipBody?: SkipBody; inference?: boolean; report?: ReportUse };
@@ -84,15 +97,6 @@ function canRetryConnection(
   return retryDroppedRequest(error, method, inference);
 }
 
-/** Azure can send a millisecond delay instead of Retry-After.
- * https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/quota
- */
-function retryDelay(headers: Headers, azure: boolean): number | undefined {
-  const milliseconds = headers.get('retry-after-ms');
-  if (azure && milliseconds && Number.isFinite(+milliseconds) && +milliseconds >= 0) return +milliseconds;
-  return retryAfterMs(headers.get('retry-after'));
-}
-
 export function openAiService(o: OpenAiOptions): ModelService {
   const base = o.base.replace(/\/+$/, ''), go = o.fetch ?? fetch;
   // room for a reply, and for a request (control: limits.outputTokens, limits.inputTokens): see claude.ts
@@ -103,39 +107,42 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const noFileStore = (status: number) => status === 404 && o.api === 'chat';
   /** Receipt includes the response body so eligible drops share the request's retry budget. */
   async function request(path: string, init: RequestInit = {}, options: RequestOptions = {}): Promise<Reply> {
-    for (let tries = 0; ; tries++) {
+    return retrying<Reply>(async () => {
       const { token, kind } = await credentialFrom(o.key);
       const headers = new Headers(init.headers);
       if (o.route === 'azure' && kind === 'apiKey') headers.set('api-key', token);
       else headers.set('authorization', `Bearer ${token}`);
-      const attempt = await send(path, { ...init, headers }, options);
+      const attempt = await send(path, { ...init, headers }, options, token);
       switch (attempt.kind) {
         case 'reply': {
-          // a refusal may echo the credential, so it is removed there; requested data stays as sent
           const { reply } = attempt;
-          return reply.ok ? reply : { ...reply, text: withoutSecrets(reply.text, [token]) };
+          const value = reply.ok ? { ...reply, secrets: [token] }
+            : reply.failure ? reply : { ...reply, text: withoutSecrets(reply.text, [token]) };
+          return { kind: 'done', value };
         }
         case 'signedOut':
           if (typeof o.key !== 'string') o.key.refused(token);
-          break;
-        case 'retry':
-          if (tries >= maxRetries) throw unreachableError(attempt.problem, attempt.cause);
-          await wait(tries, attempt.retryAfterMs, init.method);
-          break;
+          return { kind: 'renew' };
+        case 'retry': {
+          const { status, providerCode, retryAfterMs: after } = attempt;
+          const error = unreachableError(attempt.problem, attempt.cause, { status, providerCode, retryAfterMs: after });
+          return { kind: status ? 'busy' : 'drop', error, after };
+        }
       }
-    }
+    }, { tries: maxRetries, firstMs: o.retryMs ?? REQUEST_RETRY_FIRST_MS, method: init.method });
   }
 
   /** Send one HTTP attempt and read its body with the same deadline as the headers. */
   async function send(
-    path: string, init: RequestInit, { skipBody, inference, report }: RequestOptions,
+    path: string, init: RequestInit, { skipBody, inference, report }: RequestOptions, token: string,
   ): Promise<Attempt> {
     const signal = callSignal(o.timeoutMs ?? control.timings.modelCall, init.method);
     let response: Response | undefined;
     try {
       response = await go(`${base}${path}`, { ...init, signal, ...(o.route ? { redirect: 'error' } : {}) });
-      return await readAttempt(response, skipBody, path === '/responses', signal, report);
+      return await readAttempt(response, skipBody, path, signal, token, report, init.method);
     } catch (e) {
+      if (e instanceof ModelError) throw e;
       const problem = `${SERVICE} ${response ? 'stopped answering' : 'could not be reached'}`;
       if (!canRetryConnection(e, init.method ?? 'GET', signal, inference, response)) {
         throw cutIfStopped(unreachableError(problem, e), signal);
@@ -145,48 +152,59 @@ export function openAiService(o: OpenAiOptions): ModelService {
   }
 
   async function readAttempt(
-    response: Response, skipBody: SkipBody | undefined, streamed: boolean, signal: AbortSignal, report?: ReportUse,
+    response: Response, skipBody: SkipBody | undefined, path: string, signal: AbortSignal,
+    token: string, report?: ReportUse, method?: string,
   ): Promise<Attempt> {
     const { status, ok } = response;
     if (credentialRefused(status) && typeof o.key !== 'string') {
       dropBody(response);
       return { kind: 'signedOut' };
     }
-    const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed, signal, report) : undefined;
+    const planned = o.route === 'chatgpt'
+      ? await planAttempt(response, path === '/responses', signal, report, token) : undefined;
     if (planned) return planned;
-    if (busy(status)) {
-      const retryAfterMs = retryDelay(response.headers, o.route === 'azure');
-      modelGate.throttled(retryAfterMs);
-      return { kind: 'retry', problem: `${SERVICE} is busy (${status})`, retryAfterMs };
-    }
-
-    const skip = skipBody?.(status);
+    const mayRetry = !ok && shouldRetry(status, response.headers);
+    const vetoed = response.headers.get('x-should-retry') === 'false';
+    const skip = skipBody?.(status) && (ok || (!mayRetry && status !== 402 && status !== 429));
     if (skip) dropBody(response);
-    const text = skip ? '' : await readTextKeepingDenial(response);
-    return { kind: 'reply', reply: { ok, status, text } };
+    const text = skip ? '' : await readTextKeepingDenial(response).catch((error: unknown) => {
+      if (ok || (!mayRetry && !vetoed)) throw error;
+      return unreadBody(error);
+    });
+    if (ok) return { kind: 'reply', reply: { ok, status, text } };
+    const clean = withoutSecrets(text, [token]);
+    const err = errorEnvelope(clean);
+    const said = err?.message ?? clean;
+    const provider = o.route === 'chatgpt' ? 'chatgpt' : 'openai';
+    const failure = classify({
+      provider, status, headers: response.headers, providerCode: err?.code ?? undefined,
+      text: said, upload: path === '/files' && method === 'POST',
+    }) ?? new ModelError(said, said, { status });
+    if (failure.reason === 'quota') throw failure;
+    if (failure.code === 'unreachable') {
+      const after = retryDelayMs(response.headers, Date.now(), o.route === 'azure');
+      if (status !== 409 && busy(status)) modelGate.throttled(after);
+      return {
+        kind: 'retry', problem: `${SERVICE} is busy (${status})`,
+        status, providerCode: failure.providerCode, cause: said, retryAfterMs: after,
+      };
+    }
+    failure.message = `${SERVICE} said ${status}: ${said}`;
+    Object.assign(failure, { param: err?.param ?? undefined });
+    return { kind: 'reply', reply: { ok, status, text: clean, failure } };
   }
-  const wait = (tries: number, after?: number, method?: string) =>
-    retryWaitFor(method)(busyWait(tries, o.retryMs ?? REQUEST_RETRY_FIRST_MS, after));
-  /** the body of a response that should have succeeded; an error that says what the server said otherwise */
-  function parseReply<T>(r: Reply, upload = false): T {
-    const { text } = r;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch (error) {
-      // a body that is not JSON (a proxy's page) is reported below, with its text
-      expected(error, SyntaxError);
-      parsed = undefined;
-    }
-    // the status goes with the error, so that a model that refuses tools (400, 422) steps down to the next way of calling them (ai.ts)
-    const err = (parsed as { error?: { message?: string; param?: string | null; code?: string | null } } | undefined)?.error;
-    if (!r.ok && !upload && (err?.code === 'context_length_exceeded' || saysTooLong(r.status, err?.message ?? text.slice(0, 500)))) throw tooLong(`${SERVICE} said the request is too long: ${err?.message ?? r.status}`, r.status);
-    if (!r.ok) {
-      const refused = new Error(`${SERVICE} said ${r.status}: ${err?.message ?? text}`);
-      throw Object.assign(refused, { status: r.status, param: err?.param ?? undefined });
-    }
-    if (parsed === undefined) throw new Error(`${SERVICE} sent a reply that is not JSON`);
-    return parsed as T;
+
+  /** Read successful JSON, or surface a refusal already classified at the connector edge. */
+  function parseReply<T>(r: Reply): T {
+    if (r.ok) return readJsonBody<T>(r.text, r.secrets);
+    if (r.failure) throw r.failure;
+    const err = errorEnvelope(r.text);
+    const said = err?.message ?? r.text;
+    const refusal = classify({
+      provider: 'chatgpt', status: r.status, providerCode: err?.code ?? undefined, text: said, cause: r.diagnostic,
+    }) ?? new ModelError(said, r.diagnostic ?? said, { status: r.status });
+    refusal.message = `${SERVICE} said ${r.status}: ${said}`;
+    throw Object.assign(refusal, { param: err?.param ?? undefined });
   }
   const post = <T>(path: string, payload: Record<string, unknown>, options: RequestOptions = { inference: true }) =>
     request(path, {
@@ -290,7 +308,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     async checkSignIn() {
       const r = await request('/models', undefined, { skipBody: () => true });
       if (!r.ok && (r.status !== 404 || o.route === 'azure')) {
-        throw Object.assign(new Error(`${SERVICE} said ${r.status}`), { status: r.status });
+        parseReply(r);
       }
     },
     outputLimit: () => MAX_TOKENS,
@@ -361,7 +379,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const form = new FormData(); form.set('purpose', 'user_data'); form.set('file', new Blob([bytes as BlobPart], { type }), name);
       const res = await request('/files', { method: 'POST', body: form }, { skipBody: noFileStore });
       if (res.status === 404 && o.api === 'chat') throw new Error(`${SERVICE} has no file store, so only text documents can be read, not ${file.name}`);
-      const r = parseReply<{ id?: string }>(res, true);   // Apply the upload error rules to the response.
+      const r = parseReply<{ id?: string }>(res);
       if (!r.id) throw new Error(`${SERVICE} kept no id for ${file.name}`);
       return r.id;
     },

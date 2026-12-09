@@ -9,6 +9,7 @@ export const copiedFields = (error: unknown) => {
     code?: string; status?: number; model?: string; stopCut?: true;
   };
   return {
+    ...quotaKind(error),
     ...(code !== undefined ? { code } : {}),
     ...(stopCut !== undefined ? { stopCut } : {}),
     ...(status !== undefined ? { status } : {}),
@@ -16,8 +17,14 @@ export const copiedFields = (error: unknown) => {
   };
 };
 
+/** Keep the spend-cap marker across error and Result boundaries, without changing their existing kinds (#450). */
+export const quotaKind = (from: unknown) =>
+  (from as { reason?: string } | null)?.reason === 'quota' ? { reason: 'quota' as const } : {};
+
+export const keepKind = <T extends object>(from: unknown, to: T) => Object.assign(to, quotaKind(from));
+
 /** an error with the fields callers key on, which are copied from the error it wraps */
-export type ChainedError = Error & { code?: string; status?: number; model?: string; stopCut?: true };
+export type ChainedError = Error & { code?: string; status?: number; model?: string; stopCut?: true; reason?: 'quota' };
 
 /**
  * An error that says what was being done and keeps the caught error as its cause. `what` never repeats the cause's

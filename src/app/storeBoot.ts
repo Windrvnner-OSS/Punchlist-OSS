@@ -163,10 +163,11 @@ export class StoreBoot {
 
   private bootFailed(err: Failure) {
     if (err.kind === 'unreachable') {
+      this.showStartupQuota(err);
       this.host.netDown();
       return;
     }
-    this.host.set({ ...this.state, boot: { ...this.state.boot, error: err.message } });
+    this.host.set({ ...this.state, boot: { stage: this.state.boot.stage, error: err.message } });
     // Retry a failed read of the deals or journal at the offline check's pace.
     // Keep the error visible during automatic retries so the startup status does not flicker.
     const waits = this.state.boot.stage === 'deals' || this.state.boot.stage === 'journal';
@@ -176,6 +177,17 @@ export class StoreBoot {
         const stage = this.state.boot.stage;
         if ((stage === 'deals' || stage === 'journal') && this.state.boot.error) return this.boot();
       }, true);
+    }
+  }
+
+  /** Keep the cap visible while the existing offline probe retries the session (#450). */
+  private showStartupQuota(err: Extract<Failure, { kind: 'unreachable' }>) {
+    const { stage, quotaCause } = this.state.boot;
+    if (stage !== 'session') return;
+    if (err.reason === 'quota') {
+      this.host.set({ ...this.state, boot: { stage, error: err.message, quotaCause: err.cause ?? err.message } });
+    } else if (quotaCause !== undefined) {
+      this.host.set({ ...this.state, boot: { stage } });
     }
   }
   /** the next try at starting, after the deals could not all be read */
@@ -193,8 +205,8 @@ export class StoreBoot {
     const r = await settleResult(() => this.host.services.session.load());
     if (!r.ok) {
       // Only a refusal at the session step replaces the offline bar with the sign-in Retry.
-      if (r.error.kind !== 'unreachable' && this.state.boot.stage === 'session' && this.state.net.down) {
-        this.stopProbe();
+      if (this.state.boot.stage === 'session' && this.state.net.down) {
+        if (r.error.kind !== 'unreachable') this.stopProbe();
         this.bootFailed(r.error);
       }
       return;

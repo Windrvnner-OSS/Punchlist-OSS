@@ -3,7 +3,8 @@
 // a limit the app cannot know (parts.ts, decisions: Cut-off output). Tested at deal scale: 2,400 checklist items.
 import { describe, it, expect, vi } from 'vitest';
 import { inParts, partSize } from '../../src/backend/parts';
-import { cutOff, tooLong, saysTooLong } from '../../src/backend/limits';
+import { cutOff, tooLong } from '../../src/backend/limits';
+import { saysTooLong } from '../../src/backend/modelError';
 import { unfinished } from '../../src/backend/lenient';
 
 const setting = vi.hoisted(() => ({ stuckParts: 3 }));
