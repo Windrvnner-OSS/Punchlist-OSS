@@ -4,7 +4,7 @@
  */
 import type { Question, Finding, QuestionStatus, Source } from './model';
 import { localYmd } from './model';
-import { splitCited, withoutAbsentMarkers } from './cite';
+import { plainText, responseWithCitations, withoutAbsentMarkers } from './cite';
 import { numberParts } from './questionNumber';
 import { isRealDate } from './model';
 import { AI_LABEL, control } from '../control';
@@ -357,7 +357,7 @@ export function questionsSheet(rows: Question[]): (string | number)[][] {
     ...rows.map((q) => {
       const response = q.provenance?.origin === 'ai'
         ? withoutAbsentMarkers(q.response, q.provenance.sources)
-        : q.response;
+        : responseWithCitations(q);
       return [q.n, q.workstream, q.priority, q.askedBy, q.text, q.received, STATUS_LABEL[q.status],
         response, q.respondedBy, q.responded, responseOrigin(q)];
     })];
@@ -368,7 +368,7 @@ export function findingsSheet(
   rows: Finding[], confirmed: (source: Source) => boolean = () => true,
 ): (string | number)[][] {
   // the finding's own words, without the citation markers (the Sources column lists what they point to)
-  const detail = (f: Finding) => f.body.map((p) => splitCited(p, f.sources.length).map((x) => x.text).join('')).join('\n\n');
+  const detail = (f: Finding) => f.body.map((p) => plainText(p, f.sources.length)).join('\n\n');
   const origin = (f: Finding) => (
     f.origin === 'ai' ? AI_LABEL : f.origin === 'chat' ? 'From conversation' : personOrigin(f)
   );

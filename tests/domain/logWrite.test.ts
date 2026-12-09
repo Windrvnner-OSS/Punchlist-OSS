@@ -364,3 +364,12 @@ it('names the lost control even if a different control still reads back', () => 
   expect(refusal).toContain('aU+000DbU+000Bc');
   expect(refusal).not.toMatch(/[\r\u000b]/);
 });
+
+it('writes cited responses to the existing Q&A log with their markers unchanged', () => {
+  const response = 'Fabrikam.  [1][1] Schedule [2019]. [absent]';
+  const result = logWrite(table, map, [q(2, 'Who is the EPC contractor?', {
+    response,
+    provenance: { origin: 'ai', at: '', actor: '', sources: [{ doc: 'Contract.pdf', loc: 'p. 1', docId: 'contract' }] },
+  })]);
+  expect(result.steps).toContainEqual({ kind: 'cell', row: 4, col: 3, value: response });
+});

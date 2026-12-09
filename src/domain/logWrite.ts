@@ -1,3 +1,4 @@
+import { citedString } from './cite';
 import { isNameField, namesMatch } from './names';
 /**
  * What the app writes back into the deal's Q&A log. The log stays the person's own file, in its own
@@ -21,7 +22,12 @@ export const FIELDS: ImportField[] = [
 /** a date field's step says so, so a workbook gets a real date in the column's own format */
 const dated = (k: ImportField) => (k === 'received' || k === 'responded' ? { date: true as const } : {});
 /** a question's value for a field, as the app writes it */
-export function cellValue(q: Question, k: ImportField): string { return k === 'status' ? STATUS_LABEL[q.status] ?? '' : k === 'n' ? String(q.n) : String((q as unknown as Record<string, unknown>)[k] ?? ''); }
+export function cellValue(q: Question, k: ImportField): string {
+  if (k === 'status') return STATUS_LABEL[q.status] ?? '';
+  if (k === 'n') return String(q.n);
+  if (k === 'response') return citedString(String(q.response ?? ''), q.provenance?.sources?.length ?? 0);
+  return String((q as unknown as Record<string, unknown>)[k] ?? '');
+}
 
 export type UnreadLogCell = UnreadLogRow['cells'][number];
 
