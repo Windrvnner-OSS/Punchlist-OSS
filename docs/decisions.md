@@ -393,8 +393,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   call. An unavailable explicit source that has not departed withholds the dependent judgment and is named (#417).
 - Decision: A confirmed departure ends the dependency and is named. A judgment with no explicit evidence left is
   not settled. A document in a removed folder is no longer needed for a new judgment and is named (#417).
-- Decision: The file itself confirms presence at dispatch and citation acceptance. A missing document cannot be
-  cited, and a read with no document evidence is not sent (#417).
+- Decision: A document that is not in the data room at the time of indexing or at the time of use cannot be cited.
+  The file itself confirms presence before every model call and when a citation is accepted. A read with no document
+  evidence is not sent (#417).
 - An attachment is present on any PC that can read the matching shared copy when it is checked (#417).
 - A departure supersedes earlier sightings of that place. Only a PC that saw the file can record its departure,
   and a later sighting restores the place (#413, #414, #415, #418).
