@@ -389,9 +389,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   missing folders without a notice action. `LocateDealFolder` finds local copies and `UseLocatedFolders` applies
   the chosen nonempty copies. The typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
-- Decision: A document that is not present in the data room at the time of indexing or at the time of use cannot
-  be cited. Presence is confirmed from the file itself before each attempt and again at citation acceptance.
-  An attempt with no remaining document evidence is not sent, and the missing files are named (#417).
+- Decision: Explicit evidence is never filtered by a standing sighting or by the number of documents that fit in one
+  call. An unavailable explicit source that has not departed withholds the dependent judgment and is named (#417).
+- Decision: A confirmed departure ends the dependency and is named. A judgment with no explicit evidence left is
+  not settled. A document in a removed folder is no longer needed for a new judgment and is named (#417).
+- Decision: The file itself confirms presence at dispatch and citation acceptance. A missing document cannot be
+  cited, and a read with no document evidence is not sent (#417).
 - An attachment is present on any PC that can read the matching shared copy when it is checked (#417).
 - A departure supersedes earlier sightings of that place. Only a PC that saw the file can record its departure,
   and a later sighting restores the place (#413, #414, #415, #418).
@@ -453,6 +456,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   make the clean draft unclear (#1018).
 - Decision: Chat skips a comparison when its identified clean draft is unavailable on this PC, and names the missing
   evidence. (#1430)
+- Decision: Chat can answer from the documents read. It names each explicit document it did not read, including one
+  deferred for room, and does not present the evidence as complete (#417).
 - A blackline pairs with an exact clean draft or a family's chosen current. A name that fits several drafts
   in one family without a choice is read on its own with the candidates' clues (#1802). An independent file
   of the same name makes a family-based fallback unclear (#433).

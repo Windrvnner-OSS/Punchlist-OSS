@@ -603,14 +603,19 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   - A folder that is out of reach, empty, or closed to this person removes nothing.
   - A PC can report a departure only for a place it saw. The departure supersedes all earlier sightings at that
     place. A later sighting restores the place, including when the other PC's listing is unchanged.
-  - Selection and ranking use standing local sightings without removing search entries. An attachment needs no
-    local sighting and counts as present when this PC can read its matching shared copy.
-  - An explicit preparation token carries deal and source identities, even when file IDs are copied or a
-    correction reuses a conversation. Each dispatch attempt and citation acceptance checks live sources
-    through `confirmPresent`, sharing a folder walk across selected files in the same scope.
-  - Cached file IDs are checked at model dispatch. A new upload first resolves and reads the verified local
-    file. Missing sources are named, and an attempt with no remaining document evidence is not sent.
-    Provider failures retain their original error and are not treated as missing files.
+  - Candidate ranking uses standing local sightings without removing search entries, and the search note counts
+    omitted candidates. An attachment needs no local sighting when this PC can read its matching shared copy.
+  - `selectEvidence` resolves named document IDs against the journal, independently of the candidate ranking and
+    call width. It preserves unknown and unreadable inputs, and distinguishes confirmed departures and removed
+    folders. A named folder read covers the folder, including files sighted only on another PC.
+  - A preparation token carries deal and source identities even when file IDs are copied or a conversation is reused.
+    Dispatch and citation acceptance check the live files through `confirmPresent`, sharing folder walks within the
+    same deal. An unavailable explicit source withholds the dependent judgment and is named. A departed source ends
+    the dependency and is named in the verdict, the reassessment notice, or the memo summary. Chat can answer
+    from a subset, with its explicit omissions named. The memo checks the required evidence for all ratings in
+    one batch per deal before sending findings for rating.
+  - Verification carries the previous conclusion into the next batch and uses the final conclusion. A comparison
+    and its identified clean draft travel together. Provider failures retain their original error.
   - Quote reads locate the file before using cached text. Conversion reads a snapshot of the verified bytes.
     A risk group remains without a write-up if none of its placed citations survive.
   - Provider store upkeep removes known copies whose shared journals no longer record a standing sighting in any
