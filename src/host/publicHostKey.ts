@@ -4,7 +4,7 @@ import { open, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PRIVATE_FILE_MODE, replaceFile } from '../backend/temporaryFile.mjs';
 import type { Install } from './install';
-import { MAX_PROTECTED_KEY_BYTES, windowsHostKey } from './windowsHostKey';
+import { KEY_RUN_MS, MAX_PROTECTED_KEY_BYTES, windowsHostKey } from './windowsHostKey';
 
 const KEY_BYTES = 32;
 
@@ -47,11 +47,31 @@ export async function publishPublicHostKey(install: Install, installId: string):
   return key;
 }
 
-export async function readPublicHostKey(install: Install, installId: string, signal?: AbortSignal): Promise<Buffer> {
+async function readKeyRecord(install: Install, installId: string, signal: AbortSignal): Promise<Buffer> {
   const windows = install.platform === 'win32';
   const record = await readRecord(await recordPath(install), windows);
   if (!windows) return record;
   const key = await windowsHostKey('Unprotect', installId, record, signal);
   if (key.length !== KEY_BYTES) throw new Error('Invalid local host record.');
   return key;
+}
+
+/**
+ * The client's local key read has its own bound, separate from the hello deadline that waits on the peer: a slow
+ * machine delays it, and a stuck file system still ends it with a reason instead of waiting forever.
+ */
+export async function readPublicHostKey(install: Install, installId: string): Promise<Buffer> {
+  const pending = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stuck = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Reading the local host record took longer than ${KEY_RUN_MS} ms.`));
+      pending.abort();
+    }, KEY_RUN_MS);
+  });
+  try {
+    return await Promise.race([readKeyRecord(install, installId, pending.signal), stuck]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

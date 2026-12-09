@@ -18,7 +18,7 @@ async function stopSocket(options: ReturnType<typeof fixture>) {
   const socket = await connectLocal(await ownershipEndpoint(options.install));
   const frames = readFrames(socket);
   const installId = await installIdentity(options.install);
-  await receivePublicHello(socket, frames, installId, (signal) => readPublicHostKey(options.install, installId, signal), true);
+  await receivePublicHello(socket, frames, installId, () => readPublicHostKey(options.install, installId), true);
   return {
     async acknowledge() {
       await writeFrame(socket, { kind: 'request', id: 'stop', method: 'host.stop', payload: null });

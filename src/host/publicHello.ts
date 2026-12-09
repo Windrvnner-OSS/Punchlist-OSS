@@ -4,27 +4,20 @@ import { control } from '../control';
 import { validateHelloIdentity, WIRE_VERSION, writeFrame, type PublicHostHello, type WireFrame } from './socketFrames';
 
 export type PublicProofHost = Pick<PublicHostHello, 'installId' | 'epoch'> & { key: Buffer };
-type ReadKey = (signal: AbortSignal) => Promise<Buffer>;
+type ReadKey = () => Promise<Buffer>;
 
 const timeoutError = () => Object.assign(new Error('Socket hello timed out'), { code: 'ETIMEDOUT' });
-/** The proof refusal keeps what stopped the check (an unreadable key, or the deadline) as its cause. */
+/** The proof refusal keeps what stopped the check (an unreadable key, or a bad proof) as its cause. */
 const invalidProof = (cause?: unknown) =>
   new Error('Invalid public host proof.', cause === undefined ? undefined : { cause });
 
-async function withinHelloDeadline<T>(
-  exchange: (signal: AbortSignal) => Promise<T>,
-  timeout: () => Error = timeoutError,
-) {
-  const pending = new AbortController();
+async function withinHelloDeadline<T>(exchange: () => Promise<T>) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(timeout());
-      pending.abort();
-    }, control.timings.hostHello);
+    timer = setTimeout(() => { reject(timeoutError()); }, control.timings.hostHello);
   });
   try {
-    return await Promise.race([exchange(pending.signal), deadline]);
+    return await Promise.race([exchange(), deadline]);
   } finally {
     clearTimeout(timer);
   }
@@ -56,17 +49,20 @@ export function answerPublicHello(peer: Duplex, frames: AsyncIterator<WireFrame>
   });
 }
 
-export function receivePublicHello(
+/**
+ * The hello deadline bounds the peer's silence only. Reading the local key (on Windows a PowerShell start that a busy
+ * machine can slow past it) runs after the host's hello arrived, under its own bound in `readPublicHostKey`.
+ */
+export async function receivePublicHello(
   peer: Duplex,
   frames: AsyncIterator<WireFrame>,
   installId: string,
   readKey: ReadKey,
   lifecycle?: true,
 ): Promise<PublicHostHello> {
-  let verifying = false;
-  return withinHelloDeadline(async (signal) => {
-    const challenge = randomBytes(32).toString('hex');
-    const [remote, writeFailure] = await Promise.all([
+  const challenge = randomBytes(32).toString('hex');
+  const remote = await withinHelloDeadline(async () => {
+    const [hello, writeFailure] = await Promise.all([
       nextHello(frames),
       writeFrame(peer, {
         kind: 'publicClientHello', version: WIRE_VERSION, installId, challenge, ...(lifecycle ? { lifecycle } : {}),
@@ -74,13 +70,13 @@ export function receivePublicHello(
         .then(() => null, (error: unknown) => error),
     ]);
     if (writeFailure) throw writeFailure;
-    if (remote.kind !== 'publicHostHello') throw new Error('Expected a public host hello.');
-    validateHelloIdentity(remote, installId, lifecycle === true);
-    verifying = true;
-    const key = await readKey(signal).catch((error: unknown) => { throw invalidProof(error); });
-    const proof = Buffer.from(remote.proof, 'hex');
-    const expected = proofFor(key, challenge, remote);
-    if (proof.length !== expected.length || !timingSafeEqual(proof, expected)) throw invalidProof();
-    return remote;
-  }, () => verifying ? invalidProof(timeoutError()) : timeoutError());
+    if (hello.kind !== 'publicHostHello') throw new Error('Expected a public host hello.');
+    validateHelloIdentity(hello, installId, lifecycle === true);
+    return hello;
+  });
+  const key = await readKey().catch((error: unknown) => { throw invalidProof(error); });
+  const proof = Buffer.from(remote.proof, 'hex');
+  const expected = proofFor(key, challenge, remote);
+  if (proof.length !== expected.length || !timingSafeEqual(proof, expected)) throw invalidProof();
+  return remote;
 }

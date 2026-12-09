@@ -10,7 +10,7 @@ import type { WireFrame } from '../../src/host/socketFrames';
 
 export async function rawPublicHello(peer: Duplex, frames: AsyncIterator<WireFrame>, install: Install) {
   const installId = await installIdentity(install);
-  return receivePublicHello(peer, frames, installId, (signal) => readPublicHostKey(install, installId, signal));
+  return receivePublicHello(peer, frames, installId, () => readPublicHostKey(install, installId));
 }
 
 export async function waitForQuietPublicPeerToClose(endpoint: string) {
