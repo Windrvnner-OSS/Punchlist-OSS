@@ -1,6 +1,8 @@
 // @vitest-environment node
 // The host's own log (the host process lifecycle): one file per host start, with the host's events as JSON lines.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -51,7 +53,7 @@ describe('the host log files', () => {
     expect(readdirSync(folder).filter((name) => name.endsWith('.log'))).toHaveLength(2);
   });
 
-  it.skipIf(process.platform !== 'linux')('deletes the file of a host that ended but is not yet collected', async () => {
+  it.skipIf(process.platform !== 'linux')('deletes the file of an ended host not yet collected', async () => {
     const folder = scratch();
     const zombie = await makeZombie();
     const ended = logFile(folder, 'host.z.log', record(zombie.pid), 40);

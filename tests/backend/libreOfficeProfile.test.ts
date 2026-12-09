@@ -67,7 +67,7 @@ describe('a settings folder belongs to the process named in its folder name', ()
     held.free();
   });
 
-  it.skipIf(process.platform !== 'linux')('a folder of a process that ended but is not yet collected is removed', async () => {
+  it.skipIf(process.platform !== 'linux')('a folder of an ended process not yet collected is removed', async () => {
     const profile = scratch();
     const zombie = await makeZombie();
     const old = named(profile, zombie.pid, 1);

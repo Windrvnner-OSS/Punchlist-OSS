@@ -47,7 +47,7 @@ describe('sweeping what a run that ended left behind', () => {
     expect(names(here('work/in'))).toEqual(['a.pdf']);
   });
 
-  it.skipIf(process.platform !== 'linux')('removes the working file of a process that ended but is not yet collected', async () => {
+  it.skipIf(process.platform !== 'linux')('removes the working file of an ended process not yet collected', async () => {
     const zombie = await makeZombie();
     const file = put(left('settings.json', zombie.pid));
     expect(await sweepLeftovers(root)).toBe(1);

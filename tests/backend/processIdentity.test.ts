@@ -71,7 +71,7 @@ it('counts a live process as running and a pid nothing has as not running', () =
   expect(processRunning(2 ** 22 + 54321)).toBe(false);
 });
 
-it.skipIf(process.platform !== 'linux')('counts a process that ended but is not yet collected as not running', async () => {
+it.skipIf(process.platform !== 'linux')('counts an ended process not yet collected as not running', async () => {
   const zombie = await makeZombie();
   expect(processRunning(zombie.pid)).toBe(false);
   await zombie.reap();

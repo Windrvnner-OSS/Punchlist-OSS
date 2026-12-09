@@ -16,7 +16,7 @@ export interface SweepOptions {
   owner?: string;
   /** how many folder levels to look into, the first being `root` itself (default: all) */
   depth?: number;
-  /** whether a process with this pid is running (default: `processRunning`, which counts an ended process its parent has not collected as gone) */
+  /** whether a process with this pid is running (default: `processRunning`, which counts an ended process not yet collected as gone) */
   alive?: (pid: number) => boolean;
   /** folders (and what is inside them) the sweep neither enters nor removes, such as the team folder */
   skip?: readonly string[];
