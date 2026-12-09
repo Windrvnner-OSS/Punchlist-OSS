@@ -134,6 +134,7 @@ function queryWords(run: AgentRun, query: string): Set<string> {
 function documentReadError(report: Report, error: Failure): void {
   if (error.kind === 'unreachable') throw unreachableRead(error);
   report.out.push(`Documents: ${error.message}.`);
+  if ('cause' in error && error.cause) report.out.push(asData(error.cause));
   report.said.push(error.message);
 }
 

@@ -3,11 +3,18 @@
  * with them, the writes it makes to them, the documents it may read, and when it runs.
  */
 import { settled } from '../domain/result';
+import { checkPlacedSources, presentPlacedText } from './presentCitations';
+import {
+  extendPreparation, familyPresencePart, preparedPresent, type ConfirmPresent, type MissingSource, type Preparation,
+} from './presentSources';
+import { list as listOf, readJson, isObject } from './lenient';
+import { unknownValuesReason } from './recordIds';
+import type { ReportKit, SentDoc } from './reportTypes';
 import type { Repository } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
-import { families } from './families';
-import { visibleFamily } from './familyClues';
+import { families, type Family } from './families';
+import { familyBlock, visibleFamily } from './familyClues';
 import type { LinkRead } from './familyLinks';
 import { doubled } from './retry';
 import type { Known, Issue } from './reports';
@@ -234,3 +241,51 @@ export class ReportSweeps {
     this.retry.set(dealId, t);
   }
 }
+
+export async function citePresentFinding(
+  writes: FindingWrites, id: string, dealId: string, add: Source[],
+  confirm: ConfirmPresent | undefined, missing: MissingSource,
+): Promise<boolean> {
+  const gone = await checkPlacedSources(confirm, dealId, add, missing);
+  const { sources } = presentPlacedText(dealId, [], add, gone);
+  return !sources.length || citeFinding(writes, id, sources);
+}
+
+export function reportFamilyPresence(
+  dealId: string, family: Family | undefined, records: ReadonlyMap<string, DocRecord>, room: () => string,
+) {
+  if (!family) return undefined;
+  const handle = (docId: string) => docId;
+  const attachedRoom = room();
+  return {
+    text: familyBlock(family, records, handle, attachedRoom),
+    selected: family.chosen ? family.selectedDocId : null,
+    handles: family.drafts.map(({ docId }) => docId),
+    prepared: familyPresencePart(dealId, family, records, handle, attachedRoom),
+  };
+}
+
+
+/** Project report family handles through the dispatch decision (#1802, #417). */
+export function survivingReportHandles(sent: SentDoc, dealId: string, handles: readonly string[]) {
+  return [...sent.listedHandles, ...handles].filter((id) => preparedPresent(sent.preparation, dealId, id));
+}
+
+export function reportReadFamily(kit: ReportKit, docId: string, preparation?: Preparation) {
+  const family = kit.family?.(docId);
+  if (family?.prepared && preparation) {
+    extendPreparation(preparation, family.prepared.sources, [family.prepared.part]);
+  }
+  return family;
+}
+
+/**
+ * A reply whose "covered" or "earlier" is not exactly the id of a finding it was shown, asked again (#1162); none
+ * given, or "", is not an id
+ */
+export const knownUnusable = (known: Known[], keys: string[]) => (text: string) => {
+  const ids = known.map((f) => f.id);
+  const rows = listOf(readJson(text, keys)?.issues).filter(isObject);
+  const named = rows.flatMap((row) => [row.covered, row.earlier]).filter((v) => v !== undefined && v !== '');
+  return unknownValuesReason(named, ids);
+};

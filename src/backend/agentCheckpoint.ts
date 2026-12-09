@@ -8,6 +8,7 @@ import { asData, withDataRule } from './documentData';
 import { readJson } from './lenient';
 import { partSize } from './parts';
 import { promptIdsIn } from './recordIds';
+import { prepareSources } from './presentSources';
 
 export type Checkpoint = { covers: number; index: string; prose: string };
 
@@ -18,11 +19,14 @@ const systemTokens = () => estimateTokens(withDataRule({ prompt: '', system: SYS
 
 type Summarize = (text: string) => Promise<string>;
 
-export function modelSummary(kit: Pick<AgentKit, 'askJson'>, model: string, shown: ReadonlySet<string>): Summarize {
+export function modelSummary(
+  kit: Pick<AgentKit, 'askJson'>, model: string, shown: ReadonlySet<string>,
+  preparation = prepareSources([]),
+): Summarize {
   return async (prompt) => {
     const why: { error?: Error } = {};
     const reply = await kit.askJson({
-      kind: 'chat compaction', model, system: SYSTEM, prompt, why,
+      kind: 'chat compaction', model, system: SYSTEM, prompt, preparation, why,
       unusable: (text) => {
         const summary = readJson(text, ['summary'])?.summary;
         if (typeof summary !== 'string' || !summary.trim()) return 'The summary was empty or not JSON.';
@@ -122,7 +126,9 @@ export async function compactResearch(
     ...run.questionsShown,
     ...run.keptListedHandles() ?? [],
   ]);
-  const summarize = modelSummary(kit, tier.model, shown);
+  const preparation = prepareSources([]);
+  run.prepareTurn(preparation, (doc) => run.docLine(doc));
+  const summarize = modelSummary(kit, tier.model, shown, preparation);
   return buildCheckpoint(entries.slice(0, end), ledger.checkpoint, tier.limit, summarize)
     .catch((error: unknown) => { throw chained(`Cannot compact research with ${tier.model}`, error); });
 }

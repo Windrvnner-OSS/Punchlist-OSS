@@ -5,6 +5,15 @@ import type { Fingerprint } from './fingerprintFile';
 
 export type PresenceCheck = { present: string[]; missing: { docId: string; reason: string }[] };
 
+/** The original local file vanished before its bytes could be read, not a provider refusal. */
+export const unavailableSource = (name: string) => `${name} left this PC's copy or is not available here.`;
+
+export class MissingSourceRead extends Error {
+  constructor(name: string, cause?: unknown) {
+    super(unavailableSource(name), { cause });
+  }
+}
+
 export function hasLocalSighting(journal: Journal, docId: string, pc: string): boolean {
   for (const place of journal.sight.get(docId)?.places.values() ?? []) {
     if (place.by.has(pc)) return true;
@@ -64,7 +73,7 @@ export async function confirmDocumentPresence(
     if (record && await locatePresent(record)) result.present.push(docId);
     else {
       const name = record?.name || docId;
-      result.missing.push({ docId, reason: `${name} left this PC's copy or is not available here.` });
+      result.missing.push({ docId, reason: unavailableSource(name) });
     }
   }
   return result;

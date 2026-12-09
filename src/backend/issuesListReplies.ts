@@ -5,7 +5,7 @@ import { causeOf, unreadBecause } from './aiFailure';
 import { isCutOff } from './limits';
 import type { PartReply } from './parts';
 
-type IssueAsk = Pick<Ask, 'model' | 'prompt' | 'files' | 'unusable' | 'why'> & { strict?: boolean };
+type IssueAsk = Pick<Ask, 'model' | 'prompt' | 'files' | 'preparation' | 'unusable' | 'why'> & { strict?: boolean };
 type AskJson = (input: IssueAsk, keys: string[]) => Promise<Record<string, unknown> | null>;
 type IssueArrayField = 'points' | 'same';
 type IssueCutoff = { text?: string; partial?: Record<string, unknown> | null };

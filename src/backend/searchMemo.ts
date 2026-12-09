@@ -138,19 +138,19 @@ function draftsMemo() {
   type Entry = {
     snapshot: Snapshot; gone: GoneDraft[]; links: DraftLink[]; value: ReturnType<typeof applyFamilyLinks>;
   };
-  // Search groups live drafts only. Keep that result when a tree also lists gone drafts.
-  const entries = new Map<boolean, Entry>();
-  return (snapshot: Snapshot, records: DocRecord[], links: LinkRead[], gone: DocRecord[]) => {
-    const withGone = gone.length > 0;
-    const saved = entries.get(withGone);
-    if (saved?.snapshot === snapshot && sameGone(saved.gone, gone) && sameDraftLinks(saved.links, links)) {
-      return saved.value;
-    }
+  // Search passes the deal's full snapshot (kept by identity). A tree lists only the documents this PC has sighted,
+  // plus gone drafts, so it keeps its own entry and compares its records by value; neither evicts the other.
+  const entries = new Map<'search' | 'tree', Entry>();
+  return (snapshot: Snapshot | undefined, records: DocRecord[], links: LinkRead[], gone: DocRecord[]) => {
+    const slot = snapshot ? 'search' : 'tree';
+    const saved = entries.get(slot);
+    const sameRecords = saved && (snapshot ? saved.snapshot === snapshot : sameSnapshot(saved.snapshot, records));
+    if (sameRecords && sameGone(saved.gone, gone) && sameDraftLinks(saved.links, links)) return saved.value;
     const gonePaths = gone.map(draftPath);
     const drafts = [...records.map(draftPath), ...gonePaths.map((draft) => ({ ...draft, gone: true }))];
     const value = applyFamilyLinks(automaticFamilies(drafts), drafts, links);
     const inputs = links.map((read) => ({ ...read.link, ...kindLink(read) }));
-    entries.set(withGone, { snapshot, gone: gonePaths, links: inputs, value });
+    entries.set(slot, { snapshot: snapshot ?? snapshotOf(records), gone: gonePaths, links: inputs, value });
     return value;
   };
 }
@@ -313,9 +313,9 @@ export function searchMemo() {
     const map = new Map(entries.map(([key, value]) => [shortKey(key), searchTerms(value)]));
     shorts.set(dealId, { paths, map });
   }
+  /** `snapshot` is the deal's full one (`fullSnapshot`) for search; a tree leaves it out and is compared by value. */
   function groupedFamilies(
-    dealId: string, records: DocRecord[], links: LinkRead[], gone: DocRecord[] = [],
-    snapshot = fullSnapshot(dealId, records),
+    dealId: string, records: DocRecord[], links: LinkRead[], gone: DocRecord[] = [], snapshot?: Snapshot,
   ) {
     return get(dealId).drafts(snapshot, records, links, gone);
   }

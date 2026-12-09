@@ -132,3 +132,27 @@ it.each([
   const named = TYPED_NAMES.find(({ name, aliases }) => name === spelling || aliases.includes(spelling));
   expect(named && entryFor(named, { ids: 'none', flags: ['to'] })).toBe(entry);
 });
+
+it('omits departed evidence from a findings workbook without changing the stored citations', async () => {
+  const source = { docId: 'missing', doc: 'Missing.pdf', loc: 'p. 1' };
+  const made = make({
+    fs: { writePath: writeFileAtPath },
+    docs: {
+      confirmPresent: async () => ({
+        present: [], missing: [{ docId: source.docId, reason: 'Missing.pdf left this PC’s copy.' }],
+      }),
+    },
+  });
+  const { store } = made;
+  const dealId = await emptyDeal(made);
+  expect(await store.dispatch(CreateFinding, {
+    dealId, title: 'Risk title', workstream: 'Legal', body: ['Evidence [1].'], sources: [source],
+  })).toMatchObject({ ok: true });
+  const to = path.join(root, 'present.csv');
+  expect(await ExportFindings.run(store, { dealId, to })).toMatchObject({ ok: true });
+  const output = JSON.stringify((await workbook(csvCodec, to)).rows);
+  expect(output).toContain('Risk title');
+  expect(output).toContain('Evidence.');
+  expect(output).not.toContain('Missing.pdf');
+  expect(Object.values(store.get().findings)[0].sources).toEqual([source]);
+});

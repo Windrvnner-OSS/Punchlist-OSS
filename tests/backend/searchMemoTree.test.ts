@@ -58,13 +58,27 @@ it('lists a link filed after the ids were first read, in filing order', () => {
   expect(combined.familyLinkIds(dealId)).toEqual(['sooner', 'first', 'later']);
 });
 
+it('groups a tree of only the sighted documents without disturbing search or itself', () => {
+  const input = room();
+  const search = searchMemo();
+  const snapshot = search.fullSnapshot(dealId, input.records);
+  const live = search.groupedFamilies(dealId, input.records, input.links, [], snapshot);
+  const sighted = input.records.slice(0, 1);
+  const tree = search.groupedFamilies(dealId, sighted, input.links);
+  expect(search.groupedFamilies(dealId, sighted.slice(), input.links)).toBe(tree);
+  expect(search.fullSnapshot(dealId, input.records)).toBe(snapshot);
+  expect(search.groupedFamilies(dealId, input.records, input.links, [], snapshot)).toBe(live);
+  expect(tree).not.toBe(live);
+});
+
 it('keeps the live-only grouping when a tree with gone drafts is built in between', () => {
   const input = room();
   const search = searchMemo();
-  const live = search.groupedFamilies(dealId, input.records, input.links);
+  const snapshot = search.fullSnapshot(dealId, input.records);
+  const live = search.groupedFamilies(dealId, input.records, input.links, [], snapshot);
   const gone = [doc('old', 'SPA v0.pdf')];
   expect(search.groupedFamilies(dealId, input.records, input.links, gone)).not.toBe(live);
-  expect(search.groupedFamilies(dealId, input.records, input.links)).toBe(live);
+  expect(search.groupedFamilies(dealId, input.records, input.links, [], snapshot)).toBe(live);
 });
 
 it('shares frozen live grouping with the tree and filters closed folders on each build', () => {
