@@ -697,11 +697,18 @@ recorded for a later command.
   Findings, Q&A and document search with meaning off use keyword scoring. A document page is the next batch of the
   ranking, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a
   helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come
-  `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept
-  conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each.
+  `limits.searchPage` records a page, each whole, or fewer when that many would use more than half the room left
+  after the fixed instructions and question context, measured in UTF-8 bytes. A search of everything shares that room
+  across all three kinds and names any page that must be requested separately.
   What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model
   holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for
-  any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes.
+  any page. `brief` pages the open-findings briefs (`dealBrief`), written once until a finding changes.
+  Each tool result is appended to a run ledger. Before sending a turn, the budget counts the full request or the
+  kept conversation plus its next message. Compaction summarizes older results without deleting them from the run,
+  keeps the newest result verbatim, and starts a fresh model conversation. The compaction target can be exceeded
+  when the required research still fits the model's input limit. Summary calls are counted in usage.
+  Stop aborts the tool scope, including in-flight reads, without aborting the final answer turn.
+  Finished replies keep their ending and any separate notes. Quiet documents stay unlisted on later questions.
   Its steps are available live through `chats` and kept with the answer. The answer may carry an `offer` (open page,
   add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with
   the answer, and returns with the reply. The host exposes

@@ -24,7 +24,7 @@ export async function proposeQuestion(
   const ai = store.services.ai;
   const state = store.get();
   const person = state.user?.name;
-  const open = openToSuggest(state, dealId, answered);
+  const open = openToSuggest(state, dealId, answered, message.id);
   if (!ai.suggestQuestion || !open.length) return;
   const questions = open.map(({ id, text }) => ({ id, text }));
   const offered = new Map(questions.map((question) => [question.id, question]));
@@ -65,8 +65,9 @@ export function stillAsks(s: State, proposal: { id: string; text: string }) {
 }
 
 /** The open questions a card may suggest: those whose response is not already an answer of this conversation. */
-function openToSuggest(s: State, dealId: string, answered: ReadonlySet<string>) {
-  return dealQuestions(s, dealId).filter((q) => q.status === 'open' && !answered.has(q.response));
+function openToSuggest(s: State, dealId: string, answered: ReadonlySet<string>, answerId?: string) {
+  return dealQuestions(s, dealId).filter((q) => q.status === 'open' && !answered.has(q.response)
+    && (!answerId || q.answerOrigin !== answerId));
 }
 
 /**
@@ -97,6 +98,7 @@ function visibleAnswerSuggestions(
   for (const proposal of proposals) {
     const { question, text } = proposal;
     if (text === undefined || !open.has(question) || offered.has(question)) continue;
+    if (state.questions[question]?.answerOrigin === proposal.answer) continue;
     if (!stillAsks(state, { id: question, text })) continue;
     offered.add(question);
     if (!proposal.putAway) shown.push(proposal);

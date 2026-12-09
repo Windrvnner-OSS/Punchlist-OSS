@@ -16,6 +16,7 @@ import { isObject, readJson } from './lenient';
 import { familyNoteFor } from './agentTree';
 import type { TreeKit } from './agentTreeKit';
 import { familyBlock } from './familyClues';
+import { RunLedger, type Entry } from './agentLedger';
 import type { Family } from './families';
 
 type DealDocRef = { dealId: string; rec: { docId: string } };
@@ -54,7 +55,7 @@ export class AgentRun {
   /** the document each "Reviewed" step is for, so that its cited places are paired by document, never by name */
   readonly stepDoc = new Map<ResearchStep, Sent>();
   /** what each tool found, in order: what the main session is told it has done so far */
-  readonly done: string[] = [];
+  readonly ledger = new RunLedger();
   /** the searches made in this run, so that the same one is not made twice */
   readonly searched = new Set<string>();
   /** the check agent's finds, each with how many documents answered it: the trail an item left open is shown */
@@ -154,9 +155,13 @@ export class AgentRun {
     }
   }
 
-  addToolResult(text: string): void {
+  rerunResult?: () => void;
+
+  addToolResult(call: string, text: string, pinned = false): Entry {
     this.noteListing(text);
-    this.done.push(text);
+    const rerun = this.rerunResult;
+    this.rerunResult = undefined;
+    return this.ledger.add(call, text, rerun, pinned);
   }
 
   /** handles shown in listings are valid read arguments before their documents can be cited */
@@ -249,19 +254,22 @@ export class AgentRun {
         continue;
       }
       const doc = { dealId: kept.dealId, rec };
-      if (!this.opened.some((x) => sameDoc(x, doc))) this.opened.push(doc);
+      if (this.opened.some((x) => sameDoc(x, doc))) continue;
+      this.opened.push(doc);
+      if (!kept.listed) this.quiet.add(doc);
     }
   }
 
   /** a document a model is given in this run, opened if it was not yet */
-  open(dealId: string, rec: DocRecord): Sent {
+  open(dealId: string, rec: DocRecord, listed = true): Sent {
     let sent = this.opened.find((x) => sameDoc(x, { dealId, rec }));
     if (!sent) {
       sent = { dealId, rec };
       this.opened.push(sent);
+      if (!listed) this.quiet.add(sent);
     }
     this.touched.add(sent);
-    this.quiet.delete(sent);
+    if (listed) this.quiet.delete(sent);
     return sent;
   }
 
@@ -359,8 +367,7 @@ export class AgentRun {
       this.stepDoc.set(step, s);
     }
     const selected = this.whole.map((doc) => this.idOf(doc));
-    const attached = selected.length
-      ? `You asked to read ${selected.join(', ')}: they are attached to this message.`
+    const requested = selected.length ? `You asked to read ${selected.join(', ')}.`
       : 'No document was attached.';
     const left = docs.filter((d) => !this.whole.some((s) => sameDoc(s, d))).map((d) => this.idOf(d));
     for (const handle of [...selected, ...left]) this.listedHandles.add(handle);
@@ -370,7 +377,7 @@ export class AgentRun {
     const notFound = missing.length
       ? ` Not found:\n${asData(missing.join('; '))}\nName a document by its id or its path as listed.`
       : '';
-    return `${this.chosenReadNotes()}${attached}${notAttached}${notFound}${this.familyBlocks(this.whole)}`;
+    return `${this.chosenReadNotes()}${requested}${notAttached}${notFound}${this.familyBlocks(this.whole)}`;
   }
 
   /** A read keeps the requested attachment when a person chose a different current draft (#1805). */
@@ -389,15 +396,17 @@ export class AgentRun {
 
   private selectForRead(doc: DealDoc): Sent {
     const alreadyOpened = this.opened.some((sent) => sameDoc(doc, sent));
-    const sent = this.open(doc.dealId, doc.rec);
+    const sent = this.open(doc.dealId, doc.rec, false);
     if (!alreadyOpened) this.pendingRead.add(sent);
     return sent;
   }
 
   /** keep a previously opened document citable if a later attachment fails */
   confirmRead(got: Sent[]): void {
+    for (const doc of got) this.quiet.delete(doc);
     for (const doc of this.pendingRead) {
       if (got.includes(doc)) continue;
+      this.quiet.delete(doc);
       this.opened.splice(this.opened.indexOf(doc), 1);
       this.touched.delete(doc);
     }

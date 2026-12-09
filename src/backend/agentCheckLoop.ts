@@ -6,6 +6,7 @@
  * answer came; the caller (agentCheck.ts) turns each into what the person sees, and an item with no answer is never
  * dropped. A conversation is kept on the model service where it keeps one (agentTalk.ts), one run to a batch.
  */
+import { toolCall } from './agentLedger';
 import { expected } from '../domain/errors';
 import { keepsSourcePlaces } from '../domain/cite';
 import { answerProblem } from './quoteCheck';
@@ -69,7 +70,7 @@ export function checkAgent(kit: AgentKit, opts: CheckOptions = {}) {
   };
   return {
     check(question: CheckQuestion): Promise<Checked> {
-      const progress: Run = { steps: [], t0: kit.now(), stopped: false };
+      const progress: Run = { steps: [], t0: kit.now(), stopped: false, toolStop: new AbortController() };
       return new CheckLoop(kit, question, progress, limits).work();
     },
   };
@@ -133,7 +134,7 @@ class CheckLoop {
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
     if (!tool) return this.answered(reply, this.isLast(turnNumber));
     if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
-    this.run.addToolResult(this.usedTool(tool, reply));
+    this.run.addToolResult(toolCall(tool, reply), this.usedTool(tool, reply));
     return null;
   }
 
@@ -171,7 +172,10 @@ class CheckLoop {
     const lost = this.run.whole.filter((doc) => !got.includes(doc));
     for (const doc of lost) this.unread.add(doc.rec.docId);
     const names = lost.map((d) => this.run.retryPath(d)).join('; ');
-    this.run.addToolResult(`These could not be read just now, so nothing can be said from them: ${names}.`);
+    this.run.addToolResult(
+      'Read unavailable files',
+      `These could not be read just now, so nothing can be said from them: ${names}.`,
+    );
   }
 
   private turnOf(turnNumber: number, files: string[], listing: string): Turn {
@@ -209,7 +213,7 @@ class CheckLoop {
   private prompt(listing: string, turnLine: string, docLine: (s: Sent) => string): string {
     const { question, run } = this;
     const shown = run.shown();
-    const done = run.done.map((x, i) => `${i + 1}. ${x}`).join('\n\n');
+    const done = run.ledger.numbered();
     return [
       `${question.message}\n\n`,
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
@@ -278,6 +282,7 @@ class CheckLoop {
     if (problems.length) {
       this.itemsBeforeCorrection = items;
       this.run.addToolResult(
+        'Correct the answer',
         `Put the whole answer right. ${problems.join(' ')}\nYour reply:\n${asData(JSON.stringify(reply))}`,
       );
       return null;

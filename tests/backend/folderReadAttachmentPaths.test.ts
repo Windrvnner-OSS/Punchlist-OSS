@@ -25,11 +25,13 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     });
     const answer = await s.ai.answer(ask('Review the attached draft marks'));
     expect(answer.ok).toBe(true);
-    expect(s.batches[0]?.prompt).toContain(`its clean draft is Attachments/SPA.pdf (id: ${clean.docId})`);
+    expect(s.batches[0]?.prompt).toContain('Unavailable clean draft:');
+    expect(s.batches[0]?.prompt).toContain(`Attachments/SPA.pdf (id: ${clean.docId})`);
+    expect(s.batches[0]?.prompt).not.toContain(`${marked.docId}: Attachments/`);
   });
 
   it.each([false, true])('accepts a listed handle in a fitted folder excerpt (home view: %s)', async (home) => {
-    const name = 'Financing terms '.repeat(13).trim();
+    const name = 'Financing terms '.repeat(home ? 15 : 13).trim();
     const marked = doc('d1/office/marked.pdf', { folder: ATTACHED, name: `${name} (blackline).pdf` });
     const clean = doc('d1/office/clean.pdf', { folder: ATTACHED, name: `${name}.pdf` });
     const copy = doc('d1/laptop/copy.pdf', { folder: ATTACHED, name: clean.name });
@@ -40,13 +42,13 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     const handle = home ? `${dealId}/${clean.docId}` : clean.docId;
     const noticeHandle = home ? `${dealId}/${notice.docId}` : notice.docId;
     const wrong = `${wrongDealId}/${clean.docId}`;
-    const mention = `See the clean draft ${handle}.`;
+    const mention = home ? `${handle}.` : `See the clean draft ${handle}.`;
     const reply = { text: `${mention} [1]`, sources: [quoted({ doc: noticeHandle, page: 1 })] };
     const s = setup(records, (call, turn) => turn === 1
       ? { tool: 'folder', folder: 'Attachments' }
       : turn === 2 && call.prompt.includes(mention) ? reply : { text: 'Finished.', sources: [] }, {
       // Fit the excerpt, its fence and its citation, but leave out the longer path for the unavailable file.
-      compactAt: home ? 505 : 415,
+      compactAt: home ? 2435 : 2550,
       reads: (_call, turn) => home && turn === 1
         ? { ...reply, text: reply.text.replace(handle, wrong) }
         : reply,

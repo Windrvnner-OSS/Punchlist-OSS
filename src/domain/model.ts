@@ -266,6 +266,7 @@ export const Question = Record.extend({
   responded: YMDorBlank.default('').describe('The date of the response, as YYYY-MM-DD, or blank'),
   provenance: Provenance.optional().describe('Where the response came from'),
   linkedFinding: FindingId.optional().describe('The finding the question was asked about'),
+  answerOrigin: z.string().min(1).optional().describe('The chat answer this question was logged from'),
   /** the checklist item it was asked for (Ask the counterparty on a gap or a flagged item, Add all unresolved); linking design, section 6 */
   linkedItem: z.object({ id: z.string().min(1).describe('The id of the checklist item') }).loose().optional()
     .describe('The checklist item the question was asked for'),
@@ -424,7 +425,8 @@ export type Envelope = z.infer<typeof Envelope>;
 export const QUESTION_RESTORE_SCHEMA = 3;
 /** A deal whose Q&A log updates carry an operation ID (#1739): a build without it would write them without one. */
 export const QA_LOG_VERSION_SCHEMA = 4;
-export const CURRENT_SCHEMA = QA_LOG_VERSION_SCHEMA;
+export const QUESTION_ANSWER_ORIGIN_SCHEMA = 5;
+export const CURRENT_SCHEMA = QUESTION_ANSWER_ORIGIN_SCHEMA;
 
 /** Drafts, accepted responses, and journal or deletion snapshots can carry the boundary for their citations (#287). */
 function containsDraftCitationBoundary(data: unknown): boolean {
@@ -447,11 +449,21 @@ function hasUpdateVersion(log: unknown): boolean {
   return !!last && typeof last === 'object' && 'version' in last && typeof last.version === 'string';
 }
 
+/** A question or a saved snapshot of one carrying chat provenance (#476). */
+function containsAnswerOrigin(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  if ('answerOrigin' in data && typeof data.answerOrigin === 'string') return true;
+  return Object.values(data).some(containsAnswerOrigin);
+}
+
 /**
  * The schema a record's content needs: the lowest that can carry it. A record is marked with this, not with the schema of
  * the build that wrote it, so that an older build is kept off only the records it would get wrong.
  */
 export function schemaOf(kind: string, data: unknown): number {
+  if ((kind === 'question' || kind === 'tombstone' || kind === 'op') && containsAnswerOrigin(data)) {
+    return QUESTION_ANSWER_ORIGIN_SCHEMA;
+  }
   if (kind === 'deal' || kind === 'tombstone' || kind === 'op') {
     if (containsQaLogVersion(data)) return QA_LOG_VERSION_SCHEMA;
   }
