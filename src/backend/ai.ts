@@ -5140,6 +5140,8 @@ export function nodeAi(o: AiOptions) {
   const NOT_STARTED = 'This PC is not syncing with the Punchlist folder, so the check has not started yet. It starts once syncing resumes.';
   const COULD_NOT = 'The check could not finish';
   const STOPPED_SHARE_FAILED = 'a check share that failed as its command was stopped';
+  const RELEASE_FAILED = 'releasing a check claim';
+  const WRITE_OFF_FAILED = 'writing off a round that could not begin';
   const refusedClosing = () => fail({ kind: 'failed', message: COULD_NOT });
   const SERVICE_AWAY = `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back.`;
   /** what this PC is doing in a deal's round */
@@ -5444,7 +5446,7 @@ export function nodeAi(o: AiOptions) {
       } catch (e) { if (e !== STALE) throw e; }
       finally {
         guards.delete(dealId);
-        await release(dealId, units).catch((error) => noted(error, 'releasing claims after a check'));
+        await release(dealId, units).catch((e) => keptFailure(RELEASE_FAILED, roundId, e));
       }
     }
     return 'ended';
@@ -5868,8 +5870,7 @@ export function nodeAi(o: AiOptions) {
       if (made) await join(dealId, made, ownership.ownerStop());
       return { round: id };
     } catch (e) {
-      await say(dealId, { abandoned: { round: id } })
-        .catch((error) => noted(error, 'saying a round was abandoned'));
+      await say(dealId, { abandoned: { round: id } }).catch((again) => keptFailure(WRITE_OFF_FAILED, id, again));
       throw e;
     }
     finally { clearInterval(timer); preparing.delete(id); }
