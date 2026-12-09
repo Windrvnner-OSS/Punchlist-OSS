@@ -200,20 +200,23 @@ const exitOf = (child: childProcess.ChildProcess) => new Promise<number | null>(
   child.once('exit', (code) => resolve(code));
 });
 
-// Windows ends a process at SIGTERM without running its handler (Node docs), so the signal tests skip it there.
-const posixOnly = test.skipIf(process.platform === 'win32');
+// Windows ends a process at SIGTERM without running its handler (Node docs): the process still ends, but there is no
+// drain and no log line from it, so the log assertions below are for the platforms that deliver the signal.
+const signalDrains = process.platform !== 'win32';
 
-posixOnly('SIGTERM to a host held in its start ends it at the stop bound, the step in its log', async () => {
+test('SIGTERM to a host held in its start ends it at the stop bound, the step in its log', async () => {
   const install = await fixture({});
   const { child, text } = forkLogged(install, { PUNCHLIST_TEST_HANG_OWNED: '1' });
   await until(() => startMarks(install.places().localPath).length === 1);
   child.kill('SIGTERM');
-  expect(await exitOf(child)).toBe(1);
+  const code = await exitOf(child);
+  if (!signalDrains) return expect(processAlive(child.pid as number)).toBe(false);
+  expect(code).toBe(1);
   expect(text()).toContain('"event":"stopTimeout"');
   expect(text()).toContain('starting the backend');
 }, processTimeout);
 
-posixOnly('SIGTERM to a ready host drains, logs it, and frees the endpoint for the next host', async () => {
+test('SIGTERM to a ready host ends it, and the endpoint is free for the next host', async () => {
   const install = await fixture({});
   const first = resultValue(await start(install));
   const { localPath } = install.places();
@@ -221,7 +224,7 @@ posixOnly('SIGTERM to a ready host drains, logs it, and frees the endpoint for t
   const pid = JSON.parse(readFileSync(path.join(localPath, log), 'utf8').split('\n')[0]).pid;
   process.kill(pid, 'SIGTERM');
   await until(() => !processAlive(pid));
-  expect(readFileSync(path.join(localPath, log), 'utf8')).toContain('"event":"stopped"');
+  if (signalDrains) expect(readFileSync(path.join(localPath, log), 'utf8')).toContain('"event":"stopped"');
   await first.close();
   const second = resultValue(await start(install));
   await second.stop();
@@ -254,13 +257,14 @@ test('a stale start mark naming an unrelated live process never gets that proces
 }, processTimeout);
 
 
-test.skipIf(!existsSync('/proc/self/fd'))('a fork that fails leaves no log descriptor open and says why', async () => {
+test('a fork that fails leaves no log descriptor open and says why', async () => {
   const install = await fixture({});
   vi.spyOn(childProcess, 'fork').mockImplementation(() => { throw new Error('fork refused for test'); });
-  const before = readdirSync('/proc/self/fd').length;
+  const openFiles = () => existsSync('/proc/self/fd') ? readdirSync('/proc/self/fd').length : 0; // Linux only
+  const before = openFiles();
   const result = await start(install);
   expect(JSON.stringify(result)).toContain('fork refused for test');
-  expect(readdirSync('/proc/self/fd').length).toBe(before);
+  expect(openFiles()).toBe(before);
 }, processTimeout);
 
 test('a drain that never ends is abandoned at the stop time and stop host says it ended unconfirmed', async () => {
