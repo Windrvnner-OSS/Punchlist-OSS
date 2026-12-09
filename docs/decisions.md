@@ -579,9 +579,17 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Local meaning inference uses the existing `limits.aiRetries` budget (#1823).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
-- Connectors retry busy responses (408, 429 and 5xx), honoring Retry-After, before reporting the service unreachable.
+- Decision: Connectors retry 408, 409, 429 and 5xx, honoring Retry-After. An `x-should-retry` header overrides
+  the default retry status, after credential refusals, spend caps and non-retryable request refusals are classified.
   The budget is `limits.aiRetries` (default 2), except North uses `limits.busyTries` total attempts and
   `limits.dropTries` additional attempts after connection drops (#1110, #1886).
+- Decision: Model connectors raise `ModelError` and classify provider codes before error wording. Fetch-based
+  connectors share a retry loop, and the direct SDK route keeps the SDK's retry loop.
+- Decision: The shared loop shortens its own backoff by a random 0 to 25%. A delay the service names is not jittered.
+- Decision: A 200 reply that is not JSON is retried like any failed call (twice, quietly) and then fails with
+  the reply's exact text kept (#453).
+- Decision: A spend or usage cap shows the provider's own message at once, and the call is retried on the outage
+  schedule until the cap is lifted. The app keeps sending calls (#450).
 - Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets.
 - A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, at least 1,000),
   a temporary hold until real reply sizes are measured (#1079).

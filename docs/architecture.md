@@ -238,9 +238,13 @@ The duplicate check (`sameMeaning`) cuts a call the service refuses as too long 
 pairs once: the pairs inside the items brought in, and the pairs between them and the items shown beside them, which a
 call asks for alone (`splitCompare` in `src/backend/sameSplit.ts`). A call showing as many tokens as one already
 refused is cut without being sent. A pair too long even alone leaves its item listed as missed, to be asked about again.
-Every model call goes through one retry policy (`src/backend/retry.ts`): two more
-tries, with a doubling wait, for an empty reply, for a reply its caller cannot use (one naming a question id it was
-not shown), or for a failure that resending can fix (that is, not unreachable, cut off, too long, or a 4xx error).
+Every model call goes through the outer quiet retry policy (`src/backend/retry.ts`). It asks twice more by default
+for empty or unusable replies and for failures that resending can fix. A successful HTTP reply that is not JSON
+follows this path, with its exact body kept. The connectors classify provider response codes before length wording
+and report failures as `ModelError`. Fetch-based connectors use one inner retry loop (`src/backend/requestRetry.ts`).
+It honors Retry-After in seconds or as an HTTP date, capped at 60 seconds, and applies jitter only to its own
+backoff. The direct SDK route keeps the SDK's inner loop. A spend or usage cap skips inner retries and uses the
+outage schedule, showing the provider's own message while the service is unavailable.
 Every call gets these retries, however many calls before it failed. A reply still unusable when its tries run out,
 or a JSON repair of one that names such an id, is a failed reply and is never used: a draft or a reassessment then
 goes on to its next try where it has one (once more, then once to the thorough model) and fails after the last; a
