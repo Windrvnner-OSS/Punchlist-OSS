@@ -32,7 +32,8 @@ function capped(s: ReturnType<typeof setup>, cap: number, mode: Mode, which: (pr
   };
   return cut;
 }
-const LONG = 'The credit agreement sets the margin at 2.25% while the term sheet sets it at 2.00%, and nothing reconciles the two. [1] [2]';
+const LONG = 'The credit agreement sets the margin at 2.25% while the term sheet sets it at 2.00%, and '
+  + 'nothing reconciles the two. [^1] [^2]';
 /** a call that settles items on documents; the check agent's turns, which find them, are not these */
 const isCheck = (p: string) => p.includes('Check each of these checklist items')
   && !p.includes('Find the documents that settle each one yourself');
@@ -324,7 +325,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
   });
 
   it('a chat answer cut off is asked for once more, shorter; cut off again, it fails saying the reply was too long, and no cut text is shown', async () => {
-    const short = 'The credit agreement sets 2.25%; the term sheet 2.00%. [1] [2]';
+    const short = 'The credit agreement sets 2.25%; the term sheet 2.00%. [^1] [^2]';
     const s = setup(
       searchForMargin((c) => ({
         text: c.prompt.includes('about half as long') ? short : `${LONG} ${LONG} ${LONG}`,
@@ -354,7 +355,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
         isDraft(c.prompt)
           ? {
               status: 'found',
-              text: c.prompt.includes('about half as long') ? 'The margin is 2.25%. [1]' : `${LONG} ${LONG}`,
+              text: c.prompt.includes('about half as long') ? 'The margin is 2.25%. [^1]' : `${LONG} ${LONG}`,
               sources: [{ doc: nth(c, 1), page: 3 }],
               reused: [],
             }
@@ -363,7 +364,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
     );
     await deal(s.repo); capped(s, 200, mode, isDraft);
     const r = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: 'Which margin applies under the credit agreement and the term sheet?' }));
-    expect(r).toMatchObject({ status: 'found', text: 'The margin is 2.25%. [1]' });
+    expect(r).toMatchObject({ status: 'found', text: 'The margin is 2.25%. [^1]' });
   });
 });
 
@@ -390,7 +391,7 @@ describe('limits the service sets', () => {
 
   it('a request refused as too long is asked again with the likeliest half of the documents', async () => {
     const s = setup(
-      searchForMargin((c) => ({ text: 'The margin is 2.25%. [1]', sources: [{ doc: nth(c, 1), page: 3 }] })),
+      searchForMargin((c) => ({ text: 'The margin is 2.25%. [^1]', sources: [{ doc: nth(c, 1), page: 3 }] })),
       room(),
     );
     await deal(s.repo); const orig = s.svc.complete.bind(s.svc);
@@ -420,7 +421,7 @@ describe('faults found in the first build', () => {
     const s = setup(
       (c: Call) =>
         isDraft(c.prompt)
-          ? `{"status": "found", "text": "${passage} [1]", `
+          ? `{"status": "found", "text": "${passage} [^1]", `
             + `"sources": ${JSON.stringify([quotedPage(nth(c, 1), 3, passage)])}, "reused": []}`
           : {},
       room(),
@@ -480,7 +481,7 @@ describe('faults found in the first build', () => {
 
   it('an answer whose likeliest document is too long on its own is given from the others', async () => {
     const s = setup(
-      searchForMargin((c) => ({ text: 'The margin is as stated. [1]', sources: [{ doc: nth(c, 2), page: 1 }] })),
+      searchForMargin((c) => ({ text: 'The margin is as stated. [^1]', sources: [{ doc: nth(c, 2), page: 1 }] })),
       { d1: [FA, TS, doc(3, 'Facility side letter.pdf', { words: ['facility', 'agreement', 'margin', 'lender'] })] },
     );
     await deal(s.repo); const orig = s.svc.complete.bind(s.svc); let first = ''; let refused = 0;      // whichever document is ranked first is the long one
@@ -501,7 +502,9 @@ describe('faults found in the first build', () => {
     expect(first.thread?.id).toBeTruthy();
     const orig = s.svc.converse.bind(s.svc); let refused = 0;
     s.svc.converse = async (input) => { if (input.conversation) { refused++; throw tooLong('too long', 400); } return orig(input); };
-    const second = await s.ai.answer({ dealId: 'd1', message: 'And under the term sheet?', history: [{ role: 'me', text: 'What margin applies under the credit agreement?' }, { role: 'ai', text: 'The margin is 2.25%. [1]' }], model: 'standard', thread: first.thread });
+    const second = await s.ai.answer({ dealId: 'd1', message: 'And under the term sheet?', history: [{ role: 'me',
+      text: 'What margin applies under the credit agreement?' }, { role: 'ai', text: 'The margin is 2.25%. [^1]' }],
+      model: 'standard', thread: first.thread });
     expect(second.ok).toBe(true); expect(refused).toBe(1);
   });
 });

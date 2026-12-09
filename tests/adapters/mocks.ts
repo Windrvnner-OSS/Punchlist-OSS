@@ -1,6 +1,6 @@
 import { nameCanon, namesMatch } from '../../src/domain/names';
 import { workstreamLabel } from '../../src/domain/order';
-import { pageOf } from '../../src/domain/cite';
+import { findingText, pageOf, parseCited, renderCited } from '../../src/domain/cite';
 import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule, deeper } from '../../src/domain/relink';
 import { ulid } from 'ulid';
 import type {
@@ -340,7 +340,14 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const risks = [...groups.values()].map((these) => {
       const sources: any[] = [];
       const body: string[] = [];
-      for (const f of these) { const at = sources.length; sources.push(...(f.sources ?? [])); body.push(String((f.body ?? []).find((p: string) => p.trim()) ?? f.title).replace(/\[(\d+)\]/g, (_m, n) => `[${+n + at}]`)); }
+      for (const finding of these) {
+        const offset = sources.length;
+        sources.push(...(finding.sources ?? []));
+        const first = String((finding.body ?? []).find((paragraph: string) => paragraph.trim()) ?? finding.title);
+        body.push(renderCited(parseCited(first).map((token) =>
+          typeof token === 'object' && 'cite' in token ? { cite: token.cite + offset } : token,
+        )));
+      }
       return { title: these[0].title, findings: these.map((f) => f.id), body, sources };
     });
     return { summary: fs.length ? [`${fs.length} open finding${fs.length === 1 ? '' : 's'} on the deal.`] : [], ratings: Object.fromEntries(fs.map((f) => [f.id, rating(f.workstream)])), risks };
@@ -392,9 +399,24 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     }
     if (!fs.length) return { text: `Nothing in the documents indexed for this deal answers “${i.message}” yet.`, sources: [] };
     // a question about what changed reads the credit agreement's blackline with its clean draft: the blackline's page is the model's reading
-    if (/blackline|redline|what changed/i.test(i.message)) { const fa = 'Credit agreement (draft 1).pdf', bl = 'Credit agreement (blackline).pdf'; return { text: 'The blackline shows the lock-up moved from 1.20x to 1.25x. [1] The clean draft sets it at 1.25x. [2]', sources: [{ doc: bl, loc: 'p. 12', docId: mockDocId(i.dealId, bl), reading: true as const }, { doc: fa, loc: 'p. 142', docId: mockDocId(i.dealId, fa) }] }; }
+    if (/blackline|redline|what changed/i.test(i.message)) {
+      const clean = 'Credit agreement (draft 1).pdf';
+      const blackline = 'Credit agreement (blackline).pdf';
+      return {
+        text: 'The blackline shows the lock-up moved from 1.20x to 1.25x. [^1] '
+          + 'The clean draft sets it at 1.25x. [^2]',
+        sources: [
+          { doc: blackline, loc: 'p. 12', docId: mockDocId(i.dealId, blackline), reading: true as const },
+          { doc: clean, loc: 'p. 142', docId: mockDocId(i.dealId, clean) },
+        ],
+      };
+    }
     if (/biggest|issues|outstanding|contradict/i.test(i.message)) return { text: `The findings that matter most: ${fs.slice(0, 3).map((f) => findingLink(f)).join('; ')}.`, sources: [] };
-    const f = fs[0]; return { text: `The closest support in the data room: ${String(f.body[0] || f.title).replace(/\s*\[\d+\]/g, '')}`, sources: (f.sources || []).slice(0, 2) };
+    const finding = fs[0];
+    return {
+      text: `The closest support in the data room: ${findingText(finding, String(finding.body[0] || finding.title))}`,
+      sources: (finding.sources || []).slice(0, 2),
+    };
   });
     if (!r.ok) { if (i.runId) researching.delete(i.runId); return r; }
     loadIntoStore(opts, [...r.value.sources, ...(i.attachments ?? [])].map((x: any) => x.docId).filter(Boolean));

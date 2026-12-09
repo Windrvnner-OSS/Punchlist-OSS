@@ -1,15 +1,15 @@
 import type { RiskGroup } from '../domain/memo';
 import type { Seen } from './ownReads';
-import type { Cited, FittedAnswer, Sent } from './agentKit';
+import type { Cited, FitAnswer, FittedAnswer, Sent } from './agentKit';
 import { presentSources, sourceKey, type ConfirmPresent, type MissingSource } from './presentSources';
 import type { Source } from '../domain/model';
-import { markerPieces } from '../domain/cite';
+import { markerPieces, renderCited } from '../domain/cite';
 
-type Fit = (text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean, once?: boolean) => FittedAnswer;
+
 
 interface CitationPort {
-  fit: Fit;
-  quotes: (...args: Parameters<Fit>) => Promise<FittedAnswer>;
+  fit: FitAnswer;
+  quotes: (...args: Parameters<FitAnswer>) => Promise<FittedAnswer>;
   resolve: (citation: Cited, sent: Sent[]) => Sent | undefined;
   confirm?: ConfirmPresent;
   missing: MissingSource;
@@ -17,10 +17,10 @@ interface CitationPort {
 
 /** Resolve once against the original attachment set, so a duplicate name cannot replace a missing source. */
 export function presentCitations(port: CitationPort) {
-  return async (...args: Parameters<Fit>): Promise<FittedAnswer> => {
+  return async (...args: Parameters<FitAnswer>): Promise<FittedAnswer> => {
     const fitted = await port.quotes(...args);
     if (!port.confirm || !fitted.sources.length) return fitted;
-    const [text, cited, sent, withDeal, once] = args;
+    const [text, cited, sent, withDeal, once, keepInvalid] = args;
     const used = fitted.sources.flatMap((source) => {
       const doc = sent.find(({ dealId, rec }) =>
         rec.docId === source.docId && (!source.dealId || source.dealId === dealId));
@@ -36,7 +36,7 @@ export function presentCitations(port: CitationPort) {
       const doc = citation && port.resolve(citation, sent);
       return doc && missing.has(sourceKey(doc.dealId, doc.rec.docId)) ? {} : citation;
     }) : cited;
-    const accepted = port.fit(text, remaining, sent, withDeal, once);
+    const accepted = port.fit(text, remaining, sent, withDeal, once, keepInvalid);
     const sources = fitted.sources.filter((source) =>
       !missing.has(sourceKey(source.dealId ?? sent[0]?.dealId ?? '', source.docId)));
     return { ...accepted, sources, missing: [...missing.values()] };
@@ -86,7 +86,7 @@ function renumberPlacedMarkers(paragraph: string, count: number, keep: ReadonlyM
     }
     const index = keep.get(ref);
     if (index !== undefined) {
-      written += `[${index}]`;
+      written += renderCited([{ cite: index }]);
       continue;
     }
     // Remove only the space left by a deleted marker, never existing spacing elsewhere in the prose.

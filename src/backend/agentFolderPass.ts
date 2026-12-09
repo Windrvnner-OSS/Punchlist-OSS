@@ -1,7 +1,7 @@
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { checkPassageCitations, completePassages } from './quoteCheck';
-import { withoutAbsentMarkers } from '../domain/cite';
+import { markerPieces } from '../domain/cite';
 import { control } from '../control';
 import { PARAGRAPH_SEAM, prose } from './lenient';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
@@ -233,9 +233,9 @@ export class FolderPass {
   /** Complete the live research step, and keep its verified reply for the folder read to apply. */
   private async accept(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): Promise<void> {
     const { kit } = this.run;
-    const fitted = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
+    const fitted = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true, false, true);
     const { sources } = fitted;
-    const text = withoutAbsentMarkers(fitted.text);
+    const text = markerPieces(fitted.text, fitted.sources.length).map((piece) => piece.text).join('');
     reading.outcome.answers.push({ at: reading.at, got, text, sources });
     if (sources.length) reading.step.found = sources.map(foundAt);
     const result = sources.length ? `${sources.length} ${noun(sources.length, 'passage')}` : text;

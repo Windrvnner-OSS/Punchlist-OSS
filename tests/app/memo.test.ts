@@ -308,7 +308,7 @@ it('hands the stop to the model calls it makes, so a call in flight ends with th
 it.each(['High', 'Low'] as const)('does not export departed finding sources for a %s risk', async (rating) => {
   const { store, dealId, document, summary } = await setup();
   const created = await store.dispatch(CreateFinding, {
-    dealId, title: 'Risk title', workstream: 'Legal', body: ['Departed evidence [1].'],
+    dealId, title: 'Risk title', workstream: 'Legal', body: ['Departed evidence [^1].'],
     sources: [{ docId: 'missing', doc: 'Missing', loc: 'p. 1' }],
   });
   expect(created.ok).toBe(true);

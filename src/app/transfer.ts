@@ -16,7 +16,7 @@ import { IMPORT_FIELDS } from '../domain/importExport';
 import { type State, dealQuestions } from './state';
 import type { Question } from '../domain/model';
 import {
-  questionsSheet, findingsSheet, bareDateColumns, fitCells, suggestMapping, sameText, sameWords,
+  loggedResponse, questionsSheet, findingsSheet, bareDateColumns, fitCells, suggestMapping, sameText, sameWords,
   type Mapping, type ImportRow,
 } from '../domain/importExport';
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
@@ -244,8 +244,8 @@ function previewRow(
 
 function importChanges(was: Question, next: Question): ImportChange[] {
   return PREVIEW_FIELDS.flatMap(([key, field]) => {
-    const from = String(was[key] ?? '');
-    const to = String(next[key] ?? '');
+    const from = key === 'response' ? loggedResponse(was) : String(was[key] ?? '');
+    const to = key === 'response' ? loggedResponse(next) : String(next[key] ?? '');
     return from === to ? [] : [{ n: next.n, field, from, to, ...(sameWords(from, to) ? { spacing: true } : {}) }];
   });
 }

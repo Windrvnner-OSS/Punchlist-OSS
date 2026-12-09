@@ -58,7 +58,7 @@ it.each([false, true])('fits the result for a 2,000-document folder with availab
     .map((record) => ({ docId: record.docId, name: record.name, read: () => new TextEncoder().encode(record.name) }));
   const s = readPermits(records, wanted, {
     compactAt: 800,
-    reply: (call) => ({ text: `${quote} [1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] }),
+    reply: (call) => ({ text: `${quote} [^1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] }),
   });
   try {
     const result = val(await s.ai.answer(ask('Anything to add?')));
@@ -96,7 +96,7 @@ it('keeps an unavailable file retryable when passages fill the folder result', a
     .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })), {
     compactAt: 800,
     width: 1,
-    reply: (call) => ({ text: `${quote} [1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] }),
+    reply: (call) => ({ text: `${quote} [^1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] }),
   });
   try {
     const result = val(await s.ai.answer(ask('Anything to add?')));
@@ -125,7 +125,7 @@ it('reports both kinds of failure and retries only the unread files', async () =
     width: 2,
     reply: (call) => {
       if (sentNames(call).includes(unread.name) && !retrying) return 'Unreadable reply';
-      return { text: `${quote} [1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] };
+      return { text: `${quote} [^1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] };
     },
     next: (turn) => {
       if (turn === 3) return { text: 'Reviewed the available files.', sources: [] };
@@ -204,7 +204,7 @@ it.each([false, true])('lists a shared draft only when a retained passage cites 
     width: 2, linksNow: choseCreditDraft(clean),
     compactAt: 500,
     reply: () => cited
-      ? { text: `${quote} [1]`, sources: [{ doc: clean.docId, page: 2, quote }] }
+      ? { text: `${quote} [^1]`, sources: [{ doc: clean.docId, page: 2, quote }] }
       : { text: '', sources: [] },
   });
   try {
@@ -226,7 +226,7 @@ it('lists a document when a later folder read first finds a passage in it', asyn
   const quote = 'The transmission capacity is limited to 200 MW.';
   const s = readPermits([permit], undefined, {
     reply: (call) => call.prompt.includes('transmission capacity')
-      ? { text: `${quote} [1]`, sources: [{ doc: permit.docId, page: 2, quote }] }
+      ? { text: `${quote} [^1]`, sources: [{ doc: permit.docId, page: 2, quote }] }
       : { text: '', sources: [] },
     next: (turn) => turn === 2
       ? { tool: 'folder', folder: 'Permits', lookFor: 'transmission capacity' }
@@ -293,7 +293,7 @@ it('names a single unavailable file when its name and a citation fit together', 
     }
     if (call.prompt.includes('which is being read a batch at a time')) {
       const quote = 'Lender consent is required to extend it.';
-      return { text: `${quote} [1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] };
+      return { text: `${quote} [^1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] };
     }
     return { text: '', sources: [] };
   }, { d1: [consent, missing] }, {
@@ -331,7 +331,7 @@ it('keeps retry paths that fit alongside compact citations before showing excerp
     : [], {
     compactAt: 350,
     width: 1,
-    reply: () => ({ text: `${quote} [1]`, sources: [{ doc: consent.docId, page: 2, quote }] }),
+    reply: () => ({ text: `${quote} [^1]`, sources: [{ doc: consent.docId, page: 2, quote }] }),
   });
   try {
     val(await s.ai.answer(ask('Anything to add?')));
@@ -363,7 +363,7 @@ it('retains independent evidence when a later citation has an oversized document
       batches.push(call);
       const quote = 'Lender consent is required to extend it.';
       const source = sentNames(call).includes(lender.name) ? lender : clean;
-      return { text: `${quote} [1]`, sources: [{ doc: source.docId, page: 2, quote }] };
+      return { text: `${quote} [^1]`, sources: [{ doc: source.docId, page: 2, quote }] };
     }
     return { text: '', sources: [] };
   }, { d1: [clean, earlier, lender, borrower] }, { compactAt: 10_330, width: 2, linksNow: choseCreditDraft(clean) });
@@ -397,7 +397,7 @@ it('retains a retryable path in competition with optional evidence when an overs
   const wanted: AiDocs['wanted'] = async (_, ids) => [consent, other].filter((r) => ids.includes(r.docId))
     .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }));
   const quote = 'Lender consent is required to extend it.';
-  const reply = (call: Call) => ({ text: `${quote} [1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] });
+  const reply = (call: Call) => ({ text: `${quote} [^1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] });
   const s = readPermits(records, wanted, { width: 1, compactAt: 415, reply });
   try {
     val(await s.ai.answer(ask('Anything to add?')));
@@ -459,7 +459,7 @@ it.each([538, 552, 558, 580, 598])('keeps citations and the retry path across re
       const pages = id === wetlands.docId ? Array.from({ length: 40 }, (_, index) => index + 1)
         : id === grid.docId ? [2] : [5];
       const text = id === grid.docId ? quote : quote.repeat(10);
-      return { text: `${text} [1]`, sources: pages.map((page) => ({ doc: id, page, quote })) };
+      return { text: `${text} [^1]`, sources: pages.map((page) => ({ doc: id, page, quote })) };
     },
   });
   try {
@@ -484,7 +484,7 @@ it('keeps all verified locations when an excerpt refers to only one of them', as
   const quote = 'The approval remains in force for twelve months after issue.';
   const s = readPermits([consent, decision], undefined, {
     reply: () => ({
-      text: `${quote} [2]`,
+      text: `${quote} [^2]`,
       sources: [
         { doc: consent.docId, page: 99, quote },
         { doc: consent.docId, page: 20, quote },
@@ -492,7 +492,7 @@ it('keeps all verified locations when an excerpt refers to only one of them', as
         { doc: decision.docId, page: 5, quote },
       ],
     }),
-    next: () => ({ text: 'It is also in the planning decision. [1]', sources: [{ doc: decision.docId, page: 5 }] }),
+    next: () => ({ text: 'It is also in the planning decision. [^1]', sources: [{ doc: decision.docId, page: 5 }] }),
   });
   try {
     const result = val(await s.ai.answer(ask('Anything to add?')));
@@ -514,7 +514,7 @@ it('a folder batch whose reply names a record id it was not given is asked again
   const finding = 'f_01HZX3K9Q4V7M2B5N8C1D6E0FG';
   const reply = (call: Call) => s.batches.length === 1
     ? { text: `This is finding ${finding}.`, sources: [] }
-    : { text: 'The permit is in force. [1]', sources: [quotedPage(nth(call, 1), 1, 'in force')] };
+    : { text: 'The permit is in force. [^1]', sources: [quotedPage(nth(call, 1), 1, 'in force')] };
   const s = readPermits(records, wanted, { reply });
   val(await s.ai.answer(ask('Anything to add?')));
   expect(s.batches).toHaveLength(2);

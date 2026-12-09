@@ -1,3 +1,4 @@
+import { loggedResponse } from '../domain/importExport';
 /**
  * The AI runners: the app's AiService, the first pass, and what follows from new documents and new responses.
  *
@@ -49,7 +50,10 @@ import { reasonedTries, unusableSaid } from './retryReason';
 import { fencedCommand, fenceCodeReason, withFenceCodes } from './fenceCodes';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
-import { keepsPlaces, keepsSourcePlaces, draftCitationStart, splitCited, withoutMarkers } from '../domain/cite';
+import {
+  findingText, invalidMarkers, keepsPlaces, keepsSourcePlaces, markerProblem,
+  parseCited, plainText, renderCited, splitCited,
+} from '../domain/cite';
 import {
   errorText, failedWith, ok, fail, resultError, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
@@ -57,7 +61,7 @@ import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
   FailureLog,
 } from '../ports';
-import { WORKSTREAMS, CHECK_REASON, type Finding, type Provenance, type Question, type Source } from '../domain/model';
+import { WORKSTREAMS, CHECK_REASON, type Finding, type Question, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import type { ToolMode } from './agent';
 import {
@@ -141,7 +145,7 @@ import { isSheetName } from '../domain/sheets';
 import { validatedLayout, type LayoutReply } from './layoutReply';
 import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
-import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
+import { questionIdsIn, questionsForIds, promptResponse, responseHeader } from './qaRow';
 import {
   docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, promptIdsIn, sentAs,
   unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
@@ -198,7 +202,7 @@ import {
   findingResponsesPrompt, highlightsPrompt,
   jsonRepairPrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskWriteUpPrompt,
-  sharedParties, spreadsheetLayoutPrompt, suggestPrompt, withoutMarks,
+  sharedParties, spreadsheetLayoutPrompt, suggestPrompt,
 } from './fencedPrompts';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
@@ -492,9 +496,34 @@ const linkedIds = (text: string) => strings(json(text, 'paragraphs')?.paragraphs
   .flatMap(findingLinkIds);
 
 /** Remove citation and absence markers, then unwrap the memo's finding links. */
-const withoutMemoMarks = (text: string, space = '') =>
-  replaceFindingLinks(withoutMarks(text, space), (phrase) => phrase);
-const MEMO_RISK_SHAPE = '{"paragraphs": ["one paragraph per string, with [n] or [absent]"], "sources": [...]}';
+const withoutMemoMarks = (text: string) =>
+  replaceFindingLinks(plainText(text), (phrase) => phrase);
+/** Renumber only citation tokens. Corrections reject invalid references even when another marker is valid. */
+function fittedMarkers(
+  text: string, renumber: ReadonlyMap<number, number>, count: number, once: boolean, keepInvalid: boolean,
+): string {
+  let out = '';
+  let previous: number | undefined;
+  for (const token of parseCited(text)) {
+    if (typeof token === 'string' || 'absent' in token) {
+      out += renderCited([token]);
+      if (typeof token !== 'string' || token.trim()) previous = undefined;
+      continue;
+    }
+    const ref = renumber.get(token.cite);
+    if (keepInvalid && !(token.cite >= 1 && token.cite <= count)) {
+      out += renderCited([token]);
+      previous = undefined;
+    } else {
+      out = out.trimEnd();
+      if (ref !== undefined && (!once || previous !== ref)) out += ` ${renderCited([{ cite: ref }])}`;
+      previous = ref;
+    }
+  }
+  return out;
+}
+
+const MEMO_RISK_SHAPE = '{"paragraphs": ["one paragraph per string, with [^n] or [^absent]"], "sources": [...]}';
 
 /** Count paragraph breaks inside strings, including the separator used to fit citations across paragraphs (#659). */
 function memoRiskParagraphs(value: unknown): string[] {
@@ -510,7 +539,7 @@ const hasUnwritableText = (paragraphs: string[]) => UNWRITABLE_TEXT.test(paragra
 function memoRiskFits(paragraphs: string[], ids: Set<string>): boolean {
   if (!paragraphs.length || paragraphs.length > 2) return false;
   if (hasUnwritableText(paragraphs)) return false;
-  const prose = paragraphs.map((paragraph) => withoutMemoMarks(unid(paragraph, ids), ' ')).join(' ');
+  const prose = paragraphs.map((paragraph) => withoutMemoMarks(unid(paragraph, ids))).join(' ');
   const words = prose.match(/\S+/g) ?? [];
   return words.length > 0 && words.length <= control.memo.riskWords;
 }
@@ -551,7 +580,7 @@ async function fitMemoRisk(
     return group;
   }
   const paragraphs = writtenMemoRisk(reply, ids);
-  const out = await fit(paragraphs.join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, false, true);
+  const out = await fit(paragraphs.join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, false, true, true);
   if (!splitCited(out.text, out.sources.length).some((piece) => piece.absent || piece.refs.length)) {
     keep('No citation in the write-up could be placed.');
     return group;
@@ -1811,7 +1840,7 @@ export function nodeAi(o: AiOptions) {
   /** one page of the chat's document search, read by the helper under a search's budget of calls (`budgetOf`) */
   async function readSearchPage(budgetOf: { left: number }, deals: string[], model: string, ask: string,
     docs: DealDoc[]): Promise<Looked> {
-    const shape = '{"text": "what they say, with [n] or [absent]", "sources": [...]}';
+    const shape = '{"text": "what they say, with [^n] or [^absent]", "sources": [...]}';
     const comparisonNotices: string[] = [];
     const result = await budget.run(budgetOf, () =>
       read('search', deals, model, ask, '', {}, shape, undefined, { page: docs, comparisonNotices }));
@@ -1934,7 +1963,7 @@ export function nodeAi(o: AiOptions) {
   const awayAmong = (dealId: string, docIds: string[]) => docIds.length > 0 && (o.docs.away?.(dealId, docIds).length ?? 0) > 0;
   /** Keep the sources we can stand behind, in order, and renumber the markers in the text to match. */
   function fit(
-    text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean, once = false,
+    text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean, once = false, keepInvalid = false,
   ): FittedAnswer {
     const seen = new Map<string, Map<string, string | null | false>>(); const blacklines = (dealId: string) => { let m = seen.get(dealId); if (!m) { m = cleanOf(dealId); seen.set(dealId, m); } return m; };
     const sources: Source[] = []; const renumber = new Map<number, number>(); const placed = new Map<string, number>();
@@ -1962,12 +1991,16 @@ export function nodeAi(o: AiOptions) {
         // a blackline's page is the model's reading of it
         ...(blacklines(s.dealId).has(s.rec.docId) ? { reading: true } : {}) } as Source);
     });
-    const out = String(text ?? '')
-      .replace(/\s*\[(\d+)\]/g, (_m, n) => (renumber.has(+n) ? ` [${renumber.get(+n)}]` : ''))
-      .replace(/\{([^{}|]+)\|[^{}]*\}/g, '$1')
-      .replace(/ \[(\d+)\](?: ?\[\1\])+/g, once ? ' [$1]' : '$&');
+    const raw = String(text ?? '');
     const unplaced = citations.flatMap((_citation, index) => renumber.has(index + 1) ? [] : [index + 1]);
-    return { text: out, sources, unplaced };
+    const invalid = invalidMarkers(raw, citations.length);
+    if (keepInvalid && invalid.length) {
+      const problem = invalid.map(markerProblem).join(' ');
+      keptFailure('citation markers', sent[0]?.dealId ?? '', problem);
+    }
+    const out = fittedMarkers(raw, renumber, citations.length, once, keepInvalid)
+      .replace(/\{([^{}|]+)\|[^{}]*\}/g, '$1');
+    return { text: out, sources, unplaced, invalid };
   }
   const fitQuotes = confirming(fit, o.docs.pageText, (s, e) => keptFailure('quote check', s.docId, e));
   const fitConfirmed = presentCitations({
@@ -2070,9 +2103,10 @@ export function nodeAi(o: AiOptions) {
     readPage: (deals, model, ask, docs) =>
       readSearchPage({ left: o.searchCalls ?? control.limits.searchCalls }, deals, model, ask, docs),
     recordMeaning: o.meaning && meaningRecords(o.meaning),
-    findings: async (d) => (await live<Pick<Finding, 'id' | 'title' | 'body' | 'status'>>('finding', d))
+    findings: async (d) => (await live<Finding>('finding', d))
       ?.map((f) => ({
-        id: f.id, title: String(f.title ?? ''), body: strings(f.body), status: String(f.status ?? 'open'),
+        id: f.id, title: String(f.title ?? ''), status: String(f.status ?? 'open'),
+        body: strings(f.body).map((paragraph) => findingText(f, paragraph)),
       })) ?? null,
     questions: (d) => live('question', d),
     dealName: async (dealId) => {
@@ -2319,7 +2353,7 @@ export function nodeAi(o: AiOptions) {
     return async (reply: Record<string, unknown>) => {
       const fitted = await fitConfirmed(paragraphs(reply).join(PARAGRAPH_SEAM),
         reply.sources as Cited[], sent, withDeal, once);
-      return answerProblem(fitted.text, fitted.sources, fitted.unplaced);
+      return answerProblem(fitted.text, fitted.sources, fitted.unplaced, fitted.invalid);
     };
   }
   /**
@@ -2757,7 +2791,7 @@ export function nodeAi(o: AiOptions) {
         const settled: Seen = { kind: 'ok', where };
         const weak: Seen = { kind: 'weak', why, said: r, reason };
         out.set(it.id, quick ? settled : where.length
-          ? await checkCitations('', { sources: where, unplaced }, fix, settled, weak)
+          ? await checkCitations('', { sources: where, unplaced, invalid: [] }, fix, settled, weak)
           : weak);
       }
       else if (result === 'more') out.set(it.id, { kind: 'none', need: prose(r.need).join('; ') || it.text });
@@ -2819,30 +2853,21 @@ export function nodeAi(o: AiOptions) {
   /** Send back citation errors through the checklist retry, keeping the readable item if no correction comes back. */
   async function checkCitations(
     text: string,
-    fitted: Pick<FittedAnswer, 'sources' | 'unplaced'>,
+    fitted: Pick<FittedAnswer, 'sources' | 'unplaced' | 'invalid'>,
     fix: boolean,
     item: Extract<Seen, { kind: 'ok' | 'finding' }>,
     weak: Extract<Seen, { kind: 'weak' }>,
   ): Promise<Seen> {
-    const problem = fix && await answerProblem(text, fitted.sources, fitted.unplaced);
+    const problem = fix && await answerProblem(text, fitted.sources, fitted.unplaced, fitted.invalid);
     return problem ? { ...weak, why: problem, beforeCorrection: item } : item;
   }
 
   /** a response already given on the deal, to a question that reads like the one being drafted for */
   type AlikeQuestion = Pick<Question, 'id'> & Partial<Pick<Question,
     'n' | 'text' | 'response' | 'askedBy' | 'status' | 'provenance'>>;
-  /** Only an accepted draft keeps markers for that question's sources (#287). */
-  function priorResponse(response: string, provenance?: Provenance): string {
-    if (provenance?.origin !== 'ai') return response;
-    const sources = provenance.sources ?? [];
-    if (!sources.length) return response;
-    const start = draftCitationStart(response, sources[0]?.draftCitationPrefixLength);
-    const quoted = response.slice(0, start);
-    return quoted + withoutMarkers(response.slice(start), sources.length);
-  }
   /** A draft's own markers can share numbers with literal brackets in the earlier responses (#287). */
   function draftSources(sources: Source[], quotation: string): Source[] {
-    if (withoutMarkers(quotation, sources.length) === quotation) return sources;
+    if (parseCited(quotation).every((token) => typeof token === 'string')) return sources;
     const draftCitationPrefixLength = quotation.replace(/\s/g, '').length;
     return sources.map((source) => ({ ...source, draftCitationPrefixLength }));
   }
@@ -2875,7 +2900,7 @@ export function nodeAi(o: AiOptions) {
       id: q.id,
       n: q.n,
       text: q.text,
-      response: priorResponse(q.response, q.provenance),
+      response: loggedResponse(q),
       by: (q.askedBy ?? '').trim(),
       ai: q.provenance?.origin === 'ai',
     })));
@@ -2890,7 +2915,7 @@ export function nodeAi(o: AiOptions) {
   function completeDraft(earlier: Alike[]): NonNullable<ReadAgain['complete']> {
     const ids = earlier.map((response) => response.id);
     const fitted = (reply: Record<string, unknown>, sent: Sent[]) => {
-      const out = fit(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, false);
+      const out = fit(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, false, false, true);
       const { text, sources } = draftOwnReply(out, sent, ids);
       return { paragraphs: prose(text.split(/\n\s*\n/)), sources };
     };
@@ -2948,7 +2973,7 @@ export function nodeAi(o: AiOptions) {
   ) {
     const ask = draftPrompt(question, priorResponses(earlier), earlier.length > 0);
     const reused = earlier.length ? ', "reused": ["the id of an earlier response it uses"]' : '';
-    const fields = '"status": "found" | "none", "text": "the response, with [n] or [absent]", "sources": [...]';
+    const fields = '"status": "found" | "none", "text": "the response, with [^n] or [^absent]", "sources": [...]';
     const shape = `{${fields}${reused}}`;
     const again = draftCheck(earlier, models.thorough);
     const shared = sharedParties(parties);
@@ -2971,9 +2996,9 @@ export function nodeAi(o: AiOptions) {
 
   /** A finding's cited documents accompany its chat context. */
   async function findingChatAbout(findingId: string, must: string[]): Promise<string> {
-    const finding = await record<{ title: string; body: string[]; sources: Source[] }>('finding', findingId);
+    const finding = await record<Finding>('finding', findingId);
     if (!finding) return '';
-    const about = findingAbout(finding.title, finding.body);
+    const about = findingAbout(finding.title, findingText(finding, finding.body.join(' ')));
     must.push(...finding.sources.map((source) => source.docId).filter((id): id is string => !!id));
     return about;
   }
@@ -3025,7 +3050,7 @@ export function nodeAi(o: AiOptions) {
       return ok(await draftedResponse(r.value, earlier));
     },
     async reassess(i) {
-      const f = await record<{ title: string; body: string[]; sources: Source[] }>('finding', i.findingId);
+      const f = await record<Pick<Finding, 'title' | 'body' | 'origin' | 'sources'>>('finding', i.findingId);
       if (!f) return fail({ kind: 'notFound', message: 'No such finding' });
       let m: Awaited<ReturnType<typeof models>>;
       try {
@@ -3045,13 +3070,13 @@ export function nodeAi(o: AiOptions) {
         return fail({ kind: 'failed', message });
       }
       const r = await readReassessment({
-        page, title: f.title, original: f.body.join(' '),
+        page, title: f.title, original: findingText(f, f.body.join(' ')),
         responses: responseLines(said), escalate: m.thorough, shown: said.map((q) => q.id),
       }, {
         clean: cleanDraftsOf(i.dealId), width, fit,
         read: (prompt, shape, again, batch) =>
           read('reassess', [i.dealId], m.standard, prompt, '', {}, shape, again, { page: batch }),
-        fitConfirmed: (text, cited, sent) => fitConfirmed(text, cited, sent, false, true),
+        fitConfirmed: (text, cited, sent) => fitConfirmed(text, cited, sent, false, true, true),
       });
       if (!r.ok) return r;
       const { text, sources, sent } = r.value;
@@ -3503,12 +3528,14 @@ export function nodeAi(o: AiOptions) {
     },
   };
 
-  type Asked = { id: string; n?: number; text?: string; response?: string; respondedBy?: string; responded?: string; linkedFinding?: string; provenance?: { origin?: string } };
+  type Asked = Pick<Parameters<typeof responseHeader>[0], 'id' | 'provenance'> & Partial<
+    Pick<Question, 'n' | 'text' | 'response' | 'respondedBy' | 'responded' | 'linkedFinding'>
+  >;
   const saidOf = (q: Asked) =>
-    createHash('sha256').update(oneLine(String(q.response ?? ''))).digest('hex').slice(0, 16);
+    createHash('sha256').update(oneLine(promptResponse(q))).digest('hex').slice(0, 16);
   /** the questions with their responses, each labeled by its id, never its number (#1105) */
   const responseLines = (qs: Asked[]) => asRecords(qs.map((q) => ({
-    id: q.id, text: `${oneLine(String(q.text ?? ''))}\n${responseHeader(q)}: ${oneLine(q.response!)}`,
+    id: q.id, text: `${oneLine(String(q.text ?? ''))}\n${responseHeader(q)}: ${oneLine(promptResponse(q))}`,
   })));
   /** A deal's answered questions, by number, for a deal whose findings were already read. */
   async function answered(dealId: string): Promise<Asked[]> {
@@ -3550,9 +3577,14 @@ export function nodeAi(o: AiOptions) {
   }
   const sentOf = (dealId: string, docs: DocRecord[]): Sent[] => docs.map((rec) => ({ dealId, rec }));
   /** a finding as the checks see it; `closed`: a person closed it, and documents may bring that into question */
-  type Raised = { id: string; rev: number; title: string; body: string[]; sources: Source[]; closed?: true };
+  type Raised = Pick<Finding, 'id' | 'rev' | 'title' | 'body' | 'sources'>
+    & { origin?: Finding['origin']; closed?: true };
   /** the stored fields of a finding that a sweep reads (#1739) */
-  type FindingData = { id: string; title: string; body?: string[]; sources?: Source[]; status?: string };
+  type FindingData = Pick<Finding, 'id' | 'title'> & Partial<Pick<Finding, 'body' | 'sources' | 'status' | 'origin'>>;
+  function raisedFinding(finding: FindingData, rev: number): Raised {
+    const { id, title, origin, body = [], sources = [] } = finding;
+    return { id, rev, title, origin, body, sources, ...(finding.status === 'closed' ? { closed: true } : {}) };
+  }
   /**
    * A re-check's reply on `sent`, listing fewer tracked changes while a refusal as too long can be met that way
    * (#1381). Undefined when a folder stopped answering since they were chosen: it is not judged on the rest.
@@ -3576,9 +3608,9 @@ export function nodeAi(o: AiOptions) {
   const foundFor = new Map<string, Promise<string[]>>();
   /** the documents the check agent chooses to read to find out whether a finding stands; none is picked for it */
   async function readsFor(
-    dealId: string, f: { id: string; title: string; body: string[] }, model: string,
+    dealId: string, f: Pick<Raised, 'id' | 'title' | 'body' | 'origin' | 'sources'>, model: string,
   ): Promise<string[]> {
-    const text = `${f.title}. ${withoutMarks(f.body.join(' '))}`;
+    const text = `${f.title}. ${findingText(f, f.body.join(' '))}`;
     const run = { agent: checkAgent(agentKit, agentOpts), model, dealId, kept: keptCheck(dealId) };
     return findDocuments(run, { id: f.id, text });
   }
@@ -3626,7 +3658,7 @@ export function nodeAi(o: AiOptions) {
   async function verifyLook(
     dealId: string, f: Raised, model: string, docs: DocRecord[], responses: string, why?: Why,
   ): Promise<{ stands: boolean } | null> {
-    const ask = verifyFindingPrompt(f.title, withoutMarks(f.body.join(' ')), responses, f.closed);
+    const ask = verifyFindingPrompt(f.title, findingText(f, f.body.join(' ')), responses, f.closed);
     const reply = await verifyAsk(sentOf(dealId, docs), model, ask, why);
     if (reply === undefined) {
       return null;
@@ -3639,7 +3671,7 @@ export function nodeAi(o: AiOptions) {
    * Nothing is picked by shared words (#1442). An agent that fails adds nothing; an unreachable service throws.
    */
   async function reassessPage(
-    dealId: string, f: { id: string; title: string; body: string[]; sources: Source[] }, model: string,
+    dealId: string, f: Pick<Raised, 'id' | 'title' | 'body' | 'origin' | 'sources'>, model: string,
   ): Promise<DealDoc[]> {
     const found = await readsFor(dealId, f, model).catch((e: unknown) => {
       if (unreachable(e)) throw e;
@@ -3849,8 +3881,9 @@ export function nodeAi(o: AiOptions) {
     const here = recs.map((r) => r.docId).sort(); const run = round?.def.docs ?? docsHash(here); const current = new Set(here);
     const fresh = known ? recs.filter((r) => !known!.includes(r.docId)) : recs;       // what has arrived since a run last got to the end
     const knownFindingIds = new Set([...have.value, ...tombs.value].map((l) => l.id));
-    const findings: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => (f.status ?? 'open') === 'open').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [] }));
-    const closed: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => f.status === 'closed').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [], closed: true as const }));
+    const raised = have.value.map(({ rev, envelope }) => raisedFinding(envelope.data as FindingData, rev));
+    const findings = raised.filter((finding) => !finding.closed);
+    const closed = raised.filter((finding) => finding.closed);
     /** an item whose check raised a finding, which may not have reached this PC yet: no second one is raised for it */
     const hasFinding = (it: ChecklistItem) => {
       const l = latest.get(it.id);
@@ -4691,7 +4724,7 @@ export function nodeAi(o: AiOptions) {
   ): Promise<{ status: 'found' | 'none'; text: string; sources: Source[] }> {
     const { reply, sent } = read;
     const none = { status: 'none' as const, text: '', sources: [] };
-    const out = await fitConfirmed(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, false);
+    const out = await fitConfirmed(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, false, false, true);
     // in the order the model named them; a reply escalated past its retry may still name one never shown: not reused
     const reused = reusedResponses(reply, earlier);
     if (word(reply.status) !== 'found') return none;
@@ -4713,7 +4746,7 @@ export function nodeAi(o: AiOptions) {
       .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim())
       // a link to a finding that is not there becomes plain words
       .map((p) =>
-        withoutMarks(replaceFindingLinks(p, (phrase, id) =>
+        plainText(replaceFindingLinks(p, (phrase, id) =>
           ids.has(id.trim()) ? `{${phrase}|${id.trim()}}` : phrase,
         )),
       )
@@ -5100,7 +5133,7 @@ export function nodeAi(o: AiOptions) {
       const findings: Raised[] = have.value
         .map((l) => ({ rev: l.rev, ...(l.envelope.data as FindingData) }))
         .filter((f) => (f.status ?? 'open') === 'open' && wanted(f.id))
-        .map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [] }));
+        .map((f) => raisedFinding(f, f.rev));
       const todo = (q: Asked) => findings.filter((f) => !past.get(keyOf(q))?.against.has(f.id));          // the open findings this response has not been set against
       const fresh = (await answered(dealId)).filter((q) => !q.linkedFinding && typeof q.n === 'number' && todo(q).length > 0); if (!fresh.length) return ok({ heard: [], marked });
       const bearsOn = new Map<string, Asked[]>();                                // finding → the responses said to bear on it

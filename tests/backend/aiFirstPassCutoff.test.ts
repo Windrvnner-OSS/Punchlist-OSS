@@ -6,7 +6,7 @@ import {
 
 it.each([
   ['overlong detail', [longFindingDetail]],
-  ['an unshown document ID', ['The draft doc_123456789012345678901234 requires a review. [1]']],
+  ['an unshown document ID', ['The draft doc_123456789012345678901234 requires a review. [^1]']],
 ])('a reply cut off after a whole finding with %s does not store that finding', async (_name, invalid) => {
   let attempts = 0;
   const cutOff = (call: Call) => {

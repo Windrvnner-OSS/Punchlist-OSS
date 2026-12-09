@@ -9,7 +9,7 @@ import { isNameField, namesMatch } from './names';
 import type { Question, UnreadLogRow } from './model';
 import type { ReadTable, SheetEdit } from './sheets';
 import {
-  prepareImport, IMPORT_FIELDS, mappedCell, sameText, STATUS_LABEL, type Mapping, type ImportField,
+  prepareImport, IMPORT_FIELDS, mappedCell, loggedResponse, sameText, STATUS_LABEL, type Mapping, type ImportField,
 } from './importExport';
 import { matchQuestions } from './qaMatch';
 import { numberParts } from './questionNumber';
@@ -21,7 +21,12 @@ export const FIELDS: ImportField[] = [
 /** a date field's step says so, so a workbook gets a real date in the column's own format */
 const dated = (k: ImportField) => (k === 'received' || k === 'responded' ? { date: true as const } : {});
 /** a question's value for a field, as the app writes it */
-export function cellValue(q: Question, k: ImportField): string { return k === 'status' ? STATUS_LABEL[q.status] ?? '' : k === 'n' ? String(q.n) : String((q as unknown as Record<string, unknown>)[k] ?? ''); }
+export function cellValue(q: Question, k: ImportField): string {
+  if (k === 'response') return loggedResponse(q);
+  if (k === 'status') return STATUS_LABEL[q.status] ?? '';
+  if (k === 'n') return String(q.n);
+  return String(q[k] ?? '');
+}
 
 export type UnreadLogCell = UnreadLogRow['cells'][number];
 
@@ -288,7 +293,7 @@ export function readLogCells(q: Question, cells: Record<string, string>, today?:
 }
 /** whether a question's field already says `value` (in the app's terms, as readLogCells gives it); the words exactly as written */
 export function holds(q: Question, k: string, value: string): boolean {
-  const app = String((q as unknown as Record<string, unknown>)[k] ?? '');
+  const app = k === 'response' ? loggedResponse(q) : String((q as unknown as Record<string, unknown>)[k] ?? '');
   return k === 'status' || k === 'priority' || k === 'received' || k === 'responded'
     ? app.toLowerCase() === value.trim().toLowerCase()
     : sameCellText(k, app, value);

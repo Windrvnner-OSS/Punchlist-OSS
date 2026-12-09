@@ -86,7 +86,7 @@ const placeOf = (x: Source) => `${x.docId ?? x.doc}|${String(x.loc).replace(/\$/
 const unconfirmedPlace = (source: Source) => JSON.stringify([placeOf(source), source.quote]);
 
 /**
- * Add a report's places to a finding's sources, after its own, so the [n] markers in its detail still point where they
+ * Add a report's places to a finding's sources, after its own, so the [^n] markers in its detail still point where they
  * did (an advisor's report is always a source). The record is written as it is stored, with only the
  * sources added, as a mark is. True when they are there, or the finding is gone; false when they cannot be added now
  * (a finding in two versions waits for a person, a store that failed): the sweep owes them and adds them later.

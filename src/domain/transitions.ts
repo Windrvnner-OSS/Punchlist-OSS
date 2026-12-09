@@ -5,7 +5,7 @@
  */
 import type { Question, QuestionStatus, Finding, FindingStatus, Provenance } from './model';
 import { wordingHash } from './model';
-import { sameWords } from './importExport';
+import { loggedResponse, sameWords } from './importExport';
 import { ok, fail, rejected, type Result } from './result';
 
 interface Ctx { at: string; actor: string }
@@ -66,7 +66,7 @@ export function setResponse(
     audit: has ? [{ kind: 'response', field: 'response', to: response }] : [{ kind: 'responseWithdrawn', field: 'response', from: q.response }],
   };
   // A response reworded (other words, not only other spacing) is a new response for the finding
-  const reworded = had && has && !sameWords(q.response, response);
+  const reworded = had && has && !sameWords(loggedResponse(q), loggedResponse({ response, provenance: prov }));
   if (!linked || (had === has && !reworded)) return ok({ question });
   // A response arriving on a linked question marks the finding, naming the question; withdrawing it takes away only
   // what that response put there. A mark set for another reason (a check, a document) is never added to or cleared here:

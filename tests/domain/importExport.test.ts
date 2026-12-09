@@ -164,7 +164,7 @@ describe('prepareImport', () => {
   });
   it.each([
     ['', undefined],
-    ['Schedule [absent] applies. ', 24],
+    ['Schedule [^absent] applies. ', 24],
   ] as const)('omits generated absence annotations from a Q&A export with prefix %j', (prefix, prefixLength) => {
     const at = '2026-11-09T10:00:00.000Z';
     const q = Question.parse({
@@ -176,7 +176,7 @@ describe('prepareImport', () => {
       n: 2,
       text: 'What is the ratio and reset date?',
       status: 'answered',
-      response: prefix + 'The ratio is 1.35x. [1] The reset date is unknown. [absent]',
+      response: prefix + 'The ratio is 1.35x. [^1] The reset date is unknown. [^absent]',
       provenance: {
         origin: 'ai', actor: 'adoe', at,
         sources: [{
@@ -185,7 +185,7 @@ describe('prepareImport', () => {
       },
     });
     const [headings, row] = questionsSheet([q]);
-    expect(row[headings.indexOf('Response')]).toBe(prefix + 'The ratio is 1.35x. [1] The reset date is unknown.');
+    expect(row[headings.indexOf('Response')]).toBe(prefix + 'The ratio is 1.35x. The reset date is unknown.');
   });
   it('a findings export names no one in the app: not who reviewed a finding', () => {
     const f = {

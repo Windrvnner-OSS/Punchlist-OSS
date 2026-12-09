@@ -25,7 +25,7 @@ it.each([
   const exact = 'The report flags a missing consent.';
   const issues = Array.from({ length: count }, (_, index) => ({
     title: `Unresolved consent for parcel ${index + 1}`,
-    body: [`The independent engineer flagged an unresolved consent for parcel ${index + 1}. [1]`],
+    body: [`The independent engineer flagged an unresolved consent for parcel ${index + 1}. [^1]`],
     sources: [{ doc: report.docId, page: index ? 2 : 1, ...(index ? { quote: exact } : {}) }],
   }));
   const corrected = {
@@ -101,10 +101,10 @@ it('keeps both issues that share a title when a citation correction repeats one 
     if (!call.prompt.includes('List every issue')) return JSON.stringify({ reports: [report.docId], unsure: [] });
     reads++;
     const issues = reads === 1
-      ? [issue('Parcel 1 consent is missing. [1]'), issue('Parcel 2 zoning consent is missing. [1]', exact)]
+      ? [issue('Parcel 1 consent is missing. [^1]'), issue('Parcel 2 zoning consent is missing. [^1]', exact)]
       : [
-        issue('Parcel 1 consent is missing, reworded. [1]', exact),
-        issue('Parcel 1 consent is missing, again. [1]', exact),
+        issue('Parcel 1 consent is missing, reworded. [^1]', exact),
+        issue('Parcel 1 consent is missing, again. [^1]', exact),
       ];
     return JSON.stringify({ advisor: 'Independent engineer', issues });
   };
@@ -113,5 +113,5 @@ it('keeps both issues that share a title when a citation correction repeats one 
   await s.ai.settled();
   const rows = val(await s.repo.list('finding', 'd1'));
   const bodies = rows.map(({ envelope }) => (envelope.data as { body: string[] }).body[0]);
-  expect(bodies).toContain('Parcel 2 zoning consent is missing. [1]');
+  expect(bodies).toContain('Parcel 2 zoning consent is missing. [^1]');
 });

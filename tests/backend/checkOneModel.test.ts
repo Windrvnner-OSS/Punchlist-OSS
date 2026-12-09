@@ -143,7 +143,7 @@ it.each([
 ])('writes the checklist finding workstream when the model returns "%s"', async (workstream, expected) => {
   const dealId = 'd_01HZZZZZZZZZZZZZZZZZZZZZZZ';
   const run = setup((call) => reply(call, {
-    result: 'finding', title: 'Consent required', workstream, body: ['Lender consent is required. [1]'],
+    result: 'finding', title: 'Consent required', workstream, body: ['Lender consent is required. [^1]'],
     sources: [{ doc: nth(call, 1), page: 1 }],
   }), { [dealId]: [agreement] }, { flags: () => 'finding' });
   const [item] = singleItem;

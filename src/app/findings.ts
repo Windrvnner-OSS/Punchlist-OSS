@@ -1,7 +1,7 @@
 /** Orchestration: reassess one finding, with a visible in-progress mark. All record changes go through commands. */
 import type { Store } from './store';
 import type { State } from './state';
-import { findingTextWithoutNumericMarkers } from '../domain/cite';
+import { findingText } from '../domain/cite';
 import type { AuditEntry, Finding } from '../domain/model';
 import { Reassess } from './commands/findings';
 import { LISTED } from './commands/issuesList';
@@ -14,7 +14,7 @@ function visibleInHistory(entry: AuditEntry): entry is FindingHistoryEvent {
 }
 
 /** The latest visible event and the last close and previous version that still stand after Undo. */
-export function findingHistory(state: Pick<State, 'audit'>, findingId: string) {
+export function findingHistory(state: Pick<State, 'audit'> & Partial<Pick<State, 'findings'>>, findingId: string) {
   const audit = state.audit[findingId] ?? [];
   const undone = new Set(audit.map((entry) => entry.undoes).filter(Boolean));
   const standing = audit.filter((entry) => !undone.has(entry.opId));
@@ -25,11 +25,13 @@ export function findingHistory(state: Pick<State, 'audit'>, findingId: string) {
   const status = newest?.kind === 'note' && standing.find((entry): entry is FindingHistoryEvent =>
     entry.kind === 'status' && entry.opId === newest.opId);
   const previous = previousVersion(standing);
+  const finding = state.findings?.[findingId];
+  const oldText = (previous?.from as string[] | undefined)?.join(' ') ?? '';
   const review = previous && standing.find((entry) => entry.kind === 'unreviewed' && entry.opId === previous.opId);
   return {
     last: status || newest,
     closedBy: closing?.actor.split(' · ')[0] ?? '',
-    previous: previous && { at: previous.at, text: findingTextWithoutNumericMarkers(previous.from as string[]) },
+    previous: previous && { at: previous.at, text: finding ? findingText(finding, oldText) : oldText },
     previousReview: (review?.from as Finding['reviewed'] | undefined) ?? null,
   };
 }

@@ -95,7 +95,10 @@ describe('a reply that stops partway', () => {
     expect(unfinished('[{"n": 1}, {"n": 2}]')).toBe(false);
     expect(unfinished('I cannot help with that.')).toBe(false);
     expect(unfinished('{"text": "he said \\"stop\\" and left"}')).toBe(false);
-    expect(unfinished('{"status": "found", "text": "The pipeline is 36" in diameter. [1]", "sources": [{"doc": "D1", "page": 2}]}')).toBe(false);   // a stray quote, for inches
+    // a stray quote, for inches
+    expect(unfinished(
+      '{"status": "found", "text": "The pipeline is 36" in diameter. [^1]", "sources": [{"doc": "D1", "page": 2}]}'))
+      .toBe(false);
     expect(unfinished('{"items": [{"id": "I1", "quote": "a 36" pipe"}, {"id": "I2", "result": "ok"}')).toBe(true);
     expect(unfinished('{"text": "Under clause 4.2] of the draft the borrower must raise it where the lender may')).toBe(true);   // a bracket in the text, then the cut
     expect(unfinished('{"text": "The template placeholder } is left unfilled, and the margin')).toBe(true);

@@ -17,7 +17,9 @@ import {
 import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
 import { numbering } from './questions';
 import { lineOf, matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
-import { sameText, sameWords, STATUS_LABEL, unreadImportCell, type ImportRow } from '../../domain/importExport';
+import {
+  loggedResponse, sameText, sameWords, STATUS_LABEL, unreadImportCell, type ImportRow,
+} from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { conflictFor } from '../recordBuckets';
 import { dealQuestions, nextQuestionNumber } from '../state';
@@ -131,7 +133,9 @@ function settledImportInput(dealId: DealId, input: z.infer<typeof ImportQuestion
 }
 
 function noteImportEdit(existing: Question, proposed: Question, noted: Set<string>, audit: AuditDraft[]): boolean {
-  if (sameQuestionExceptRepeatedCells(existing, proposed)) return false;
+  if (sameQuestionExceptRepeatedCells(
+    { ...existing, response: loggedResponse(existing) }, { ...proposed, response: loggedResponse(proposed) },
+  )) return false;
   if (!noted.has(proposed.id)) {
     noted.add(proposed.id);
     audit.push({ kind: 'edited', recordId: proposed.id, dealId: proposed.dealId, text: 'Updated by import' });
@@ -247,14 +251,16 @@ export const ImportQuestions = define({
         q = withImportedCells(q, row);
         numbers.set(n, id); created.push(id); audit.push({ kind: 'created', recordId: id, dealId: d.id, text: 'Imported' });
       }
-      if (row.response.trim() && !sameText(row.response, q.response)) {         // only spaces is no response, as when typed in the app
+      const beforeResponse = loggedResponse(q);
+      const spacingOnly = q.response !== beforeResponse && sameWords(row.response, beforeResponse);
+      if (row.response.trim() && !sameText(row.response, beforeResponse) && !spacingOnly) {
         const linked = linkedOf(q);
         // the response was written by whoever the file says responded, not by the person running the import (who is in the history entry); a row that names nobody claims no author.
         // The same words with other spaces or line breaks are still the words the response came with: its origin and
         // sources stay, and the file's text is what is stored (#1215).
         // a responder spelled like the stored one only by capitals or accents is the stored spelling (#262)
         const responder = row.respondedBy.trim() ? q.respondedBy : row.respondedBy;
-        const prov = q.provenance && sameWords(row.response, q.response)
+        const prov = q.provenance && sameWords(row.response, beforeResponse)
           ? q.provenance
           : { origin: 'human' as const, sources: [], actor: responder, at: ctx.at };
         const r = setResponse(q, row.response, prov, linked, c);

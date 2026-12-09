@@ -97,7 +97,7 @@ test('a finding is read, reviewed, edited, closed, refreshed, deleted and restor
   expect(finding.sources[0]).toMatchObject({ doc: 'Credit Agreement.pdf', loc: 'p. 1' });
   done(await pc.json('review', 'findings', '--finding-id', finding.id, '--reviewed', '--deal', '1'));
   done(await pc.json('edit', 'findings', '--finding-id', finding.id, '--title', 'Lock-up differs', '--workstream',
-    'Legal', '--body', JSON.stringify(['The agreement says 1.25x. [1]']), '--deal', '1'));
+    'Legal', '--body', JSON.stringify(['The agreement says 1.25x. [^1]']), '--deal', '1'));
   done(await pc.json('close', 'findings', finding.id, '--note', 'Settled with counsel', '--deal', '1'));
   const closed = done(await pc.json('findings', '--status', 'closed', '--deal', '1'));
   expect(closed.items[0]).toMatchObject({ title: 'Lock-up differs', status: 'closed', note: 'Settled with counsel' });

@@ -146,7 +146,7 @@ it('omits departed evidence from a findings workbook without changing the stored
   const { store } = made;
   const dealId = await emptyDeal(made);
   expect(await store.dispatch(CreateFinding, {
-    dealId, title: 'Risk title', workstream: 'Legal', body: ['Evidence [1].'], sources: [source],
+    dealId, title: 'Risk title', workstream: 'Legal', body: ['Evidence [^1].'], sources: [source], origin: 'chat',
   })).toMatchObject({ ok: true });
   const to = path.join(root, 'present.csv');
   expect(await ExportFindings.run(store, { dealId, to })).toMatchObject({ ok: true });

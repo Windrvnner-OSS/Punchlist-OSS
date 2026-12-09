@@ -35,8 +35,13 @@ export interface FittedAnswer {
   text: string;
   sources: Source[];
   unplaced?: number[];
+  invalid: number[];
   missing?: string[];
 }
+export type FitAnswer = (
+  text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean, once?: boolean, keepInvalid?: boolean,
+) => FittedAnswer;
+
 /**
  * Whether a reply, as its text, is one its caller cannot use however it reads, such as one naming a question id it was
  * not shown: a failed reply, asked again as an empty one is (retry.ts; #1105). A text is the reason it cannot be used
@@ -123,6 +128,8 @@ export interface AgentKit {
     cited: Cited[] | undefined,
     sent: Sent[],
     withDeal: boolean,
+    once?: boolean,
+    keepInvalid?: boolean,
   ): Promise<FittedAnswer>;
   /** a document's path from its deal's folder, as prompts show it */
   where(rec: DocRecord, dealId: string): string;

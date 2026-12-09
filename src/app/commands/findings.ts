@@ -1,3 +1,4 @@
+import { invalidMarkers, markerProblem } from '../../domain/cite';
 import { settled } from '../settled';
 import { z } from 'zod';
 import { control } from '../../control';
@@ -125,6 +126,10 @@ export const EditFinding = define({
     const words = mergeFindingWords(input, f);
     if (!words.ok) return words;
     const { title, workstream, body } = words.value;
+    if (f.sources.length && !sameWords(body, f.body)) {
+      const refs = body.flatMap((paragraph) => invalidMarkers(paragraph, f.sources.length));
+      if (refs.length) return fail(rejected(markerProblem(refs[0])));
+    }
     // A title that is already over the limit can still be edited, but cannot grow.
     if (title.length > TITLE_MAX && title.length > f.title.length) {
       const message = `Keep the title under ${TITLE_MAX} characters`;
@@ -372,8 +377,8 @@ export const ApplyReassessment = define({
     // cleared with it (Undo restores both). An update that leaves the words as they
     // were leaves the review standing.
     const reworded = JSON.stringify(f.body) !== JSON.stringify(input.result.body); const cleared = reworded && f.reviewed ? f.reviewed : null;
-    // Sources a person added while the update ran. They go after the reply's own, so the [n] markers in the new words still
-    // point at the sources they cite; one the reply cites too is listed once.
+    // Sources added during the update follow the reply's own, so the new [^n] markers keep their meaning.
+    // A source also cited by the reply is listed once.
     const was = input.from?.sources.map((x) => JSON.stringify(x)); const cited = new Set(input.result.sources.map(docKey));
     const added = was ? f.sources.filter((x) => !was.includes(JSON.stringify(x))) : []; const unread = added.filter((x) => !cited.has(docKey(x)));
     const sources = input.result.sources.length ? [...input.result.sources, ...unread] : f.sources;

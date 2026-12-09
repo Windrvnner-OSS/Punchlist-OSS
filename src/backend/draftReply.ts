@@ -1,4 +1,4 @@
-import { CITATION_MARKER, markerPieces } from '../domain/cite';
+import { CITATION_MARKER, markerPieces, renderCited } from '../domain/cite';
 import type { Source } from '../domain/model';
 
 /**
@@ -36,7 +36,10 @@ export function withoutDraftCredits(
     return true;
   });
   const renumbered = markerPieces(text, reply.sources.length, true)
-    .map((piece) => (piece.ref === undefined ? piece.text : `[${renumber.get(piece.ref)}]`))
+    .map(({ text, ref }) => {
+      const next = ref === undefined ? undefined : renumber.get(ref);
+      return next === undefined ? text : renderCited([{ cite: next }]);
+    })
     .join('');
   return { text: renumbered, sources };
 }

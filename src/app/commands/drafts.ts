@@ -5,7 +5,7 @@
  * so a late or superseded response can never land on a question that moved on. A draft remembers
  * the wording it answered; once the wording changes it is stale and can only be redrafted or discarded.
  */
-import { withoutAbsentMarkers } from '../../domain/cite';
+import { draftCitationStart, markerPieces, stripsMarkers } from '../../domain/cite';
 import { settled } from '../settled';
 import { TEXT_MAX } from '../../domain/importExport';
 import { z } from 'zod';
@@ -182,6 +182,12 @@ export const DiscardDraft = define({
  * responder, date, status (answered, unless a person closed it meanwhile) and the linked finding's mark change in one transaction, and Undo puts the
  * whole question back. A question the documents do not answer stays open, to go to whoever can answer it.
  */
+function acceptedDraftText(text: string, sources: NonNullable<Question['draft']>['sources']): string {
+  if (!stripsMarkers('ai', sources.length)) return text;
+  const start = draftCitationStart(text, sources[0]?.draftCitationPrefixLength);
+  return text.slice(0, start) + markerPieces(text.slice(start), sources.length).map((piece) => piece.text).join('');
+}
+
 export const AcceptDraft = define({
     name: 'AcceptDraft',
     description: 'Use a question\'s draft as its response, marking the question answered if it is open',
@@ -209,7 +215,7 @@ export const AcceptDraft = define({
       }
       const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
       const prov = { origin: 'ai' as const, sources: q.draft.sources, actor: ctx.actor, at: ctx.at };
-      const response = withoutAbsentMarkers(q.draft.text, q.draft.sources);
+      const response = acceptedDraftText(q.draft.text, prov.sources);
       const r1 = setResponse(q, response, prov, linked, { at: ctx.at, actor: ctx.actor });
       if (!r1.ok) return r1;
       const withResp: Question = { ...r1.value.question.record, respondedBy: ctx.firm, responded: localYmd(ctx.at) };

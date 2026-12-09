@@ -124,7 +124,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
   it('drafts from an attachment read and cited by its displayed path', async () => {
     const path = 'Attachments/Credit Agreement.pdf';
     const rec = { ...FA, folder: ATTACHED, rel: 'd1/install/credit.pdf' };
-    const text = `The ratio in ${path} is 1.20x. [1]`;
+    const text = `The ratio in ${path} is 1.20x. [^1]`;
     const s = setup(
       (c) => isDraft(c) ? { status: 'found', text, sources: [{ doc: path, page: 1 }] } : {},
       { d1: [rec] },

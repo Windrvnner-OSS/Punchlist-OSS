@@ -105,7 +105,7 @@ function reassessmentSources(sources: Source[]): string {
   if (!sources.length) return '';
   const listed = sources.map((source, index) => {
     const quote = source.quote ? ` — ${source.quote}` : '';
-    return `[${index + 1}] ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
+    return `[^${index + 1}] ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
   });
   return listed.join('\n');
 }
@@ -125,7 +125,7 @@ export async function readReassessment(
     },
     wrong: `"body" has no paragraphs in it, or is over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters`,
   };
-  const shape = '{"body": ["one paragraph per string, with [n] or [absent]"], "sources": [...]}';
+  const shape = '{"body": ["one paragraph per string, with [^n] or [^absent]"], "sources": [...]}';
   const queue = reassessmentBatches(page, clean, width).map((batch) => batch.recs);
   const earlier = new Map<string, Sent>();
   let carried: { text: string; sources: Source[] } = { text: original, sources: [] };

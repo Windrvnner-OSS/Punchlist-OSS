@@ -1,3 +1,4 @@
+import { draftCitationStart, invalidMarkers, markerProblem, stripsMarkers } from '../../domain/cite';
 import { z } from 'zod';
 import { define, type Plan } from '../command';
 import {
@@ -7,7 +8,7 @@ import { editQuestionField, setQuestionStatus, setResponse, checkQuestion, type 
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { nextQuestionNumber, sharedNumbers, type State } from '../state';
 import { snapshotTitle } from '../../domain/tombstoneTitle';
-import { sameWords } from '../../domain/importExport';
+import { loggedResponse, sameWords } from '../../domain/importExport';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { AskOrigin, linksForAsk } from '../askSubmission';
 import { changedElsewhere } from '../changedElsewhere';
@@ -233,6 +234,25 @@ export const SetQuestionsStatus = define({
 /** Use the existing response field's empty-value rule while keeping exact nonblank text (#1739). */
 export const responseText = (text: string): string => text.trim() ? text : '';
 
+/** #287: Edits of a sourced draft can keep its annotations, but never reinterpret its quoted prefix. */
+function editedDraftResponse(question: Question, text: string) {
+  const provenance = question.provenance;
+  const sources = provenance?.sources ?? [];
+  const before = loggedResponse(question);
+  if (stripsMarkers(provenance?.origin, sources.length)) {
+    const after = loggedResponse({ response: text, provenance });
+    if (sameWords(after, before) && after !== text) {
+      const start = draftCitationStart(text, sources[0]?.draftCitationPrefixLength);
+      const [bad] = invalidMarkers(text.slice(start), sources.length);
+      return bad === undefined ? ok({ text, provenance }) : fail(rejected(markerProblem(bad)));
+    }
+  }
+  if (provenance && provenance.origin !== 'human' && sameWords(text, before)) {
+    return ok({ text: before === question.response ? text : question.response, provenance });
+  }
+  return ok(undefined);
+}
+
 /** A person types or clears a response. Linked finding is marked/unmarked in the same transaction. */
 export const SetResponse = define({
   name: 'SetResponse',
@@ -250,13 +270,12 @@ export const SetResponse = define({
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
     if (linked && linked.dealId !== input.dealId) return fail(notFound('Finding not found', linked.id));
     const text = responseText(input.response);
-    if (q.response === text) return ok({ upserts: [], audit: [] });
-    // a drafted or quoted response stays so only while its words do: once a person changes them it is theirs, and the
-    // draft's label and sources go, as an import already does with a changed response
-    const kept = q.provenance && q.provenance.origin !== 'human' && sameWords(text, q.response);
+    if (q.response === text || loggedResponse(q) === text) return ok({ upserts: [], audit: [] });
+    const edit = editedDraftResponse(q, text);
+    if (!edit.ok) return edit;
     const human = { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at };
-    const prov = text ? (kept ? q.provenance : human) : undefined;
-    const r = setResponse(q, text, prov, linked, { at: ctx.at, actor: ctx.actor });
+    const prov = text ? (edit.value?.provenance ?? human) : undefined;
+    const r = setResponse(q, edit.value?.text ?? text, prov, linked, { at: ctx.at, actor: ctx.actor });
     if (!r.ok) return r;
     if (!checkQuestion(r.value.question.record).ok) {
       return fail(rejected('This question is marked Answered. Change its status before clearing the response'));
@@ -270,7 +289,8 @@ export const SetResponse = define({
         ...a, recordId: linked.id, dealId: q.dealId, ref: { questionId: q.id },
       })));
     }
-    return ok({ dealId: q.dealId, upserts, audit, ...responseUndo(q, text, changedFinding, kept) });
+    const undo = responseUndo(q, r.value.question.record.response, changedFinding, !!edit.value);
+    return ok({ dealId: q.dealId, upserts, audit, ...undo });
   },
 });
 

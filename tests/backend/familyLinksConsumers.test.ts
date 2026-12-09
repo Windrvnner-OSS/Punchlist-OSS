@@ -314,7 +314,7 @@ it('marks an older-only finding when the chosen current is read first', async ()
       if (prompt.includes(`Documents:\n${fresh.docId}:`)) return { issues: [], current: fresh.docId };
       return { issues: [{
         title: 'Substation timetable',
-        body: ['The substation delivery falls after energization. [1]'],
+        body: ['The substation delivery falls after energization. [^1]'],
         sources: [{ doc: previous.docId, page: 1, quote: 'after energization' }],
         pastOnly: true,
       }], current: fresh.docId };

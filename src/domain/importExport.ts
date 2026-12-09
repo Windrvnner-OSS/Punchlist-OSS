@@ -4,7 +4,7 @@
  */
 import type { Question, Finding, QuestionStatus, Source } from './model';
 import { localYmd } from './model';
-import { splitCited, withoutAbsentMarkers } from './cite';
+import { findingText, responseTextFor } from './cite';
 import { numberParts } from './questionNumber';
 import { isRealDate } from './model';
 import { AI_LABEL, control } from '../control';
@@ -335,6 +335,11 @@ export const sameWords = (a: string, b: string) => oneLine(a) === oneLine(b);
 const longDate = (iso: string) => iso.slice(0, 10); // UTC calendar date, written YYYY-MM-DD
 export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
 
+/** The response as written to the person's log, protecting quoted earlier responses (#287). */
+export function loggedResponse({ response, provenance }: Pick<Question, 'response' | 'provenance'>): string {
+  return responseTextFor(response, provenance);
+}
+
 export function responseOrigin(question: Question): string {
   const provenance = question.provenance;
   if (!provenance || !question.response) return '';
@@ -355,9 +360,7 @@ export function questionsSheet(rows: Question[]): (string | number)[][] {
   ];
   return [header,
     ...rows.map((q) => {
-      const response = q.provenance?.origin === 'ai'
-        ? withoutAbsentMarkers(q.response, q.provenance.sources)
-        : q.response;
+      const response = loggedResponse(q);
       return [q.n, q.workstream, q.priority, q.askedBy, q.text, q.received, STATUS_LABEL[q.status],
         response, q.respondedBy, q.responded, responseOrigin(q)];
     })];
@@ -368,7 +371,10 @@ export function findingsSheet(
   rows: Finding[], confirmed: (source: Source) => boolean = () => true,
 ): (string | number)[][] {
   // the finding's own words, without the citation markers (the Sources column lists what they point to)
-  const detail = (f: Finding) => f.body.map((p) => splitCited(p, f.sources.length).map((x) => x.text).join('')).join('\n\n');
+  const detail = (f: Finding) => {
+    const text = f.body.join('\n\n');
+    return findingText(f, text);
+  };
   const origin = (f: Finding) => (
     f.origin === 'ai' ? AI_LABEL : f.origin === 'chat' ? 'From conversation' : personOrigin(f)
   );

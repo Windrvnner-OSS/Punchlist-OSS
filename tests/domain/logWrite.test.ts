@@ -364,3 +364,31 @@ it('names the lost control even if a different control still reads back', () => 
   expect(refusal).toContain('aU+000DbU+000Bc');
   expect(refusal).not.toMatch(/[\r\u000b]/);
 });
+
+it('writes generated answers without markers and uses those same words as the baseline', () => {
+  const provenance = {
+    origin: 'ai' as const,
+    sources: [{ doc: 'Agreement', docId: 'agreement', loc: 'p. 1' }],
+    actor: '',
+    at: '2026-01-01',
+  };
+  const question = q(2, table.rows[1][1], { response: 'See [2], [2019], and $[250]. [^1]', provenance });
+  const plan = logWrite(table, map, [question]);
+  expect(plan.steps).toContainEqual({ kind: 'cell', row: 4, col: 3, value: 'See [2], [2019], and $[250].' });
+  expect(plan.sent.q2.response).toBe('See [2], [2019], and $[250].');
+  const updated = { ...table, rows: table.rows.map((row, index) =>
+    index === 1 ? [row[0], row[1], 'See [2], [2019], and $[250].', row[3]] : row) };
+  const repeat = logWrite(updated, map, [question], new Map(Object.entries(plan.sent)));
+  expect(repeat.steps).toEqual([]);
+  expect(repeat.taken).toEqual({});
+
+});
+
+it.each([undefined, 'ai', 'human'] as const)('writes a response with no sources verbatim (%s)', (origin) => {
+  const response = 'Lender text [^1] [^absent]';
+  const provenance = origin && { origin, sources: [], actor: '', at: '2026-01-01' };
+  const question = q(2, table.rows[1][1], { response, provenance });
+  const plan = logWrite(table, map, [question]);
+  expect(plan.steps).toContainEqual({ kind: 'cell', row: 4, col: 3, value: response });
+  expect(plan.sent.q2.response).toBe(response);
+});

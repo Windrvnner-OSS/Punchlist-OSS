@@ -1,10 +1,10 @@
 // The issues-list sort call's prompt, by level of detail (#1162, #1026): what it shows of the findings and the points.
 import { foldWhitespace, oneLine } from '../domain/whitespace';
-import { issuesListPrompt, withoutMarks } from './fencedPrompts';
+import { issuesListPrompt } from './fencedPrompts';
 
 /** a finding as an issues-list call shows it in full: its title, then its words */
 export const findingWithText = (f: { title: string; text?: string }) =>
-  `${foldWhitespace(f.title)}${f.text ? `: ${oneLine(withoutMarks(f.text))}` : ''}`;
+  `${foldWhitespace(f.title)}${f.text ? `: ${oneLine(f.text)}` : ''}`;
 /** a point's first twelve words, for a point not asked about in a call */
 const openingWords = (t: string) => {
   const words = t.split(' ');

@@ -14,6 +14,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import {
   CreateQuestion, DeleteQuestion, RestoreQuestion, SetResponse, SetQuestionStatus,
 } from '../../src/app/commands/questions';
+import { loggedResponse, prepareImport, questionsSheet, suggestMapping } from '../../src/domain/importExport';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { AcceptDraft, RequestDraft } from '../../src/app/commands/drafts';
 import type { AiService, Repository } from '../../src/ports';
@@ -24,8 +25,8 @@ const setup: typeof kitSetup = (script, recs, more = {}) =>
 
 const wording = 'Which lock-up ratio applies from financial close under the credit agreement?';
 const savedResponse = [
-  'The ratio is set in Schedule [1] of the facility agreement.',
-  'See also Annex [1] of the report.',
+  'The ratio is set in Schedule [^1] of the facility agreement.',
+  'See also Annex [^1] of the report.',
 ].join('\n\n');
 const documentText = 'The credit agreement prescribes a 1.35x ratio.';
 const agreement = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
@@ -46,7 +47,7 @@ function draftStore(repo: Repository, ai: AiService) {
   });
 }
 
-async function mixedDraft(earlierResponse = savedResponse, documentAnswer = `${documentText} [1]`) {
+async function mixedDraft(earlierResponse = savedResponse, documentAnswer = `${documentText} [^1]`) {
   const backend = setup((call) => {
     if (!call.prompt.includes('Draft a response to this question')) return {};
     // the earlier response that was drafted by AI (question 2's accepted draft); the model sees only question ids
@@ -108,7 +109,7 @@ async function checkReuse(world: Awaited<ReturnType<typeof mixedDraft>>, expecte
   const { backend, third, draft } = world;
   const repeatedDraft = await draft(third);
   expect(repeatedDraft?.text).toContain(`${expected}\n\n${documentText}`);
-  expect(repeatedDraft?.text.match(/\[1\]/g)).toHaveLength(2);
+  expect(repeatedDraft?.text.match(/\[\^1\]/g)).toHaveLength(2);
   expect(repeatedDraft?.sources).toEqual([]);
   const lastPrompt = backend.calls.filter((call) => call.prompt.includes('Draft a response to this question')).at(-1);
   const reusedDraft = (line: string) => line.startsWith('Response (drafted by AI');
@@ -122,19 +123,53 @@ it('keeps brackets from a reused response when an accepted draft cites the same 
   await checkReuse(world);
 });
 
+it('exports the quoted response and removes only the draft’s own marker', async () => {
+  const world = await mixedDraft();
+  await world.accept();
+  const saved = world.store.get().questions[world.second.questionId];
+  const [headings, row] = questionsSheet([saved]);
+  expect(row[headings.indexOf('Response')]).toBe(
+    `As answered to [firm name] (Q1): ${savedResponse}\n\n${documentText}`,
+  );
+});
+
+it('reimports a sourced draft from its own exported row without changing the response or provenance', async () => {
+  const { accept, second, store } = await mixedDraft();
+  await accept();
+  const before = store.get().questions[second.questionId];
+  const [headings, row] = questionsSheet([before]);
+  const { rows } = prepareImport([row.map(String)], suggestMapping(headings.map(String)));
+  val(await store.dispatch(ImportQuestions, { dealId, rows }));
+  const after = store.get().questions[second.questionId];
+  expect(after.response).toBe(before.response);
+  expect(after.provenance).toEqual(before.provenance);
+  val(await store.dispatch(SetResponse, { ...second, response: loggedResponse(before) }));
+  expect(store.get().questions[second.questionId]).toEqual(after);
+});
+
+it('refuses a draft edit that names a source the draft does not have', async () => {
+  const { accept, second, store } = await mixedDraft();
+  await accept();
+  const before = store.get().questions[second.questionId];
+  const response = before.response.replace(`${documentText} [^1]`, `${documentText} [^3]`);
+  const result = await store.dispatch(SetResponse, { ...second, response });
+  expect(result).toMatchObject({ ok: false, error: { message: 'Marker [^3] names no source.' } });
+  expect(store.get().questions[second.questionId]).toEqual(before);
+});
+
 it('removes an absence annotation when a draft becomes the saved response', async () => {
-  const world = await mixedDraft(savedResponse, `${documentText} [1] The reset date is unknown. [absent]`);
+  const world = await mixedDraft(savedResponse, `${documentText} [^1] The reset date is unknown. [^absent]`);
   await world.accept();
   expect(world.store.get().questions[world.second.questionId].response)
-    .toBe(`As answered to [firm name] (Q1): ${savedResponse}\n\n${documentText} [1] The reset date is unknown.`);
+    .toBe(`As answered to [firm name] (Q1): ${savedResponse}\n\n${documentText} [^1] The reset date is unknown.`);
 });
 
 it('keeps literal absence brackets in the earlier response quoted in an accepted draft', async () => {
-  const earlierResponse = savedResponse + ' Schedule [absent] is the placeholder.';
-  const world = await mixedDraft(earlierResponse, `${documentText} [1] The reset date is unknown. [absent]`);
+  const earlierResponse = savedResponse + ' Schedule [^absent] is the placeholder.';
+  const world = await mixedDraft(earlierResponse, `${documentText} [^1] The reset date is unknown. [^absent]`);
   await world.accept();
   expect(world.store.get().questions[world.second.questionId].response)
-    .toBe(`As answered to [firm name] (Q1): ${earlierResponse}\n\n${documentText} [1] The reset date is unknown.`);
+    .toBe(`As answered to [firm name] (Q1): ${earlierResponse}\n\n${documentText} [^1] The reset date is unknown.`);
 });
 
 it.each(['response edit', 'merge import'])('keeps quoted brackets after a whitespace-only %s (#287)', async (path) => {
@@ -142,8 +177,10 @@ it.each(['response edit', 'merge import'])('keeps quoted brackets after a whites
   const { store, second, accept } = world;
   await accept();
   const previous = store.get().questions[second.questionId];
-  const extraLines = `Annex${'\n'.repeat(40)}[1]`;
-  const response = previous.response.replace('Annex [1]', extraLines).replace('ratio. [1]', 'ratio.\t[1]');
+  const extraLines = `Annex${'\n'.repeat(40)}[^1]`;
+  const response = path === 'response edit'
+    ? previous.response.replace('Annex [^1]', extraLines).replace('ratio. [^1]', 'ratio.\t[^1]')
+    : loggedResponse(previous).replace('Annex [^1]', extraLines);
   if (path === 'response edit') {
     val(await store.dispatch(SetResponse, { ...second, response }));
   } else {
@@ -154,9 +191,9 @@ it.each(['response edit', 'merge import'])('keeps quoted brackets after a whites
     val(await store.dispatch(ImportQuestions, { dealId, rows: [row] }));
   }
   const saved = store.get().questions[second.questionId];
-  expect(saved.response).toBe(response);
+  expect(saved.response).toBe(path === 'response edit' ? response : previous.response);
   expect(saved.provenance).toEqual(previous.provenance);
-  await checkReuse(world, savedResponse.replace('Annex [1]', extraLines));
+  await checkReuse(world, path === 'response edit' ? savedResponse.replace('Annex [^1]', extraLines) : savedResponse);
 });
 
 it('protects mixed drafts and their saved and deleted versions from writes by schema 1 (#287)', async () => {
@@ -179,7 +216,7 @@ it('protects mixed drafts and their saved and deleted versions from writes by sc
 });
 
 it('keeps schema 1 when none of the quoted brackets shares a citation number', async () => {
-  const { backend, second, accept } = await mixedDraft(savedResponse.replaceAll('[1]', '[14]'));
+  const { backend, second, accept } = await mixedDraft(savedResponse.replaceAll('[^1]', '[14]'));
   expect(val(await backend.repo.get('question', second.questionId))?.envelope.schema).toBe(1);
   await accept();
   expect(val(await backend.repo.get('question', second.questionId))?.envelope.schema).toBe(1);

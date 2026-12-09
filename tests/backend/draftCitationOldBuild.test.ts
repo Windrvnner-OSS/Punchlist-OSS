@@ -31,7 +31,7 @@ const mixed = {
   n: 1,
   text: 'Which lock-up ratio applies from financial close?',
   status: 'answered',
-  response: 'The ratio is set in Schedule [1] of the facility agreement.\n\nThe agreement prescribes 1.35x. [1]',
+  response: 'The ratio is set in Schedule [^1] of the facility agreement.\n\nThe agreement prescribes 1.35x. [^1]',
   provenance: { origin: 'ai', sources: [source], actor: 'pc', at: stamp },
 };
 const regular = portfolioQuestions().map((text, index) => ({

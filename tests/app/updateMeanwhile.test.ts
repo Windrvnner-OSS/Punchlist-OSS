@@ -51,7 +51,8 @@ async function world(reply: { body: string[]; sources: Source[] }) {
   });
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
-  for (let i = 0; i < FINDINGS; i++) await store.dispatch(CreateFinding, { dealId, title: `Finding ${i}`, workstream: 'Legal', body: [`Detail of finding ${i}. [1]`], sources: [EPC], origin: 'chat' }, { quiet: true });
+  for (let i = 0; i < FINDINGS; i++) await store.dispatch(CreateFinding, { dealId, title: `Finding ${i}`,
+    workstream: 'Legal', body: [`Detail of finding ${i}. [^1]`], sources: [EPC], origin: 'chat' }, { quiet: true });
   const findingId = Object.values(store.get().findings).find((f) => f.title === `Finding ${FINDINGS >> 1}`)!.id;
   // the Q&A log comes in as one import; the two questions asked about the finding are added by hand
   const questions = dealList().items.slice(0, QUESTIONS - 2);
@@ -88,8 +89,9 @@ const ARRIVED = 'Covenant notice.pdf arrived';
 const AM3 = { doc: 'EPC amendment 3.pdf', loc: 'p. 2', docId: 'doc_am3' };
 const AM4 = { doc: 'EPC amendment 4.pdf', loc: 'p. 1', docId: 'doc_am4' };
 /** a reply that cites amendment 3 */
-const CITES_AM3 = { body: ['Amendment 3 lifts the cap. [1]'], sources: [AM3] };
-const NEW = { body: ['The liability cap is 20% of the contract price. [1]'], sources: [{ doc: 'EPC contract.pdf', loc: 'p. 82', docId: 'doc_epc' }] };
+const CITES_AM3 = { body: ['Amendment 3 lifts the cap. [^1]'], sources: [AM3] };
+const NEW = { body: ['The liability cap is 20% of the contract price. [^1]'], sources: [{ doc: 'EPC contract.pdf',
+  loc: 'p. 82', docId: 'doc_epc' }] };
 
 describe('Update from documents while a person works on the finding', () => {
   it('keeps the same warning when another check marked the finding while the reply was pending (#326)', async () => {
@@ -128,7 +130,7 @@ describe('Update from documents while a person works on the finding', () => {
     expect(w.f()).toMatchObject({ updated: true, updatedWhy: 'EPC amendment 3.pdf attached' });
     // Undo of the update gives up only the new words: the source and the mark stay
     expect((await w.store.undo(w.last('ApplyReassessment').id)).ok).toBe(true);
-    expect(w.f().body).toEqual([`Detail of finding ${FINDINGS >> 1}. [1]`]);
+    expect(w.f().body).toEqual([`Detail of finding ${FINDINGS >> 1}. [^1]`]);
     expect(w.f().sources.map((x) => x.doc)).toEqual(['EPC contract.pdf', 'EPC amendment 3.pdf']); expect(w.f().updated).toBe(true);
   }, 120000);
 
@@ -139,7 +141,9 @@ describe('Update from documents while a person works on the finding', () => {
     expect(w.f().sources.map((x) => x.doc)).toEqual(['EPC contract.pdf', 'EPC amendment 3.pdf']);
     expect(w.f()).toMatchObject({ updated: true, updatedWhy: 'EPC amendment 3.pdf attached' });
     // the reply read the added document after all and cites it: it is not listed a second time
-    const both = await world({ body: ['Amendment 3 lifts the cap. [1]'], sources: [{ doc: 'EPC amendment 3.pdf', loc: 'p. 2', docId: 'doc_am3' }] }); const { done: d2 } = await both.press();
+    const both = await world({ body: ['Amendment 3 lifts the cap. [^1]'], sources: [{ doc: 'EPC amendment 3.pdf',
+      loc: 'p. 2', docId: 'doc_am3' }] });
+    const { done: d2 } = await both.press();
     await both.store.dispatch(AttachDocumentToFinding, { dealId: both.dealId, findingId: both.findingId, doc: 'EPC amendment 3.pdf', docId: 'doc_am3' });
     both.answer(); await d2;
     expect(both.f().sources).toEqual([{ doc: 'EPC amendment 3.pdf', loc: 'p. 2', docId: 'doc_am3' }]);
@@ -217,7 +221,7 @@ describe('Update from documents while a person works on the finding', () => {
     expect(w.f()).toEqual(closed);                                                // the closed finding is exactly as the person left it
     expect(w.store.get().ui.toasts.at(-1)!.text).toMatch(/^Not updated: the finding was closed meanwhile$/);
     expect((await w.store.undo(close.id)).ok).toBe(true);
-    expect(w.f()).toMatchObject({ status: 'open', note: '', body: [`Detail of finding ${FINDINGS >> 1}. [1]`] });
+    expect(w.f()).toMatchObject({ status: 'open', note: '', body: [`Detail of finding ${FINDINGS >> 1}. [^1]`] });
   }, 120000);
 
   it('says so when it replaced nothing because the words were changed while it ran, rather than ending without a word', async () => {

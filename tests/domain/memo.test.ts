@@ -45,23 +45,26 @@ describe('the deal memo’s content', () => {
     // Report.pdf and Report.docx show the same label (extension dropped) but are two documents
     const same = (docId: string, doc: string) => ({ doc, docId, loc: 'p. 2' });
     const both = [same('doc_pdf', 'Report.pdf'), same('doc_docx', 'Report.docx')];
-    const a = finding('A', { body: ['One. [1] Two. [2]'], sources: both });
-    const b = finding('B', { body: ['Again. [1]'], sources: [same('doc_pdf', 'Report.pdf')] });
+    const a = finding('A', { body: ['One. [^1] Two. [^2]'], sources: both });
+    const b = finding('B', { body: ['Again. [^1]'], sources: [same('doc_pdf', 'Report.pdf')] });
     const m = memoContent(input({ findings: [a, b], ratings: { [a.id]: 'High', [b.id]: 'Medium' } }));
     expect(m.refs).toEqual(['Report, p. 2', 'Report, p. 2']);
     expect(m.risks[0].paras[0].map((p) => p.refs)).toEqual([[1], [], [2]]);
     expect(m.risks[1].paras[0].map((p) => p.refs)).toEqual([[1]]);
     // at deal scale: 150 documents with one label are 150 footnotes, each cited once more by a second finding
     const sources = Array.from({ length: 150 }, (_, k) => same(`doc_${k}`, 'Report.pdf'));
-    const many = finding('Many', { body: [sources.map((_, k) => `Point ${k}. [${k + 1}]`).join(' ')], sources });
-    const again = finding('Again', { body: [sources.map((_, k) => `Point ${k}. [${k + 1}]`).join(' ')], sources });
+    const many = finding('Many', { body: [sources.map((_, k) => `Point ${k}. [^${k + 1}]`).join(' ')], sources });
+    const again = finding('Again', { body: [sources.map((_, k) => `Point ${k}. [^${k + 1}]`).join(' ')], sources });
     const scaled = memoContent(input({ findings: [many, again], ratings: { [many.id]: 'High', [again.id]: 'High' } }));
     expect(scaled.refs).toHaveLength(150);
   });
 
   it('numbers references once each, in the order first cited, without file extensions or citation markers', () => {
-    const a = finding('A', { body: ['The advisor supports a lower figure. [1] The base case uses the higher one. [2]', 'Second paragraph is left out. [1]'], sources: [{ doc: 'Technical advisor report.pdf', docId: 'doc_1', loc: 'p. 41' }, { doc: 'Financial model.xlsx', docId: 'doc_2', loc: 'Revenue!D14' }] });
-    const b = finding('B', { body: ['Same report again. [1]'], sources: [{ doc: 'Technical advisor report.pdf', docId: 'doc_1', loc: 'p. 41' }] });
+    const a = finding('A', { body: ['The advisor supports a lower figure. [^1] The base case uses the higher one. [^2]',
+      'Second paragraph is left out. [^1]'], sources: [{ doc: 'Technical advisor report.pdf', docId: 'doc_1',
+      loc: 'p. 41' }, { doc: 'Financial model.xlsx', docId: 'doc_2', loc: 'Revenue!D14' }] });
+    const b = finding('B', { body: ['Same report again. [^1]'], sources: [{ doc: 'Technical advisor report.pdf',
+      docId: 'doc_1', loc: 'p. 41' }] });
     const m = memoContent(input({ findings: [a, b], ratings: { [a.id]: 'High', [b.id]: 'Medium' } }));
     expect(m.refs).toEqual(['Technical advisor report, p. 41', 'Financial model, Revenue!D14']);
     expect(m.risks[0].paras).toEqual([[{ text: 'The advisor supports a lower figure.', refs: [1] }, { text: ' ', refs: [] }, { text: 'The base case uses the higher one.', refs: [2] }]]);
@@ -184,13 +187,16 @@ describe('the deal memo’s content', () => {
 
   it('makes one risk of the findings the model grouped, rated as its most severe and aged as its oldest, written up in its own paragraphs', () => {
     const at = (d: string) => `2026-11-${d}T09:00:00.000Z`;
-    const a = finding('Yield above the advisor’s', { raisedAt: at('05'), workstream: 'Technical', body: ['Own words. [1]'], sources: [{ doc: 'Technical advisor report.pdf', docId: 'doc_1', loc: 'p. 41' }] });
+    const a = finding('Yield above the advisor’s', { raisedAt: at('05'), workstream: 'Technical',
+      body: ['Own words. [^1]'], sources: [{ doc: 'Technical advisor report.pdf', docId: 'doc_1', loc: 'p. 41' }] });
     const b = finding('No P90 case', { raisedAt: at('02'), workstream: 'Financial' }); const c = finding('Lock-up differs', { raisedAt: at('01'), workstream: 'Legal' });
     const d = finding('Notice address', { workstream: 'Legal' }); const closed = finding('Closed', { status: 'closed' });
     const ratings = { [a.id]: 'Medium', [b.id]: 'High', [c.id]: 'Medium', [d.id]: 'Low' } as Record<string, Rating>;
     const qs = [question(4, { linkedFinding: a.id, received: '2026-11-10' }), question(7, { linkedFinding: b.id, status: 'answered', response: 'Being run.', responded: '2026-11-12' })];
     const sources = [{ doc: 'Financial model.xlsx', docId: 'doc_2', loc: 'Inputs!F22' }, { doc: 'Technical advisor report.pdf', docId: 'doc_1', loc: 'p. 41' }];
-    const groups = [{ title: '  Debt is sized on a yield the advisor does not support ', findings: [a.id, b.id, closed.id, 'f_gone'], body: ['The base case uses 2,085. [1] The advisor supports 2,010. [2]', 'The model has no P90 case. [1]'], sources }, { title: 'Again', findings: [a.id] }];
+    const groups = [{ title: '  Debt is sized on a yield the advisor does not support ', findings: [a.id, b.id,
+      closed.id, 'f_gone'], body: ['The base case uses 2,085. [^1] The advisor supports 2,010. [^2]',
+      'The model has no P90 case. [^1]'], sources }, { title: 'Again', findings: [a.id] }];
     const m = memoContent(input({ findings: [a, b, c, d, closed], questions: qs, ratings, groups, keyRisks: 2 }));
     const debt = '  Debt is sized on a yield the advisor does not support ';
     const risks = m.risks.map((r) => [r.rating, r.title, r.workstream]);
@@ -209,7 +215,9 @@ describe('the deal memo’s content', () => {
 
   it('keeps a smaller risk to a sentence or two, each of its findings in turn', () => {
     const src = [{ doc: 'a.pdf', docId: 'doc_1', loc: 'p. 1' }];
-    const a = finding('A', { body: ['First fact. [1] Second fact. [1] Third fact that is left out. [1]'], sources: src }); const b = finding('B', { body: ['Other. [1]'], sources: src });
+    const a = finding('A', { body: ['First fact. [^1] Second fact. [^1] Third fact that is left out. [^1]'],
+      sources: src });
+    const b = finding('B', { body: ['Other. [^1]'], sources: src });
     const m = memoContent(input({ findings: [a, b], ratings: { [a.id]: 'Low', [b.id]: 'Low' }, groups: [{ title: 'Both', findings: [a.id, b.id] }] }));
     expect(m.minor).toHaveLength(1); expect(m.minor[0].detail.map((x) => x.text).join('')).toBe('First fact. Second fact.');
     const one = memoContent(input({ findings: [b, a], ratings: { [a.id]: 'Low', [b.id]: 'Low' }, groups: [{ title: 'Both', findings: [b.id, a.id] }] }));
@@ -217,7 +225,8 @@ describe('the deal memo’s content', () => {
   });
 
   it('writes nothing that advises', () => {
-    const f = finding('F', { body: ['Fact. [1]'], sources: [{ doc: 'x.pdf', docId: 'doc_3', loc: 'p. 1' }], next: 'You should renegotiate.' });
+    const f = finding('F', { body: ['Fact. [^1]'], sources: [{ doc: 'x.pdf', docId: 'doc_3', loc: 'p. 1' }],
+      next: 'You should renegotiate.' });
     const text = JSON.stringify(memoContent(input({ findings: [f], ratings: { [f.id]: 'Medium' }, checklist: [{ text: 'a', list: 'General', kind: 'gap' }] })));
     expect(text).not.toMatch(/\b(should|recommend|suggest|advise|consider|next step|mitigant)\b/i);
   });

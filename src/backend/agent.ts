@@ -402,7 +402,7 @@ class Answering {
   private async unfinished(ending: AnswerEnding, notes: string): Promise<Result<Answered>> {
     if (this.kit.requireSearchAnswer) return notRead('The search ended without an answer.');
     const numbers = await this.run.questionNumbers([notes]);
-    const result = this.finishAnswer({ text: '', sources: [] }, '', undefined, numbers, '', ending);
+    const result = this.finishAnswer({ text: '', sources: [], invalid: [] }, '', undefined, numbers, '', ending);
     if (result.ok && notes) result.value.notes = questionsForIds(notes, numbers);
     return result;
   }
@@ -430,7 +430,7 @@ class Answering {
     const earlier = this.answerBeforeCorrection;
     if (earlier && !keepsPlaces(earlier.fitted, places)) return earlier.finish();
     if (!ending && !earlier && run.opened.length) {
-      const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
+      const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced, fitted.invalid);
       if (problem) {
         this.answerBeforeCorrection = { fitted: places, finish: async () => finish(await fit()) };
         if (notes) run.notes = notes;

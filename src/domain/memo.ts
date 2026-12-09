@@ -10,7 +10,7 @@
  */
 import type { Deal, Finding, Question, Source } from './model';
 import { byName, byWorkstream, workstreamGrouper } from './order';
-import { splitCited } from './cite';
+import { splitCited, stripsMarkers } from './cite';
 import { num, plural } from './counts';
 
 export type Rating = 'High' | 'Medium' | 'Low';
@@ -60,7 +60,7 @@ export interface MemoInput {
 
 /**
  * A risk as the model grouped it: the open findings it brings together, by id, and for a key risk its write-up, paragraphs
- * with [n] markers into `sources`. A finding in no group is a risk on its own; one named twice counts in the first.
+ * with [^n] markers into `sources`. A finding in no group is a risk on its own; one named twice counts in the first.
  */
 export interface RiskGroup { title: string; findings: string[]; body?: string[]; sources?: Source[] }
 /** a group put right against the open findings: its rating is its most severe finding's, its age its oldest finding's */
@@ -227,7 +227,12 @@ function questionCounts(open: Question[], today: string): string {
 export function memoContent(i: MemoInput): Memo {
   const open = i.findings.filter((f) => f.status === 'open');
   const { refs, refOf } = footnoteNumbering();
-  const cited = (text: string, sources: Source[]) => splitCited(text, sources.length).map((p) => ({ text: p.text, refs: p.refs.map((r) => refOf(sources[r - 1])) }));
+  const cited = (text: string, sources: Source[], origin: string) => {
+    if (!stripsMarkers(origin, sources.length)) return text ? [{ text, refs: [] }] : [];
+    return splitCited(text, sources.length).map((part) => ({
+      text: part.text, refs: part.refs.map((ref) => refOf(sources[ref - 1])),
+    }));
+  };
   const byId = new Map(open.map((f) => [f.id, f]));
   const openQs = i.questions.filter((q) => q.status === 'open');
   const head = workstreamGrouper([...open, ...openQs].map((record) => record.workstream));
@@ -235,14 +240,14 @@ export function memoContent(i: MemoInput): Memo {
     [...new Set(g.findings.map((id) => head(byId.get(id)!.workstream)))].sort(byWorkstream).join(', ')
   );
   // a finding's own words: its first paragraph, as written
-  const own = (f: Finding) => cited(f.body.find((p) => p.trim()) ?? '', f.sources);
+  const own = (f: Finding) => cited(f.body.find((p) => p.trim()) ?? '', f.sources, f.origin);
   const grouped = riskGroups(open, i.ratings, i.groups);
   const { key, rest } = keyRisksOf(grouped, i.keyRisks);
   const risks: MemoRisk[] = key.map((g) => {
     const fs = g.findings.map((id) => byId.get(id)!); const sources = g.sources ?? [];
     // the model's write-up when there is one; else each finding's own first paragraph, as before
     const written = (g.body ?? []).filter((p) => p.trim());
-    const paras = written.length ? written.map((p) => cited(p, sources)) : fs.map(own).filter((p) => p.length);
+    const paras = written.length ? written.map((p) => cited(p, sources, 'ai')) : fs.map(own).filter((p) => p.length);
     return { rating: g.rating!, title: g.title, workstream: workstreams(g), paras, open: stillOpen(g.findings, i.questions, i.today) };
   });
   // a smaller risk of several findings reads each one's opening in turn, held to the same length

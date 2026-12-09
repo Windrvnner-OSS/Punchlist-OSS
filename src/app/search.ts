@@ -1,3 +1,4 @@
+import { loggedResponse } from '../domain/importExport';
 /**
  * Search across the person's own deals: deals, findings, checklist items, the documents findings cite, and
  * questions. The search actions load unvisited deals' records first.
@@ -5,7 +6,7 @@
 import type { Store } from './store';
 import type { TwinFocus } from './dealLabel';
 import { type State, dealQuestions, dealFindings, dealTwinLabels, myDeals } from './state';
-import { findingTextWithoutNumericMarkers } from '../domain/cite';
+import { findingText } from '../domain/cite';
 import { docKey, type Deal, type Finding, type Question } from '../domain/model';
 import { wordStartSearch } from '../domain/words';
 import { comparisonKey } from '../domain/names';
@@ -90,7 +91,7 @@ type TextMatches = (text: string) => boolean;
 
 /** Match within each field, including the displayed question number (#1889). */
 function questionHits(questions: Question[], matches: TextMatches, inDeal: InDeal): Hit[] {
-  return questions.filter((q) => [q.text, `q${q.n}`, q.response].some(matches)).map((q) => ({
+  return questions.filter((q) => [q.text, `q${q.n}`, loggedResponse(q)].some(matches)).map((q) => ({
     key: q.id, kind: 'question', title: q.text || `Q${q.n}`, ...inDeal(`Q${q.n}`),
   }));
 }
@@ -99,7 +100,7 @@ function findingHits(findings: Finding[], matches: TextMatches, inDeal: InDeal):
   const hits: Hit[] = [];
   for (const finding of findings) {
     if ([finding.title, finding.workstream].some(matches)
-      || finding.body.some((paragraph) => matches(findingTextWithoutNumericMarkers([paragraph])))) {
+      || finding.body.some((paragraph) => matches(findingText(finding, paragraph)))) {
       hits.push({ key: finding.id, kind: 'finding', title: finding.title, ...inDeal() });
     }
     const seen = new Set<string>();

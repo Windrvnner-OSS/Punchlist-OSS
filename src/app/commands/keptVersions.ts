@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { define, type Upsert, type Remove } from '../command';
 import { DealId, Question, Finding, Tombstone } from '../../domain/model';
 import { snapshotTitle } from '../../domain/tombstoneTitle';
-import { sameWords } from '../../domain/importExport';
+import { loggedResponse, sameWords } from '../../domain/importExport';
 import { contentMark, sameContent } from '../../domain/versions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import type { State } from '../state';
@@ -80,7 +80,7 @@ export function displacedResponses(
 ): Upsert[] {
   return before.flatMap((previous) => {
     const next = after.get(previous.id)!;
-    if (!previous.response.trim() || sameWords(previous.response, next.response)) return [];
+    if (!previous.response.trim() || sameWords(loggedResponse(previous), loggedResponse(next))) return [];
     const aside = keepDisplacedQuestion(previous, next, actor, state.tombstones);
     // An entry already in Deleted was not created by this import and does not belong to its Undo.
     return aside.upserts.filter(({ record }) => !state.tombstones[record.id])

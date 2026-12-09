@@ -52,7 +52,8 @@ describe('findings', () => {
   it('a detail a person rewrites is their own words, not cited by every source', async () => {
     const { store } = make(); const dealId = await deal(store);
     const sources = [{ doc: 'Technical advisor report.pdf', loc: 'p. 41', docId: 'doc_ta' }];
-    await store.dispatch(CreateFinding, { dealId, title: 'Availability is optimistic', workstream: 'Technical', body: ['The advisor assumes 98%. [1]'], sources, origin: 'chat' });
+    await store.dispatch(CreateFinding, { dealId, title: 'Availability is optimistic', workstream: 'Technical',
+      body: ['The advisor assumes 98%. [^1]'], sources, origin: 'chat' });
     const f = dealFindings(store.get(), dealId)[0]; expect(f.ownWords).toBeUndefined();
     await store.dispatch(EditFinding, { dealId, findingId: f.id, title: f.title, workstream: f.workstream,
       body: ['The advisor assumes 98%. I think that is too high.'] });
@@ -329,10 +330,25 @@ describe('findings', () => {
   });
 });
 
-it('hides absence markers from the previous version of a finding', () => {
+it('leaves historical markers literal when the finding is unavailable', () => {
   const history = findingHistory({ audit: { finding: [{
     opId: 'change', recordId: 'finding', dealId: 'deal', at: clock.now(), actor: 'reviewer', kind: 'reassessed',
-    from: ['Date unknown. [absent] Rate agreed. [1]'], to: ['Date agreed. [1]'],
+    from: ['Date unknown. [^absent] Rate agreed. [^1]'], to: ['Date agreed. [^1]'],
   }] } }, 'finding');
-  expect(history.previous?.text).toBe('Date unknown. Rate agreed.');
+  expect(history.previous?.text).toBe('Date unknown. [^absent] Rate agreed. [^1]');
+});
+
+it('refuses an invalid citation on a sourced finding edit without changing the saved body', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const body = ['See [2], [2019] and $[250]. [^1]'];
+  const title = 'Terms';
+  const workstream = 'Legal';
+  const sources = [{ doc: 'Report.pdf', docId: 'report', loc: 'p. 1' }];
+  expect((await store.dispatch(CreateFinding, { dealId, title, workstream, body, sources, origin: 'chat' })).ok)
+    .toBe(true);
+  const findingId = dealFindings(store.get(), dealId)[0].id;
+  const edit = await store.dispatch(EditFinding, { dealId, findingId, title, workstream, body: ['New text. [^3]'] });
+  expect(edit).toMatchObject({ ok: false, error: { message: 'Marker [^3] names no source.' } });
+  expect(store.get().findings[findingId].body).toEqual(body);
 });
