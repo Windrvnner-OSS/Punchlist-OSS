@@ -1123,6 +1123,19 @@ describe('a kept conversation', () => {
     expect(told).toMatch(fenced('Lock-up first.'));
   });
 
+  it.each(['documents', 'brief'] as const)('shows a spend cap from the chat’s %s tool', async (tool) => {
+    const message = 'Spend limit reached. Resets at 00:00 UTC.';
+    const quota = Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' });
+    const turn = () => tool === 'brief' ? { tool: 'brief' } : searchFor('ratio');
+    const s = setup(() => { throw quota; }, undefined, { talks: true, turn, toolCalls: 'native' });
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
+    expect(await s.ai.answer(ask('Catch me up on the lock-up ratio'))).toMatchObject({
+      error: { kind: 'unreachable', reason: 'quota', message, cause: expect.stringContaining(message) },
+    });
+    expect(s.turns).toHaveLength(1);
+  });
+
   const modes = ['inline', 'hybrid', 'native'] as const;
   it.each(modes)('%s: an offer the answer makes is passed on as given (#1054)', async (toolCalls) => {
     const offer = { action: 'open page', deal: 'Kestrel', page: 'qa' };
@@ -1212,6 +1225,26 @@ describe('a kept conversation', () => {
     const waits: number[] = [];
     const s = setup(reader, undefined, { talks: true, retry: { sleep: async (ms) => { waits.push(ms); } }, turn: (c, n) => { if (n >= 2) throw Object.assign(new Error('said 500: internal'), { status: 500 }); return twoTurns(c); } });
     expect((await s.ai.answer(ask('What is the lock-up?'))).ok).toBe(false); expect(waits).toEqual([2000, 4000]);
+  });
+
+  it.each([402, 429, 500])('keeps native tool mode when a spend cap arrives with status %d', async (status) => {
+    const message = 'Spend limit reached. Resets at 00:00 UTC.';
+    const s = setup(reader, undefined, { talks: true, toolCalls: 'native', turn: twoTurns });
+    let capped = true;
+    const converse = s.svc.converse.bind(s.svc);
+    s.svc.converse = async (input, report) => {
+      if (input.results?.length && capped) {
+        throw Object.assign(new Error(message), { code: 'unreachable', reason: 'quota', status });
+      }
+      return converse(input, report);
+    };
+    const seen = spied(s);
+    const refused = await s.ai.answer(ask('What is the lock-up?'));
+    expect(refused).toMatchObject({ error: { kind: 'unreachable', reason: 'quota', message } });
+    expect(seen.map((input) => !!input.results)).toEqual([false, true]);
+    capped = false;
+    expect(val(await s.ai.answer(ask('What is the lock-up?'))).text).toBe(ratioAnswer);
+    expect(seen.slice(2).map((input) => !!input.results)).toEqual([false, true]);
   });
 
   it('one 500 on a turn of tool results moves only that answer to hybrid; the model stays native until it happens again', async () => {
@@ -1705,6 +1738,15 @@ describe('deal memo model replies', () => {
   ];
   const citedRiskReply = (call: Call, paragraphs: string[]) => ({
     paragraphs, sources: [quoted({ doc: tag(call, FA), page: 14 }), quoted({ doc: tag(call, TS), page: 3 })],
+  });
+
+  it('stops the memo when a risk write-up hits a spend cap', async () => {
+    const message = 'Spend limit reached. Resets at 00:00 UTC.';
+    const quota = Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' });
+    const s = await setupMemoReplies([distributionRisk], () => { throw quota; });
+    expect(await s.ai.memo!('d1')).toMatchObject({
+      error: { kind: 'unreachable', reason: 'quota', message, cause: expect.stringContaining(message) },
+    });
   });
 
   it.each(overlong)('retries and escalates a deal memo key risk write-up with $name', async ({ paragraphs }) => {

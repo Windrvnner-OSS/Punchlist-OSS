@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect } from 'vitest';
 // @ts-expect-error The production CLI builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
+import { processRunning } from '../../src/backend/processIdentity';
 import { noted } from '../../src/ports/errorNotes';
 
 type Provider = 'claude' | 'bedrock' | 'vertex' | 'chatgpt';
@@ -89,13 +90,7 @@ async function endHost(pid: number) {
     noted(error, 'the host has already stopped');
     return;
   }
-  for (let waited = 0; waited < 10_000; waited += 50) {
-    try {
-      process.kill(pid, 0);
-    } catch (error) {
-      noted(error, 'the host has now stopped');
-      return;
-    }
+  for (let waited = 0; waited < 10_000 && processRunning(pid); waited += 50) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }

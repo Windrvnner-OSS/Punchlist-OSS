@@ -238,9 +238,13 @@ The duplicate check (`sameMeaning`) cuts a call the service refuses as too long 
 pairs once: the pairs inside the items brought in, and the pairs between them and the items shown beside them, which a
 call asks for alone (`splitCompare` in `src/backend/sameSplit.ts`). A call showing as many tokens as one already
 refused is cut without being sent. A pair too long even alone leaves its item listed as missed, to be asked about again.
-Every model call goes through one retry policy (`src/backend/retry.ts`): two more
-tries, with a doubling wait, for an empty reply, for a reply its caller cannot use (one naming a question id it was
-not shown), or for a failure that resending can fix (that is, not unreachable, cut off, too long, or a 4xx error).
+Every model call goes through the outer quiet retry policy (`src/backend/retry.ts`). It asks twice more by default
+for empty or unusable replies and for failures that resending can fix. A successful HTTP reply that is not JSON
+follows this path, with its exact body kept. The connectors classify provider response codes before length wording
+and report failures as `ModelError`. Fetch-based connectors use one inner retry loop (`src/backend/requestRetry.ts`).
+It honors Retry-After in seconds or as an HTTP date, capped at 60 seconds, and applies jitter only to its own
+backoff. The direct SDK route keeps the SDK's inner loop. A spend or usage cap skips inner retries and uses the
+outage schedule, showing the provider's own message while the service is unavailable.
 Every call gets these retries, however many calls before it failed. A reply still unusable when its tries run out,
 or a JSON repair of one that names such an id, is a failed reply and is never used: a draft or a reassessment then
 goes on to its next try where it has one (once more, then once to the thorough model) and fails after the last; a
@@ -578,18 +582,25 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
   grid, labeled by sheet and cell. Cited cells use grid values.
 - **Folders are checked again** every `timings.folderCheck` (`freshen` in `src/app/folderWatch.ts`).
-  Changed folders are indexed when their listings settle. Missing word or meaning coverage also returns through
-  the normal indexing pass, including attached files in deals with no linked folders. The requested meaning model
-  replaces the serving model after a complete listing and a completed embedding or a reader-reported extraction
-  failure for each document. Documents with failed extraction remain unembedded and are retried. A successful read
-  without text commits zero vectors. Inference failures leave work pending and missing model files pause meaning
-  extraction for the session. A corrupt manifest recovers from a verified complete generation when one exists.
+  Only changed files are rechecked after the settle interval. Files still changing are named and deferred while
+  settled files are indexed and their counts are saved. A deferred file keeps the listing incomplete and is
+  retried at the next look. Missing word or meaning coverage returns through the normal indexing pass, including
+  attached files in deals with no linked folders.
+  The requested meaning model replaces the serving model after a complete listing and either a completed
+  embedding or a reader-reported extraction failure for each document. Documents with failed extraction stay
+  unembedded and are retried. A successful read without text commits zero vectors. Inference failures leave work
+  pending and missing model files pause meaning extraction for the session. A corrupt manifest recovers from a
+  verified complete generation when one exists.
   An empty eligible inventory keeps the current index. A complete non-empty inventory prunes departed documents.
   The pass releases the encoder when it settles, and backend close closes the meaning index.
 - **A document leaves a deal only when a PC sees that it has gone** (`spot` in `documents.ts`):
   - A folder that is out of reach, empty, or closed to this person removes nothing.
-  - A PC speaks only for its own copy of a folder. Once at least `limits.sameFolder` (70%) of the folder is unchanged, it also speaks for PCs that haven't read the folder for `timings.folderIdle` (30 days).
-  - A file that is simply missing is removed only if a read a day or more later still doesn't find it.
+  - A PC can report a departure only for a place it saw. The departure supersedes all earlier sightings at that
+    place. A later sighting restores the place, including when the other PC's listing is unchanged.
+  - The backend exposes a standing local sighting check for selection and checks the file on disk for confirmation.
+    An attachment needs no local sighting. It is present on any PC that can read the matching shared copy now.
+    Model dispatch, uploaded-copy reuse, and citation acceptance have not been switched to this confirmation yet.
+  - `docs` and `status --deal` use the document read state independently of the latest check.
 - **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks.
   Reports from distinct periods stay separate. A person's links override automatic grouping. Missing drafts stay
   listed with their clues, and a person's current choice is marked while its draft is present.
@@ -980,7 +991,7 @@ never reaches a check result or the retry prompt.
 ### File fingerprint cache
 
 The file fingerprint cache (`hashes.json`: a table of folders, and one entry per file pointing at its folder with
-the file name, size, date and a base64url hash) is capped by
+the file name, size, modification time, change time, inode and a base64url hash) is capped by
 `limits.fingerprintBytes` (100 MB by default). Over it, the oldest-learned fingerprints are left out when it is
 written, and their files are read and hashed again, and their folders indexed again, when next needed.
 

@@ -294,7 +294,7 @@ it('retries only the missing frame in an unchanged room of 1,000 documents and 1
   expect(fixture.dispose).toHaveBeenCalledTimes(2);
 }, 60_000);
 
-it('rechecks the listing before publishing vectors when a file grows during the room copy', async () => {
+it('defers a file that grows during the room copy and waits to publish vectors', async () => {
   const fixture = setup();
   await saveDeal(fixture.backend, [fixture.room]);
   const name = 'Credit register.csv';
@@ -307,10 +307,13 @@ it('rechecks the listing before publishing vectors when a file grows during the 
   });
   const cover = vi.spyOn(fixture.meaning, 'cover');
   await fixture.index();
-  expect(fixture.docs.records(dealId)[0]?.docId).toBe(idOf(text + ',Final covenant'));
+  expect(fixture.docs.records(dealId)).toEqual([]);
+  expect(val(await fixture.docs.poll(dealId)).log)
+    .toContain(`${name}: still changing, read at the next look`);
   expect(cover).not.toHaveBeenCalled();
   expect(val(await fixture.backend.docs.freshen!(dealId))).toBe('running');
   await fixture.docs.settled(dealId);
+  expect(fixture.docs.records(dealId).map((doc) => doc.docId)).toEqual([idOf(text + ',Final covenant')]);
   expect(cover).toHaveBeenCalledWith(dealId, expect.objectContaining({ completeListing: true }));
 });
 

@@ -69,6 +69,10 @@ export async function readSignIn(signin: AiSignIn | undefined): Promise<Result<S
 const safeKeyFailure = (key: string) => (error: Failure) => {
   const { kind } = error;
   const reason = 'reason' in error ? error.reason : undefined;
+  if (error.kind === 'unreachable' && error.reason === 'quota') {
+    const message = keyFailureMessage(kind, reason, withoutSecrets(error.message, [key]));
+    return fail({ ...error, message, ...(error.cause ? { cause: withoutSecrets(error.cause, [key]) } : {}) });
+  }
   const message = keyFailureMessage(kind, reason);
   const said = 'cause' in error && error.cause ? error.cause : error.message === message ? '' : error.message;
   return fail({ kind, message, ...(said ? { cause: withoutSecrets(said, [key]) } : {}) } as Failure);

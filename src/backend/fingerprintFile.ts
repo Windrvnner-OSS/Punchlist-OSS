@@ -1,28 +1,34 @@
 
-import { noted } from '../ports/errorNotes';/**
+import { noted } from '../ports/errorNotes';
+import type { FileStat } from './statKey';
+
+/**
  * The file fingerprint cache as it is kept on disk (`hashes.json`, and `hashes-new.jsonl` between whole writes):
- * path → [size, modified time, hash]. Each folder's path is written once and entries point to it, and a hash is
+ * path → [size, modified time, change time, inode, hash]. Each folder's path is written once and entries point to it.
+ * A hash is
  * written in base64url (43 characters, the same 32 bytes), so an entry is less than half the size of one with
  * full paths and hex. The whole file holds at most `limits.fingerprintBytes`; over that,
  * the entries learned longest ago are dropped (Decision: drop the oldest), and the files they were for are read again.
  */
-export interface Fingerprint { size: number; mtimeMs: number; hash: string }
+export interface Fingerprint extends FileStat { hash: string }
 export type Fingerprints = Record<string, Fingerprint>;
 
 const packedHash = (hex: string) => Buffer.from(hex, 'hex').toString('base64url');
 const unpackedHash = (packed: string) => Buffer.from(packed, 'base64url').toString('hex');
-const listOf = ({ size, mtimeMs, hash }: Fingerprint) => [size, mtimeMs, packedHash(hash)];
+const listOf = ({ size, mtimeMs, ctimeMs, ino, hash }: Fingerprint) => [size, mtimeMs, ctimeMs, ino, packedHash(hash)];
 
 /** A sha-256 hash in base64url: 32 bytes are 43 characters, so anything else is no hash. */
 const packedHashShape = /^[A-Za-z0-9_-]{43}$/;
 
 function entryOf(value: unknown): Fingerprint | null {
-  if (!Array.isArray(value) || value.length !== 3) return null;
-  const [size, mtimeMs, hash] = value;
+  if (!Array.isArray(value) || value.length !== 5) return null;
+  const [size, mtimeMs, ctimeMs, ino, hash] = value;
   if (typeof size !== 'number' || typeof mtimeMs !== 'number') return null;
+  if (typeof ctimeMs !== 'number' || typeof ino !== 'number') return null;
   if (typeof hash !== 'string' || !packedHashShape.test(hash)) return null;
   const hex = unpackedHash(hash);
-  return packedHash(hex) === hash ? { size, mtimeMs, hash: hex } : null;   // only the one spelling of a hash is a hash
+  // Only the canonical spelling is a hash.
+  return packedHash(hex) === hash ? { size, mtimeMs, ctimeMs, ino, hash: hex } : null;
 }
 
 /** One fingerprint learned just now, as the line added to `hashes-new.jsonl`. */
@@ -135,6 +141,11 @@ export function fingerprintStore(local: FingerprintFolder, capBytes: () => numbe
   return {
     get: (abs: string): Fingerprint | undefined => all[abs],
     all: (): Fingerprints => all,
+    forget(abs: string): void {
+      if (!all[abs]) return;
+      delete all[abs];
+      unsaved++;
+    },
     learned(abs: string, entry: Fingerprint): void {
       relearn(all, abs, entry);
       unsaved++;

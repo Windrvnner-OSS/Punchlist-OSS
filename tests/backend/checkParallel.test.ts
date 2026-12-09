@@ -1,8 +1,11 @@
 // @vitest-environment node
 // The check agent's runs go together, up to limits.modelAtOnce, and what each found is written in order: the same
 // results as one run at a time, written even when a later run could not be asked (parallel checks, #1996).
+import { rmSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { deal, doc, holdUntil, itemsIn, OK, setup, val } from './reviewKit';
+import { checkLines, deal, doc, holdUntil, itemsIn, Mem, OK, setup, val } from './reviewKit';
+import { dealList } from './dealList';
+import { action, entry, setup as cliSetup } from '../cli/runnerHarness';
 
 const setting = vi.hoisted(() => ({ atOnce: 4 }));
 vi.mock('../../src/control', async (original) => {
@@ -112,3 +115,77 @@ describe('the check agent\'s runs at deal scale', () => {
     expect((await settled(down.s)).length).toBe(MANY.length);
   }, 120_000);
 });
+
+function quotaCheckCli(checkAll: ReturnType<typeof setup>['ai']['checkAll']) {
+  return cliSetup({
+    descriptions: [
+      entry('ListDeals', { page: { type: 'integer' } }),
+      entry('CheckEverything', { dealId: { type: 'string' } }, ['dealId']),
+    ],
+    rows: [{ name: 'check', aliases: [], entries: ['CheckEverything'] }],
+    async reply(request) {
+      if (request.name === 'ListDeals') {
+        return action({ items: [{ id: 'd1', name: 'Example Deal' }], page: 1, pages: 1, total: 1 });
+      }
+      if (request.name === 'CheckEverything') {
+        const result = await checkAll(request.input as { dealId: string });
+        return result.ok ? action(result.value) : result;
+      }
+      throw new Error(`Unexpected catalog command: ${request.name}`);
+    },
+  });
+}
+
+it('releases its claims during a spend cap and finishes all 2,000 items once it lifts', async () => {
+  const checklist = dealList().items.slice(0, 2_000).map((text, index) => ({ id: `item${index}`, text }));
+  const message = 'Budget reached. Resets at 00:00 UTC.';
+  const quota = Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' });
+  const shared = new Mem();
+  let capped = true;
+  let now = Date.now();
+  const s = setup(
+    (c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), DOCS,
+    {
+      shared, installId: 'quota-check', now: () => now, clock: () => new Date(now).toISOString(),
+      timing: { watch: 10, giveUp: 100, retryFirst: 10, retryEvery: 300_000 },
+      checklist: () => ({ broad: checklist, product: [], sector: [] }),
+    },
+  );
+  const answer = s.svc.script;
+  s.svc.script = (call) => {
+    if (capped) throw quota;
+    return answer(call);
+  };
+  await deal(s.repo);
+  const cli = quotaCheckCli(s.ai.checkAll);
+  const check = cli.go('check', '--deal', '1', '--format', 'json');
+  try {
+    const status = async () => val(await s.ai.checked('d1')).checking;
+    await vi.waitFor(async () => {
+      expect(await status()).toMatchObject({ why: { reason: 'quota', message }, retryUntil: expect.any(String) });
+    });
+    // Every failed share releases its claim before it waits.
+    const lines = checkLines(shared);
+    expect(lines.filter((line) => line.claim).length).toBeGreaterThan(0);
+    expect(lines.filter((line) => line.release)).toHaveLength(lines.filter((line) => line.claim).length);
+    expect(cli.out).toEqual([]);
+    now += 100;
+    expect(await check).toBe(1);
+    expect(JSON.parse(cli.out.join(''))).toMatchObject({
+      ok: false, error: { code: 'rejected', message, cause: expect.stringContaining(message) },
+    });
+    expect(await status()).toMatchObject({ why: { reason: 'quota', message }, away: true });
+    capped = false;
+    now += 300_000;
+    await vi.waitFor(async () => {
+      expect(val(await s.ai.checked('d1')).at).not.toBeNull();
+    }, { timeout: 30_000 });
+    const rows = val(await s.ai.checklist('d1'));
+    expect(rows).toHaveLength(2_000);
+    expect(rows.every((row) => row.result === 'satisfied')).toBe(true);
+  } finally {
+    await s.ai.close();
+    await check;
+    rmSync(cli.home, { recursive: true, force: true });
+  }
+}, 45_000);

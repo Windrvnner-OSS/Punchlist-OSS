@@ -32,8 +32,8 @@ export const doubled = (wait: number, doublings: number) => Math.min(wait * 2 **
 
 /** whether sending a failed call again could cure it (above: what is not asked again, and why) */
 export function curable(e: unknown): boolean {
-  const x = (e ?? {}) as { code?: unknown; status?: unknown; signedOut?: unknown };
-  if (x.signedOut) return false;
+  const x = (e ?? {}) as { code?: unknown; status?: unknown; retryable?: boolean; signedOut?: unknown };
+  if (x.signedOut || x.retryable === false) return false;
   if (x.code !== undefined) return false;                                        // unreachable, cutoff, toolong, gone, spent, tools: each has its own path
   if (typeof x.status === 'number' && x.status >= 400 && x.status < 500) return false;
   return true;

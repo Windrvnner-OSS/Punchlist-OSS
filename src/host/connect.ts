@@ -21,7 +21,7 @@ import {
 } from './hostLog';
 import { LATE, settledWithin } from './boundedWait';
 import { endProcess } from './endProcess';
-import { holdsProcess } from './processIdentity';
+import { holdsProcess } from '../backend/processIdentity';
 import { installIdentity, ownershipEndpoint } from './ownership';
 import { receivePublicHello } from './publicHello';
 import { readPublicHostKey } from './publicHostKey';

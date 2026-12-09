@@ -28,7 +28,11 @@ const converter = (): Converter => Object.assign(async (file: string, outDir: st
 function pc(root: string, name: string, svc = new StandInService()) {
   const sharedPath = path.join(root, 'shared'); const shared = nodeFolder(sharedPath), local = nodeFolder(path.join(root, `local-${name}`));
   const keeper = new StoreKeeper(svc, local, { clock, recheckMs: 0 }); const done: string[] = [];
-  const docs = nodeDocuments({ shared, local, sharedPath, installId: name, keeper, clock, workPath: path.join(root, `work-${name}`), convert: converter(), folders: async () => [path.join(root, 'vdr')], onIndexed: (d) => done.push(d) });
+  const docs = nodeDocuments({
+    shared, local, sharedPath, installId: name, keeper, clock, settleMs: 0,
+    workPath: path.join(root, `work-${name}`), convert: converter(), folders: async () => [path.join(root, 'vdr')],
+    onIndexed: (dealId) => done.push(dealId),
+  });
   return { docs, svc, keeper, shared };
 }
 const folder = (p: string) => ({ path: p, label: 'Data room', files: 0, size: '', indexed: 0, reviewed: 0 });

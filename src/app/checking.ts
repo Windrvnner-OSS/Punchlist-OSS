@@ -17,6 +17,20 @@ export const listOf = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.sl
 /** "2:05 PM", with a no-break space so a wrapped line never leaves "PM" on its own */
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s(?=[AP]M$)/, '\u00a0');
 
+/** Use the configured delay without shortening or rounding it in the waiting line (#450). */
+const retryEvery = (ms: number) => {
+  const minutes = ms % 60_000 === 0;
+  const unit = minutes ? 'minute' : 'second';
+  return new Intl.NumberFormat('en-US', { style: 'unit', unit, unitDisplay: 'long' })
+    .format(ms / (minutes ? 60_000 : 1_000));
+};
+
+function quotaWaiting(why: NonNullable<NonNullable<CheckState['checking']>['why']>, until?: string) {
+  const stop = /[.!?]$/.test(why.message) ? '' : '.';
+  const when = until ? `until ${time(until)}` : `every ${retryEvery(why.everyMs)}`;
+  return { text: `${why.message}${stop} Retrying ${when}` };
+}
+
 /**
  * The summary and any peer names, or null when there is nothing to add to "Checking …".
  * In order: waiting for sign-in, retrying after a failure, a PC that stopped responding, waiting behind another PC's check,
@@ -26,6 +40,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 
 export function checkingSays(c: CheckState['checking'] | undefined, deep = false): { text: string; who?: string } | null {
   if (!c) return null;
   if (c.signIn) return { text: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in` };
+  if (c.why) return quotaWaiting(c.why, c.retryUntil);
   if (c.retryUntil) return { text: `${SERVICE} can’t be reached. Retrying until ${time(c.retryUntil)}` };
   if (c.away) return { text: `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back` };
   if (c.quiet.length === 1) { const q = c.quiet[0]; return { text: `${!q.who ? q.pc : q.same ? `${q.who}’s PC ${q.pc}` : `${q.who}’s PC`} stopped responding at ${time(q.since)}. This PC is taking over its share` }; }

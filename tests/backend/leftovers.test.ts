@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sweepLeftovers } from '../../src/backend/leftovers';
 import { makeStagingFolder, temporaryFileName } from '../../src/backend/temporaryFile.mjs';
+import { makeZombie } from './zombieProcess';
 
 let root = '';
 const DEAD = 2_147_483_000; // a pid no process has
@@ -44,6 +45,14 @@ describe('sweeping what a run that ended left behind', () => {
     expect(await sweepLeftovers(root, { alive })).toBe(3);
     expect(names()).toEqual(['settings.json', 'work']);
     expect(names(here('work/in'))).toEqual(['a.pdf']);
+  });
+
+  it.skipIf(process.platform !== 'linux')('removes the working file of an ended, uncollected process', async () => {
+    const zombie = await makeZombie();
+    const file = put(left('settings.json', zombie.pid));
+    expect(await sweepLeftovers(root)).toBe(1);
+    expect(fs.existsSync(file)).toBe(false);
+    await zombie.reap();
   });
 
   it('keeps the working file of a running process, such as another command writing right now', async () => {

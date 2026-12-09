@@ -11,7 +11,7 @@ import {
 import path from 'node:path';
 import { errorChainText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
-import { processStartTime } from './processIdentity';
+import { processRunning, processStartTime } from '../backend/processIdentity';
 
 interface EventLogOptions {
   /** The host's standard error, which is its log file. */
@@ -137,23 +137,13 @@ function remove(file: string): void {
   }
 }
 
-/** Whether a process is alive; a process this one may not signal is alive too. */
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
 /** Make the local folder, delete the log files of hosts that are gone, and open this start's file. */
 export function beginHostLog(folder: string, cap: number, startingMs: number): HostLogFile {
   mkdirSync(folder, { recursive: true });
   const file = path.join(folder, `${LOG_PREFIX}${randomUUID()}${LOG_SUFFIX}`);
   const fd = openSync(file, 'ax');
   try {
-    pruneHostLogs({ folder, cap, alive: processAlive, startingMs, own: file });
+    pruneHostLogs({ folder, cap, alive: processRunning, startingMs, own: file });
   } catch (error) {
     closeHostLog(fd);
     throw error;
@@ -243,7 +233,7 @@ function liveMarks(folder: string, alive: (pid: number) => boolean): StartMark[]
  * and psutil make before trusting a pid), and its mark is dropped. An unknown start time never names a host.
  */
 export function wedgedStart(
-  folder: string, now: Date, maxAgeMs: number, alive: (pid: number) => boolean = processAlive,
+  folder: string, now: Date, maxAgeMs: number, alive: (pid: number) => boolean = processRunning,
   startOf: (pid: number) => string | null = processStartTime,
 ): { pid: number; start: string } | null {
   const old = liveMarks(folder, alive).filter(({ at }) => Number.isFinite(at) && now.getTime() - at > maxAgeMs);

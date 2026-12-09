@@ -5,7 +5,7 @@ import { dealMissing, defineAction } from '../action';
 import { freshenOutcome } from '../folderWatch';
 import { waitUnlessStopped } from '../../backend/stopped';
 
-type Looked = 'same' | 'finished' | 'stopped' | 'gaveUp';
+type Looked = 'same' | 'finished' | 'deferred' | 'stopped' | 'gaveUp';
 
 const NOT_LOOKED = 'The deal could not be looked at: it is not ready, its folders are not known on this PC, '
   + 'the service cannot look for new documents, or the deal went away meanwhile';

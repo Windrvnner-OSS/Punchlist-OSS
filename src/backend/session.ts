@@ -14,6 +14,7 @@ import type { ModelService } from './service';
 import type { Folder } from './logRepository';
 import { SERVICE, control } from '../control';
 import { noted } from '../ports/errorNotes';
+import { failure, quotaFailure } from './aiFailure';
 
 const TIERS = [['fast', 'Fast'], ['standard', 'Standard'], ['thorough', 'Thorough']] as const;
 
@@ -85,7 +86,7 @@ export function nodeSession(o: {
       } catch (error) {
         // a saved sign-in whose renewal needed a new approval ended the wait: the app opens signed out, read-only (#1739)
         if (o.signedInNow && !o.signedInNow()) return openedSignedOut();
-        if (!o.signedOut?.()) return failedAs('unreachable', `${SERVICE} could not be reached`, error);
+        if (!o.signedOut?.()) return failedSession(error);
         return fail(signedOut('Nobody is signed in. Run punchlist login.'));
       }
       if (!offered.models.length) return fail({ kind: 'failed', message: `${SERVICE} offers no models.` });
@@ -123,4 +124,10 @@ export function nodeSession(o: {
       return ok({ user: { name, initials: initialsOf(name) }, lastSeen: before, models, defaultModel });
     },
   };
+}
+
+/** Startup uses the service's spend-cap message without changing the ordinary outage (#450). */
+function failedSession(error: unknown) {
+  const message = `${SERVICE} could not be reached`;
+  return quotaFailure(error) ? failure(error, message) : failedAs('unreachable', message, error);
 }
