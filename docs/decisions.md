@@ -497,13 +497,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A save that lands after its deal was deleted elsewhere goes to the recovered copy, removed fields included, unless the copy changed those fields or the save left out a field it never saw; then it is refused. A save to a deleted deal's member, or after its recovered copy was deleted, is refused (#664, #222).
 - A change that arrives before a change it builds on is held back without pausing the deal; one more than a day old is let go as a choice. A deal can't be deleted while such changes are on their way.
 - A copied install is detected and stops writing. A build never changes a record written by a newer version.
-- Decision: A PC's own log files are healed by comparing lines, never by size alone. A file is skipped only when this
-  run compared it whole within the last minute and neither copy's size or modification time has changed since;
-  appending never extends that minute. A failed append is cut back by bytes and, when that cannot be done yet, remembered
-  in a note beside the file until it is, so a restart does not share it; while a note cannot be read or removed, nothing
-  is added to the file or shared from it. A part line in a shared copy is ended with an "(incomplete append)" mark, so it
-  never reads as a record, and a line the local copy holds whole is put back after it. A read waits for a busy file as a
-  write does (#784, #756, #749, #424).
+- Decision: Own log copies are compared line by line. The hint expires after one minute or a backward clock move,
+  and appends never renew it. Checks and the document journal commit to shared storage first. A shared refusal throws
+  without appending locally, and heal repairs a local failure after a shared commit. Conversations commit locally,
+  one line at a time, and heal shares any refused lines. An append that throws counts as written when a read
+  confirms the whole line landed (not when there is no local copy). A local fragment is cut by bytes before the next append. Heal marks a shared fragment
+  and restores missing lines without sharing the fragment. Reads wait for busy files. The pending-attempt sidecar
+  alone guards refused change lines (#2071, #784, #756, #424).
 - The app carries no compatibility code for builds or data from before its release; the schema version gate stays
   (#1119).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
