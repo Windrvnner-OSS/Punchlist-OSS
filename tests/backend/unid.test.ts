@@ -24,6 +24,12 @@ describe('a finding id the model writes outside a link is taken out', () => {
       .toBe(`Risk and this finding and ${other}.`);
   });
 
+  it('takes a bracketed id out whichever spelling is named first', () => {
+    const ids = new Set([ID]);
+    expect(unid(`As ${ID.toLowerCase()} explains, the ratio differs (${ID}).`, ids))
+      .toBe('As this finding explains, the ratio differs.');
+  });
+
   it('builds no pattern for an id its text does not name', () => {
     const ids = new Set(manyIds);
     const patterns = vi.spyOn(globalThis, 'RegExp');

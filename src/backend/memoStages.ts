@@ -100,10 +100,13 @@ export function unid(text: string, ids: Set<string>): string {
 
   /** Only the ids the part names get a pattern: a deal-scale memo passes 2,000 ids through every write-up (#2064). */
   function scrub(part: string) {
-    for (const named of new Set(part.match(ID_SHAPED_WORD))) {
-      if (!known.has(named.toLowerCase())) continue;
-      part = part.replace(new RegExp(`\\s*\\((?:finding\\s+)?${named}\\)`, 'g'), '')
-        .replace(new RegExp(`(?:the\\s+)?(?:finding\\s+)?${named}`, 'gi'), 'this finding');
+    const spellings = (part.match(ID_SHAPED_WORD) ?? []).filter((word) => known.has(word.toLowerCase()));
+    // every spelling's parenthesized form goes first, so a bare one's replacement cannot reach into it
+    for (const named of new Set(spellings)) {
+      part = part.replace(new RegExp(`\\s*\\((?:finding\\s+)?${named}\\)`, 'g'), '');
+    }
+    for (const named of new Set(spellings.map((word) => word.toLowerCase()))) {
+      part = part.replace(new RegExp(`(?:the\\s+)?(?:finding\\s+)?${named}`, 'gi'), 'this finding');
     }
     return part;
   }
