@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { endLeftovers, holdFolder, processesUsing } from '../../src/backend/libreOfficeProfile';
+import { makeZombie } from './zombieProcess';
 
 const roots: string[] = [];
 const children: ChildProcess[] = [];
@@ -64,6 +65,17 @@ describe('a settings folder belongs to the process named in its folder name', ()
     expect(held.folder).toBe(named(profile, process.pid, 1));
     expect(fs.existsSync(old)).toBe(false);
     held.free();
+  });
+
+  it.skipIf(process.platform !== 'linux')('a folder of an ended process not yet collected is removed', async () => {
+    const profile = scratch();
+    const zombie = await makeZombie();
+    const old = named(profile, zombie.pid, 1);
+    fs.mkdirSync(path.join(old, 'user'), { recursive: true });
+    const held = await holdFolder(profile);
+    expect(fs.existsSync(old)).toBe(false);
+    held.free();
+    await zombie.reap();
   });
 
   it('a folder with this process\'s number that it did not make is an earlier process\'s and is removed', async () => {

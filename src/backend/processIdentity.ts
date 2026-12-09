@@ -82,6 +82,21 @@ export function isZombie(pid: number): boolean {
   }
 }
 
+/**
+ * Whether the pid is a process that still holds what it opened: not gone, and not ended-but-uncollected (a zombie,
+ * which systemd and psutil's `is_running` also count as ended). A process this user may not signal is running. A
+ * Linux process state that cannot be read counts as running, the safe side for deleting what its owner holds. Only
+ * Linux sees a zombie here.
+ */
+export function processRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+  return !isZombie(pid);
+}
+
 interface HoldSeams {
   startOf: (pid: number) => string | null;
   zombie: (pid: number) => boolean;
