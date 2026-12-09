@@ -14,7 +14,7 @@ import type { Credential } from '../backend/signInToken';
 import { retrier } from '../backend/retry';
 import { unreadBody } from '../backend/requestRetry';
 import { control } from '../control';
-import { expected, whenSettled } from '../domain/errors';
+import { expected } from '../domain/errors';
 import { accessToken, accountAccessError } from './accessToken';
 import { RefreshUnavailable } from './accountHost';
 import {
@@ -169,8 +169,11 @@ async function refreshExchange(
     const reply = await exchange(go, url, either, form, 'manual')
       .catch((error: unknown) => { throw new RefreshUnavailable(error); });
     if (reply.status >= 500 && reply.status < 600) {
-      if (reply.body) void whenSettled(reply.body.cancel());
-      throw new RefreshUnavailable(refusedRequest('The account sign-in service answered', reply.status, ''));
+      // an outage's own words (its code and explanation) are kept for the failure log
+      const outage = await reply.text().catch((error: unknown) => unreadBody(error));
+      const secrets = [form.refresh_token];
+      const answered = refusedRequest('The account sign-in service answered', reply.status, outage, secrets);
+      throw new RefreshUnavailable(answered);
     }
     const body = await reply.text().catch((error: unknown) => {
       if (reply.ok) throw new RefreshUnavailable(error);

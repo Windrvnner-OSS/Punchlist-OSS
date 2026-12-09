@@ -35,7 +35,7 @@ export function isJwt(token: string): boolean {
 export function jwtExpiry(token: string): number | null {
   if (!isJwt(token)) return null;
   try {
-    const exp = JSON.parse(b64url(token.split('.')[1])).exp;
+    const exp = (JSON.parse(b64url(token.split('.')[1])) as { exp?: unknown } | null)?.exp;
     return typeof exp === 'number' ? exp * 1000 : null;
   } catch (error) {
     expected(error, SyntaxError);

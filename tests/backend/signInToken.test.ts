@@ -10,6 +10,11 @@ describe('JWT shape', () => {
     expect(isJwt(t)).toBe(true); expect(jwtExpiry(t)).toBe(2_000_000_000_000);
     expect(jwtExpiry(jwt({ sub: 'u1' }))).toBeNull();
   });
+  it('has no expiry for a payload that is JSON null', () => {
+    const head = Buffer.from('{"alg":"none"}').toString('base64url');
+    const payload = Buffer.from('null').toString('base64url');
+    expect(jwtExpiry(`${head}.${payload}.sig`)).toBeNull();
+  });
   it('anything else is not a JWT', () => {
     for (const t of ['', 'abc', 'a.b.c', 'session=1', `${Buffer.from('{"x":1}').toString('base64url')}.e30.sig`, 'a b.c.d']) expect(isJwt(t)).toBe(false);
   });

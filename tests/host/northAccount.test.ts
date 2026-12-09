@@ -11,6 +11,7 @@ import { resultValue, ok } from '../../src/domain/result';
 import { configuredAccount } from '../../src/host/hostAccount';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { hostServices } from '../../src/host/runtime';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import { deferred } from '../fixtures/deferred';
 import { withCatalogHost } from './dispatchCatalogFixture';
 import { processTimeout } from './hostLifecycleHarness';
@@ -97,7 +98,7 @@ function setup(scenario: Scenario = {}) {
       if (grants.length === 2) await refreshGate;
       if (serverErrorsLeft > 0 && grants.length === 2) {
         serverErrorsLeft--;
-        return new Response('unavailable', { status: 503 });
+        return new Response('maintenance window', { status: 503 });
       }
       if (emptyRepliesLeft > 0 && grants.length === 2) {
         emptyRepliesLeft--;
@@ -334,6 +335,22 @@ it('retries a renewal the service answers with a server error', async () => {
   await account!.renew();
   await expect(request).resolves.toEqual(expect.any(String));
   expect(grants).toEqual(['authorization_code', 'refresh_token', 'refresh_token']);
+});
+
+it('keeps what the service said about a busy renewal in the failure log', async () => {
+  const notes: string[] = [];
+  installErrorNotes((note) => notes.push(`${note.what}: ${note.text}`));
+  const { account, holder, signin, start } = setup({ serverErrors: 1 });
+  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  const request = holder.withRequest(new AbortController().signal, async () => {
+    holder.refused(await holder.get());
+    return holder.get();
+  });
+  await expect.poll(() => holder.waiting()).toBe(true);
+  await account!.renew();
+  await request;
+  installErrorNotes(undefined);
+  expect(notes.join('\n')).toContain('maintenance window');
 });
 
 it('keeps the refresh token when a renewal returns none', async () => {
