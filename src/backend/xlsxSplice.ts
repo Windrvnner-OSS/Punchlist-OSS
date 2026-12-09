@@ -21,6 +21,8 @@ interface Row {
   source?: Element;
   style?: string;
   customFormat?: string;
+  /** an existing empty row that a new question took: it must show, as a new row does (Codex review of #1152) */
+  reused?: boolean;
   cells: Map<number, Cell>;
 }
 
@@ -154,12 +156,17 @@ function spliceChildren(xml: string, container: Element, replacements: Replaceme
 
 const ordered = <Item>(items: Map<number, Item>) => [...items].sort(([left], [right]) => left - right);
 
+/** a row's start tag with nothing that hides it (a filter, a collapsed group) or fixes its height */
+const shownRow = (open: string) =>
+  open.replace(/\s(?:hidden|outlineLevel|collapsed|ht|customHeight|thickBot|thickTop)\s*=\s*(?:"[^"]*"|'[^']*')/g, '');
+
 function renderRow(xml: string, number: number, row: Row, prefix: string): string | undefined {
   const entries = ordered(row.cells);
   if (row.source && !entries.some(([, cell]) => cell.replacement !== undefined)) return undefined;
   const cells = entries.map(([, cell]) => ({ source: cell.source, text: cell.replacement }));
   if (row.source) {
-    const open = xml.slice(row.source.start, row.source.openEnd).replace(/\sspans\s*=\s*(?:"[^"]*"|'[^']*')/, '');
+    const start = xml.slice(row.source.start, row.source.openEnd);
+    const open = (row.reused ? shownRow(start) : start).replace(/\sspans\s*=\s*(?:"[^"]*"|'[^']*')/, '');
     return spliceChildren(xml, row.source, cells, open);
   }
   const style = row.style ? ` s="${row.style}"` : '';

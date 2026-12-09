@@ -97,7 +97,10 @@ function addRows(rows: Map<number, Row>, step: { after: number; count: number },
     if (had && [...had.cells.values()].some((cell) => cell.nonblank)) {
       throw new Error(`row ${number} of the sheet is not empty`);
     }
-    if (had) continue;
+    if (had) {
+      had.reused = true;
+      continue;
+    }
     const cells: Row['cells'] = new Map();
     for (const [col, cell] of template?.cells ?? []) {
       const style = cell.style ? ` s="${cell.style}"` : '';

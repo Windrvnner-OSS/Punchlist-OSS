@@ -111,3 +111,14 @@ it('changes one cell without dropping mixed-prefix rows, formulas, or untouched 
   expect(() => editXlsx(edited, 'Log', [{ kind: 'cell', row: 0, col: 1, value: 'Overwrite' }]))
     .toThrow('cell B1 holds a formula');
 });
+
+it('shows an empty hidden row that a new question reuses, as a new row is shown', () => {
+  const original = readZip(book('Log', 1));
+  const sheet = 'xl/worksheets/sheet1.xml';
+  const hidden = '<row r="2" hidden="1" ht="0" customHeight="1" outlineLevel="1"><c r="A2"/></row>';
+  setPart(original, sheet, `<worksheet xmlns="${main}"><sheetData>${row(0)}${hidden}</sheetData></worksheet>`);
+  const steps = [{ kind: 'rows' as const, after: 0, count: 1 }, { kind: 'cell' as const, row: 1, col: 0, value: 'New' }];
+  const xml = partText(readZip(editXlsx(writeZip(original), 'Log', steps)), sheet)!;
+  expect(xml).toContain('New');
+  expect(xml).not.toMatch(/<row r="2"[^>]*(hidden|ht=|customHeight|outlineLevel)/);
+});
