@@ -12,6 +12,7 @@ import { conversationLog } from '../../src/backend/conversationLog';
 import { fail } from '../../src/domain/result';
 import type { SuggestedEntry } from '../../src/domain/suggested';
 import { Mem } from '../adapters/memRepo';
+import { Versioned } from '../backend/reviewKit';
 import { val } from '../backend/reviewKit';
 import { deferred } from '../fixtures/deferred';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
@@ -158,7 +159,7 @@ it('retries the exact refused dismissal after reloading the conversation', async
 
 it('retains all 2,500 catalog dismissals across a segmented log reload', async () => {
   const { store: base } = make();
-  const shared = new Mem();
+  const shared = new Versioned();
   const options = { shared, installId: 'office', user: () => 'reader', segmentBytes: 16_384 };
   const port = conversationLog({ ...options, local: new Mem() });
   const store = new Store({ ...base.services, conversations: port });

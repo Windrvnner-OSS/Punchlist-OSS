@@ -40,37 +40,23 @@ export function appendOwn(
 
   const mended = mendEnd(shared, local, name);
   if (mended.error) throw mended.error;
+  const before = sizesOf(shared, local, name);
   try {
     shareOwn(shared, name, text);
   } catch (error) {
     forgetCompared(shared, name);
-    endUnknown(shared, name);
     throw error;
   }
-  if (copyLocally(shared, local, name, text)) noteComparedIf(mended.ordered, shared, local, name);
-}
-
-/** Per shared folder, the files whose shared end this run has healed and no shared append has failed on since. */
-const endKnown = new WeakMap<object, Set<string>>();
-
-/** A failed shared append may have left a part line: the end is healed again before the next append. */
-function endUnknown(shared: object, name: string): void {
-  endKnown.get(shared)?.delete(name);
+  if (copyLocally(shared, local, name, text)) noteAppended(mended.ordered, shared, local, name, before, text);
 }
 
 /**
- * Heal before a line is added, so it is not glued to a part line. Only this PC writes its own file, so a part line
- * can only come from an earlier run or from a failed append of this run: one heal per run and file, and one after
- * each failed shared append, not one per line. A failure is returned, not thrown.
+ * Heal before a line is added, so it is not glued to a part line: a file compared a moment ago and unchanged since
+ * (the hint) is left alone, any other is healed first. A failure is returned, not thrown.
  */
 function mendEnd(shared: AppendTarget, local: Folder, name: string): { ordered: boolean; error?: unknown } {
-  const known = endKnown.get(shared) ?? new Set<string>();
-  endKnown.set(shared, known);
-  if (known.has(name)) return { ordered: compareHint(shared, local, name).same };
   try {
-    const ordered = healOwn(shared, local, name, { beforeAppend: true });
-    known.add(name);
-    return { ordered };
+    return { ordered: healOwn(shared, local, name, { beforeAppend: true }) };
   } catch (error) {
     return { ordered: false, error };
   }
@@ -79,16 +65,16 @@ function mendEnd(shared: AppendTarget, local: Folder, name: string): { ordered: 
 /** The copy this PC's readers use first. A shared refusal is returned; the line stays for a later heal (#2071). */
 function appendLocalFirst(shared: AppendTarget, local: Folder, name: string, text: string): unknown {
   const mended = mendEnd(shared, local, name);
+  const before = sizesOf(shared, local, name);
   appendLocal(local, name, text);
   if (mended.error) return mended.error;
   try {
     shareOwn(shared, name, text);
   } catch (error) {
     forgetCompared(shared, name);
-    endUnknown(shared, name);
     return error;
   }
-  noteComparedIf(mended.ordered, shared, local, name);
+  noteAppended(mended.ordered, shared, local, name, before, text);
 }
 
 /** Per local folder, the files whose end has been checked in this run of the app. */
@@ -212,14 +198,30 @@ export function forgetCompared(shared: object, name: string) {
   compared.get(shared)?.delete(name);
 }
 
+/** The two copies' sizes, or null when either cannot be told. */
+export function sizesOf(shared: AppendTarget, local: Folder, name: string): [number, number] | null {
+  try {
+    return shared.size ? [shared.size(name), local.size(name)] : null;
+  } catch (error) {
+    notedUnless(error, `looking at the size of ${name}`, 'ENOENT');
+    return null;
+  }
+}
+
 /**
- * After this PC appended a line to both copies: when they were known to agree just before, they agree now, so the
- * file is noted again under its new key (otherwise its own write would make the next look read it whole). The time
- * of the last whole compare is kept, so appending never extends how long the hint is trusted.
+ * After this PC appended a line to both copies: when they were known to agree just before and each grew by exactly the
+ * line, they agree now, so the file is noted again under its new key (otherwise its own write would make the next look
+ * read it whole). Anything else (a sync client changed a copy meanwhile) is left to a whole compare. The time of the
+ * last whole compare is kept, so appending never extends how long the hint is trusted.
  */
-export function noteComparedIf(clean: boolean, shared: Partial<Seen>, local: Pick<Folder, 'size'>, name: string) {
+export function noteAppended(
+  clean: boolean, shared: AppendTarget, local: Folder, name: string, before: [number, number] | null, text: string,
+) {
   const at = compared.get(shared)?.get(name)?.at;
-  if (clean && shared.size && at !== undefined) noteCompared(shared, name, statKey(shared as Seen, local, name), at);
+  const after = sizesOf(shared, local, name);
+  const grew = text.length === 0 ? 0 : new TextEncoder().encode(text).length;
+  const exact = before !== null && after !== null && after[0] === before[0] + grew && after[1] === before[1] + grew;
+  if (clean && exact && at !== undefined) noteCompared(shared, name, statKey(shared as Seen, local, name), at);
 }
 
 /** The complete, unmarked lines of one copy that the other lacks, each with its line end. */
@@ -239,28 +241,9 @@ function copyLocally(shared: AppendTarget, local: Folder, name: string, text: st
     return true;
   } catch (error) {
     forgetCompared(shared, name);
-    backfillDone.get(local)?.delete(name);
     noted(error, `copying the shared record to ${name} locally`);
     return false;
   }
-}
-
-/** Per local folder, the files whose local copy was found to hold every shared line (not checked again). */
-const backfillDone = new WeakMap<Folder, Set<string>>();
-
-/**
- * Whether the local copy was already checked for shared lines it lacks. That check runs once per run and file, again
- * after a local write failed (`copyLocally` clears it), and always on a whole heal: checking on every call would
- * cost a pass over the file per save (#2071).
- */
-function backfilled(local: Folder, name: string, whole = false): boolean {
-  const done = backfillDone.get(local) ?? new Set<string>();
-  backfillDone.set(local, done);
-  if (whole || !done.has(name)) {
-    done.add(name);
-    return false;
-  }
-  return true;
 }
 
 /** A local read failure does not stop a shared commit, but the copies are not known to agree (#2071). */
@@ -298,7 +281,7 @@ export function healOwn(
       forgetCompared(shared, name);
       shared.append(name, restore);
     }
-    const backfill = mine === undefined || backfilled(local, name, how.whole) ? '' : linesLost(there, mine);
+    const backfill = mine === undefined ? '' : linesLost(there, mine);
     const copied = backfill ? copyLocally(shared, local, name, backfill) : true;
     // after a backfill the copies agree, under their new sizes
     const key = backfill ? statKey(shared as Seen, local, name) : hint.key;

@@ -513,7 +513,7 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   The two copies are compared line by line, never by size alone. A file is skipped only when this run compared it
   within the last minute and neither copy's size or time has changed since. Appending does not renew the hint.
   Checks and the document journal write to shared storage first. If the local write then fails, heal restores its line
-  from the shared copy. Conversations commit one line at a time locally and heal shares lines that could not be sent.
+  from the shared copy. Conversations commit locally first (one append per save) and heal shares lines that could not be sent.
   Local fragments are cut by bytes before the next append, and shared fragments are marked before lines are restored
   (`src/backend/ownFile.ts`). The pending-attempt sidecar guards refused change lines (`src/backend/localChanges.ts`).
 - **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.

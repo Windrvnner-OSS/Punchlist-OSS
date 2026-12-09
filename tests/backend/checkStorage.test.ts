@@ -129,6 +129,7 @@ it.each([
     const result = await ai.firstPass('d1');
     expect(result.ok, message).toBe(true);
     expect(val(await ai.checked('d1')).checking?.why).toBeUndefined();
+    expect([...local.files.keys()].some((name) => name.startsWith('checks-'))).toBe(true);   // the local copy caught up
   } finally {
     vi.restoreAllMocks();
     await ai.close();

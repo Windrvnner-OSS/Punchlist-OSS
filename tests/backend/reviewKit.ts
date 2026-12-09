@@ -13,6 +13,16 @@ import { roomPath } from '../../src/backend/roomPath';
 import { ID_ON_MARKERS } from '../../src/backend/documentData';
 
 export { Mem };
+
+/** A synced folder whose files have a modification time that moves on every change, as a disk's do. */
+export class Versioned extends Mem {
+  private versions = new Map<string, number>();
+  private bump(name: string) { this.versions.set(name, (this.versions.get(name) ?? 0) + 1); }
+  append(name: string, text: string) { super.append(name, text); this.bump(name); }
+  write(name: string, text: string) { super.write(name, text); this.bump(name); }
+  modifiedAt(name: string) { return this.versions.get(name) ?? 0; }
+}
+
 /** Seed settled checklist items so a deep check starts with their recorded evidence. */
 export function seedCheckBaseline<Item extends { id: string; text: string }>(
   shared: Mem, items: Item[], sourcesFor: (item: Item) => DocRecord[],
