@@ -344,3 +344,28 @@ export function itemStrings(items: readonly object[]): string[] {
   const texts = items as { str?: unknown; hasEOL?: boolean }[];
   return texts.flatMap((item) => (typeof item.str === 'string' ? [item.str + (item.hasEOL ? '\n' : '')] : []));
 }
+
+/** Renumber only citation tokens. Corrections reject invalid references even when another marker is valid. */
+export function renumberMarkers(
+  text: string, renumber: ReadonlyMap<number, number>, count: number, once: boolean, keepInvalid: boolean,
+): string {
+  let out = '';
+  let previous: number | undefined;
+  for (const token of parseCited(text)) {
+    if (typeof token === 'string' || 'absent' in token) {
+      out += renderCited([token]);
+      if (typeof token !== 'string' || token.trim()) previous = undefined;
+      continue;
+    }
+    const ref = renumber.get(token.cite);
+    if (keepInvalid && !(token.cite >= 1 && token.cite <= count)) {
+      out += renderCited([token]);
+      previous = undefined;
+    } else {
+      out = out.trimEnd();
+      if (ref !== undefined && (!once || previous !== ref)) out += ` ${renderCited([{ cite: ref }])}`;
+      previous = ref;
+    }
+  }
+  return out;
+}

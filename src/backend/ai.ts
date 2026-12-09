@@ -52,7 +52,7 @@ import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import {
   findingText, invalidMarkers, keepsPlaces, keepsSourcePlaces, markerProblem,
-  parseCited, plainText, renderCited, splitCited,
+  parseCited, plainText, renumberMarkers, splitCited,
 } from '../domain/cite';
 import {
   errorText, failedWith, ok, fail, resultError, resultValue, settled, rejected, signedOut, type Failure, type Result,
@@ -498,31 +498,6 @@ const linkedIds = (text: string) => strings(json(text, 'paragraphs')?.paragraphs
 /** Remove citation and absence markers, then unwrap the memo's finding links. */
 const withoutMemoMarks = (text: string) =>
   replaceFindingLinks(plainText(text), (phrase) => phrase);
-/** Renumber only citation tokens. Corrections reject invalid references even when another marker is valid. */
-function fittedMarkers(
-  text: string, renumber: ReadonlyMap<number, number>, count: number, once: boolean, keepInvalid: boolean,
-): string {
-  let out = '';
-  let previous: number | undefined;
-  for (const token of parseCited(text)) {
-    if (typeof token === 'string' || 'absent' in token) {
-      out += renderCited([token]);
-      if (typeof token !== 'string' || token.trim()) previous = undefined;
-      continue;
-    }
-    const ref = renumber.get(token.cite);
-    if (keepInvalid && !(token.cite >= 1 && token.cite <= count)) {
-      out += renderCited([token]);
-      previous = undefined;
-    } else {
-      out = out.trimEnd();
-      if (ref !== undefined && (!once || previous !== ref)) out += ` ${renderCited([{ cite: ref }])}`;
-      previous = ref;
-    }
-  }
-  return out;
-}
-
 const MEMO_RISK_SHAPE = '{"paragraphs": ["one paragraph per string, with [^n] or [^absent]"], "sources": [...]}';
 
 /** Count paragraph breaks inside strings, including the separator used to fit citations across paragraphs (#659). */
@@ -2001,7 +1976,7 @@ export function nodeAi(o: AiOptions) {
       const problem = invalid.map(markerProblem).join(' ');
       keptFailure('citation markers', sent[0]?.dealId ?? '', problem);
     }
-    const out = fittedMarkers(raw, renumber, citations.length, once, keepInvalid)
+    const out = renumberMarkers(raw, renumber, citations.length, once, keepInvalid)
       .replace(/\{([^{}|]+)\|[^{}]*\}/g, '$1');
     return { text: out, sources, unplaced, invalid };
   }
