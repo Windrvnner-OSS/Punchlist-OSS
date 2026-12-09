@@ -214,7 +214,7 @@ async function probe(
   const frames = readFrames(peer, MAX_HELLO_BYTES);
   try {
     const remote = await receivePublicHello(peer, frames, installId,
-      (signal) => readPublicHostKey(install, installId, signal), options.lifecycle);
+      () => readPublicHostKey(install, installId), options.lifecycle);
     return ok(catalogConnection(remote, {
       send: async (request) => writeFrame(peer, { ...request, payload: wirePayload.parse(request.payload) }),
       receive(response, lost) {

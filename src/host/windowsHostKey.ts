@@ -2,6 +2,8 @@ import { type ExecFileException, execFile } from 'node:child_process';
 import { isAbsolute, join } from 'node:path/win32';
 
 export const MAX_PROTECTED_KEY_BYTES = 4 * 1024;
+/** How long reading the key may take: the PowerShell child, and the whole local read around it. */
+export const KEY_RUN_MS = 15_000;
 
 type Operation = 'Protect' | 'Unprotect';
 
@@ -44,7 +46,7 @@ export function windowsHostKey(operation: Operation, installId: string, bytes: B
     const child = execFile(program, ['-NoProfile', '-NonInteractive', '-Command', keyScript(operation)], {
       env: { ...environment, SystemRoot },
       signal,
-      timeout: 15_000,
+      timeout: KEY_RUN_MS,
       maxBuffer: Math.ceil(MAX_PROTECTED_KEY_BYTES / 3) * 4,
       windowsHide: true,
     }, (error, stdout) => {
