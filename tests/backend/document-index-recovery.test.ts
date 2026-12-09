@@ -27,7 +27,9 @@ it('names all nine files that could not be converted', async () => {
   expect(progress.log).toContain(
     `9 files could not be turned into pages and were not indexed: ${names.join(', ')}`,
   );
-  expect(val(await computer.docs.list!('d1')).some((doc) => doc.name.startsWith('Locked'))).toBe(false);
+  const locked = val(await computer.docs.list!('d1')).filter((doc) => doc.name.startsWith('Locked'));
+  expect(locked).toHaveLength(9);
+  for (const doc of locked) expect(doc.state?.read.kind).toBe('unreadable');
 });
 
 it('retries an unchanged file after the converter recovers, including during a folder look', async () => {
@@ -171,7 +173,7 @@ it('reports a missing attachment after an indexing run on a deal with no linked 
   expect(val(await computer.docs.poll('d1')).log).toContain(`1 file could not be read: ${name}`);
 });
 
-it('reports what was read when an empty placeholder is filled after listing', async () => {
+it('retries an empty placeholder filled between the listing and hashing', async () => {
   const { root, vdr } = room();
   const placeholder = put(vdr, '02 Technical/Permit.pdf', '');
   const computer = pc(root, 'office');
@@ -181,8 +183,14 @@ it('reports what was read when an empty placeholder is filled after listing', as
     return open(file, options);
   });
   try {
-    expect((await index(computer, vdr)).log).toEqual(['Indexed 6 files']);
+    const progress = await index(computer, vdr);
+    expect(progress).toMatchObject({ done: false, deferred: true });
+    expect(progress.stopped).toBeUndefined();
+    expect(progress.log).toEqual(['Indexed 5 files', '02 Technical/Permit.pdf: still changing, read at the next look']);
   } finally {
     spy.mockRestore();
   }
+  expect(val(await computer.docs.freshen!('d1'))).toBe('running');
+  await computer.docs.settled('d1');
+  expect(val(await computer.docs.poll('d1'))).toMatchObject({ done: true, log: ['Indexed 6 files'] });
 });

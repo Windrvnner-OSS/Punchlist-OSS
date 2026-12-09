@@ -3,6 +3,7 @@
  * While indexing is under way the progress is only shown (state.indexing); nothing is written. The deal
  * record is written once, through a command, when indexing finishes. Stops when the deal disappears.
  */
+import { indexRunEnded } from '../ports/indexProgress';
 import { indexGeneration, startCommittedIndexing } from './indexStarts';
 import { startAutomaticKeyInformation } from './actions/lookUpKeyInformation';
 import { noticeEffect } from './noticeIntents';
@@ -258,8 +259,9 @@ async function pollIndexing(store: Store, dealId: string, options: IndexingOptio
   const result = await settled(() => store.services.docs.poll(dealId));
   const deal = store.get().deals[dealId];
   if (!deal) return false;
+  const ended = result.ok && indexRunEnded(result.value);
   // #1739: Record completed progress that the original backend already returned.
-  if (store.quiescing && !(result.ok && result.value.done && result.value.folders.length)) return false;
+  if (store.quiescing && !(ended && result.value.folders.length)) return false;
   if (!result.ok) {
     await store.wait(2000);
     return true;
@@ -267,19 +269,19 @@ async function pollIndexing(store: Store, dealId: string, options: IndexingOptio
   if (!result.value.folders.length || result.value.stopped) {
     return !current() || retryStoppedIndexing(store, deal, result.value, options, retry, current);
   }
-  return publishIndexingProgress(store, deal, result.value);
+  return publishIndexingProgress(store, deal, result.value, ended);
 }
 
 async function publishIndexingProgress(
-  store: Store, deal: Deal, progress: { folders: Folder[]; log: string[]; done: boolean },
+  store: Store, deal: Deal, progress: { folders: Folder[]; log: string[] }, ended: boolean,
 ) {
-  const { folders, done } = progress;
+  const { folders } = progress;
   waiting(store, deal.id, null);
   said(store, deal.id, null);
   const log = progress.log.length ? progress.log : deal.log;
   store.setIndexing(deal.id, { folders, log });
-  if (done && await recordFinishedIndexing(store, deal, folders, log)) return false;
-  await store.wait(done ? 2000 : 600);
+  if (ended && await recordFinishedIndexing(store, deal, folders, log)) return false;
+  await store.wait(ended ? 2000 : 600);
   return true;
 }
 

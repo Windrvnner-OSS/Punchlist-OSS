@@ -33,8 +33,8 @@ function room(bytes: Buffer) {
   const abs = path.join(root, 'room', 'Term sheet.pdf');
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, bytes);
-  const stat = fs.statSync(abs);
-  return { f: { abs, size: stat.size, mtimeMs: stat.mtimeMs } as Listed, folder: { path: path.dirname(abs) } as never };
+  const f: Listed = { ...fs.statSync(abs), abs, rel: path.basename(abs) };
+  return { f, folder: { path: path.dirname(abs) } as never };
 }
 
 describe('bringing a data room file across', () => {

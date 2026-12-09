@@ -39,7 +39,11 @@ function standInConverter(id = 'stand-in') { const calls: string[] = []; const c
 function pc(root: string, name: string, o: any = {}) {
   const sharedPath = path.join(root, 'shared'); const shared = o.shared ?? nodeFolder(sharedPath), local = nodeFolder(path.join(root, `local-${name}`)); const workPath = path.join(root, `work-${name}`);
   const keeper = new StoreKeeper(new StandInService(), local, { limit: 500, clock, recheckMs: 0 }); const done: string[] = []; const conv = standInConverter();
-  const docs = nodeDocuments({ shared, local, sharedPath, installId: name, keeper, clock, ...(o.noWork ? {} : { workPath }), convert: conv.convert, folders: async () => o.folders ?? [path.join(root, 'vdr')], onIndexed: (d) => done.push(d), ...(o.atOnce ? { atOnce: o.atOnce } : {}) });
+  const docs = nodeDocuments({
+    shared, local, sharedPath, installId: name, keeper, clock, settleMs: 50, ...(o.noWork ? {} : { workPath }),
+    convert: conv.convert, folders: async () => o.folders ?? [path.join(root, 'vdr')],
+    onIndexed: (dealId) => done.push(dealId), ...(o.atOnce ? { atOnce: o.atOnce } : {}),
+  });
   return { docs, done, shared, local, conv, workPath };
 }
 const folder = (p: string, files = 0) => ({ path: p, label: path.basename(p), files, size: '', indexed: 0, reviewed: 0 });
@@ -254,14 +258,14 @@ describe('what a run reads and says of itself', () => {
     }
   });
 
-  it('a file replaced between the listing and the copy is recorded with the size of what was read, is not remembered under the old size and date, and can still be opened after it is moved', async () => {
+  it('a file replaced during the copy is deferred, then records the new size and opens after a move', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const a = put(vdr, 'a.pdf', pdf('first version')); const b = put(vdr, 'b.pdf', pdf('other'));
     const x = pc(root, 'A', { atOnce: 1 }); const real = fs.createReadStream; const v2 = pdf('second version, a good deal longer than the first one was', 2); const old = fs.statSync(a).size;
     (fs as any).createReadStream = (f: any, ...rest: any[]) => { if (f === a) fs.writeFileSync(a, v2); return (real as any)(f, ...rest); };
     let p: any; try { p = await once(x, vdr); } finally { (fs as any).createReadStream = real; }
     const now = fs.statSync(a).size; expect(now).not.toBe(old);
-    const rec = x.docs.records('d1').find((r: any) => r.name === 'a.pdf')!; expect(rec).toMatchObject({ size: now, pages: 2 });
-    expect(p.timing.bytes).toBe(now + fs.statSync(b).size);                                // the bytes that came across, not the sizes in the listing
+    expect(x.docs.records('d1').some((record) => record.name === 'a.pdf')).toBe(false);
+    expect(p.timing.bytes).toBe(fs.statSync(b).size);
     const remembered = [
       ...Object.values(unpackFingerprints(x.local.read('hashes.json') ?? '{}')),
       ...(x.local.read('hashes-new.jsonl') ?? '').split('\n').flatMap((line) => {
@@ -270,7 +274,11 @@ describe('what a run reads and says of itself', () => {
       }),
     ];
     expect(remembered.map((print) => print.size)).not.toContain(old);
-    fs.mkdirSync(path.join(vdr, 'sub')); fs.renameSync(a, path.join(vdr, 'sub', 'a.pdf'));
+    await once(x, vdr);
+    const rec = x.docs.records('d1').find((record) => record.name === 'a.pdf')!;
+    expect(rec).toMatchObject({ size: now, pages: 2 });
+    fs.mkdirSync(path.join(vdr, 'sub'));
+    fs.renameSync(a, path.join(vdr, 'sub', 'a.pdf'));
     expect((await x.docs.page('d1', { doc: 'a.pdf', docId: rec.docId }, 'p. 1')).ok).toBe(true);
   });
 

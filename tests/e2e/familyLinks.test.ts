@@ -13,6 +13,7 @@ import { createFolderRuntime, hostServices, type FolderRuntime } from '../../src
 import { clock, keepLines, pdf, put, tmp } from '../backend/docsKit';
 import { isAgentAsk, isDescribeAsk, itemsIn } from '../backend/reviewKit';
 import { processTimeout } from '../deadlines';
+import { until } from './kit';
 
 const roomName = 'Data Room';
 const dealName = 'Project Collateral';
@@ -98,7 +99,7 @@ async function seedRoom(runtime: FolderRuntime, root: string, folder: string, li
   await catalog(runtime, 'CreateDeal', { name: dealName, folders });
   const dealId = Object.values(runtime.store.get().deals).find(({ name }) => name === dealName)!.id;
   const at = clock();
-  keepLines(root, records.map((record) => ({ v: 1, at, pc: 'office', ...record })), dealId);
+  keepLines(root, records.map((record) => ({ v: 1, at, pc: backend.installId, ...record })), dealId);
   const writes = families.slice(0, 150).map(({ docId }) => {
     const id = familyLinkId(dealId, docId);
     const data = {
@@ -114,13 +115,13 @@ async function seedRoom(runtime: FolderRuntime, root: string, folder: string, li
     expect(listings.length).toBeGreaterThan(before);
     return listings.at(-1)!;
   };
-  return { runtime, dealId, first, second, listing, settleDescriptions: backend.idle };
+  return { runtime, dealId, first, second, listing };
 }
 
 const task = 'links, unlinks and chooses the current draft, undoes each, and the agent listing follows';
 
 it(task, async () => {
-  const { runtime, dealId, first, second, listing, settleDescriptions } = await setup();
+  const { runtime, dealId, first, second, listing } = await setup();
   try {
     const run = (name: string, input: object) => catalog(runtime, name, { deal: dealId, ...input });
     const link = () => run('LinkDocuments', { docs: [first.docId, second.docId] });
@@ -138,7 +139,12 @@ it(task, async () => {
     const page = await run('ListFamilies', {});
     expect(page.total).toBe(121);
     expect(page.families).toContainEqual(expect.objectContaining({ mode: 'linked' }));
-    await settleDescriptions();
+    // Opening Focus queues these drafts even if they were not on the ListFamilies page.
+    expect(focused(await listing())).toHaveLength(2);
+    await until('the focused draft to be described', async () => {
+      const drafts = resultValue(await runtime.backend.docs.drafts(dealId, second.docId));
+      return drafts.some((draft) => draft.docId === second.docId && draft.clues?.some((clue) => clue.text === stated));
+    });
     const unchosen = await listing();
     expect(focused(unchosen)).toHaveLength(2);
     expect(unchosen).toContain(`Stated version (model reading, p. 1): ${stated}`);
