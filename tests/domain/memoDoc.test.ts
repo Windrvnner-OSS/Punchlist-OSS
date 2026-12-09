@@ -30,7 +30,7 @@ function parse(xml: string): { text: string; headings: string[] } {
 
 describe('the memo document', () => {
   it('is well formed, with the sections in order and the references last', () => {
-    const xml = memoDocument(sampleMemo(), 'AI');
+    const xml = memoDocument(sampleMemo(), 'AI').xml!;
     expect(parse(xml).headings).toEqual([
       'Project Southridge', 'Summary', 'Risk at a glance', 'Key risks', 'Other risks', 'References',
     ]);
@@ -39,13 +39,13 @@ describe('the memo document', () => {
   });
 
   it('escapes what the records say', () => {
-    const xml = memoDocument(sampleMemo(), 'AI');
+    const xml = memoDocument(sampleMemo(), 'AI').xml!;
     expect(xml).toContain('Notice address for the agent differs between drafts &amp; &lt;versions&gt;');
     expect(parse(xml).text).toContain('drafts & <versions>');
   });
 
   it('credits the model only in the trailing disclaimer, without naming a vendor', () => {
-    const { text } = parse(memoDocument(sampleMemo(), 'Assistant'));
+    const { text } = parse(memoDocument(sampleMemo(), 'Assistant').xml!);
     const disclaimer = 'Disclaimer: the summary, the risk ratings and the write-ups of the key risks in this memo '
       + 'were written by Assistant from the deal’s records.';
     expect(text.trimEnd().endsWith(disclaimer)).toBe(true);
@@ -54,14 +54,52 @@ describe('the memo document', () => {
   });
 
   it('prints the ratings as plain words, with no definition beside them', () => {
-    const { text } = parse(memoDocument(sampleMemo(), 'AI'));
+    const { text } = parse(memoDocument(sampleMemo(), 'AI').xml!);
     expect(text).not.toMatch(/affects price|affects terms|no effect on terms/i);
   });
 
   it('leaves out what has nothing in it', () => {
     const memo = { ...sampleMemo(), glance: [], risks: [], minor: [], refs: [] };
-    const { text, headings } = parse(memoDocument(memo, 'AI'));
+    const { text, headings } = parse(memoDocument(memo, 'AI').xml!);
     expect(headings).toEqual(['Project Southridge', 'Summary']);
     expect(text).not.toContain('References');
+  });
+});
+
+it('reports unrepresentable text at its finding and paragraph without making a changed memo', () => {
+  const memo = sampleMemo();
+  const finding = memo.risks[0];
+  finding.paras[0][0].text = 'First\u000bsecond';
+  expect(memoDocument(memo, 'AI')).toEqual({
+    xml: null,
+    unwritten: [{ where: `Finding "${finding.title}", paragraph 1`, character: 'U+000B' }],
+  });
+});
+
+it('writes valid CR, LF, and tab to the memo XML', () => {
+  const memo = sampleMemo();
+  memo.summary = ['Line one\tvalue\nLine two\rLine three'];
+  const readable = memoDocument(memo, 'AI');
+  expect(readable.unwritten).toEqual([]);
+  expect(readable.xml).toContain(memo.summary[0]);
+});
+
+it('prints control characters in an unwritten finding label as code points', () => {
+  const memo = sampleMemo();
+  const finding = memo.risks[0];
+  finding.title = 'First\rsecond\u000bthird';
+  finding.paras[0][0].text = 'First\u000bsecond';
+  expect(memoDocument(memo, 'AI').unwritten).toContainEqual({
+    where: 'Finding "FirstU+000DsecondU+000Bthird", paragraph 1',
+    character: 'U+000B',
+  });
+});
+
+it('refuses a lone surrogate, which XML 1.0 cannot carry', () => {
+  const memo = sampleMemo();
+  memo.summary = ['A\ud800B'];
+  expect(memoDocument(memo, 'AI')).toEqual({
+    xml: null,
+    unwritten: [{ where: 'Summary paragraph 1', character: 'U+D800' }],
   });
 });

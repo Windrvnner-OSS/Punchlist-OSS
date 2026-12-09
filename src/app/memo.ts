@@ -80,7 +80,12 @@ async function generateMemo(store: Store, dealId: string, signal?: AbortSignal):
     summary: got.value.summary, ratings, keyRisks: control.memo.keyRisks,
     ...(got.value.risks ? { groups: got.value.risks } : {}),
   });
-  const made = await settled(() => store.services.sheets.document!(memoDocument(content, AI_LABEL)));
+  const { xml, unwritten } = memoDocument(content, AI_LABEL);
+  if (xml === null) {
+    const details = unwritten.map(({ where, character }) => `${where} contains ${character}`).join('\n');
+    return fail(rejected(`The memo could not be written.\n${details}`));
+  }
+  const made = await settled(() => store.services.sheets.document!(xml));
   if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   return made.ok ? ok({ docx: made.value.docx, pdf: made.value.pdf }) : made;
 }
