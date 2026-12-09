@@ -25,6 +25,7 @@ import { inTouchWith, machineIdentity } from './platform';
 import { resolveInstall, type Install } from './install';
 import { useOwnTempFolder } from './ownTemp';
 import { installIdentity, startOwned } from './ownership';
+import { endPeer } from './peerGone';
 import { answerPublicHello, type PublicProofHost } from './publicHello';
 import { publishPublicHostKey } from './publicHostKey';
 import {
@@ -62,7 +63,8 @@ async function publicPeer(
     return host.withReply(async () => {
       const { id, method, payload, bytes } = frame;
       const pause = () => {
-        void writeFrame(socket, { kind: 'waitingForSignIn', id }).catch(() => socket.destroy());
+        void writeFrame(socket, { kind: 'waitingForSignIn', id })
+          .catch((error) => endPeer(socket, error, 'telling a peer the host waits for sign-in'));
       };
       const dispatch = async (runtime: FolderRuntime) =>
         ok(await catalog(runtime, { method, payload, bytes }));
@@ -80,13 +82,15 @@ async function publicPeer(
   function route(frame: Extract<WireFrame, { kind: 'request' }>, lifecycle: boolean) {
     const { stop, replies, closing } = ending;
     if (frame.method === 'host.stop') {
-      void stop.request(socket, frame).catch(() => socket.destroy());
+      void stop.request(socket, frame).catch((error) => endPeer(socket, error, 'answering a stop request'));
     } else if (lifecycle || closing()) {
       const payload = unavailable(lifecycle
         ? 'This connection can only stop the Punchlist host.' : 'The Punchlist host is stopping.');
-      void writeFrame(socket, { kind: 'response', id: frame.id, payload }).catch(() => socket.destroy());
+      void writeFrame(socket, { kind: 'response', id: frame.id, payload })
+        .catch((error) => endPeer(socket, error, 'refusing a request while the host stops'));
     } else {
-      const reply = receive({ ...frame, method: frame.method }).catch(() => { socket.destroy(); });
+      const reply = receive({ ...frame, method: frame.method })
+        .catch((error) => endPeer(socket, error, 'answering a request'));
       replies.add(reply);
       void reply.then(() => replies.delete(reply));
     }
@@ -100,8 +104,9 @@ async function publicPeer(
       // #1739: Continue reading so disconnect can retire the peer while an admitted request is waiting.
       route(frame, lifecycle);
     }
-  } catch {
+  } catch (error) {
     // #1739: Malformed frames and disconnected peers end only this connection.
+    endPeer(socket, error, 'reading a peer\'s frames');
   } finally {
     detach();
     socket.destroy();

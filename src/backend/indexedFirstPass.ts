@@ -4,6 +4,7 @@ import { currentStopSignal, withoutStopSignal } from './signInToken';
 import { stoppedFailure, untilStopped } from './stopped';
 import type { Result } from '../domain/result';
 import { noted } from '../ports/errorNotes';
+import { whenSettled } from '../domain/errors';
 
 type FirstPassAi = Pick<ReturnType<typeof nodeAi>, 'checkAll' | 'firstPass' | 'settled'>;
 type OwedPass = { checking: boolean; timer: ReturnType<typeof setTimeout>; ready?: Promise<unknown> };
@@ -26,7 +27,8 @@ export class IndexedFirstPass {
 
   /** What a deal's check or first pass waits for first: its key-information lookup, when one is due (#1739). */
   private lookupEnded(dealId: string) {
-    return this.beforePass(dealId)?.catch(() => undefined);
+    const lookup = this.beforePass(dealId);
+    return lookup && whenSettled(lookup);
   }
 
   indexed(dealId: string, how?: { forCheck?: boolean }) {
