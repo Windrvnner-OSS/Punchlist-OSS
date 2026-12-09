@@ -1,3 +1,4 @@
+import type { AnswerEnding } from '../domain/answerEnding';
 /**
  * Ports: the seams between the application and the outside world. The demo
  * uses test adapters and the production Node backend
@@ -114,6 +115,8 @@ export interface AiService {
     conversation?: string;
   }): Promise<Result<{
     text: string;
+    ending?: AnswerEnding;
+    notes?: string;
     sources: Source[];
     read?: { docs: number; of: number };
     research?: Research;

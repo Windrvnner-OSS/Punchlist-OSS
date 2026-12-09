@@ -1,62 +1,24 @@
 /**
- * The chat agent (decisions page, Conversations). A conversation's answer is worked out in turns by the
- * model the person chose (the main session), which has four tools:
- *   - search: what (documents, findings, Q&A or all), a query and a page. A document page is the next batch of
- *     the ranking, which a helper on the fast model reads and returns passages from. Findings and Q&A use
- *     keyword scoring and return up to `searchPage` records a page, each whole, with no model call (agentSearch.ts).
- *   - read: documents named by id or path, at most eight in one call, attached to the main session's next turn.
- *   - folder: a folder named as the person says it, and what to look for. The documents in it are put in the
- *     order to read them (ai.ts: by keyword score and then by path, with each family kept together), and the
- *     fast model reads them a batch at a time (`width` documents, the per-call cap), a few batches at once, most
- *     important first, each batch a step of its own. The whole folder is read, never part of it. A
- *     folder of more than `folderDocs` documents is not started until the person has said to: the main session is told
- *     to ask them, once, saying how many documents there are, and reads it with "all" once they agree (agentFolder.ts).
- *   - brief: each deal's catch-up, the deal brief on its open findings (ai.ts dealBrief), for "catch me up on the deal"
- *     (agentSearch.ts).
- * An attached document is not put into the prompt in full: the model service searches inside it for what the turn asks
- * (North reads attached files through its own search: My files and the chat API's file_ids). So attaching
- * a document again on each turn costs no tokens for its text, and a long document is no dearer than a short one.
- * A tool is called natively where the service allows it (below), and otherwise asked for in the reply as a small JSON
- * block, the answer being a JSON block of its own (agentPrompts.ts). The main session can search and read as often as
- * it needs, up to `turns` (about 25), and is then asked to answer with what it has. One search run makes at most about
- * eight calls (a pick and a read, and one more of each when the helper says what is still missing, plus a repair
- * each), under the 15 a search run may make.
+ * The chat agent calls search, read, folder and brief until the selected model answers or the run ends.
+ * Search and brief are paged. Folder reads run batches in priority order and record what each one found.
+ * Files the person attaches and a finding's own documents are available from the first turn.
  *
- * In interactive chat, the main model uses the conversation to decide whether to search and what to look for.
- * The person's attachments and a finding's own documents are attached from the first turn.
+ * Tool results stay in an ordered run ledger. Before each turn, a shared budget step counts the complete request or
+ * the kept conversation plus its next message. Compaction summarizes older research and starts a fresh conversation.
+ * The newest result and pasted-question results stay verbatim. The conversation transcript is kept separately.
  *
- * The person can stop an answer while it is worked on (`stop`): no new batch of a folder read and no new
- * tool is started, and the main session is asked at once to answer from what it has found so far.
- *
- * What the agent did is kept as steps (`Research`), which the catalog returns while it works (`progress`) and which go
- * back with the answer. A citation is kept only if it names a document a model was given in this conversation (by the
- * search helper or attached) and a page that document has: the same rule as every other answer.
- *
- * Where the model service keeps conversations (`talk`), a chat is one conversation there (decisions: Long
- * conversations): the first turn of a new conversation is asked in full, and each later turn sends only what is
- * new (the results of the last tool, documents opened or attached since, the turn count), so what was said before is
- * not sent again. The conversation goes back with the answer (`thread`), with the documents it opened, so the next
- * question carries it on and may cite them by their ids. When it holds `compactAt` tokens (125k, or less for a model
- * that takes less), or the service no longer has it or refuses it as too long, or the person changed model, it is
- * compacted: the whole conversation so far is put in the service's store as a transcript file, a new conversation
- * starts with that file attached and the turn asked in full, and the transcript of the last compaction is deleted.
- * Without `talk`, every turn is asked afresh with the conversation's last messages as text (agentTalk.ts).
- *
- * In a kept conversation the tools are called one of three ways (`toolMode`, the control file's models.toolCalls):
- *   - inline: asked for as the JSON block in the reply;
- *   - hybrid: search, read and answer are the service's own function tools, and a tool's result goes back in the next
- *     user message, since some services reject a role:tool result; on North, its own tools named
- *     in north.hostedTools go with them, so that the attached files are still read;
- *   - native: tool calls, and each result sent back as the result of its call.
- * A reply in text is read as the JSON block in every mode. A model that refuses tool results steps down from native to
- * hybrid, in the same conversation; one that refuses tool calls steps down to inline, in a new conversation. ai.ts
- * keeps the step for the rest of the app's run; a refusal of tool results that could be a passing error (a 500) only
- * once it comes twice with no tool results taken between.
+ * The run's tool stop scope cancels work in flight, while the final answer uses the caller's original signal.
+ * An unfinished reply keeps its research notes separately. Every citation is still checked against opened documents.
+ * Tools run inline by default, with optional native or hybrid calls and the same evidence checks in each mode.
  */
+import type { AnswerEnding } from '../domain/answerEnding';
+import { inToolScope, STOPPED_TOOL, stoppedBy } from './agentStop';
+import { noted } from '../ports/errorNotes';
+import { toolCall } from './agentLedger';
 import { answerProblem } from './quoteCheck';
-import { asData } from './documentData';
+import { asData, DATA_RULE } from './documentData';
 import { ok, fail, type Result } from '../domain/result';
-import { causeOf, notRead, quotaFailure } from './aiFailure';
+import { causeOf, isEmptyReply, notRead, quotaFailure } from './aiFailure';
 import { isStopCut } from './stopCut';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
@@ -81,6 +43,8 @@ import { docsUnusable } from './recordIds';
 export type { AgentKit, Cited, Sent, ToolMode } from './agentKit';
 
 type Answered = {
+  ending: AnswerEnding;
+  notes?: string;
   text: string;
   sources: Source[];
   read: { docs: number; of: number };
@@ -125,7 +89,7 @@ export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
   const folders = new FolderMemory();
 
   async function answer(question: AgentQuestion): Promise<Result<Answered>> {
-    const progress: Run = { steps: [], t0: kit.now(), stopped: false };
+    const progress: Run = { steps: [], t0: kit.now(), stopped: false, toolStop: new AbortController() };
     if (question.runId) running.set(question.runId, progress);
     try {
       return await new Answering(kit, question, progress, limits, folders).work();
@@ -149,6 +113,7 @@ export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
       const progress = running.get(runId);
       if (!progress) return false;
       progress.stopped = true;
+      progress.toolStop.abort(new Error(STOPPED_TOOL));
       return true;
     },
   };
@@ -175,8 +140,11 @@ class Answering {
   ) {
     const { width, searchPage } = limits;
     const limit = limits.compactAt(question.model) * control.limits.charsPerToken;
-    // a page of findings or questions is half of it, the same each time it is asked for (domain/page.ts `pageOfList`)
-    this.run = new AgentRun(kit, question, progress, { width, searchPage, chars: limit / 2, limit });
+    // Reserve the fixed instructions before dividing the remaining room between results and the next result.
+    const instructions = Buffer.byteLength(inlineTools(width, !!question.pasted) + kit.rules + DATA_RULE);
+    const context = Buffer.byteLength(`${question.about ?? ''}${question.history ?? ''}${question.message}`);
+    const chars = Math.max(0, (limit - instructions - context) / 2);
+    this.run = new AgentRun(kit, question, progress, { width, searchPage, chars, limit });
     // what a tool result may add depends on what the model holds: a kept conversation's tokens count too (#480)
     this.run.held = () => this.held();
     this.folders = new FolderReader(this.run, folderMemory, limits);
@@ -186,7 +154,6 @@ class Answering {
   /** how many characters the model holds once the turn is sent again: none before the first turn (#480) */
   private held(): number {
     if (!this.turnNow) return 0;
-    if (!this.kit.talk) return this.turnNow.full(true).length;
     return this.conversation.held(this.turnNow, control.limits.charsPerToken);
   }
 
@@ -217,29 +184,52 @@ class Answering {
       .map((docId) => kit.records(dealId).find((r) => r.docId === docId))
       .filter((r): r is DocRecord => !!r)
       .map((rec) => ({ dealId, rec })));
-    if (must.length) run.addToolResult(run.readDocs(must, this.limits.width));
+    if (must.length) run.addToolResult('Read attached files', run.readDocs(must, this.limits.width));
   }
 
   /** one turn of the main session: the answer when it gives one, else null once its tool has been used */
   private async turn(turnNumber: number): Promise<Result<Answered> | null> {
+    const ending = this.turnEnding(turnNumber);
+    // A turn refused as too long lists fewer tracked changes while it lists any (#1381).
+    const reply = await withFewerChanges((share) => this.reply(turnNumber, ending !== undefined, share));
+    return reply ? this.handleTurnReply(reply, ending) : this.handleUnreadTurn(ending);
+  }
+
+  private turnEnding(turnNumber: number): AnswerEnding | undefined {
+    if (this.stopped) {
+      const { steps } = this.run;
+      if (!steps.some((step) => step.kind === 'stop')) {
+        steps.push({ kind: 'stop', text: 'Stopped', result: 'answered from what was found', done: true });
+      }
+      return 'stopped';
+    }
+    if (this.failures.tripped) return 'failedTwice';
+    return turnNumber === this.limits.turns ? 'ranOut' : undefined;
+  }
+
+  private handleUnreadTurn(ending?: AnswerEnding): Result<Answered> | Promise<Result<Answered>> {
+    if (this.answerBeforeCorrection) return this.answerBeforeCorrection.finish();
+    if (ending && isEmptyReply(this.conversation.unreadWhy)) {
+      noted(this.conversation.unreadWhy, 'finishing a chat without answer text');
+      return this.unfinished(ending, this.run.notes);
+    }
+    return notRead(this.unreadCause());
+  }
+
+  private async handleTurnReply(reply: Record<string, unknown>, ending?: AnswerEnding) {
     const { run } = this;
-    // stopped by the person: answered now, from what was found
-    const last = turnNumber === this.limits.turns || this.stopped || this.failures.tripped;
-    if (this.stopped && !run.steps.some((x) => x.kind === 'stop')) {
-      run.steps.push({ kind: 'stop', text: 'Stopped', result: 'answered from what was found', done: true });
-    }
-    // a turn refused as too long lists fewer tracked changes, while it lists any (#1381)
-    const reply = await withFewerChanges((share) => this.reply(turnNumber, last, share));
-    if (!reply) {
-      return this.answerBeforeCorrection?.finish() ?? notRead(this.unreadCause());
-    }
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
     if (this.answerBeforeCorrection && (tool || !prose(reply.text).join('').trim())) {
       return this.answerBeforeCorrection.finish();
     }
-    if (!tool || last) return this.answered(reply, last);
+    if (!tool || ending) return this.answered(reply, ending);
     if (strings(reply.notes).length) run.notes = strings(reply.notes).join(' ');
-    run.addToolResult(await this.usedTool(tool, reply));
+    const result = await inToolScope(run, () => this.usedTool(tool, reply)).catch((error: unknown) => {
+      if (!stoppedBy(run, error)) throw error;
+      noted(error, 'stopping chat research');
+      return STOPPED_TOOL;
+    });
+    run.addToolResult(toolCall(tool, reply), result, tool === 'add_questions' && !!this.question.pasted);
     return null;
   }
 
@@ -249,7 +239,7 @@ class Answering {
    */
   private async reply(turnNumber: number, last: boolean, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
-    const sent = await kit.send(run.whole, run.spansDeals, share, (doc) => run.retryPath(doc));
+    const sent = await kit.send(run.whole, run.spansDeals, share, (doc) => run.retryPath(doc), true);
     const { files, listing, got, listedHandles } = sent;
     run.noteListing(listing, listedHandles);
     // a document that cannot be opened on this PC was not read
@@ -277,7 +267,8 @@ class Answering {
       : last ? ' It is your last: answer now from what you have, with no tool.' : '';
     const turnLine = `This is turn ${turnNumber} of at most ${this.limits.turns}.${ending}`;
     return {
-      full: (history) => this.prompt(history, listing, turnLine, docLine),
+      full: (history, research) => this.prompt(history, listing, turnLine, docLine, research),
+      compact: true,
       files,
       listing,
       turnLine,
@@ -305,12 +296,14 @@ class Answering {
   }
 
   /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */
-  private prompt(history: boolean, listing: string, turnLine: string, docLine: (s: Sent) => string): string {
+  private prompt(
+    history: boolean, listing: string, turnLine: string, docLine: (s: Sent) => string,
+    research = this.run.ledger.numbered(),
+  ): string {
     const { question, run } = this;
     const transcript = this.conversation.transcript;
     const shown = run.shown();
     // the turn's steps are numbered only to list them; nothing is mapped back by number (#1162)
-    const doneSoFar = run.done.map((x, i) => `${i + 1}. ${x}`).join('\n\n');
     return [
       question.about ? `${question.about}\n` : '',
       history && question.history ? `Earlier in this conversation:\n${question.history}\n\n` : '',
@@ -320,8 +313,8 @@ class Answering {
         : '',
       `Question: ${question.message}\n\n`,
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
-      run.whole.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
-      doneSoFar ? `What you have done so far:\n${doneSoFar}` : '',
+      listing ? `${run.whole.length ? 'Given to you whole with this message:\n' : ''}${listing}\n\n` : '',
+      research ? `What you have done so far:\n${research}` : '',
       run.notes ? `\n\nYour notes so far:\n${asData(run.notes)}` : '',
       `\n\n${turnLine}`,
     ].join('');
@@ -383,7 +376,7 @@ class Answering {
       if (!said) return this.run.refuse('You asked for a folder without naming it: give "folder".');
       return this.folders.read(said, lookFor, agreed);
     }
-    if (tool === 'brief') return catchUp(this.run);
+    if (tool === 'brief') return catchUp(this.run, pageNumber(reply.page));
     if (tool === 'add_questions' && this.question.pasted) return this.addQuestions(reply);
     const names = ['search', 'read', 'folder', 'brief', ...(this.question.pasted ? ['add_questions'] : [])]
       .map((name) => `"${name}"`);
@@ -391,26 +384,37 @@ class Answering {
       `There is no tool:\n${asData(tool)}\nUse ${names.slice(0, -1).join(', ')} or ${names.at(-1)}, or answer.`);
   }
 
-  /** the main session's answer, with the citations that can be stood behind; on the last turn, its notes if no text */
-  private async answered(reply: Record<string, unknown>, last: boolean): Promise<Result<Answered> | null> {
+  private async unfinished(ending: AnswerEnding, notes: string): Promise<Result<Answered>> {
+    if (this.kit.requireSearchAnswer) return notRead('The search ended without an answer.');
+    const numbers = await this.run.questionNumbers([notes]);
+    const result = this.finishAnswer({ text: '', sources: [] }, '', undefined, numbers, '', ending);
+    if (result.ok && notes) result.value.notes = questionsForIds(notes, numbers);
+    return result;
+  }
+
+  /** The main session's answer, with the citations that can be stood behind. */
+  private async answered(reply: Record<string, unknown>, ending?: AnswerEnding): Promise<Result<Answered> | null> {
     const { kit, question, run } = this;
     // the questions it names by id are named by their numbers now before the answer is shown or kept (#1105)
     const notes = strings(reply.notes).join(' ');
-    const said = prose(reply.text).join('\n\n') || (last ? notes || run.notes : '');
+    const said = prose(reply.text).join('\n\n');
+    if (!said.trim() && ending) return this.unfinished(ending, notes || run.notes);
     const numbers = await run.questionNumbers([said, draftedQuestion(reply.offer) ?? '']);
     const text = questionsForIds(said, numbers);
     if (!text) return notRead('The answer had no text.');
     const fitted = await kit.fit(text, reply.sources as Cited[], run.opened, question.withDeal);
-    const finish = () => this.finishAnswer(fitted, said, reply.offer, numbers, notes);
+    const result = ending === 'ranOut' ? 'answered' : ending;
+    const finish = () => this.finishAnswer(fitted, said, reply.offer, numbers, notes, result);
     const places = { paragraphs: prose(fitted.text.split(/\n\s*\n/)), sources: fitted.sources };
     const earlier = this.answerBeforeCorrection;
     if (earlier && !keepsPlaces(earlier.fitted, places)) return earlier.finish();
-    if (!last && !earlier && run.opened.length) {
+    if (!ending && !earlier && run.opened.length) {
       const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
       if (problem) {
         this.answerBeforeCorrection = { fitted: places, finish };
         if (notes) run.notes = notes;
-        run.addToolResult(`Put the whole answer right. ${problem}\nYour reply:\n${asData(JSON.stringify(reply))}`);
+        run.addToolResult('Correct the answer',
+          `Put the whole answer right. ${problem}\nYour reply:\n${asData(JSON.stringify(reply))}`);
         return null;
       }
     }
@@ -420,7 +424,7 @@ class Answering {
   // A refused correction leaves the first answer shown; a stateful service's thread id still carries the correction.
   private finishAnswer(
     fitted: FittedAnswer, said: string, offered: unknown,
-    numbers: ReadonlyMap<string, number>, notes: string,
+    numbers: ReadonlyMap<string, number>, notes: string, ending: AnswerEnding = 'answered',
   ): Result<Answered> {
     const { kit, question, run } = this;
     if (notes) run.notes = notes;
@@ -430,7 +434,7 @@ class Answering {
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0, read };
     const offer = offered === undefined ? {} : { offer: offerOf(offered, numbers) };
     return ok({
-      text: fitted.text, sources: fitted.sources, read, research, named: idsOnTheirOwn(said),
+      ending, text: fitted.text, sources: fitted.sources, read, research, named: idsOnTheirOwn(said),
       ...(thread ? { thread } : {}), ...offer,
       ...this.takenQuestions(),
     });

@@ -85,6 +85,8 @@ export function setup(
     const call = c as Call;
     const r = isTurn(call)
       ? (turns.push(call), turn(call, turns.length))
+      : call.system?.startsWith('Summarize the supplied research.')
+        ? { summary: 'Earlier passages were reviewed.' }
       : isPriority(call)
         ? (priorities.push(call), { order: [] })
         : isBatch(call)

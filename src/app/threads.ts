@@ -1,3 +1,4 @@
+import { ANSWER_ENDINGS } from '../domain/answerEnding';
 /**
  * Merge stored and in-memory conversations. If no conversation port is supplied, keep them in local storage.
  */
@@ -115,6 +116,8 @@ const Kept = z.object({
   id: z.string(),
   role: z.enum(['me', 'ai']),
   text: z.string(),
+  ending: z.enum(ANSWER_ENDINGS).optional(),
+  notes: z.string().optional(),
   sources: z.array(Source).optional(),
   state: z.enum(['done', 'pending', 'failed']),
   at: z.string(),

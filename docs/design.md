@@ -40,6 +40,12 @@ A terminal and a script use the same command names, inputs and defaults.
 - Finding reads and `items --standing` show linked questions in `asked`, with their IDs, numbers and statuses.
   Checklist standing also shows each item's section and subsection when it has them.
 
+When a chat gets long, it summarizes older research for the model and keeps the newest result verbatim.
+The original evidence remains available to search again. Summary calls appear in `punchlist usage`.
+Stop ends tool work in progress and lets the final turn answer from what was found.
+If the model runs out of turns without answering, `ask` and `chats` show
+“Stopped before an answer: ran out of turns” with any research notes and no sources.
+
 ## Writes and approval
 
 Question references in a write take the number shown by `questions` or the permanent ID. If a number matches more
@@ -62,6 +68,8 @@ A write that can be reversed returns an operation identifier for `undo`. `status
 
 Records and operations are saved before a command reports success. `add deals`, `add questions` and `add findings`
 also return the new record's permanent `id`. `add questions` returns its assigned `number`.
+To log a question from a chat answer, use `add questions --answer-origin <message-id>` with the question text,
+including any edits. Use the reply's `messageId` from `ask` or the answer message's `id` from `chats`.
 
 ### Kept text and notices
 

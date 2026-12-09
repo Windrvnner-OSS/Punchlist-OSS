@@ -16,6 +16,8 @@ function readPermits(records: DocRecord[], wanted?: AiDocs['wanted'], more: {
   const turns: Call[] = [];
   const batches: Call[] = [];
   const { compactAt = 40_000, width = 8, reply = () => ({ text: '', sources: [] }) } = more;
+  // This fixture varies the room after the service's fixed instructions, not the full input limit.
+  const fixedTokens = 10_000;
   const s = setup((call) => {
     if (call.system?.includes('You work in turns')) {
       turns.push(call);
@@ -27,8 +29,11 @@ function readPermits(records: DocRecord[], wanted?: AiDocs['wanted'], more: {
       return reply(call);
     }
     return { text: '', sources: [] };
-  }, { d1: records }, { wanted, compactAt, folderDocs: records.length, width, linksNow: more.linksNow });
-  s.svc.tokensPerChar = 0;
+  }, { d1: records }, {
+    wanted, compactAt: fixedTokens + compactAt, folderDocs: records.length, width, linksNow: more.linksNow,
+  });
+  const converse = s.svc.converse.bind(s.svc);
+  s.svc.converse = async (input, report) => ({ ...await converse(input, report), tokens: fixedTokens });
   return { ...s, turns, batches, room: compactAt * control.limits.charsPerToken / 2 };
 }
 
@@ -292,12 +297,13 @@ it('names a single unavailable file when its name and a citation fit together', 
     }
     return { text: '', sources: [] };
   }, { d1: [consent, missing] }, {
-    compactAt, width: 1,
+    compactAt: 10_000 + compactAt, width: 1,
     wanted: async (_, ids) => ids.includes(consent.docId)
       ? [{ docId: consent.docId, name: consent.name, read: () => new TextEncoder().encode(consent.name) }]
       : [],
   });
-  svc.tokensPerChar = 0;
+  const converse = svc.converse.bind(svc);
+  svc.converse = async (input, report) => ({ ...await converse(input, report), tokens: 10_000 });
   try {
     val(await ai.answer(ask('Anything to add?')));
     const turn = turns[1].prompt;
@@ -360,8 +366,9 @@ it('retains independent evidence when a later citation has an oversized document
       return { text: `${quote} [1]`, sources: [{ doc: source.docId, page: 2, quote }] };
     }
     return { text: '', sources: [] };
-  }, { d1: [clean, earlier, lender, borrower] }, { compactAt: 330, width: 2, linksNow: choseCreditDraft(clean) });
-  svc.tokensPerChar = 0;
+  }, { d1: [clean, earlier, lender, borrower] }, { compactAt: 10_330, width: 2, linksNow: choseCreditDraft(clean) });
+  const converse = svc.converse.bind(svc);
+  svc.converse = async (input, report) => ({ ...await converse(input, report), tokens: 10_000 });
   try {
     const result = val(await ai.answer(ask('Anything to add?')));
     expect(result.research?.read).toEqual({ docs: 3, of: 4 });

@@ -4,24 +4,25 @@
 export interface Page<T> { items: T[]; page: number; pages: number; total: number }
 
 /**
- * page `page` (from 1) of a ranking: at most `size` records, and only as many of them as fit in `chars` characters of
+ * page `page` (from 1) of a ranking: at most `size` records, and only as many of them as fit in `bytes` UTF-8 bytes of
  * their `line`s, as a folder read lists what fits (agentFolder.ts `boundedFindings`, #1091, #480); the rest go on the
  * next pages.
  * A record longer than that has a page of its own, whole. A page past the last has no items.
  */
-export function pageOfList<T>(ranked: T[], page: number, size: number, chars: number, line: (x: T) => string): Page<T> {
-  const pages = cutPages(ranked, size, chars, line);
+export function pageOfList<T>(ranked: T[], page: number, size: number, bytes: number, line: (x: T) => string): Page<T> {
+  const pages = cutPages(ranked, size, bytes, line);
   return { items: pages[page - 1] ?? [], page, pages: pages.length, total: ranked.length };
 }
 
-/** a ranking cut into pages in its order: a page ends at `size` records or before the record that would pass `chars` */
-function cutPages<T>(ranked: T[], size: number, chars: number, line: (x: T) => string): T[][] {
+/** a ranking cut into pages in its order: a page ends at `size` records or before the record that would pass `bytes` */
+function cutPages<T>(ranked: T[], size: number, bytes: number, line: (x: T) => string): T[][] {
+  const encoder = new TextEncoder();
   const pages: T[][] = [];
   let used = 0;
   for (const x of ranked) {
-    const length = line(x).length + 1;
+    const length = encoder.encode(line(x)).byteLength + 1;
     const current = pages.at(-1);
-    if (current && current.length < size && used + length <= chars) {
+    if (current && current.length < size && used + length <= bytes) {
       current.push(x);
       used += length;
     } else {

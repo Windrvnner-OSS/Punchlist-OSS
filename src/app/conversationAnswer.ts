@@ -115,7 +115,7 @@ async function answerTurn(
   // The save can outlast the signed-in person, whose conversation the follow-up work must not touch.
   if (!samePerson(store.get().user?.name, person)) return saved;
   if (r.ok && scope.kind === 'deal') await addTaken(store, scope.dealId, r.value.questions ?? [], messageId);
-  if (r.ok) await proposeFor(store, scope, messageId);
+  if (r.ok && r.value.text.trim()) await proposeFor(store, scope, messageId);
   return saved;
 }
 
@@ -138,10 +138,11 @@ type Replied = Awaited<ReturnType<Store['services']['ai']['answer']>>;
 function answered(store: Store, scope: Scope, pending: Message, replied: Replied, model: string): Message {
   // the failed message keeps the model chosen, so a retry asks the same one
   if (!replied.ok) return { ...pending, model, state: 'failed' };
-  const { text, sources, research, thread } = replied.value;
+  const { text, sources, research, thread, ending, notes } = replied.value;
   const offer = checkedOffer(store.get(), scope, replied.value.offer);
   return {
     ...pending, text, sources, model, ...(research ? { research } : {}), ...(thread ? { thread } : {}),
+    ...(ending && ending !== 'answered' ? { ending } : {}), ...(notes ? { notes } : {}),
     ...(offer ? { offer } : {}), state: 'done',
   };
 }

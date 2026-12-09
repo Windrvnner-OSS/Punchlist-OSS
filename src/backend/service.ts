@@ -57,6 +57,8 @@ export interface ModelService {
    * as too long throws with `code: 'toolong'`.
    */
   inputLimit?(model: string): number;
+  /** The known bytes of text attachments inserted verbatim by the connector. */
+  inlineTextBytes?(files: readonly string[]): number;
   /** take a file out of the store. Removing one that is already gone is not an error. */
   remove(fileId: string): Promise<void>;
   /** everything in this person's store right now, whoever put it there */
