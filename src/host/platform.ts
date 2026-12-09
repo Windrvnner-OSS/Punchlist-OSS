@@ -7,12 +7,14 @@ import type { Backend } from '../backend/compose';
 import { hasTeamRecords } from '../backend/teamFolderFiles';
 
 import { savedFolder } from './folderKeeper';
+import { noted, notedUnless } from '../ports/errorNotes';
 /** The folder inside a person's OneDrive that holds the team's shared records. */
 export const SHARED_FOLDER = control.host.sharedFolder;
 /** how often the model service's file store is checked and trimmed to its limit (host.trimEvery) */
 export const TRIM_EVERY_MS = control.host.trimEvery;
 export function startTrim(backend: Pick<Backend, 'trim'>): () => void {
-  const timer = setInterval(() => { void backend.trim().catch(() => undefined); }, TRIM_EVERY_MS);
+  const trim = () => void backend.trim().catch((error) => noted(error, 'trimming the model service files'));
+  const timer = setInterval(trim, TRIM_EVERY_MS);
   return () => clearInterval(timer);
 }
 /** how long a look at whether OneDrive is running is trusted: the checks ask often */
@@ -60,7 +62,8 @@ export async function syncedFolders(
     const key = 'HKCU\\Software\\SyncEngines\\Providers\\OneDrive';
     const text = await run('reg', ['query', key, '/s', '/v', 'MountPoint']);
     return [...text.matchAll(/MountPoint\s+REG_SZ\s+(.+?)\s*$/gim)].map((match) => match[1]);
-  } catch {
+  } catch (error) {
+    noted(error, 'reading the synced OneDrive folders');
     return [];
   }
 }
@@ -84,7 +87,10 @@ export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = pro
       try {
         const entries = await fs.promises.readdir(dir, { withFileTypes: true });
         if (hasTeamRecords(entries)) out.push(dir);
-      } catch { /* not there */ }
+      } catch (error) {
+        notedUnless(error, 'looking in a shared folder candidate', 'ENOENT', 'ENOTDIR');
+        // not there
+      }
     }
   }
   return out;
@@ -118,7 +124,10 @@ export function machineIdentity(platform = process.platform, run = quiet): strin
     }
     const id = fs.readFileSync('/etc/machine-id', 'utf8').trim();
     return id ? `${id}:${os.userInfo().uid}` : '';
-  } catch { return ''; }
+  } catch (error) {
+    noted(error, 'reading the machine identity');
+    return '';
+  }
 }
 
 /**
@@ -135,7 +144,10 @@ export function inTouchWith(sharedPath: string, platform = process.platform, run
       try {
         const tasks = run('tasklist', ['/fi', 'IMAGENAME eq OneDrive.exe', '/fo', 'csv', '/nh']);
         value = /OneDrive\.exe/i.test(tasks);
-      } catch { /* A failed process check does not mark a reachable folder offline. */ }
+      } catch (error) {
+        noted(error, 'checking whether OneDrive is running');
+        // a failed process check does not mark a reachable folder offline
+      }
     }
     last = { at: now(), value };
     return value;

@@ -45,7 +45,13 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
   } finally {
     try {
       fs.rmSync(temporary, { force: true });
-    } catch { /* The working file may be held too. Keep the original result. */ }
+    } catch (error) {
+      // The working file may be held too. The saved result stands, so the failure is reported, not thrown. This
+      // file runs before TypeScript is loaded (the Vitest config reaches it), so it reports without the app's sink.
+      process.emitWarning(error instanceof Error ? error : new Error(String(error)), {
+        code: 'PUNCHLIST_WORKING_FILE_KEPT',
+      });
+    }
   }
 }
 
