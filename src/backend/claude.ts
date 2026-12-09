@@ -9,15 +9,19 @@
  * The key is given by the caller and never written anywhere. Each tier goes to its own model (`models`); the
  * live tests alone send every tier to the fast model (liveModels in src/backend/model.ts).
  */
+import { withoutSecrets } from '../domain/errors';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { withJoinedShared, type ModelService, type ReportUse } from './service';
 import { callSignal, currentStopSignal, type SignInToken } from './signInToken';
 import { stopCut, untilStopped } from './stopped';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
-import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
+import { classify, errorEnvelope, ModelError, quotaFailure } from './modelError';
+import { cutOff, limitsOf } from './limits';
 import { modelGate } from './modelGate';
-import { busy, requestAborted, retryAfterMs, retryDroppedRequest, unreachableError } from './requestRetry';
+import {
+  busy, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry, unreachableError, unreadBody,
+} from './requestRetry';
 import { storable } from './modelDocuments';
 
 /** the current Claude models for the three tiers (the control file can pass others in `models`) */
@@ -85,24 +89,68 @@ function requestRetries(timeoutMs: number): Middleware {
     const deadline = callSignal(timeoutMs, method);
     const signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
     const inference = method === 'POST' && options?.path === '/v1/messages';
-    const readInsideAttempt = inference || method === 'GET' || method === 'DELETE';
     try {
       return await untilAbort(signal, async () => {
-        const response = await next({ ...request, signal });
-        if (busy(response.status)) modelGate.throttled(retryAfterMs(response.headers.get('retry-after')));
-        if (response.ok && response.body && readInsideAttempt) return finishRead(response);
+        const received = await next({ ...request, signal });
+        const secrets = requestSecrets(request.headers);
+        const response = await sdkReply(received, secrets, method === 'POST' && options?.path === '/v1/files');
+        if (response.status !== 409 && busy(response.status) && shouldRetry(response.status, response.headers)) {
+          modelGate.throttled(retryDelayMs(response.headers));
+        }
+        if (response.status === 200 && response.body) return finishRead(response, secrets);
         return response;
       });
     } catch (error) {
+      if (error instanceof RequestEnded) throw error;
       if (!signal.aborted && retryDroppedRequest(error, method, inference)) throw error;
       throw requestEnded(error);
     }
   };
 }
 
+function requestSecrets(headers: HeadersInit | undefined): string[] {
+  const requestHeaders = new Headers(headers);
+  return [requestHeaders.get('x-api-key') ?? '', requestHeaders.get('authorization')?.slice(7) ?? ''];
+}
+
+/** A refused credential goes through the SDK's normal authentication error path, without an HTTP retry. */
+function keepCredentialRefusal(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set('x-should-retry', 'false');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+/** Explicit caps and refusals do not go through the SDK's transport retry path. */
+async function sdkReply(response: Response, secrets: string[], upload: boolean): Promise<Response> {
+  const { status } = response;
+  const directed = response.headers.get('x-should-retry') === 'true';
+  if (status === 401 && directed) return keepCredentialRefusal(response);
+  const inspectRefusal = (status === 400 || status === 403 || status === 413 || status === 422 || upload)
+    && !response.ok && directed;
+  if (status !== 429 && status !== 402 && !inspectRefusal) return response;
+  let raw: string;
+  try {
+    raw = await response.clone().text();
+  } catch (error) {
+    // A received status still counts when reading the optional details fails (#1886).
+    raw = withoutSecrets(unreadBody(error), secrets);
+    if (!inspectRefusal) return new Response(raw, response);
+  }
+  const envelope = errorEnvelope(raw);
+  const text = withoutSecrets(envelope?.message ?? raw, secrets);
+  const providerCode = envelope?.details?.error_code;
+  const failure = quotaFailure('claude', status, providerCode, text);
+  if (failure) throw requestEnded(failure);
+  if (inspectRefusal) {
+    const refusal = classify({ provider: 'claude', status, headers: response.headers, providerCode, text, upload });
+    if (refusal && refusal.code !== 'unreachable') throw requestEnded(refusal);
+  }
+  return response;
+}
+
 /** Read successful bodies inside the SDK attempt when they can be retried after a drop. The SDK can still parse
  * the complete response. */
-async function finishRead(response: Response): Promise<Response> {
+async function finishRead(response: Response, secrets: string[]): Promise<Response> {
   let body: ArrayBuffer;
   try {
     body = await response.arrayBuffer();
@@ -110,6 +158,12 @@ async function finishRead(response: Response): Promise<Response> {
     if (requestAborted(error)) throw error;
     const cause = error instanceof Error ? error : new Error(String(error));
     throw new Anthropic.APIConnectionError({ cause });
+  }
+  const text = new TextDecoder().decode(body);
+  try {
+    readJsonBody(text, secrets);
+  } catch (error) {
+    throw requestEnded(error);
   }
   return new Response(body, response);
 }
@@ -223,11 +277,18 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   // `code: 'cutoff'`, a request refused as longer than the other with `code: 'toolong'`, so the backend asks about less (limits.ts)
   const { output: MAX_TOKENS, input: MAX_INPUT } = limitsOf();
   const failed = (e: unknown, upload = false): never => {
-    if (e instanceof RequestEnded) throw unreachable(e.original);
+    if (e instanceof RequestEnded) {
+      if (e.original instanceof ModelError) throw e.original;
+      throw unreachable(e.original);
+    }
     if (e instanceof Anthropic.APIConnectionError || requestAborted(e) || replyDropped(e)) throw unreachable(e);
-    if (e instanceof Anthropic.APIError && busy(e.status)) throw Object.assign(new Error(`${SERVICE} is busy (${e.status}): ${e.message}`), { code: 'unreachable' });
-    if (e instanceof Anthropic.APIError && saysTooLong(e.status, e.message, upload)) throw tooLong(`${SERVICE} said the request is too long: ${e.message}`, e.status);
-    if (e instanceof Anthropic.APIError) throw Object.assign(new Error(`${SERVICE} said ${e.status ?? ''}: ${e.message}`), { status: e.status });
+    if (e instanceof Anthropic.APIError) {
+      const error = classify({
+        provider: 'claude', status: e.status, headers: e.headers ?? undefined, providerCode: e.errorCode ?? undefined,
+        text: `${SERVICE} said ${e.status ?? ''}: ${e.message}`, upload, cause: e,
+      });
+      throw error ?? new ModelError(e.message, e, { status: e.status });
+    }
     throw e;
   };
   return {
