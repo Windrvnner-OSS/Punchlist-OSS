@@ -1773,7 +1773,10 @@ export class Store {
   private refreshResponses(dealId: string) {
     const work = this.services.ai.responses?.(dealId);
     if (work) this.track(work.then((result) => {
-      if (!result.ok) return;
+      if (!result.ok) {
+        this.toast(result.error.message, 'warn', undefined, false, undefined, undefined, [dealId]);
+        return;
+      }
       const { notices = [], withheld = {} } = result.value;
       const reasons = [...new Set([...notices, ...Object.values(withheld)])];
       if (reasons.length) {

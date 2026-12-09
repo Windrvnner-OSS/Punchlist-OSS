@@ -493,6 +493,14 @@ describe('more decisions', () => {
     expect((await broken.store.dispatch(SetResponse, { dealId: c, questionId: Object.values(broken.store.get().questions)[0].id, response: 'Yes.' })).ok).toBe(true);   // and one that fails does not fail the save
   });
 
+  it('a response check that fails is shown to the person with its exact message', async () => {
+    const failed = { ok: false as const, error: { kind: 'failed' as const, message: 'the service said no' } };
+    const m = make(new MemoryLocal(), { responses: async () => failed });
+    const a = await deal(m, 'Proseware', true);
+    await vi.waitFor(() => expect(m.store.get().ui.toasts.map(({ text }) => text)).toContain('the service said no'));
+    expect(a).toBeTruthy();
+  });
+
   it('checking everything is a person’s action that changes nothing they set: findings come back marked, with the reason, and the mark is cleared by a reassessment', async () => {
     const m = make(); const a = await deal(m, 'Proseware', true);
     await m.store.refreshGaps(a); await vi.waitFor(() => expect(m.store.get().checks[a]?.at).toBeTruthy());       // the first pass getting to the end was a check of everything
