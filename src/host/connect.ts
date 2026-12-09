@@ -8,6 +8,7 @@ import { control } from '../control';
 import { errorChainText, fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
 import { chained } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
+import { sleep } from '../backend/sleep';
 import type { ConfirmationAnswer } from '../app/actionConfirmation';
 import type { CatalogDescription } from '../app/catalog';
 import type { CatalogRequest, ActionOutcome } from '../app/dispatchCatalog';
@@ -319,9 +320,30 @@ async function startedWithin(child: ChildProcess, started: HostLogFile) {
   }
 }
 
-async function launch(
+/** Pause between starts while a dead host's endpoint name is still held (Windows keeps a pipe name briefly). */
+const LINGERING_NAME_PAUSE_MS = 200;
+
+/**
+ * Starts a host; when the new host cannot take the endpoint name and nothing answers on it, the name is the leftover
+ * of a host that just ended (VS Code's `claimInstance` tells a live owner from a dead one the same way: it connects).
+ * The start is tried again until `timings.hostHello` has passed, then the endpoint is reported occupied.
+ */
+async function launchPastLingeringName(
   args: string[], endpoint: string, install: Install, local: Hello, onSignInWait?: () => void,
 ): Promise<Result<HostConnection>> {
+  const giveUp = Date.now() + control.timings.hostHello;
+  for (;;) {
+    const result = await launch(args, endpoint, install, local, onSignInWait);
+    if (result !== null) return result;
+    if (Date.now() >= giveUp) return busy();
+    await sleep(LINGERING_NAME_PAUSE_MS);
+  }
+}
+
+/** The new host's connection or failure; null when its endpoint name is held and nothing answers on it. */
+async function launch(
+  args: string[], endpoint: string, install: Install, local: Hello, onSignInWait?: () => void,
+): Promise<Result<HostConnection> | null> {
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
   // What the host writes from its first instruction is kept in its own log file, so a start that fails shows why.
   const started = beginHostLog(install.places().localPath, control.debug.hostLogBytes, startingMs());
@@ -346,7 +368,7 @@ async function launch(
     if (message.kind === 'startupFailed') {
       // #1739: Only the child's ownership failure authorizes a single contender probe.
       if (message.code === 'EADDRINUSE') {
-        return (await probe(endpoint, install, local.installId, { onSignInWait })) ?? busy();
+        return await probe(endpoint, install, local.installId, { onSignInWait });
       }
       const reason = message.message ?? 'The Punchlist host failed during startup.';
       return fail({ kind: 'failed', message: startFailureText(started, reason) });
@@ -416,7 +438,7 @@ export async function connectOrStart(
     if (attached) return attached;
     const args = await launchArgs(install);
     if (!args) return unavailable('Install LibreOffice and check that any saved Punchlist folder can be opened.');
-    return await launch(args, endpoint, install, local, onSignInWait);
+    return await launchPastLingeringName(args, endpoint, install, local, onSignInWait);
   } catch (error) {
     return failedWith('Could not start the Punchlist host', error);
   }
