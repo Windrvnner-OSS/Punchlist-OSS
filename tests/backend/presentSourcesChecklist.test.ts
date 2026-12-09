@@ -198,3 +198,61 @@ it.each([
     await ai.close();
   }
 });
+
+it.each(['departed', 'unshown'] as const)('rejects later checklist citations to a %s source', async (mode) => {
+  const { root, room, records } = roomAtScale(['Agreement.pdf', 'Amendment.pdf', 'Other.pdf']);
+  const [first, second] = records.slice(0, 2).sort((left, right) => left.docId < right.docId ? -1 : 1);
+  const shared = new Mem();
+  const item = { id: 'terms', text: 'Confirm the agreement terms' };
+  seedCheckBaseline(shared, [item], () => [first, second]);
+  let later = false;
+  const svc = new StandInService((call) => {
+    const items = itemsIn(call);
+    if (!items.length) return JSON.stringify({ items: [] });
+    const firstBatch = call.files.some(({ name }) => name.endsWith(first.name));
+    if (!firstBatch) {
+      later = true;
+      if (mode === 'departed') fs.rmSync(path.join(room, first.rel), { force: true });
+    }
+    const source = firstBatch || mode === 'departed' ? first : records[2];
+    return JSON.stringify({
+      items: items.map(({ tag }) => ({
+        id: tag, result: 'finding', title: firstBatch ? 'The terms differ' : 'A different problem',
+        workstream: 'Legal', body: ['The terms differ. [1]'],
+        sources: [{ doc: source.docId, page: 1, quote: `Contract ${records.indexOf(source)}` }],
+      })),
+    });
+  });
+  const { docs, keeper } = pc(root, 'office', svc);
+  const confirm = docs.confirmPresent;
+  let checkedLostCitation = false;
+  docs.confirmPresent = (dealId, ids) => {
+    if (later && ids.length === 1 && ids[0] === first.docId) checkedLostCitation = true;
+    return confirm(dealId, ids);
+  };
+  const repo = memRepo();
+  await deal(repo);
+  const ai = nodeAi({
+    docs, keeper, shared, service: svc, repo, installId: 'pc', width: 1,
+    checklist: () => ({ broad: [item], sector: [], product: [] }),
+    retry: { sleep: async () => {} },
+  });
+  try {
+    val(await ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(later).toBe(true);
+    const [checked] = val(await ai.checklist('d1'));
+    if (mode === 'departed') {
+      expect(checked.result).toBe('unsettled');
+      // A lost carried source must be removed before the separate fitted-citation check.
+      expect(checkedLostCitation).toBe(false);
+    } else {
+      expect(checked.result).toBe('finding');
+      const saved = val(await repo.get('finding', checked.findingId!));
+      expect(saved?.envelope.data).toMatchObject({
+        title: 'The terms differ', sources: [{ docId: first.docId }],
+      });
+    }
+  } finally {
+    await ai.close();
+  }
+});
