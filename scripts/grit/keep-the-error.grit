@@ -73,6 +73,41 @@ or {
       severity = "error"
     )
   },
+  // the same rules for a call through an optional chain: `promise?.catch(...)` is not matched by `promise.catch(...)`
+  `$promise?.catch(() => $v)` as $call where {
+    register_diagnostic(
+      span = $call,
+      message = "A .catch must name the error and keep it: chained(), expected() or noted() (src/domain/errors.ts).",
+      severity = "error"
+    )
+  },
+  `$promise?.catch($handler)` where {
+    $handler <: JsArrowFunctionExpression(body = $body),
+    $handler <: r"\(?(\w+)\)?(?:: \w+)?\)? =>.*"($name),
+    $body <: not contains $name,
+    register_diagnostic(
+      span = $handler,
+      message = "The error a .catch gets is never used: chained(), expected() or noted() (src/domain/errors.ts).",
+      severity = "error"
+    )
+  },
+  `$promise?.then($ok, () => $v)` as $call where {
+    register_diagnostic(
+      span = $call,
+      message = "A rejection handler must name the error and keep it: chained(), expected() or noted().",
+      severity = "error"
+    )
+  },
+  `$promise?.then($ok, $handler)` where {
+    $handler <: JsArrowFunctionExpression(body = $body),
+    $handler <: r"\(?(\w+)\)?(?:: \w+)?\)? =>.*"($name),
+    $body <: not contains $name,
+    register_diagnostic(
+      span = $handler,
+      message = "The error a rejection handler gets is never used: use chained(), expected() or noted() (errors.ts).",
+      severity = "error"
+    )
+  },
   // noted() says what was being done, so it cannot be handed over as the handler itself
   `$promise.catch(noted)` as $call where {
     register_diagnostic(

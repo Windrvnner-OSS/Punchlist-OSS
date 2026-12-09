@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { control } from '../control';
 import { errorChainText, fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
+import { chained } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 import type { ConfirmationAnswer } from '../app/actionConfirmation';
 import type { CatalogDescription } from '../app/catalog';
 import type { CatalogRequest, ActionOutcome } from '../app/dispatchCatalog';
@@ -242,7 +244,8 @@ export async function launchArgs(install: Install): Promise<string[] | null> {
     // A found path is already absolute; resolving it as text would rewrite a `..` that follows a link.
     const args = [path.resolve(install.home), path.isAbsolute(soffice) ? soffice : path.resolve(soffice)];
     return sharedPath ? args : [...args, 'setup'];
-  } catch {
+  } catch (error) {
+    noted(error, 'working out the host launch arguments');
     return null;
   }
 }
@@ -312,7 +315,7 @@ async function startedWithin(child: ChildProcess, started: HostLogFile) {
   try {
     return await bootstrap(child) as { kind: string; code?: string; message?: string };
   } catch (error) {
-    throw new Error(startFailureText(started, errorChainText(error)));
+    throw chained(startFailureText(started, errorChainText(error)), error);
   }
 }
 

@@ -15,6 +15,7 @@ import {
 } from '../app/actions/lookUpKeyInformation';
 import { indexingRecorded } from '../app/indexing';
 import { folderLookRecorded } from '../app/folderWatch';
+import { whenSettled } from '../domain/errors';
 
 export type StoreServices = Omit<Services, 'local'>;
 
@@ -111,7 +112,7 @@ export function createFolderRuntime(
   async function teardown() {
     store.retainHeartbeat();
     try {
-      await readiness?.catch(() => undefined);
+      if (readiness) await whenSettled(readiness);
       stopSignInWatch?.();
       stopTrim?.();
       stopUnattended();
