@@ -5,6 +5,10 @@ import { once } from 'node:events';
 import { expect, it, vi } from 'vitest';
 import { processRunning } from '../../src/backend/processIdentity';
 import { endProcess } from '../../src/host/endProcess';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 const alive = processRunning;
 

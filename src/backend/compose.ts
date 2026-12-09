@@ -196,12 +196,13 @@ export function composeBackend(o: BackendOptions): Backend {
     service: o.service, local, signedIn: o.user, clock, signedOut: o.signedOut, signedInNow: o.signedInNow,
   });
   let person: string | null = o.person ?? null;
+  function rememberPerson(result: ReturnType<typeof signed.offline>) {
+    if (result.ok && result.value.user.name) person = result.value.user.name;
+    return result;
+  }
   const session: typeof signed = {
-    async load(options) {
-      const result = await signed.load(options);
-      if (result.ok && result.value.user.name) person = result.value.user.name;
-      return result;
-    },
+    offline: () => rememberPerson(signed.offline()),
+    load: async (options) => rememberPerson(await signed.load(options)),
   };
   const conversations = conversationLog({ shared, local, installId, user: () => person ?? o.user(), clock });
   indexedPass.start();

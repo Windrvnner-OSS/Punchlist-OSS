@@ -3,10 +3,14 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sweepLeftovers } from '../../src/backend/leftovers';
 import { makeStagingFolder, temporaryFileName } from '../../src/backend/temporaryFile.mjs';
 import { makeZombie } from './zombieProcess';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 let root = '';
 const DEAD = 2_147_483_000; // a pid no process has

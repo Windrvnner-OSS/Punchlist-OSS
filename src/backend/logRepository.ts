@@ -187,7 +187,9 @@ function hasReadPreconditions(tx: Transaction): boolean {
 }
 
 /** what a read or write is told when a deal's files are needed and the shared folder cannot be listed just now */
-const UNREADABLE = { kind: 'unreachable' as const, message: 'The Punchlist folder cannot be read' };
+const UNREADABLE = {
+  kind: 'unreachable', reason: 'punchlistFolder', message: 'The Punchlist folder cannot be read',
+} as const;
 /**
  * what they are told when the folder can be read but one of the files needed cannot be opened just now (a sync client holding
  * it): not "unreachable", which the Store treats as offline, since nothing is wrong with the connection
