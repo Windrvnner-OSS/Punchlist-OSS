@@ -21,7 +21,7 @@ describe('workShare', () => {
     const run = withStopSignal(stop.signal, () => workShare(port as never, 'd1', 'r1'));
     await new Promise((resolve) => setTimeout(resolve, 5));
     stop.abort(new Error('stopped'));
-    await run.catch(() => undefined);
+    await run;
     expect(tracked).toHaveLength(1);
     let drained = false;
     void tracked[0].then(() => { drained = true; });

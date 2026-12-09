@@ -32,6 +32,7 @@ import { list as listOf, readJson, word } from './lenient';
 import { unknownValuesReason } from './recordIds';
 import { read } from './reportRead';
 import { withFewerChanges, type ChangeShare } from './limits';
+import { noted } from '../ports/errorNotes';
 import {
   type ReportKit, type ReportLine, type ReadLine,
   isCut, isTooLong, isUnreachable, yes,
@@ -242,7 +243,7 @@ async function readOne(k: ReportKit, rec: DocRecord, count: Count): Promise<bool
   // claim, or clear the claim of the read that follows
   let inFlight: Promise<unknown> | undefined;
   const renewing = setInterval(() => {
-    inFlight ??= k.claim(held).catch(() => undefined).finally(() => {
+    inFlight ??= k.claim(held).catch((error) => noted(error, 'claiming reports')).finally(() => {
       inFlight = undefined;
     });
   }, control.timings.describeRenew);

@@ -1,4 +1,5 @@
 import type { Credential } from '../backend/signInToken';
+import { unreadBody } from '../backend/requestRetry';
 import { expected } from '../domain/errors';
 import { accessToken, accountAccessError } from './accessToken';
 import { RefreshUnavailable, type AccountFlow } from './accountHost';
@@ -53,7 +54,11 @@ export function northSignIn(options: NorthOptions): AccountFlow {
     };
     const reply = await exchange(go, tokenUrl, signal, { ...fields, client_id: clientId }).catch(interrupted);
     if (renewing && reply.status >= 500) {
-      throw new RefreshUnavailable(refusedRequest('The account sign-in service answered', reply.status, undefined));
+      // an outage's own words (its code and explanation) are kept for the failure log
+      const outage = await reply.text().catch((error: unknown) => unreadBody(error));
+      const secrets = [fields.refresh_token];
+      const answered = refusedRequest('The account sign-in service answered', reply.status, outage, secrets);
+      throw new RefreshUnavailable(answered);
     }
     // A body that cannot be read is an outage on a renewal, not an unreadable reply to ignore.
     const raw = await reply.text().catch((error: unknown) => (renewing || signal.aborted ? interrupted(error) : ''));

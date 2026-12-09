@@ -11,6 +11,7 @@ import { stoppedNow } from '../backend/stopped';
 import { joinable, startSharedRead, waitOnSharedRead, type SharedRead } from './sharedRead';
 import { unreadChecklist } from './settledView';
 import type { Store } from './store';
+import { noted } from '../ports/errorNotes';
 import {
   canLinkUnresolved, isApprovedLink, linkApproval, unresolvedPointFingerprint,
   type ApprovedLinks, type LinkApproval, type UnresolvedLink,
@@ -70,7 +71,7 @@ async function phrasePoints(store: Store, dealId: string, points: Unresolved[]):
   const phrasing = phrasingFor(store, dealId);
   // #2009: a run another caller started is joined as one of its owners, so it goes on while any caller waits
   while (joinable(phrasing.run)) {
-    await waitOnSharedRead(store, phrasing.run).catch(() => {});
+    await waitOnSharedRead(store, phrasing.run).catch((error) => noted(error, 'waiting for the phrasing'));
     const stopped = stoppedNow();
     if (stopped) return stopped;
   }

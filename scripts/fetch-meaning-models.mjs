@@ -63,8 +63,8 @@ async function swapIn(staged, dir, options) {
       renameSync(join(staged, folder), join(dir, folder));
     }
   } catch (failure) {
-    await checkMeaningModels(dir, options).catch(() => {
-      throw failure;
+    await checkMeaningModels(dir, options).catch((checked) => {
+      throw new Error(`${failure.message} (checking afterwards: ${checked.message})`, { cause: failure });
     });
   }
 }
@@ -94,7 +94,8 @@ export async function ensureMeaningModels(dir, { fetchZip = downloadZip, manifes
   try {
     await checkMeaningModels(dir, options);
     return;
-  } catch {
+  } catch (error) {
+    process.stderr.write(`Fetching the meaning models: ${error.message}\n`);
     // Missing or invalid: fetch below.
   }
   const zip = await fetchZip();

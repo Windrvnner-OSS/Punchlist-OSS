@@ -11,6 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { docIdFor } from '../domain/documentId';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Listed } from './documents';
+import { noted } from '../ports/errorNotes';
 import { retryWhenBusy } from './nodeFolder';
 import { makePrivateFolder, PRIVATE_FILE_MODE, temporaryFileName } from './temporaryFile.mjs';
 
@@ -74,7 +75,8 @@ function readInPlace(port: RoomCopyPort, f: Listed, tally: Tally): RoomBytes {
   let st: fs.Stats;
   try {
     st = fs.statSync(f.abs);
-  } catch {
+  } catch (error) {
+    noted(error, 'reading a room file');
     return { hash: null, local: null, size: f.size };
   }
   const got = port.hashOf(f.abs, st);

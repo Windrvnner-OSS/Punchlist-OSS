@@ -5,6 +5,7 @@
 import { Combined, isLine, type Line } from '../../src/backend/changeLog';
 import type { Folder } from '../../src/backend/logRepository';
 import { CURRENT_SCHEMA, type RecordKind } from '../../src/domain/model';
+import { noted } from '../../src/ports/errorNotes';
 
 /** who made a change, on which PC (by its name), and when */
 export interface Who { by: string; from: string; at: string }
@@ -19,7 +20,16 @@ export class OtherPC {
 
   private lines(): Line[] {
     const out: Line[] = [];
-    for (const n of this.shared.list()) if (CHANGES.test(n)) for (const raw of (this.shared.read(n) ?? '').split('\n')) { try { const x = JSON.parse(raw); if (isLine(x)) out.push(x); } catch { /* not a whole line */ } }
+    for (const n of this.shared.list())
+      if (CHANGES.test(n))
+        for (const raw of (this.shared.read(n) ?? '').split('\n')) {
+          try {
+            const x = JSON.parse(raw);
+            if (isLine(x)) out.push(x);
+          } catch (error) {
+            noted(error, 'a failure this test lets happen'); /* not a whole line */
+          }
+        }
     return out;
   }
   private view() { const v = new Combined(); for (const l of this.lines()) v.add(l); return v; }

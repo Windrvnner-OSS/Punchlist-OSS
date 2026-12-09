@@ -35,7 +35,7 @@ export function isJwt(token: string): boolean {
 export function jwtExpiry(token: string): number | null {
   if (!isJwt(token)) return null;
   try {
-    const exp = JSON.parse(b64url(token.split('.')[1])).exp;
+    const exp = (JSON.parse(b64url(token.split('.')[1])) as { exp?: unknown } | null)?.exp;
     return typeof exp === 'number' ? exp * 1000 : null;
   } catch (error) {
     expected(error, SyntaxError);
@@ -234,7 +234,7 @@ export const withoutSignInRequest = <T,>(run: () => T): T =>
 
 /** Starts background work outside any sign-in wait and keeps it in `pending` until it settles. */
 export function trackBackground(pending: Set<Promise<unknown>>, go: () => Promise<unknown>) {
-  const work = withoutSignInRequest(go).catch((error: unknown) => noted(error, 'Background work failed'));
+  const work = withoutSignInRequest(go).catch((error: unknown) => noted(error, 'finishing background work'));
   pending.add(work);
   void work.finally(() => pending.delete(work));
 }

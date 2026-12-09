@@ -9,6 +9,7 @@ import { libreOfficeConverter } from '../../src/backend/libreOfficeConverter';
 import { processesUsing } from '../../src/backend/libreOfficeProfile';
 import { ownedCommand } from '../../src/backend/ownedCommand';
 import { findSoffice } from '../../src/backend/soffice';
+import { noted } from '../../src/ports/errorNotes';
 
 const roots: string[] = [];
 const scratch = () => {
@@ -24,7 +25,7 @@ const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return !fs.readFileSync(`/proc/${pid}/stat`, 'utf8').includes(') Z ');
-  } catch { return false; }
+  } catch (error) { noted(error, 'a process that has gone'); return false; }
 };
 const until = async (done: () => boolean, ms = 8000) => {
   const end = Date.now() + ms;
@@ -121,7 +122,7 @@ describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner',
     } finally {
       refuse.mockRestore();
       for (const pid of fs.readFileSync(pids, 'utf8').split(/\s+/).filter(Boolean).map(Number)) {
-        try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+        try { process.kill(pid, 'SIGKILL'); } catch (error) { noted(error, 'a process that has gone'); /* gone */ }
       }
     }
   }, 30000);
@@ -153,7 +154,7 @@ require('fs').writeFileSync(require('path').join(lib, 'script.xlb'), '<library:l
     } finally {
       refuse.mockRestore();
       for (const pid of fs.readFileSync(pids, 'utf8').split(/\s+/).filter(Boolean).map(Number)) {
-        try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+        try { process.kill(pid, 'SIGKILL'); } catch (error) { noted(error, 'a process that has gone'); /* gone */ }
       }
     }
   }, 30000);
@@ -177,7 +178,7 @@ require('fs').writeFileSync(require('path').join(lib, 'script.xlb'), '<library:l
 const binaryUsing = (url: string) => processesUsing(url).filter((pid) => {
   try {
     return fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim() === 'soffice.bin';
-  } catch { return false; }   // it ended while being looked at
+  } catch (error) { noted(error, 'a process that ended'); return false; }   // it ended while being looked at
 });
 const soffice = process.platform === 'linux' ? findSoffice() : null;
 

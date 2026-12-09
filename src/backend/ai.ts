@@ -85,8 +85,8 @@ import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
-import { expected, whenSettled } from '../domain/errors';
-import { noted } from '../ports/errorNotes';
+import { whenSettled } from '../domain/errors';
+import { noted, notedUnless } from '../ports/errorNotes';
 import { key } from '../domain/checklist';
 import {
   checkedRecords, headsOf, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
@@ -6142,8 +6142,7 @@ export function nodeAi(o: AiOptions) {
       const t = o.local ? o.local.read(noteName(dealId)) : notes.get(dealId);
       n = t ? JSON.parse(t) : null;
     } catch (error) {
-      expected(error, SyntaxError);
-      n = null;
+      notedUnless(error, 'reading the note of an ended request', SyntaxError);
     }
     if (!n || !(await inTouch())) return undefined;
     const v = view(await lines(dealId)); let id = n.round;

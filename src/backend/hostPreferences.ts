@@ -2,6 +2,7 @@ import { fail, failedWith, ok, type Result } from '../domain/result';
 import type { LocalStore } from '../ports';
 import type { Folder } from './logRepository';
 import { preferenceFiles } from './preferenceFiles';
+import { noted } from '../ports/errorNotes';
 
 function saveRefusal(error: unknown) {
   if ((error as NodeJS.ErrnoException).code === 'ENOSPC') {
@@ -24,7 +25,7 @@ export function hostPreferences(folder: Folder, warn: (message: string) => void)
     for (const watcher of watchers) {
       try {
         watcher(key);
-      } catch { /* An observer cannot undo a committed write. */ }
+      } catch (error) { noted(error, 'telling a preference watcher'); /* An observer cannot undo a committed write. */ }
     }
     return ok(undefined);
   }

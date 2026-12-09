@@ -35,8 +35,8 @@ function readEventNumber(eventPath) {
   let number;
   try {
     number = JSON.parse(readFileSync(eventPath, 'utf8'))?.pull_request?.number;
-  } catch {
-    throw new Error('Could not read the pull request event.');
+  } catch (error) {
+    throw new Error('Could not read the pull request event.', { cause: error });
   }
   if (!Number.isSafeInteger(number) || number < 1) throw new Error('Invalid pull request event.');
   return number;
@@ -52,8 +52,9 @@ function readPullRequest(endpoint) {
     execFileSync('gh', ['api', endpoint], { stdio: ['ignore', output, 'ignore'] });
     const pullRequest = JSON.parse(readFileSync(path, 'utf8'));
     return { title: pullRequest.title ?? '', body: pullRequest.body ?? '' };
-  } catch {
-    throw new Error('GitHub API GET failed.');
+  } catch (error) {
+    // API errors may quote the response, so only the error's own text is kept, not the call's output.
+    throw new Error('GitHub API GET failed.', { cause: error });
   } finally {
     closeSync(output);
     rmSync(directory, { recursive: true, force: true });

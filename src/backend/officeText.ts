@@ -58,7 +58,7 @@ function unpackWithin(raw: Uint8Array, room: number, maxBytes: number): Buffer {
   try {
     return inflateWithin(raw, room);
   } catch (error) {
-    if (error instanceof UnzipTooLarge) throw new UnzipTooLarge(maxBytes);
+    if (error instanceof UnzipTooLarge) throw new UnzipTooLarge(maxBytes, { cause: error });
     throw error;
   }
 }

@@ -33,6 +33,7 @@ vi.mock('../../src/control', async (original) => {
   return { ...actual, control: { ...actual.control, limits } };
 });
 import { hasImpress, hasOffice, soffice } from './officePrerequisites';
+import { noted } from '../../src/ports/errorNotes';
 import {
   tmp, put, bytesOf, idOf, clock, later, pdf, FA, SHA, EYR, NOTES, MODEL_SHEETS, MODEL, room, standInConverter, pc,
   folder, val, keepLines,
@@ -287,7 +288,8 @@ describe('documents on real folders', () => {
     /** whether this machine lets a test make symbolic links (Windows needs a privilege) */
     const canLink = (() => {
       const probe = tmp();
-      try { fs.symlinkSync(probe, path.join(probe, 'link'), 'dir'); return true; } catch { return false; }
+      try { fs.symlinkSync(probe, path.join(probe, 'link'), 'dir'); return true; }
+      catch (error) { noted(error, 'a failure this test lets happen'); return false; }
     })();
     it.skipIf(!canLink)('reads a link to a file as that file, and names a link to a folder or to nothing', async () => {
       const root = tmp(); const vdr = path.join(root, 'vdr'); const elsewhere = path.join(root, 'elsewhere');

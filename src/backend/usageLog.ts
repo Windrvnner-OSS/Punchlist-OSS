@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { control } from '../control';
 import type { UsageEntry, UsageFilter, UsageLine, UsageRun } from '../ports/usage';
 import { numberedLog, type NumberedFolder } from './numberedLog';
+import { expected } from '../domain/errors';
 
 const count = z.number().int().nonnegative();
 /** A call row is written as these values in this order, without their names: the log is about half the size. */
@@ -42,7 +43,7 @@ function readEntry(raw: string, index: number, where: string): UsageEntry {
   try {
     const result = runSchema.safeParse(JSON.parse(raw));
     if (result.success) return result.data;
-  } catch { /* a damaged line does not cost the other lines in the file */ }
+  } catch (error) { expected(error, SyntaxError); /* a damaged line does not cost the other lines in the file */ }
   return { line: index + 1, raw, error: `Damaged usage log line${where}` };
 }
 

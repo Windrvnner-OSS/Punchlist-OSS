@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect } from 'vitest';
 // @ts-expect-error The production CLI builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
+import { noted } from '../../src/ports/errorNotes';
 
 type Provider = 'claude' | 'bedrock' | 'vertex' | 'chatgpt';
 type Run = (argv: string[], input?: string) => Promise<string>;
@@ -122,13 +123,22 @@ export async function providerProof(
     };
     await work({ run, home, invoke });
     expect(failures).toEqual([]);
-    expect(await readFile(blocked, 'utf8').catch(() => '')).toBe('');
+    expect(
+      await readFile(blocked, 'utf8').catch((error) => {
+        noted(error, 'reading a file a test checks');
+        return '';
+      }),
+    ).toBe('');
   } finally {
-    const pids = await readFile(path.join(home, 'pids'), 'utf8').catch(() => '');
+    const pids = await readFile(path.join(home, 'pids'), 'utf8').catch((error) => {
+      noted(error, 'reading a file a test checks');
+      return '';
+    });
     for (const pid of pids.trim().split(/\s+/).filter(Boolean)) {
       try {
         process.kill(Number(pid));
-      } catch {
+      } catch (error) {
+        noted(error, 'a failure this test lets happen');
         // The host has already stopped.
       }
     }

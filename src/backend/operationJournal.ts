@@ -3,6 +3,8 @@ import { errorText, fail, ok, type Failure, type Result } from '../domain/result
 import type { Loaded, Transaction } from '../ports';
 import type { Folder } from './folder';
 import { CHANGED, full, NEWER } from './repositoryFailures';
+import { noted } from '../ports/errorNotes';
+import { expected } from '../domain/errors';
 
 type JournalEntry = { env: Envelope; json: string };
 type JournalEntries = Map<string, JournalEntry>;
@@ -34,7 +36,8 @@ export class Journal {
     this.unread = false;
     try {
       text = this.folder.read(this.file);
-    } catch {
+    } catch (error) {
+      noted(error, 'reading the journal');
       // A refused read leaves the previous journal in place, or defers the first read.
       this.unread = true;
       return this.last ? this.withOwed(new Map(this.last.map)) : new Map();
@@ -211,7 +214,8 @@ function readJournal(text: string | null): { map: JournalEntries; damaged: boole
   let raw: unknown;
   try {
     raw = JSON.parse(text);
-  } catch {
+  } catch (error) {
+    expected(error, SyntaxError);
     return { map: readDamagedJournal(text), damaged: true };
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { map: readDamagedJournal(text), damaged: true };
@@ -250,7 +254,8 @@ function takeWholeEntry(map: JournalEntries, text: string, at: number): number |
   if (end < 0 || keyAt(text, text.indexOf(`"${OP}`, start), end)) return;
   try {
     if (takeEntry(map, JSON.parse(text.slice(at, keyEnd)), JSON.parse(text.slice(start, end)))) return end;
-  } catch {
+  } catch (error) {
+    expected(error, SyntaxError);
     // Leave the partial entry out and continue looking for whole entries.
   }
 }

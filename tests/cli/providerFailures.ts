@@ -1,5 +1,6 @@
 import { expect, vi } from 'vitest';
 import type { providerHarness } from './providerHarness';
+import { noted } from '../../src/ports/errorNotes';
 
 type Cli = Awaited<ReturnType<typeof providerHarness>>;
 type Provider = 'north' | 'openai' | 'gateway' | 'azure';
@@ -27,7 +28,7 @@ async function refused(cli: Cli, script: FaultScript, status: number, provider: 
   const signInAgain = status === 401;
   script.chat({ status });
   const pending = cli.ok(['ask', '--message', question]);
-  void pending.catch(() => undefined);
+  void pending.catch((error) => noted(error, 'a failure this test lets happen'));
   if (signInAgain) {
     await vi.waitFor(async () => {
       expect(await cli.ok(['login', '--status'])).toMatchObject({ signedIn: false, waiting: true });

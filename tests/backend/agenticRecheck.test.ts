@@ -8,6 +8,7 @@ import {
     recordMatches, recordsIn } from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
 import { agentThatReads, CREDIT, isRecheck, NOTICE, SOURCES, TITLE, WORDY } from './recheckFixtures';
+import { noted } from '../../src/ports/errorNotes';
 
 describe('a recheck of a finding picks nothing by shared words', () => {
   it('after a response: the agent chooses, and a document that only shares words is not read', async () => {
@@ -149,7 +150,7 @@ describe('what a recheck reads, in order and across tries', () => {
     });
     recs.d1.push(arrival(30));
     down = true;
-    await s.ai.firstPass('d1').catch(() => undefined);
+    await s.ai.firstPass('d1').catch((error) => noted(error, 'a failure this test lets happen'));
     const tried = firstTurnsOf(s.agentCalls).length;
     down = false;
     val(await s.ai.firstPass('d1'));

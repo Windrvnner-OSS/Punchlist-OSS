@@ -98,7 +98,7 @@ it('keeps a paid run visible if the log cannot save it', async () => {
   await deal(s.repo);
   val(await s.ai.answer({ dealId: 'd1', message: 'What are the terms?', history: [], model: 'standard' }));
   expect(await s.ai.usageLog({ dealId: 'd1' })).toEqual([{
-    error: 'Could not save usage log entry',
+    error: 'Could not save usage log entry: Disk full',
     entry: expect.objectContaining({
       run: 'answer', dealId: 'd1', calls: s.ai.usage(),
     }),

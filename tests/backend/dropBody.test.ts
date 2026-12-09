@@ -27,7 +27,7 @@ describe('dropBody', () => {
 
   it('does not record again a failure the read already reported', async () => {
     const reply = new Response(failingStream(new TypeError('terminated')), { status: 401 });
-    await reply.text().catch(() => undefined);
+    await expect(reply.text()).rejects.toThrow('terminated');
     dropBody(reply);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(notes).toEqual([]);

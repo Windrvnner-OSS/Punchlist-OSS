@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ownedCommand } from './ownedCommand';
 import { makeStagingFolder } from './temporaryFile.mjs';
+import { noted } from '../ports/errorNotes';
 
 /** The program could not be confirmed ended, so the settings folder it may still be using must not be handed on. */
 export class StillRunning extends Error {}
@@ -54,7 +55,12 @@ export function run(cmd: string, args: string[], timeoutMs: number): Promise<voi
     // read once, whichever ending comes first, and the file is removed with it
     let spoken: string | null = null;
     const said = () => spoken ??= (() => {
-      try { return fs.readFileSync(errors, 'utf8').trim(); } catch { return ''; } finally {
+      try {
+        return fs.readFileSync(errors, 'utf8').trim();
+      } catch (error) {
+        noted(error, 'reading the LibreOffice error file');
+        return '';
+      } finally {
         fs.rmSync(path.dirname(errors), { recursive: true, force: true });   // `force` ignores a folder already gone
       }
     })();

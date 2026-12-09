@@ -12,12 +12,13 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Credential } from '../backend/signInToken';
 import { retrier } from '../backend/retry';
+import { unreadBody } from '../backend/requestRetry';
 import { control } from '../control';
-import { expected, whenSettled } from '../domain/errors';
+import { expected } from '../domain/errors';
 import { accessToken, accountAccessError } from './accessToken';
 import { RefreshUnavailable } from './accountHost';
 import {
-  authorize, exchange, nonce, refusalCode, refusedRequest, SIGN_IN_WAIT_MS, takeTurn, type BrowserSignIn,
+  authorize, exchange, nonce, parsedReply, refusalCode, refusedRequest, SIGN_IN_WAIT_MS, takeTurn, type BrowserSignIn,
 } from './oauth';
 import { verifyIdToken } from './idToken';
 import type { ChatgptSession, SessionStore } from './chatgptSession';
@@ -102,7 +103,7 @@ async function browserSignIn(deps: ChatgptDeps, io: BrowserSignIn, session: Chat
   if (!reply.ok) {
     throw refusedRequest('The account sign-in refused the authorization code', reply.status, said, [code, verifier]);
   }
-  const tokens = JSON.parse(said) as Tokens;
+  const tokens = parsedReply<Tokens>(said, 'The account sign-in', [code, verifier]);
   const idToken = text(tokens.id_token);
   if (!idToken || !text(tokens.refresh_token)) throw new Error('The account sign-in returned no ID or refresh token.');
   if (!String(tokens.scope ?? '').split(/\s+/).includes(PLAN_SCOPE)) {
@@ -149,7 +150,7 @@ async function refresh(
     }
     throw refusedRequest('The account sign-in could not be renewed', reply.status, body, [session.refreshToken!]);
   }
-  const tokens = JSON.parse(body) as Tokens;
+  const tokens = parsedReply<Tokens>(body, 'The account sign-in', [session.refreshToken]);
   // The old refresh token is spent. Save its replacement even if this attempt has been cancelled.
   deps.store.write({ ...session, refreshToken: text(tokens.refresh_token) ?? session.refreshToken });
   stopped();
@@ -168,12 +169,15 @@ async function refreshExchange(
     const reply = await exchange(go, url, either, form, 'manual')
       .catch((error: unknown) => { throw new RefreshUnavailable(error); });
     if (reply.status >= 500 && reply.status < 600) {
-      if (reply.body) void whenSettled(reply.body.cancel());
-      throw new RefreshUnavailable(refusedRequest('The account sign-in service answered', reply.status, ''));
+      // an outage's own words (its code and explanation) are kept for the failure log
+      const outage = await reply.text().catch((error: unknown) => unreadBody(error));
+      const secrets = [form.refresh_token];
+      const answered = refusedRequest('The account sign-in service answered', reply.status, outage, secrets);
+      throw new RefreshUnavailable(answered);
     }
     const body = await reply.text().catch((error: unknown) => {
       if (reply.ok) throw new RefreshUnavailable(error);
-      return '';
+      return unreadBody(error);
     });
     return { reply, body };
   } finally {

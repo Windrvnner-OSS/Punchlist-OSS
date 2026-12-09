@@ -20,6 +20,7 @@ import { ok } from '../../src/domain/result';
 import { CURRENT_SCHEMA, type Question } from '../../src/domain/model';
 import { Combined, isLine, type Line } from '../../src/backend/changeLog';
 import type { Folder } from '../../src/backend/logRepository';
+import { noted } from '../../src/ports/errorNotes';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -66,7 +67,16 @@ async function world() {
 /** what the shared folder holds, read as any PC reads it */
 function folderView(shared: Folder) {
   const c = new Combined();
-  for (const n of shared.list()) if (/^changes-.+\.jsonl$/.test(n)) for (const raw of (shared.read(n) ?? '').split('\n')) { try { const x = JSON.parse(raw); if (isLine(x)) c.add(x); } catch { /* not a whole line */ } }
+  for (const n of shared.list())
+    if (/^changes-.+\.jsonl$/.test(n))
+      for (const raw of (shared.read(n) ?? '').split('\n')) {
+        try {
+          const x = JSON.parse(raw);
+          if (isLine(x)) c.add(x);
+        } catch (error) {
+          noted(error, 'a failure this test lets happen'); /* not a whole line */
+        }
+      }
   return c;
 }
 /** A PC of its own, on its own clock, writing a question onto exactly the version `base` of it. */

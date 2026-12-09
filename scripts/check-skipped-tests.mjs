@@ -63,13 +63,14 @@ function platformScope(report) {
 }
 
 function readReport(reportPath) {
+  let cause;
   try {
     const report = JSON.parse(readFileSync(reportPath, 'utf8'));
     if (Array.isArray(report.testResults) && report.testResults.length > 0) return report;
-  } catch {
-    // an unreadable report is reported below, as a missing one is
+  } catch (error) {
+    cause = error; // an unreadable report is reported below, as a missing one is
   }
-  throw new Error(`No Vitest report at ${reportPath}`);
+  throw new Error(`No Vitest report at ${reportPath}`, { cause });
 }
 
 // Every shape of test file Vitest could run (its default include is *.{test,spec}, ours only .test). The .spec.mjs
