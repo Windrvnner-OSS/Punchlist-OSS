@@ -1,21 +1,35 @@
-// @vitest-environment node
-// A reply body that is let go of: a failure to cancel it is noted, except the repeat of a failure already read.
-import { afterEach, describe, expect, it } from 'vitest';
-import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import { dropBody } from '../../src/backend/requestRetry';
 
-afterEach(() => installErrorNotes(undefined));
-
-const failingToCancel = () => new Response(new ReadableStream({
-  cancel() { throw new TypeError('first and only failure'); },
-}));
+const failingStream = (error: Error) =>
+  new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.error(error);
+    },
+  });
 
 describe('dropBody', () => {
-  it('notes a failure to cancel a body that was never read', async () => {
-    const notes: ErrorNote[] = [];
-    installErrorNotes((note) => notes.push(note));
-    dropBody(failingToCancel());
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(notes.map((note) => note.text)).toEqual(['first and only failure']);
+  const notes: string[] = [];
+  installErrorNotes(({ what, text }) => notes.push(`${what}: ${text}`));
+  afterAll(() => installErrorNotes(undefined));
+  afterEach(() => {
+    notes.length = 0;
+  });
+
+  it('records the failure of a body that was never read', async () => {
+    const cause = new Error('socket reset');
+    const reply = new Response(failingStream(new TypeError('terminated', { cause })), { status: 401 });
+    dropBody(reply);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(notes.join('\n')).toContain('terminated');
+  });
+
+  it('does not record again a failure the read already reported', async () => {
+    const reply = new Response(failingStream(new TypeError('terminated')), { status: 401 });
+    await expect(reply.text()).rejects.toThrow('terminated');
+    dropBody(reply);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(notes).toEqual([]);
   });
 });

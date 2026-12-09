@@ -89,8 +89,13 @@ export function nodeSession(o: {
         return fail(signedOut('Nobody is signed in. Run punchlist login.'));
       }
       if (!offered.models.length) return fail({ kind: 'failed', message: `${SERVICE} offers no models.` });
-      let name = ''; try { name = (await capped(o.service.whoami())).name.trim(); }
-      catch (error) { noted(error, 'asking who is signed in'); /* the PC's own user, below */ }
+      let name = '';
+      try {
+        name = (await capped(o.service.whoami())).name.trim();
+      } catch (error) {
+        noted(error, 'asking who is signed in');
+        // the PC's own user, below
+      }
       if (!name) { try { name = signedIn(); } catch (error) { noted(error, 'reading who is signed in'); name = ''; } }
       const p = read(); const now = clock();
       if (before === null) {
@@ -98,11 +103,18 @@ export function nodeSession(o: {
         try {
           o.local.write('profile.json', JSON.stringify({ ...p, lastSeen: now, name }));
         } catch (error) {
-          noted(error, 'saving the last-seen date'); /* only the "since you were last here" date is lost */
+          noted(error, 'saving the last-seen date');
+          // only the "since you were last here" date is lost
         }
       }
-      else if (name && p.name !== name) { try { o.local.write('profile.json', JSON.stringify({ ...p, name })); }
-      catch (error) { noted(error, 'saving the signed-in name'); /* only the name shown while signed out is lost */ } }
+      else if (name && p.name !== name) {
+        try {
+          o.local.write('profile.json', JSON.stringify({ ...p, name }));
+        } catch (error) {
+          noted(error, 'saving the signed-in name');
+          // only the name shown while signed out is lost
+        }
+      }
       // one entry per tier turned on, by the tier's name; two tiers on the same model are one entry, under the first
       const models: { id: string; name: string }[] = [];
       for (const [tier, label] of TIERS) if ((o.picker ?? control.picker)[tier] && !models.some((m) => m.id === offered[tier])) models.push({ id: offered[tier], name: label });

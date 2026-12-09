@@ -433,7 +433,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       const n = JSON.parse(o.local.read('settings.json') ?? '{}').indexAtOnce;
       if (typeof n === 'number') asked = n;
     } catch (error) {
-      noted(error, 'reading the indexing setting'); /* not set */
+      noted(error, 'reading the indexing setting');
+      // not set
     }
   }
   const atOnce = Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
@@ -506,22 +507,37 @@ export function nodeDocuments(o: DocumentsOptions) {
   let stoppedAt: Record<string, Record<string, DealFolder & { finished?: boolean }>> = {};   // `finished`: the run that covered this folder got to its end
   /** why a deal's last run broke, in words for a person, while this session knows it */
   const brokeWhy = new Map<string, string>();
-  try { stoppedAt = JSON.parse(o.local.read('indexing.json') ?? '{}'); }
-  catch (error) { noted(error, 'reading the stopped-indexing note'); /* nothing remembered */ }
+  try {
+    stoppedAt = JSON.parse(o.local.read('indexing.json') ?? '{}');
+  } catch (error) {
+    noted(error, 'reading the stopped-indexing note');
+    // nothing remembered
+  }
   const saveStopped = () => {
     try {
       o.local.write('indexing.json', JSON.stringify(stoppedAt));
     } catch (error) {
-      noted(error, 'saving the stopped-indexing note'); /* only the count shown after a restart is lost */
+      noted(error, 'saving the stopped-indexing note');
+      // only the count shown after a restart is lost
     }
   };
   // ---- what each folder held when a run last read all of it (`listingPrint`), so that a later look can tell at once whether
   // anything was added, changed or removed since. Kept on this PC: each PC reads its own copy of the data room.
   let printed: Record<string, Record<string, string>> = {};
-  try { printed = JSON.parse(o.local.read('listings.json') ?? '{}'); }
-  catch (error) { noted(error, 'reading the folder listings'); /* read again in full at the next look */ }
-  const savePrinted = () => { try { o.local.write('listings.json', JSON.stringify(printed)); }
-  catch (error) { noted(error, 'saving the folder listings'); /* the next look reads the folder again in full */ } };
+  try {
+    printed = JSON.parse(o.local.read('listings.json') ?? '{}');
+  } catch (error) {
+    noted(error, 'reading the folder listings');
+    // read again in full at the next look
+  }
+  const savePrinted = () => {
+    try {
+      o.local.write('listings.json', JSON.stringify(printed));
+    } catch (error) {
+      noted(error, 'saving the folder listings');
+      // the next look reads the folder again in full
+    }
+  };
   /** `failed`, when given, is told the code of the error that stopped the reading */
   function hashOf(abs: string, st?: { size: number; mtimeMs: number }, failed?: { code?: string }): string | null {
     try {
@@ -785,8 +801,13 @@ export function nodeDocuments(o: DocumentsOptions) {
     // it, which would list every folder and look at every file on each ask for one of its documents.
     if (shut) return null;
     // moved or renamed: look through the deal's folders for the same contents
-    let folders: string[] = []; try { folders = await o.folders(dealId); }
-    catch (error) { noted(error, 'listing the deal folders'); /* none to look in */ }
+    let folders: string[] = [];
+    try {
+      folders = await o.folders(dealId);
+    } catch (error) {
+      noted(error, 'listing the deal folders');
+      // none to look in
+    }
     for (const folder of folders) for (const f of await walk(localOf(dealId, folder))) {
       if (f.unreadable || f.size !== d.size || hashOf(f.abs, f) !== d.hash) continue;
       await recordMove(dealId, d, folder, f, updateRecord);
@@ -977,8 +998,12 @@ export function nodeDocuments(o: DocumentsOptions) {
       + `${count(brought)} read from the data room (${size(bytes)}) in ${secs(readMs)}, ${perSecond} MB/s, `
       + `${atOnce} at a time; ${secs(workMs)} converting and reading pages, waits included, in parallel with `
       + `the reading; ${count(timing.known)} already known\n`;
-    try { o.local.write('indexing-last.txt', line); }
-    catch (error) { noted(error, 'writing the last indexing times'); /* the times are a convenience */ }
+    try {
+      o.local.write('indexing-last.txt', line);
+    } catch (error) {
+      noted(error, 'writing the last indexing times');
+      // the times are a convenience
+    }
   }
 
   /** what reading a file gave; `stuck`: it did not turn into pages */
@@ -1443,9 +1468,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         ...(shut.length ? { shut } : {}),
         ...(opened.length ? { opened } : {}),
       });
-    }
-
-    catch (error) {
+    } catch (error) {
       noted(error, 'saying a folder was read');
       // A refused note can wait for the next look; other folders may need indexing now.
     }
@@ -1675,8 +1698,13 @@ export function nodeDocuments(o: DocumentsOptions) {
       const folders = [...new Set([...Object.keys(kept), ...live.keys()])].map((p) => { const { finished: _f, ...f } = { ...kept[p], ...(live.get(p) ?? {}) } as DealFolder & { finished?: boolean }; return f; });
       if (j && !j.done) return ok({ folders, log: [...j.log], done: false });
       // a folder taken off the deal no longer holds it back: its part-way run is kept, for when it is put back
-      let on: Set<string> | null = null; try { on = new Set(await o.folders(dealId)); }
-      catch (error) { noted(error, 'listing the deal folders'); /* not known: every folder counts */ }
+      let on: Set<string> | null = null;
+      try {
+        on = new Set(await o.folders(dealId));
+      } catch (error) {
+        noted(error, 'listing the deal folders');
+        // not known: every folder counts
+      }
       if (Object.entries(kept).some(([p, f]) => !f.finished && (!on || on.has(p)))) return ok({ folders, log: [], done: false, stopped: true, ...(brokeWhy.has(dealId) ? { why: brokeWhy.get(dealId) } : {}) });
       return ok({ folders, log: j ? [...j.log] : [], done: true, ...(j?.timing ? { timing: { ...j.timing } } : {}) });
     }),
@@ -1804,8 +1832,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (!shown) for (const d of records(dealId).values()) {
       if (d.folder !== folder) continue;
       const at = insideRoot(candidate, d.rel);
-      try { if (at === null || fs.statSync(at).size !== d.size) return false; }
-      catch (error) { noted(error, 'checking the size of a document'); return false; }
+      try {
+        if (at === null || fs.statSync(at).size !== d.size) return false;
+      } catch (error) {
+        noted(error, 'checking the size of a document');
+        return false;
+      }
     }
     const m = compare(dealId, folder, candidate);
     return m.checked > 0 ? m.matched === m.checked : shown;
