@@ -1,3 +1,7 @@
+import { SPREADSHEET } from './ooxmlNames';
+import { namedXml, readSmallXml, xmlChild } from './xmlStream';
+import { encodeCellText } from '../domain/cellText';
+import { verifyXlsxEdit } from './xlsxReadBack';
 /**
  * Writing into an .xlsx or .xlsm by editing the package itself. Only the sheet written into is changed, and in
  * it only the rows given values; an Excel table whose last row is the one new rows go below grows to take them in.
@@ -6,28 +10,13 @@
  */
 import { sameSheetName, type SheetEdit } from '../domain/sheets';
 import {
-  attr, colOf, openingOf, readCellFormats, rels, unescapeXml, workbookSheetPart,
+  colOf, readCellFormats, nodeAttribute, enabled, workbookRelationships, workbookSheetPart,
 } from './xlsxParts';
 import { readZip, partText, setPart, writeZip, type ZipPackage } from './zipParts';
+import { readXlsxGrid, spliceXlsxGrid, xlsxPrefix, type Row } from './xlsxSplice';
 import { noted } from '../ports/errorNotes';
 
 const escapeXml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-/** characters XML 1.0 cannot carry, as the inside of a character class */
-const NOT_XML = '\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ufffe\\uffff';
-/** an underscore that would start a code ("_x0041_") with the typed text, or a character written as a code, after it */
-const CODE_LOOKING = new RegExp(`_(?=x[0-9A-Fa-f]{4}(?:_|[${NOT_XML}]))|[${NOT_XML}]`, 'g');
-/** a character as Excel's own code for it: "_x000B_" (#1149) */
-const excelCode = (char: string) => `_x${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}_`;
-/**
- * text as a cell holds it, in one pass over the typed text so that a code's closing underscore can never start the
- * next one: a character XML 1.0 cannot carry is written as its own code, and an underscore that would turn typed text
- * (or the code written after it) into a code is written as "_x005F_", so every cell reads back as typed (#1149)
- */
-const cellText = (text: string) => escapeXml(text.replace(CODE_LOOKING, (m) => (m === '_' ? '_x005F_' : excelCode(m))));
-/** a row's start tag for a new row: nothing that hides it (a filter, a collapsed group) or fixes its height */
-const shownRow = (open: string) =>
-  open.replace(/\s(?:hidden|outlineLevel|collapsed|ht|customHeight|thickBot|thickTop)="[^"]*"/g, '');
-const withoutSpans = (open: string) => open.replace(/\sspans="[^"]*"/, '');
 /** column letters for a 0-based index, and back */
 const letters = (index: number): string =>
   index < 26
@@ -40,24 +29,11 @@ function span(ref: string): Range {
   const row = (cell: string) => Number(/\d+/.exec(cell)?.[0]);
   return { c0: colOf(first), c1: colOf(last), r0: row(first), r1: row(last) };
 }
-/** the merged ranges of a sheet */
-const mergesOf = (xml: string) =>
-  [...xml.matchAll(/<(?:\w+:)?mergeCell\b[^>]*\sref="([^"]*)"/g)].map((m) => span(m[1]));
 /** whether a merge hides the cell (`row` counted from 1): every cell it covers but its first */
 function hiddenByMerge(merge: Range, col: number, row: number): boolean {
   const inside = col >= merge.c0 && col <= merge.c1 && row >= merge.r0 && row <= merge.r1;
   return inside && (col !== merge.c0 || row !== merge.r0);
 }
-
-/** the prefix the file's writer put on the sheet's tags, if any ("x:", say) */
-const prefixOf = (sheetXml: string) => /<(\w+:)?worksheet\b/.exec(sheetXml)?.[1] ?? '';
-const rowTags = (xml: string, prefix: string) =>
-  xml.matchAll(new RegExp(`<${prefix}row\\b[^>]*?(?:/>|>[\\s\\S]*?</${prefix}row>)`, 'g'));
-const cellTags = (rowXml: string, prefix: string) =>
-  rowXml.matchAll(new RegExp(`<${prefix}c\\b[^>]*?(?:/>|>[\\s\\S]*?</${prefix}c>)`, 'g'));
-const holdsFormula = (cell: string, prefix: string) => new RegExp(`<${prefix}f\\b`).test(cell);
-
-interface Row { n: number; open: string; cells: Map<number, string>; changed: boolean; raw: string }
 
 /** Excel's built-in date formats */
 const BUILT_IN_DATES = [14, 15, 16, 17, 22];
@@ -78,9 +54,10 @@ function dateStyles(zip: ZipPackage): DateStyles {
     return code !== undefined && /[dy]/i.test(code.replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''));
   };
   const dateFormat = (id: number) => BUILT_IN_DATES.includes(id) || ownDate(id);
-  const formatOfStyle = cellXfs.map((xf) => Number(attr(openingOf(xf), 'numFmtId') ?? 0));
+  const formatOfStyle = cellXfs.map((xf) => Number(nodeAttribute(xf, 'numFmtId') ?? 0));
   const workbook = partText(zip, 'xl/workbook.xml') ?? '';
-  const in1904 = /<(?:\w+:)?workbookPr\b[^>]*\sdate1904="(?:1|true)"/.test(workbook);
+  const props = xmlChild(readSmallXml(workbook), SPREADSHEET, 'workbookPr');
+  const in1904 = enabled(nodeAttribute(props, 'date1904'));
   // what day 0 is: Excel's 1900 count is off by its Feb 29, 1900, so it starts a day early
   const day0 = in1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
   return {
@@ -92,65 +69,41 @@ function dateStyles(zip: ZipPackage): DateStyles {
   };
 }
 
-/**
- * The sheet's rows, by number. A row or cell may leave out its number ("r"): it is then the one after the one before
- * it, as Excel reads it, and such a row is written out with its numbers.
- */
-function readRows(sheetData: string, prefix: string): Map<number, Row> {
-  const rows = new Map<number, Row>();
-  let previous = 0;
-  for (const m of rowTags(sheetData, prefix)) {
-    let open = openingOf(m[0]);
-    const n = Number(attr(open, 'r') ?? previous + 1);
-    previous = n;
-    let numbered = attr(open, 'r') !== undefined;
-    if (!numbered) open = open.replace(new RegExp(`^<${prefix}row`), `<${prefix}row r="${n}"`);
-    const cells = new Map<number, string>();
-    let col = -1;
-    for (const c of cellTags(m[0], prefix)) {
-      const ref = attr(c[0], 'r');
-      col = ref ? colOf(ref) : col + 1;
-      if (!ref) numbered = false;
-      cells.set(col, ref ? c[0] : c[0].replace(new RegExp(`^<${prefix}c`), `<${prefix}c r="${letters(col)}${n}"`));
-    }
-    rows.set(n, { n, open, cells, changed: !numbered, raw: m[0] });
-  }
-  return rows;
+type Table = { type: string; target: string; xml: string | null };
+function tableTotalsRow(xml: string | null): number | undefined {
+  if (xml === null) return undefined;
+  const root = readSmallXml(xml);
+  if (!namedXml(root, SPREADSHEET, 'table')) return undefined;
+  const ref = nodeAttribute(root, 'ref');
+  return ref && Number(nodeAttribute(root, 'totalsRowCount') ?? 0) > 0 ? span(ref).r1 : undefined;
 }
 
-type Table = { type: string; target: string; xml: string | null };
-/** a table that ends in a totals row: new questions would land below its total, and Excel would take them for it */
+/** New questions must not land below a table's totals row. */
 function refuseRowsBelowTotals(steps: SheetEdit[], tables: Table[]) {
-  for (const step of steps) {
-    if (step.kind !== 'rows') continue;
-    for (const table of tables) {
-      const ref = /\sref="([^"]*)"/.exec(table.xml ?? '')?.[1];
-      if (!ref) continue;
-      const totals = Number(attr(table.xml!, 'totalsRowCount') ?? 0) > 0;
-      if (totals && span(ref).r1 === step.after + 1) {
-        throw new Error('the table ends in a totals row, so new questions can’t go below it');
-      }
-    }
+  const insertions = steps.flatMap((step) => step.kind === 'rows' ? [step.after + 1] : []);
+  if (!insertions.length) return;
+  const totals = tables.map(({ xml }) => tableTotalsRow(xml));
+  if (insertions.some((row) => totals.includes(row))) {
+    throw new Error('the table ends in a totals row, so new questions can’t go below it');
   }
 }
 
 /** New empty rows below `after`, each with the look of row `after` (counted from 0) */
 function addRows(rows: Map<number, Row>, step: { after: number; count: number }, prefix: string) {
   const template = rows.get(step.after + 1);
-  for (let k = 1; k <= step.count; k++) {
-    const n = step.after + 1 + k;
-    const had = rows.get(n);
-    if (had && [...had.cells.values()].some((c) => /<(\w+:)?(v|is|f)\b/.test(c))) {
-      throw new Error(`row ${n} of the sheet is not empty`);
+  for (let offset = 1; offset <= step.count; offset++) {
+    const number = step.after + 1 + offset;
+    const had = rows.get(number);
+    if (had && [...had.cells.values()].some((cell) => cell.nonblank)) {
+      throw new Error(`row ${number} of the sheet is not empty`);
     }
-    const open = withoutSpans(shownRow(template?.open ?? `<${prefix}row`).replace(/\sr="\d+"/, ''))
-      .replace(new RegExp(`^<${prefix}row`), `<${prefix}row r="${n}"`);
-    const cells = new Map<number, string>();
+    if (had) continue;
+    const cells: Row['cells'] = new Map();
     for (const [col, cell] of template?.cells ?? []) {
-      const style = attr(cell, 's');
-      cells.set(col, `<${prefix}c r="${letters(col)}${n}"${style ? ` s="${style}"` : ''}/>`);
+      const style = cell.style ? ` s="${cell.style}"` : '';
+      cells.set(col, { style: cell.style, replacement: `<${prefix}c r="${letters(col)}${number}"${style}/>` });
     }
-    rows.set(n, { n, open, cells: had ? had.cells : cells, changed: true, raw: '' });
+    rows.set(number, { style: template?.style, customFormat: template?.customFormat, cells });
   }
 }
 
@@ -165,35 +118,34 @@ interface CellContext {
 type CellEdit = Extract<SheetEdit, { kind: 'cell' }>;
 
 /** Write one value into its cell. */
-function setCell(rows: Map<number, Row>, step: CellEdit, context: CellContext) {
-  const { prefix } = context;
+function setCell(rows: Map<number, Row>, step: CellEdit, context: CellContext, wanted: Map<string, string>) {
   const n = step.row + 1;
-  const row = rows.get(n) ?? { n, open: `<${prefix}row r="${n}"`, cells: new Map(), changed: true, raw: '' };
+  const row: Row = rows.get(n) ?? { cells: new Map() };
+  const prefix = row.source ? xlsxPrefix(row.source.tag) : context.prefix;
   rows.set(n, row);
   const old = row.cells.get(step.col);
   const above = rows.get(n - 1)?.cells.get(step.col);
   const ref = `${letters(step.col)}${n}`;
   // a formula is never written over (others may build on it), nor a cell a merge covers, which Excel would not show
-  if (old && holdsFormula(old, prefix)) throw new Error(`cell ${ref} holds a formula`);
+  if (old?.formula) throw new Error(`cell ${ref} holds a formula`);
   if (context.merges.some((merge) => hiddenByMerge(merge, step.col, n))) {
     throw new Error(`cell ${ref} is covered by a merged cell`);
   }
-  row.cells.set(step.col, cellXml(step, ref, old, above, context));
-  row.changed = true;
-  row.open = withoutSpans(row.open);
+  const cell = cellXml(step, ref, old?.style, above?.style, { ...context, prefix });
+  row.cells.set(step.col, { ...old, style: cell.style, replacement: cell.xml, nonblank: true });
+  wanted.set(ref, cell.value);
 }
 
 /** The value as a cell, in the look of the cell it replaces, else of the one above. */
 function cellXml(
   step: CellEdit,
   ref: string,
-  old: string | undefined,
-  above: string | undefined,
+  ownStyle: string | undefined,
+  aboveStyle: string | undefined,
   context: CellContext,
-): string {
+): { xml: string; value: string; style?: string } {
   const { prefix, dates } = context;
-  const ownStyle = attr(old ?? '', 's');
-  let style = ownStyle ?? attr(above ?? '', 's');
+  let style = ownStyle ?? aboveStyle;
   // a date goes in as a date: in the cell's own date format, else, for a cell with no look of its own, in a date format
   // the column uses; otherwise as its text, so a cell styled some other way keeps its look
   const isYmd = step.date && typeof step.value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(step.value);
@@ -203,24 +155,17 @@ function cellXml(
     if (columnStyle) style = columnStyle;
   }
   if (ymd && dates.isDate(style)) {
-    return `<${prefix}c r="${ref}" s="${style}"><${prefix}v>${dates.serial(ymd)}</${prefix}v></${prefix}c>`;
+    const value = String(dates.serial(ymd));
+    return { xml: `<${prefix}c r="${ref}" s="${style}"><${prefix}v>${value}</${prefix}v></${prefix}c>`, value, style };
   }
   const styled = style ? ` s="${style}"` : '';
   if (typeof step.value === 'number') {
-    return `<${prefix}c r="${ref}"${styled}><${prefix}v>${step.value}</${prefix}v></${prefix}c>`;
+    const value = String(step.value);
+    return { xml: `<${prefix}c r="${ref}"${styled}><${prefix}v>${value}</${prefix}v></${prefix}c>`, value, style };
   }
-  const text = `<${prefix}t xml:space="preserve">${cellText(step.value)}</${prefix}t>`;
-  return `<${prefix}c r="${ref}"${styled} t="inlineStr"><${prefix}is>${text}</${prefix}is></${prefix}c>`;
-}
-
-/** the rows as the sheet's XML: a row not changed is copied as it was */
-function rowsXml(rows: Map<number, Row>, prefix: string): string {
-  const rowXml = (row: Row) => {
-    if (!row.changed) return row.raw;
-    const cells = [...row.cells.entries()].sort((a, b) => a[0] - b[0]).map((c) => c[1]);
-    return `${row.open}>${cells.join('')}</${prefix}row>`;
-  };
-  return [...rows.values()].sort((a, b) => a.n - b.n).map(rowXml).join('');
+  const text = `<${prefix}t xml:space="preserve">${escapeXml(encodeCellText(step.value))}</${prefix}t>`;
+  const xml = `<${prefix}c r="${ref}"${styled} t="inlineStr"><${prefix}is>${text}</${prefix}is></${prefix}c>`;
+  return { xml, value: step.value, style };
 }
 
 /** where new rows went: below row `after` (counted from 1), `count` of them */
@@ -278,7 +223,8 @@ function growNameRanges(body: string, sheet: string, grownRows: Grown[]): string
   );
   return body.replace(refs, (whole, qualified: string | undefined) => {
     if (!qualified) return whole;
-    const label = unescapeXml(qualified);
+    // The workbook is spliced, so match on the source but compare the decoded qualifier.
+    const label = readSmallXml(`<name>${qualified}</name>`).text;
     const name = label.startsWith("'") ? label.slice(1, -1).replace(/''/g, "'") : label;
     if (!sameSheetName(name, sheet)) return whole;
     const rangeEnd = /(!\$?[A-Z]+\$?\d+:\$?[A-Z]+\$?)(\d+)\b/gi;
@@ -287,68 +233,77 @@ function growNameRanges(body: string, sheet: string, grownRows: Grown[]): string
 }
 
 /** a print area or other name for a range of this sheet that ends on that row reaches the new rows too */
-function growNames(zip: ZipPackage, sheet: string, grownRows: Grown[]) {
+function growNames(zip: ZipPackage, sheet: string, grownRows: Grown[], changed: Set<string>) {
   const workbook = partText(zip, 'xl/workbook.xml')!;
   const nameTag = /(<(?:\w+:)?definedName\b[^>]*>)([^<]*)(<\/(?:\w+:)?definedName>)/g;
   const names = workbook.replace(nameTag, (_whole, start, body: string, end) =>
     `${start}${growNameRanges(body, sheet, grownRows)}${end}`,
   );
-  if (names !== workbook) setPart(zip, 'xl/workbook.xml', names);
+  if (names !== workbook) {
+    setPart(zip, 'xl/workbook.xml', names);
+    changed.add('xl/workbook.xml');
+  }
 }
 
 /** an Excel table that ends on the row new rows go below takes them in, so they keep its banding and filter */
-function growTables(zip: ZipPackage, tables: Table[], grownRows: Grown[]) {
+function growTables(zip: ZipPackage, tables: Table[], grownRows: Grown[], changed: Set<string>) {
   for (const table of tables) {
     if (table.xml === null) continue;
     const ref = /(\sref="[A-Z]+\d+:[A-Z]+)(\d+)"/g;
     const next = grownRows.reduce((xml, grown) => growRanges(xml, grown, ref, '"'), table.xml);
-    if (next !== table.xml) setPart(zip, table.target, next);
+    if (next !== table.xml) {
+      setPart(zip, table.target, next);
+      changed.add(table.target);
+    }
   }
 }
 
 /** the edited workbook's bytes */
 export function editXlsx(bytes: Uint8Array, sheet: string, steps: SheetEdit[]): Uint8Array {
-  const zip = readZip(bytes);
+  const original = readZip(bytes);
+  const zip = { entries: original.entries.map((entry) => ({ ...entry })) };
   const part = workbookSheetPart(zip, sheet);
   const xml = partText(zip, part);
   if (xml === null) throw new Error('the sheet is missing');
-  const prefix = prefixOf(xml);
-  const sheetData = new RegExp(`<${prefix}sheetData\\b[^>]*?(?:/>|>([\\s\\S]*?)</${prefix}sheetData>)`).exec(xml);
-  if (!sheetData) throw new Error('the sheet has no cells');
-  const rows = readRows(sheetData[1] ?? '', prefix);
+  const grid = readXlsxGrid(xml);
+  const { rows } = grid;
+  const prefix = xlsxPrefix(grid.data.tag);
   const dates = dateStyles(zip);
   // the date format a column uses, looked for once per column: an update can write a date into each of 2,000 rows
   const columnDates = new Map<number, string | undefined>();
   const columnDate = (col: number) => {
     if (!columnDates.has(col)) {
-      const styles = [...rows.values()].map((row) => attr(row.cells.get(col) ?? '', 's'));
+      const styles = [...rows.values()].map((row) => row.cells.get(col)?.style);
       columnDates.set(col, styles.find((style) => dates.isDate(style)));
     }
     return columnDates.get(col);
   };
-  const merges = mergesOf(xml);
-  const tables: Table[] = [...rels(zip, part).values()]
-    .filter((r) => r.type.endsWith('/table'))
+  const merges = grid.merges.map(span);
+  const tables: Table[] = [...workbookRelationships(zip, part).values()]
+    .filter((r) => r.type === 'table')
     .map((table) => ({ ...table, xml: partText(zip, table.target) }));
   refuseRowsBelowTotals(steps, tables);
   const grownRows: Grown[] = [];
+  const wanted = new Map<string, string>();
   for (const step of steps) {
     if (step.kind === 'rows') {
       addRows(rows, step, prefix);
       grownRows.push({ after: step.after + 1, count: step.count });
     } else {
-      setCell(rows, step, { prefix, merges, dates, columnDate });
+      setCell(rows, step, { prefix, merges, dates, columnDate }, wanted);
     }
   }
-  const newData = `<${prefix}sheetData>${rowsXml(rows, prefix)}</${prefix}sheetData>`;
-  let out = xml.slice(0, sheetData.index) + newData + xml.slice(sheetData.index + sheetData[0].length);
+  let out = spliceXlsxGrid(xml, grid);
   const lastRow = Math.max(0, ...rows.keys());
   const dimension = new RegExp(`(<${prefix}dimension\\b[^>]*\\sref="[A-Z]+\\d+:[A-Z]+)(\\d+)"`);
   out = out.replace(dimension, (whole, start, row) => (Number(row) < lastRow ? `${start}${lastRow}"` : whole));
   setPart(zip, part, growSheetParts(out, grownRows, merges, prefix));
-  growNames(zip, sheet, grownRows);
-  growTables(zip, tables, grownRows);
-  return writeZip(zip);
+  const changed = new Set([part]);
+  growNames(zip, sheet, grownRows, changed);
+  growTables(zip, tables, grownRows, changed);
+  const edited = writeZip(zip);
+  verifyXlsxEdit(original, edited, changed, part, wanted);
+  return edited;
 }
 
 /**
@@ -362,18 +317,13 @@ export function fixedCells(bytes: Uint8Array, sheet: string): (row: number, col:
   try {
     const zip = readZip(bytes);
     const xml = partText(zip, workbookSheetPart(zip, sheet)) ?? '';
-    const prefix = prefixOf(xml);
-    let row = 0;
-    for (const m of rowTags(xml, prefix)) {
-      row = Number(attr(openingOf(m[0]), 'r') ?? row + 1);
-      let col = -1;
-      for (const c of cellTags(m[0], prefix)) {
-        const ref = attr(c[0], 'r');
-        col = ref ? colOf(ref) : col + 1;
-        if (holdsFormula(c[0], prefix)) formulas.add(`${row - 1},${col}`);
+    const grid = readXlsxGrid(xml);
+    for (const [row, record] of grid.rows) {
+      for (const [col, cell] of record.cells) {
+        if (cell.formula) formulas.add(`${row - 1},${col}`);
       }
     }
-    merges = mergesOf(xml);
+    merges = grid.merges.map(span);
   } catch (error) {
     noted(error, 'reading the sheet cells');
     // not a package this can read

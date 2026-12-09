@@ -14,7 +14,7 @@ import { ok, fail, type Result } from '../domain/result';
 import {
   CSV_SHEET, parseCsv, writtenAsMeant, withSteps, tableFrom, type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
-import { editLog, libreOfficeSheets } from './spreadsheets';
+import { directXlsx, editLog, libreOfficeSheets } from './spreadsheets';
 import { decodeText } from '../domain/textEncoding';
 import {
   saveLog, createLog, sha256, restoreAside, keptEdits, settleKept, RETAINED_EDIT_AGE, type KeptEdit,
@@ -160,12 +160,44 @@ function csvText(file: string): string {
   }
 }
 
+function removeLogWorkFolder(work: string): void {
+  try {
+    fs.rmSync(work, { recursive: true, force: true });
+  } catch (error) {
+    noted(error, 'removing the work folder');
+  }
+}
+
+/** A refusal comes from the log itself. Other edit failures may be transient. */
+async function prepareLogEdit(conv: Converter, base: string, sheet: string, steps: SheetEdit[]) {
+  try {
+    return ok(await editLog(conv, base, sheet, steps));
+  } catch (error) {
+    const kind = isRefusal(error) ? 'rejected' as const : 'failed' as const;
+    return fail({ kind, message: `The log was not saved: ${(error as Error).message}` });
+  }
+}
+
 export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogFiles {
-  const conv: Converter = o.convert ?? Object.assign(() => Promise.reject(new Error('no converter')), { id: 'none' });   // a CSV log needs none
+  // A CSV log does not need a converter.
+  const conv: Converter = o.convert ?? Object.assign(
+    () => Promise.reject(new Error('no converter')), { id: 'none' },
+  );
   /** every sheet of a file, as text */
-  const sheets = async (file: string): Promise<Sheet[]> => {
-    if (/\.csv$/i.test(file)) return [{ name: CSV_SHEET, grid: parseCsv(csvText(file)) }];
-    return o.convert?.sheets ? o.convert.sheets(file) : Promise.reject(new Error('no spreadsheet reader'));
+  const sheets = async (file: string, preserveLineBreaks = false): Promise<Sheet[]> => {
+    if (/\.csv$/i.test(file)) {
+      return [{ name: CSV_SHEET, grid: parseCsv(csvText(file), undefined, { preserveLineBreaks }) }];
+    }
+    if (!o.convert?.sheets) throw new Error('no spreadsheet reader');
+    return o.convert.sheets(file, false, false, preserveLineBreaks);
+  };
+  /** Direct Excel edits check their written cells and untouched parts in editLog (#1152). */
+  const checkConvertedLog = async (
+    base: string, out: string, baseBytes: Uint8Array, bytes: Uint8Array, sheet: string, steps: SheetEdit[],
+  ): Promise<string | null> => {
+    if (directXlsx(path.extname(base), baseBytes)) return null;
+    fs.writeFileSync(out, bytes);
+    return writtenAsMeant(await sheets(base, true), await sheets(out, true), sheet, steps);
   };
   /** the log's place, or why it can't be used */
   const where = (folder: string, file: string) => {
@@ -230,8 +262,9 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       // the log itself could not be read so: next time
       return { ...read, kept: { files: [], steps: [], clashes: [], ask: [] } };
     }
-    finally { try { fs.rmSync(work, { recursive: true, force: true }); }
-    catch (error) { noted(error, 'removing the work folder'); /* left in the temp folder */ } }
+    finally {
+      removeLogWorkFolder(work);
+    }
     const kept = { files: keptFileResults(files, done), steps, clashes: [...clashes].sort((a, b) => a - b), ask };
     const { columns, cols: positions, rows, lines, lastRow } = table;
     return { columns, cols: positions, rows, lines, lastRow, kept };
@@ -273,29 +306,32 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
     },
     async settle(req) { try { return ok({ gone: settleKept(req.folder, req.file, req.kept) }); } catch (e) { return fail({ kind: 'failed', message: `The kept edits were not filed: ${(e as Error).message}` }); } },
     async save(req) {
-      const w = where(req.folder, req.file); if (!w.ok) return w;
+      const logPlace = where(req.folder, req.file);
+      if (!logPlace.ok) return logPlace;
       const work = makeStagingFolder(os.tmpdir());
       try {
-        const ext = path.extname(req.file); const base = path.join(work, `base${ext}`); fs.copyFileSync(w.value, base);
-        if (sha256(new Uint8Array(fs.readFileSync(base))) !== req.stamp) return ok({ status: 'later' as const });   // someone saved it since it was read
-        const { steps } = req;
-        // a log whose own content refuses the steps (a formula, a totals row, a read-back that differs) is "rejected": it would
-        // refuse them again at every update; a LibreOffice edit that fails may be a moment's trouble, so it is "failed"
-        let bytes: Uint8Array;
-        try { bytes = await editLog(conv, base, req.sheet, steps); } catch (e) {
-          const kind = isRefusal(e) ? 'rejected' : 'failed';
-          return fail({ kind, message: `The log was not saved: ${(e as Error).message}` });
-        }
-        const out = path.join(work, `out${ext}`); fs.writeFileSync(out, bytes);
-        const wrong = writtenAsMeant(await sheets(base), await sheets(out), req.sheet, steps);   // nothing is saved unless the new file reads as meant
+        const ext = path.extname(req.file);
+        const base = path.join(work, `base${ext}`);
+        fs.copyFileSync(logPlace.value, base);
+        const baseBytes = fs.readFileSync(base);
+        if (sha256(baseBytes) !== req.stamp) return ok({ status: 'later' as const });
+
+        const edited = await prepareLogEdit(conv, base, req.sheet, req.steps);
+        if (!edited.ok) return edited;
+        const bytes = edited.value;
+        const out = path.join(work, `out${ext}`);
+        const wrong = await checkConvertedLog(base, out, baseBytes, bytes, req.sheet, req.steps);
         if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
+
         const at = o.now?.() ?? new Date();
         const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at });
         return ok(saved.status === 'written' ? { ...saved, stamp: sha256(bytes) } : saved);
-      } catch (e) { return fail({ kind: 'failed', message: `The log was not saved: ${(e as Error).message}` }); }
-      // this PC's own scratch folder: one another program still holds (antivirus) is left, and never fails a save made
-      finally { try { fs.rmSync(work, { recursive: true, force: true }); }
-      catch (error) { noted(error, 'removing the work folder'); /* left in the temp folder */ } }
+      } catch (error) {
+        return fail({ kind: 'failed', message: `The log was not saved: ${(error as Error).message}` });
+      } finally {
+        // A scratch folder held by another program is left in place and does not fail a save.
+        removeLogWorkFolder(work);
+      }
     },
     async create(req) {
       if (!fs.existsSync(req.folder)) {
