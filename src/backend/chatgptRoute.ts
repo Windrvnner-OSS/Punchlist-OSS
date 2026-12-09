@@ -5,10 +5,12 @@
  * with its completed event.
  */
 import { SERVICE } from '../control';
-import { tooLong } from './limits';
-import { busy, credentialRefused, dropBody, readTextKeepingDenial, requestAborted } from './requestRetry';
+import { classify, errorEnvelope, quotaFailure } from './modelError';
+import {
+  busy, credentialRefused, dropBody, readTextKeepingDenial, requestAborted, shouldRetry, unreadBody,
+} from './requestRetry';
 import type { ReportUse, TokenUse } from './service';
-import { expected } from '../domain/errors';
+import { expected, withoutSecrets } from '../domain/errors';
 
 /** fields the plan route refuses, so none is sent */
 const REFUSED_FIELDS = [
@@ -18,7 +20,6 @@ const REFUSED_FIELDS = [
 ];
 /** where the plan's calls go; fixed, so a bearer token and deal documents never go anywhere else */
 export const PLAN_ADDRESS = 'https://api.openai.com/v1';
-const USAGE_LIMIT = 'subscription_sharing_usage_limit_exceeded';
 /** failures that end the call: repeating it, or signing in again, would not help */
 const STOPS: Record<string, string> = {
   subscription_sharing_user_not_eligible: 'this account cannot use its plan here',
@@ -35,8 +36,8 @@ function planRequest(payload: Record<string, unknown>): Record<string, unknown> 
 }
 
 type PlanAttempt =
-  | { kind: 'reply'; reply: { ok: boolean; status: number; text: string } }
-  | { kind: 'retry'; problem: string };
+  | { kind: 'reply'; reply: { ok: boolean; status: number; text: string; diagnostic?: string } }
+  | { kind: 'retry'; problem: string; cause?: string };
 
 /**
  * How one answer is read. A usage limit throws (the app's own wait for a service that cannot be reached follows, and
@@ -45,42 +46,54 @@ type PlanAttempt =
  * response, or as a retry when the stream stopped before its last event.
  */
 export async function planAttempt(
-  response: Response, streamed: boolean, signal: AbortSignal, report?: ReportUse,
+  response: Response, streamed: boolean, signal: AbortSignal, report?: ReportUse, token = '',
 ): Promise<PlanAttempt | undefined> {
-  if (!response.ok) return planFailure(response, signal);
+  if (!response.ok) return planFailure(response, signal, token);
   if (!streamed) return undefined;
   // a body that breaks off is like a stream that stops early: nothing was kept, so the call is simply made again
-  const stream = await planBody(response, signal);
+  const { text: stream, diagnostic } = await planBody(response, signal);
   const final = finalResponse(stream);
   if (!final) {
     // Decision (#1739): an ending with no answer was still paid for, so its token counts are reported before the retry.
     // With no counts on it, it is reported as an attempt that has none.
     report?.(endingUsage(stream) ?? { input: 0, output: 0, unreported: 1 });
-    return { kind: 'retry', problem: `${SERVICE} stopped answering` };
+    return {
+      kind: 'retry', problem: `${SERVICE} stopped answering`,
+      cause: diagnostic === undefined ? undefined : withoutSecrets(diagnostic, [token]),
+    };
   }
   return { kind: 'reply', reply: { ok: true, status: response.status, text: final } };
 }
 
-async function planBody(response: Response, signal: AbortSignal): Promise<string> {
+async function planBody(
+  response: Response, signal: AbortSignal,
+): Promise<{ text: string; diagnostic?: string }> {
   try {
-    return await readTextKeepingDenial(response);
+    return { text: await readTextKeepingDenial(response) };
   } catch (error) {
     if (signal.aborted || requestAborted(error)) throw error;
-    return '';
+    return { text: '', diagnostic: unreadBody(error) };
   }
 }
 
-async function planFailure(response: Response, signal: AbortSignal): Promise<PlanAttempt | undefined> {
-  const body = await planBody(response.clone(), signal);
-  const code = errorCode(body);
-  if (code === USAGE_LIMIT) throw new Error("the plan's usage limit is reached");
+async function planFailure(
+  response: Response, signal: AbortSignal, token: string,
+): Promise<PlanAttempt | undefined> {
+  const { text: body, diagnostic: unread } = await planBody(response.clone(), signal);
+  const failure = errorEnvelope(body);
+  const code = failure?.code ?? undefined;
+  const quota = quotaFailure('chatgpt', response.status, code, withoutSecrets(failure?.message ?? body, [token]));
+  if (quota) throw quota;
   // Sign-in and busy failures stay with the connector. Other 4xx failures keep only neutral details.
   const { status } = response;
   if (status < 400 || status >= 500 || credentialRefused(status) || busy(status)) return undefined;
+  const stop = code && STOPS[code];
+  if (!stop && shouldRetry(status, response.headers)) return undefined;
   dropBody(response);
-  const message = (code && STOPS[code]) || 'this request was refused';
+  const message = stop || 'this request was refused';
   const text = JSON.stringify({ error: { message, code, param: fieldOf(body) } });
-  return { kind: 'reply', reply: { ok: false, status: response.status, text } };
+  const diagnostic = withoutSecrets(failure?.message ?? unread ?? body, [token]);
+  return { kind: 'reply', reply: { ok: false, status: response.status, text, diagnostic } };
 }
 
 /** the request field a refusal names, when it is a plain field name */
@@ -88,13 +101,6 @@ function fieldOf(body: string): string | undefined {
   try {
     const param = (JSON.parse(body) as { error?: { param?: unknown } }).error?.param;
     return typeof param === 'string' && /^[\w.[\]-]{1,100}$/.test(param) ? param : undefined;
-  } catch (error) { expected(error, SyntaxError); return undefined; }
-}
-
-function errorCode(body: string): string | undefined {
-  try {
-    const code = (JSON.parse(body) as { error?: { code?: unknown } }).error?.code;
-    return typeof code === 'string' ? code : undefined;
   } catch (error) { expected(error, SyntaxError); return undefined; }
 }
 
@@ -168,7 +174,9 @@ export function replyBody(route: string | undefined, payload: Record<string, unk
 /** A reply that failed for length is told apart from other failures, so the app can send less (#1739). */
 export function rejectTooLong(route: string | undefined, reply: { status?: string; error?: { code?: string } | null }) {
   if (route === 'chatgpt' && reply.status === 'failed' && reply.error?.code === 'context_length_exceeded') {
-    throw tooLong(`${SERVICE} said the request is too long`);
+    throw classify({
+      provider: 'chatgpt', providerCode: reply.error.code, text: `${SERVICE} said the request is too long`,
+    });
   }
 }
 

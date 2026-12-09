@@ -8,10 +8,11 @@ import { tokenHolder } from '../../src/backend/signInToken';
 import { ReportSweeps } from '../../src/backend/reportsKit';
 
 const timerMax = 2 ** 31 - 1;
-const waited = vi.hoisted(() => ({ cloud: [] as number[] }));
-vi.mock('node:timers/promises', () => ({
-  setTimeout: async (ms: number) => { waited.cloud.push(ms); },
-}));
+/** The longest wait: the cap, shortened by at most the 25% of jitter, and never above what a timer holds. */
+const nearTimerMax = (longest: number) => {
+  expect(longest).toBeLessThanOrEqual(timerMax);
+  expect(longest).toBeGreaterThanOrEqual(timerMax * 0.75);
+};
 
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
@@ -31,7 +32,7 @@ describe('no connector asks a timer for more than it holds', () => {
     });
     await expect(service.checkSignIn!()).rejects.toMatchObject({ code: 'unreachable' });
     expect(waits).toHaveLength(30);
-    expect(Math.max(...waits)).toBe(timerMax);
+    nearTimerMax(Math.max(...waits));
   });
 
   it('the OpenAI-compatible connector, after 30 busy answers', async () => {
@@ -49,7 +50,7 @@ describe('no connector asks a timer for more than it holds', () => {
     } finally {
       spy.mockRestore();
     }
-    expect(Math.max(...waits.filter((ms) => ms > 100))).toBe(timerMax);
+    nearTimerMax(Math.max(...waits.filter((ms) => ms > 100)));
   });
 
   it('a failed report sweep, tried again after each failure in a row', async () => {
@@ -73,16 +74,25 @@ describe('no connector asks a timer for more than it holds', () => {
       sweeps.close();
     }
     expect(waits.length).toBeGreaterThan(2);
-    expect(Math.max(...waits)).toBe(timerMax);
+    nearTimerMax(Math.max(...waits));
   });
 
   it('the cloud connector, after 30 busy answers', async () => {
-    waited.cloud.length = 0;
+    const waits: number[] = [];
+    const real = globalThis.setTimeout;
+    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => {
+      waits.push(ms ?? 0);
+      return real(run, 0);
+    }) as typeof setTimeout);
     const service = cloudClaudeService({
       route: { provider: 'bedrock', region: 'us-east-1' }, address: 'https://cloud.example/models',
       key: tokenHolder({ waitMs: 100, token: 'a-key' }), models: MODELS, fetch: busy, retryMs: 1000,
     });
-    await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
-    expect(Math.max(...waited.cloud)).toBe(timerMax);
+    try {
+      await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
+    } finally {
+      spy.mockRestore();
+    }
+    nearTimerMax(Math.max(...waits.filter((ms) => ms > 100)));
   });
 });

@@ -5,7 +5,10 @@
  * it, since the whole rest is still shown, so a call is cut into calls that between them compare each of its pairs
  * once: the pairs inside `mine`, and the pairs between `mine` and `rest`, which a call asks for alone (`cross`).
  */
+import type { quotaFailure } from './aiFailure';
 import { asData } from './documentData';
+
+type Failure = ReturnType<typeof quotaFailure>;
 
 /** the places, in the whole list and the general list after it, of what one call asks about and shows beside it */
 export interface Compare {
@@ -79,8 +82,12 @@ export class LostItems {
   /** what the service first said when it failed (Decision: a failure keeps its reason) */
   private firstCause: string | undefined;
 
-  lose(places: number[], why: Why, cause?: string): void {
+  /** the first spend cap the service named, kept so the failure shows it (#450) */
+  private firstQuota: Failure | undefined;
+
+  lose(places: number[], why: Why, cause?: string, quota?: Failure): void {
     this.firstCause ??= cause;
+    this.firstQuota ??= quota;
     for (const place of places) {
       if (!this.whyBy.has(place)) this.whyBy.set(place, why);
     }
@@ -88,6 +95,10 @@ export class LostItems {
 
   get cause(): string | undefined {
     return this.firstCause;
+  }
+
+  get quota(): Failure | undefined {
+    return this.firstQuota;
   }
 
   get size(): number {

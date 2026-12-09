@@ -32,3 +32,11 @@ describe('the check line while a check is shared', () => {
     expect(listOf(['A'])).toBe('A'); expect(listOf([])).toBe('');
   });
 });
+
+it('shows exactly what the provider said within and after the foreground wait', () => {
+  const message = 'Budget reached. Resets at 00:00 UTC.';
+  const checking = { with: [sroe], quiet: [], why: { reason: 'quota' as const, message, everyMs: 300_000 } };
+  expect(checkingSays({ ...checking, retryUntil: at(14, 21) })?.text)
+    .toBe(`${message} Retrying until 2:21\u00a0PM`);
+  expect(checkingSays({ ...checking, away: true })?.text).toBe(`${message} Retrying every 5 minutes`);
+});

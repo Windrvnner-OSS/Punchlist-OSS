@@ -745,3 +745,11 @@ describe('the duplicate check when the service refuses a call as too long (#452)
     expect(out.missed).toEqual({ kind: 'failed', at: [50] });
   });
 });
+
+it('shows the provider’s spend-cap message when checklist comparison cannot begin', async () => {
+  const message = 'Budget reached. Resets at 00:00 UTC.';
+  const error = Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' });
+  const s = setup(() => { throw error; }, {});
+  const result = await s.ai.sameMeaning!({ items: ['Liquidity tests', 'Minimum cash covenants'], against: [] });
+  expect(result).toMatchObject({ error: { kind: 'unreachable', reason: 'quota', message } });
+});

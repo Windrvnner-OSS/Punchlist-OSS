@@ -388,8 +388,18 @@ export interface CheckState {
     /** a check asked for while out of sync that no round took up: the host starts it now, as asked */
     restart?: 'quick' | 'deep' | 'rest';
   };
-  /** while this PC works a round: the other PCs working it, those that went quiet and since when, and until when it is trying again after a failure */
-  checking?: { with: Someone[]; quiet: (Someone & { since: string })[]; retryUntil?: string; /** the model service has been out of reach for longer than a person is kept waiting: the check carries on by itself when it is back */ away?: boolean; /** a check asked for here, waiting for another PC's round to finish first */ waitingFor?: Someone; /** this PC's part waits for someone to sign in to the model service */ signIn?: boolean };
+  /** The other PCs in the round and what this PC is waiting for, if anything. */
+  checking?: {
+    with: Someone[];
+    quiet: (Someone & { since: string })[];
+    retryUntil?: string;
+    /** The foreground wait has ended. The check carries on by itself when the service is back. */
+    away?: boolean;
+    waitingFor?: Someone;
+    signIn?: boolean;
+    /** A spend cap shows the provider's message and retries on the outage schedule (#450). */
+    why?: { reason: 'quota'; message: string; everyMs: number };
+  };
 }
 /** The first rows of one sheet, cells cut short: enough to see where a table starts. `first` is the sheet row number of rows[0]. */
 export interface SheetPreview { name: string; first: number; rows: string[][] }

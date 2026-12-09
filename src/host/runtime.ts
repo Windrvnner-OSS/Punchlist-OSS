@@ -101,8 +101,10 @@ export function createFolderRuntime(
 
   async function bootStore(): Promise<Result<void>> {
     await store.boot();
-    const { stage, error } = store.get().boot;
-    if (stage !== 'ready') return fail({ kind: 'failed', message: error ?? 'The Store could not start.' });
+    const { stage, error, quotaCause } = store.get().boot;
+    if (stage !== 'ready') {
+      return fail({ kind: 'failed', message: quotaCause ?? error ?? 'The Store could not start.' });
+    }
     stopTrim = startTrim({ trim: () => accept(() => backend.trim()) });
     // Decision (#1739): a sign-in after an unsigned start loads the models and the person's name
     stopSignInWatch = store.watchSignIn();
