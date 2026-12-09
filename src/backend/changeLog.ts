@@ -54,6 +54,10 @@ function addTo<K, V>(map: Map<K, Set<V>>, key: K, value: V) {
   map.set(key, set);
 }
 
+function byFirstFiled(left: { first: string }, right: { first: string }): number {
+  return left.first < right.first ? -1 : left.first > right.first ? 1 : 0;
+}
+
 type HeldLine = { line: Line; missing: Set<string> };
 type AuditKept = { e: AuditEntry; stamp: string; n: number };
 
@@ -66,6 +70,7 @@ export class Combined {
   /** what has ever been filed under each deal; `first` orders a listing by when the entry first appeared */
   private idx = new Map<string, Map<string, { kind: RecordKind; id: string; first: string }>>();
   private filed = new Map<string, Set<string>>();
+  private sortedFamilyLinks = new Map<string, string[]>();
   private audits = new Map<string, AuditKept[]>();
   private cache = new Map<string, RecState>();
   readonly pcs = new Map<string, { label: string; by: string; lastChangeAt: string; stamp: string }>();
@@ -271,6 +276,9 @@ export class Combined {
     for (const entry of entries(index.add)) {
       const key = recKey(entry.kind, entry.id);
       const current = filedHere.get(key);
+      if (entry.kind === 'familyLink' && (!current || stamp < current.first)) {
+        this.sortedFamilyLinks.delete(index.dealId);
+      }
       if (!current) filedHere.set(key, { ...entry, first: stamp });
       else if (stamp < current.first) current.first = stamp;
       touched.add(key);
@@ -471,9 +479,24 @@ export class Combined {
     if (this.purged.has(dealId)) return [];
     const filedHere = [...(this.idx.get(dealId)?.values() ?? [])];
     const listed = filedHere.filter((e) => this.state(e.kind, e.id).heads.some((v) => !v.del));
-    listed.sort((a, b) => (a.first < b.first ? -1 : a.first > b.first ? 1 : 0));
+    listed.sort(byFirstFiled);
     return listed.map((e) => ({ kind: e.kind, id: e.id }));
   }
+  /** #1802: Link reads need only the family links, in the same filing order as the full deal index. */
+  familyLinkIds(dealId: string): string[] {
+    if (this.purged.has(dealId)) return [];
+    let ids = this.sortedFamilyLinks.get(dealId);
+    if (!ids) {
+      const entries = this.idx.get(dealId);
+      if (!entries) return [];
+      const links = [...entries.values()].filter(({ kind }) => kind === 'familyLink');
+      links.sort(byFirstFiled);
+      ids = links.map(({ id }) => id);
+      this.sortedFamilyLinks.set(dealId, ids);
+    }
+    return ids.filter((id) => this.state('familyLink', id).heads.some((version) => !version.del));
+  }
+
   /** Every record of a kind that has ever been written, oldest first. */
   ids(kind: RecordKind): string[] {
     const ofKind = [...this.byRec.entries()].filter(([key]) => key.startsWith(kind + '/'));

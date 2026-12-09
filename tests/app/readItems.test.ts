@@ -1,11 +1,15 @@
 // ListChecklistItems and GetChecklistItem: a deal's checklist, in the app's order, read by id (#1616).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ok } from '../../src/domain/result';
 import { emptyDeal, largeDeal, make, refusal } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+// Deal-scale work on a CI shard that shares the CPU has passed vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 const get = (made: ReturnType<typeof make>, deal: string, item: string) =>
   GetChecklistItem.run(made.store, GetChecklistItem.input.parse({ deal, item }));

@@ -1,8 +1,12 @@
 import { control } from '../control';
+import { FamilyLink } from '../domain/familyLink';
+import type { Source } from '../domain/model';
+import type { Loaded } from '../ports';
 import { fold, searchTerms, tokens } from '../domain/words';
+import type { Sent } from './agent';
 import type { DocRecord } from './documents';
-import type { LinkRead } from './familyLinks';
-import { families } from './families';
+import { applyFamilyLinks, type LinkRead } from './familyLinks';
+import { automaticFamilies, type Draft } from './families';
 import { ATTACHED, roomPath, shownPath } from './roomPath';
 import { shortNamesIn } from './shortNames';
 
@@ -82,14 +86,22 @@ export function describedWords(
   });
 }
 
-type KindLink = { id: string; rev: number; inConflict: boolean };
+type KindLink = { id: string; rev: number; inConflict: boolean; read?: LinkRead };
 type DraftLink = KindLink & Pick<LinkRead['link'], 'docId' | 'mode' | 'family' | 'current'>;
 
 export function kindLinks(reads: LinkRead[]): KindLink[] {
-  return reads.map(({ link, inConflict }) => ({ id: link.id, rev: link.rev, inConflict }));
+  return reads.map(kindLink);
 }
 
-function sameKindLink(saved: KindLink, { link, inConflict }: LinkRead): boolean {
+function kindLink(read: LinkRead): KindLink {
+  const { link, inConflict } = read;
+  const frozen = Object.isFrozen(read) && Object.isFrozen(link);
+  return { id: link.id, rev: link.rev, inConflict, read: frozen ? read : undefined };
+}
+
+function sameKindLink(saved: KindLink, read: LinkRead): boolean {
+  if (saved.read === read) return true;
+  const { link, inConflict } = read;
   return saved.id === link.id && saved.rev === link.rev && saved.inConflict === inConflict;
 }
 
@@ -100,21 +112,137 @@ export function sameKindLinks(saved: KindLink[], links: LinkRead[]): boolean {
 function sameDraftLinks(saved: DraftLink[], links: LinkRead[]): boolean {
   return saved.length === links.length && saved.every((entry, index) => {
     const read = links[index];
+    if (entry.read === read) return true;
     const { docId, mode, family, current } = read.link;
     return sameKindLink(entry, read) && entry.docId === docId && entry.mode === mode
       && entry.family === family && entry.current === current;
   });
 }
 
+type GoneDraft = Pick<Draft, 'docId' | 'path'>;
+
+function draftPath(record: DocRecord): GoneDraft {
+  return { docId: record.docId, path: roomPath(record) };
+}
+
+function sameGone(saved: GoneDraft[], gone: DocRecord[]): boolean {
+  return saved.length === gone.length && saved.every(({ docId, path }, index) => {
+    const record = gone[index];
+    return docId === record.docId && path === roomPath(record);
+  });
+}
+
+// Grouping reads the live snapshot (docId, folder, rel, name), gone docId and path,
+// and the links' docId, mode, family, current, id, rev and inConflict.
 function draftsMemo() {
-  let saved: { snapshot: Snapshot; links: DraftLink[]; value: ReturnType<typeof families> } | undefined;
-  return (snapshot: Snapshot, records: DocRecord[], links: LinkRead[]) => {
-    if (saved?.snapshot === snapshot && sameDraftLinks(saved.links, links)) return saved.value;
-    const value = families(records.map((record) => ({ docId: record.docId, path: roomPath(record) })), links);
-    const inputs = links.map(({ link, inConflict }) => ({ ...link, inConflict }));
-    saved = { snapshot, links: inputs, value };
+  type Entry = {
+    snapshot: Snapshot; gone: GoneDraft[]; links: DraftLink[]; value: ReturnType<typeof applyFamilyLinks>;
+  };
+  // Search passes the deal's full snapshot (kept by identity). A tree lists only the documents this PC has sighted,
+  // plus gone drafts, so it keeps its own entry and compares its records by value; neither evicts the other.
+  const entries = new Map<'search' | 'tree', Entry>();
+  return (snapshot: Snapshot | undefined, records: DocRecord[], links: LinkRead[], gone: DocRecord[]) => {
+    const slot = snapshot ? 'search' : 'tree';
+    const saved = entries.get(slot);
+    const sameRecords = saved && (snapshot ? saved.snapshot === snapshot : sameSnapshot(saved.snapshot, records));
+    if (sameRecords && sameGone(saved.gone, gone) && sameDraftLinks(saved.links, links)) return saved.value;
+    const gonePaths = gone.map(draftPath);
+    const drafts = [...records.map(draftPath), ...gonePaths.map((draft) => ({ ...draft, gone: true }))];
+    const value = applyFamilyLinks(automaticFamilies(drafts), drafts, links);
+    const inputs = links.map((read) => ({ ...read.link, ...kindLink(read) }));
+    entries.set(slot, { snapshot: snapshot ?? snapshotOf(records), gone: gonePaths, links: inputs, value });
     return value;
   };
+}
+
+type ParsedLink = { rev: number; data: unknown; inConflict: boolean; read?: LinkRead };
+
+function parseLinkRow(row: Loaded, saved?: ParsedLink): ParsedLink {
+  const { rev, envelope: { data } } = row;
+  const inConflict = !!row.conflict;
+  if (saved?.rev === rev && saved.data === data && saved.inConflict === inConflict) return saved;
+  const parsed = FamilyLink.safeParse({ ...(data as object | undefined), rev });
+  const read = parsed.success ? Object.freeze({ link: Object.freeze(parsed.data), inConflict }) : undefined;
+  return { rev, data, inConflict, read };
+}
+
+/** #1802: The repository exposes the head's data object. A new version replaces it rather than editing it. */
+export function familyLinksReader(peek: (dealId: string) => Loaded[] | null) {
+  const deals = new Map<string, { parsed: Map<string, ParsedLink>; reads: LinkRead[] }>();
+  return (dealId: string): LinkRead[] | null => {
+    const rows = peek(dealId);
+    if (rows === null) return null;
+    const previous = deals.get(dealId);
+    const parsed = new Map<string, ParsedLink>();
+    const reads: LinkRead[] = [];
+    for (const row of rows) {
+      const entry = parseLinkRow(row, previous?.parsed.get(row.id));
+      parsed.set(row.id, entry);
+      if (entry.read) reads.push(entry.read);
+    }
+    const old = previous?.reads;
+    const same = old?.length === reads.length && reads.every((read, index) => read === old[index]);
+    if (!same) Object.freeze(reads);
+    return rememberDeal(deals, dealId, { parsed, reads: same ? old : reads }).reads;
+  };
+}
+
+type CleanPairs = ReadonlyMap<string, string | false | null>;
+
+function cleanRecords(pairs: CleanPairs, records: DocRecord[]): Map<string, DocRecord> {
+  const byId = new Map(records.map((record) => [record.docId, record]));
+  const cleans = new Map<string, DocRecord>();
+  for (const [id, cleanId] of pairs) {
+    const clean = cleanId ? byId.get(cleanId) : undefined;
+    if (clean) cleans.set(id, clean);
+  }
+  return cleans;
+}
+
+/** #1802: Each blackline kinds entry keeps its clean record lookup. Records can be edited in place. */
+export function cleanRecordsMemo(pairs: CleanPairs) {
+  let previous: DocRecord[] | undefined;
+  let cleans: Map<string, DocRecord>;
+  return (records: DocRecord[]) => {
+    if (previous?.length === records.length && previous.every((record, index) => record === records[index])) {
+      return cleans;
+    }
+    previous = [...records];
+    cleans = cleanRecords(pairs, records);
+    return cleans;
+  };
+}
+
+/** Put each missing clean draft just before its first blackline, without reordering the original records. */
+export function withCleanRecords(records: DocRecord[], cleans: ReadonlyMap<string, DocRecord>): DocRecord[] {
+  if (!cleans.size) return records;
+  const seen = new Set(records);
+  const out: DocRecord[] = [];
+  for (const record of records) {
+    const clean = cleans.get(record.docId);
+    if (clean && !seen.has(clean)) {
+      out.push(clean);
+      seen.add(clean);
+    }
+    out.push(record);
+  }
+  return out;
+}
+
+/** Whether a cited document is a main source of its deal, rather than secondary blackline evidence (#1802). */
+export function hasMainSource(
+  sent: Sent[], source: Source, secondaryOf: (dealId: string) => Set<string>,
+): boolean {
+  const secondary = new Map<string, Set<string>>();
+  function forDeal(dealId: string) {
+    const saved = secondary.get(dealId);
+    if (saved) return saved;
+    const ids = secondaryOf(dealId);
+    secondary.set(dealId, ids);
+    return ids;
+  }
+  return sent.some((entry) => entry.rec.docId === source.docId
+    && (!source.dealId || source.dealId === entry.dealId) && !forDeal(entry.dealId).has(source.docId));
 }
 
 export function rememberDeal<Value>(deals: Map<string, Value>, dealId: string, value: Value): Value {
@@ -185,5 +313,11 @@ export function searchMemo() {
     const map = new Map(entries.map(([key, value]) => [shortKey(key), searchTerms(value)]));
     shorts.set(dealId, { paths, map });
   }
-  return { get, fullSnapshot, whereIn, shortNamesFor, shortMap, words };
+  /** `snapshot` is the deal's full one (`fullSnapshot`) for search; a tree leaves it out and is compared by value. */
+  function groupedFamilies(
+    dealId: string, records: DocRecord[], links: LinkRead[], gone: DocRecord[] = [], snapshot?: Snapshot,
+  ) {
+    return get(dealId).drafts(snapshot, records, links, gone);
+  }
+  return { get, fullSnapshot, groupedFamilies, whereIn, shortNamesFor, shortMap, words };
 }

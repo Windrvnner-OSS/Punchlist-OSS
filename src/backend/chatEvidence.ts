@@ -38,7 +38,7 @@ function collectChatAttachments(
   for (const { docId, name, reason } of planned.missing) {
     const shown = name === docId ? names?.[docId] ?? name : name;
     out.missing.push(shown);
-    if (reason) out.unavailable.push(reason);
+    if (reason) out.unavailable.push(`${shown}: ${reason}`);
     out.sources.push({ dealId, docId, name: shown });
   }
 }

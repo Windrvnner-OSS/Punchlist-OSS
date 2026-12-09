@@ -33,6 +33,28 @@ it('names explicit files chat did not read even when its model omits that fact',
   }
 });
 
+it('names the attachment when every explicit file is unreadable', async () => {
+  const { root, records } = roomAtScale(['Unreadable.pdf']);
+  const [unreadable] = records;
+  keepLines(root, [{ ...unreadable, pages: undefined, words: undefined, readError: 'Conversion failed' },
+    ...records.slice(1)]);
+  const svc = new StandInService(() => '{"text":"unused","sources":[]}');
+  (svc as { converse?: unknown }).converse = undefined;
+  const { docs, keeper } = pc(root, 'office', svc);
+  const ai = nodeAi({ docs, keeper, service: svc, repo: memRepo(), turns: 1, width: 1 });
+  try {
+    const reply = await ai.answer({
+      dealId: 'd1', message: 'Review this file', history: [], model: 'standard',
+      attachments: [{ docId: unreadable.docId, doc: unreadable.name }],
+    });
+    expect(reply.ok).toBe(false);
+    expect(JSON.stringify(reply)).toContain('Unreadable.pdf');
+    expect(JSON.stringify(reply)).toContain('Conversion failed');
+  } finally {
+    await ai.close();
+  }
+});
+
 it('reports a single count for 2,000 candidates not sighted by this PC', async () => {
   const { root } = roomAtScale();
   let turn = 0;
