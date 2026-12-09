@@ -87,6 +87,21 @@ export async function stopHostsUnder(folder: string) {
     return;
   }
   await execute('pkill', ['-f', folder]).catch(() => undefined);
+  await waitForHostsToExit(execute, folder);
+}
+
+/** A host now drains on SIGTERM, so wait for its exit before the folder is removed; end it hard past 20 s. */
+async function waitForHostsToExit(execute: (file: string, args: string[]) => Promise<unknown>, folder: string) {
+  const end = Date.now() + 20_000;
+  while (Date.now() < end) {
+    const running = await execute('pgrep', ['-f', folder]).then(
+      () => true,
+      () => false,
+    );
+    if (!running) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  await execute('pkill', ['-9', '-f', folder]).catch(() => undefined);
 }
 
 /** Run `read` until `done` accepts what it returned (the program has no wait of its own for background work). */
