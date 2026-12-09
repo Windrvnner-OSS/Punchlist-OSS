@@ -88,7 +88,7 @@ export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = pro
         const entries = await fs.promises.readdir(dir, { withFileTypes: true });
         if (hasTeamRecords(entries)) out.push(dir);
       } catch (error) {
-        notedUnless(error, 'looking in a shared folder candidate', 'ENOENT', 'ENOTDIR');
+        notedUnless(error, 'looking in a Punchlist folder candidate', 'ENOENT', 'ENOTDIR');
         // not there
       }
     }
