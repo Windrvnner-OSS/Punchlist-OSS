@@ -1,9 +1,12 @@
 // #417: A later checklist batch can cite only the earlier sources shown for that item.
+import { keepsSourcePlaces } from '../domain/cite';
 import type { ChecklistItem } from './ai';
 import type { Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { readJson } from './lenient';
-import { checklistPlaces, type LookDocuments, type Seen, weakOne } from './ownReads';
+import {
+  checklistPlaces, keepBatchRejection, type CheckHow, type HandfulOptions, type LookDocuments, type Seen, weakOne,
+} from './ownReads';
 import { overlongText } from './overlongText';
 import { docsUnusable, idsNotGiven, unknownValuesReason, unsentCitations } from './recordIds';
 
@@ -80,6 +83,7 @@ export function checklistCandidateRecords(
   return look.docs.every((id) => ids.has(id)) ? records : [];
 }
 
+/** Keep empty required entries so the caller can report why the item was held. */
 export function keepChecklistRecords(
   own: Map<string, DocRecord[]>, item: Item, docs: DocRecord[], named: boolean, held: boolean,
 ): void {
@@ -99,12 +103,89 @@ export function withChecklistCompanions(items: ChecklistItem[], docs: DocRecord[
   });
 }
 
-
+/** Retain the documents actually sent so a later batch can resolve its carried citations. */
 export function rememberChecklistSources(track: boolean, earlier: Map<string, Sent>, sent: Sent[] = []) {
   if (!track) return;
   for (const doc of sent) earlier.set(doc.rec.docId, doc);
 }
 
+/** Keep checklist order when dispatching the items assigned to an evidence lane. */
 export function itemsWithChecklistEvidence(items: ChecklistItem[], records: ReadonlyMap<string, DocRecord[]>) {
   return items.filter(({ id }) => records.has(id));
+}
+
+type ChecklistRetry = {
+  ask: (
+    items: ChecklistItem[], docs: DocRecord[], model: string, options: HandfulOptions,
+  ) => Promise<Map<string, Seen>>;
+  readFor: Map<string, Set<string>>;
+  standard: string;
+  thorough: string;
+  standardRoom: () => { whole?: boolean; stuck: number } | undefined;
+};
+
+/** Retry unusable replies on Standard, then Thorough, for this handful. */
+export function checklistReplySettler({ ask, readFor, standard, thorough, standardRoom }: ChecklistRetry) {
+  return async (
+    items: ChecklistItem[], docs: DocRecord[], track = false, own?: HandfulOptions['own'],
+    earlier?: HandfulOptions['earlier'],
+  ) => {
+    const correctionDocs = new Map<Seen, Set<string>>();
+    const rememberCorrectionDocs = (replies: Map<string, Seen>) => {
+      for (const [id, reply] of replies) {
+        if (reply.kind !== 'weak' || !reply.beforeCorrection) continue;
+        const sent = readFor.get(id);
+        if (sent) correctionDocs.set(reply, sent);
+      }
+    };
+    const seen = await ask(items, docs, standard, { track, own, earlier });
+    rememberCorrectionDocs(seen);
+    // A disconnected folder or a reply that was cut off even alone ends the look.
+    const lost = (x: Seen) => x.kind === 'weak' && x.away;
+    const again = (x: Seen) => x.kind === 'weak' && !x.last && !lost(x);
+    const weak = items.filter((it) => again(seen?.get(it.id) ?? weakOne));
+    // Ask unreached items afresh. For an unusable reply, tell the model what was wrong.
+    const unasked = weak.filter((it) => (seen.get(it.id) as { unasked?: boolean } | undefined)?.unasked);
+    const worn = weak.filter((it) => !unasked.includes(it));
+    // Resume beyond long items if earlier replies were whole. If every reply was cut, keep the probe count.
+    const std = standardRoom();
+    if (unasked.length && std?.whole) std.stuck = 0;
+    const redo: NonNullable<CheckHow['redo']> = new Map(worn.map((it) => {
+      const reply = (seen.get(it.id) ?? weakOne) as Extract<Seen, { kind: 'weak' }>;
+      return [it.id, { why: reply.why, said: reply.said }];
+    }));
+    const second = new Map([
+      ...(unasked.length ? await ask(unasked, docs, standard, { track, own, earlier }) : []),
+      ...(worn.length ? await ask(worn, docs, standard, { redo, track, own, earlier }) : []),
+    ]);
+    rememberCorrectionDocs(second);
+    const weaker = weak.filter((it) => again(second.get(it.id) ?? weakOne));
+    const third = weaker.length ? await ask(weaker, docs, thorough, { fix: false, track, own, earlier }) : null;
+    return new Map(items.map((it) => {
+      const first = seen.get(it.id) ?? weakOne;
+      const secondLook = again(first) ? second.get(it.id) ?? weakOne : first;
+      const final = again(secondLook) ? third?.get(it.id) ?? weakOne : secondLook;
+      const reply = keepBatchRejection(final, first, secondLook);
+      if (lost(reply)) return [it.id, reply];
+      return [it.id, keepChecklistPlaces(it.id, reply, [first, secondLook], correctionDocs, readFor)];
+    }));
+  };
+}
+
+function keepChecklistPlaces(
+  id: string, reply: Seen, earlier: Seen[], correctionDocs: Map<Seen, Set<string>>, readFor: Map<string, Set<string>>,
+): Seen {
+  let retained: { item: Extract<Seen, { kind: 'ok' | 'finding' }>; attempt: Seen } | undefined;
+  for (const attempt of earlier) {
+    const item = attempt.kind === 'weak' && attempt.beforeCorrection;
+    if (item && (!retained || keepsSourcePlaces(checklistPlaces(retained.item), checklistPlaces(item)))) {
+      retained = { item, attempt };
+    }
+  }
+  if (!retained) return reply;
+  const keeps = reply.kind !== 'weak' && keepsSourcePlaces(checklistPlaces(retained.item), checklistPlaces(reply));
+  if (keeps) return reply;
+  const sent = correctionDocs.get(retained.attempt);
+  if (sent) readFor.set(id, sent);
+  return retained.item;
 }

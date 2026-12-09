@@ -49,7 +49,7 @@ import { reasonedTries, unusableSaid } from './retryReason';
 import { fencedCommand, fenceCodeReason, withFenceCodes } from './fenceCodes';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
-import { keepsPlaces, keepsSourcePlaces, draftCitationStart, splitCited, withoutMarkers } from '../domain/cite';
+import { keepsPlaces, draftCitationStart, splitCited, withoutMarkers } from '../domain/cite';
 import {
   errorText, failedWith, ok, fail, resultError, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
@@ -202,13 +202,13 @@ import {
 import {
   carryChecklistSources, checklistSources, checkRows, checklistRejections, checkUnusable,
   checklistCandidateRecords, keepChecklistRecords, rememberChecklistSources, withChecklistCompanions,
-  type CandidateCompanions, itemsWithChecklistEvidence,
+  type CandidateCompanions, itemsWithChecklistEvidence, checklistReplySettler,
 } from './checklistEvidence';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, checklistLook, finishChecklistRows, usesChecklistBaseline,
   readChecklistHandfuls, readOwnChain, readOwnGroup,
-  recheckOwnEvidence, isWideOwn, keepBatchRejection, ownEvidenceRounds, weakOne,
+  recheckOwnEvidence, isWideOwn, ownEvidenceRounds, weakOne,
   type Checked, type CheckHow, type HandfulOptions,
   type LookDocuments, type Seen,
 } from './ownReads';
@@ -2805,24 +2805,6 @@ export function nodeAi(o: AiOptions) {
   }
 
   /** Keep a readable checklist item and its read documents when a retry loses its placed evidence. */
-  function keepChecklistPlaces(
-    id: string, reply: Seen, earlier: Seen[], correctionDocs: Map<Seen, Set<string>>, readFor: Map<string, Set<string>>,
-  ): Seen {
-    const places = (item: Seen) => item.kind === 'ok' ? item.where : item.kind === 'finding' ? item.sources : [];
-    let fallback: { item: Extract<Seen, { kind: 'ok' | 'finding' }>; attempt: Seen } | undefined;
-    for (const attempt of earlier) {
-      const item = attempt.kind === 'weak' && attempt.beforeCorrection;
-      if (item && (!fallback || keepsSourcePlaces(places(fallback.item), places(item)))) {
-        fallback = { item, attempt };
-      }
-    }
-    if (!fallback) return reply;
-    const keeps = reply.kind !== 'weak' && keepsSourcePlaces(places(fallback.item), places(reply));
-    if (keeps) return reply;
-    const sent = correctionDocs.get(fallback.attempt);
-    if (sent) readFor.set(id, sent);
-    return fallback.item;
-  }
 
   /** Send back citation errors through the checklist retry, keeping the readable item if no correction comes back. */
   async function checkCitations(
@@ -4083,6 +4065,7 @@ export function nodeAi(o: AiOptions) {
       return isolated;
     };
     const refusedByModel = new Map<string, Set<string>>();
+    /** #417: A shortened explicit request passes its unread remainder to the evidence chain. */
     const askHandfuls = async (
       items: ChecklistItem[], docs: DocRecord[], model: string,
       options: HandfulOptions,
@@ -4119,53 +4102,9 @@ export function nodeAi(o: AiOptions) {
       }
       return askHandfuls(items, docs, model, options);
     };
-    /** Retry unusable replies on Standard, then Thorough, for this handful. */
-    const settleReplies = async (
-      items: ChecklistItem[], docs: DocRecord[], track = false, own?: HandfulOptions['own'],
-      earlier?: HandfulOptions['earlier'],
-    ) => {
-      const correctionDocs = new Map<Seen, Set<string>>();
-      const rememberCorrectionDocs = (replies: Map<string, Seen>) => {
-        for (const [id, reply] of replies) {
-          if (reply.kind !== 'weak' || !reply.beforeCorrection) continue;
-          const sent = readFor.get(id);
-          if (sent) correctionDocs.set(reply, sent);
-        }
-      };
-      const seen = await ask(items, docs, m.standard, { track, own, earlier });
-      rememberCorrectionDocs(seen);
-      // A disconnected folder or a reply that was cut off even alone ends the look.
-      const lost = (x: Seen) => x.kind === 'weak' && x.away;
-      const again = (x: Seen) => x.kind === 'weak' && !x.last && !lost(x);
-      const weak = items.filter((it) => again(seen?.get(it.id) ?? weakOne));
-      // an item never asked is asked as a first look, with repair on; one whose reply could not be used is told what was wrong
-      const unasked = weak.filter((it) => (seen.get(it.id) as { unasked?: boolean } | undefined)?.unasked);
-      const worn = weak.filter((it) => !unasked.includes(it));
-      // asked afresh: when the model's replies were coming back whole before it stopped, a run of long items stopped it, and
-      // that must not stop this look before it reaches the items after them; when a probe has since found nothing whole,
-      // every reply is being cut, and the count stands, so this look costs one probe
-      const std = room.get(m.standard);
-      if (unasked.length && std?.whole) std.stuck = 0;
-      const redo: NonNullable<CheckHow['redo']> = new Map(worn.map((it) => {
-        const reply = (seen.get(it.id) ?? weakOne) as Extract<Seen, { kind: 'weak' }>;
-        return [it.id, { why: reply.why, said: reply.said }];
-      }));
-      const second = new Map([
-        ...(unasked.length ? await ask(unasked, docs, m.standard, { track, own, earlier }) : []),
-        ...(worn.length ? await ask(worn, docs, m.standard, { redo, track, own, earlier }) : []),
-      ]);
-      rememberCorrectionDocs(second);
-      const weaker = weak.filter((it) => again(second.get(it.id) ?? weakOne));
-      const third = weaker.length ? await ask(weaker, docs, m.thorough, { fix: false, track, own, earlier }) : null;
-      return new Map(items.map((it) => {
-        const first = seen.get(it.id) ?? weakOne;
-        const secondLook = again(first) ? second.get(it.id) ?? weakOne : first;
-        const final = again(secondLook) ? third?.get(it.id) ?? weakOne : secondLook;
-        const reply = keepBatchRejection(final, first, secondLook);
-        if (lost(reply)) return [it.id, reply];
-        return [it.id, keepChecklistPlaces(it.id, reply, [first, secondLook], correctionDocs, readFor)];
-      }));
-    };
+    const settleReplies = checklistReplySettler({
+      ask, readFor, standard: m.standard, thorough: m.thorough, standardRoom: () => room.get(m.standard),
+    });
     const settleReply = async (it: ChecklistItem, reply: Seen, last: boolean): Promise<boolean> => {
       reply = await acceptChecklistSources(o.docs.confirmPresent, missingSource, dealId, reply);
       if (reply.kind !== 'weak' && missingArrival(it, readFor.get(it.id))) {
@@ -4190,7 +4129,7 @@ export function nodeAi(o: AiOptions) {
       const pooled = withChecklistCompanions(items, docs, extra);
       const seen = own ? await acceptOwn(own, await readOwnGroup({ items: pooled, docs }, own, readFor,
         (part, using, earlier) => settleReplies(part, using, true, own, earlier)))
-        : await settleReplies(items, docs, true);
+        : await settleReplies(pooled, docs, true);
       const wanting: ChecklistItem[] = [];
       for (const it of pooled) {
         const reply = seen.get(it.id) ?? weakOne;
@@ -4232,14 +4171,25 @@ export function nodeAi(o: AiOptions) {
       }
       return selected.records;
     };
+    /**
+     * The check agent (agentCheck.ts) finds the documents for items that have none recorded: it opens folders, searches
+     * and reads, and answers each item. What it cites goes to the standard model (`settle`) as the check always did; a
+     * gap is written with the searches that came up empty, and a weak look keeps what an earlier check recorded.
+     */
     const agentRun = {
       agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId, kept: keptCheck(dealId),
       ...(rule ? { scope: agentScope(rule) } : {}),
     };
+    /** items in the batches the agent takes, `control.limits.checkBatch` at a time */
     const batches = (items: ChecklistItem[]) => {
       const size = control.limits.checkBatch;
       return Array.from({ length: Math.ceil(items.length / size) }, (_x, k) => items.slice(k * size, (k + 1) * size));
     };
+    /**
+     * Items settled by the standard model on their own documents, in rounds that fit a handful. Given back: the items
+     * that say other documents would settle them and, unless `last`, those whose documents have left this PC (not
+     * those out of reach just now, which wait as "could not be checked").
+     */
     const settleOwn = async (
       items: ChecklistItem[], own: Map<string, DocRecord[]>, last: boolean, explicit = true,
       extra?: CandidateCompanions,
@@ -4263,6 +4213,7 @@ export function nodeAi(o: AiOptions) {
       for (const r of rounds) back.push(...await settle(r.items, r.docs, last, explicit ? own : undefined, extra));
       return back;
     };
+    /** an item written again as an earlier check recorded it, with the documents it was read against */
     const restore = async (it: ChecklistItem, l: CheckLine) => {
       readFor.set(it.id, new Set(l.docs ?? []));
       if (l.need) needOf.set(it.id, l.need);
@@ -4302,7 +4253,7 @@ export function nodeAi(o: AiOptions) {
     const ownAgentEvidence = (it: ChecklistItem, ids: string[], own: Map<string, DocRecord[]>) => {
       const required = requiredCheckIds(ids);
       if (!required.length && !named.get(it.id)?.length) return false;
-      own.set(it.id, ownEvidence(it, required));
+      own.set(it.id, ownEvidence(it, ids));
       return true;
     };
     const place = async (part: ChecklistItem[], out: Map<string, BatchResult>) => {
@@ -4325,7 +4276,10 @@ export function nodeAi(o: AiOptions) {
       await settleOwn(itemsWithChecklistEvidence(part, own), own, true);
       await settleOwn(itemsWithChecklistEvidence(part, optional), optional, true, false);
     };
-    /** Run searches concurrently and place their results in checklist order (#1996). */
+    /**
+     * items with no documents to start from, put to the agent a few at a time: runs go together, up to
+     * `limits.modelAtOnce`, and what each found is placed in order (askInOrder.ts, #1996)
+     */
     const search = async (items: ChecklistItem[]) => {
       // every open gap is searched for again on every check, even on documents it was searched on before (decisions.md)
       await askInOrder(batches(items), (part) => checkBatch(agentRun, part), place, o.gate, true);
@@ -4337,13 +4291,19 @@ export function nodeAi(o: AiOptions) {
       const required = usesChecklistBaseline(baseline, look, recorded, width, round)
         ? baseline : requiredCheckIds(look?.docs ?? []);
       if (hasNamed || required.length) {
-        const docs = ownEvidence(it, hasNamed ? [...baseline, ...required] : required);
+        // Read the full look alongside the baseline or arrivals that make this an own read.
+        const docs = ownEvidence(it, [...(hasNamed ? baseline : []), ...required, ...(look?.docs ?? [])]);
         keepChecklistRecords(own, it, docs, hasNamed, heldOwn.has(it.id));
       } else {
         const docs = checklistCandidateRecords(look, baseline, recorded, candidates);
         keepChecklistRecords(optional, it, docs, false, false);
       }
     };
+    /**
+     * The full check of some items: those with documents they were settled on start from those; the rest, and those
+     * the settled-on documents leave open, are searched for by the agent. An item with nothing left to read it against
+     * is left unsettled: it is not satisfied and it is not a gap.
+     */
     const work = async (todo: ChecklistItem[], recorded = false, from = new Map<string, LookDocuments>()) => {
       const own = new Map<string, DocRecord[]>();
       const optional = new Map<string, DocRecord[]>();
@@ -4363,6 +4323,7 @@ export function nodeAi(o: AiOptions) {
       return l.result === 'ok' && l.where?.length && !evidence(dealId, l.where.map((w) => w.docId)).unresolved.length
         ? l : undefined;
     };
+    /** a pass the look found is written as a result: an ok on the places it rests on, or a gap with its trail */
     const passWritten = async (it: ChecklistItem, result: 'ok' | 'gap', docs: string[], where?: Source[]) => {
       const l = prior.get(it.id); const base = baselineOf(it);
       readFor.set(it.id, new Set(docs));
@@ -4400,6 +4361,7 @@ export function nodeAi(o: AiOptions) {
         }
       }
     };
+    /** Read the baseline and named arrivals together before searching for other documents. */
     const glanceDocuments = (items: ChecklistItem[]) => new Map(items.map((it) => {
       const ids = baselineIds(it);
       return [it.id, round?.def.kind === 'first' && !named.get(it.id)?.length
