@@ -519,8 +519,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     // All visibility checks in one collection use the same journal snapshot.
     const { docs, sight } = both(dealId);
     const out = new Map<string, DocRecord>();
-    for (const [id, document] of docs) {
-      if (document.name && !isGone(sight, id) && !unpaged(document)) out.set(id, document);
+    for (const [id, record] of docs) {
+      if (record.name && !isGone(sight, id) && !unpaged(record)) out.set(id, record);
     }
     return out;
   }
@@ -1697,7 +1697,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     }),
     readSheet: safe(async (dealId, ref, options) => {
       const record = records(dealId).get(ref.docId);
-      const file = record ? await locate(dealId, record) : null;
+      // Like the PDF viewer, a failed preview does not change shared sightings.
+      const file = record ? await locate(dealId, record, false) : null;
       if (!record || !file) {
         return fail({ kind: 'notFound', message: `${ref.doc} could not be found in the deal’s folders` });
       }

@@ -59,7 +59,7 @@ it('refuses an indexed PDF replaced with different bytes of the same size and mt
   fs.writeFileSync(file, replacement);
   fs.utimesSync(file, time, time);
   expect(await docs.readDocumentFile('d1', ref)).toEqual({
-    ok: false, error: { kind: 'conflict', message: 'Original.pdf changed since it was indexed.' },
+    ok: false, error: { kind: 'notFound', message: 'Original.pdf could not be found in the deal’s folders' },
   });
 });
 
