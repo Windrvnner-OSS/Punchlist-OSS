@@ -18,6 +18,7 @@ type DocumentRow = {
   pages?: number;
   /** set when the service rejected the document on every try, or its file could not be opened (#1661) */
   unreadable?: DocListing['unreadable'];
+  state?: DocListing['state'];
   findings: string[];
 };
 
@@ -42,10 +43,11 @@ function mergeDocuments(store: Store, dealId: string, listed: DocListing[]): Doc
   const cited = citations(store, dealId);
   const rows = new Map<string, DocumentRow>();
   for (const entry of listed) {
-    const { docId, name: doc, folder, pages, unreadable } = entry;
+    const { docId, name: doc, folder, pages, unreadable, state } = entry;
     const findings = [...(cited.get(docId)?.findings ?? [])];
     rows.set(docId, {
-      docId, doc, folder, ...(pages === undefined ? {} : { pages }), ...(unreadable ? { unreadable } : {}), findings,
+      docId, doc, folder, ...(state ? { state } : {}),
+      ...(pages === undefined ? {} : { pages }), ...(unreadable ? { unreadable } : {}), findings,
     });
   }
   for (const [docId, entry] of cited) {
@@ -55,10 +57,10 @@ function mergeDocuments(store: Store, dealId: string, listed: DocListing[]): Doc
 }
 
 /** The deal's documents; a backend that cannot list them is refused, and a list that rejects is a failed read. */
-async function dealDocuments(store: Store, dealId: string): Promise<Result<DocumentRow[]>> {
+async function dealDocuments(store: Store, dealId: string, includeGone?: string): Promise<Result<DocumentRow[]>> {
   const list = store.services.docs.list?.bind(store.services.docs);
   if (!list) return fail(rejected('The backend does not offer this'));
-  const listed = await settled(() => list(dealId));
+  const listed = await settled(() => includeGone ? list(dealId, includeGone) : list(dealId));
   return listed.ok ? ok(mergeDocuments(store, dealId, listed.value)) : listed;
 }
 
@@ -82,7 +84,8 @@ async function placed(store: Store, dealId: string, rows: DocumentRow[]): Promis
 
 export const ListDocuments = defineAction({
   name: 'ListDocuments',
-  description: "List every document in a deal's data room, a page at a time, with the findings that cite each",
+  description: "List every document in a deal's data room, a page at a time, with local presence, read state "
+    + "and citing findings",
   confirms: false,
   input: z.object({ deal: dealField, page: pageField }),
   async run(store, input) {
@@ -112,13 +115,13 @@ async function unlistedDocument(store: Store, dealId: string, docId: string): Pr
 
 export const GetDocument = defineAction({
   name: 'GetDocument',
-  description: "Read one document in a deal's data room by its id, with the findings that cite it",
+  description: "Read one document in a deal's data room by its id, with local presence, read state and citing findings",
   confirms: false,
   input: z.object({ deal: dealField, document: z.string().min(1).describe("A document's id") }),
   async run(store, input) {
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
-    const documents = await dealDocuments(store, deal.value.id);
+    const documents = await dealDocuments(store, deal.value.id, input.document);
     if (!documents.ok) return documents;
     const listed = documents.value.find((row) => row.docId === input.document);
     const found = listed ? ok(listed) : await unlistedDocument(store, deal.value.id, input.document);

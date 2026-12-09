@@ -32,7 +32,9 @@ This file covers only the parts that are not built yet. The built parts are desc
 
 ## 3. The shared notes, check, and room files
 
-Built: a copied install is detected and stops writing, and a document deleted from a deal folder leaves the deal even if the PC that first read it is no longer used. The rest of this section is not built.
+Built: a copied install is detected and stops writing. A departure reported by a PC that saw the file supersedes
+earlier sightings of that place. If only an idle PC ever saw a deleted file, it stays listed as only on another
+PC until that PC reads again. It is not usable or citable elsewhere. The rest of this section is not built.
 
 Each PC writes three kinds of file for each deal: `docs-<pc>-<deal>-<nnnn>.jsonl` (the app's notes on the deal's documents), `checks-<pc>-<deal>-<nnnn>.jsonl` (check results, called the check log), and `rooms-<pc>-<deal>-<nnnn>.jsonl` (sets of documents present, section 7). These files hold notes about the documents, not the documents themselves. Records themselves are shared through the separate per-PC change files (`src/backend/logRepository.ts`).
 
