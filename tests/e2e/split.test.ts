@@ -11,6 +11,7 @@ import {
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
 import { expectFirstPassLog, expectOpenRound } from './splitRoundLog';
 import { view } from '../../src/backend/rounds';
+import { withStopSignal } from '../../src/backend/signInToken';
 import { roundOfWork } from '../../src/backend/roundsObserver';
 import { isAgentAsk, itemsIn } from '../backend/reviewKit';
 /** the sample size a round started with this control file carries */
@@ -706,6 +707,34 @@ describe('two PCs share a deal\'s checks', () => {
       expect(quick.map((r) => r.end?.kind).sort()).toEqual(['abandoned', 'done']);
     } finally { await p.close(); }
   }, 60000);
+
+  it('11a3. two commands on one PC follow a yield: stopping either leaves the other waiting', async () => {
+    // whichever command follows first, the one stopped is the other order's: both orders are run
+    for (const stopped of [0, 1]) {
+      const p = await pair({ items: 40, scriptA: { delay: 40 }, scriptB: { delay: 40 } });
+      try {
+        val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
+        p.net.pause('both');
+        const wroteQuickRound = (dir: string) => logOf(dir, p.dealId).some((l) => l.plan?.kind === 'quick');
+        // the laptop opens first, so the office's round is the newer one and ends for it
+        const b = p.B.backend.ai.checkAll!({ dealId: p.dealId });
+        await until('the laptop to have written a check round', () => wroteQuickRound(p.sync.B), 20000);
+        const stops = [new AbortController(), new AbortController()];
+        const ask = (stop: AbortController) =>
+          withStopSignal(stop.signal, () => p.A.backend.ai.checkAll!({ dealId: p.dealId }));
+        const asks = stops.map(ask);
+        await until('the office to have written a check round', () => wroteQuickRound(p.sync.A), 20000);
+        p.net.resume();
+        await until('the office to end its round for the laptop\'s', () => logOf(p.sync.A, p.dealId)
+          .some((l) => l.abandoned?.to), 30000);
+        stops[stopped].abort(new Error('The connection closed'));
+        const [kept, other] = [val(await asks[1 - stopped]), val(await b)];
+        await asks[stopped]; await allEnded(p);
+        expect(kept).toEqual(other);
+        expect(logOf(p.sync.A, p.dealId).some((l) => l.left)).toBe(false);
+      } finally { await p.close(); }
+    }
+  }, 120000);
 
   it('11c. a document both PCs have, arriving while a round runs: when the round ends both go to follow it, and one round does, each finding once', async () => {
     const p = await pair({ items: 30, scriptA: { delay: 40, finding: (n) => n === 4 }, scriptB: { delay: 40, finding: (n) => n === 4 } });

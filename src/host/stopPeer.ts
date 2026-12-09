@@ -51,15 +51,8 @@ export function hostStopPeer(shutdown: () => Promise<void>, closing: () => boole
       // last connection is gone, and with the failure the shutdown ended in
       let stopperFailure: { error: unknown } | undefined;
       await answerStopper(result).catch((error) => { stopperFailure = { error }; });
-      for (const [socket, answers] of waiting) {
-        for (const answer of answers) {
-          try {
-            if (!socket.destroyed) await answer(result);
-          } catch (error) {
-            // a waiting peer that is gone must not keep the others from their answers; what failed is kept
-            process.stderr.write(`A waiting host stop could not be answered: ${errorText(error)}\n`);
-          }
-        }
+      for (const socket of waiting.keys()) {
+        await answerWaiting(socket, result);
         socket.end();
       }
       waiting.clear();
@@ -67,13 +60,34 @@ export function hostStopPeer(shutdown: () => Promise<void>, closing: () => boole
       if (stopperFailure) throw stopperFailure.error;
     },
   };
+  function answerWaiting(socket: Duplex, result: Result<void>) {
+    return answerWaitingOn(waiting.get(socket) ?? [], socket, result);
+  }
   async function answerStopper(result: Result<void>) {
     if (!stopper || !complete) return;
+    const first = stopper;
     try {
-      if (!stopper.destroyed) await complete(result);
+      if (!first.destroyed) await complete(result);
+      // stops the first stopper's own connection sent meanwhile are answered before it is closed
+      await answerWaiting(first, result);
     } finally {
       complete = undefined;
-      await closeAfterFlush(stopper);
+      waiting.delete(first);
+      await closeAfterFlush(first);
+    }
+  }
+}
+
+/** The stops a connection sent while another stop was under way: each is answered, and what fails is kept. */
+async function answerWaitingOn(
+  answers: ((result: Result<void>) => Promise<void>)[], socket: Duplex, result: Result<void>,
+) {
+  for (const answer of answers) {
+    try {
+      if (!socket.destroyed) await answer(result);
+    } catch (error) {
+      // a waiting peer that is gone must not keep the others from their answers; what failed is kept
+      process.stderr.write(`A waiting host stop could not be answered: ${errorText(error)}\n`);
     }
   }
 }

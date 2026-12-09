@@ -6011,6 +6011,7 @@ export function nodeAi(o: AiOptions) {
     dealId: string, roundId: string, kind: RoundKind, mark?: CheckMark,
   ): Promise<Result<CheckSummary>> {
     let id = roundId;
+    let joined = true;                                       // this command joined its first round before it waited
     for (;;) {
       const ended = endedNow();
       if (ended) return ended;
@@ -6018,7 +6019,7 @@ export function nodeAi(o: AiOptions) {
       if (R?.end?.kind === 'done') return ok(await summaryOf(dealId, v, R));
       // a round that ended for an older one: this command follows it there, as its owner, and waits on that round's end
       // (its ids only fall, so following ends; the same as a workflow that continues as a new run)
-      if (R?.end?.kind === 'abandoned' && R.end.to) { id = R.end.to; continue; }
+      if (R?.end?.kind === 'abandoned' && R.end.to) { id = R.end.to; joined = false; continue; }
       if (!R || R.end?.kind === 'abandoned') {
         if (mark) mark.stalled = true;
         return fail({ kind: 'failed', message: COULD_NOT });
@@ -6034,7 +6035,8 @@ export function nodeAi(o: AiOptions) {
         return fail(st.signedOut ? signedOut(SIGNED_OUT) : rejected(SERVICE_AWAY));
       }
       if (outTooLong() && othersIn(dealId, R, ob)) { keepNote(dealId, { round: id, kind }); return fail({ kind: 'rejected', message: NOT_SYNCING }); }
-      if (!st || st.round !== id) await join(dealId, R, ownership.ownerStop());
+      // every command that waits owns the round it waits on, also when another command of this PC joined it first
+      if (!joined || !st || st.round !== id) { await join(dealId, R, ownership.ownerStop()); joined = true; }
       await sleepUnlessStopped(poll, false);
     }
   }

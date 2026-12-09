@@ -140,3 +140,19 @@ test('a first stopper whose answer cannot be written does not keep a waiting sto
     for (const socket of [client, server, second, otherServer]) socket.destroy();
   }
 });
+
+test('a second stop sent on the first stopper\'s own connection is answered before it closes', async () => {
+  const [client, server] = duplexPair();
+  const stop = hostStopPeer(async () => {}, () => false);
+  try {
+    const frames = readFrames(client);
+    await stop.request(server, request);
+    expect((await frames.next()).value).toMatchObject({ id: 'stop', payload: null });
+    await stop.request(server, { ...request, id: 'again' });
+    await stop.finish(ok(undefined));
+    const ids = [(await frames.next()).value, (await frames.next()).value].map((frame) => frame?.id);
+    expect(ids).toEqual(['stop', 'again']);
+  } finally {
+    for (const socket of [client, server]) socket.destroy();
+  }
+});
