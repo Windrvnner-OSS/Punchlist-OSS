@@ -865,14 +865,14 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
   }
 
-  function wantedAt(dealId: string, doc: DocRecord, location: () => string | undefined): WantedDoc {
+  function wantedAt(dealId: string, doc: DocRecord, placeNow: () => string | undefined): WantedDoc {
     const { docId, name } = doc;
     return {
       docId, name: paged(name) ? pdfName(name) : name,
       check: () => checkConverter(doc),
       sent: (outcome) => noteSend(dealId, docId, outcome),
       async read() {
-        const at = location();
+        const at = placeNow();
         if (!at) throw new MissingSourceRead(name);
         if (!paged(name) || PDF.test(name)) return verifiedBytes(doc, at, true);
         return withVerifiedFile(doc, at, async (file) => {
