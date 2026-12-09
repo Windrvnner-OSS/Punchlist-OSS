@@ -83,6 +83,8 @@ jobs:
       - run: node scripts/office-check.mjs
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs
+      # the runner's load before and after the tests tells a slow runner from a slow test (#2064)
+      - run: sh scripts/runner-load.sh
       - run: npm test -- --shard ${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           PUNCHLIST_OFFICE: required
@@ -90,6 +92,8 @@ jobs:
           PUNCHLIST_EXCLUDE_TESTS: tests/backend/check-agent-scale.test.ts
       # a test that skipped must be listed in scripts/skipped-tests-allowance.json
       - run: node scripts/check-skipped-tests.mjs
+      - if: always()
+        run: sh scripts/runner-load.sh
       # a canceled shard names unfinished test files, busy processes, and available memory (#1639)
       - if: cancelled()
         run: |

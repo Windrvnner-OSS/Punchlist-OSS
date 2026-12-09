@@ -96,7 +96,8 @@ async function answerTurn(
     dealId: dealIdOf(scope),
     findingId: scope.kind === 'finding' ? scope.findingId : undefined,
     questionId: scope.kind === 'question' ? scope.questionId : undefined,
-    message: text, history: prior.filter((m) => m.state === 'done').map((m) => ({ role: m.role, text: m.text })),
+    message: text,
+    history: prior.filter((m) => m.state === 'done').map((m) => ({ role: m.role, text: historyText(m) })),
     attachments, model: tier, runId: messageId, conversation: key,
     // the model service's conversation, as the last answer left it, is carried on
     ...((t) => (t ? { thread: t } : {}))(carriedThread(prior)),
@@ -115,7 +116,7 @@ async function answerTurn(
   // The save can outlast the signed-in person, whose conversation the follow-up work must not touch.
   if (!samePerson(store.get().user?.name, person)) return saved;
   if (r.ok && scope.kind === 'deal') await addTaken(store, scope.dealId, r.value.questions ?? [], messageId);
-  if (r.ok) await proposeFor(store, scope, messageId);
+  if (r.ok && r.value.text.trim()) await proposeFor(store, scope, messageId);
   return saved;
 }
 
@@ -132,16 +133,27 @@ async function proposeFor(store: Store, scope: Scope, messageId: string) {
 type Replied = Awaited<ReturnType<Store['services']['ai']['answer']>>;
 
 /**
+ * What the model is shown of an earlier message: its text, and, for an answer that ended without one, its research
+ * notes under a label, so a follow-up continues from what was found (they stay apart from the answer text elsewhere).
+ */
+function historyText(message: Message): string {
+  if (!message.notes || message.ending === undefined) return message.text;
+  const notes = `Research notes from an unfinished answer:\n${message.notes}`;
+  return message.text ? `${message.text}\n\n${notes}` : notes;
+}
+
+/**
  * The pending message once its reply is in: the answer, with what the agent did, its conversation, and the action it
  * offered once checked (none when it offered none or the offer does not check out); or failed.
  */
 function answered(store: Store, scope: Scope, pending: Message, replied: Replied, model: string): Message {
   // the failed message keeps the model chosen, so a retry asks the same one
   if (!replied.ok) return { ...pending, model, state: 'failed' };
-  const { text, sources, research, thread } = replied.value;
+  const { text, sources, research, thread, ending, notes } = replied.value;
   const offer = checkedOffer(store.get(), scope, replied.value.offer);
   return {
     ...pending, text, sources, model, ...(research ? { research } : {}), ...(thread ? { thread } : {}),
+    ...(ending && ending !== 'answered' ? { ending } : {}), ...(notes ? { notes } : {}),
     ...(offer ? { offer } : {}), state: 'done',
   };
 }

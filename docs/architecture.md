@@ -303,6 +303,12 @@ shared folder name and OneDrive discovery, or takes a path supplied by the calle
 authoritative until its admitted work drains. The host sends the folder switch reply before retiring that runtime,
 and restores the previous folder on a refused switch.
 
+The Store asks the service for models and the person's name before ready. If the service is unreachable, the
+Store uses the same local profile as a signed-out start, with no models, but the saved sign-in can still make
+local changes. Status keeps the service error. The connection probe retries the model session every ten seconds
+and applies it to the same Store. A newer sign-in revision still makes the app read-only while its session loads.
+An unreadable saved folder still prevents the host from starting.
+
 The local Store saves a heartbeat while it has work to recover. On startup it loads deals with pending operations
 or retained draft replies. Unattended workers continue indexing, folder discovery, document refresh and Q&A log
 updates without an attached CLI. Shutdown stops intake, drains pending writes and effects, and releases ownership.
@@ -555,6 +561,10 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   .ppsx and .ppsm. The converter supplies comment text for Word formats that use PDF conversion. The shared record keeps
   the counts, and the app reads PowerPoint annotations when a prompt sends the document. Body text supplies the title
   and document-text quote checks.
+  `xmlStream.ts` reads Office body text with SAX events by namespace URI. `ooxmlPackage.ts` reads the presentation's
+  slide order and the package relationships that locate notes, charts, and SmartArt. Listed slides precede unlisted
+  slides (parts the content types declare as slides, or `slideN.xml`). A chart's labels and SmartArt text stay in the owning body or slide unit. Malformed body XML goes to the
+  converter with its original diagnostic kept. Malformed annotations leave the text unread for a retry.
 - **Indexing reports every skipped file by name.** Failed conversions are retried on the next run, including a folder
   check with an unchanged listing. A missing local word-index entry also triggers a read.
 - **Document sightings outlast the file.** The document read returns the last recorded place marked gone when no PC
@@ -599,9 +609,18 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   - A folder that is out of reach, empty, or closed to this person removes nothing.
   - A PC can report a departure only for a place it saw. The departure supersedes all earlier sightings at that
     place. A later sighting restores the place, including when the other PC's listing is unchanged.
-  - The backend exposes a standing local sighting check for selection and checks the file on disk for confirmation.
-    An attachment needs no local sighting. It is present on any PC that can read the matching shared copy now.
-    Model dispatch, uploaded-copy reuse, and citation acceptance have not been switched to this confirmation yet.
+  - Selection and ranking use standing local sightings without removing search entries. An attachment needs no
+    local sighting and counts as present when this PC can read its matching shared copy.
+  - An explicit preparation token carries deal and source identities, even when file IDs are copied or a
+    correction reuses a conversation. Each dispatch attempt and citation acceptance checks live sources
+    through `confirmPresent`, sharing a folder walk across selected files in the same scope.
+  - Cached file IDs are checked at model dispatch. A new upload first resolves and reads the verified local
+    file. Missing sources are named, and an attempt with no remaining document evidence is not sent.
+    Provider failures retain their original error and are not treated as missing files.
+  - Quote reads locate the file before using cached text. Conversion reads a snapshot of the verified bytes.
+    A risk group remains without a write-up if none of its placed citations survive.
+  - Provider store upkeep removes known copies whose shared journals no longer record a standing sighting in any
+    scope.
   - `docs` and `status --deal` use the document read state independently of the latest check.
 - **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks.
   Reports from distinct periods stay separate. A person's links override automatic grouping. Missing drafts stay
@@ -623,8 +642,14 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
 
 The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 
+Each model command records the document fence codes it issues, including codes in shared text and tool results.
+The complete and conversation reply checks reject echoes with the existing retry policy, including the reads
+used by key information and workstream matching. Codes from earlier commands in a kept conversation are not
+recorded for a later command.
+
 - **There is one way of asking.** The app picks a handful of documents (`limits.docsPerCall`, 8 by default), uploads them or sends them inline according to the provider route, asks a question, and reads a JSON answer.
-  Larger sets of documents are batched across calls.
+  Larger sets of documents are batched across calls. When a check splits items into parts that repeat a document
+  batch, direct Claude requests a cache breakpoint on the last document, before the varying prompt (#455).
 - **Choosing the handful.** Nothing is picked by words. A draft, a memo summary and a memo risk read what they must have
   (attachments, a finding's own documents) and the documents the check agent chooses to read (`findFor` in `ai.ts`,
   the path a finding's recheck takes); a second round asks the agent again for what the first answer says is still
@@ -687,11 +712,18 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   Findings, Q&A and document search with meaning off use keyword scoring. A document page is the next batch of the
   ranking, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a
   helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come
-  `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept
-  conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each.
+  `limits.searchPage` records a page, each whole, or fewer when that many would use more than half the room left
+  after the fixed instructions and question context, measured in UTF-8 bytes. A search of everything shares that room
+  across all three kinds and names any page that must be requested separately.
   What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model
   holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for
-  any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes.
+  any page. `brief` pages the open-findings briefs (`dealBrief`), written once until a finding changes.
+  Each tool result is appended to a run ledger. Before sending a turn, the budget counts the full request or the
+  kept conversation plus its next message. Compaction summarizes older results without deleting them from the run,
+  keeps the newest result verbatim, and starts a fresh model conversation. The compaction target can be exceeded
+  when the required research still fits the model's input limit. Summary calls are counted in usage.
+  Stop aborts the tool scope, including in-flight reads, without aborting the final answer turn.
+  Finished replies keep their ending and any separate notes. Quiet documents stay unlisted on later questions.
   Its steps are available live through `chats` and kept with the answer. The answer may carry an `offer` (open page,
   add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with
   the answer, and returns with the reply. The host exposes
@@ -736,6 +768,8 @@ the documents it was settled on when they can be sent. The fast model reads name
 documents, including for an item with no baseline. An item's evidence has no per-target cap. Each checklist read
 call carries at most `limits.docsPerCall` documents. Items with identical chunks share calls, and the item's
 replies are combined in code.
+If a document drops out of reach while sending a group, items with all their own documents are checked
+separately. Held items name only their unavailable documents, or the group's when no per-item list exists (#464).
 The check agent can search for items with no baseline or whose settled documents cannot be sent.
 A look is a `looked` line in the round (`rounds.ts`) with the documents it cited or was sent directly, so any PC
 can settle a flagged item from the log alone. The round plan starts
@@ -759,6 +793,11 @@ other finding is marked and no mark owed is paid. Chosen items with nothing left
 refused before any line is written.
 
 Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Rounds never combine. Every look, a PC whose round has an older open round of the same kind (the lower round id, a recheck of chosen items never counting) ends its own with `abandoned` naming the older one, and the commands waiting on it join the older one as its owners; what the ended round wrote stays in the log, and a batch still out in it writes nothing more.
+
+A failed share keeps the cause in the local failure log when the log is on. Only an unreachable model service is
+reported as a service outage. Read failures reported by the Punchlist folder and system errors from its files name
+the folder. Other errors report a failed check part with the exact cause. Sign-in and spend caps keep their own
+messages. The share uses the same retry schedule (#457).
 
 New documents or responses go to the fast model, which says what they could change (and, for the latest drafts among
 new documents, describes them in the same reply), with the standard model confirming any doubts, before a finding is
@@ -852,6 +891,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
   before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
   displaced app snapshot share one commit and one Undo. `MarkQuestionsSeen` writes only local preferences, so it
   does not clear a Changed mark on another PC.
+  The direct Excel writer verifies the decoded values of written cells and hashes the unchanged package parts.
+  Text escapes are shared with the comment reader (`cellText.ts`). Other spreadsheet formats keep LibreOffice's
+  CSV read-back and refuse a write if its text differs. Excel exports use LibreOffice for the layout, then restore
+  cell text the OpenDocument intermediate could not represent.
 - **Q&A import** reads a typed path and uses `src/app/transfer.ts` to read and propose the worksheet layout. The
   model sees every row, column and cell of each sheet. A column headed only "Date" is placed by no rule: the model
   names it the date received or the date responded from the sheet's contents (`settleDateColumns`), a `mapping` choice
@@ -891,7 +934,17 @@ A deal's checklist is made up of its own item records, linked to the findings an
   `remove issues <list>` takes the list number from `findings` or the preview and asks for confirmation.
 - **A reviewed checklist import** uses a host-held preview handle. Other file previews use staged bytes and report
   proposed writes before approval. They do not save unsubmitted form data.
-- **The deal memo** (`src/app/memo.ts`, `src/domain/memo.ts`, `src/domain/memoDoc.ts`) asks the model only for the summary and each open finding's rating. Everything else is worked out from the records, and LibreOffice turns the result into Word and PDF files.
+- **The deal memo** (`src/app/memo.ts`, `src/backend/memoStages.ts`) asks the model for ratings, risk groups, key
+  risk write-ups, and a summary. `memoReplies.ts` validates reply shapes after `lenient.ts` reads the JSON. Rejected
+  rows go to the failure log and valid siblings still count. Ratings, groups, fitted write-ups and the summary
+  are reused from the shared check log while their inputs are unchanged. Superseded entries stay in the log.
+  Grouping and the deal brief use the model limits and `inParts` for large deals, then combine the parts.
+  A grouping with rejected rows or unplaced findings is used for this memo only. A write-up that falls back to the
+  findings' own words is not stored and is asked for again on every press.
+  The shared work claim reads existing claims and appends its own in separate operations. It cannot exclude two
+  simultaneous presses, so the memo does not use it. Both PCs may run uncached stages before either has saved them.
+  `src/domain/memo.ts` assembles the records and `src/domain/memoDoc.ts` lays them out for LibreOffice.
+  The memo refuses to write either file if a character cannot be represented, and reports the character and where it occurs.
 
 ## Conversations
 

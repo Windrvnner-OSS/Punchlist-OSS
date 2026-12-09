@@ -326,6 +326,8 @@ Function Unescape(s As String) As String
       c = Mid(s, i, 1)
       If c = "n" Then
         r = r & Chr(10)
+      ElseIf c = "r" Then
+        r = r & Chr(13)
       ElseIf c = "t" Then
         r = r & Chr(9)
       Else
@@ -429,7 +431,8 @@ export function readChangeList(text: string): ChangeList {
 
 const escaped = (v: string) => v
   .replace(/\\/g, '\\\\')
-  .replace(/\r\n?|\n/g, '\\n')
+  .replace(/\r/g, '\\r')
+  .replace(/\n/g, '\\n')
   .replace(/\t/g, '\\t');
 /** the edit job the macro reads: the file, the sheet, then a line per step */
 export function editJob(url: string, sheet: string, steps: SheetEdit[]): string {

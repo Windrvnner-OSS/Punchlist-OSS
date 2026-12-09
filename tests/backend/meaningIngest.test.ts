@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { wordPart } from './fixtures/officeParts';
 import path from 'node:path';
 import fs from 'node:fs';
 import { deferred } from '../fixtures/deferred';
@@ -253,12 +254,11 @@ it('does not index the contents of a refused attachment', async () => {
 it('keeps attached Office annotations unread on failure even when pages open', async () => {
   const fixture = setup({ convert: standInConverter().convert });
   const bytes = zipOf({
-    'word/document.xml': '<w:p><w:t>Body</w:t></w:p>',
+    'word/document.xml': wordPart('<w:p><w:t>Body</w:t></w:p>'),
     'word/comments.xml': '<w:comments><w:comment w:id="1"><w:p><w:t>Unclosed</w:t></w:p>',
   });
   val(await fixture.backend.docs.attach(dealId, { name: 'Credit.docx', bytes }));
-  expect(fixture.docs.records(dealId)[0]).toMatchObject({ pages: 3 });
-  expect(fixture.docs.records(dealId)[0]?.words).toBeUndefined();
+  expect(fixture.docs.records(dealId).map(({ pages, words }) => [pages, words])).toEqual([[3, undefined]]);
   expect(await fixture.meaning.needs(dealId, idOf(bytes))).toBe(true);
   expect(fixture.encode).not.toHaveBeenCalled();
 });

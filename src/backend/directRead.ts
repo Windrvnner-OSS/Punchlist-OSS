@@ -36,11 +36,9 @@ export function readDirect(
     onText?.(text.units);
     return true;
   } catch (error) {
+    noted(error, 'reading the text of an Office file');
     // The PDF fallback cannot recover Office annotations (#1780, #1784, #1786).
-    if (!(error instanceof UnzipTooLarge || error instanceof OfficeAnnotationReadError)) {
-      noted(error, 'reading the text of an Office file');
-      return false;
-    }
+    if (!(error instanceof UnzipTooLarge || error instanceof OfficeAnnotationReadError)) return false;
     fileRead.words = undefined;
     fileRead.textUnread = true;
     return true;

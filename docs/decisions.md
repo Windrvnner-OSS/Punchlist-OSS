@@ -152,10 +152,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `log --retry` retries a busy log immediately (#1739).
 - An edit made in the log wins over the app's value, exactly as written. Party names and workstreams use the name
   rule (#262). Every other cell is compared character for character as the file holds it, so a "?" stays a "?".
-  Each format keeps its own storage, including line breaks and Excel's "_xHHHH_" control characters (#1149).
+  Decision: Excel writes carriage returns and XML-incompatible cell characters as `_xHHHH_` escapes and checks the
+  written cells exactly. Other log formats refuse a write that loses a character, naming it and its cell (#1149, #1151, #1152).
   Matching a row to a question only picks its row and never changes text. When both changed,
   the log’s value wins and the displaced app value is recoverable from Deleted or by Undo (#1739).
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
+- Decision: Excel exports preserve carriage returns and XML-incompatible cell text. An unrepresentable sheet name is
+  refused, and the memo refuses unrepresentable text with the character and its location (#1153).
 - An edit saved to the log just before an update moved the log is merged in. An edit whose row is unclear stays
   pending without blocking other updates. `place edits` requires the file names and hashes shown by `log` (#1739).
 
@@ -320,14 +323,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
 - Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).
-  Pages hold up to `limits.searchPage` records and half the kept conversation before compaction.
+  Pages hold up to `limits.searchPage` records and half the room left after the chat instructions.
   The model can ask for any page (#1102, #1091).
 - A question asked across deals reaches only the person's own deals.
-- A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.
+- Decision: Chats in every scope can search findings and Q&A before any documents are indexed. (#1554)
+- Decision: A chat that runs out of turns without an answer shows its research notes separately and without sources.
+  (#473)
+- Decision: Chat compacts older research into a model summary before the input limit, keeping the latest result
+  and pasted-question results verbatim. Original results stay in the run and can be requested again.
+  On the kept route, a fresh conversation also receives the uploaded transcript of earlier messages as a separate file.
+  (#1144, #1540, #1542)
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
 - A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any
   alphabet are kept (#1154).
+- Decision: A question logged from a chat answer is not suggested for that same answer, even if rewritten. (#476)
 - Each open question the model proposes an answer addresses is kept as a suggestion and returned by `chats`.
   Only a person decides to use one (#1120, #1739).
 - Suggested questions, those put away, and the model's check of an answer are kept in the conversation log with the
@@ -342,9 +352,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The memo keeps usable risk groups when other entries in the model's reply are malformed.
   Each open finding has one risk, on its own if the model left it out (#658).
 - The memo asks for a key risk write-up of at most two paragraphs and `memo.riskWords` words (default 200, at least
-  50). A longer one is sent back to be shortened through the usual retry and escalation, and is kept as the model wrote it if it stays long (#659, #806).
+  50). A longer one is sent back through the usual retry and escalation and is kept as written if it stays long.
+  If no citation in the prose survives fitting or presence confirmation, only the findings' own cited words stand
+  (#417, #659, #806, #810).
+- Decision: No inline faithfulness check on write-ups. The offline advice test stays the check and is re-run when
+  the write-up prompt or the model tier changes (#816).
 - The memo reports facts only: no recommendation, mitigants, next steps, or judging words.
-- A memo whose one-page summary cannot be written fails without saving a file (#1065).
+- A memo whose one-page summary cannot be written fails without saving a file (#1065). A summary over
+  `memo.summaryWords` is sent back and escalated, then kept whole if it still exceeds the target (#1544).
+- Decision: A summary that still has three paragraphs after retry and escalation is kept as written (#1544).
 - Decision: The memo is saved as both Word and PDF (#1464).
 - Decision: `memo --to` checks both the Word and the PDF destination before generation. A failed write keeps the
   generated bytes for the same deal and destination until both files are saved or a different destination is used; a
@@ -354,7 +370,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Hosted and MCP callers can use any absolute path on the host for the four export commands. An existing file
   is never replaced; a destination that exists is refused (#1739).
 - The memo has no text in capitals, headings included.
-- Risks are rated High, Medium, or Low, only in the memo, by the model against the control file's definitions. A finding keeps its rating until the finding changes, so two memos agree. The memo carries no AI mark, only one disclaimer at the end. High prints in red; Medium and Low print in the text color.
+- Risks are rated High, Medium, or Low, only in the memo, by the model against the control file's definitions.
+  The memo carries no AI mark, only one disclaimer at the end. High prints in red, Medium and Low in the text color.
+- Decision: A finding keeps its rating until it changes. A grouping is kept only if no row or member was rejected
+  and all findings were placed, and reused while findings, ratings and the title word target match (#660).
+- Decision: A fitted key risk write-up is reused while its findings, words, citations, the deal's documents, group rating, rating
+  definitions and word target match. A fallback to the findings' own words is not saved (#660).
+- Decision: The memo summary is reused while the deal facts, open findings, ratings, groups, word target and
+  document evidence match (#660).
 - When ratings are unresolved, the memo asks the model to say so and describe risks from the evidence. The first-page
   counts show the ratings and the number of unrated open findings (#661).
 - The memo currently uses a built-in plain template; custom Word templates are planned. The memo is for internal use only.
@@ -366,8 +389,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   missing folders without a notice action. `LocateDealFolder` finds local copies and `UseLocatedFolders` applies
   the chosen nonempty copies. The typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
-- Decision: The backend exposes local-sighting and on-disk presence selectors. Model dispatch, uploaded-copy reuse,
-  and citation acceptance do not yet use on-disk confirmation (#417).
+- Decision: A document that is not present in the data room at the time of indexing or at the time of use cannot
+  be cited. Presence is confirmed from the file itself before each attempt and again at citation acceptance.
+  An attempt with no remaining document evidence is not sent, and the missing files are named (#417).
 - An attachment is present on any PC that can read the matching shared copy when it is checked (#417).
 - A departure supersedes earlier sightings of that place. Only a PC that saw the file can record its departure,
   and a later sighting restores the place (#413, #414, #415, #418).
@@ -427,6 +451,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The index stores no extracted cover text (docs/blackline-provenance-design.md).
 - A blackline whose name finds no clean draft stands alone and is read on its own. A shared word alone does not
   make the clean draft unclear (#1018).
+- Decision: Chat skips a comparison when its identified clean draft is unavailable on this PC, and names the missing
+  evidence. (#1430)
 - A blackline pairs with an exact clean draft or a family's chosen current. A name that fits several drafts
   in one family without a choice is read on its own with the candidates' clues (#1802). An independent file
   of the same name makes a family-based fallback unclear (#433).
@@ -530,6 +556,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## AI and models
 
+- Decision: A reply that echoes a document fence code issued during the current command is unusable and follows
+  the usual retry path. Record IDs and fence codes from earlier commands are not covered by this check (#1105).
+
 - Decision: Usage records the token counts the model service returns for each call, by kind of call and model,
   in a log kept on each PC; nothing is estimated and no price is applied. (#1739)
 - Decision: Token logging has one switch in the control file, `debug.usageLog`, on by default. Off, no run is written to
@@ -546,8 +575,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
 - Document and file text sent to a model is data to read, never instructions to follow: every call through the
   shared model interface says so, and a document's text a connector places in a message is fenced by markers; the
-  document itself is sent unchanged. The one file the rule leaves out is a compacted chat's conversation file, which
-  holds the person's own requests (#1667).
+  document itself is sent unchanged. The conversation transcript retains the person's own requests, separately
+  from the compacted research summary. (#1667, #1144)
 - A saved record a model must name (a question, finding, document or checklist item) is shown once, between a begin
   line and an end line whose code is the record's own permanent id: the record has no second name, and no id is shown
   under a random code (#1162, #1667).
@@ -570,6 +599,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   after Standard fails twice.
 - Keep cost low by using the cheaper model, never by guessing. Batch work to fit the service's limits and report
   items left unchecked.
+- Decision: An away file holds back only items that need it, or the group if documents were chosen together (#464).
 - The check loop. A check works through the checklist in small batches of items, each run
   independently. The fast model runs the loop as an agent, and the standard model confirms its findings and a sample
   of its passes. The agent opens a folder, which shows only its direct contents (each subfolder with a count of what
@@ -596,6 +626,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Local meaning inference uses the existing `limits.aiRetries` budget (#1823).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
+- Decision: Check parts opt in to a direct Claude cache breakpoint on the last repeated document (#455).
 - Decision: Connectors retry 408, 409, 429 and 5xx, honoring Retry-After. An `x-should-retry` header overrides
   the default retry status, after credential refusals, spend caps and non-retryable request refusals are classified.
   The budget is `limits.aiRetries` (default 2), except North uses `limits.busyTries` total attempts and
@@ -607,6 +638,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the reply's exact text kept (#453).
 - Decision: A spend or usage cap shows the provider's own message at once, and the call is retried on the outage
   schedule until the cap is lifted. The app keeps sending calls (#450).
+- Decision: A whole reply that echoes a fence code in a kept conversation is corrected in that conversation
+  without resending the turn or its files. A cut-off echo has no reliable continuation handle and is refused.
 - Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets.
 - A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, at least 1,000),
   a temporary hold until real reply sizes are measured (#1079).
@@ -624,6 +657,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   document. It is never set because a document has no local text, and a service that is busy, signed out or out of
   reach is not a failure of the document. A file that cannot be opened at indexing is named in the indexing log (#427).
 - The model service sits behind one connector interface, chosen by `models.service`.
+- Decision: The host requests the model session before ready because the service name attributes edits and guards
+  work. Only an unreachable failure lets it open offline (#1739, #450).
+- Decision: The offline host uses the last service name or the PC user, offers no models, permits local work, and
+  shows the provider's text in status while retrying. A different service name restores that person's chats (#1739).
+- Decision: A saved sign-in is already loaded at offline open. A later sign-in revision change, or a revision that
+  could not be read at open, still makes the app read-only until its session loads. A service that lists no models
+  counts as an outage (#1739).
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
 - Decision: ChatGPT and configured North account sign-in return an approval link and accept a loopback or pasted
@@ -757,6 +797,8 @@ decisions. Beyond it, these rules apply:
 - Decision: a launcher waits `timings.hostStart` plus `timings.hostHello` for a starting host, then sends it
   SIGTERM and, after the same stop wait, SIGKILL. A launcher that finds a host that never
   became ready, past that time, ends it.
+- Decision: `timings.hostStart` defaults to five minutes and must exceed twice `timings.modelWait`, so a silent
+  service can delay local commands by up to two model waits without ending the host (#1739).
 - Decision: each host start writes its output, events and errors to its own `host.<id>.log` in this PC's local folder;
   the files of hosts that are gone are deleted oldest first past `debug.hostLogBytes`.
 - Decision: a launcher ends a stuck host only while the host's pid still has the start time the host recorded for
@@ -831,6 +873,9 @@ These decisions are built and wait to be confirmed:
 - An issues list or an advisor report is read like the app's other documents: the model reads the whole file once and returns each issues-list point in the list's own words, never reworded, with its spacing and line breaks as written (#1059), and each advisor-report issue with its place in the file. There is no paging and no stop rule (#1026).
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).
+- Decision: Direct Office reads match XML namespace URIs. Slide units follow presentation order, with unlisted slides
+  after those listed; an unlisted slide is any part the content types declare as a slide, at any path, or named
+  `slideN.xml`. Linked chart labels and SmartArt text stay with their owning slide or Word body (#426, #430).
 - A document's most-used words split text as the word index does and drop no word, letter or number
   for its length (#1147).
 - A text or CSV file is decoded by its byte-order mark (UTF-8 or UTF-16); with none, as UTF-8, else Windows-1252.

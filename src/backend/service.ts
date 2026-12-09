@@ -30,13 +30,21 @@ export interface ModelService {
   models(): Promise<{ models: { id: string; name: string }[]; default: string; fast: string; standard: string; thorough: string }>;
   /**
    * `shared` is text that many calls repeat, sent first.
+   * `cacheDocuments` opts in when several parts repeat the same files (#455).
    * Text in, text out. `files` are ids returned by upload(); the service reads those files itself.
    * Throw when the call fails; give the error `code: 'unreachable'` when the service could not be reached at all, so the
    * app shows that it is retrying rather than that one answer failed.
    * If the connector joins `shared` and `prompt`, report the resulting character count once for this call.
    */
   complete(
-    input: { model: string; system?: string; prompt: string; files?: string[]; shared?: string },
+    input: {
+      model: string;
+      system?: string;
+      prompt: string;
+      files?: string[];
+      shared?: string;
+      cacheDocuments?: boolean;
+    },
     report?: ReportUse,
     recordPromptChars?: (chars: number) => void,
   ): Promise<string>;
@@ -57,6 +65,8 @@ export interface ModelService {
    * as too long throws with `code: 'toolong'`.
    */
   inputLimit?(model: string): number;
+  /** The known bytes of text attachments inserted verbatim by the connector. */
+  inlineTextBytes?(files: readonly string[]): number;
   /** take a file out of the store. Removing one that is already gone is not an error. */
   remove(fileId: string): Promise<void>;
   /** everything in this person's store right now, whoever put it there */

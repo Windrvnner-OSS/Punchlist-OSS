@@ -12,6 +12,7 @@ import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect } from 'vitest';
 
 import { nodeAi, type AiDocs, type Checklist } from '../../src/backend/ai';
+import { processTimeout } from '../deadlines';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import { StandInService, type ConverseInput } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
@@ -29,7 +30,8 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { scaleMemoInput } from '../fixtures/memoScale';
 import type { DocRecord } from '../../src/backend/documents';
 import { asRecord } from '../../src/backend/documentData';
-import { signedOut } from '../../src/backend/signInToken';
+import { currentStopSignal, signedOut } from '../../src/backend/signInToken';
+import { stopCut } from '../../src/backend/stopCut';
 import { SERVICE } from '../../src/control';
 import {
   qid, LISTED_ID, listedIds, itemsIn, affectedAs, affectedMatching, clauseChanges, wasLines,
@@ -312,15 +314,27 @@ describe('answers', () => {
     const r = searching(() => ({ text: 'ok', sources: [] }), 'step-in peers', { d1: [PEER] });
     val(await r.ai.answer(ask('What step-in terms do peers have?'))); expect(sentNames(r.calls[0])).toEqual(['Peer comparison.pdf']);      // a report named "comparison" is no blackline: it is read
   });
-  it('reads a standalone blackline on its own: the model is told no clean draft is there, and what it cites is still a reading', async () => {
-    const LONE = doc(78, 'Lease redline.pdf', { summary: 'Lease step-in changes.' });
-    const reply = (c: Call) => ({ text: 'Step-in now needs 30 days. [1]', sources: [{ doc: tag(c, LONE), page: 2 }] });
-    const s = searching(reply, 'lease redline step-in', { d1: [LONE] });
-    const r = val(await s.ai.answer(ask('What step-in changes does the lease redline make?'))); expect(sentNames(s.calls[0])).toEqual(['Lease redline.pdf']);
-    const lone = tag(s.calls[0], LONE);
-    expect(s.calls[0].prompt).toContain(`${lone} is a blackline: a comparison of two documents with the `
-      + 'changes marked, made by a comparison tool; no clean draft of it was found by name.');
-    expect(r.sources.map((x) => x.reading)).toEqual([true]);
+  it('reads a standalone blackline on its own without treating it as the clean draft', async () => {
+    const comparison = doc(78, 'Lease redline.pdf', { summary: 'Lease step-in changes.' });
+    const s = searching(() => ({ text: 'No confirmed changes.', sources: [] }), 'lease redline step-in',
+      { d1: [comparison] });
+    val(await s.ai.answer(ask('What step-in changes does the lease redline show?')));
+    expect(sentNames(s.calls[0])).toEqual([comparison.name]);
+    expect(s.calls[0].prompt).toContain("What it shows is not confirmed as the deal's terms");
+    expect(s.turns[1].prompt).not.toContain('Comparison not read:');
+  });
+
+  it('names missing evidence when the paired clean draft is unavailable to a document search', async () => {
+    const comparison = doc(78, 'Lease redline.pdf', { summary: 'Lease step-in changes.' });
+    const clean = doc(79, 'Lease.pdf');
+    const records = { d1: [comparison, clean] };
+    const wanted: AiDocs['wanted'] = async (_deal, ids) => ids.includes(comparison.docId)
+      ? [{ docId: comparison.docId, name: comparison.name, read: () => new Uint8Array() }] : [];
+    const s = searching(() => ({ text: 'No evidence.', sources: [] }), 'lease redline step-in', records, { wanted });
+    val(await s.ai.answer(ask('What step-in changes does the lease redline show?')));
+    expect(s.calls).toHaveLength(0);
+    expect(s.turns[1].prompt).toContain('Unavailable clean draft:');
+    expect(s.turns[1].prompt).toContain(clean.name);
   });
   it("checks a Word file's cited page against the pages counted when it was first sent", async () => {
     const W = doc(31, 'Supply contract.docx', { pages: undefined }); const recs = { d1: [W] };
@@ -507,7 +521,13 @@ describe('answers', () => {
     await deal(s.repo, 'd2', 'Project Wingtip');
     val(await s.ai.answer({ message: 'Compare the lock-up in each credit agreement', history: [], model: 'thorough', dealIds: ['d1'] }));
     expect(sentNames(s.calls[0])).toContain('Credit Agreement.pdf'); expect(sentNames(s.calls[0])).not.toContain('Wingtip credit agreement.pdf');
-    const none = setup(() => ({ text: 'ok', sources: [] })); expect(val(await none.ai.answer({ message: 'Outstanding issues?', history: [], model: 'thorough', dealIds: [] })).text).toBe('No documents have been indexed yet.');
+    const text = 'No documents have been indexed yet.';
+    const none = setup(() => ({ text, sources: [] }));
+    const reply = val(await none.ai.answer({
+      message: 'Outstanding issues?', history: [], model: 'thorough', dealIds: [],
+    }));
+    expect(reply.text).toBe(text);
+    expect(none.turns[0].prompt).toContain(text);
   });
   it.each([[2, 2], [6, 6], [50, 8]])(
     'with %i turns kept, the model sees the last %i of 8 earlier message' +
@@ -567,8 +587,11 @@ describe('answers', () => {
     expect(r.sources.map((x) => x.docId)).toEqual([v3.docId, v4.docId]);
   });
 
-  it('with nothing indexed, or nothing that matches, no model is asked; and a failure says which kind it is', async () => {
-    const empty = setup(() => ({}), {}); expect(val(await empty.ai.answer(ask('anything', { findingId: 'f_1' }))).text).toBe('No documents have been indexed for this deal yet.'); expect(empty.calls.length).toBe(0);
+  it('answers with no indexed or matching documents and reports model failures', async () => {
+    const text = 'No documents have been indexed for this deal yet.';
+    const empty = setup(() => ({ text, sources: [] }), {});
+    expect(val(await empty.ai.answer(ask('anything', { findingId: 'f_1' }))).text).toBe(text);
+    expect(empty.turns[0].prompt).toContain(text);
     const unmarked = setup(() => ({ text: 'Nothing found on tax.', sources: [] }), { d1: [SIDE, MINUTES] }); expect(val(await unmarked.ai.answer(ask('What is the tax position?'))).text).toBe('Nothing found on tax.'); expect([unmarked.calls.length, unmarked.turns.length]).toEqual([0, 1]);   // nothing matches: no document is read, and the main session says so
     const garbled = setup(() => 'I am sorry, I cannot');
     const g = await garbled.ai.answer(ask('lock-up'));
@@ -622,7 +645,7 @@ describe('the chat agent', () => {
     const last = s.turns[s.turns.length - 1].prompt;
     expect(last).toContain('No document was attached. Not found:');
     expect(last).toMatch(fenced('Report.pdf'));
-    expect(last).toContain(`You asked to read ${late.docId}: they are attached`);
+    expect(last).toContain(`You asked to read ${late.docId}.`);
     expect(last).not.toContain(early.docId);
   });
   it('shows cited places only on the read step of the same-named document that was cited', async () => {
@@ -844,7 +867,7 @@ describe('the chat agent', () => {
     expect(s.turns.length).toBe(3); expect(s.turns[2].prompt).toContain('This is turn 3 of at most 3. It is your last: answer now from what you have, with no tool.');
     expect(s.turns[2].prompt).toContain('You searched documents for “lock-up” already');
     expect(s.calls).toHaveLength(1);
-    expect(r.text).toBe('Still looking 2.');                                                                                               // it would not answer: its notes are what it has
+    expect(r).toMatchObject({ text: '', notes: 'Still looking 2.', ending: 'ranOut', sources: [] });
   });
 
   it('a tool it does not have, or a search with no query, is told so; the service out of reach fails the answer as unreachable', async () => {
@@ -1031,8 +1054,8 @@ describe('a kept conversation', () => {
             model: 'thorough',
             tokens: 100,
             opened: [
-              { dealId: 'd1', docId: FA.docId },
-              { dealId: 'd1', docId: 'deleted' },
+              { dealId: 'd1', docId: FA.docId, listed: true },
+              { dealId: 'd1', docId: 'deleted', listed: true },
             ],
           },
         }),
@@ -1041,9 +1064,9 @@ describe('a kept conversation', () => {
     // what it opened is kept
     expect(gone.thread!.id).toBe('conv_1');
     expect(gone.thread!.transcript).toBeTruthy();
-    expect(gone.thread!.opened[0]).toEqual({ dealId: 'd1', docId: FA.docId });
+    expect(gone.thread!.opened[0]).toEqual({ dealId: 'd1', docId: FA.docId, listed: true });
     // a document no longer here is kept with it
-    expect(gone.thread!.opened.at(-1)).toEqual({ dealId: 'd1', docId: 'deleted' });
+    expect(gone.thread!.opened.at(-1)).toEqual({ dealId: 'd1', docId: 'deleted', listed: true });
     const other = val(await s.ai.answer(ask('And the tenor?', { model: 'standard', history: said(['What is the lock-up?', 'And the margin?']), thread: gone.thread })));
     expect(other.thread).toMatchObject({ id: 'conv_2', model: 'standard' }); expect(s.svc.removed).toEqual([gone.thread!.transcript]);
   });
@@ -1066,13 +1089,13 @@ describe('a kept conversation', () => {
       : twoTurns(c));
     const s = setup(reader, undefined, { talks: true, turn: cites });
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
-    const thread = { ...one.thread!, opened: [...one.thread!.opened, { dealId: 'd1', docId: GONE }] };
+    const thread = { ...one.thread!, opened: [...one.thread!.opened, { dealId: 'd1', docId: GONE, listed: true }] };
     const later = { history: said(['What is the lock-up?']), thread };
     const two = await s.ai.answer(ask('And the margin?', later));
     expect(two).toMatchObject({ ok: true });
     expect(val(two).text).toContain('The margin was 2.25%');
     expect(val(two).sources).toEqual([]);
-    expect(val(two).thread!.opened).toContainEqual({ dealId: 'd1', docId: GONE });
+    expect(val(two).thread!.opened).toContainEqual({ dealId: 'd1', docId: GONE, listed: true });
   });
 
   it('a chat reply whose JSON repair names a question id on no deal is never shown (#1105)', async () => {
@@ -1874,7 +1897,7 @@ describe('deal memo model replies', () => {
       });
       const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-memo-ai-lo-'));
       const exported = await libreOfficeSheets(libreOfficeConverter({ soffice, profile })).document!(
-        memoDocument(content, 'AI'));
+        memoDocument(content, 'AI').xml!);
       expect(exported.ok, exported.ok ? undefined : exported.error.message).toBe(true);
     }, 120_000);
 
@@ -2387,7 +2410,8 @@ describe('the first pass', () => {
     const s = searching(() => ({ text: 'ok', sources: [] }), 'lock-up ratio', { d1: [...pres, FA] }, {
       width: 3,
     });
-    val(await s.ai.answer(ask('What is the lock-up ratio?'))); expect(sentNames(s.calls[0])).toEqual([FA.name, pres[0].name, pres[1].name].sort());
+    const ranking = val(await s.ai.rankDocuments!('d1', 'lock-up ratio'));
+    expect(ranking.items.slice(0, 3).map(({ name }) => name)).toEqual([pres[0].name, pres[1].name, FA.name]);
   });
   it('items go to the check agent four at a time', async () => {
     const many = Array.from({ length: 45 }, (_, i) => ({ id: `m${i}`, text: `Lock-up point ${i}` }));
@@ -3215,7 +3239,10 @@ describe('checking everything again', () => {
   it('a check held up because no one is signed in says so, not that the service is down', async () => {
     const out = await start({ timing: { lapse: 5000, retryFirst: 20, retryMax: 100, watch: 10, giveUp: 200, retryEvery: 60_000 }, now: () => Date.now() }); out.s.svc.script = () => { throw signedOut(); };
     const r = await out.s.ai.checkAll({ dealId: 'd1' }); expect(!r.ok && r.error).toEqual({
-      kind: 'rejected', message: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.`, reason: 'signedOut',
+      kind: 'rejected',
+      message: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.`,
+      reason: 'signedOut',
+      cause: expect.stringContaining(signedOut().message),
     });
     (out.s.ai as any).close();
   }, 20000);
@@ -3227,7 +3254,14 @@ describe('checking everything again', () => {
     expect(val(await bare.ai.checked('d1'))).toEqual({ at: null, offerDeep: null, left: null });
     // a model service that cannot be reached: the check is tried again for a while (two minutes in the product, short here); then the person is told it will carry on by itself, and it does once the service is back
     const down = await start({ timing: { lapse: 5000, retryFirst: 20, retryMax: 100, watch: 10, giveUp: 300, retryEvery: 50 }, now: () => Date.now() }); const was = down.s.svc.script; down.s.svc.script = () => { const e: any = new Error('ECONNREFUSED'); e.code = 'unreachable'; throw e; };
-    const t0 = Date.now(); const d = await down.s.ai.checkAll({ dealId: 'd1' }); expect(!d.ok && d.error).toEqual({ kind: 'rejected', message: 'Intelligence can’t be reached. The check resumes once Intelligence is back.' }); expect(Date.now() - t0).toBeGreaterThanOrEqual(300);
+    const started = Date.now();
+    const result = await down.s.ai.checkAll({ dealId: 'd1' });
+    expect(!result.ok && result.error).toEqual({
+      kind: 'rejected',
+      message: 'Intelligence can’t be reached. The check resumes once Intelligence is back.',
+      cause: expect.stringContaining('ECONNREFUSED'),
+    });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(300);
     expect(val(await down.s.ai.checked('d1')).checking).toMatchObject({ away: true });
     down.s.svc.script = was; const end = Date.now() + 5000; let told: unknown; while (Date.now() < end && !told) { await new Promise((r) => setTimeout(r, 50)); told = val(await down.s.ai.checked('d1')).ended; }
     expect(told).toMatchObject({ summary: { itemsInRound: 11, unchecked: { items: 0, findings: 0 } } });
@@ -3355,7 +3389,7 @@ describe('documents and runners together, on a real folder', () => {
     // two documents read, two descriptions, once each
     expect(svc.calls.filter((c) => c.prompt.startsWith('Describe')).length).toBe(2);
     fs.rmSync(root, { recursive: true, force: true });
-  });
+  }, processTimeout);
 });
 
 describe('documents by their permanent id (#1162)', () => {
@@ -3485,7 +3519,7 @@ describe('documents by their permanent id (#1162)', () => {
         : { text: 'Step-in is allowed. [absent]', sources: [] };
     const s = setup(citeAll, undefined, { talks: true, turn });
     const one = val(await s.ai.answer(ask('What does the side letter say about step-in?')));
-    expect(one.thread!.opened).toContainEqual({ dealId: 'd1', docId: SIDE.docId });
+    expect(one.thread!.opened).toContainEqual({ dealId: 'd1', docId: SIDE.docId, listed: true });
     expect(s.turns[1].prompt).toContain(`${SIDE.docId} p. 1`);
     const later = { history: [{ role: 'me' as const, text: 'Step-in?' }], thread: one.thread };
     const two = val(await s.ai.answer(ask('And the tenor?', later)));
@@ -3609,4 +3643,51 @@ describe('a read of the checks that throws', () => {
     const message = 'The checklist results could not be read: boom';
     expect(!result.ok && result.error).toEqual({ kind: 'failed', message });
   });
+});
+
+it('stops a search helper in flight and answers from the earlier evidence', async () => {
+  const records = [FA, ...Array.from({ length: 1_999 }, (_, index) => doc(index + 100, `File ${index}.pdf`))];
+  let waiting = false;
+  let aborted = false;
+  const s = setup(() => ({ text: '', sources: [] }), { d1: records }, {
+    turn: (call, turn) => turn === 1 ? searchFor('Credit Agreement')
+      : { text: 'The document is available. [1]', sources: [quoted({ doc: tag(call, FA), page: 1 })] },
+  });
+  const complete = s.svc.complete.bind(s.svc);
+  s.svc.complete = async (input, ...rest) => {
+    if (input.model !== 'fast') return complete(input, ...rest);
+    const signal = currentStopSignal();
+    waiting = true;
+    return new Promise((resolve, reject) => {
+      const fallback = setTimeout(() => resolve(JSON.stringify({ text: '', sources: [] })), 300);
+      signal?.addEventListener('abort', () => {
+        clearTimeout(fallback);
+        aborted = true;
+        reject(stopCut(undefined, signal.reason));
+      }, { once: true });
+    });
+  };
+  const reply = s.ai.answer({
+    ...ask('Check the file.'), attachments: [{ doc: FA.name, docId: FA.docId }], runId: 'stoppable',
+  });
+  await holdUntil(() => waiting);
+  await s.ai.stop!('stoppable');
+  expect(await reply).toMatchObject({ ok: true });
+  expect(aborted).toBe(true);
+  expect(s.turns.at(-1)?.prompt).toContain('Stopped before this finished');
+});
+
+it.each(['search', 'read'])('does not send an unpaired comparison through chat %s', async (tool) => {
+  const comparison = doc(71, 'Credit Agreement blackline.pdf');
+  const available = [comparison, ...Array.from({ length: 1_998 }, (_, index) => doc(index + 100, `File ${index}.pdf`))];
+  const wanted: AiDocs['wanted'] = async (_dealId, ids) => available.filter(({ docId }) => ids.includes(docId))
+    .map(({ docId, name }) => ({ docId, name, read: () => new TextEncoder().encode(name) }));
+  const turn = (_call: Call, index: number) => index > 1 ? { text: 'Done.', sources: [] }
+    : tool === 'search' ? searchFor('Credit Agreement') : { tool: 'read', docs: [`vdr/${comparison.name}`] };
+  const s = setup(() => ({ text: 'No evidence.', sources: [] }), { d1: [FA, ...available] }, { wanted, turn });
+  expect(await s.ai.answer(ask('What changed?'))).toMatchObject({ ok: true });
+  expect([...s.calls, ...s.turns].flatMap(sentNames)).not.toContain(comparison.name);
+  const last = s.turns.at(-1)?.prompt;
+  expect(last).toContain('Credit Agreement.pdf');
+  expect(last).toContain('clean draft');
 });

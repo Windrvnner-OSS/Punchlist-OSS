@@ -20,9 +20,11 @@ interface PageTextSource<Doc extends { docId: string; name: string }> {
   paged(name: string): boolean;
   /** the PDF a paged document is shown as; a converted copy is made if need be */
   pdfOf(dealId: string, doc: Doc, at: string): Promise<string>;
+  indexedPdfBytes?(doc: Doc, at: string): Promise<Uint8Array>;
   /** drop a converted copy that is no longer needed */
   discard(docId: string): void;
-  sheetsOf(at: string): Promise<Sheet[]>;
+  sheetsOf(at: string, doc: Doc): Promise<Sheet[]>;
+  withVerifiedFile?<T>(doc: Doc, at: string, read: (file: string) => Promise<T>): Promise<T>;
   /** the converter's text export of a .doc or .rtf file */
   wordTextOf?(at: string): Promise<string>;
 }
@@ -68,7 +70,8 @@ export function pageTextReader<Doc extends { docId: string; name: string }>(from
   const pagesOf = (dealId: string, doc: Doc, at: string) => keptRead(pagesKept, doc.docId, async () => {
     const pdf = await from.pdfOf(dealId, doc, at);
     try {
-      return await pdfPageTexts(fs.readFileSync(pdf));
+      const bytes = pdf === at && from.indexedPdfBytes ? await from.indexedPdfBytes(doc, at) : fs.readFileSync(pdf);
+      return await pdfPageTexts(bytes);
     } finally {
       if (pdf !== at) from.discard(doc.docId);
     }
@@ -79,11 +82,14 @@ export function pageTextReader<Doc extends { docId: string; name: string }>(from
     const at = doc ? await from.locate(dealId, doc) : null;
     if (!doc || !at) return null;
     if (/\.csv$/i.test(at)) return csvCell(at, loc);
-    if (!from.paged(doc.name)) return cellText(await keptRead(sheetsKept, doc.docId, () => from.sheetsOf(at)), loc);
+    if (!from.paged(doc.name)) {
+      return cellText(await keptRead(sheetsKept, doc.docId, () => from.sheetsOf(at, doc)), loc);
+    }
     const page = pageOf(loc);
     if (page === null) return null;
     if (usesWordQuoteText(doc.name)) {
-      return await keptRead(wordsKept, docId, () => readWordText(at, doc.name, from.wordTextOf));
+      const read = (file: string) => readWordText(file, doc.name, from.wordTextOf);
+      return await keptRead(wordsKept, docId, () => from.withVerifiedFile?.(doc, at, read) ?? read(at));
     }
     return (await pagesOf(dealId, doc, at))[page - 1] ?? null;
   };

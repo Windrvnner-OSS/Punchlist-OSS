@@ -1,3 +1,4 @@
+import { unavailableSource } from './presence';
 /**
  * One answer of the chat agent (agent.ts) as it is worked out: the documents a model was given, cited by id, the
  * steps returned through the catalog, what each tool found for the main session, and the read tool, which attaches files to
@@ -15,7 +16,10 @@ import { asData } from './documentData';
 import { isObject, readJson } from './lenient';
 import { familyNoteFor } from './agentTree';
 import type { TreeKit } from './agentTreeKit';
-import { familyBlock } from './familyClues';
+import {
+  documentListingPart, extendPreparation, familyPresencePart, preparedHandles, sourceKey, type Preparation,
+} from './presentSources';
+import { RunLedger, type Entry } from './agentLedger';
 import type { Family } from './families';
 
 type DealDocRef = { dealId: string; rec: { docId: string } };
@@ -54,7 +58,7 @@ export class AgentRun {
   /** the document each "Reviewed" step is for, so that its cited places are paired by document, never by name */
   readonly stepDoc = new Map<ResearchStep, Sent>();
   /** what each tool found, in order: what the main session is told it has done so far */
-  readonly done: string[] = [];
+  readonly ledger = new RunLedger();
   /** the searches made in this run, so that the same one is not made twice */
   readonly searched = new Set<string>();
   /** the check agent's finds, each with how many documents answered it: the trail an item left open is shown */
@@ -69,6 +73,7 @@ export class AgentRun {
   readable: DealDoc[] | undefined;
   private readonly trees = new Map<string, TreeKit>();
   private readonly shownFamilies = new Set<Family>();
+  private readonly familyParts = new Map<string, ReturnType<typeof familyPresencePart>>();
   /**
    * handles shown to the model in a tool result or listing (#1685): a read may use one, a citation needs an opened
    * document; kept with the conversation like the opened documents, so a follow-up question can still read them
@@ -100,8 +105,9 @@ export class AgentRun {
   }
 
   /** The handles to keep for the next question, if any. */
-  keptListedHandles(): string[] | undefined {
-    return this.listedHandles.size ? [...this.listedHandles] : undefined;
+  keptListedHandles(preparation?: Preparation): string[] | undefined {
+    const shown = preparedHandles([...this.listedHandles], preparation, (doc) => this.idOf(doc));
+    return shown.length ? shown : undefined;
   }
 
   /**
@@ -154,26 +160,33 @@ export class AgentRun {
     }
   }
 
-  addToolResult(text: string): void {
+  rerunResult?: () => void;
+
+  addToolResult(call: string, text: string, pinned = false): Entry {
     this.noteListing(text);
-    this.done.push(text);
+    const rerun = this.rerunResult;
+    this.rerunResult = undefined;
+    return this.ledger.add(call, text, rerun, pinned);
   }
 
   /** handles shown in listings are valid read arguments before their documents can be cited */
-  textForIdCheck(text: string, keys: string[]): string {
-    if (!this.listedHandles.size) return text;
+  textForIdCheck(text: string, keys: string[], preparation?: Preparation): string {
+    const shown = new Set(this.keptListedHandles(preparation));
+    if (!shown.size) return text;
     const reply = readJson(text, keys);
-    if (reply?.tool === 'read') return JSON.stringify(this.withoutListedReads(reply));
+    if (reply?.tool === 'read') return JSON.stringify(this.withoutListedReads(reply, shown));
     // Native tool calls reach the same check as a list of calls (ai.ts checkedText).
     const calls = reply?.[keys[0]];
     if (!Array.isArray(calls) || !text.trimStart().startsWith('[')) return text;
     return JSON.stringify(calls.map((call) => isObject(call) && call.name === 'read' && isObject(call.args)
-      ? { ...call, args: this.withoutListedReads(call.args) } : call));
+      ? { ...call, args: this.withoutListedReads(call.args, shown) } : call));
   }
 
-  private withoutListedReads(args: Record<string, unknown>): Record<string, unknown> {
+  private withoutListedReads(
+    args: Record<string, unknown>, shown: ReadonlySet<string>,
+  ): Record<string, unknown> {
     if (!Array.isArray(args.docs)) return args;
-    const docs = args.docs.filter((name) => typeof name !== 'string' || !this.listedHandles.has(name));
+    const docs = args.docs.filter((name) => typeof name !== 'string' || !shown.has(name));
     return { ...args, docs };
   }
 
@@ -211,16 +224,31 @@ export class AgentRun {
       if (!tree || !family || shown.has(family)) continue;
       shown.add(family);
       const handle = (docId: string) => this.idOf({ dealId, rec: { docId } });
-      const block = `\n${asData(familyBlock(family, tree.clueRecords, handle, tree.attachedRoom))}`;
+      const prepared = familyPresencePart(dealId, family, tree.clueRecords, handle, tree.attachedRoom);
+      const block = `\n${prepared.part.text}`;
       if (block.length > room) continue;
       room -= block.length;
       blocks.push(block);
+      this.familyParts.set(prepared.part.text, prepared);
       this.shownFamilies.add(family);
       for (const draft of family.drafts) {
         if (tree.docsById.has(draft.docId)) this.formattedHandles.add(handle(draft.docId));
       }
     }
     return blocks.join('');
+  }
+
+  /** Keep the source identities of earlier opens and family clues carried into a turn. */
+  prepareTurn(preparation: Preparation, docLine: (doc: Sent) => string): void {
+    const open = this.shown();
+    // A kept provider conversation can still hold a copy after its deal record disappears (#417).
+    const departed = this.gone.map(({ dealId, docId }) => ({ dealId, rec: { docId } }));
+    const families = [...this.familyParts.values()];
+    const parts = open.map((doc) => documentListingPart(doc.dealId, doc.rec.docId, docLine(doc)));
+    extendPreparation(
+      preparation, [...open, ...departed, ...families.flatMap(({ sources }) => sources)],
+      [...parts, ...families.map(({ part }) => part)],
+    );
   }
 
   /** a document as listed to the main model, by the handle it cites */
@@ -249,19 +277,22 @@ export class AgentRun {
         continue;
       }
       const doc = { dealId: kept.dealId, rec };
-      if (!this.opened.some((x) => sameDoc(x, doc))) this.opened.push(doc);
+      if (this.opened.some((x) => sameDoc(x, doc))) continue;
+      this.opened.push(doc);
+      if (!kept.listed) this.quiet.add(doc);
     }
   }
 
   /** a document a model is given in this run, opened if it was not yet */
-  open(dealId: string, rec: DocRecord): Sent {
+  open(dealId: string, rec: DocRecord, listed = true): Sent {
     let sent = this.opened.find((x) => sameDoc(x, { dealId, rec }));
     if (!sent) {
       sent = { dealId, rec };
       this.opened.push(sent);
+      if (!listed) this.quiet.add(sent);
     }
     this.touched.add(sent);
-    this.quiet.delete(sent);
+    if (listed) this.quiet.delete(sent);
     return sent;
   }
 
@@ -359,8 +390,7 @@ export class AgentRun {
       this.stepDoc.set(step, s);
     }
     const selected = this.whole.map((doc) => this.idOf(doc));
-    const attached = selected.length
-      ? `You asked to read ${selected.join(', ')}: they are attached to this message.`
+    const requested = selected.length ? `You asked to read ${selected.join(', ')}.`
       : 'No document was attached.';
     const left = docs.filter((d) => !this.whole.some((s) => sameDoc(s, d))).map((d) => this.idOf(d));
     for (const handle of [...selected, ...left]) this.listedHandles.add(handle);
@@ -370,7 +400,7 @@ export class AgentRun {
     const notFound = missing.length
       ? ` Not found:\n${asData(missing.join('; '))}\nName a document by its id or its path as listed.`
       : '';
-    return `${this.chosenReadNotes()}${attached}${notAttached}${notFound}${this.familyBlocks(this.whole)}`;
+    return `${this.chosenReadNotes()}${requested}${notAttached}${notFound}${this.familyBlocks(this.whole)}`;
   }
 
   /** A read keeps the requested attachment when a person chose a different current draft (#1805). */
@@ -389,15 +419,57 @@ export class AgentRun {
 
   private selectForRead(doc: DealDoc): Sent {
     const alreadyOpened = this.opened.some((sent) => sameDoc(doc, sent));
-    const sent = this.open(doc.dealId, doc.rec);
+    const sent = this.open(doc.dealId, doc.rec, false);
     if (!alreadyOpened) this.pendingRead.add(sent);
     return sent;
   }
 
+  /** A file absent during preparation or a retry remains visible as a named omission in the result. */
+  noteUnavailable(preparation: Preparation, selected: Sent[], sent: Sent[]): void {
+    const known = [...selected, ...sent, ...preparation.sources];
+    const missing = new Map(preparation.missing);
+    for (const doc of selected) {
+      const key = sourceKey(doc.dealId, doc.rec.docId);
+      if (!sent.includes(doc) && !missing.has(key)) missing.set(key, unavailableSource(doc.rec.name));
+    }
+    for (const [key, reason] of missing) {
+      const doc = known.find(({ dealId, rec }) => sourceKey(dealId, rec.docId) === key);
+      if (doc) this.forgetUnavailable(doc);
+      if (doc && preparation.missing.has(key)) this.listedHandles.delete(this.idOf(doc));
+      if (!this.steps.some(({ text }) => text === reason)) {
+        this.steps.push({ kind: 'read', text: reason, result: 'Not sent', done: true });
+      }
+    }
+  }
+
+  /** A source the presence check rejected is no longer a reviewed or citable document in this run. */
+  private forgetUnavailable(doc: DealDocRef): void {
+    for (const touched of this.touched) {
+      if (sameDoc(touched, doc)) this.touched.delete(touched);
+    }
+    for (let openedAt = this.opened.length - 1; openedAt >= 0; openedAt--) {
+      if (sameDoc(this.opened[openedAt], doc)) this.opened.splice(openedAt, 1);
+    }
+    for (const [step, reviewed] of this.stepDoc) {
+      if (!sameDoc(reviewed, doc)) continue;
+      const stepAt = this.steps.indexOf(step);
+      if (stepAt >= 0) this.steps.splice(stepAt, 1);
+      this.stepDoc.delete(step);
+    }
+  }
+
+  /** An upload error stops the turn before the pending review steps can be completed. */
+  discardPendingReads(): void {
+    for (const doc of this.pendingRead) this.forgetUnavailable(doc);
+    this.pendingRead.clear();
+  }
+
   /** keep a previously opened document citable if a later attachment fails */
   confirmRead(got: Sent[]): void {
+    for (const doc of got) this.quiet.delete(doc);
     for (const doc of this.pendingRead) {
       if (got.includes(doc)) continue;
+      this.quiet.delete(doc);
       this.opened.splice(this.opened.indexOf(doc), 1);
       this.touched.delete(doc);
     }

@@ -1,3 +1,5 @@
+import { outputCitationPresence } from './outputCitationPresence';
+import { presentFindingCopies, presentPlacedText } from '../backend/presentCitations';
 import { settled } from './settled';
 import type { Store } from './store';
 import { untilStopped } from '../backend/stopped';
@@ -74,13 +76,26 @@ async function generateMemo(store: Store, dealId: string, signal?: AbortSignal):
   const ratings: Record<string, Rating> = Object.fromEntries(
     Object.entries(got.value.ratings).filter(([id]) => open.has(id)),
   );
+  const groups = got.value.risks;
+  const gone = await outputCitationPresence(store, dealId, [
+    ...findings.filter(({ status }) => status === 'open').flatMap(({ sources }) => sources),
+    ...(groups ?? []).flatMap(({ sources }) => sources ?? []),
+  ]);
+  if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   const content = memoContent({
-    deal, firm: FIRM, today: localYmd(store.services.clock.now()), findings,
+    deal, firm: FIRM, today: localYmd(store.services.clock.now()),
+    findings: presentFindingCopies(dealId, findings, gone),
     questions: dealQuestions(state, dealId), checklist: memoItems(state, dealId),
     summary: got.value.summary, ratings, keyRisks: control.memo.keyRisks,
-    ...(got.value.risks ? { groups: got.value.risks } : {}),
+    groups: groups?.map((risk) => risk.body && risk.sources
+      ? { ...risk, ...presentPlacedText(dealId, risk.body, risk.sources, gone) } : risk),
   });
-  const made = await settled(() => store.services.sheets.document!(memoDocument(content, AI_LABEL)));
+  const { xml, unwritten } = memoDocument(content, AI_LABEL);
+  if (xml === null) {
+    const details = unwritten.map(({ where, character }) => `${where} contains ${character}`).join('\n');
+    return fail(rejected(`The memo could not be written.\n${details}`));
+  }
+  const made = await settled(() => store.services.sheets.document!(xml));
   if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   return made.ok ? ok({ docx: made.value.docx, pdf: made.value.pdf }) : made;
 }

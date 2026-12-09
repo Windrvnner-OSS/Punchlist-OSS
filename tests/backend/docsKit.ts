@@ -12,6 +12,7 @@ import { nodeFolder } from '../../src/backend/nodeFolder';
 import { wordIndex } from '../../src/backend/wordIndex';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
+import { SPREADSHEET } from '../../src/backend/ooxmlNames';
 
 export const made: string[] = [];
 afterAll(() => {
@@ -70,7 +71,9 @@ export const MODEL_SHEETS: Sheet[] = [
   { name: 'Cover', grid: [['Cover']] },
   { name: 'Debt', grid: Array.from({ length: 40 }, (_, r) => [`Line ${r + 1}`, String(r + 1), String((r + 1) * 1.5)]) },
 ];
-export const MODEL = zipOf({ 'xl/workbook.xml': '<workbook><sheets/></workbook>' });
+export const MODEL = zipOf({
+  'xl/workbook.xml': `<workbook xmlns="${SPREADSHEET.transitional}"><sheets/></workbook>`,
+});
 
 /** a data room with five documents and two housekeeping files that are not documents */
 export function room() {

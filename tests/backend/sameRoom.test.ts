@@ -6,6 +6,7 @@ import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
 import { matchesIn, sameRoomAs } from '../../src/backend/sameRoom';
+import { processTimeout } from '../deadlines';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-same-')); made.push(d); return d; };
@@ -65,7 +66,8 @@ describe('matching a data room by its files', () => {
   });
 });
 
-describe('sameRoom on real folders', () => {
+// Real indexing on real disk: 0.4 s for the four-deal case alone, over 5 s when CI shards share the CPU
+describe('sameRoom on real folders', { timeout: processTimeout }, () => {
   // spreadsheets, since they index with no converter
   function setup() {
     const root = tmp(); const sharedPath = path.join(root, 'shared'); const vdr = path.join(root, 'vdr');
@@ -131,5 +133,5 @@ describe('sameRoom on real folders', () => {
     r = await docs.sameRoom!([path.join(root, 'room 7'), prec], ids);
     expect(r.ok && r.value).toEqual([{ dealId: 'd_7', files: 68, matched: 68 }]);
     void vdr;
-  }, 60_000);
+  });
 });

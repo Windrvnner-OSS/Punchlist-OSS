@@ -14,6 +14,8 @@ import type { ModelService } from './service';
 import type { Folder } from './logRepository';
 import { control } from '../control';
 import { noted } from '../ports/errorNotes';
+import { confirmSourceGroups } from './presentSources';
+import { MissingSourceRead, type PresenceCheck } from './presence';
 import { whenSettled } from '../domain/errors';
 
 const DEFAULT_LIMIT = control.limits.storedFiles;
@@ -26,7 +28,12 @@ interface Kept { fileId: string; usedAt: string }
 /** what happened when one document was sent: it went, or the service rejected it (#1661) */
 /** `reused`: the file was already in the store, so nothing was sent this time */
 export type SendOutcome = { ok: true; reused?: true } | { ok: false; error: string };
+type ConfirmWanted = (ids: readonly string[]) => Promise<PresenceCheck>;
 export interface WantedDoc {
+  confirm?: ConfirmWanted;
+  /** Cached ids are checked at model dispatch. New uploads still need a verified local file. */
+  confirmAtDispatch?: true;
+  check?: () => void;
   docId: string;
   name: string;
   read: () => Uint8Array | Promise<Uint8Array>;
@@ -45,6 +52,16 @@ const rejected = (e: unknown) => {
   if (code === 'unreachable') return false;
   return code === 'rejected' || (status !== undefined && REJECTING_STATUS.includes(status));
 };
+
+/** One presence pass per deal, inside the store queue, before trusting any provider copy. */
+function presentWanted(docs: WantedDoc[], check: (doc: WantedDoc) => boolean): Promise<WantedDoc[]> {
+  return confirmSourceGroups(
+    docs, (doc) => check(doc) ? doc.confirm : undefined, (doc) => doc.docId,
+    (confirm, ids) => confirm(ids), (_doc, reason) => noted(new Error(reason), 'preparing the model store'),
+  );
+}
+
+type HandleUploadFailure = (doc: WantedDoc, error: unknown) => void;
 
 export class StoreKeeper {
   private kept = new Map<string, Kept>();                   // docId → where it is in the store and when it was last used
@@ -122,13 +139,22 @@ export class StoreKeeper {
     }
   }
   /** Upload each of these documents and keep where it went; returns the ids of the ones uploaded. */
-  private async uploadAll(docs: WantedDoc[]): Promise<Set<string>> {
+  private async uploadAll(docs: WantedDoc[], onFailure?: HandleUploadFailure): Promise<Set<string>> {
     const uploaded = new Set<string>();
     for (const d of docs) {
-      const fileId = await this.upload(d);
-      uploaded.add(d.docId);
-      this.kept.set(d.docId, { fileId, usedAt: this.clock() });
-      this.save();
+      try {
+        const fileId = await this.upload(d);
+        uploaded.add(d.docId);
+        this.kept.set(d.docId, { fileId, usedAt: this.clock() });
+        this.save();
+      } catch (error) {
+        if (error instanceof MissingSourceRead) {
+          noted(error, 'reading a document for the model store');
+          continue;
+        }
+        if (!onFailure) throw error;
+        onFailure(d, error);
+      }
     }
     return uploaded;
   }
@@ -136,26 +162,66 @@ export class StoreKeeper {
    * Make sure these documents are in the store, uploading the ones that are not, and mark them all as used now.
    * Returns the store's id for each. Fails, uploading and removing nothing, if they cannot all be in the store at once.
    */
-  ensure(docs: WantedDoc[]): Promise<Record<string, string>> {
+  ensure(docs: WantedDoc[], onFailure?: HandleUploadFailure): Promise<Record<string, string>> {
     return this.serial(async () => {
+      for (const doc of docs) doc.check?.();
       if (Date.now() - this.lookedAt >= this.recheckMs) await this.look();
-      const want = new Map(docs.map((d) => [d.docId, d])); const keep = new Set(want.keys());
+      const present = await presentWanted(docs, (doc) => !doc.confirmAtDispatch || !this.kept.has(doc.docId));
+      const checkedForUpload = new Set(present.filter((doc) => !this.kept.has(doc.docId)).map((doc) => doc.docId));
+      const want = new Map(present.map((d) => [d.docId, d]));
+      const keep = new Set(want.keys());
       const short = () => [...want.values()].filter((d) => !this.kept.has(d.docId));
       if (short().length && this.kept.size + short().length > this.limit) {
         await this.look();                                                    // before anything is taken out, be sure of what is there
         if (want.size > this.limit) throw new Error(`These ${want.size} documents cannot all be loaded at once: the store holds ${this.limit}.`);
         await this.free(short().length, keep);
       }
-      const uploaded = await this.uploadAll(short());
-      for (const d of want.values()) if (!uploaded.has(d.docId)) d.sent?.({ ok: true, reused: true });
-      const now = this.clock(); const ids: Record<string, string> = {};
-      for (const id of want.keys()) { const k = this.kept.get(id)!; k.usedAt = now; ids[id] = k.fileId; }
-      this.save();
-      return ids;
+      const pending = await presentWanted(short(), (doc) => !checkedForUpload.has(doc.docId));
+      const uploaded = await this.uploadAll(pending, onFailure);
+      return this.recordUses(await this.readyToUse(want, uploaded, pending.length > 0), uploaded);
     });
   }
-  /** The check to run every once in a while: look at the store and take out whatever is over the limit. */
-  trim(): Promise<number> { return this.serial(async () => { await this.look(); return this.free(0, new Set()); }); }
+  /** An await for another upload must not authorize stale reuse of an already-uploaded copy. */
+  private async readyToUse(
+    wanted: Map<string, WantedDoc>, uploaded: Set<string>, waited: boolean,
+  ): Promise<WantedDoc[]> {
+    const docs = [...wanted.values()];
+    if (!waited) return docs;
+    const cached = docs.filter(({ docId }) => !uploaded.has(docId) && this.kept.has(docId));
+    const present = new Set((await presentWanted(cached, (doc) => !doc.confirmAtDispatch)).map(({ docId }) => docId));
+    return docs.filter(({ docId }) => uploaded.has(docId) || present.has(docId));
+  }
+
+  private recordUses(wanted: Iterable<WantedDoc>, uploaded: Set<string>): Record<string, string> {
+    const now = this.clock();
+    const ids: Record<string, string> = {};
+    for (const doc of wanted) {
+      const kept = this.kept.get(doc.docId);
+      if (!kept) continue;
+      if (!uploaded.has(doc.docId)) doc.sent?.({ ok: true, reused: true });
+      kept.usedAt = now;
+      ids[doc.docId] = kept.fileId;
+    }
+    this.save();
+    return ids;
+  }
+
+  /** Remove provider copies proven gone and enforce the existing capacity limit. */
+  trim(gone?: (ids: string[]) => ReadonlySet<string>): Promise<number> {
+    return this.serial(async () => {
+      await this.look();
+      let removed = 0;
+      for (const id of gone?.(this.loaded()) ?? []) {
+        const file = this.kept.get(id);
+        if (!file) continue;
+        await this.svc.remove(file.fileId);
+        this.kept.delete(id);
+        this.save();
+        removed++;
+      }
+      return removed + await this.free(0, new Set());
+    });
+  }
   /** the documents in the store right now, as far as this PC knows without asking */
   loaded(): string[] { return [...this.kept.keys()]; }
 }

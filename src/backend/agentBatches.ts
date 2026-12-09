@@ -7,7 +7,8 @@ type Unit = { at: number; recs: DealDoc[] };
 /** the documents in one batch and the positions of its first and last requests, and the units they are made of */
 export type Batch = { first: number; last: number; recs: DealDoc[]; units: Unit[] };
 /** whether two documents are the same document of the same deal */
-export const sameDoc = (a: { dealId: string; rec: DocRecord }, b: { dealId: string; rec: DocRecord }) =>
+type DocumentKey = { dealId: string; rec: Pick<DocRecord, 'docId'> };
+export const sameDoc = (a: DocumentKey, b: DocumentKey) =>
   a.dealId === b.dealId && a.rec.docId === b.rec.docId;
 
 /**
@@ -77,4 +78,11 @@ export function findPage(
 ): Page<DealDoc> {
   const batches = batchesOf(ranking, cleanDrafts, width);
   return { items: batches[page - 1]?.recs ?? [], page, pages: batches.length, total: ranking.length };
+}
+
+/** Skip a paired comparison if its identified clean draft is unavailable (#1430). */
+export function missingCleanDraft(
+  draft: string | null | false | undefined, available: (id: string) => boolean,
+): draft is string {
+  return typeof draft === 'string' && !available(draft);
 }

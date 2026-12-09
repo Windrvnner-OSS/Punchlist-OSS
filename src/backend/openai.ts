@@ -304,6 +304,13 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const planTalk = planConversations({ ask: askPlan, parts: inputParts, model: tier });
 
   return {
+    inlineTextBytes(files) {
+      if (inline) return inline.textSize(files, (file) => documentText(file.name, file.data, file.transcript));
+      return files.reduce((sum, id) => {
+        const file = local.get(id);
+        return sum + (file ? Buffer.byteLength(documentText(file.name, file.text, file.transcript)) : 0);
+      }, 0);
+    },
     // the model list needs the key and runs nothing; a server without one (404) still let the key through
     async checkSignIn() {
       const r = await request('/models', undefined, { skipBody: () => true });

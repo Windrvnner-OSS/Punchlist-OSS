@@ -9,12 +9,12 @@ import { gate } from '../fixtures/gate';
 import { disk, memRepo } from '../adapters/memRepo';
 import { ids } from './dealKit';
 
-it('a probe and Retry that wait on the same sign-in start the app once', async () => {
+it('an offline start watches once and concurrent probes share the recovery read', async () => {
   const real = mockSession({ latency: [0, 0] });
   const checking = gate<void>();
   const finish = gate<void>();
   let loads = 0;
-  const session: Session = { load: async () => {
+  const session: Session = { ...real, load: async () => {
     loads++;
     if (loads === 1) return fail({ kind: 'unreachable', message: 'away' });
     checking.resolve();
@@ -50,12 +50,14 @@ it('a probe and Retry that wait on the same sign-in start the app once', async (
   });
   const probe = store.probeOnce();
   await checking.promise;
-  const retry = store.retryBoot();
+  const retry = store.probeOnce();
   finish.resolve();
   await Promise.all([probe, retry]);
   off();
   expect(loads).toBe(2); // The offline read and one shared recovery read.
   expect(store.get().boot.stage).toBe('ready');
   expect(watches).toBe(2); // The store's and the conversations' listeners, once each.
-  expect(stages).toEqual(['session', 'deals', 'journal', 'ready']);
+  expect(stages).toEqual(['ready']);
+  expect(store.get().net.down).toBe(false);
+  store.dispose();
 });

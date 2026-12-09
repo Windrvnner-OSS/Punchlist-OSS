@@ -27,6 +27,7 @@ export async function keepProposal(
   if (state.questions[questionId]?.dealId !== scope.dealId || !stillAsks(state, { id: questionId, text })) {
     return ok(null);
   }
+  if (state.questions[questionId].answerOrigin === answerId) return ok(null);
   const entry = { answer: answerId, question: questionId, text, proposed: true, order } as const;
   const result = await store.keepSuggested(conversation, entry);
   return result.ok ? ok(null) : result;

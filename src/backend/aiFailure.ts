@@ -5,6 +5,8 @@ import { errorChainTextWithModel, errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
 import { isStopCut } from './stopCut';
 
+export const unreachable = (error: unknown) => (error as { code?: string })?.code === 'unreachable';
+
 /** A spend cap is an outage for scheduling, but the provider’s own message for display (#450). */
 export function quotaFailure(e: unknown) {
   if ((e as { code?: string } | null)?.code !== 'unreachable' || quotaKind(e).reason !== 'quota') return undefined;
@@ -77,6 +79,13 @@ export function rejectedReply(model: string, reply: string | undefined, said: bo
   const error = Object.assign(new Error(`The reply could not be used.${words}`), held, reason ? { reason } : {});
   return namedFailure(error, model) as Error;
 }
+
+export function emptyReply(model: string): Error {
+  return Object.assign(rejectedReply(model, undefined, true, 'It was empty.'), { emptyReply: true });
+}
+
+export const isEmptyReply = (error: unknown): boolean =>
+  (error as { emptyReply?: boolean } | null | undefined)?.emptyReply === true;
 
 /** A reply that is not the JSON asked for, even after repair: tagged with the model, holding the text as it came. */
 export function unreadReply(model: string, reply?: string): Error {

@@ -5,6 +5,10 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Listed } from '../../src/backend/documents';
 import { bringFile, type RoomCopyPort, type Tally } from '../../src/backend/roomFileCopy';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 let root = '';
 beforeEach(() => {

@@ -1,9 +1,12 @@
+import { SPREADSHEET } from './ooxmlNames';
+import { xmlChild, xmlChildren, type XmlNode } from './xmlStream';
+import { worksheetLayoutXml } from './xlsxLayoutXml';
 import { findSheet } from '../domain/sheets';
 import type {
   DisplayCell, SheetCell, SheetCellType, SheetLayout, SheetRange, SheetRectangle,
 } from '../ports/sheetRead';
 import {
-  attr, colOf, enabled, numberAttr, openingOf, sheetNames, tags, workbookSheetPart,
+  nodeAttribute as attr, colOf, enabled, numberAttr, sheetNames, workbookSheetPart,
 } from './xlsxParts';
 import { readWorkbookStyles, type WorkbookStyles } from './xlsxPreviewStyles';
 import { partText, readZip } from './zipParts';
@@ -11,24 +14,23 @@ import { partText, readZip } from './zipParts';
 export type WorkbookSheet = { layout: SheetLayout; cells: SheetCell[] };
 type Track = { range: SheetRange; size?: number; hidden: boolean; style?: number };
 
-function track(tag: string, range: SheetRange, sizeAttribute: string, style?: number, hiddenByDefault = false): Track {
+function track(tag: XmlNode, range: SheetRange, sizeAttribute: string, style?: number, hiddenByDefault = false): Track {
   const hidden = attr(tag, 'hidden') === undefined ? hiddenByDefault : enabled(attr(tag, 'hidden'));
   return { range, size: numberAttr(tag, sizeAttribute), hidden, style };
 }
 
-function rowTracks(xml: string, hiddenByDefault: boolean) {
+function rowTracks(xml: XmlNode | undefined, hiddenByDefault: boolean) {
   let previous = 0;
-  return tags(xml, 'row').map((tag) => {
-    const open = openingOf(tag);
-    const row = numberAttr(open, 'r') ?? previous + 1;
+  return xmlChildren(xml, SPREADSHEET, 'row').map((tag) => {
+    const row = numberAttr(tag, 'r') ?? previous + 1;
     previous = row;
-    const style = enabled(attr(open, 'customFormat')) ? numberAttr(open, 's') : undefined;
-    return { tag, track: track(open, { first: row, last: row }, 'ht', style, hiddenByDefault) };
+    const style = enabled(attr(tag, 'customFormat')) ? numberAttr(tag, 's') : undefined;
+    return { tag, track: track(tag, { first: row, last: row }, 'ht', style, hiddenByDefault) };
   });
 }
 
-function columnTracks(xml: string) {
-  return tags(xml, 'col').map((tag) => {
+function columnTracks(xml: XmlNode | undefined) {
+  return xmlChildren(xml, SPREADSHEET, 'col').map((tag) => {
     const range = { first: Number(attr(tag, 'min')), last: Number(attr(tag, 'max')) };
     return track(tag, range, 'width', numberAttr(tag, 'style'));
   });
@@ -43,9 +45,9 @@ function rectangle(ref: string): SheetRectangle {
   };
 }
 
-function cellType(tag: string, style: number, formats: WorkbookStyles): SheetCellType {
-  if (!/<(?:\w+:)?(?:v|is|f)(?=[\s/>])/.test(tag)) return 'blank';
-  switch (attr(openingOf(tag), 't')) {
+function cellType(tag: XmlNode, style: number, formats: WorkbookStyles): SheetCellType {
+  if (!tag.children.length) return 'blank';
+  switch (attr(tag, 't')) {
     case 's':
     case 'inlineStr':
     case 'str':
@@ -63,13 +65,12 @@ function cellType(tag: string, style: number, formats: WorkbookStyles): SheetCel
 
 function rowCells(row: ReturnType<typeof rowTracks>[number], columns: Track[], formats: WorkbookStyles): SheetCell[] {
   let previous = 0;
-  return tags(row.tag, 'c').map((tag) => {
-    const open = openingOf(tag);
-    const ref = attr(open, 'r');
+  return xmlChildren(row.tag, SPREADSHEET, 'c').map((tag) => {
+    const ref = attr(tag, 'r');
     const column = ref ? colOf(ref) + 1 : previous + 1;
     previous = column;
     const columnTrack = columns.find(({ range }) => range.first <= column && column <= range.last);
-    const style = numberAttr(open, 's') ?? row.track.style ?? columnTrack?.style ?? 0;
+    const style = numberAttr(tag, 's') ?? row.track.style ?? columnTrack?.style ?? 0;
     const hidden = row.track.hidden || columnTrack?.hidden;
     return {
       row: row.track.range.first,
@@ -121,13 +122,15 @@ export function readWorkbookSheet(bytes: Uint8Array, sheet: string): WorkbookShe
   const xml = partText(zip, workbookSheetPart(zip, canonical));
   if (xml === null) throw new Error('the sheet is missing');
   const formats = readWorkbookStyles(zip);
-  const defaults = tags(xml, 'sheetFormatPr')[0] ?? '';
+  const root = worksheetLayoutXml(xml);
+  const defaults = xmlChild(root, SPREADSHEET, 'sheetFormatPr');
   const zeroHeight = enabled(attr(defaults, 'zeroHeight'));
-  const rows = rowTracks(tags(xml, 'sheetData')[0] ?? '', zeroHeight);
-  const columns = columnTracks(tags(xml, 'cols')[0] ?? '');
+  const rows = rowTracks(xmlChild(root, SPREADSHEET, 'sheetData'), zeroHeight);
+  const columns = columnTracks(xmlChild(root, SPREADSHEET, 'cols'));
   const cells = rows.flatMap((row) => rowCells(row, columns, formats));
   const rowLayout = rows.map(({ track }) => track);
-  const merges = tags(tags(xml, 'mergeCells')[0] ?? '', 'mergeCell').map((tag) => rectangle(attr(tag, 'ref')!));
+  const merges = xmlChildren(xmlChild(root, SPREADSHEET, 'mergeCells'), SPREADSHEET, 'mergeCell')
+    .map((tag) => rectangle(attr(tag, 'ref')!));
   const defaultRowHeight = numberAttr(defaults, 'defaultRowHeight');
   const defaultColumnWidth = numberAttr(defaults, 'defaultColWidth');
   const rowCount = extent(cells.map((cell) => cell.row), rowLayout, merges.map((merge) => merge.rows));

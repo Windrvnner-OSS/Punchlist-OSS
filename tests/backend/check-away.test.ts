@@ -2,7 +2,8 @@
 // A check while some of the deal's documents cannot be reached: an item is never settled on the part of its
 // documents that could be read, and the check is not a complete one. At deal scale: 2,000 items, 120 documents.
 import { describe, it, expect } from 'vitest';
-import { setup, doc, val, deal, finding, itemsIn, Mem, OK } from './reviewKit';
+import { heldCheckGroup } from '../../src/backend/checkAway';
+import { setup, doc, val, deal, finding, itemsIn, Mem, OK, seedCheckBaseline } from './reviewKit';
 
 const N_ITEMS = 2000, N_DOCS = 120;
 const DOCS = Array.from({ length: N_DOCS }, (_, i) => doc(i + 1, `Agreement ${i + 1}.pdf`, { words: ['agreement', 'signed', 'dated'] }));
@@ -10,8 +11,14 @@ const DOCS = Array.from({ length: N_DOCS }, (_, i) => doc(i + 1, `Agreement ${i 
 const OUT = new Set(DOCS.filter((_, i) => i % 3 === 0).map((r) => r.docId));
 const list = (n = N_ITEMS) => () => ({ broad: Array.from({ length: n }, (_, i) => ({ id: `c${i + 1}`, text: `Agreement ${i + 1} is signed and dated` })), product: [], sector: [] });
 const AWAY = 'The documents chosen for it could not be opened on this PC';
+const GROUP_AWAY = 'The documents chosen for this group could not be opened on this PC';
 /** the reason, naming the files out of reach: one of those in OUT, at least */
-const named = (why: string | undefined) => !!why?.startsWith(`${AWAY}: Agreement `) && /^[^:]*: Agreement \d+\.pdf(, Agreement \d+\.pdf)*( and (Agreement \d+\.pdf|\d+ more))?\.$/.test(why);
+const named = (why: string | undefined) => {
+  const reason = [AWAY, GROUP_AWAY].find((prefix) => why?.startsWith(`${prefix}: Agreement `));
+  if (!reason || !why) return false;
+  const names = why.slice(reason.length + 2);
+  return /^Agreement \d+\.pdf(, Agreement \d+\.pdf)*( and (Agreement \d+\.pdf|\d+ more))?\.$/.test(names);
+};
 const rows = async (s: ReturnType<typeof setup>) => val(await s.ai.checklist('d1'));
 const tally = async (s: ReturnType<typeof setup>) => (await rows(s)).reduce((a: Record<string, number>, r) => { a[r.result] = (a[r.result] ?? 0) + 1; return a; }, {});
 
@@ -30,6 +37,43 @@ async function kit(items = N_ITEMS) {
   });
   await deal(s.repo); val(await s.ai.firstPass('d1')); expect(await tally(s)).toEqual(items ? { satisfied: items } : {});
   return { s, state };
+}
+
+// #464: Every source is available when first requested and the selected ones drop on the second request.
+async function dropOnSend(awayCount: number, itemCount = N_ITEMS) {
+  const checklist = list(itemCount);
+  const shared = new Mem();
+  const items = checklist().broad;
+  const sources = new Map(items.map((item, index) => [item.id, DOCS[index % N_DOCS]]));
+  seedCheckBaseline(shared, items, (item) => [sources.get(item.id)!]);
+  const selected = DOCS.filter((_, index) => (index + 1) % 6 !== 0).slice(0, awayCount);
+  const awayIds = new Set(selected.map((record) => record.docId));
+  const requested = new Set<string>();
+  const dropped = new Set<string>();
+  const answer = (call: Parameters<typeof OK>[0]) => ({
+    items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })),
+  });
+  const s = setup(answer, { d1: DOCS }, {
+    shared, installId: 'pc', checklist,
+    wanted: async (_dealId, ids) => {
+      const available = DOCS.filter((record) => {
+        if (!ids.includes(record.docId)) return false;
+        if (!awayIds.has(record.docId)) return true;
+        if (requested.has(record.docId)) {
+          dropped.add(record.docId);
+          return false;
+        }
+        requested.add(record.docId);
+        return true;
+      });
+      return available.map((record) => ({
+        docId: record.docId, name: record.name, read: () => new TextEncoder().encode(record.name),
+      }));
+    },
+    away: (_dealId, ids) => ids.filter((id) => dropped.has(id)),
+  });
+  await deal(s.repo);
+  return { s, dropped, sources };
 }
 
 describe('a check while part of the data room cannot be reached', () => {
@@ -91,11 +135,66 @@ describe('a check while part of the data room cannot be reached', () => {
     expect(s.all.slice(n).filter((x) => /does it still stand as written\?|Reassess this finding/.test(x.prompt))).toEqual([]);
   }, 120000);
 
-  it('a group held back names only the files that could not be sent, though the service is asked about the others too', async () => {
-    const { s, state } = await kit(); state.away = true;
-    const part = val(await s.ai.checkAll({ dealId: 'd1', deep: true })); expect(part.at).toBeNull();
-    const open = (await rows(s)).filter((r) => r.result === 'unsettled');
-    const names = new Set(DOCS.filter((r) => OUT.has(r.docId)).map((r) => r.name));
-    for (const r of open) for (const m of r.why!.split(': ')[1].replace(/\.$/, '').split(/, | and /)) if (!/^\d+ more$/.test(m)) expect(names.has(m)).toBe(true);
-  }, 120000);
+  it('a group held back names only the files that could not be sent, on the items that need them', async () => {
+    const { s, sources } = await dropOnSend(1, 2);
+    const part = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(part.at).toBeNull();
+    expect(part.unchecked).toEqual({ items: 1, findings: 0 });
+    const [affected, unaffected] = await rows(s);
+    expect(affected).toMatchObject({ result: 'unsettled', why: `${AWAY}: ${sources.get('c1')!.name}.` });
+    expect(unaffected.result).toBe('satisfied');
+    expect(s.all).toHaveLength(1);
+  });
+
+  it('a quick check does not count the unavailable source against the item it checked separately', async () => {
+    const { s, sources } = await dropOnSend(1, 2);
+    const part = val(await s.ai.checkAll({ dealId: 'd1' }));
+    expect(part.unchecked).toEqual({ items: 1, findings: 0 });
+    const [affected, unaffected] = await rows(s);
+    expect(affected).toMatchObject({ result: 'unsettled', why: `${AWAY}: ${sources.get('c1')!.name}.` });
+    expect(unaffected).toMatchObject({ result: 'satisfied' });
+  });
+
+
+  // #464: Compare with the counts measured on the same fixture before this change.
+  it.each([
+    { awayCount: 1, before: 299, extra: 7 },
+    { awayCount: 100, before: 251, extra: 20 },
+  ])(
+    'counts extra model calls at 2,000 items with $awayCount away documents',
+    async ({ awayCount, before, extra }) => {
+      const { s, dropped, sources } = await dropOnSend(awayCount);
+      const result = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
+      expect(result.itemsInRound).toBe(N_ITEMS);
+      expect(result.at).toBeNull();
+      expect(dropped.size).toBe(awayCount);
+      for (const row of await rows(s)) {
+        const source = sources.get(row.id)!;
+        if (dropped.has(source.docId)) {
+          expect(row).toMatchObject({ result: 'unsettled', why: `${AWAY}: ${source.name}.` });
+        } else {
+          expect(row.result).toBe('satisfied');
+        }
+      }
+      expect(s.all.length - before).toBe(extra);
+    },
+    120000,
+  );
+});
+
+it.each([
+  { closed: false, why: 'The documents chosen for this group could not be opened on this PC: Agreement 1.pdf.' },
+  { closed: true, why: 'The folder Finance for the documents chosen for this group could not be opened on this PC.' },
+])('leaves a handful with no per-item document list unsettled when closed=$closed', ({ closed, why }) => {
+  const items = list(2)().broad;
+  const [missing, present] = DOCS;
+  const replies = heldCheckGroup(items, 'd1', [missing.docId], {
+    records: () => [missing, present],
+    away: (_dealId, ids) => ids,
+    shut: () => closed ? new Map([[missing.docId, 'Finance']]) : new Map(),
+  });
+  expect([...replies]).toEqual([
+    ['c1', { kind: 'weak', why, reason: why }],
+    ['c2', { kind: 'weak', why, reason: why }],
+  ]);
 });

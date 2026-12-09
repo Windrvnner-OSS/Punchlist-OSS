@@ -354,3 +354,13 @@ it('recognizes equivalent log names without writing or taking their spellings', 
   });
   expect(logWrite(table, map, questions)).toMatchObject({ steps: [], taken: {}, displaced: {} });
 });
+
+it('names the lost control even if a different control still reads back', () => {
+  const before = [{ name: 'Log', grid: [['old']] }];
+  const after = [{ name: 'Log', grid: [['a\rb\nc']] }];
+  const steps = [{ kind: 'cell' as const, row: 0, col: 0, value: 'a\rb\u000bc' }];
+  const refusal = writtenAsMeant(before, after, 'Log', steps);
+  expect(refusal).toContain('Log!A1 did not preserve U+000B');
+  expect(refusal).toContain('aU+000DbU+000Bc');
+  expect(refusal).not.toMatch(/[\r\u000b]/);
+});

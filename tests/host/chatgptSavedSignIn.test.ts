@@ -14,6 +14,10 @@ import { hostSignIn } from '../../src/host/hostSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn } from './chatgptStandIn';
 import { standInForLoopback } from './oauthStandIn';
 import { noted } from '../../src/ports/errorNotes';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 const saved = { hostId: 'urn:uuid:test', clientId: ISSUED, refreshToken: 'saved-refresh' };
 let folder: string;

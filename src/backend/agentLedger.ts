@@ -1,0 +1,59 @@
+import { asData } from './documentData';
+import type { Checkpoint } from './agentCheckpoint';
+
+export type Entry = {
+  readonly call: string;
+  readonly text: string;
+  readonly chars: number;
+  readonly pinned: boolean;
+  readonly rerun: () => void;
+};
+
+/** Tool results are appended in the order the run received them. */
+export class RunLedger {
+  private readonly results: Entry[] = [];
+
+  checkpoint?: Checkpoint;
+
+  get entries(): readonly Entry[] {
+    return this.results;
+  }
+
+  add(call: string, text: string, rerun = () => {}, pinned = false): Entry {
+    const entry = { call, text, chars: text.length, rerun, pinned };
+    this.results.push(entry);
+    return entry;
+  }
+
+  numbered(): string {
+    const checkpoint = this.checkpoint;
+    const tail = this.results.flatMap(({ text, pinned }, index) =>
+      pinned || index >= (checkpoint?.covers ?? 0) ? [`${index + 1}. ${text}`] : []);
+    return [
+      ...(checkpoint ? [
+        `Earlier research index:\n${asData(checkpoint.index)}\n\nSummary:\n${asData(checkpoint.prose)}`,
+      ] : []),
+      ...tail,
+    ].join('\n\n');
+  }
+}
+
+/** Describe only the dispatched tool's arguments, without copying notes, answers or pasted contents. */
+export function toolCall(tool: string, args: Record<string, unknown>): string {
+  const fields = ARGUMENTS.get(tool) ?? [];
+  const parameters = Object.fromEntries(fields.filter((key) => args[key] !== undefined).map((key) => [key, args[key]]));
+  if (tool === 'add_questions') {
+    const count = Array.isArray(args.questions) ? args.questions.length : 0;
+    return `${tool} (${count} entries)`;
+  }
+  return `${tool} ${JSON.stringify(parameters)}`;
+}
+
+const ARGUMENTS = new Map<string, string[]>([
+  ['search', ['what', 'query', 'page']],
+  ['read', ['docs']],
+  ['folder', ['folder', 'path', 'name', 'lookFor', 'lookfor', 'query', 'focus', 'all']],
+  ['brief', ['page']],
+  ['open_folder', ['folder']],
+  ['find', ['query', 'page']],
+]);

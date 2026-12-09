@@ -18,6 +18,7 @@ import { ok } from '../../src/domain/result';
 import { emptyDeal, make } from './dealKit';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateFinding, ReviewFinding } from '../../src/app/commands/findings';
+import { processTimeout } from '../deadlines';
 
 let root: string;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-workbook-')); });
@@ -37,7 +38,8 @@ async function workbook(codec: SpreadsheetCodec, to: string) {
   return file.value;
 }
 
-describe.each(codecs)('$ext exports', ({ ext, makeCodec, available }) => {
+// Deal-scale workbooks written to real disk
+describe.each(codecs)('$ext exports', { timeout: processTimeout }, ({ ext, makeCodec, available }) => {
   const testExport = it.skipIf(!available);
   testExport('writes every matching question through the last row of a deal-scale workbook', async () => {
     const made = make({ fs: { writePath: writeFileAtPath } });
@@ -129,4 +131,28 @@ it.each([
 ])('the typed name `%s` runs %s', (spelling, entry) => {
   const named = TYPED_NAMES.find(({ name, aliases }) => name === spelling || aliases.includes(spelling));
   expect(named && entryFor(named, { ids: 'none', flags: ['to'] })).toBe(entry);
+});
+
+it('omits departed evidence from a findings workbook without changing the stored citations', async () => {
+  const source = { docId: 'missing', doc: 'Missing.pdf', loc: 'p. 1' };
+  const made = make({
+    fs: { writePath: writeFileAtPath },
+    docs: {
+      confirmPresent: async () => ({
+        present: [], missing: [{ docId: source.docId, reason: 'Missing.pdf left this PC’s copy.' }],
+      }),
+    },
+  });
+  const { store } = made;
+  const dealId = await emptyDeal(made);
+  expect(await store.dispatch(CreateFinding, {
+    dealId, title: 'Risk title', workstream: 'Legal', body: ['Evidence [1].'], sources: [source],
+  })).toMatchObject({ ok: true });
+  const to = path.join(root, 'present.csv');
+  expect(await ExportFindings.run(store, { dealId, to })).toMatchObject({ ok: true });
+  const output = JSON.stringify((await workbook(csvCodec, to)).rows);
+  expect(output).toContain('Risk title');
+  expect(output).toContain('Evidence.');
+  expect(output).not.toContain('Missing.pdf');
+  expect(Object.values(store.get().findings)[0].sources).toEqual([source]);
 });

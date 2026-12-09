@@ -1,10 +1,12 @@
 import { fenced } from './fence';
 import { describe, expect, it } from 'vitest';
 import { AgentRun } from '../../src/backend/agentRun';
-import type { AgentKit } from '../../src/backend/agentKit';
+import { KeptConversation } from '../../src/backend/agentTalk';
+import type { AgentKit, Run } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { docsUnusable } from '../../src/backend/recordIds';
 import { doc, NOT_GIVEN } from './reviewKit';
+import type { Preparation } from '../../src/backend/presentSources';
 
 /** a run over one deal whose documents have these names, with only what the read tool uses */
 function runOver(names: string[]) {
@@ -16,6 +18,27 @@ function runOver(names: string[]) {
 }
 
 describe('the read tool finds a document by the name it has', () => {
+  it('removes Reviewed when preparation confirms the file is missing', () => {
+    const selected = { dealId: 'deal', rec: { docId: 'd0', name: 'SPA.pdf', pages: 1 } as DocRecord };
+    const progress: Run = { steps: [], t0: 0, stopped: false, toolStop: new AbortController() };
+    const kit = {
+      records: () => [selected.rec], where: (record: { name: string }) => record.name,
+    } as unknown as AgentKit;
+    const run = new AgentRun(kit, { deals: ['deal'] } as never, progress, {
+      width: 8, searchPage: 25, chars: 375_000, limit: 750_000,
+    });
+    run.readDocs([selected], 8);
+    const preparation: Preparation = {
+      sources: [], listing: '', parts: [], missing: new Map([['deal/d0', 'SPA.pdf is missing.']]),
+    };
+
+    run.noteUnavailable(preparation, [selected], []);
+
+    expect(progress.steps.map(({ text, result }) => [text, result])).toEqual([
+      ['SPA.pdf is missing.', 'Not sent'],
+    ]);
+  });
+
   it.each([false, true])('keeps failed and deferred handles readable (with deal: %s)', (withDeal) => {
     const selected = doc(1, 'Attachments/SPA.pdf');
     const deferred = doc(2, 'Attachments/Letter.pdf');
@@ -26,25 +49,25 @@ describe('the read tool finds a document by the name it has', () => {
       { width: 8, searchPage: 25, chars: 375_000, limit: 750_000 });
     const keys = ['tool', 'text'];
     const handle = (record: DocRecord) => withDeal ? `deal/${record.docId}` : record.docId;
-    run.addToolResult(run.read([selected.name], 8));
+    run.addToolResult('Read', run.read([selected.name], 8));
     run.confirmRead([]);
     expect(run.opened).toEqual([]);
     const check = docsUnusable(run.opened, withDeal, keys, where);
     const retry = (name: string) => check(run.textForIdCheck(JSON.stringify({ tool: 'read', docs: [name] }), keys));
-    expect(run.done[0]).toContain(handle(selected));
+    expect(run.ledger.entries[0].text).toContain(handle(selected));
     expect(retry(handle(selected))).toBe(false);
     const citation = JSON.stringify({ text: 'See [1]', sources: [{ doc: handle(selected), page: 1 }] });
     expect(check(run.textForIdCheck(citation, keys))).toMatch(NOT_GIVEN);
 
-    run.addToolResult(run.read([handle(selected), deferred.name], 1));
+    run.addToolResult('Read', run.read([handle(selected), deferred.name], 1));
     expect(run.whole.map((sent) => sent.rec.docId)).toEqual([selected.docId]);
     run.confirmRead([]);
-    expect(run.done[1]).toContain(`Not attached: ${handle(deferred)}`);
+    expect(run.ledger.entries[1].text).toContain(`Not attached: ${handle(deferred)}`);
     expect(retry(handle(deferred))).toBe(false);
 
     const unknown = handle(unseen).replace(/.$/, 'f');
-    run.addToolResult(run.read([unknown], 8));
-    expect(run.done[2]).toMatch(fenced(unknown));
+    run.addToolResult('Read', run.read([unknown], 8));
+    expect(run.ledger.entries[2].text).toMatch(fenced(unknown));
     expect(retry(unknown)).toMatch(NOT_GIVEN);
     expect(retry(handle(unseen))).toMatch(NOT_GIVEN);
   });
@@ -55,15 +78,15 @@ describe('the read tool finds a document by the name it has', () => {
     const label = run.listedPath(path, { dealId: 'deal', rec: { docId: 'd1' } });
     const reply = JSON.stringify({ tool: 'read', docs: ['d1'] });
     const keys = ['tool', 'text'];
-    run.addToolResult('Two files were unavailable.');
+    run.addToolResult('Read', 'Two files were unavailable.');
     expect(run.textForIdCheck(reply, keys)).toBe(reply);
-    run.addToolResult(`Unavailable: ${label}`);
+    run.addToolResult('Read', `Unavailable: ${label}`);
     expect(JSON.parse(run.textForIdCheck(reply, keys))).toEqual({ tool: 'read', docs: [] });
   });
 
   it('finds a document whose own name starts and ends with a bracket', () => {
     const run = runOver(['[Draft] SPA.docx', '[Draft]']);
-    expect(run.read(['[Draft]'], 5)).toContain('attached');
+    expect(run.read(['[Draft]'], 5)).toBe('You asked to read d1.');
     expect(run.whole.map((s) => s.rec.name)).toEqual(['[Draft]']);
   });
 
@@ -206,4 +229,32 @@ it('binds every unique path and no shared path across 2,000 documents', () => {
   expect(run.whole.map((s) => s.rec.name)).toEqual(sample);
   const ambiguous = shared.slice(0, 5);
   expect(run.read(ambiguous, 5)).toMatch(fenced(ambiguous.join('; ')));
+});
+
+it('keeps 2,000 quiet documents out of a restored listing without losing access', () => {
+  const records = Array.from({ length: 2_000 }, (_, index) => doc(index, `Folder/Document ${index}.pdf`));
+  const where = (record: DocRecord) => record.name;
+  const kit = { records: () => records, where, talk: () => {} } as unknown as AgentKit;
+  const opened = records.map(({ docId }) => ({ dealId: 'deal', docId, listed: false }));
+  const thread = { id: 'context', model: 'standard', tokens: 0, opened };
+  const question = { deals: ['deal'], model: 'standard', thread } as never;
+  const run = new AgentRun(kit, question, { steps: [] } as never, {
+    width: 8, searchPage: 25, chars: 1000, limit: 2000,
+  });
+  expect(run.shown()).toEqual([]);
+  expect(new KeptConversation(run, () => 1000).thread()?.opened).toEqual(opened);
+  expect(run.read([records[0].name], 8)).toBe(`You asked to read ${records[0].docId}.`);
+  run.confirmRead(run.whole);
+  expect(run.shown().map(({ rec }) => rec.docId)).toEqual([records[0].docId]);
+});
+
+it('does not retain a family handle removed during dispatch', () => {
+  const run = runOver(['Draft one.pdf', 'Draft two.pdf']);
+  const sources = ['d0', 'd1'].map((docId) => ({ dealId: 'deal', rec: { docId } }));
+  run.noteListing('', ['d0', 'd1']);
+  const preparation: Preparation = {
+    sources, listing: '', parts: [], missing: new Map([['deal/d1', 'Draft two.pdf is missing.']]),
+  };
+  run.noteUnavailable(preparation, [], []);
+  expect(run.keptListedHandles()).toEqual(['d0']);
 });

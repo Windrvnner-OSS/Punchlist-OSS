@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
 import { bringIn } from '../../src/app/checklistImport';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -12,6 +12,10 @@ import { attachIntake } from '../../src/app/intakeFile';
 import { ok } from '../../src/domain/result';
 import type { ListItem } from '../../src/domain/checklist';
 import { make } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 let root: string;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-reword-')); });

@@ -49,6 +49,7 @@ function earlierKit(kit: AgentKit, questions: readonly QuestionRecord[], gap: bo
     ...kit,
     questions: async () => [...questions],
     gapSearch: gap,
+    requireSearchAnswer: true,
     recordMeaning: gap ? kit.recordMeaning : undefined,
     records: () => [],
     ranking: async () => ok({ rows: [], meaning: null }),

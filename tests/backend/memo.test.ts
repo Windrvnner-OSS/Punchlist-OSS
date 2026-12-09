@@ -2,14 +2,11 @@
 // The deal memo's model-written parts: a rating of each open finding, kept in the deal's shared check log until the
 // finding's words change, and a summary of facts with no advice in it.
 import { describe, it, expect, vi } from 'vitest';
-import { nodeAi, type AiDocs } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
-import { StoreKeeper } from '../../src/backend/storeKeeper';
-import type { Folder } from '../../src/backend/logRepository';
 import { TOO_LONG_REPLY, tokensOf } from '../../src/backend/limits';
 import { memoContent, type Rating } from '../../src/domain/memo';
 import { memoDocument } from '../../src/domain/memoDoc';
-import { memRepo, type MemRepo } from '../adapters/memRepo';
+import { memRepo } from '../adapters/memRepo';
+import { by, clock, deal, finding, Mem, setup, val, type Call } from './memoKit';
 import { scaleMemoInput } from '../fixtures/memoScale';
 import { expectAskedAgainNaming, recordMatches } from './reviewKit';
 
@@ -19,30 +16,6 @@ vi.mock('../../src/control', async (original) => {
   const limits = { ...actual.control.limits, get memoRateBatch() { return setting.memoRateBatch; } };
   return { ...actual, control: { ...actual.control, limits } };
 });
-
-class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
-type Call = { model: string; prompt: string };
-let t = 0; const clock = () => new Date(Date.UTC(2026, 10, 15, 9, 0, 0, t++)).toISOString();
-const isRate = (c: Call) => c.prompt.startsWith('Rate each of these open findings');
-const isGroup = (c: Call) => c.prompt.startsWith('These are the open findings on a deal, each with');
-
-/** a backend on a stand-in model: `rate` answers the asks for ratings, `sum` those for the summary; `shared` is the deal's shared folder, `pc` this PC */
-function setup(rate: (c: Call, n: number) => unknown, sum: (c: Call, n: number) => unknown = () => ({ paragraphs: ['A solar project. The yield is above the advisor’s figure.'] }), shared = new Mem(), repo: MemRepo = memRepo(clock), pc = 'pc1', group: (c: Call) => unknown = () => ({ risks: [] })) {
-  const rates: Call[] = []; const sums: Call[] = []; const groups: Call[] = [];
-  const svc = new StandInService((c) => { const call = c as Call; const r = isRate(call) ? (rates.push(call), rate(call, rates.length)) : isGroup(call) ? (groups.push(call), group(call)) : (sums.push(call), sum(call, sums.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
-  const docs: AiDocs = { attachedRoom: () => 'Attachments', records: () => [], wanted: async () => [] };
-  const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  // retries without the waits
-  const retry = { sleep: async () => {} };
-  const ai = nodeAi({ service: svc, docs, keeper, repo, shared, installId: pc, clock, retry });
-  return { ai, rates, sums, groups, repo, shared, svc };
-}
-const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
-async function deal(repo: MemRepo) { val(await repo.transaction({ writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Project Southridge', counterparty: 'Southridge Solar', sector: 'Solar' }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id: 'd1' }] } })); }
-async function finding(repo: MemRepo, id: string, title: string, extra: object = {}, rev: number | null = null) { val(await repo.transaction({ writes: [{ kind: 'finding', id, data: { id, dealId: 'd1', title, workstream: 'Technical', status: 'open', body: ['As written. [1]'], sources: [], ...extra }, expectedRev: rev }], index: { dealId: 'd1', add: [{ kind: 'finding', id }] } })); }
-/** rate every finding the ask lists as given, by id */
-const by = (given: Record<string, string>) => (c: Call) => ({ ratings: recordMatches(c.prompt).map((m) => ({ id: m[1],
-  rating: given[m[1]] })) });
 
 const SCALE_FINDINGS = scaleMemoInput.findings.filter((f) => f.status === 'open');
 const UNRESOLVED = 'there are open findings with unresolved ratings';
@@ -82,7 +55,7 @@ async function scriptedScaleMemo(testCase: (typeof ratingCases)[number]) {
   const content = memoContent({
     ...scaleMemoInput, findings, summary: result.summary, ratings: result.ratings, groups: result.risks,
   });
-  const [pageOne] = memoDocument(content, 'AI').split('<text:h text:style-name="HBreak"');
+  const [pageOne] = memoDocument(content, 'AI').xml!.split('<text:h text:style-name="HBreak"');
   return { actualRatings: result.ratings, expectedRatings: ratings, sums: s.sums, pageOne };
 }
 

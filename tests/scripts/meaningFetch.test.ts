@@ -133,3 +133,18 @@ it('finishes cleanly when another run installs the models while this one downloa
   await expect(checkMeaningModels(dir, { manifest })).resolves.toBeUndefined();
   expect(leftovers(dir)).toEqual([]);
 });
+
+it('says the cache is empty and the models are downloading, not that a file is invalid', async () => {
+  const { zip, sums } = payload();
+  const { dir, manifest } = workspace(sums);
+  const written: string[] = [];
+  const original = process.stderr.write;
+  process.stderr.write = ((text: string) => (written.push(String(text)), true)) as typeof process.stderr.write;
+  try {
+    await ensureMeaningModels(dir, { fetchZip: counting(zip).fetchZip, manifest });
+  } finally {
+    process.stderr.write = original;
+  }
+  expect(written.join('')).toContain('The meaning models are not in the cache yet (');
+  expect(written.join('')).toContain('downloading them');
+});

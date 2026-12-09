@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { packFingerprints, unpackFingerprints } from '../../src/backend/fingerprintFile';
 import { commentWorkbook } from './fixtures/commentWorkbook';
-import { deckWithNotes, wordWithComments, zipOf } from './fixtures/zipOf';
+import { deckWithNotes, wordWithComments, emptyWorkbook } from './fixtures/zipOf';
 import { ownFilesId } from '../../src/domain/model';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs'; import path from 'node:path';
@@ -25,7 +25,6 @@ import { memRepo } from '../adapters/memRepo';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { nodeSession, initialsOf } from '../../src/backend/session';
 import { control } from '../../src/control';
-
 const opened = vi.hoisted(() => ({ openPdfsKept: 20 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
@@ -38,6 +37,10 @@ import {
   tmp, put, bytesOf, idOf, clock, later, pdf, FA, SHA, EYR, NOTES, MODEL_SHEETS, MODEL, room, standInConverter, pc,
   folder, val, keepLines,
 } from './docsKit';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 /**
  * The model's most-used words: "line" in every row, then its numbers (#1147), "5" from every half figure such as "1.5";
@@ -98,7 +101,7 @@ describe('documents on real folders', () => {
     // this PC recorded the agreement under older rules, with no numbers among its words, and has no index of it now
     const stale = olderLine(vdr, FA, '01 Legal/Credit Agreement.pdf', ['agreement', 'credit'], 3);
     // and a spreadsheet that the converter cannot read today: its saved words are not replaced by none
-    const BUDGET = zipOf({ 'xl/workbook.xml': '<workbook/>' });
+    const BUDGET = emptyWorkbook('Budget');
     put(vdr, 'Budget.xlsx', BUDGET);
     keepLines(root, [stale, olderLine(vdr, BUDGET, 'Budget.xlsx', ['budget', 'revenue'])]);
     const a = pc(root, 'office', undefined, { index: true });

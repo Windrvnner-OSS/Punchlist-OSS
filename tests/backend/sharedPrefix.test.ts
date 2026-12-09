@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { claudeService } from '../../src/backend/claude';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
@@ -10,6 +10,7 @@ import { fakeApi } from './claudeStandIn';
 import { fakeServer } from './openaiStandIn';
 
 const input = { model: 'fast', shared: 'LIST', prompt: 'ASK' };
+const pdf = new TextEncoder().encode('%PDF-1.7 a page');
 const models = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 
 it.each(['responses', 'chat'] as const)('sends the shared prefix exactly once on compatible %s', async (api) => {
@@ -54,10 +55,18 @@ it('sends the shared prefix as ordinary prompt text on cloud Claude', async () =
     },
   });
   const recorded: number[] = [];
-  await expect(service.complete(input, undefined, (chars) => recorded.push(chars))).resolves.toBe('ok');
+  const id = await service.upload({ name: 'Agreement.pdf', bytes: pdf });
+  const optedIn = { ...input, files: [id], cacheDocuments: true };
+  await expect(service.complete(optedIn, undefined, (chars) => recorded.push(chars))).resolves.toBe('ok');
   expect(payloads).toEqual([{
     anthropic_version: 'bedrock-2023-05-31', max_tokens: 32_000,
-    messages: [{ role: 'user', content: [{ type: 'text', text: 'LIST\n\nASK' }] }],
+    messages: [{ role: 'user', content: [
+      {
+        type: 'document', title: 'Agreement.pdf',
+        source: { type: 'base64', media_type: 'application/pdf', data: Buffer.from(pdf).toString('base64') },
+      },
+      { type: 'text', text: 'LIST\n\nASK' },
+    ] }],
   }]);
   expect(recorded).toEqual([9]);
 });
@@ -71,8 +80,7 @@ it('records the original blocks but gives scripts the joined prompt on the stand
 it('marks only the shared Claude block for caching, before documents and the question', async () => {
   const api = fakeApi();
   const service = claudeService({ key: 'test', fetch: api.fetch });
-  const bytes = new TextEncoder().encode('%PDF-1.7 a page');
-  const id = await service.upload({ name: 'Agreement.pdf', bytes });
+  const id = await service.upload({ name: 'Agreement.pdf', bytes: pdf });
   await service.complete({ ...input, files: [id] });
   await service.complete({ model: 'fast', prompt: 'ASK' });
   expect(api.sent[0].messages).toEqual([{ role: 'user', content: [
@@ -96,4 +104,31 @@ it('counts cache reads and writes as input tokens', async () => {
   const service = claudeService({ key: 'test', fetch: api.fetch });
   await service.complete(input);
   expect(service.use.input).toBe(10 + 700 + 40);
+});
+
+it('marks only the last document when a one-shot call opts in and reports scripted cache usage', async () => {
+  const usage = { cache_read_input_tokens: 4_096, cache_creation_input_tokens: 2_048 };
+  const api = fakeApi([{ text: 'ok', usage }]);
+  const service = claudeService({ key: 'test', fetch: api.fetch });
+  const agreement = await service.upload({ name: 'Agreement.pdf', bytes: pdf });
+  const schedule = await service.upload({ name: 'Schedule.pdf', bytes: pdf });
+  const report = vi.fn();
+  await service.complete({ ...input, files: [agreement, schedule], cacheDocuments: true }, report);
+  expect(api.sent[0].messages).toEqual([{ role: 'user', content: [
+    { type: 'text', text: 'LIST', cache_control: { type: 'ephemeral' } },
+    { type: 'document', source: { type: 'file', file_id: agreement }, title: 'Agreement.pdf' },
+    {
+      type: 'document', source: { type: 'file', file_id: schedule }, title: 'Schedule.pdf',
+      cache_control: { type: 'ephemeral' },
+    },
+    { type: 'text', text: 'ASK' },
+  ] }]);
+  expect(report).toHaveBeenCalledExactlyOnceWith({ input: 6_154, output: 2, cacheRead: 4_096, cacheWrite: 2_048 });
+});
+
+it('does not mark the varying prompt when a one-shot call opts in without documents', async () => {
+  const api = fakeApi();
+  const service = claudeService({ key: 'test', fetch: api.fetch });
+  await service.complete({ model: 'fast', prompt: 'ASK', files: [], cacheDocuments: true });
+  expect(api.sent[0].messages).toEqual([{ role: 'user', content: [{ type: 'text', text: 'ASK' }] }]);
 });

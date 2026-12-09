@@ -102,13 +102,14 @@ interface Corpus { size: number; avgLength: number; docsWith: (w: string) => num
  */
 export function bm25(q: Set<string>, entries: Scored[], corpus: Corpus, b = B): Map<string, number> {
   const idf = new Map<string, number>();
-  for (const w of q) {
+  const words = [...q];
+  for (const w of words) {
     const n = corpus.docsWith(w);
     idf.set(w, Math.log(1 + (corpus.size - n + 0.5) / (n + 0.5)));
   }
   const out = new Map<string, number>();
   for (const e of entries) {
-    const terms = [...q].map((w) => weightOf(e, w, corpus.avgLength, b) * (idf.get(w) ?? 0));
+    const terms = words.map((w) => weightOf(e, w, corpus.avgLength, b) * (idf.get(w) ?? 0));
     // added smallest first, so two things with the same evidence score the same whatever order the words were asked
     // in: a tie is decided by the ranking's own tie-break, never by rounding
     out.set(e.id, terms.sort((x, y) => x - y).reduce((sum, t) => sum + t, 0));
@@ -125,13 +126,14 @@ function weightOf(e: Scored, w: string, avgLength: number, b: number): number {
   return m;
 }
 
-const none = (): Set<string> => new Set();
+// The scorer only reads these sets.
+const emptyWords = new Set<string>();
 type Given = { docId: string; named: Set<string> }[];
 
 /** each document's name and title part: words in its name or path and its title, by their rarity among documents */
 function nameScores(pages: DealPages, q: Set<string>, docs: Given, namedOnly: boolean): Map<string, number> {
   const entries = docs.map((d) => ({
-    id: d.docId, named: d.named, title: namedOnly ? none() : pages.title(d.docId), tf: () => 0, length: 0,
+    id: d.docId, named: d.named, title: namedOnly ? emptyWords : pages.title(d.docId), tf: () => 0, length: 0,
   }));
   const corpus = {
     size: Math.max(pages.documentCount, docs.length, 1), avgLength: 1, docsWith: (w: string) => pages.documentsUsing(w),
@@ -149,7 +151,7 @@ function bodyScores(pages: DealPages, q: Set<string>, docs: Given): Map<string, 
     }
   }
   const entries = [...matching].map((page) => ({
-    id: String(page), named: none(), title: none(), tf: (w: string) => pages.usesOf(w).get(page) ?? 0,
+    id: String(page), named: emptyWords, title: emptyWords, tf: (w: string) => pages.usesOf(w).get(page) ?? 0,
     length: pages.lengthOf(page),
   }));
   const corpus = { size: Math.max(pages.pageCount, 1), avgLength: 1, docsWith: (w: string) => pages.usesOf(w).size };

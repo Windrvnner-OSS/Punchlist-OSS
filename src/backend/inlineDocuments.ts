@@ -17,6 +17,12 @@ export function inlineDocuments(convert?: Converter) {
       files.set(id, { name: file.name.replace(/[\\/]/g, '_'), type, data, transcript: file.transcript });
       return id;
     },
+    textSize(ids: readonly string[], render: (file: InlineDocument) => string) {
+      return ids.reduce((sum, id) => {
+        const file = files.get(id);
+        return sum + (file && file.type !== 'application/pdf' ? Buffer.byteLength(render(file)) : 0);
+      }, 0);
+    },
     async remove(id: string) { files.delete(id); },
     async list() { return Array.from(files, ([id, file]) => ({ id, name: file.name })); },
     parts<T>(ids: string[] | undefined, part: (file: InlineDocument) => T) {
