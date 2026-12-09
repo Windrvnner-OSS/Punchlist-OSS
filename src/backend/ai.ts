@@ -64,6 +64,7 @@ import {
 import { isStopCut, stopNotOutage, stoppedNow } from './stopped';
 import { checkOwnership } from './checkOwnership';
 import { stopCut } from './stopCut';
+import { readAfterEachAnswer } from './openCheck';
 import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
 import { roundYield } from './checkRoundYield';
 import { refusedCheck, type CheckRefusalPort } from './checkRefusal';
@@ -871,6 +872,8 @@ export function nodeAi(o: AiOptions) {
     fail<never>({ kind: 'failed', message: UNREAD_REPLY, ...(refused ? { cause: causeOf(refused) } : {}) });
   /** where a check run keeps why it carried on after an error */
   const keptCheck = (dealId: string) => (cause: string) => keptFailure('check', dealId, cause);
+  /** how many model replies have come back; a batch reads the round log again after each (`readAfterEachAnswer`) */
+  let modelAnswers = 0;
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = async ({ kind, split: _split, unusable, first, ...input }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
@@ -887,6 +890,7 @@ export function nodeAi(o: AiOptions) {
         reply = await o.service.complete(
           asked, (reported) => { use = addUse(use, reported); }, (chars) => { sentChars = chars; },
         );
+        modelAnswers++;
         return reply;
       } catch (error) {
         throw namedFailure(error, asked.model);
@@ -5372,13 +5376,11 @@ export function nodeAi(o: AiOptions) {
         if (!x) {
           x = checkedRecords(await settled(() => open(dealId, R, foreground)));
         }
-        // the log is read once per batch, when its model call has answered and it first writes (the call is the wait)
-        let readSinceAnswer = false;
+        // the log is read after each model answer, when the batch next writes (the call is the wait)
+        const stillOpen = readAfterEachAnswer(() => roundStillOpen(dealId, roundId), () => modelAnswers);
         guards.set(dealId, async () => {
           guard(dealId, st, epoch);
-          if (readSinceAnswer) return;
-          readSinceAnswer = true;
-          await roundStillOpen(dealId, roundId);
+          await stillOpen();
         });
         await runBatch(dealId, R, ts, x, facts);
         serviceAnswered(st);
