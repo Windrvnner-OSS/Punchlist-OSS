@@ -1,9 +1,11 @@
-import { citedParagraphs } from '../../domain/cite';
+import { citedParagraphs, responseWithCitations } from '../../domain/cite';
 import { settled } from '../settled';
 import { z } from 'zod';
 import { control } from '../../control';
 import { define, type Plan } from '../command';
-import { Finding, FindingId, DealId, Source, Tombstone, docKey, wordingHash, type AuditKind } from '../../domain/model';
+import {
+  Finding, FindingId, DealId, Source, Tombstone, docKey, wordingHash, type Question, type AuditKind,
+} from '../../domain/model';
 import { setFindingStatus, reviewFinding, checkFinding } from '../../domain/transitions';
 import { ok, fail, notFound, rejected, invalid, type Result } from '../../domain/result';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
@@ -290,11 +292,16 @@ const From = z.object({
   markedRound: z.string().optional().describe('The check round that had marked it then'),
 });
 const markOf = (f: Finding) => JSON.stringify([f.updated, f.updatedWhy, f.updatedOn ?? null]);
-/** The responses on the questions linked to a finding (a question asked, with no response yet, is nothing to read). A reworded response leaves a mark that already names its question as it is, so the mark alone would not show it. */
-const responsesOn = (state: { questions: Record<string, { id: string; dealId: string; linkedFinding?: string; response: string }> }, f: Finding) =>
-  Object.values(state.questions).filter((q) => q.dealId === f.dealId && q.linkedFinding === f.id && q.response.trim()).map((q) => `${q.id}:${wordingHash(q.response)}`).sort().join(' ');
+/** A reworded linked response can leave the same mark, so compare the responses too. */
+function responsesOn(state: { questions: Record<string, Question> }, finding: Finding): string {
+  return Object.values(state.questions)
+    .filter((q) => q.dealId === finding.dealId && q.linkedFinding === finding.id)
+    .map((q) => ({ id: q.id, response: responseWithCitations(q) }))
+    .filter(({ response }) => response.trim())
+    .map(({ id, response }) => `${id}:${wordingHash(response)}`).sort().join(' ');
+}
 const startOf = (state: Parameters<typeof responsesOn>[0], finding: Finding): z.infer<typeof From> => ({
-  body: finding.body,
+  body: citedParagraphs(finding.body, finding.sources.length),
   reviewed: finding.reviewed ?? null,
   sources: finding.sources,
   mark: markOf(finding),
@@ -369,17 +376,20 @@ export const ApplyReassessment = define({
     // requested an update and waited, so the update ending with no word would read as one that did nothing.
     if (f.status !== 'open') return fail({ kind: 'failed', message: 'Not updated: the finding was closed meanwhile' });
     // someone changed the words or the review while the update ran: their work is not replaced; the update can be run again
-    if (input.from && (JSON.stringify(f.body) !== JSON.stringify(input.from.body) || JSON.stringify(f.reviewed ?? null) !== JSON.stringify(input.from.reviewed ?? null)))
+    const before = citedParagraphs(f.body, f.sources.length);
+    const from = input.from;
+    if (from && (JSON.stringify(before) !== JSON.stringify(citedParagraphs(from.body, from.sources.length))
+      || JSON.stringify(f.reviewed ?? null) !== JSON.stringify(from.reviewed ?? null)))
       return fail({ kind: 'failed', message: 'Not updated: the finding was changed meanwhile' });
-    // A review is of the words that were read. When the update replaces them, the review no longer applies and is
-    // cleared with it (Undo restores both). An update that leaves the words as they
-    // were leaves the review standing.
-    const reworded = JSON.stringify(f.body) !== JSON.stringify(input.result.body); const cleared = reworded && f.reviewed ? f.reviewed : null;
     // Sources a person added while the update ran. They go after the reply's own, so the [n] markers in the new words still
     // point at the sources they cite; one the reply cites too is listed once.
     const was = input.from?.sources.map((x) => JSON.stringify(x)); const cited = new Set(input.result.sources.map(docKey));
     const added = was ? f.sources.filter((x) => !was.includes(JSON.stringify(x))) : []; const unread = added.filter((x) => !cited.has(docKey(x)));
     const sources = input.result.sources.length ? [...input.result.sources, ...unread] : f.sources;
+    const body = citedParagraphs(input.result.body, sources.length);
+    // A review is of the words that were read. Undo restores both the old words and their review.
+    const reworded = JSON.stringify(before) !== JSON.stringify(body);
+    const cleared = reworded && f.reviewed ? f.reviewed : null;
     // Keep the mark for evidence the reply did not read: a new mark, an uncited attachment or changed linked responses.
     // A document the reply cites it has read, so the mark that attaching it set (its last change) does not count.
     const fromCited = added.some((x) => cited.has(docKey(x)) && markOf(f) === JSON.stringify([true, `${x.doc} attached`, null]));
@@ -390,14 +400,17 @@ export const ApplyReassessment = define({
       || responses !== input.from.responses);
     const mark = reassessedMark(f, news, input.from?.responses, responses);
     const next: Finding = {
-      ...f, body: citedParagraphs(input.result.body, sources.length),
+      ...f, body,
       sources, ownWords: reworded ? undefined : f.ownWords, ...mark,
       updatedAt: ctx.at, ...(cleared ? { reviewed: null } : {}),
     };
     return ok({
       dealId: f.dealId,
       upserts: [{ kind: 'finding', record: next, expectedRev: f.rev }],
-      audit: [{ kind: 'reassessed', recordId: f.id, dealId: f.dealId, from: f.body, to: input.result.body }, ...(cleared ? [{ kind: 'unreviewed' as const, recordId: f.id, dealId: f.dealId, from: cleared }] : [])],
+      audit: [
+        { kind: 'reassessed', recordId: f.id, dealId: f.dealId, from: before, to: body },
+        ...(cleared ? [{ kind: 'unreviewed' as const, recordId: f.id, dealId: f.dealId, from: cleared }] : []),
+      ],
       inverse: { command: 'RestoreFindingSnapshot', input: { dealId: f.dealId, findingId: f.id, snapshot: f } },
       message: cleared ? 'Finding updated · review cleared' : 'Finding updated',
     });

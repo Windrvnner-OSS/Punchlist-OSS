@@ -1,4 +1,3 @@
-import { responseWithCitations } from '../../domain/cite';
 /**
  * No choice between versions throws a version away (no design may lose or hide typed work). A version of a
  * question or finding that a choice did not keep, and the copy in a second deletion note when two PCs deleted different
@@ -8,6 +7,7 @@ import { responseWithCitations } from '../../domain/cite';
  * same words make the same id on every PC, so two PCs setting the same version aside make one entry. An entry that says
  * the same as the version kept is never made, and one already there is taken away when its words are kept.
  */
+import { responseWithCitations } from '../../domain/cite';
 import { z } from 'zod';
 import { define, type Upsert, type Remove } from '../command';
 import { DealId, Question, Finding, Tombstone } from '../../domain/model';

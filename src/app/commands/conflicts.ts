@@ -1,9 +1,9 @@
-import { citedString } from '../../domain/cite';
 /**
  * A record changed on two PCs before either saw the other's change has two versions. The app never chooses between
  * them: a person does, here. The choice is one write of that one record. The version set aside is kept in the record's
  * history, and Undo puts the choice back as it was, with both versions standing.
  */
+import { citedString } from '../../domain/cite';
 import { z } from 'zod';
 import { define, type PlanCtx } from '../command';
 import { DealId, Tombstone, CLASH_KINDS, type Question } from '../../domain/model';

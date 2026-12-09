@@ -33,7 +33,7 @@ import type { SpreadsheetCodec } from '../../src/ports';
 import { wordStartMatcher } from '../../src/domain/words';
 import { allHits } from '../../src/app/search';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
-import { withoutMarkers, splitCited } from '../../src/domain/cite';
+import { plainText, splitCited } from '../../src/domain/cite';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HYYYYYYYYYYYYYYYV${String(seq++).padStart(7, '0')}` };
@@ -577,8 +577,9 @@ describe('decisions, second batch', () => {
     const parts = splitCited(ans.value.text, ans.value.sources.length).filter((p) => p.refs.length);
     expect(parts.length).toBeGreaterThanOrEqual(2);                             // each sentence carries its own source
     expect(parts.map((p) => p.refs)).toEqual([[1], [2]]);
-    expect(withoutMarkers(ans.value.text, ans.value.sources.length)).not.toMatch(/\[\d+\]/);
-    expect(withoutMarkers('Clause [4] of the 2019 deed applies. [1]', 1)).toBe('Clause [4] of the 2019 deed applies.');   // only real markers go
+    expect(plainText(ans.value.text, ans.value.sources.length)).not.toMatch(/\[\d+\]/);
+    expect(plainText('Clause [4] of the 2019 deed applies. [1]', 1))
+      .toBe('Clause [4] of the 2019 deed applies.');
   });
 });
 

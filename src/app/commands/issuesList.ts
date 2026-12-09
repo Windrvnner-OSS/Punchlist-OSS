@@ -1,4 +1,3 @@
-import { citedString } from '../../domain/cite';
 /**
  * Import an issues list into a deal's Findings as one transaction. Each point becomes a finding, in the list's
  * words, unless the person let it join a finding already raised (`join`) or the finding of an earlier point (`after`).
@@ -104,7 +103,7 @@ export const ImportIssuesList = define({
       const at = new Date(Date.parse(ctx.at) - k).toISOString(); const fid = pointId(state, d.id, mark, work);
       const f = Finding.parse({
         id: fid, dealId: d.id, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, title: p.title,
-        workstream: p.workstream, raisedAt: at, body: [citedString(mark.text, 0)], origin: 'human',
+        workstream: p.workstream, raisedAt: at, body: [mark.text], origin: 'human',
         raisedBy: ctx.actor, onLists: [mark], aiTitle: true, aiWorkstream: true,
       });
       const chk = checkFinding(f); if (!chk.ok) return chk;
@@ -318,7 +317,7 @@ const madeBy = (f: Finding) => {
 };
 const asMade = (f: Finding) => f.updatedAt === f.createdAt && f.aiTitle === true && f.aiWorkstream === true
   && f.status === 'open' && !f.reviewed && !f.updated && !f.ownWords && !f.note && !f.sources.length
-  && f.body.length === 1 && citedString(f.body[0], 0) === f.onLists![0].text
+  && f.body.length === 1 && f.body[0] === f.onLists![0].text
   && f.onLists!.every((m) => m.doc === f.onLists![0].doc);
 export function removable(state: { findings: Record<string, Finding>; questions: Record<string, { linkedFinding?: string }>; threads?: Record<string, unknown[]> }, dealId: string, doc: string) {
   const linked = new Set(Object.values(state.questions).flatMap((q) => (q.linkedFinding ? [q.linkedFinding] : [])));

@@ -5,7 +5,7 @@
  * so a late or superseded response can never land on a question that moved on. A draft remembers
  * the wording it answered; once the wording changes it is stale and can only be redrafted or discarded.
  */
-import { citedString, withoutAbsentMarkers } from '../../domain/cite';
+import { citedString, responseWithCitations, withoutAbsentMarkers } from '../../domain/cite';
 import { settled } from '../settled';
 import { TEXT_MAX } from '../../domain/importExport';
 import { z } from 'zod';
@@ -204,10 +204,12 @@ export const AcceptDraft = define({
       if (!q) return fail(notFound('Question not found', input.questionId));
       if (!q.draft || q.draft.status !== 'found') return fail(rejected('There is no draft to take'));
       if (isDraftStale(q)) return fail(rejected('The question changed since this was drafted; draft it again'));
-      if (q.response.trim() && !input.replace) return fail(rejected('This question already has a response'));
-      if (input.over !== undefined && input.over !== q.response) {
+      const previous = responseWithCitations(q);
+      if (previous.trim() && !input.replace) return fail(rejected('This question already has a response'));
+      if (input.over !== undefined && input.over !== previous) {
         return fail(changedElsewhere('conflict', {
-          recordId: q.id, intent: q.draft.text, base: input.over, current: q.response,
+          recordId: q.id, intent: citedString(q.draft.text, q.draft.sources.length),
+          base: input.over, current: previous,
         }));
       }
       const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
@@ -231,7 +233,7 @@ export const AcceptDraft = define({
         dealId: q.dealId, upserts, audit,
         // the linked finding as it was, so Undo of a draft used in place of a response puts its mark back too
         inverse: { command: 'RestoreQuestionSnapshot', input: { dealId: q.dealId, questionId: q.id, snapshot: q, finding: r1.value.finding && linked ? linked : null } },
-        message: q.response.trim() ? `Response to Q${q.n} replaced` : `Response recorded on Q${q.n}`,
+        message: previous.trim() ? `Response to Q${q.n} replaced` : `Response recorded on Q${q.n}`,
         alwaysSay: !!input.replace,   // A replacement reports its own refusal and still offers Undo.
       });
     },

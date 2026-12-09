@@ -1,4 +1,4 @@
-import { citedString } from '../../domain/cite';
+import { responseWithCitations } from '../../domain/cite';
 import { z } from 'zod';
 import { define, type Plan } from '../command';
 import {
@@ -232,7 +232,7 @@ export const SetQuestionsStatus = define({
 });
 
 /** Use the existing response field's empty-value rule while keeping exact nonblank text (#1739). */
-export const responseText = (text: string): string => text.trim() ? citedString(text, 0) : '';
+export const responseText = (text: string): string => text.trim() ? text : '';
 
 /** A person types or clears a response. Linked finding is marked/unmarked in the same transaction. */
 export const SetResponse = define({
@@ -251,10 +251,11 @@ export const SetResponse = define({
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
     if (linked && linked.dealId !== input.dealId) return fail(notFound('Finding not found', linked.id));
     const text = responseText(input.response);
-    if (q.response === text) return ok({ upserts: [], audit: [] });
+    const previous = responseWithCitations(q);
+    if (previous === text) return ok({ upserts: [], audit: [] });
     // a drafted or quoted response stays so only while its words do: once a person changes them it is theirs, and the
     // draft's label and sources go, as an import already does with a changed response
-    const kept = q.provenance && q.provenance.origin !== 'human' && sameWords(text, q.response);
+    const kept = q.provenance && q.provenance.origin !== 'human' && sameWords(text, previous);
     const human = { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at };
     const prov = text ? (kept ? q.provenance : human) : undefined;
     const r = setResponse(q, text, prov, linked, { at: ctx.at, actor: ctx.actor });
@@ -278,7 +279,8 @@ export const SetResponse = define({
 function responseUndo(
   question: Question, text: string, finding: Finding | null, keptOrigin: boolean | undefined,
 ): Pick<Plan, 'inverse' | 'message' | 'alwaysSay'> {
-  const { dealId, id: questionId, response, provenance, n } = question;
+  const { dealId, id: questionId, provenance, n } = question;
+  const response = responseWithCitations(question);
   const lostOrigin = provenance && provenance.origin !== 'human' && !keptOrigin;
   // Undo restores the whole snapshot when removing a response, changing a mark, or dropping a draft's origin.
   const inverse = !text || finding || lostOrigin
@@ -365,7 +367,7 @@ export const UseAsResponse = define({
     const q = state.questions[input.questionId];
     if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
     // A response changed after the confirmation is a different response, including on Retry.
-    const current = responseText(q.response);
+    const current = responseText(responseWithCitations(q));
     if (input.over !== undefined && input.over !== current) {
       return fail(changedElsewhere('rejected', {
         recordId: q.id, intent: input.text, base: input.over, current,
@@ -378,6 +380,13 @@ export const UseAsResponse = define({
     const upserts: any[] = [{ kind: 'question', record: rec, expectedRev: q.rev }];
     const audit: any[] = r.value.question.audit.map((a) => ({ ...a, recordId: q.id, dealId: q.dealId }));
     if (r.value.finding && linked) { upserts.push({ kind: 'finding', record: r.value.finding.record, expectedRev: linked.rev }); audit.push(...r.value.finding.audit.map((a) => ({ ...a, recordId: linked.id, dealId: q.dealId, ref: { questionId: q.id } }))); }
-    return ok({ dealId: q.dealId, upserts, audit, inverse: { command: 'RestoreQuestionSnapshot', input: { dealId: q.dealId, questionId: q.id, snapshot: q, finding: r.value.finding && linked ? linked : null } }, message: q.response.trim() ? `Response to Q${q.n} replaced` : `Response recorded on Q${q.n}` });
+    return ok({
+      dealId: q.dealId, upserts, audit,
+      inverse: {
+        command: 'RestoreQuestionSnapshot',
+        input: { dealId: q.dealId, questionId: q.id, snapshot: q, finding: r.value.finding && linked ? linked : null },
+      },
+      message: current ? `Response to Q${q.n} replaced` : `Response recorded on Q${q.n}`,
+    });
   },
 });
