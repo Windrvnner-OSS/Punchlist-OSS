@@ -68,12 +68,29 @@ export function presentPlacedText(
     return true;
   });
   if (keep.size === sources.length) return { body, sources };
+  if (!present.length) return { body: [], sources: present };
   return {
-    body: body.map((paragraph) => markerPieces(paragraph, sources.length, true).map(({ text, ref }) => {
-      if (ref === undefined) return text;
-      const index = keep.get(ref);
-      return index === undefined ? '' : `[${index}]`;
-    }).join('')),
+    body: body.map((paragraph) => renumberPlacedMarkers(paragraph, sources.length, keep)),
     sources: present,
   };
+}
+
+function renumberPlacedMarkers(paragraph: string, count: number, keep: ReadonlyMap<number, number>): string {
+  const pieces = markerPieces(paragraph, count, true);
+  let written = '';
+  for (const [position, { text, ref }] of pieces.entries()) {
+    if (ref === undefined) {
+      written += text;
+      continue;
+    }
+    const index = keep.get(ref);
+    if (index !== undefined) {
+      written += `[${index}]`;
+      continue;
+    }
+    // Remove only the space left by a deleted marker, never existing spacing elsewhere in the prose.
+    const next = pieces[position + 1]?.text;
+    if (!next || /^[\s.,;!?]/.test(next)) written = written.trimEnd();
+  }
+  return written;
 }

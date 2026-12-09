@@ -32,6 +32,7 @@ import {
 import { deal, val, Mem, clauseChanges, wasLines, NOT_GIVEN, recordsIn, type Call } from './reviewKit';
 import { asRecord } from '../../src/backend/documentData';
 import { reportCandidates } from '../../src/backend/reportsKit';
+import { prepareSources } from '../../src/backend/presentSources';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
 
@@ -247,6 +248,50 @@ describe('reported periods in the findings sweep (#432)', () => {
 
 
 describe('third-party reports at deal scale', () => {
+  it('passes the path sources with the report sort request', async () => {
+    const docs = [room()[0]];
+    const { k } = kit(docs);
+    const inputs: unknown[] = [];
+    const ask = k.ask;
+    k.ask = async (input, keys, back) => {
+      inputs.push(input);
+      return ask(input, keys, back);
+    };
+
+    await sweep(k);
+
+    const preparation = (inputs[0] as { preparation?: { sources: { rec: { docId: string } }[] } })
+      .preparation;
+    expect(preparation?.sources.map(({ rec }) => rec.docId)).toEqual([docs[0].docId]);
+  });
+
+  it('passes the sent report preparation with the report read request', async () => {
+    const docs = [room().find(({ name }) => name === 'Independent Engineer Report.pdf')!];
+    const { k } = kit(docs);
+    const inputs: unknown[] = [];
+    const ask = k.ask;
+    const send = k.send;
+    k.ask = async (input, keys, back) => {
+      inputs.push(input);
+      return ask(input, keys, back);
+    };
+    k.send = async (rec, share) => {
+      const sent = await send(rec, share, k.models.standard);
+      if (!sent) return null;
+      return { ...sent, preparation: prepareSources([
+        { dealId: 'd1', rec, file: sent.files[0] },
+      ]) };
+    };
+
+    await sweep(k);
+
+    const read = inputs.map((input) => input as { kind: string; preparation?: {
+      sources: { rec: { docId: string }; file?: string }[];
+    } }).find(({ kind }) => kind === 'report');
+    expect(read?.preparation?.sources.map(({ rec, file }) => [rec.docId, file]))
+      .toEqual([[docs[0].docId, `file:${docs[0].docId}`]]);
+  });
+
   it('sorts all 1,779 files, reads every advisor report through, '
     + 'and raises each issue once, citing its page', async () => {
     const docs = room();

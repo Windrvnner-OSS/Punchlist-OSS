@@ -2,31 +2,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { hashBytes } from '../../src/backend/documents';
 import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
 import { StandInService } from '../../src/backend/service';
-import { idOf, keepLines, pc, pdf, put, tmp, val } from './docsKit';
+import { keepLines, pc, pdf, put, val } from './docsKit';
 import { agentFinds, deal, finding, isAgentAsk, itemsIn, recordsIn } from './reviewKit';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { ok } from '../../src/domain/result';
-
-function roomAtScale(names: string[] = []) {
-  const root = tmp();
-  const room = path.join(root, 'vdr');
-  const records = Array.from({ length: 2_000 }, (_, number) => {
-    const name = names[number] ?? `File ${number}.pdf`;
-    const bytes = pdf(`Contract ${number}`);
-    put(room, name, bytes);
-    return {
-      v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: hashBytes(bytes),
-      name, folder: room, rel: name, size: bytes.length, pages: 1, words: ['contract'],
-    };
-  });
-  keepLines(root, records);
-  const office = pc(root, 'office');
-  return { root, room, office, records };
-}
+import { roomAtScale } from './presenceRoom';
 
 it('does not reuse a stored file deleted after preparation, but still sends the remaining file', async () => {
   const { room, office, records: [removed, kept] } = roomAtScale();
@@ -419,5 +402,37 @@ it('rechecks a completed risk write-up when its memo summary runs later', async 
   const ai = nodeAi({ docs, keeper, service: svc, repo, width: 2, retry: { sleep: async () => {} } });
   const memo = val(await ai.memo!('d1'));
   expect(memo.risks?.flatMap((risk) => risk.sources ?? []).map(({ docId }) => docId)).toEqual([kept.docId]);
-  expect(memo.risks?.flatMap((risk) => risk.body ?? []).join(' ')).not.toContain('[2]');
+  expect(memo.risks?.flatMap((risk) => risk.body ?? []).join(' ')).toBe('Contract 0. Contract 1 [1].');
+});
+
+it('keeps a risk group but drops its write-up when every risk source is gone', async () => {
+  const { root, room, records: [removed] } = roomAtScale();
+  const svc = new StandInService((call) => {
+    const { prompt } = call;
+    if (isAgentAsk(call)) return JSON.stringify(agentFinds({ d1: [removed] }, [[removed]])(call));
+    if (prompt.startsWith('Rate each of these open findings')) {
+      return JSON.stringify({ ratings: [{ id: 'f_1', rating: 'High' }] });
+    }
+    if (prompt.includes('Write up this risk on the deal')) {
+      return JSON.stringify({
+        paragraphs: ['Contract 0 [1].'],
+        sources: [{ doc: removed.docId, page: 1, quote: 'Contract 0' }],
+      });
+    }
+    if (prompt.includes('Write the summary of a deal memo')) {
+      fs.rmSync(path.join(room, removed.name), { force: true });
+      return JSON.stringify({ paragraphs: ['The deal has a contract.'] });
+    }
+    return '{}';
+  });
+  (svc as { converse?: unknown }).converse = undefined;
+  const { docs, keeper } = pc(root, 'office', svc);
+  const repo = memRepo();
+  await deal(repo);
+  await finding(repo, 'f_1', 'Contract terms differ', {
+    sources: [{ doc: removed.name, docId: removed.docId, loc: 'p. 1' }],
+  });
+  const ai = nodeAi({ docs, keeper, service: svc, repo, retry: { sleep: async () => {} } });
+  const memo = val(await ai.memo!('d1'));
+  expect(memo.risks?.[0]).toMatchObject({ title: 'Contract terms differ', findings: ['f_1'], body: [], sources: [] });
 });

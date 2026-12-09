@@ -380,7 +380,10 @@ function completeIssues(r: ReportRead, known: Known[]) {
 async function ask(r: ReportRead, known: Known[]) {
   const k = r.k;
   const family = k.family?.(r.rec.docId);
-  if (family?.prepared) extendPreparation(r.s.files, family.prepared.sources, [family.prepared.part]);
+  const preparation = r.s.preparation;
+  if (family?.prepared && preparation) {
+    extendPreparation(preparation, family.prepared.sources, [family.prepared.part]);
+  }
   const prompt = readAsk(r, known, family);
   const keys = ['issues', 'report'];
   // a reply citing a document other than the report, naming a finding it was not shown, or with a text over the
@@ -390,8 +393,8 @@ async function ask(r: ReportRead, known: Known[]) {
   const cites = k.unusable(r.s.sent, keys, known.map((f) => f.id), named);
   const knownIds = knownUnusable(known, keys);
   const unusable = async (text: string) => (await cites(text)) || knownIds(text) || overlongText(text);
-  const input = { kind: 'report', split: true, model: k.models.standard, system: k.system, files: r.s.files, prompt,
-    unusable };
+  const input = { kind: 'report', split: true, model: k.models.standard, system: k.system, files: r.s.files,
+    preparation, prompt, unusable };
   // a reply with no issues list is sent back with what is wrong, once (#1212); "advisor" is a key too, so a reply with
   // only it is such a reply, not one that cannot be read
   const sentBack = {
@@ -468,7 +471,7 @@ export async function read(
   const known = await k.findings();
   // refused as too long, it is sent again with fewer of its tracked changes listed, while any are (#1381)
   const sentAndAsked = await withFewerChanges(async (share) => {
-    const s = await k.send(rec, share);
+    const s = await k.send(rec, share, k.models.standard);
     if (!s) {
       return null;
     }

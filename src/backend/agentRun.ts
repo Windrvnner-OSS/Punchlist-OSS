@@ -1,3 +1,4 @@
+import { unavailableSource } from './presence';
 /**
  * One answer of the chat agent (agent.ts) as it is worked out: the documents a model was given, cited by id, the
  * steps returned through the catalog, what each tool found for the main session, and the read tool, which attaches files to
@@ -16,7 +17,7 @@ import { isObject, readJson } from './lenient';
 import { familyNoteFor } from './agentTree';
 import type { TreeKit } from './agentTreeKit';
 import {
-  documentListingPart, extendPreparation, familyPresencePart, missingFromPreparation, sourceKey,
+  documentListingPart, extendPreparation, familyPresencePart, sourceKey, type Preparation,
 } from './presentSources';
 import type { Family } from './families';
 
@@ -229,12 +230,13 @@ export class AgentRun {
   }
 
   /** Keep the source identities of earlier opens and family clues carried into a turn. */
-  prepareTurn(files: string[], docLine: (doc: Sent) => string): void {
+  prepareTurn(preparation: Preparation, docLine: (doc: Sent) => string): void {
     const open = this.shown();
     const families = [...this.familyParts.values()];
     const parts = open.map((doc) => documentListingPart(doc.dealId, doc.rec.docId, docLine(doc)));
     extendPreparation(
-      files, [...open, ...families.flatMap(({ sources }) => sources)], [...parts, ...families.map(({ part }) => part)],
+      preparation, [...open, ...families.flatMap(({ sources }) => sources)],
+      [...parts, ...families.map(({ part }) => part)],
     );
   }
 
@@ -410,19 +412,42 @@ export class AgentRun {
   }
 
   /** A file absent during preparation or a retry remains visible as a named omission in the result. */
-  noteUnavailable(files: string[], selected: Sent[], sent: Sent[]): void {
-    const missing = new Map(missingFromPreparation(files));
+  noteUnavailable(preparation: Preparation, selected: Sent[], sent: Sent[]): void {
+    const known = [...selected, ...sent, ...preparation.sources];
+    const missing = new Map(preparation.missing);
     for (const doc of selected) {
-      if (sent.includes(doc)) continue;
-      missing.set(sourceKey(doc.dealId, doc.rec.docId), `${doc.rec.name} could not be sent from this PC.`);
+      const key = sourceKey(doc.dealId, doc.rec.docId);
+      if (!sent.includes(doc) && !missing.has(key)) missing.set(key, unavailableSource(doc.rec.name));
     }
     for (const [key, reason] of missing) {
-      const doc = sent.find(({ dealId, rec }) => sourceKey(dealId, rec.docId) === key);
-      if (doc) this.touched.delete(doc);
+      const doc = known.find(({ dealId, rec }) => sourceKey(dealId, rec.docId) === key);
+      if (doc) this.forgetUnavailable(doc);
       if (!this.steps.some(({ text }) => text === reason)) {
         this.steps.push({ kind: 'read', text: reason, result: 'Not sent', done: true });
       }
     }
+  }
+
+  /** A source the presence check rejected is no longer a reviewed or citable document in this run. */
+  private forgetUnavailable(doc: DealDocRef): void {
+    for (const touched of this.touched) {
+      if (sameDoc(touched, doc)) this.touched.delete(touched);
+    }
+    for (let openedAt = this.opened.length - 1; openedAt >= 0; openedAt--) {
+      if (sameDoc(this.opened[openedAt], doc)) this.opened.splice(openedAt, 1);
+    }
+    for (const [step, reviewed] of this.stepDoc) {
+      if (!sameDoc(reviewed, doc)) continue;
+      const stepAt = this.steps.indexOf(step);
+      if (stepAt >= 0) this.steps.splice(stepAt, 1);
+      this.stepDoc.delete(step);
+    }
+  }
+
+  /** An upload error stops the turn before the pending review steps can be completed. */
+  discardPendingReads(): void {
+    for (const doc of this.pendingRead) this.forgetUnavailable(doc);
+    this.pendingRead.clear();
   }
 
   /** keep a previously opened document citable if a later attachment fails */

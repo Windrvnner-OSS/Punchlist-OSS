@@ -343,7 +343,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Each open finding has one risk, on its own if the model left it out (#658).
 - The memo asks for a key risk write-up of at most two paragraphs and `memo.riskWords` words (default 200, at least
   50). A longer one is sent back through the usual retry and escalation and is kept as written if it stays long.
-  If no citation in the prose survives fitting, the findings' own cited words stand (#659, #806, #810).
+  If no citation in the prose survives fitting or presence confirmation, only the findings' own cited words stand
+  (#417, #659, #806, #810).
 - Decision: No inline faithfulness check on write-ups. The offline advice test stays the check and is re-run when
   the write-up prompt or the model tier changes (#816).
 - The memo reports facts only: no recommendation, mitigants, next steps, or judging words.
@@ -379,8 +380,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the chosen nonempty copies. The typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
 - Decision: A document that is not present in the data room at the time of indexing or at the time of use cannot
-  be cited. Presence is confirmed from the file itself at that moment on every path, including reuse of an
-  uploaded copy (#417).
+  be cited. Presence is confirmed from the file itself before each attempt and again at citation acceptance.
+  An attempt with no remaining document evidence is not sent, and the missing files are named (#417).
 - An attachment is present on any PC that can read the matching shared copy when it is checked (#417).
 - A departure supersedes earlier sightings of that place. Only a PC that saw the file can record its departure,
   and a later sighting restores the place (#413, #414, #415, #418).

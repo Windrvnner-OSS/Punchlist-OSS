@@ -1,3 +1,4 @@
+import { prepareSources, type Preparation } from './presentSources';
 /**
  * The chat agent (decisions page, Conversations). A conversation's answer is worked out in turns by the
  * model the person chose (the main session), which has four tools:
@@ -250,15 +251,18 @@ class Answering {
   private async reply(turnNumber: number, last: boolean, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
     const selected = run.whole;
-    const { files, listing, got, listedHandles } =
-      await kit.send(selected, run.spansDeals, share, (doc) => run.retryPath(doc));
+    const { files, preparation = prepareSources([]), listing, got, listedHandles } =
+      await kit.send(selected, run.spansDeals, share, (doc) => run.retryPath(doc), question.model).catch((error) => {
+        run.discardPendingReads();
+        throw error;
+      });
     run.noteListing(listing, listedHandles);
     // a document that cannot be opened on this PC was not read
     run.confirmRead(got);
-    const turn = this.turnOf(turnNumber, last, files, listing);
+    const turn = this.turnOf(turnNumber, last, files, listing, preparation);
     this.turnNow = turn;
     const reply = await askTurn(kit, question, this.conversation, turn);
-    run.noteUnavailable(files, selected, got);
+    run.noteUnavailable(preparation, selected, got);
     return reply;
   }
 
@@ -269,11 +273,13 @@ class Answering {
   }
 
   /** the pieces of this turn's prompt */
-  private turnOf(turnNumber: number, last: boolean, files: string[], listing: string): Turn {
+  private turnOf(
+    turnNumber: number, last: boolean, files: string[], listing: string, preparation: Preparation,
+  ): Turn {
     const { kit } = this;
     const adding = !!this.question.pasted;
     const docLine = (s: Sent) => this.run.docLine(s);
-    this.run.prepareTurn(files, docLine);
+    this.run.prepareTurn(preparation, docLine);
     const ending = this.stopped
       ? ' The person stopped the research: answer now from what you have, with no tool, and say what was not looked at.'
       : this.failures.tripped
@@ -282,7 +288,7 @@ class Answering {
     const turnLine = `This is turn ${turnNumber} of at most ${this.limits.turns}.${ending}`;
     return {
       full: (history) => this.prompt(history, listing, turnLine, docLine),
-      files,
+      files, preparation,
       listing,
       turnLine,
       docLine,

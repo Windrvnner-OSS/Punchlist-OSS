@@ -1,0 +1,261 @@
+// @vitest-environment node
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, it } from 'vitest';
+import { nodeAi } from '../../src/backend/ai';
+import { confirmPrepared, prepareSources } from '../../src/backend/presentSources';
+import { StandInService } from '../../src/backend/service';
+import { memRepo } from '../adapters/memRepo';
+import { keepLines, pc, val } from './docsKit';
+import { agentFinds, deal, finding, isAffectsAsk, isAgentAsk, itemsIn, recordsIn } from './reviewKit';
+import { roomAtScale } from './presenceRoom';
+
+const departed = { dealId: 'd1', rec: { docId: 'gone' }, file: 'gone-file', listing: 'Gone.pdf\n' };
+const surviving = {
+  dealId: 'd1', rec: { docId: 'here' }, file: 'here-file',
+  listing: "vdr/Budget $'000 and US$$ fees $` $&.xlsx",
+};
+const departure = { docId: 'gone', reason: "Gone.pdf left this PC's copy." };
+
+it('retains literal replacement patterns in the surviving listing and projected family text', async () => {
+  const files = [departed.file, surviving.file];
+  const listing = departed.listing + surviving.listing;
+  const part = { text: 'Family with both drafts', project: () => surviving.listing };
+  const preparation = prepareSources([departed, surviving], listing, [part]);
+  const checked = await confirmPrepared(
+    { files, preparation, prompt: `Documents:\n${listing}\n${part.text}\nQuestion` },
+    async () => ({ present: ['here'], missing: [departure] }), () => {},
+  );
+  expect(checked.prompt).toBe(`Documents:\n${surviving.listing}\n${surviving.listing}\nQuestion`);
+});
+
+it('refuses dispatch when every prepared source is gone', async () => {
+  const files = [departed.file];
+  const preparation = prepareSources([departed]);
+  await expect(confirmPrepared(
+    { files, preparation, prompt: 'Verify the finding' },
+    async () => ({ present: [], missing: [departure] }), () => {},
+  )).rejects.toMatchObject({ code: 'source-gone', message: expect.stringContaining(departure.reason) });
+});
+
+it('rechecks sources when a caller copies the files array', async () => {
+  const files = [departed.file, surviving.file];
+  const preparation = prepareSources([departed, surviving]);
+  const checked = await confirmPrepared(
+    { files: [...files], preparation, prompt: 'Compare both files' },
+    async () => ({ present: ['here'], missing: [departure] }), () => {},
+  );
+  expect(checked.files).toEqual([surviving.file]);
+});
+
+it('does not reread an indexed issues list deleted before its retry', async () => {
+  const { root, room, records: [record] } = roomAtScale(['Issues List.pdf']);
+  let reads = 0;
+  const svc = new StandInService(({ prompt }) => {
+    if (!prompt.includes('is an issues list')) return '{"points":[]}';
+    if (++reads === 1) {
+      fs.unlinkSync(path.join(room, record.name));
+      return '';
+    }
+    return '{"points":[{"n":"1","text":"Stale terms"}]}';
+  });
+  const { docs, keeper } = pc(root, 'office', svc);
+  const ai = nodeAi({ docs, keeper, service: svc, repo: memRepo(), retry: { sleep: async () => {} } });
+  const result = await ai.issuesList!({
+    dealId: 'd1', doc: { doc: record.name, docId: record.docId }, findings: [], workstreams: [],
+  });
+  expect(reads).toBe(1);
+  expect(result).toMatchObject({
+    ok: false, error: { cause: expect.stringContaining("Issues List.pdf left this PC's copy") },
+  });
+});
+
+it('uploads from the path confirmed by the store queue if the document moved after preparation', async () => {
+  const { room, office, records: [record] } = roomAtScale();
+  const wanted = await office.docs.wanted('d1', [record.docId]);
+  fs.renameSync(path.join(room, record.name), path.join(room, 'Renamed.pdf'));
+  const files = await office.keeper.ensure(wanted);
+  expect(files[record.docId]).toBeDefined();
+});
+
+it('keeps a deep-check finding unchecked when the only document disappears on retry', async () => {
+  const { root, room, records: [record] } = roomAtScale();
+  const checkedFiles: string[][] = [];
+  const svc = new StandInService(({ prompt, files }) => {
+    if (prompt.includes('"stands": true')) {
+      checkedFiles.push(files.map(({ name }) => name));
+      if (checkedFiles.length === 1) {
+        fs.unlinkSync(path.join(room, record.rel));
+        return '';
+      }
+      return '{"stands":false}';
+    }
+    return '{"text":"No other documents.","sources":[]}';
+  });
+  (svc as { converse?: unknown }).converse = undefined;
+  const { docs, keeper, shared } = pc(root, 'office', svc);
+  const repo = memRepo();
+  await deal(repo);
+  await finding(repo, 'f_1', 'Contract terms differ', {
+    sources: [{ docId: record.docId, doc: record.name, loc: 'p. 1' }],
+  });
+  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, turns: 1, retry: { sleep: async () => {} } });
+  try {
+    const result = val(await ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(checkedFiles).toEqual([[expect.stringContaining(record.name)]]);
+    expect(result.toReassess).toBe(0);
+    expect(result.unchecked?.findings).toBe(1);
+  } finally {
+    await ai.close();
+  }
+});
+
+it('does not send a folder batch again if its only evidence disappears on retry', async () => {
+  const { root, room, records: [record] } = roomAtScale(['Permits/Permit.pdf']);
+  let batches = 0;
+  let turns = 0;
+  let returnedToAgent = '';
+  const svc = new StandInService(({ prompt, system }) => {
+    if (prompt.includes('which is being read a batch at a time')) {
+      if (++batches === 1) {
+        fs.unlinkSync(path.join(room, record.rel));
+        return '';
+      }
+      return '{"text":"The permit was checked.","sources":[]}';
+    }
+    if (!system?.includes('You work in turns')) return '{}';
+    if (++turns === 1) return '{"tool":"folder","folder":"Permits","lookFor":"permit expiry"}';
+    returnedToAgent = prompt;
+    return '{"text":"No permit could be read.","sources":[]}';
+  });
+  (svc as { converse?: unknown }).converse = undefined;
+  const { docs, keeper } = pc(root, 'office', svc);
+  const ai = nodeAi({ docs, keeper, service: svc, repo: memRepo(), turns: 2, retry: { sleep: async () => {} } });
+  try {
+    const result = val(await ai.answer({ dealId: 'd1', message: 'Check the permits', history: [], model: 'standard' }));
+    expect(batches).toBe(1);
+    expect(returnedToAgent).toContain("Permit.pdf left this PC's copy");
+    expect(result.research?.read?.docs ?? 0).toBe(0);
+  } finally {
+    await ai.close();
+  }
+});
+
+it('does not send a draft read again when its evidence disappears during the first attempt', async () => {
+  const { root, room, records: [record] } = roomAtScale();
+  const choose = agentFinds({ d1: [record] }, [[record]]);
+  let attempts = 0;
+  const svc = new StandInService((call) => {
+    if (isAgentAsk(call)) return JSON.stringify(choose(call));
+    if (call.prompt.startsWith('Describe the document') || !call.prompt.includes('Documents:')) return '{}';
+    if (++attempts === 1) {
+      fs.unlinkSync(path.join(room, record.rel));
+      return '';
+    }
+    return '{"status":"found","text":"Stale terms."}';
+  });
+  (svc as { converse?: unknown }).converse = undefined;
+  const { docs, keeper } = pc(root, 'office', svc);
+  const repo = memRepo();
+  await deal(repo);
+  const ai = nodeAi({ docs, keeper, service: svc, repo, retry: { sleep: async () => {} } });
+  try {
+    const result = await ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'What are the terms?' });
+    expect(attempts).toBe(1);
+    expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining(record.name) } });
+  } finally {
+    await ai.close();
+  }
+});
+
+it('does not judge an arrival’s impact on a retry with no arrival left', async () => {
+  const { root, room, records: [earlier, arrival] } = roomAtScale(['Earlier.pdf', 'Arrival.pdf'], 2);
+  keepLines(root, [earlier]);
+  let arrivals = 0;
+  const svc = new StandInService((call) => {
+    const { prompt } = call;
+    if (isAffectsAsk(call)) {
+      if (++arrivals === 1) {
+        fs.unlinkSync(path.join(room, arrival.rel));
+        return '';
+      }
+      return '{"affected":[]}';
+    }
+    if (isAgentAsk(call)) {
+      if (prompt.includes('This is turn 1 of')) return JSON.stringify({ tool: 'read', docs: ['vdr/Earlier.pdf'] });
+      const where = [{ doc: earlier.docId, page: 1, quote: 'Contract 0' }];
+      const items = recordsIn(prompt).filter(({ tag }) => tag === 'c1');
+      return JSON.stringify({ items: items.map(({ tag }) => ({ id: tag, result: 'ok', where })) });
+    }
+    return '{"summary":"The agreement.","keywords":["terms"]}';
+  });
+  (svc as { converse?: unknown }).converse = undefined;
+  const { docs, keeper, shared } = pc(root, 'office', svc);
+  const repo = memRepo();
+  await deal(repo);
+  const checklist = () => ({ broad: [{ id: 'c1', text: 'Confirm the contract terms.' }], product: [], sector: [] });
+  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, checklist, retry: { sleep: async () => {} } });
+  try {
+    val(await ai.firstPass('d1'));
+    await finding(repo, 'f_1', 'Contract terms differ', {
+      sources: [{ docId: earlier.docId, doc: earlier.name, loc: 'p. 1' }],
+    });
+    keepLines(root, [earlier, arrival]);
+    const result = val(await ai.firstPass('d1'));
+    expect(arrivals).toBe(1);
+    expect(result.marked).toEqual([]);
+  } finally {
+    await ai.close();
+  }
+});
+
+it('still uploads the remaining file if a sibling disappears during upload preparation', async () => {
+  const { root, room, records } = roomAtScale(['First.pdf', 'Gone.pdf', 'Last.pdf'], 3);
+  const [first, gone, last] = records;
+  const svc = new StandInService(() => '{}');
+  const upload = svc.upload.bind(svc);
+  svc.upload = async (file) => {
+    const id = await upload(file);
+    if (file.name.endsWith(first.name)) fs.unlinkSync(path.join(room, gone.rel));
+    return id;
+  };
+  const { docs, keeper } = pc(root, 'office', svc);
+  const wanted = await docs.wanted('d1', records.map(({ docId }) => docId), 'model');
+  const loaded = await keeper.ensure(wanted);
+  expect(Object.keys(loaded)).toEqual([first.docId, last.docId]);
+});
+
+it('does not settle a checklist item on a retry with no source left', async () => {
+  const { root, room, records: [record] } = roomAtScale(['Terms.pdf'], 1);
+  let attempts = 0;
+  const cite = { doc: record.docId, page: 1, quote: 'Contract 0' };
+  const svc = new StandInService((call) => {
+    if (isAgentAsk(call)) {
+      if (call.prompt.includes('This is turn 1 of')) return '{"tool":"read","docs":["vdr/Terms.pdf"]}';
+      const items = recordsIn(call.prompt).filter(({ tag }) => tag === 'c1');
+      return JSON.stringify({ items: items.map(({ tag }) => ({ id: tag, result: 'ok', where: [cite] })) });
+    }
+    const items = itemsIn(call);
+    if (!items.length) return '{"summary":"The agreement.","keywords":["terms"]}';
+    if (++attempts === 1) {
+      fs.unlinkSync(path.join(room, record.rel));
+      return '';
+    }
+    return JSON.stringify({ items: items.map(({ tag }) => ({ id: tag, result: 'ok', where: [cite] })) });
+  });
+  (svc as { converse?: unknown }).converse = undefined;
+  const { docs, keeper, shared } = pc(root, 'office', svc);
+  const repo = memRepo();
+  await deal(repo);
+  const checklist = () => ({ broad: [{ id: 'c1', text: 'Confirm the contract.' }], product: [], sector: [] });
+  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, checklist, retry: { sleep: async () => {} } });
+  try {
+    val(await ai.firstPass('d1'));
+    const [item] = val(await ai.checklist('d1'));
+    expect(attempts).toBe(1);
+    expect(item.result).toBe('unsettled');
+    expect(item.why).toContain("Terms.pdf left this PC's copy");
+  } finally {
+    await ai.close();
+  }
+});

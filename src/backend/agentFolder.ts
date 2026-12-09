@@ -3,6 +3,8 @@
  * time on the fast model, a few batches at once, the most important first. The whole folder is read, never part of it
  *, and a large one only once the person has agreed.
  */
+import { sourceKey } from './presentSources';
+import { causeOf } from './aiFailure';
 import { checkPassageCitations, completePassages } from './quoteCheck';
 import { withoutAbsentMarkers } from '../domain/cite';
 import { control } from '../control';
@@ -313,7 +315,7 @@ class FolderPass {
       const read = await withFewerChanges((share) => this.askBatch(reading, share));
       this.keepAttempt(reading);
       if (!read) return finish(reading.step, 'could not be opened');
-      if (!read.reply) return this.notRead(reading, 'the reply on them could not be read', 'could not be read');
+      if (!read.reply) return this.notRead(reading, read.why, 'could not be read');
       await this.accept(reading, read.got, read.reply);
     } catch (e) {
       const code = codeOf(e);
@@ -323,7 +325,7 @@ class FolderPass {
       this.keepAttempt(reading);
       if (code === 'unreachable') throw e;
       if (halves.length) await this.readInHalves(reading, halves);
-      else this.notRead(reading, whyNotRead(code, batch.recs.length), 'could not be read');
+      else this.notRead(reading, `${whyNotRead(code, batch.recs.length)}: ${causeOf(e)}`, 'could not be read');
     }
   }
 
@@ -344,8 +346,8 @@ class FolderPass {
   private async askBatch(reading: BatchReading, share: ChangeShare) {
     const { kit } = this.run;
     delete reading.attempt;
-    const { files, listing, got, listedHandles = [] } = await kit.send(
-      reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc),
+    const { files, preparation, listing, got, listedHandles = [] } = await kit.send(
+      reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc), this.fast,
     );
     reading.attempt = { recs: reading.batch.recs, attached: new Set(got.map(dealDocKey)) };
     if (!got.length) {
@@ -360,13 +362,16 @@ class FolderPass {
     const shown = promptIdsIn(body);
     const listed = [...this.run.handlesInListing(listing), ...listedHandles];
     const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where, shown, [], listed);
-    const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, prompt, unusable };
+    const why: { error?: Error } = {};
+    const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, preparation, prompt, unusable, why };
     const fitted = (reply: Record<string, unknown>) =>
       kit.fit(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], got, true);
     const citations = async (reply: Record<string, unknown>) => checkPassageCitations(reply, await fitted(reply));
     const complete = completePassages(fitted);
     const reply = await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}', citations, complete);
-    return { got, reply };
+    const present = got.filter(({ dealId, rec }) => !preparation?.missing.has(sourceKey(dealId, rec.docId)));
+    reading.attempt.attached = new Set(present.map(dealDocKey));
+    return { got: present, reply, why: why.error?.message ?? 'the reply on them could not be read' };
   }
 
   private startPart(batch: Batch, outcome: BatchOutcome): BatchReading {

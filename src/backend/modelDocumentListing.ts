@@ -6,7 +6,7 @@ import type { Against } from './blacklines';
 import { docHandle } from './recordIds';
 import { visibleFamily } from './familyClues';
 import {
-  familyPresencePart, rememberPreparation, sourceKey, type ListingPart, type PreparedSource,
+  familyPresencePart, prepareSources, sourceKey, type ListingPart, type PreparedSource,
 } from './presentSources';
 
 interface Kinds {
@@ -17,7 +17,7 @@ interface Kinds {
 
 type RetryPath = (doc: DealDoc) => string;
 interface ListingPort {
-  load(dealId: string, docs: DocRecord[]): Promise<Record<string, string>>;
+  load(dealId: string, docs: DocRecord[], model: string): Promise<Record<string, string>>;
   describe(dealId: string, ids: string[]): void;
   records(dealId: string): DocRecord[];
   path(dealId: string): (doc: DocRecord) => string;
@@ -64,12 +64,12 @@ function byDeal(sent: Sent[]): Map<string, Sent[]> {
 }
 
 export function modelDocumentListing(port: ListingPort) {
-  return async (sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: RetryPath) => {
+  return async (sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: RetryPath, model: string) => {
     const out: Listing = { files: [], lines: [], got: [], handles: new Set(), sources: [], parts: [] };
     // The passages this request lists are counted afresh (#1381).
     share.listed = 0;
     for (const [id, mine] of byDeal(sent)) {
-      const ids = await port.load(id, mine.map(({ rec }) => rec));
+      const ids = await port.load(id, mine.map(({ rec }) => rec), model);
       const attached = mine.filter(({ rec }) => ids[rec.docId]);
       if (!attached.length) continue;
       port.describe(id, attached.map(({ rec }) => rec.docId));
@@ -85,8 +85,8 @@ export function modelDocumentListing(port: ListingPort) {
       for (const family of deal.families) listFamily(deal, family, port.room(id), out);
     }
     const listing = out.lines.join('\n');
-    rememberPreparation(out.files, out.sources, listing, out.parts);
-    return { files: out.files, listing, got: out.got, listedHandles: [...out.handles] };
+    const preparation = prepareSources(out.sources, listing, out.parts);
+    return { files: out.files, preparation, listing, got: out.got, listedHandles: [...out.handles] };
   };
 }
 

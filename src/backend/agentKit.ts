@@ -1,3 +1,4 @@
+import type { Preparation } from './presentSources';
 /** What the chat agent (agent.ts) is given: the AI runners it works through, its options and the question. */
 import type { Result } from '../domain/result';
 import type { ModelThread, ResearchStep } from '../ports';
@@ -43,7 +44,8 @@ export interface FittedAnswer {
  */
 export type Unusable = (text: string) => boolean | string | Promise<boolean | string>;
 export type Ask = {
-  kind: string; model: string; system?: string; prompt: string; files?: string[]; unusable?: Unusable;
+  kind: string; model: string; system?: string; prompt: string; files?: string[];
+  preparation?: Preparation; unusable?: Unusable;
   /** where a read that gave no reply puts why, as an error with the model that gave it */
   why?: { error?: Error };
 };
@@ -106,8 +108,10 @@ export interface AgentKit {
    * draft that was not attached, adding its handle when the displayed path is shared (#1685).
    * The listing also names possible clean drafts of ambiguous blacklines by their handles (#1805).
    */
-  send(sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: (doc: DealDoc) => string):
-    Promise<{ files: string[]; listing: string; got: Sent[]; listedHandles?: string[] }>;
+  send(
+    sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: (doc: DealDoc) => string, model: string,
+  ):
+    Promise<{ files: string[]; preparation?: Preparation; listing: string; got: Sent[]; listedHandles?: string[] }>;
   /** keep the citations that can be stood behind, renumbering the markers in the text */
   fit(
     text: string,

@@ -75,7 +75,7 @@ interface SampleSize { percent: number; least: number }
 
 type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
 /** A finding's answer from a look: whether it still stands (null: can't tell), and whether it was marked. */
-interface VerifiedFinding { finding: string; stands: boolean | null; marked: boolean }
+interface VerifiedFinding { finding: string; stands: boolean | null; marked: boolean; reason?: string }
 /** The fields of a check-log line that rounds read. The line type in ai.ts has these and more. */
 export interface RLine {
   n?: number;

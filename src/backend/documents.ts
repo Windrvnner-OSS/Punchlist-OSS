@@ -1,6 +1,6 @@
 import type { IndexProgress } from '../ports/indexProgress';
 import { documentState } from './documentState';
-import { allSighted, confirmDocumentPresence, hasLocalSighting, recordDepartures } from './presence';
+import { allSighted, confirmDocumentPresence, hasLocalSighting, MissingSourceRead, recordDepartures } from './presence';
 import { deferChangingFile, deferredFiles } from './settleFiles';
 import { stableHash } from './stableHash';
 import { statKey, type FileStat } from './statKey';
@@ -339,15 +339,21 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
   }
   const atOnce = Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
+  function checkConverter(doc: { name: string; via?: string }): void {
+    if (!paged(doc.name) || PDF.test(doc.name) || doc.via === undefined || !o.convert) return;
+    if (doc.via !== o.convert.id) {
+      throw new Error(
+        `${doc.name} was indexed with a different converter (${doc.via}) than this PC has (${o.convert.id})`,
+      );
+    }
+  }
+
   async function asPdf(
     d: { docId: string; name: string; via?: string }, at: string, info?: ConvertInfo, retained = false,
   ): Promise<string> {
     if (PDF.test(d.name)) return at;
     if (!o.convert || !o.workPath) throw new Error('no converter');
-    // Pages must use the converter that indexed the document.
-    if (d.via !== undefined && d.via !== o.convert.id) {
-      throw new Error(`${d.name} was indexed with a different converter (${d.via}) than this PC has (${o.convert.id})`);
-    }
+    checkConverter(d);
     const convert = o.convert;
     const make = (directory: string) => convert(at, directory, `${d.docId}.pdf`, info, d.name);
     return convertDocumentPdf(d, o.workPath, make, retained, info);
@@ -764,6 +770,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     saveHashes(true); return null;
   }
   function confirmPresent(dealId: string, docIds: readonly string[]) {
+    return checkLocations(dealId, docIds);
+  }
+
+  function checkLocations(
+    dealId: string, docIds: readonly string[], located?: Map<string, string>, update = false,
+  ) {
     const journal = both(dealId);
     const walks = new Map<string, Promise<Listed[]>>();
     const inDeal = onDealPlaces(dealId);
@@ -772,21 +784,29 @@ export function nodeDocuments(o: DocumentsOptions) {
       const [first, ...copies] = [doc, ...(doc.copies ?? [])].filter(inDeal);
       if (!first) return null;
       const retained = { ...doc, ...first, copies };
-      if (!hasLocalSighting(journal, doc.docId, o.installId)) return matchingSharedCopy(dealId, retained);
-      return locate(dealId, retained, false, walks);
+      const at = hasLocalSighting(journal, doc.docId, o.installId)
+        ? await locate(dealId, retained, update, walks) : matchingSharedCopy(dealId, retained);
+      if (at) located?.set(doc.docId, at);
+      return at;
     });
   }
-  /** what the store keeper needs to upload these documents, each as the PDF it is shown as; a document whose file cannot be found is left out */
-  async function wanted(dealId: string, docIds: string[]): Promise<WantedDoc[]> {
+  /** A direct request lists usable files now. Model requests defer the disk check to upload or dispatch. */
+  async function wanted(dealId: string, docIds: string[], mode?: 'model' | 'plan'): Promise<WantedDoc[]> {
     const available = records(dealId);
     const out: WantedDoc[] = [];
+    const paths = new Map<string, string>();
     const walks = new Map<string, Promise<Listed[]>>();
-    const confirm = (ids: readonly string[]) => confirmPresent(dealId, ids);
+    const confirm = (ids: readonly string[]) => checkLocations(dealId, ids, paths, true);
     for (const id of docIds) {
       const doc = available.get(id);
       if (!doc) continue;
-      const at = await locate(dealId, doc, true, walks);
-      if (at) out.push({ ...wantedAt(dealId, doc, at), confirm });
+      if (!mode) {
+        const at = await locate(dealId, doc, true, walks);
+        if (!at) continue;
+        paths.set(id, at);
+      }
+      const source = wantedAt(dealId, doc, () => paths.get(id));
+      out.push({ ...source, confirm, ...(mode === 'model' ? { confirmAtDispatch: true } : {}) });
     }
     return out;
   }
@@ -810,8 +830,23 @@ export function nodeDocuments(o: DocumentsOptions) {
     say(dealId, { docId, failedSend: { error: outcome.error, service: control.models.service } });
   }
 
-  async function verifiedBytes(doc: DocRecord, at: string): Promise<Buffer> {
-    const bytes = await readIndexedBytes(at, doc);
+  function missingLocalRead(name: string, error: unknown): MissingSourceRead {
+    return new MissingSourceRead(name, chained('Reading indexed bytes', error));
+  }
+
+  async function readSourceBytes(at: string, doc: DocRecord, upload: boolean) {
+    try {
+      return await readIndexedBytes(at, doc);
+    } catch (error) {
+      if (upload && ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+        throw missingLocalRead(doc.name, error);
+      }
+      throw error;
+    }
+  }
+
+  async function verifiedBytes(doc: DocRecord, at: string, upload = false): Promise<Buffer> {
+    const bytes = await readSourceBytes(at, doc, upload);
     if (bytes.ok) return bytes.value;
     prints.forget(at);
     saveHashes(true);
@@ -819,8 +854,10 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   /** Converters receive a snapshot of exactly the bytes that match the indexed id (#1766). */
-  async function withVerifiedFile<T>(doc: DocRecord, at: string, read: (file: string) => Promise<T>): Promise<T> {
-    const snapshot = await stageVerifiedBytes(os.tmpdir(), at, await verifiedBytes(doc, at));
+  async function withVerifiedFile<T>(
+    doc: DocRecord, at: string, read: (file: string) => Promise<T>, upload = false,
+  ): Promise<T> {
+    const snapshot = await stageVerifiedBytes(os.tmpdir(), at, await verifiedBytes(doc, at, upload));
     try {
       return await read(snapshot.staged);
     } finally {
@@ -828,20 +865,23 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
   }
 
-  function wantedAt(dealId: string, doc: DocRecord, at: string): WantedDoc {
+  function wantedAt(dealId: string, doc: DocRecord, location: () => string | undefined): WantedDoc {
     const { docId, name } = doc;
     return {
       docId, name: paged(name) ? pdfName(name) : name,
+      check: () => checkConverter(doc),
       sent: (outcome) => noteSend(dealId, docId, outcome),
       async read() {
-        if (!paged(name) || PDF.test(name)) return verifiedBytes(doc, at);
+        const at = location();
+        if (!at) throw new MissingSourceRead(name);
+        if (!paged(name) || PDF.test(name)) return verifiedBytes(doc, at, true);
         return withVerifiedFile(doc, at, async (file) => {
           try {
             return fs.readFileSync(await pdfOf(dealId, doc, file));
           } finally {
             discard(docId);
           }
-        });
+        }, true);
       },
     };
   }
@@ -1595,7 +1635,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (reuse.length) return await loadAttachment(reuse, name);
       const properties = await fileProperties(name, () => bytes);
       const record = { ...doc, ...fileReadingFields({ ...read, properties }) };
-      const loaded = await loadAttachment([wantedAt(dealId, record, staged)], name);
+      const loaded = await loadAttachment([wantedAt(dealId, record, () => staged)], name);
       if (!loaded.ok) return loaded;
       fs.renameSync(staged, at);
       try {

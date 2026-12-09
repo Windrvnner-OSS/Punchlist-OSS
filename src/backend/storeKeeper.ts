@@ -14,7 +14,8 @@ import type { ModelService } from './service';
 import type { Folder } from './logRepository';
 import { control } from '../control';
 import { noted } from '../ports/errorNotes';
-import type { PresenceCheck } from './presence';
+import { confirmSourceGroups } from './presentSources';
+import { MissingSourceRead, type PresenceCheck } from './presence';
 import { whenSettled } from '../domain/errors';
 
 const DEFAULT_LIMIT = control.limits.storedFiles;
@@ -30,6 +31,9 @@ export type SendOutcome = { ok: true; reused?: true } | { ok: false; error: stri
 type ConfirmWanted = (ids: readonly string[]) => Promise<PresenceCheck>;
 export interface WantedDoc {
   confirm?: ConfirmWanted;
+  /** Cached ids are checked at model dispatch. New uploads still need a verified local file. */
+  confirmAtDispatch?: true;
+  check?: () => void;
   docId: string;
   name: string;
   read: () => Uint8Array | Promise<Uint8Array>;
@@ -50,21 +54,11 @@ const rejected = (e: unknown) => {
 };
 
 /** One presence pass per deal, inside the store queue, before trusting any provider copy. */
-async function presentWanted(docs: WantedDoc[]): Promise<WantedDoc[]> {
-  const groups = new Map<ConfirmWanted, string[]>();
-  for (const doc of docs) {
-    if (!doc.confirm) continue;
-    const ids = groups.get(doc.confirm) ?? [];
-    ids.push(doc.docId);
-    groups.set(doc.confirm, ids);
-  }
-  const present = new Map<ConfirmWanted, Set<string>>();
-  for (const [confirm, ids] of groups) {
-    const checked = await confirm(ids);
-    present.set(confirm, new Set(checked.present));
-    for (const missing of checked.missing) noted(new Error(missing.reason), 'preparing the model store');
-  }
-  return docs.filter((doc) => !doc.confirm || present.get(doc.confirm)?.has(doc.docId));
+function presentWanted(docs: WantedDoc[], check: (doc: WantedDoc) => boolean): Promise<WantedDoc[]> {
+  return confirmSourceGroups(
+    docs, (doc) => check(doc) ? doc.confirm : undefined, (doc) => doc.docId,
+    (confirm, ids) => confirm(ids), (_doc, reason) => noted(new Error(reason), 'preparing the model store'),
+  );
 }
 
 type HandleUploadFailure = (doc: WantedDoc, error: unknown) => void;
@@ -154,6 +148,10 @@ export class StoreKeeper {
         this.kept.set(d.docId, { fileId, usedAt: this.clock() });
         this.save();
       } catch (error) {
+        if (error instanceof MissingSourceRead) {
+          noted(error, 'reading a document for the model store');
+          continue;
+        }
         if (!onFailure) throw error;
         onFailure(d, error);
       }
@@ -166,8 +164,10 @@ export class StoreKeeper {
    */
   ensure(docs: WantedDoc[], onFailure?: HandleUploadFailure): Promise<Record<string, string>> {
     return this.serial(async () => {
+      for (const doc of docs) doc.check?.();
       if (Date.now() - this.lookedAt >= this.recheckMs) await this.look();
-      const present = await presentWanted(docs);
+      const present = await presentWanted(docs, (doc) => !doc.confirmAtDispatch || !this.kept.has(doc.docId));
+      const checkedForUpload = new Set(present.filter((doc) => !this.kept.has(doc.docId)).map((doc) => doc.docId));
       const want = new Map(present.map((d) => [d.docId, d]));
       const keep = new Set(want.keys());
       const short = () => [...want.values()].filter((d) => !this.kept.has(d.docId));
@@ -176,7 +176,7 @@ export class StoreKeeper {
         if (want.size > this.limit) throw new Error(`These ${want.size} documents cannot all be loaded at once: the store holds ${this.limit}.`);
         await this.free(short().length, keep);
       }
-      const pending = short();
+      const pending = await presentWanted(short(), (doc) => !checkedForUpload.has(doc.docId));
       const uploaded = await this.uploadAll(pending, onFailure);
       return this.recordUses(await this.readyToUse(want, uploaded, pending.length > 0), uploaded);
     });
@@ -188,7 +188,7 @@ export class StoreKeeper {
     const docs = [...wanted.values()];
     if (!waited) return docs;
     const cached = docs.filter(({ docId }) => !uploaded.has(docId) && this.kept.has(docId));
-    const present = new Set((await presentWanted(cached)).map(({ docId }) => docId));
+    const present = new Set((await presentWanted(cached, (doc) => !doc.confirmAtDispatch)).map(({ docId }) => docId));
     return docs.filter(({ docId }) => uploaded.has(docId) || present.has(docId));
   }
 

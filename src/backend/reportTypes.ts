@@ -2,7 +2,7 @@
  * The shapes the third-party reports sweep works with (reports.ts): the lines it writes to a deal's check log, the
  * findings it compares a report with, and the kit of services the backend gives it.
  */
-import type { familyPresencePart } from './presentSources';
+import type { familyPresencePart, Preparation } from './presentSources';
 import type { DocRecord } from './documents';
 import type { Sent, Cited, FittedAnswer, Unusable } from './agentKit';
 import type { Source } from '../domain/model';
@@ -88,6 +88,7 @@ interface AskInput {
   model: string;
   prompt: string;
   files?: string[];
+  preparation?: Preparation;
   system?: string;
   split?: boolean;
   unusable?: Unusable;
@@ -96,6 +97,7 @@ interface AskInput {
 /** a document put in the service's store: its file id, listing line and what was sent */
 export interface SentDoc {
   files: string[];
+  preparation?: Preparation;
   listing: string;
   sent: Sent[];
   listedHandles: string[];
@@ -139,7 +141,7 @@ export interface ReportKit {
    * put a document in the service's store, listed for a prompt with its tracked changes as `share` leaves them
    * (#1381); null when it cannot be sent from this PC
    */
-  send: (rec: DocRecord, share: ChangeShare) => Promise<SentDoc | null>;
+  send: (rec: DocRecord, share: ChangeShare, model: string) => Promise<SentDoc | null>;
   /** keep the citations that name the document sent and a page it has, and renumber the markers to match */
   fit: (text: string, cited: Cited[] | undefined, sent: Sent[]) => Promise<FittedAnswer>;
   workstreams: readonly string[];

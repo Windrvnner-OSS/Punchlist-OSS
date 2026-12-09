@@ -10,29 +10,39 @@ export type ConfirmPresent = (dealId: string, docIds: readonly string[]) => Prom
 export type SourceRef = { dealId: string; rec: { docId: string } };
 type Missing = (doc: SourceRef, reason: string) => void;
 
+/** Share one confirmation per scope, retaining the input order and any repeated references. */
+export async function confirmSourceGroups<T, Group>(
+  docs: readonly T[], scope: (doc: T) => Group | undefined, idOf: (doc: T) => string,
+  confirm: (group: Group, ids: readonly string[]) => Promise<PresenceCheck>,
+  missing: (doc: T, reason: string) => void,
+): Promise<T[]> {
+  const groups = new Map<Group, Map<string, T>>();
+  for (const doc of docs) {
+    const key = scope(doc);
+    if (key === undefined) continue;
+    const group = groups.get(key) ?? new Map<string, T>();
+    group.set(idOf(doc), doc);
+    groups.set(key, group);
+  }
+  const present = new Map<Group, Set<string>>();
+  for (const [key, group] of groups) {
+    const checked = await confirm(key, [...group.keys()]);
+    present.set(key, new Set(checked.present));
+    for (const { docId, reason } of checked.missing) {
+      const doc = group.get(docId);
+      if (doc !== undefined) missing(doc, reason);
+    }
+  }
+  return docs.filter((doc) => {
+    const key = scope(doc);
+    return key === undefined || present.get(key)?.has(idOf(doc));
+  });
+}
+
 export async function presentSources<T extends SourceRef>(
   confirm: ConfirmPresent | undefined, docs: readonly T[], missing: Missing,
 ): Promise<T[]> {
-  if (!confirm) return [...docs];
-  const groups = new Map<string, Map<string, T>>();
-  for (const doc of docs) {
-    const group = groups.get(doc.dealId) ?? new Map<string, T>();
-    group.set(doc.rec.docId, doc);
-    groups.set(doc.dealId, group);
-  }
-  const present = new Set<T>();
-  for (const [dealId, group] of groups) {
-    const checked = await confirm(dealId, [...group.keys()]);
-    for (const id of checked.present) {
-      const doc = group.get(id);
-      if (doc) present.add(doc);
-    }
-    for (const { docId, reason } of checked.missing) {
-      const doc = group.get(docId);
-      if (doc) missing(doc, reason);
-    }
-  }
-  return docs.filter((doc) => present.has(groups.get(doc.dealId)!.get(doc.rec.docId)!));
+  return confirm ? confirmSourceGroups(docs, (doc) => doc.dealId, (doc) => doc.rec.docId, confirm, missing) : [...docs];
 }
 
 export interface PreparedSource extends SourceRef {
@@ -44,37 +54,25 @@ export type ListingPart = {
   text: string;
   project: (missing: ReadonlySet<string>) => string;
 };
-type Prepared = {
+export type Preparation = {
   sources: PreparedSource[];
   listing: string;
   parts: ListingPart[];
   missing: Map<string, string>;
 };
 export const sourceKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
-const preparations = new WeakMap<string[], Prepared>();
+/** Preserve deal identity independently of the provider file array. */
+export function prepareSources(
+  sources: PreparedSource[], listing = '', parts: ListingPart[] = [],
+): Preparation {
+  return { sources, listing, parts, missing: new Map() };
+}
 
-/** Preserve deal identity even if the same provider file is used by two deals. */
-export function rememberPreparation(
-  files: string[], sources: PreparedSource[], listing = '', parts: ListingPart[] = [],
+export function extendPreparation(
+  preparation: Preparation, sources: PreparedSource[], parts: ListingPart[],
 ): void {
-  preparations.set(files, { sources, listing, parts, missing: new Map() });
-}
-
-export function carryPreparation(from: string[], to: string[]): string[] {
-  const prepared = preparations.get(from);
-  if (prepared) preparations.set(to, prepared);
-  return to;
-}
-
-export function missingFromPreparation(files: string[]): ReadonlyMap<string, string> {
-  return preparations.get(files)?.missing ?? new Map();
-}
-
-export function extendPreparation(files: string[], sources: PreparedSource[], parts: ListingPart[]): void {
-  const previous = preparations.get(files);
-  rememberPreparation(
-    files, [...(previous?.sources ?? []), ...sources], previous?.listing, [...(previous?.parts ?? []), ...parts],
-  );
+  preparation.sources = [...preparation.sources, ...sources];
+  preparation.parts = [...preparation.parts, ...parts];
 }
 
 export function familyPresencePart(
@@ -107,6 +105,7 @@ export function documentListingPart(dealId: string, docId: string, text: string)
 interface PreparedInput {
   prompt: string;
   files?: string[];
+  preparation?: Preparation;
   conversation?: string;
   results?: { id: string; text: string }[];
   kind?: string;
@@ -115,7 +114,7 @@ interface PreparedInput {
 export async function confirmPrepared<T extends PreparedInput>(
   input: T, confirm: ConfirmPresent | undefined, missing: Missing, alreadyMissing?: ReadonlySet<string>,
 ): Promise<T> {
-  const prepared = input.files && preparations.get(input.files);
+  const prepared = input.preparation;
   if (!prepared || !confirm) return input;
   const gone = new Set<string>();
   prepared.missing.clear();
@@ -125,10 +124,14 @@ export async function confirmPrepared<T extends PreparedInput>(
     missing(doc, reason);
   });
   if (!gone.size) return input;
-  if (input.conversation && [...gone].some((key) => !alreadyMissing?.has(key))) {
-    throw Object.assign(new Error([...prepared.missing.values()].join(' ')), { code: SOURCE_GONE });
+  const allGone = !surviving.length
+    || (prepared.sources.some(({ file }) => file !== undefined) && surviving.every(({ file }) => file === undefined));
+  if (allGone || (input.conversation && [...gone].some((key) => !alreadyMissing?.has(key)))) {
+    const reason = [...new Set(prepared.missing.values())].join(' ');
+    throw Object.assign(new Error(`Could not be checked: ${reason}`), {
+      code: SOURCE_GONE, retryable: false, allGone,
+    });
   }
-  if (input.kind === 'describe') throw new Error([...prepared.missing.values()].join(' '));
   const left = new Set(surviving.map(({ file }) => file));
   const goneFiles = new Set(prepared.sources
     .filter(({ dealId, rec }) => gone.has(sourceKey(dealId, rec.docId))).map(({ file }) => file));
@@ -136,13 +139,13 @@ export async function confirmPrepared<T extends PreparedInput>(
   let listing = prepared.listing;
   for (const source of prepared.sources) {
     if (source.listing && gone.has(sourceKey(source.dealId, source.rec.docId))) {
-      listing = listing.replace(source.listing, '');
+      listing = listing.replace(source.listing, () => '');
     }
   }
   const project = (text: string) => {
-    let shown = prepared.listing ? text.replace(prepared.listing, listing) : text;
+    let shown = prepared.listing ? text.replace(prepared.listing, () => listing) : text;
     for (const part of prepared.parts) {
-      if (shown.includes(part.text)) shown = shown.replaceAll(part.text, part.project(gone));
+      if (shown.includes(part.text)) shown = shown.replaceAll(part.text, () => part.project(gone));
     }
     return shown;
   };

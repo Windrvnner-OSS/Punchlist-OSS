@@ -235,6 +235,12 @@ export function documentJournal({ shared, local, installId, clock }: JournalOpti
     return scopes;
   }
 
+  function gatherScopeDepartures(journal: Journal, ids: readonly string[], gone: Set<string>, standing: Set<string>) {
+    for (const id of ids) {
+      if (journal.docs.has(id)) (isGone(journal.sight, id) ? gone : standing).add(id);
+    }
+  }
+
   /** Store ids are content ids and can be shared by multiple deals or Home attachments. */
   function goneFromEveryScope(ids: readonly string[]): Set<string> {
     const scopes = knownDocumentScopes();
@@ -242,12 +248,7 @@ export function documentJournal({ shared, local, installId, clock }: JournalOpti
     const gone = new Set<string>();
     const standing = new Set<string>();
     for (const scope of scopes) {
-      const journal = read(scope);
-      for (const id of ids) {
-        if (!journal.docs.has(id)) continue;
-        if (isGone(journal.sight, id)) gone.add(id);
-        else standing.add(id);
-      }
+      gatherScopeDepartures(read(scope), ids, gone, standing);
     }
     for (const id of standing) gone.delete(id);
     return gone;

@@ -4,7 +4,7 @@
  * a new conversation, with the transcript attached, when it is full, gone or refused as too long; and it steps down to
  * a plainer way of calling tools when the model refuses one.
  */
-import { carryPreparation, missingFromPreparation, SOURCE_GONE } from './presentSources';
+import { SOURCE_GONE, type Preparation } from './presentSources';
 import type { ModelThread } from '../ports';
 import { noted } from '../ports/errorNotes';
 import { curable } from './retry';
@@ -22,6 +22,7 @@ export interface Turn {
   full(history: boolean): string;
   /** the documents attached to the main session, as the store has them, and as listed for its prompt */
   files: string[];
+  preparation: Preparation;
   listing: string;
   /** the turn's number, and whether it is the last */
   turnLine: string;
@@ -53,7 +54,7 @@ export async function askTurn(
   const why: { error?: Error } = {};
   const ask = {
     kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files: turn.files,
-    unusable: turn.unusable, why,
+    preparation: turn.preparation, unusable: turn.unusable, why,
   };
   const reply = await kit.askJson(ask, turn.keys, turn.shape);
   conversation.unreadWhy = reply ? undefined : why.error;
@@ -128,7 +129,7 @@ export class KeptConversation {
       if (fresh) this.listed.clear();
       for (const doc of this.run.shown()) this.listed.add(doc);
       this.attached = now;
-      this.alreadyMissing = new Set(missingFromPreparation(message.files).keys());
+      this.alreadyMissing = new Set(turn.preparation.missing.keys());
       this.calls = talked.calls ?? [];
       this.unreadWhy = talked.reply ? undefined : talked.unread;
       return talked.reply;
@@ -148,6 +149,7 @@ export class KeptConversation {
       ...where,
       prompt: message.prompt,
       files: message.files,
+      preparation: turn.preparation,
       alreadyMissing: this.alreadyMissing,
       ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
       ...(message.results ? { results: message.results } : {}),
@@ -205,7 +207,7 @@ export class KeptConversation {
     const rest = this.newSince(turn, now);
     const body = fresh ? turn.full(true) : this.told < 0 ? turn.full(false) : asResult ? rest : `${found}\n\n${rest}`;
     const documents = fresh || now !== this.attached ? turn.files : [];
-    const files = carryPreparation(turn.files, [...documents, ...(fresh && this.transcript ? [this.transcript] : [])]);
+    const files = [...documents, ...(fresh && this.transcript ? [this.transcript] : [])];
     const prompt = fresh && this.transcript ? `The final attachment is the earlier conversation.\n\n${body}` : body;
     return { prompt, files, ...(results ? { results } : {}) };
   }
@@ -232,7 +234,12 @@ export class KeptConversation {
     const { kit, question } = this.run;
     const code = codeOf(error);
     if (code === SOURCE_GONE) {
-      this.alreadyMissing = new Set(missingFromPreparation(turn.files).keys());
+      this.alreadyMissing = new Set(turn.preparation.missing.keys());
+      if ((error as { allGone?: boolean }).allGone) {
+        this.forget();
+        this.unreadWhy = error as Error;
+        return null;
+      }
       this.forget();
       return this.ask(turn, tried);
     }

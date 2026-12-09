@@ -595,9 +595,14 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
     place. A later sighting restores the place, including when the other PC's listing is unchanged.
   - Selection and ranking use standing local sightings without removing search entries. An attachment needs no
     local sighting and counts as present when this PC can read its matching shared copy.
-  - Model dispatch, retries and corrections, uploaded-copy reuse, and new citations use `confirmPresent` at the
-    point of use. The check shares a folder walk across selected files and skips only the unavailable source.
-    Quote reads locate the file before using cached text. Conversion reads a snapshot of the verified bytes.
+  - An explicit preparation token carries deal and source identities, even when file IDs are copied or a
+    correction reuses a conversation. Each dispatch attempt and citation acceptance checks live sources
+    through `confirmPresent`, sharing a folder walk across selected files in the same scope.
+  - Cached file IDs are checked at model dispatch. A new upload first resolves and reads the verified local
+    file. Missing sources are named, and an attempt with no remaining document evidence is not sent.
+    Provider failures retain their original error and are not treated as missing files.
+  - Quote reads locate the file before using cached text. Conversion reads a snapshot of the verified bytes.
+    A risk group remains without a write-up if none of its placed citations survive.
   - Provider store upkeep removes known copies whose shared journals no longer record a standing sighting in any
     scope.
   - `docs` and `status --deal` use the document read state independently of the latest check.
