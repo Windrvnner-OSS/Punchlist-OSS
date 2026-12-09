@@ -48,6 +48,25 @@ function room() {
   };
 }
 
+it('lists a link filed after the ids were first read, in filing order', () => {
+  const combined = new Combined();
+  combined.add(linkFiling(1, 'first', 2));
+  expect(combined.familyLinkIds(dealId)).toEqual(['first']);
+  combined.add(linkFiling(2, 'later', 5));
+  expect(combined.familyLinkIds(dealId)).toEqual(['first', 'later']);
+  combined.add(linkFiling(3, 'sooner', 1));
+  expect(combined.familyLinkIds(dealId)).toEqual(['sooner', 'first', 'later']);
+});
+
+it('keeps the live-only grouping when a tree with gone drafts is built in between', () => {
+  const input = room();
+  const search = searchMemo();
+  const live = search.groupedFamilies(dealId, input.records, input.links);
+  const gone = [doc('old', 'SPA v0.pdf')];
+  expect(search.groupedFamilies(dealId, input.records, input.links, gone)).not.toBe(live);
+  expect(search.groupedFamilies(dealId, input.records, input.links)).toBe(live);
+});
+
 it('shares frozen live grouping with the tree and filters closed folders on each build', () => {
   const input = room();
   const search = searchMemo();
