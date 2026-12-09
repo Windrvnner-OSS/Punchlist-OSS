@@ -25,7 +25,6 @@ import { memRepo } from '../adapters/memRepo';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { nodeSession, initialsOf } from '../../src/backend/session';
 import { control } from '../../src/control';
-
 const opened = vi.hoisted(() => ({ openPdfsKept: 20 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
@@ -38,6 +37,10 @@ import {
   tmp, put, bytesOf, idOf, clock, later, pdf, FA, SHA, EYR, NOTES, MODEL_SHEETS, MODEL, room, standInConverter, pc,
   folder, val, keepLines,
 } from './docsKit';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 /**
  * The model's most-used words: "line" in every row, then its numbers (#1147), "5" from every half figure such as "1.5";
@@ -989,36 +992,46 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     fs.rmSync(path.join(vdr, '01 Legal/Credit Agreement.pdf')); fs.rmSync(path.join(vdr, '01 Legal/CA final.pdf')); await indexAll(a, vdr); await indexAll(b, vdr);   // each PC says what its own copy of the folder holds
     const left = a.docs.records('d1').find((r) => r.docId === idOf(FA))!; expect(left.rel).toBe('07 Archive/Credit Agreement (copy).pdf'); expect(left.copies).toBeUndefined();   // the copy in the archive keeps it present, and is now where it is
     fs.rmSync(path.join(vdr, '07 Archive/Credit Agreement (copy).pdf')); await indexAll(a, vdr);
-    expect(a.docs.records('d1').some((r) => r.docId === idOf(FA))).toBe(true);                            // the archive holds no file now, which reads as not on this PC rather than emptied: the other PC has not said its copy has gone
+    expect(a.docs.records('d1').some((r) => r.docId === idOf(FA))).toBe(false);
     await indexAll(b, vdr);
     expect(a.docs.records('d1').some((r) => r.docId === idOf(FA))).toBe(false);                            // gone once no copy is left
   });
 
-  it('at deal scale, a document deleted or replaced on the share leaves the deal when another PC reads the folder, though the PC that first read it is no longer used; a part of the folder takes nothing away', async () => {
-    const root = tmp(); const vdr = path.join(root, 'vdr'); const N = 2000; const rel = (i: number) => `${String(1 + (i % 12)).padStart(2, '0')} Section/Document ${String(i).padStart(4, '0')}.pdf`;
-    const body = (i: number) => pdf(`document ${i}`); for (let i = 0; i < N; i++) put(vdr, rel(i), body(i));
-    const office = pc(root, 'office'); await indexAll(office, vdr); expect(office.docs.records('d1').length).toBe(N);
-    // on the share, a new version is saved over one document and another is deleted; the first PC is not used again
-    const NEW = pdf('document 50, amended', 2); fs.writeFileSync(path.join(vdr, rel(50)), NEW); fs.rmSync(path.join(vdr, rel(51)));
-    const laptop = pc(root, 'laptop'); later(29); await indexAll(laptop, vdr); expect(laptop.docs.records('d1').length).toBe(N + 1);   // within timings.folderIdle the office is taken as in use, and speaks for itself
-    later(2); await indexAll(laptop, vdr);                                                                                       // past it, the office is no longer used
-    expect(laptop.docs.records('d1').length).toBe(N);                                       // a new version at the place proves the old one left: it goes now; a missing file waits a day, in case the copy is still coming
-    later(1.5); await indexAll(laptop, vdr);                                                // still not there a day later: it goes
-    for (const x of [laptop, pc(root, 'home')]) {
-      const recs = x.docs.records('d1'); expect(recs.length).toBe(N - 1);                                                     // the changed document counts once, and the deleted one not at all
-      expect(recs.filter((r) => r.rel === rel(50)).map((r) => r.docId)).toEqual([idOf(NEW)]); expect(recs.some((r) => r.docId === idOf(body(51)))).toBe(false);
+  it('re-sights 2,000 unchanged files after a peer retracts their places', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    const partial = path.join(root, 'partial');
+    const ids: string[] = [];
+    for (let index = 0; index < 2_000; index++) {
+      const bytes = pdf(`Document ${index}`);
+      put(vdr, `Section/Document ${index}.pdf`, bytes);
+      ids.push(idOf(bytes));
     }
-    // a PC whose copy holds only a quarter of the folder takes nothing away from the others
-    const part = path.join(root, 'partial'); for (let i = 100; i < 100 + N / 4; i++) put(part, rel(i), body(i));
-    const desk = pc(root, 'desk'); val(await desk.docs.mapFolder('d1', vdr, part, true)); await indexAll(desk, vdr);
-    expect(laptop.docs.records('d1').length).toBe(N - 1);
-    // a copy with every section but one: the missing section is not on that PC, not deleted, so nothing in it goes
-    const most = path.join(root, 'most'); for (let i = 0; i < N; i++) if (!rel(i).startsWith('12 ') && i !== 51) put(most, rel(i), i === 50 ? NEW : body(i));
-    const tablet = pc(root, 'tablet'); val(await tablet.docs.mapFolder('d1', vdr, most, true)); await indexAll(tablet, vdr);
-    expect(laptop.docs.records('d1').length).toBe(N - 1);
-    // a document put back is back once a PC reads the folder again
-    put(vdr, rel(51), body(51)); await indexAll(laptop, vdr); expect(laptop.docs.records('d1').length).toBe(N);
-  }, 240000);
+    put(vdr, 'Anchor.pdf', pdf('Anchor'));
+    fs.cpSync(vdr, partial, { recursive: true });
+    const office = pc(root, 'office');
+    const home = pc(root, 'home');
+    await indexAll(office, vdr);
+    val(await home.docs.mapFolder('d1', vdr, partial, true));
+    await indexAll(home, vdr);
+    fs.rmSync(path.join(partial, 'Section'), { recursive: true });
+    await indexAll(home, vdr);
+    expect(office.docs.records('d1')).toHaveLength(1);
+    expect(await office.docs.usableHere!('d1', ids[0])).toBe(false);
+    expect(val(await office.docs.freshen!('d1'))).toBe('running');
+    await office.docs.settled('d1');
+    expect(office.docs.records('d1')).toHaveLength(2_001);
+    expect(await home.docs.usableHere!('d1', ids[0])).toBe(false);
+    fs.rmSync(path.join(vdr, 'Section', 'Document 0.pdf'));
+    expect(await office.docs.usableHere!('d1', ids[0])).toBe(false);
+    expect(await office.docs.usableHere!('d1', ids[1])).toBe(true);
+    expect(await office.docs.confirmPresent!('d1', ids)).toEqual({
+      present: ids.slice(1),
+      missing: [{ docId: ids[0], reason: expect.stringContaining('Document 0.pdf') }],
+    });
+    await indexAll(home, vdr);
+    expect(office.docs.records('d1')).toHaveLength(2_001);
+  }, 240_000);
 
   it('at deal scale, a folder inside the data room that this person may not open is left out and named, and the rest is indexed; nothing in it leaves the deal, and it is read once it opens', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const N = 2000; const rel = (i: number) => `${String(1 + (i % 12)).padStart(2, '0')} Section/Document ${String(i).padStart(4, '0')}.pdf`;
@@ -1085,7 +1098,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     } finally { opened(); }
   }, 240000);
 
-  it('a PC whose copy is still arriving takes nothing away from a PC no longer used: a missing file goes only if it is still missing a day later', async () => {
+  it('a partial copy never retracts a file it has not seen', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const N = 2000; const rel = (i: number) => `${String(1 + (i % 12)).padStart(2, '0')} Section/Document ${String(i).padStart(4, '0')}.pdf`;
     for (let i = 0; i < N; i++) put(vdr, rel(i), pdf(`document ${i}`));
     const office = pc(root, 'office'); await indexAll(office, vdr); later(31);                  // and is not used again
@@ -1112,21 +1125,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(laptop.docs.records('d1').some((r) => r.docId === idOf(NEW))).toBe(true);
   }, 240000);
 
-  it('another PC speaks for every PC only when its copy holds at least limits.sameFolder of the folder unchanged', async () => {
-    expect(control.limits.sameFolder).toBe(70);
-    const root = tmp(); const vdr = path.join(root, 'vdr'); const body = (i: number) => pdf(`paper ${i}`); for (let i = 0; i < 10; i++) put(vdr, `Paper ${i}.pdf`, body(i));
-    const office = pc(root, 'office'); await indexAll(office, vdr); later(31);                  // and is not used again
-    // a copy with 6 of the 10: a part of the folder, which takes nothing away
-    const six = path.join(root, 'six'); for (let i = 0; i < 6; i++) put(six, `Paper ${i}.pdf`, body(i));
-    const b = pc(root, 'six'); val(await b.docs.mapFolder('d1', vdr, six, true)); await indexAll(b, vdr); expect(office.docs.records('d1').length).toBe(10);
-    // a copy with 7 of the 10: the folder, with three gone
-    const seven = path.join(root, 'seven'); for (let i = 0; i < 7; i++) put(seven, `Paper ${i}.pdf`, body(i));
-    const c = pc(root, 'seven'); val(await c.docs.mapFolder('d1', vdr, seven, true)); await indexAll(c, vdr); expect(office.docs.records('d1').length).toBe(10);
-    later(1.5); await indexAll(c, vdr);                                                         // still not there a day later
-    expect(office.docs.records('d1').map((r) => r.name).sort()).toEqual(Array.from({ length: 7 }, (_, i) => `Paper ${i}.pdf`));
-  });
-
-  it('two PCs in use whose copies each hold a file the other lacks never take it from each other, and add at most a line a day each; a PC no longer used is spoken for after timings.folderIdle', async () => {
+  it('two PCs whose copies differ do not retract files they never saw over ten reads', async () => {
     expect(control.timings.folderIdle).toBe(30 * 24 * 60 * 60 * 1000);
     const root = tmp(); const vdr = path.join(root, 'vdr'); const N = 2000; const rel = (i: number) => `${String(1 + (i % 12)).padStart(2, '0')} Section/Document ${String(i).padStart(4, '0')}.pdf`;
     for (let i = 0; i < N; i++) put(vdr, rel(i), pdf(`document ${i}`));
@@ -1144,10 +1143,9 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     // a day on, each PC says once that it still reads the folder, and no more that day
     later(1.5); for (let run = 0; run < 3; run++) for (const x of [a, b]) await indexAll(x, vdr);
     expect(lines()).toBe(settled + 2); expect(has()).toBe(both);
-    // A is no longer used: within timings.folderIdle its file stays; past it, B's next read takes it out
-    later(28); await indexAll(b, vdr); expect(has()).toBe(both);
-    later(2); await indexAll(b, vdr); expect(has()).toBe(both);                                  // X is not in B's copy: it waits a day
-    later(1.5); await indexAll(b, vdr); expect(has()).toBe(`${N + 1} X=false E=true`);
+    later(31);
+    await indexAll(b, vdr);
+    expect(has()).toBe(both);
   }, 300000);
 
   it('notes lost from the synced copy of this PC’s documents file are put back from the copy kept on the PC when the map is next read', async () => {
@@ -1606,7 +1604,11 @@ describe('deal folders on a PC where they are somewhere else', () => {
   function machine(root: string, name: string, by: Record<string, string[]>) {
     const svc = new StandInService(); const local = nodeFolder(path.join(root, `local-${name}`));
     const keeper = new StoreKeeper(svc, local, { limit: 500, clock, recheckMs: 0 });
-    return nodeDocuments({ shared: nodeFolder(path.join(root, 'shared')), local, sharedPath: path.join(root, 'shared'), installId: name, keeper, clock, workPath: path.join(root, `work-${name}`), convert: standInConverter().convert, folders: async (d) => by[d] ?? [], home: path.join(root, 'home') });
+    return nodeDocuments({
+      shared: nodeFolder(path.join(root, 'shared')), local, sharedPath: path.join(root, 'shared'),
+      installId: name, keeper, clock, workPath: path.join(root, `work-${name}`), convert: standInConverter().convert,
+      folders: async (deal) => by[deal] ?? [], home: path.join(root, 'home'), settleMs: 50,
+    });
   }
   async function made() {
     const root = tmp(); const by = deals(root);
@@ -1900,6 +1902,8 @@ describe('a data room that cannot be reached for a while', () => {
       const copied = fs.statSync(file);
       expect([copied.size, hashBytes(new Uint8Array(fs.readFileSync(file)))]).toEqual([print.size, print.hash]);
       print.mtimeMs = copied.mtimeMs;
+      print.ctimeMs = copied.ctimeMs;
+      print.ino = copied.ino;
     }
     fs.writeFileSync(hashesFile, packFingerprints(hashes, Number.MAX_SAFE_INTEGER).text);
     // no fingerprint waits to be merged in over the refreshed ones
@@ -2096,7 +2100,9 @@ function progressJournals() {
     ...Array.from({ length: 2000 }, (_, i) => arrival(i, 'office')),
     ...Array.from({ length: 16 }, (_, i) => departure(i, 'office')),
   ];
-  const home = Array.from({ length: 8 }, (_, i) => arrival(i, 'home'));
+  const home = Array.from({ length: 8 }, (_, i) => ({
+    ...arrival(i, 'home'), at: '2026-11-18T11:00:00.000Z',
+  }));
   put(root, 'shared/docs-office-d1.jsonl', office.map((row) => JSON.stringify(row)).join('\n') + '\n');
   put(root, 'shared/docs-home-d1.jsonl', home.map((row) => JSON.stringify(row)).join('\n') + '\n');
   return { root, office, home, arrival, departure, receiver: pc(root, 'receiver') };
@@ -2130,7 +2136,7 @@ describe('warm document collections', () => {
       expect(sized.mock.calls.length).toBeLessThanOrEqual(8);
       expect(receiver.svc.calls).toEqual([]);
 
-      const homeLeft = [...home, departure(0, 'home')];
+      const homeLeft = [...home, { ...departure(0, 'home'), at: '2026-11-18T12:00:00.000Z' }];
       put(root, 'shared/docs-home-d1.jsonl', homeLeft.map((row) => JSON.stringify(row)).join('\n') + '\n');
       expect(val(await ai.progress!('d1')).folders.reduce((n, folder) => n + folder.files, 0)).toBe(1991);
       const conflict = [...office, arrival(2000, 'office')];
@@ -2553,3 +2559,46 @@ describe('a document the service rejects, or whose file cannot be opened, is mar
     expect((await listed(office)).unreadable).toBeUndefined();
   });
 });
+
+it('refuses bytes swapped after locating a document for upload', async () => {
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  const first = pdf('first');
+  put(vdr, 'Agreement.pdf', first);
+  const office = pc(root, 'office');
+  await indexAll(office, vdr);
+  const [wanted] = await office.docs.wanted('d1', [idOf(first)]);
+  put(vdr, 'Agreement.pdf', pdf('later'));
+  await expect(wanted.read()).rejects.toMatchObject({
+    kind: 'conflict', cause: { kind: 'conflict', message: 'Agreement.pdf changed since it was indexed.' },
+  });
+});
+
+it.each([20, 2_000])('defers a growing file without blocking %i siblings during an explicit index', async (count) => {
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  const office = pc(root, 'office');
+  for (let index = 0; index < count; index++) put(vdr, `Sibling ${index}.pdf`, pdf(`Sibling ${index}`));
+  const grower = path.join(vdr, 'Growing.pdf');
+  put(vdr, 'Growing.pdf', pdf('growing'));
+  const stat = fs.promises.stat.bind(fs.promises);
+  let checks = 0;
+  const mock = vi.spyOn(fs.promises, 'stat').mockImplementation((async (file: fs.PathLike) => {
+    if (file === grower && ++checks === 2) fs.appendFileSync(grower, '\n');
+    return stat(file);
+  }) as typeof fs.promises.stat);
+  try {
+    const poll = await indexAll(office, vdr);
+    expect(poll.log.join('\n')).toContain('Growing.pdf: still changing');
+    expect(poll).toMatchObject({ done: false, deferred: true });
+    expect(poll.stopped).toBeUndefined();
+    expect(poll.folders).toMatchObject([{ indexed: count, files: count + 1 }]);
+    expect(office.docs.records('d1')).toHaveLength(count);
+  } finally {
+    mock.mockRestore();
+  }
+  expect(val(await office.docs.freshen!('d1'))).toBe('running');
+  await office.docs.settled('d1');
+  expect(val(await office.docs.poll('d1')).done).toBe(true);
+  expect(office.docs.records('d1')).toHaveLength(count + 1);
+}, 120_000);

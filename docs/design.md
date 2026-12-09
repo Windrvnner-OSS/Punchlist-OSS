@@ -81,6 +81,14 @@ Text you have not sent stays on this PC.
 
 `status` reads the app: notices, sign-in, models and the firm's checklist lists. `status --deal <deal>` reads one deal's
 status, even when a deal is open.
+`status --indexing` shows the same document counts. The `indexing.documents` counts come from the document records,
+not from the last check. Documents here count as read, unreadable, or undescribed. Documents not here count
+separately as `notHere`.
+`docs` and `docs <document>` include each listed document's `state`, with whether it is present on this PC and
+its read state. Unreadable documents give the reason, and undescribed documents give the number of attempts.
+Image-only PDFs that open are read and can be sent whole to the model even if no text was extracted.
+A password-protected PDF that cannot be opened is unreadable.
+An attachment is present on any PC that can access its shared copy at the time of the check.
 
 `status` lists notices with their numbers and actions.
 

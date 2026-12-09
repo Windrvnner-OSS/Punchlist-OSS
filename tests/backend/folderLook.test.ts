@@ -1,22 +1,12 @@
 // @vitest-environment node
 // Looking at an indexed deal's folders again: a listing compared with the last run's, at deal scale, and what a
 // folder that cannot be reached does (nothing).
-import { describe, it, expect, afterAll, vi } from 'vitest';
+import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeDocuments, walk } from '../../src/backend/documents';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
-
-const timing = vi.hoisted(() => ({ folderIdle: undefined as number | undefined }));
-vi.mock(import('../../src/control'), async (original) => {
-  const { control, ...exports } = await original();
-  const timings = {
-    ...control.timings,
-    get folderIdle() { return timing.folderIdle ?? control.timings.folderIdle; },
-  };
-  return { ...exports, control: { ...control, timings } };
-});
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'look-')); made.push(d); return d; };
@@ -79,7 +69,7 @@ function opened(vdr: string) {
 }
 
 describe('looking at an indexed deal’s folders again', () => {
-  it('keeps both copies in use when only one changes after 31 days of unchanged looks (#33)', async () => {
+  it('a replacement supersedes older sightings and an unchanged copy restores its sighting (#33)', async () => {
     const root = tmp();
     const room = path.join(root, 'vdr');
     const copy = path.join(root, 'copy');
@@ -93,8 +83,7 @@ describe('looking at an indexed deal’s folders again', () => {
     const versions = (computer: ReturnType<typeof pc>) =>
       computer.docs.records('d1').filter((record) => record.rel === rel).map((record) => record.docId);
     const officeLines = () => (office.shared.read('docs-office-d1.jsonl') ?? '').trimEnd().split('\n').length;
-    // Use the shortest supported idle period and exact 24-hour intervals to exercise the daily boundary.
-    timing.folderIdle = dayMs;
+    // Use exact 24-hour intervals to exercise the folder-read heartbeat boundary.
     freezeClock = true;
     try {
       val(await office.docs.index('d1', [folder(room)]));
@@ -117,25 +106,28 @@ describe('looking at an indexed deal’s folders again', () => {
       put(copy, rel, 'Report,Period,Amount\nRevised liquidity forecast,Q1 2022,125000\n');
       expect(val(await laptop.docs.freshen!('d1'))).toBe('running');
       await laptop.docs.settled('d1');
-      expect(versions(office)).toContain(original);
+      expect(versions(office)).not.toContain(original);
       expect(versions(laptop)).toEqual(versions(office));
-      expect(versions(office)).toHaveLength(2);
+      expect(versions(office)).toHaveLength(1);
       expect(afterLooks).toBe(indexed + 31);
       skew -= clockDifference;
-      expect(val(await office.docs.freshen!('d1'))).toBe('same');
+      expect(val(await office.docs.freshen!('d1'))).toBe('running');
+      await office.docs.settled('d1');
       expect(versions(office)).toContain(original);
-      expect(officeLines()).toBe(afterLooks);
+      expect(versions(office)).toHaveLength(2);
+      const resighted = officeLines();
+      expect(val(await office.docs.freshen!('d1'))).toBe('same');
+      expect(officeLines()).toBe(resighted);
 
-      // The office PC stops looking. A later replacement can clear its old sighting under the idle rule.
-      timing.folderIdle = undefined;
+      // The laptop replaces a different revision and therefore does not retract the original again.
       skew = 62 * dayMs + clockDifference;
       put(copy, rel, 'Report,Period,Amount\nFinal liquidity forecast with reserve,Q1 2022,140000\n');
       expect(val(await laptop.docs.freshen!('d1'))).toBe('running');
       await laptop.docs.settled('d1');
-      expect(versions(laptop)).toHaveLength(1);
-      expect(versions(laptop)).not.toContain(original);
+      expect(versions(laptop)).toHaveLength(2);
+      expect(versions(laptop)).toContain(original);
 
-      // Restarting the idle PC with the stale, unchanged copy does not put the retired version back in the deal.
+      // Restarting the office PC leaves both standing sightings alone.
       skew -= clockDifference;
       const reopened = pc(root, { id: 'office' });
       expect(val(await reopened.docs.freshen!('d1'))).toBe('same');
@@ -143,7 +135,6 @@ describe('looking at an indexed deal’s folders again', () => {
     } finally {
       skew = 0;
       freezeClock = false;
-      timing.folderIdle = undefined;
     }
   }, 120000);
 
@@ -268,12 +259,21 @@ describe('looking at an indexed deal’s folders again', () => {
     expect(x.indexed).toEqual(['d1', 'd1']); expect(names(x.docs)).toHaveLength(99);
   }, 60000);
 
-  it('a file still being copied in is not read part-way: the look waits until the folder stops changing', async () => {
+  it('a file still being copied is deferred while a settled sibling is indexed', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 20; i++) put(vdr, `f${i}.csv`, csv(i));
     const x = pc(root, { settleMs: 300 }); val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1');
     const big = put(vdr, 'big.csv', csv('part one'));
     const growing = setTimeout(() => fs.appendFileSync(big, 'more,rows\n'.repeat(50)), 100);                    // the copy goes on while the look waits
-    expect(val(await x.docs.freshen!('d1'))).toBe('same'); clearTimeout(growing); expect(names(x.docs)).not.toContain('big.csv');
+    put(vdr, 'ready.csv', csv('settled'));
+    try {
+      expect(val(await x.docs.freshen!('d1'))).toBe('running');
+      await x.docs.settled('d1');
+    } finally {
+      clearTimeout(growing);
+    }
+    expect(names(x.docs)).toContain('ready.csv');
+    expect(names(x.docs)).not.toContain('big.csv');
+    expect(val(await x.docs.poll('d1')).log).toContain('big.csv: still changing, read at the next look');
     expect(val(await x.docs.freshen!('d1'))).toBe('running'); await x.docs.settled('d1');                      // finished copying: read whole
     const rec = (x.docs.records('d1') as any[]).find((r) => r.rel === 'big.csv'); expect(rec.size).toBe(fs.statSync(big).size);
   }, 60000);

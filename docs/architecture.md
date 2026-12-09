@@ -578,18 +578,25 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
   grid, labeled by sheet and cell. Cited cells use grid values.
 - **Folders are checked again** every `timings.folderCheck` (`freshen` in `src/app/folderWatch.ts`).
-  Changed folders are indexed when their listings settle. Missing word or meaning coverage also returns through
-  the normal indexing pass, including attached files in deals with no linked folders. The requested meaning model
-  replaces the serving model after a complete listing and a completed embedding or a reader-reported extraction
-  failure for each document. Documents with failed extraction remain unembedded and are retried. A successful read
-  without text commits zero vectors. Inference failures leave work pending and missing model files pause meaning
-  extraction for the session. A corrupt manifest recovers from a verified complete generation when one exists.
+  Only changed files are rechecked after the settle interval. Files still changing are named and deferred while
+  settled files are indexed and their counts are saved. A deferred file keeps the listing incomplete and is
+  retried at the next look. Missing word or meaning coverage returns through the normal indexing pass, including
+  attached files in deals with no linked folders.
+  The requested meaning model replaces the serving model after a complete listing and either a completed
+  embedding or a reader-reported extraction failure for each document. Documents with failed extraction stay
+  unembedded and are retried. A successful read without text commits zero vectors. Inference failures leave work
+  pending and missing model files pause meaning extraction for the session. A corrupt manifest recovers from a
+  verified complete generation when one exists.
   An empty eligible inventory keeps the current index. A complete non-empty inventory prunes departed documents.
   The pass releases the encoder when it settles, and backend close closes the meaning index.
 - **A document leaves a deal only when a PC sees that it has gone** (`spot` in `documents.ts`):
   - A folder that is out of reach, empty, or closed to this person removes nothing.
-  - A PC speaks only for its own copy of a folder. Once at least `limits.sameFolder` (70%) of the folder is unchanged, it also speaks for PCs that haven't read the folder for `timings.folderIdle` (30 days).
-  - A file that is simply missing is removed only if a read a day or more later still doesn't find it.
+  - A PC can report a departure only for a place it saw. The departure supersedes all earlier sightings at that
+    place. A later sighting restores the place, including when the other PC's listing is unchanged.
+  - The backend exposes a standing local sighting check for selection and checks the file on disk for confirmation.
+    An attachment needs no local sighting. It is present on any PC that can read the matching shared copy now.
+    Model dispatch, uploaded-copy reuse, and citation acceptance have not been switched to this confirmation yet.
+  - `docs` and `status --deal` use the document read state independently of the latest check.
 - **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks.
   Reports from distinct periods stay separate. A person's links override automatic grouping. Missing drafts stay
   listed with their clues, and a person's current choice is marked while its draft is present.
@@ -609,6 +616,11 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
 ## AI calls
 
 The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
+
+Each model command records the document fence codes it issues, including codes in shared text and tool results.
+The complete and conversation reply checks reject echoes with the existing retry policy, including the reads
+used by key information and workstream matching. Codes from earlier commands in a kept conversation are not
+recorded for a later command.
 
 - **There is one way of asking.** The app picks a handful of documents (`limits.docsPerCall`, 8 by default), uploads them or sends them inline according to the provider route, asks a question, and reads a JSON answer.
   Larger sets of documents are batched across calls.
@@ -885,7 +897,16 @@ A deal's checklist is made up of its own item records, linked to the findings an
   `remove issues <list>` takes the list number from `findings` or the preview and asks for confirmation.
 - **A reviewed checklist import** uses a host-held preview handle. Other file previews use staged bytes and report
   proposed writes before approval. They do not save unsubmitted form data.
-- **The deal memo** (`src/app/memo.ts`, `src/domain/memo.ts`, `src/domain/memoDoc.ts`) asks the model only for the summary and each open finding's rating. Everything else is worked out from the records, and LibreOffice turns the result into Word and PDF files.
+- **The deal memo** (`src/app/memo.ts`, `src/backend/memoStages.ts`) asks the model for ratings, risk groups, key
+  risk write-ups, and a summary. `memoReplies.ts` validates reply shapes after `lenient.ts` reads the JSON. Rejected
+  rows go to the failure log and valid siblings still count. Ratings, groups, fitted write-ups and the summary
+  are reused from the shared check log while their inputs are unchanged. Superseded entries stay in the log.
+  Grouping and the deal brief use the model limits and `inParts` for large deals, then combine the parts.
+  A grouping with rejected rows or unplaced findings is used for this memo only. A write-up that falls back to the
+  findings' own words is not stored and is asked for again on every press.
+  The shared work claim reads existing claims and appends its own in separate operations. It cannot exclude two
+  simultaneous presses, so the memo does not use it. Both PCs may run uncached stages before either has saved them.
+  `src/domain/memo.ts` assembles the records and `src/domain/memoDoc.ts` lays them out for LibreOffice.
 
 ## Conversations
 
@@ -982,7 +1003,7 @@ never reaches a check result or the retry prompt.
 ### File fingerprint cache
 
 The file fingerprint cache (`hashes.json`: a table of folders, and one entry per file pointing at its folder with
-the file name, size, date and a base64url hash) is capped by
+the file name, size, modification time, change time, inode and a base64url hash) is capped by
 `limits.fingerprintBytes` (100 MB by default). Over it, the oldest-learned fingerprints are left out when it is
 written, and their files are read and hashed again, and their folders indexed again, when next needed.
 

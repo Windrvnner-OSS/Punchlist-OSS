@@ -1,3 +1,6 @@
+import { checkFileStat } from './stableHash';
+import { statKey, type FileStat } from './statKey';
+import type { Fingerprint } from './fingerprintFile';
 /**
  * Brings one file of an index run across from the data room (see `run` in documents.ts): copied into this PC's
  * working folder where there is one, or read where it is, with its fingerprint worked out from the bytes as they
@@ -21,6 +24,7 @@ export interface RoomBytes {
   local: string | null;
   size: number;
   broke?: string;
+  changing?: boolean;
   read?: boolean;
   unreadableId?: string;
 }
@@ -31,13 +35,13 @@ export type Tally = { reading: number; readFrom: number; readMs: number; bytes: 
 /** What bringing a file across needs from the document service. */
 export interface RoomCopyPort {
   /** the fingerprint known for a file, with the size and date it was worked out for */
-  known(abs: string): { size: number; mtimeMs: number; hash: string } | undefined;
+  known(abs: string): Fingerprint | undefined;
   /** what is already kept of a file known by its fingerprint, when it need not be read again */
   cached(dealId: string, f: Listed, name: string, hash: string): Promise<RoomBytes | undefined>;
   /** a file's fingerprint, read where it is; null when it cannot be read */
-  hashOf(abs: string, st: fs.Stats): string | null;
+  hashOf(abs: string, st: fs.Stats, failed: { code?: string }): string | null;
   /** remembers a file's fingerprint under its size and date */
-  learned(abs: string, size: number, mtimeMs: number, hash: string): void;
+  learned(abs: string, stat: FileStat, hash: string): void;
   /** whether a deal folder is still there on this PC */
   folderThere(dealId: string, folder: string): boolean;
   /** what a run that broke because the data room stopped answering says */
@@ -57,7 +61,7 @@ export async function bringFile(
   const had = port.known(f.abs);
   // its details could not be read: it is named, not read
   if (f.unreadable) return { hash: null, local: null, size: 0 };
-  const hash = had && had.size === f.size && had.mtimeMs === f.mtimeMs ? had.hash : null;
+  const hash = had && statKey(had) === statKey(f) ? had.hash : null;
   const cached = hash && await port.cached(dealId, f, name, hash);
   if (cached) return cached;
   // no working folder on this PC: the file is read where it is
@@ -79,7 +83,9 @@ function readInPlace(port: RoomCopyPort, f: Listed, tally: Tally): RoomBytes {
     noted(error, 'reading a room file');
     return { hash: null, local: null, size: f.size };
   }
-  const got = port.hashOf(f.abs, st);
+  const failed: { code?: string } = {};
+  const got = port.hashOf(f.abs, st, failed);
+  if (failed.code === 'FILE_CHANGED') return changingFile(f);
   if (got) {
     tally.brought++;
     tally.bytes += st.size;
@@ -118,6 +124,7 @@ async function copyAcross(
       },
     });
     await pipeline(from, fingerprint, to);
+    checkFileStat(f.abs, f);
     try {
       retryWhenBusy(() => fs.renameSync(staged, local));
     } catch (e) {
@@ -129,12 +136,18 @@ async function copyAcross(
     tally.brought++;
     // remembered under the size and date of the listing only if that is what came across: a file replaced since the
     // listing is read again next time
-    if (n === f.size) port.learned(f.abs, f.size, f.mtimeMs, got);
+    if (n === f.size) port.learned(f.abs, f, got);
     return { hash: got, local, size: n, read: true };
   } catch (e) {
+    noted(e, 'copying a room file');
     fs.rmSync(path.dirname(local), { recursive: true, force: true });
     return unbrought(port, dealId, folder, f, hash, side, (e as { code?: string })?.code ?? '');
   }
+}
+
+/** #421: the next look retries a moving file without recording a failed read. */
+function changingFile(f: Listed): RoomBytes {
+  return { hash: null, local: null, size: f.size, changing: true };
 }
 
 /** A file that could not be brought across: left out and named, or the run broken, by which end failed and why. */
@@ -150,7 +163,9 @@ function unbrought(
   // This one file cannot be read (it has gone since the listing, is locked, or may not be opened) and the folder is
   // still there: it is left out and named. Anything else is the data room not answering: the run stops there, and
   // is not taken for a finished one.
-  if (['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EISDIR'].includes(code) && port.folderThere(dealId, folder.path)) {
+  const oneFile = ['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EISDIR', 'FILE_CHANGED'].includes(code);
+  if (oneFile && port.folderThere(dealId, folder.path)) {
+    if (code === 'FILE_CHANGED') return changingFile(f);
     return { hash: null, local: null, size: f.size, unreadableId: hash ? docIdFor(hash) : undefined };
   }
   return { hash: null, local: null, size: f.size, broke: port.away };

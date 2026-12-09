@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeDocuments } from '../../src/backend/documents';
 import type { Converter } from '../../src/backend/convert';
@@ -12,6 +12,10 @@ import {
   setup, doc, val, ask, deal, finding, itemsIn, Mem, checkLines, OK, nth, affectedAs, agentReads, isAgentAsk,
 } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-review-')); made.push(d); return d; };
@@ -28,7 +32,11 @@ const converter = (): Converter => Object.assign(async (file: string, outDir: st
 function pc(root: string, name: string, svc = new StandInService()) {
   const sharedPath = path.join(root, 'shared'); const shared = nodeFolder(sharedPath), local = nodeFolder(path.join(root, `local-${name}`));
   const keeper = new StoreKeeper(svc, local, { clock, recheckMs: 0 }); const done: string[] = [];
-  const docs = nodeDocuments({ shared, local, sharedPath, installId: name, keeper, clock, workPath: path.join(root, `work-${name}`), convert: converter(), folders: async () => [path.join(root, 'vdr')], onIndexed: (d) => done.push(d) });
+  const docs = nodeDocuments({
+    shared, local, sharedPath, installId: name, keeper, clock, settleMs: 0,
+    workPath: path.join(root, `work-${name}`), convert: converter(), folders: async () => [path.join(root, 'vdr')],
+    onIndexed: (dealId) => done.push(dealId),
+  });
   return { docs, svc, keeper, shared };
 }
 const folder = (p: string) => ({ path: p, label: 'Data room', files: 0, size: '', indexed: 0, reviewed: 0 });

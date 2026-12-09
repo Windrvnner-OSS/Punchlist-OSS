@@ -9,8 +9,6 @@ import { expected } from '../domain/errors';
 interface SightedPlace extends DocPlace {
   by: Set<string>;
   first: string;
-  /** When a PC first found no file here, since it was last seen here. */
-  missed?: string;
 }
 
 type Sight = Map<string, { places: Map<string, SightedPlace>; left: boolean }>;
@@ -24,8 +22,8 @@ interface FolderRead {
 /** For each folder and PC, the access recorded on its last completed read. */
 type Shuts = Map<string, Map<string, FolderRead>>;
 
-interface Journal {
-  sizes: string;
+export interface Journal {
+  sizes: Map<string, number>;
   docs: Map<string, DocRecord>;
   sight: Sight;
   reads: Reads;
@@ -67,7 +65,7 @@ function compareLines(first: DocLine, second: DocLine): number {
 }
 
 function noteRead(reads: Reads, line: DocLine) {
-  const folder = line.read ?? line.folder ?? line.left?.folder ?? line.missed?.folder ?? line.cleared?.folder;
+  const folder = line.read ?? line.folder ?? line.left?.folder;
   if (folder === undefined) return;
   const by = reads.get(folder) ?? new Map<string, string>();
   reads.set(folder, by);
@@ -88,29 +86,16 @@ function notePlace(places: Map<string, SightedPlace>, line: DocLine, folder: str
   };
   if (line.name) place.name = line.name;
   place.by.add(line.pc);
-  delete place.missed;
   takeTimes(place, line);
   places.set(key, place);
   return place;
 }
 
 function noteAbsence(sight: { places: Map<string, SightedPlace>; left: boolean }, line: DocLine) {
-  if (line.left) {
-    sight.places.get(placeKey(line.left.folder, line.left.rel))?.by.delete(line.pc);
-    sight.left = true;
-  }
-  if (line.cleared) {
-    const place = sight.places.get(placeKey(line.cleared.folder, line.cleared.rel));
-    if (place) {
-      for (const pc of line.cleared.by ?? []) place.by.delete(pc);
-      delete place.missed;
-    }
-    sight.left = true;
-  }
-  if (line.missed) {
-    const place = sight.places.get(placeKey(line.missed.folder, line.missed.rel));
-    if (place && !place.missed) place.missed = line.at;
-  }
+  if (!line.left) return;
+  // Replay is already ordered: this departure supersedes every earlier sighting at this place.
+  sight.places.get(placeKey(line.left.folder, line.left.rel))?.by.clear();
+  sight.left = true;
 }
 
 function comparePlaces(first: SightedPlace, second: SightedPlace): number {
@@ -133,6 +118,8 @@ function takeSightings(record: DocRecord, places: Map<string, SightedPlace>, obs
 
 function takeContent(record: DocRecord, line: DocLine, observed: SightedPlace | undefined) {
   if (observed) {
+    if (line.readError === null) delete record.readError;
+    else if (line.readError !== undefined) record.readError = line.readError;
     Object.assign(record, {
       hash: line.hash ?? record.hash,
       size: line.size ?? record.size,
@@ -189,7 +176,7 @@ function readLines(shared: Folder, names: string[]): DocLine[] {
   return lines.sort(compareLines);
 }
 
-function replay(shared: Folder, files: string[], sizes: string): Journal {
+function replay(shared: Folder, files: string[], sizes: Map<string, number>): Journal {
   const journal: Journal = {
     sizes, docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map(), lastOrder: -Infinity,
   };
@@ -204,14 +191,15 @@ export function documentJournal({ shared, local, installId, clock }: JournalOpti
   const cache = new Map<string, Journal>();
   const mine = (dealId: string) => `docs-${installId}-${dealId}.jsonl`;
   const filesOf = (dealId: string) => dealFiles(shared.list(), 'docs', dealId);
-  const sizesOf = (names: string[]) => names.map((name) => `${name}:${shared.size(name)}`).join('|');
+  const sizesOf = (names: string[]) => new Map(names.map((name) => [name, shared.size(name)]));
 
   function read(dealId: string): Journal {
     healOwn(shared, local, mine(dealId));
     const files = filesOf(dealId);
     const sizes = sizesOf(files);
     const cached = cache.get(dealId);
-    if (cached?.sizes === sizes) return cached;
+    if (cached && cached.sizes.size === sizes.size
+      && [...sizes].every(([name, size]) => cached.sizes.get(name) === size)) return cached;
     const journal = replay(shared, files, sizes);
     cache.set(dealId, journal);
     return journal;
@@ -224,9 +212,12 @@ export function documentJournal({ shared, local, installId, clock }: JournalOpti
     // A new observation follows those already read, even after a clock correction. Keep the real time for expiry.
     const order = Math.max(time, journal.lastOrder + 1);
     const line: DocLine = { ...observation, v: 1, pc: installId, at, ...(order > time ? { order } : {}) };
-    appendOwn(shared, local, mine(dealId), JSON.stringify(line) + '\n');
+    const name = mine(dealId);
+    const text = JSON.stringify(line) + '\n';
+    appendOwn(shared, local, name, text);
     applyObservation(journal, line);
-    cache.set(dealId, { ...journal, lastOrder: order, sizes: sizesOf(filesOf(dealId)) });
+    journal.lastOrder = order;
+    journal.sizes.set(name, (journal.sizes.get(name) ?? 0) + Buffer.byteLength(text));
   }
 
   return { read, append };

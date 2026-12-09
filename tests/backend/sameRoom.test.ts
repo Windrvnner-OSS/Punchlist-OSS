@@ -6,6 +6,7 @@ import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
 import { matchesIn, sameRoomAs } from '../../src/backend/sameRoom';
+import { processTimeout } from '../deadlines';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-same-')); made.push(d); return d; };
@@ -65,13 +66,17 @@ describe('matching a data room by its files', () => {
   });
 });
 
-describe('sameRoom on real folders', () => {
+// Real indexing on real disk: 0.4 s for the four-deal case alone, over 5 s when CI shards share the CPU
+describe('sameRoom on real folders', { timeout: processTimeout }, () => {
   // spreadsheets, since they index with no converter
   function setup() {
     const root = tmp(); const sharedPath = path.join(root, 'shared'); const vdr = path.join(root, 'vdr');
     for (let i = 0; i < 40; i++) put(vdr, `0${i % 4} Section/Document ${i}.csv`, `contents of document ${i}`);
     const keeper = new StoreKeeper(new StandInService(), nodeFolder(path.join(root, 'local')), { limit: 500, clock: () => new Date().toISOString(), recheckMs: 0 });
-    const docs = nodeDocuments({ shared: nodeFolder(sharedPath), local: nodeFolder(path.join(root, 'local')), sharedPath, installId: 'pc1', keeper, folders: async () => [vdr] });
+    const docs = nodeDocuments({
+      shared: nodeFolder(sharedPath), local: nodeFolder(path.join(root, 'local')), sharedPath, installId: 'pc1', keeper,
+      settleMs: 0, folders: async () => [vdr],
+    });
     return { root, vdr, docs };
   }
   const index = async (docs: ReturnType<typeof setup>['docs'], vdr: string) => { await docs.index('d_one', [{ path: vdr, label: 'VDR', files: 40, size: '', indexed: 0, reviewed: 0 }]); await docs.settled('d_one'); };
@@ -128,5 +133,5 @@ describe('sameRoom on real folders', () => {
     r = await docs.sameRoom!([path.join(root, 'room 7'), prec], ids);
     expect(r.ok && r.value).toEqual([{ dealId: 'd_7', files: 68, matched: 68 }]);
     void vdr;
-  }, 60_000);
+  });
 });

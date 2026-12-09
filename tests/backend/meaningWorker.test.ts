@@ -18,6 +18,10 @@ import { resultValue } from '../../src/domain/result';
 import { emptyDeal, make } from '../app/dealKit';
 import { deferred } from '../fixtures/deferred';
 import { noted } from '../../src/ports/errorNotes';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 let root: string;
 let fixture: string;
