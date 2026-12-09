@@ -9,16 +9,19 @@ afterEach(() => { vi.restoreAllMocks(); for (const d of dirs.splice(0)) fs.rmSyn
 describe('a folder after one file stayed refused', () => {
   it('a journal held past the full wait (a scanner) does not stop a change file busy for 30 ms from being waited for', () => {
     const dir = tmp(); const f = nodeFolder(dir, [20, 20, 20]);
-    const real = fs.renameSync.bind(fs); let journalRefusals = 4;          // every try of the first write: three waits, four tries
+    const real = fs.renameSync.bind(fs);
+    // Every try of the first write is refused: three waits, four tries
+    let journalRefusals = 4;
     const realOpen = fs.openSync.bind(fs); let cUntil = 0;
     vi.spyOn(fs, 'renameSync').mockImplementation(((a: any, b: any) => {
       if (!String(b).endsWith('ops.json') || journalRefusals-- <= 0) return real(a, b);
-      // A loaded machine can stall the process for longer than the waits; the hold counts tries, never the clock
+      // A loaded machine can stall the process longer than the waits; the hold counts tries, not the clock
       for (const stalled = Date.now() + 80; Date.now() < stalled;) { /* wait */ }
       throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
     }) as any);
     vi.spyOn(fs, 'openSync').mockImplementation(((p: any, ...r: any[]) => { if (String(p).endsWith('changes.jsonl') && Date.now() < cUntil) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return (realOpen as any)(p, ...r); }) as any);
-    expect(() => f.write('ops.json', '{}')).toThrow(/EBUSY/);          // refused on every try, however long the tries took
+    // Refused on every try, however long the tries took
+    expect(() => f.write('ops.json', '{}')).toThrow(/EBUSY/);
     cUntil = Date.now() + 30;                                           // a sync client holds the change file for 30 ms
     let err: unknown = null; try { f.append('changes.jsonl', 'line\n'); } catch (e) { err = e; }
     expect(err).toBeNull();
