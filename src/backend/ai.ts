@@ -5559,8 +5559,15 @@ export function nodeAi(o: AiOptions) {
   }
   /** after a round ends: documents this PC has that the round did not cover get a first pass of their own; a check someone wanted whose PC has gone is started */
   function afterEnd(dealId: string, v: View, R: RoundState, ob: Observer) {
+    // a round another PC ended for an older one: a first pass here goes on in the older round, as after its own yield
+    if (R.end?.kind === 'abandoned' && R.end.to) noteYielded(dealId, R);
     if (R.end?.kind === 'done' && o.docs.records(dealId).some((r) => !R.def.docList.includes(r.docId))) later(() => entries.firstPass(dealId));
     for (const w of v.wanted) if (w.by !== me && !ob.live(w.by, T.lapse) && !met(v, w)) { later(() => request(dealId, w.kind === 'deep' || w.kind === 'rest' ? w.kind : 'quick')); break; }
+  }
+  function noteYielded(dealId: string, R: RoundState) {
+    if (yielded.has(R.def.id)) return;                     // this PC's own yield has done this
+    yielded.add(R.def.id);
+    if (R.def.kind === 'first' && !passing.has(dealId)) later(() => entries.firstPass(dealId));
   }
   /** a `wanted` is met by a round of a kind that serves it, started after it was written */
   const met = (v: View, w: View['wanted'][number]) => [...v.rounds.values()].some((r) => r.n > w.n && serves(r.def.kind, w.kind));

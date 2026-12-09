@@ -237,6 +237,25 @@ it('ends the model call still out on a round when the round ends for an older on
   }
 });
 
+it('a first pass follows a yield another PC recorded for its round (#2009)', async () => {
+  const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
+  const { close, log, mayClaim, mayReturn, plan, read, say } = batch;
+  try {
+    await read.promise;
+    const OLDER = 'r_A';
+    say(PEER, { plan: plan(OLDER, PEER) });
+    say(PEER, { member: { round: OLDER, pc: PEER, epoch: 1, ok: true } });
+    // the round's starter is another PC here: it ends the round for the older one, and this PC only reads that
+    say(PEER, { abandoned: { round: SOURCE, to: OLDER } });
+    mayClaim.resolve(true);
+    mayReturn.resolve();
+    await vi.advanceTimersByTimeAsync(WATCH * 6);
+    expect(log().some((line) => line.member?.round === OLDER && line.pc === OFFICE)).toBe(true);
+  } finally {
+    await close();
+  }
+});
+
 it('a chain of yields ends in the oldest live round, each step written once (#2009)', async () => {
   const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
   const { close, log, mayClaim, mayReturn, plan, read, say, time } = batch;
