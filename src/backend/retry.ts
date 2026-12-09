@@ -12,7 +12,8 @@
  * has already waited out a busy service, and the checks and startup wait for it and carry on later), a reply cut
  * off or a request too long (asked again in smaller parts), a conversation the service no
  * longer has, a search out of calls, a sign-in that is waited for, and a request the service rejected (a 4xx status:
- * the same request would be rejected again). In a chat, only a turn that begins a conversation is asked again (ai.ts).
+ * the same request would be rejected again). In a chat, only a turn that begins a conversation is replayed here. A
+ * fence echo in a kept conversation is corrected with a follow-up instead (ai.ts).
  * Every call gets its retries, however many calls before it failed (#1057).
  */
 import { control, TIMER_MAX } from '../control';
