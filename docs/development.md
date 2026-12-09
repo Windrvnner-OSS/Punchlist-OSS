@@ -171,9 +171,11 @@ Vitest keeps its default test and hook deadlines, with a few exceptions:
 - The issues-import undo proof waits up to 150 seconds for the import's follow-up work. That work took over 60
   seconds on a loaded runner.
 - The provider sign-in polls wait up to 30 seconds for a request to reach the service.
-- The real-folder tests in `tests/backend/sameRoom.test.ts` set one 60-second deadline for the block, because they
-  index real files on disk: the four-deal case takes 0.4 seconds alone and over 5 seconds when test shards share the
-  CPU.
+- Tests that write deal-scale files to disk or start processes pass `processTimeout` (`tests/deadlines.ts`, 60
+  seconds). Each one that timed out at the 5-second default on a CI shard sharing the CPU has it: the real-folder block
+  in `tests/backend/sameRoom.test.ts`, `tests/app/exportActions.test.ts`, `tests/e2e/familyLinks.test.ts`,
+  `tests/backend/searchRelevance/meaning.test.ts` and `tests/host/cliProofStop.test.ts`. They take 0.2 to 1.6
+  seconds on an idle CPU and over 5 seconds under load.
 - The 2,100-name pair test in `tests/domain/nameRule.test.ts` sets its own deadline. It makes about 2.2 million
   comparisons and takes 2.6 seconds on an idle CPU.
 
