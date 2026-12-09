@@ -25,10 +25,12 @@ const retryEvery = (ms: number) => {
     .format(ms / (minutes ? 60_000 : 1_000));
 };
 
-function quotaWaiting(why: NonNullable<NonNullable<CheckState['checking']>['why']>, until?: string) {
-  const stop = /[.!?]$/.test(why.message) ? '' : '.';
+// #457: name the failed check part without blaming either the folder or the service.
+function failureWaiting(why: NonNullable<NonNullable<CheckState['checking']>['why']>, until?: string) {
+  const message = why.reason === 'other' ? `A check part failed. ${why.message}` : why.message;
+  const stop = /[.!?]$/.test(message) ? '' : '.';
   const when = until ? `until ${time(until)}` : `every ${retryEvery(why.everyMs)}`;
-  return { text: `${why.message}${stop} Retrying ${when}` };
+  return { text: `${message}${stop} Retrying ${when}` };
 }
 
 /**
@@ -40,7 +42,7 @@ function quotaWaiting(why: NonNullable<NonNullable<CheckState['checking']>['why'
 export function checkingSays(c: CheckState['checking'] | undefined, deep = false): { text: string; who?: string } | null {
   if (!c) return null;
   if (c.signIn) return { text: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in` };
-  if (c.why) return quotaWaiting(c.why, c.retryUntil);
+  if (c.why) return failureWaiting(c.why, c.retryUntil);
   if (c.retryUntil) return { text: `${SERVICE} can’t be reached. Retrying until ${time(c.retryUntil)}` };
   if (c.away) return { text: `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back` };
   if (c.quiet.length === 1) { const q = c.quiet[0]; return { text: `${!q.who ? q.pc : q.same ? `${q.who}’s PC ${q.pc}` : `${q.who}’s PC`} stopped responding at ${time(q.since)}. This PC is taking over its share` }; }

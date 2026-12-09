@@ -3239,7 +3239,10 @@ describe('checking everything again', () => {
   it('a check held up because no one is signed in says so, not that the service is down', async () => {
     const out = await start({ timing: { lapse: 5000, retryFirst: 20, retryMax: 100, watch: 10, giveUp: 200, retryEvery: 60_000 }, now: () => Date.now() }); out.s.svc.script = () => { throw signedOut(); };
     const r = await out.s.ai.checkAll({ dealId: 'd1' }); expect(!r.ok && r.error).toEqual({
-      kind: 'rejected', message: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.`, reason: 'signedOut',
+      kind: 'rejected',
+      message: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.`,
+      reason: 'signedOut',
+      cause: expect.stringContaining(signedOut().message),
     });
     (out.s.ai as any).close();
   }, 20000);
@@ -3251,7 +3254,14 @@ describe('checking everything again', () => {
     expect(val(await bare.ai.checked('d1'))).toEqual({ at: null, offerDeep: null, left: null });
     // a model service that cannot be reached: the check is tried again for a while (two minutes in the product, short here); then the person is told it will carry on by itself, and it does once the service is back
     const down = await start({ timing: { lapse: 5000, retryFirst: 20, retryMax: 100, watch: 10, giveUp: 300, retryEvery: 50 }, now: () => Date.now() }); const was = down.s.svc.script; down.s.svc.script = () => { const e: any = new Error('ECONNREFUSED'); e.code = 'unreachable'; throw e; };
-    const t0 = Date.now(); const d = await down.s.ai.checkAll({ dealId: 'd1' }); expect(!d.ok && d.error).toEqual({ kind: 'rejected', message: 'Intelligence can’t be reached. The check resumes once Intelligence is back.' }); expect(Date.now() - t0).toBeGreaterThanOrEqual(300);
+    const started = Date.now();
+    const result = await down.s.ai.checkAll({ dealId: 'd1' });
+    expect(!result.ok && result.error).toEqual({
+      kind: 'rejected',
+      message: 'Intelligence can’t be reached. The check resumes once Intelligence is back.',
+      cause: expect.stringContaining('ECONNREFUSED'),
+    });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(300);
     expect(val(await down.s.ai.checked('d1')).checking).toMatchObject({ away: true });
     down.s.svc.script = was; const end = Date.now() + 5000; let told: unknown; while (Date.now() < end && !told) { await new Promise((r) => setTimeout(r, 50)); told = val(await down.s.ai.checked('d1')).ended; }
     expect(told).toMatchObject({ summary: { itemsInRound: 11, unchecked: { items: 0, findings: 0 } } });

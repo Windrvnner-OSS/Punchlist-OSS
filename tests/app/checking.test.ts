@@ -40,3 +40,12 @@ it('shows exactly what the provider said within and after the foreground wait', 
     .toBe(`${message} Retrying until 2:21\u00a0PM`);
   expect(checkingSays({ ...checking, away: true })?.text).toBe(`${message} Retrying every 5 minutes`);
 });
+
+it('names a failed check part and keeps its exact error text (#457)', () => {
+  const message = 'The round read returned an invalid record';
+  const checking = { with: [], quiet: [], why: { reason: 'other' as const, message, everyMs: 300_000 } };
+  expect(checkingSays({ ...checking, retryUntil: at(14, 21) })?.text)
+    .toBe(`A check part failed. ${message}. Retrying until 2:21\u00a0PM`);
+  expect(checkingSays({ ...checking, away: true })?.text)
+    .toBe(`A check part failed. ${message}. Retrying every 5 minutes`);
+});
