@@ -4,6 +4,7 @@ import type { DocLine, DocPlace, DocRecord, DocumentsOptions } from './documents
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { copyPlace, takeDescription, takeSend, takeTimes } from './placeTimes';
+import { expected } from '../domain/errors';
 
 interface SightedPlace extends DocPlace {
   by: Set<string>;
@@ -182,7 +183,7 @@ function readLines(shared: Folder, names: string[]): DocLine[] {
       try {
         const line = JSON.parse(raw) as DocLine;
         if (line?.v === 1 && typeof line.docId === 'string' && typeof line.at === 'string') lines.push(line);
-      } catch { /* a damaged line is left out */ }
+      } catch (error) { expected(error, SyntaxError); /* a damaged line is left out */ }
     }
   }
   return lines.sort(compareLines);

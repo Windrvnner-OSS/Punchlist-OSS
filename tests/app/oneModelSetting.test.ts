@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { checkControl, control, type Control, type ModelProvider } from '../../src/control';
 import { modelService } from '../../src/backend/model';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { noted } from '../../src/ports/errorNotes';
 
 const REMOVED_KEYS = [
   'north.address', 'openai', 'chatgpt', 'vertex',
@@ -53,7 +54,9 @@ async function firstRequest(config: Control, tier: 'fast' | 'standard' | 'thorou
   };
   const token = tokenHolder({ token: 'test-token', details: { kind: 'apiKey' } });
   const { service } = modelService({ config, fetch, token });
-  await service.complete({ model: tier, prompt: 'Hello' }).catch(() => undefined);
+  await service
+    .complete({ model: tier, prompt: 'Hello' })
+    .catch((error) => noted(error, 'a failure this test lets happen'));
   return sent[0] ?? '';
 }
 

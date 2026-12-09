@@ -19,6 +19,8 @@ import { refusal } from './refusal';
 import { endLeftovers, holdFolder, sweepCopies } from './libreOfficeProfile';
 import { run, StillRunning } from './officeProcess';
 import { publishStagedPdf } from './stagedPdf';
+import { noted } from '../ports/errorNotes';
+import { whenSettled } from '../domain/errors';
 import { makeStagingFolder } from './temporaryFile.mjs';
 
 /**
@@ -46,7 +48,8 @@ function looksRight(file: string): boolean {
     } finally {
       fs.closeSync(fd);
     }
-  } catch {
+  } catch (error) {
+    noted(error, 'reading the file head');
     return false;
   }
   const starts = (...bytes: number[]) => n >= bytes.length && bytes.every((b, i) => head[i] === b);
@@ -111,7 +114,7 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
         unconfirmed = false;
       }
     });
-    queue = next.catch(() => undefined);
+    queue = whenSettled(next);
     return next;
   };
   async function ready() {
@@ -191,7 +194,10 @@ async function runMacroJob(
     fs.rmSync(done, { force: true });
     try {
       fs.rmSync(copy, { force: true });
-    } catch { /* a stopping LibreOffice can still hold the copy; the next run removes it */ }
+    } catch (error) {
+      noted(error, 'removing a copied file');
+      // a stopping LibreOffice can still hold the copy; the next run removes it
+    }
   }
   return readNote(note);
 }

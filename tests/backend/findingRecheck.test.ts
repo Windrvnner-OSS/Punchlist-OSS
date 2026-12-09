@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Checklist } from '../../src/backend/ai';
 import { roomPath } from '../../src/backend/roomPath';
+import { noted } from '../../src/ports/errorNotes';
 import {
   setup, deal, finding, val, doc, itemsIn, affectsShown, agentReads, sentNames, OK, type Call,
 } from './reviewKit';
@@ -104,7 +105,7 @@ describe('rechecking findings when documents arrive (#1442)', () => {
       verify: () => ({ stands: true }),
     });
     recs.d1.push(arrival(30));
-    await s.ai.firstPass('d1').catch(() => undefined);
+    await s.ai.firstPass('d1').catch((error) => noted(error, 'a failure this test lets happen'));
     down = false;
     val(await s.ai.firstPass('d1'));
     expect(s.verifyCalls.length).toBeGreaterThan(0);

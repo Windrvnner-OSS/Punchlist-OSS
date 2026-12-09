@@ -3,6 +3,7 @@ import { editLocal } from './localSettings';
 import { DealId } from '../domain/model';
 import { recoveredId } from '../domain/recovered';
 import type { Store } from './store';
+import { noted } from '../ports/errorNotes';
 
 const CARRY_KEY = 'attachment-carries';
 const RETRY_MS = 30_000;
@@ -19,7 +20,8 @@ const carryKey = ({ original, copy }: Carry) => `${original}:${copy}`;
 function savedCarries(store: Store): Map<string, Carry> {
   try {
     return carriesFrom(store.services.local.read(CARRY_KEY));
-  } catch {
+  } catch (error) {
+    noted(error, 'reading the carry queue');
     return new Map();
   }
 }
@@ -88,7 +90,8 @@ export class AttachmentRecovery {
         else saved.delete(key);
         return [...saved.values()];
       });
-    } catch {
+    } catch (error) {
+      noted(error, 'saving the carry queue');
       // Unavailable storage leaves the carry queued in memory.
     }
   }
@@ -131,7 +134,7 @@ export class AttachmentRecovery {
     try {
       const result = docs.carryAttached && await settled(() => docs.carryAttached!(original, copy));
       succeeded = !!result?.ok && result.value.unresolved === 0;    // #744: files left unresolved keep the carry queued
-    } catch { /* a refused or failed carry stays pending */ }
+    } catch (error) { noted(error, 'carrying the attachments'); /* a refused or failed carry stays pending */ }
     this.running.delete(key);
     if (this.stopped) return;
     if (this.pending.get(key) !== carry) return this.runCarry(key);

@@ -3,6 +3,7 @@
  * lines, since each PC judges it by its own clock.
  */
 import type { RLine } from './rounds';
+import { noted } from '../ports/errorNotes';
 
 /** the round a line did a piece's work in, if it did any */
 export const roundOfWork = (line: RLine) =>
@@ -37,7 +38,8 @@ export class Observer {
       for (const [pc, seen] of Object.entries(JSON.parse(text) as Record<string, Seen>)) {
         if (typeof seen?.count === 'number' && typeof seen?.at === 'number') this.seen.set(pc, seen);
       }
-    } catch {
+    } catch (error) {
+      noted(error, 'reading the seen rounds');
       // starts afresh
     }
   }
@@ -89,7 +91,8 @@ export class Observer {
     try {
       this.keep.write(JSON.stringify(Object.fromEntries(this.seen)));
       this.dirty = false;
-    } catch {
+    } catch (error) {
+      noted(error, 'saving the seen rounds');
       // kept next time
     }
   }

@@ -50,4 +50,13 @@ describe('errorNotesTo', () => {
       stderr.mockRestore();
     }
   });
+
+  it('does not end the process when stderr is a closed pipe that reports EPIPE', () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    debug.failureLog = false;
+    errorNotesTo({ record: () => ok(undefined), read: () => [] })({ what: 'tidying', text: 'boom' });
+    stderr.mockRestore();
+    const closed = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+    expect(() => process.stderr.emit('error', closed)).not.toThrow();
+  });
 });

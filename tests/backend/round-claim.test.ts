@@ -2,6 +2,7 @@
 import { expect, expectTypeOf, it, vi } from 'vitest';
 import { docsHash, type RLine, type RoundDef, view } from '../../src/backend/rounds';
 import { checkLines, deal, doc, itemsIn, Mem, nth, OK, setup, val } from './reviewKit';
+import { noted } from '../../src/ports/errorNotes';
 import { realDiskWait, waitedTestTimeout } from './waits';
 
 const OFFICE = 'office';
@@ -410,7 +411,7 @@ it.each(damagedMerges)('a check request still returns when the log holds %s (#14
   shared.armed = true;
   gate.resolve();
   // a loop in the log must not keep the request waiting for ever
-  await run.catch(() => undefined);
+  await run.catch((error) => noted(error, 'a failure this test lets happen'));
   expect(shared.reads).toBeLessThan(2000);
   await ai.close();
 }, 15000);

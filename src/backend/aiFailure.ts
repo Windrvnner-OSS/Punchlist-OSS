@@ -1,7 +1,7 @@
 import { control, SERVICE } from '../control';
 import type { FailureLog } from '../ports/failures';
 import { chained } from '../domain/errors';
-import { errorChainText, errorText, fail } from '../domain/result';
+import { errorChainTextWithModel, errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
 import { isStopCut } from './stopCut';
 
@@ -43,9 +43,7 @@ const definable = (value: object, field: string) =>
 
 /** What the service said, with the provider and model id of the call when it was tagged. */
 export function causeOf(e: unknown): string {
-  const text = errorChainText(e);
-  const tagged = e as { provider?: string; model?: string } | null;
-  return tagged?.provider ? `${tagged.provider} (${tagged.model}): ${text}` : text;
+  return errorChainTextWithModel(e);
 }
 
 /** The short failure above, with what the service itself said kept beside it: a failure is never blind. */

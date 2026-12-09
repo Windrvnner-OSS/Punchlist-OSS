@@ -896,7 +896,7 @@ what was being done and keeps the caught one as its `cause`, with its `code`, `s
 log, and with none installed the note is a line on stderr. `errorChainText` prints every error in the chain, and
 `failedAs` and `failedWith` use it, so a failed result carries what the service said. `scripts/grit/keep-the-error.grit`
 is a Biome plugin that fails lint on a catch that names no error or never uses it, a new error thrown from a catch
-without the caught one as its cause, and a `.catch` that ignores its error. `biome.json` turns it on per folder.
+without the caught one as its cause, and a `.catch` that ignores its error. `biome.json` turns it on for `src`, `tests` and `scripts`, apart from the files listed there that wait on other work.
 
 ## The command line
 

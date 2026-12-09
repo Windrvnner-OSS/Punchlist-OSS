@@ -13,6 +13,7 @@ import { expectFirstPassLog, expectOpenRound } from './splitRoundLog';
 import { view } from '../../src/backend/rounds';
 import { roundOfWork } from '../../src/backend/roundsObserver';
 import { isAgentAsk, itemsIn } from '../backend/reviewKit';
+import { noted } from '../../src/ports/errorNotes';
 /** the sample size a round started with this control file carries */
 const SAMPLE = { percent: control.limits.samplePercent, least: control.limits.sampleLeast };
 
@@ -225,7 +226,10 @@ describe('two PCs share a deal\'s checks', () => {
     const p = await pair({ items: 100, scriptA: { delay: 30 }, scriptB: { delay: 30 }, timing: { lapse: 120_000 } });
     // a lapse far past the wait below: a take-over that waited for it would time out there, not slip under a clock bound
     try {
-      const a = aiOf(p.A).firstPass(p.dealId); void aiOf(p.B).firstPass(p.dealId).catch(() => undefined);
+      const a = aiOf(p.A).firstPass(p.dealId);
+      void aiOf(p.B)
+        .firstPass(p.dealId)
+        .catch((error) => noted(error, 'a failure this test lets happen'));
       await until('the laptop to have looked at a block', () => looked(p.svcB).length >= 1);
       p.B.backend.close(); await a;
       await until('the office to finish the round', () => [...roundsOf(p.sync.A, p.dealId).values()].some((r) => r.end?.kind === 'done'), 20000);
@@ -306,7 +310,10 @@ describe('two PCs share a deal\'s checks', () => {
     const p = await pair({ items: 100, scriptA: { delay: 40 }, scriptB: { delay: 40, hold: () => (stuck ? never : undefined) } });
     try {
       val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
-      const a = p.A.backend.ai.checkAll!({ dealId: p.dealId, deep: true }); void p.B.backend.ai.checkAll!({ dealId: p.dealId, deep: true }).catch(() => undefined);
+      const a = p.A.backend.ai.checkAll!({ dealId: p.dealId, deep: true });
+      void p.B.backend.ai.checkAll!({ dealId: p.dealId, deep: true }).catch((error) =>
+        noted(error, 'a failure this test lets happen'),
+      );
       await until('the laptop to have done some of the deep check', () => checks(p.svcB).length >= 1);
       stuck = true; p.net.pause('ba');
       const r = val(await Promise.race([a, new Promise<never>((_, no) => setTimeout(() => no(new Error(`the check did not end. Office sees: ${state(p, 'A')}. Laptop sees: ${state(p, 'B')}`)), 25000))]));
@@ -373,7 +380,10 @@ describe('two PCs share a deal\'s checks', () => {
       nowB: () => Date.now() + offset,
     });
     try {
-      const a = aiOf(p.A).firstPass(p.dealId); const b = aiOf(p.B).firstPass(p.dealId).catch(() => undefined);
+      const a = aiOf(p.A).firstPass(p.dealId);
+      const b = aiOf(p.B)
+        .firstPass(p.dealId)
+        .catch((error) => noted(error, 'a failure this test lets happen'));
       await until('the laptop to fall asleep', () => gate !== null);
       await a; await until('the office to finish the round', () => [...roundsOf(p.sync.A, p.dealId).values()].some((r) => r.end?.kind === 'done'), 20000);
       offset += 3 * FAST.lapse!; gate!(); p.net.resume(); await b; await allEnded(p);                       // it wakes, much later by its own clock, and the reply arrives
@@ -729,7 +739,10 @@ describe('two PCs share a deal\'s checks', () => {
       const timing = how === 'closes' ? { lapse: 120_000 } : undefined;
       const p = await pair({ items: 60, scriptA: { delay: 40, hold: () => (stuck ? never : undefined) }, timing });
       try {
-        void aiOf(p.A).firstPass(p.dealId).catch(() => undefined);                                       // only the office goes through the checklist
+        // only the office goes through the checklist
+        void aiOf(p.A)
+          .firstPass(p.dealId)
+          .catch((error) => noted(error, 'a failure this test lets happen'));
         await until('the office to be part-way', () => turns(p.svcA).length >= 2);
         const t0 = Date.now();
         const aId = p.A.backend.installId;
@@ -767,7 +780,13 @@ describe('two PCs share a deal\'s checks', () => {
     let out = false; const q = await pair({ meet: true, items: 60, scriptA: { delay: 10, signedOut: () => out }, scriptB: { delay: 30 }, timing: { retryFirst: 100, retryMax: 800, retryEvery: 60000 } });
     try {
       await Promise.all([aiOf(q.A).firstPass(q.dealId), aiOf(q.B).firstPass(q.dealId)]); await allEnded(q);
-      out = true; void q.A.backend.ai.checkAll!({ dealId: q.dealId, deep: true }).catch(() => undefined); void q.B.backend.ai.checkAll!({ dealId: q.dealId, deep: true }).catch(() => undefined);
+      out = true;
+      void q.A.backend.ai.checkAll!({ dealId: q.dealId, deep: true }).catch((error) =>
+        noted(error, 'a failure this test lets happen'),
+      );
+      void q.B.backend.ai.checkAll!({ dealId: q.dealId, deep: true }).catch((error) =>
+        noted(error, 'a failure this test lets happen'),
+      );
       await until('the office to say it waits for sign-in', async () => !!val(await q.A.backend.ai.checked!(q.dealId)).checking?.signIn, 10000);
       const mine = () => logOf(q.sync.A, q.dealId).filter((l) => l.claim?.pc === q.A.backend.installId).length; const before = mine();
       await until('the laptop to finish the check', () => [...roundsOf(q.sync.B, q.dealId).values()].filter((r) => r.def.kind === 'deep').some((r) => r.end?.kind === 'done'), 30000);

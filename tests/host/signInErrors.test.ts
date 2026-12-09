@@ -1,13 +1,13 @@
 // @vitest-environment node
 // A sign-in or renewal that fails keeps what the identity provider or the network said (Decision: No error is thrown
 // away), with the secrets the request sent removed.
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { control, SERVICE } from '../../src/control';
 import { errorChainText, ok } from '../../src/domain/result';
 import { accountHost, RefreshUnavailable, type AccountFlow } from '../../src/host/accountHost';
 import { hostSignIn } from '../../src/host/hostSignIn';
-import { refusedRequest } from '../../src/host/oauth';
+import { parsedReply, refusedRequest } from '../../src/host/oauth';
 
 it('names the provider, the status and the provider’s own error fields for a refused request', () => {
   const body = { error: 'invalid_grant', error_description: 'The code has expired' };
@@ -78,4 +78,26 @@ it('keeps what a failed single sign-on said in its failure', async () => {
     },
   });
   signin.close();
+});
+
+describe('a sign-in refusal keeps credentials out of every field', () => {
+  it('removes a percent-encoded secret from the message and from the provider fields', () => {
+    const secret = 'refresh token/with+symbols';
+    const body = JSON.stringify({
+      error: 'invalid_grant', error_description: `bad ${secret} and ${encodeURIComponent(secret)}`,
+    });
+    const error = refusedRequest('Renewal failed', 400, body, [secret]) as Error & { error_description?: string };
+    expect(JSON.stringify([error.message, error.error_description])).not.toContain('with+symbols');
+    expect(JSON.stringify([error.message, error.error_description])).not.toContain('with%2Bsymbols');
+  });
+
+  it('keeps a secret out of the parse error of a reply that is not JSON', () => {
+    const secret = 'rt-very-secret';
+    expect(() => parsedReply(`oops ${secret} oops`, 'The account sign-in', [secret])).toThrow(/not JSON/);
+    try {
+      parsedReply(`oops ${secret} oops`, 'The account sign-in', [secret]);
+    } catch (error) {
+      expect(errorChainText(error)).not.toContain(secret);
+    }
+  });
 });

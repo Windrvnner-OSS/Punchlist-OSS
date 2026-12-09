@@ -9,6 +9,7 @@
 import type { Sheet, SheetEdit } from '../domain/sheets';
 import { evenSample } from './evenSample';
 import type { ChangeList } from './officeMacro';
+import { noted } from '../ports/errorNotes';
 
 /** The converter ID records which converter produced the document’s page count. */
 export type Converter = ((
@@ -66,7 +67,8 @@ export async function pdfLook(
       try {
         const content = await (await doc.getPage(i)).getTextContent();
         text.push(content.items.map((x) => ('str' in x ? x.str : '')).join(' '));
-      } catch {
+      } catch (error) {
+        noted(error, 'reading the text of a page');
         return { pages: n, texts: undefined };
       }
     }

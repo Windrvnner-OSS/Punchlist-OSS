@@ -6,6 +6,7 @@ import { fakeApi } from '../backend/claudeStandIn';
 import { providerProof } from './providerProofHarness';
 import { claudeProofServer, PDF, QUESTION } from './providerProofReplies';
 import { accountProofServer } from './providerProofAccount';
+import { noted } from '../../src/ports/errorNotes';
 
 test('built Claude CLI signs in through Models with the API key and version', async () => {
   const api = fakeApi();
@@ -165,7 +166,7 @@ test.each(claudeProviders)('built %s CLI classifies inference failures', async (
 
     api.inject('unauthorized');
     const pending = invoke(args);
-    void pending.catch(() => undefined);
+    void pending.catch((error) => noted(error, 'a failure this test lets happen'));
     await vi.waitFor(async () => {
       const status = JSON.parse(await run(['login', '--status', '--format', 'json'])).data;
       expect(status).toMatchObject({ signedIn: false, waiting: true });

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { accountSignInOn } from '../../src/control';
 import { resultValue } from '../../src/domain/result';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import { chatgptHost } from '../../src/host/chatgptHostSignIn';
 import type { AccountHost } from '../../src/host/accountHost';
 import { hostSignIn } from '../../src/host/hostSignIn';
@@ -197,6 +198,23 @@ describe('the account sign-in under pressure', () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(t.holder.signedIn()).toBe(true);
     expect(await t.holder.get()).toBe('access-2');
+  });
+
+  it('keeps the service\'s own words from a busy renewal in the failure log', async () => {
+    standInForLoopback();
+    vi.useFakeTimers({ fakeNodeBuiltins: true });
+    const notes: string[] = [];
+    installErrorNotes((note) => notes.push(`${note.what}: ${note.text}`));
+    const t = setup(1);
+    expect((await t.signin.complete!(t.approved(await t.start()))).ok).toBe(true);
+    let refusals = 2;
+    const normal = t.s.tokenReplies[0];
+    t.s.tokenReplies[0] = (body) => body.get('grant_type') === 'refresh_token' && refusals-- > 0
+      ? { status: 503, body: { error: 'temporarily_unavailable', error_description: 'maintenance window' } }
+      : normal(body);
+    await vi.advanceTimersByTimeAsync(1200);
+    installErrorNotes(undefined);
+    expect(notes.join('\n')).toContain('maintenance window');
   });
 
   it('follows the control file: the account sign-in is offered only with the account service and sso on', () => {

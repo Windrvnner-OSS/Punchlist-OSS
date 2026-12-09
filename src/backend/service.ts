@@ -1,4 +1,5 @@
-/**
+
+import { expected } from '../domain/errors';/**
  * The model service, as much of it as this backend needs. This is the one thing to write against the real API:
  * six small calls. Everything else in src/backend runs on top of them and is tested against the stand-in below.
  *
@@ -206,7 +207,7 @@ export function toolCall(id: string, name: string, raw: unknown): ToolCall {
   if (none) return { id, name, args: {} };
   let given: unknown = raw;
   if (typeof raw === 'string') {
-    try { given = JSON.parse(raw); } catch { given = undefined; }
+    try { given = JSON.parse(raw); } catch (error) { expected(error, SyntaxError); given = undefined; }
   }
   const readable = !!given && typeof given === 'object' && !Array.isArray(given);
   if (readable) return { id, name, args: given as Record<string, unknown> };
@@ -221,7 +222,7 @@ export function replyOfCall(call: ToolCall): Record<string, unknown> {
 
 /** a scripted reply read as a tool call, for the stand-ins: {"tool": "search", …} calls search, {"text": …} calls answer */
 function callOf(text: string, tools: string[]): { name: string; args: Record<string, unknown> } | null {
-  let r: unknown; try { r = JSON.parse(text); } catch { return null; }
+  let r: unknown; try { r = JSON.parse(text); } catch (error) { expected(error, SyntaxError); return null; }
   if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
   const { tool, ...args } = r as Record<string, unknown>;
   const name = typeof tool === 'string' ? tool : 'text' in args ? 'answer' : '';

@@ -67,8 +67,8 @@ import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
-import { noted } from '../ports/errorNotes';
-import { expected, whenSettled } from '../domain/errors';
+import { noted, notedUnless } from '../ports/errorNotes';
+import { whenSettled } from '../domain/errors';
 
 /**
  * What is kept about a document. `pages` is set for everything shown as pages, and `via` names the converter that made
@@ -1338,8 +1338,12 @@ export function nodeDocuments(o: DocumentsOptions) {
         try {
           fs.rmdirSync(inbox);
         } catch (error) {
-          expected(error, 'ENOENT', 'ENOTEMPTY');
-          // another deal is being indexed, or it was never made
+          notedUnless(
+            error,
+            'removing the inbox folder',
+            'ENOENT',
+            'ENOTEMPTY',
+          ); /* another deal is being indexed, or it was never made */
         }
       }
     }

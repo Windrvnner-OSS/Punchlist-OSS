@@ -2,6 +2,7 @@
 // or is cut off leaves it pending, for the next start to offer; one whose line is found written is marked succeeded.
 import { describe, it, expect } from 'vitest';
 import { memRepo, disk, refuse, Mem } from '../adapters/memRepo';
+import { noted } from '../../src/ports/errorNotes';
 
 let t = 0; const clock = () => new Date(Date.UTC(2026, 10, 17, 9, 0, 0, t++)).toISOString();
 const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
@@ -163,7 +164,9 @@ describe('the journal entry that travels with a change', () => {
       poweredOff = true;
       throw new Error('power lost');
     };
-    await repo.transaction(edit('q5', 'changed', 'op1', 1)).catch(() => undefined);
+    await repo
+      .transaction(edit('q5', 'changed', 'op1', 1))
+      .catch((error) => noted(error, 'a failure this test lets happen'));
     Object.assign(d.local, working);
     expect(d.local.files.get(name)!.length).toBeGreaterThan(was.length);
     const again = memRepo(clock, d);

@@ -31,6 +31,8 @@ verdict, and no criteria in your own words.
 >   pattern. An error is never dropped or swapped for fixed text. CLI output, errors, logs and the failure log keep
 >   the provider's name, the model id and the provider's exact error text. Only UI screens may show a tidier, simpler
 >   message in its place, and the real error is still kept.
+>   The lint rule in `scripts/grit/keep-the-error.grit` cannot see an error replaced by fixed text after a status
+>   check, or a credential left in an error message: read those by hand.
 > - Tests: for a code change, each criterion has a test that fails without the change. A test the diff removes,
 >   skips, weakens, or pads with a longer timeout counts as the regression it hides.
 > - Privacy: UI screens name no vendor (the service name and AI label come from the control file), and nothing

@@ -3,6 +3,8 @@ import { sha256Hex } from '../domain/checklist';
 import type { Folder } from './logRepository';
 import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
 import { shareOwn, wholeLines } from './ownFile';
+import { expected } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 
 interface Attempt {
   readonly file: string;
@@ -81,7 +83,7 @@ export class LocalChanges {
     if (!this.attempts.size) return;
     let parsed: { pc?: string; seq?: number } | null;
     try { parsed = JSON.parse(line); }
-    catch { return; }
+    catch (error) { expected(error, SyntaxError); return; }
     if (typeof parsed?.pc !== 'string' || typeof parsed.seq !== 'number'
       || !Number.isSafeInteger(parsed.seq) || parsed.seq < 1) return;
     const attempt = this.attempts.get(`${parsed.pc}:${parsed.seq}`);
@@ -217,6 +219,6 @@ export class LocalChanges {
       if (!wholeLines(this.repair(attempt.file)).includes(line)) this.local.append(attempt.file, line + '\n');
       this.finish(attempt);
       return true;
-    } catch { return false; }
+    } catch (error) { noted(error, 'writing a change line'); return false; }
   }
 }
