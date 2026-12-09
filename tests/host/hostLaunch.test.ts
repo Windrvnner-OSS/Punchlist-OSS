@@ -91,6 +91,13 @@ async function until(done: () => boolean, seconds = 60) {
     if (Date.now() > end) throw new Error('waited too long');
   }
 }
+/** Windows can keep a dead host's pipe name for a moment; ask again until the endpoint is free (5 s at most). */
+async function startOnceFree(install: Parameters<typeof start>[0]) {
+  for (const end = Date.now() + 5000; ; await new Promise((resolve) => setTimeout(resolve, 200))) {
+    const result = await start(install);
+    if (result.ok || Date.now() > end) return result;
+  }
+}
 beforeAll(async () => {
   await fs.mkdir('out', { recursive: true });
   output = await fs.mkdtemp(path.resolve('out/host-launch-'));
@@ -226,7 +233,7 @@ test('SIGTERM to a ready host ends it, and the endpoint is free for the next hos
   await until(() => !processAlive(pid));
   if (signalDrains) expect(readFileSync(path.join(localPath, log), 'utf8')).toContain('"event":"stopped"');
   await first.close();
-  const second = resultValue(await start(install));
+  const second = resultValue(await startOnceFree(install));
   await second.stop();
 }, processTimeout);
 
