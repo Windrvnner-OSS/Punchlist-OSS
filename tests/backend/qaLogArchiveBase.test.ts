@@ -6,6 +6,10 @@ import path from 'node:path';
 import { saveLog, sha256 } from '../../src/backend/qaLogFolder';
 import { trackPaths } from './openedPaths';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 const at = new Date(2026, 10, 15, 16, 12);
 const scope = 'Environmental permits and commercial approval conditions for project financing ';

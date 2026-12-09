@@ -14,6 +14,10 @@ import type { SheetPreviewOptions, SheetReadResult, SheetRectangle } from '../..
 import { idOf, keepLines, pc, pdf, put, standInConverter, tmp } from './docsKit';
 import { pagingWorkbook } from './fixtures/sheetDisplayWorkbook';
 import { hasOffice, soffice } from './officePrerequisites';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 function indexedSheet(
   name: string, bytes: Uint8Array, root = tmp(), convert: Converter | null = null, dealId = 'd1',
