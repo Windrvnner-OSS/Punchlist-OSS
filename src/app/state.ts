@@ -115,9 +115,9 @@ export interface State {
   activity: HostActivity;
   /** Availability projected by the host. */
   can: Capabilities;
-  boot: { stage: BootStage; error?: string; quotaCause?: string };
+  boot: { stage: BootStage; error?: string };
   /** `down`: the backend out of reach (the bar at the top). `model`: the model service's last answer was that it could not be reached (the connection card's Intelligence row). */
-  net: { down: boolean; model?: boolean };
+  net: { down: boolean; model?: boolean; modelWhy?: string; modelCause?: string };
   /** Intelligence sign-in: `out` while nobody is signed in, when the app is read-only (decisions:
    *  "Intelligence sign-in"); `stale` while a new sign-in's session has not loaded, also read-only; which ways of
    *  signing in are offered. Absent when there is no sign-in port. */

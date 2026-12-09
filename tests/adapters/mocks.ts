@@ -4,7 +4,7 @@ import { pageOf } from '../../src/domain/cite';
 import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule, deeper } from '../../src/domain/relink';
 import { ulid } from 'ulid';
 import type {
-  AiService, DocumentService, Session, Repository, ChecklistRow, ResearchStep, CheckState, IssuePoint,
+  AiService, DocumentService, Session, SessionValue, Repository, ChecklistRow, ResearchStep, CheckState, IssuePoint,
 } from '../../src/ports';
 import { CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind } from '../../src/domain/model';
 import { ok, fail, resultValue, settled, signedOut, unavailable, type Result } from '../../src/domain/result';
@@ -109,18 +109,36 @@ function loadIntoStore(opts: MockOptions, ids: string[]) {
 
 export { systemClock, ulidIds } from '../../src/adapters/runtime';
 
-export const mockSession = (opts: MockOptions = {}): Session => ({
-  // signedOut: the sign-in window was closed at start-up
-  load: () => opts.failures?.has('signedOut')
-    ? mockLatency(opts)().then(() => fail(signedOut('Nobody is signed in.')))
-    : opts.failures?.has('startFails') ? mockLatency(opts)().then(() => fail({ kind: 'failed' as const, message: 'The settings on this PC could not be read.' })) : gate(opts, 'session', () => ({   // startFails: a start-up that fails for a reason other than the network
-    // a sign-in name, as whoami gives it; the firm's name comes from the control file
+export function fixedSession(value: SessionValue): Session {
+  return {
+    load: async () => ok(value),
+    offline: () => ok({ ...value, models: [], defaultModel: '' }),
+  };
+}
+
+export function mockSession(opts: MockOptions = {}): Session {
+  const profile = {
     user: { name: 'jdoe', initials: 'J' },
     lastSeen: new Date(Date.now() - 3 * 864e5).toISOString(),
     models: [{ id: 'fast', name: 'Fast' }, { id: 'standard', name: 'Standard' }, { id: 'thorough', name: 'Thorough' }],
     defaultModel: 'standard',
-  })),
-});
+  };
+  const wait = mockLatency(opts);
+  return {
+    ...fixedSession(profile),
+    load: async () => {
+      if (opts.failures?.has('signedOut')) {
+        await wait();
+        return fail(signedOut('Nobody is signed in.'));
+      }
+      if (opts.failures?.has('startFails')) {
+        await wait();
+        return fail({ kind: 'failed', message: 'The settings on this PC could not be read.' });
+      }
+      return gate(opts, 'session', () => profile);
+    },
+  };
+}
 
 export function mockDocuments(opts: MockOptions = {}): DocumentService {
   type Away = { folders?: { dealId: string; folder: string }[]; dirs?: string[]; back?: number; empty?: { dealId: string; folder: string }[] };

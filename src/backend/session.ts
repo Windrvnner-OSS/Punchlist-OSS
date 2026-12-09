@@ -8,13 +8,13 @@
  * The time the app was last opened, and the name shown while nobody is signed in, are kept in a small local file.
  */
 import os from 'node:os';
-import { ok, fail, failedAs, signedOut } from '../domain/result';
+import { ok, fail, signedOut } from '../domain/result';
 import type { Session } from '../ports';
 import type { ModelService } from './service';
 import type { Folder } from './logRepository';
 import { SERVICE, control } from '../control';
 import { noted } from '../ports/errorNotes';
-import { failure, quotaFailure } from './aiFailure';
+import { causeOf, failure, quotaFailure } from './aiFailure';
 
 const TIERS = [['fast', 'Fast'], ['standard', 'Standard'], ['thorough', 'Thorough']] as const;
 
@@ -51,8 +51,8 @@ export function nodeSession(o: {
     }
   };
   let before: string | null = null;                              // when the app was last opened before this run
-  /** the session of an app opened with nobody signed in: the person last seen here and no models */
-  function openedSignedOut() {
+  /** the session of an app opened without the model service: the person last seen here and no models */
+  function openedLocally() {
     const profile = read();
     let name = profile.name ?? '';
     if (!name) {
@@ -76,20 +76,22 @@ export function nodeSession(o: {
     return ok({ user: { name, initials: initialsOf(name) }, lastSeen: before, models: [], defaultModel: '' });
   }
   return {
+    offline: openedLocally,
     async load() {
       // nobody signed in: the app opens read-only (decisions: "Intelligence sign-in") as the person last seen here, with no
       // models until someone signs in and the host reloads the session
-      if (o.signedInNow && !o.signedInNow()) return openedSignedOut();
+      if (o.signedInNow && !o.signedInNow()) return openedLocally();
       let offered: Awaited<ReturnType<ModelService['models']>>;
       try {
         offered = await capped(o.service.models());
       } catch (error) {
         // a saved sign-in whose renewal needed a new approval ended the wait: the app opens signed out, read-only (#1739)
-        if (o.signedInNow && !o.signedInNow()) return openedSignedOut();
+        if (o.signedInNow && !o.signedInNow()) return openedLocally();
         if (!o.signedOut?.()) return failedSession(error);
         return fail(signedOut('Nobody is signed in. Run punchlist login.'));
       }
-      if (!offered.models.length) return fail({ kind: 'failed', message: `${SERVICE} offers no models.` });
+      // Decision (#1739): a service that lists no models counts as an outage, so the host opens offline and retries
+      if (!offered.models.length) return fail({ kind: 'unreachable', message: `${SERVICE} offers no models.` });
       let name = '';
       try {
         name = (await capped(o.service.whoami())).name.trim();
@@ -129,5 +131,6 @@ export function nodeSession(o: {
 /** Startup uses the service's spend-cap message without changing the ordinary outage (#450). */
 function failedSession(error: unknown) {
   const message = `${SERVICE} could not be reached`;
-  return quotaFailure(error) ? failure(error, message) : failedAs('unreachable', message, error);
+  if (quotaFailure(error)) return failure(error, message);
+  return fail({ kind: 'unreachable', message: `${message}: ${causeOf(error)}` });
 }
