@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { appendOwn, healOwn } from '../../src/backend/ownFile';
+import { appendOwn, healOwn, holdsFailedAppend } from '../../src/backend/ownFile';
 import { Mem, Tearing } from './reviewKit';
 
 class Refusing extends Mem {
@@ -123,7 +123,7 @@ describe('own log faults', () => {
     const shared = new Mem(); const local = new Mem();
     local.write('f', 'one\ntw');
     const read = local.read.bind(local);
-    local.read = () => { throw new Error('EBUSY'); };
+    local.read = (n: string) => { if (n === 'f') throw new Error('EBUSY'); return read(n); };
     expect(() => appendOwn(shared, local, 'f', 'three\n')).toThrow('reading the end of f');
     local.read = read;
     expect(local.read('f')).toBe('one\ntw');
@@ -139,6 +139,49 @@ describe('own log faults', () => {
     local.read = read; shared.refuse = false;
     healOwn(shared, local, 'g');
     expect(shared.read('g')).toBe('one\n');
+  });
+
+  it('#749: a note whose stat fails (reads as absent) is still found, so a retry of its text survives a restart', () => {
+    const shared = new Mem(); const local = new Mem();
+    local.write('f', 'one\n');
+    local.write('f.failed', JSON.stringify({ size: 4, text: 'two\n' }));
+    const size = local.size.bind(local);
+    local.size = (n: string) => (n === 'f.failed' ? -1 : size(n));
+    appendOwn(shared, local, 'f', 'two\n');
+    const restarted = new Mem(); restarted.files = local.files;
+    healOwn(shared, restarted, 'f', { whole: true });
+    expect(restarted.read('f')).toBe('one\ntwo\n');
+  });
+
+  it('a shared line with no line end that the local copy holds is quarantined and restored in one heal', () => {
+    const shared = new Mem(); const local = new Mem();
+    local.write('f', 'one\ntwo\n');
+    shared.write('f', 'one\ntwo');
+    healOwn(shared, local, 'f');
+    const lines = shared.read('f')!.split('\n');
+    expect(lines).toContain('two (incomplete append)');
+    expect(lines).toContain('two');
+  });
+
+  it('an unreadable note counts as a failed append that is held, so conversation numbers are kept', () => {
+    const local = new Mem();
+    local.write('f.failed', '{}');
+    local.read = () => { throw new Error('EBUSY'); };
+    expect(holdsFailedAppend(local, 'f')).toBe(true);
+  });
+
+  it('a clock moved backward does not extend the hint', () => {
+    vi.useFakeTimers();
+    const local = new Mem();
+    const shared = Object.assign(new Mem(), { modifiedAt: () => 7 });
+    local.write('f', 'one\ntwo\n');
+    shared.write('f', 'one\ntwo\n');
+    healOwn(shared, local, 'f');
+    shared.write('f', 'one\nXXX\n');
+    vi.setSystemTime(Date.now() - 100_000);
+    vi.advanceTimersByTime(61_000);
+    healOwn(shared, local, 'f');
+    expect(shared.read('f')!.split('\n')).toContain('two');
   });
 
   it('own appends do not renew the hint: a same-size bad copy is found a minute after the last compare', () => {
@@ -199,6 +242,19 @@ describe('change files', () => {
     expect(shared.size(name)).toBe(local.size(name));
     new LocalChanges(local, 'pc1').heal(shared, name);
     expect((shared.read(name) ?? '').split('\n')).toContain(line(11));
+  });
+
+  it('a torn change line that parses is marked on a whole heal, never made a record', async () => {
+    const { LocalChanges } = await import('../../src/backend/localChanges');
+    const local = new Mem(); const shared = new Mem();
+    const line = (n: number) => JSON.stringify({ v: 1, pc: 'pc1', seq: n });
+    const name = 'changes-pc1-d1.jsonl';
+    local.write(name, `${line(10)}\n${line(11)}\n`);
+    shared.write(name, `${line(10)}\n${line(12)}`);
+    new LocalChanges(local, 'pc1').heal(shared, name, true);
+    const lines = (shared.read(name) ?? '').split('\n');
+    expect(lines).not.toContain(line(12));
+    expect(lines).toContain(line(11));
   });
 
   it('a torn shared change file is ended before a repaired line even when healed whole', async () => {

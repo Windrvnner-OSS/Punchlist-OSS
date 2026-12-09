@@ -117,7 +117,12 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
     readBytes: (name) => readWhenFree(name, (file) => fs.readFileSync(file)),
     truncate: (name, size) => whenFree(name, budget(name), () => {
       const fd = fs.openSync(at(name), 'r+', mode);
-      try { fs.ftruncateSync(fd, size); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      try {
+        fs.ftruncateSync(fd, size);
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
     }),
     // only the opening is tried again: a write that fails part way may have left part of the line, which the caller deals with
     append: (name, text) => {

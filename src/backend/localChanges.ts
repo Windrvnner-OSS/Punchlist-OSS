@@ -150,7 +150,7 @@ export class LocalChanges {
       if (!whole && hint.same) return;
       const there = shared.read(name) ?? '';
       const torn = !!there && !there.endsWith('\n');
-      const missing = this.missingFrom(there, name, !whole && torn);
+      const missing = this.missingFrom(there, name, torn);
       if (missing) shared.append(name, missing);
       // after a write of ours, or with a torn end not ended yet, the file is not "compared"
       if (missing || torn) forgetCompared(shared, name);
@@ -162,19 +162,13 @@ export class LocalChanges {
     }
   }
 
-  /** What ends a torn shared tail before repaired lines: a mark for the active owner, else a line end (#784). */
-  private endOfTorn(there: string, markTorn: boolean, lines: string): string {
-    if (markTorn) return TORN_MARK;
-    return there && !there.endsWith('\n') && lines ? '\n' : '';
-  }
-
   /** The text to add to a shared copy `there`: the lines of this PC's file it lacks, after a mark on a torn end. */
-  private missingFrom(there: string, name: string, markTorn: boolean): string {
+  private missingFrom(there: string, name: string, torn: boolean): string {
     const mine = wholeLines(this.repair(name)).filter((line) => !this.has(line));
     const seen = new Set(wholeLines(there));
     const lost = mine.filter((line) => !seen.has(line));
     const lines = lost.length ? lost.join('\n') + '\n' : '';
-    return this.endOfTorn(there, markTorn, lines) + lines;
+    return (torn ? TORN_MARK : '') + lines;   // a part line never becomes a record (#784)
   }
 
   private save(next: typeof this.attempts, sidecar: string): void {
