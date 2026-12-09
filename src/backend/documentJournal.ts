@@ -5,6 +5,7 @@ import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { copyPlace, takeDescription, takeSend, takeTimes } from './placeTimes';
 import { expected } from '../domain/errors';
+import { punchlistJournal } from './punchlistFolderFault';
 
 interface SightedPlace extends DocPlace {
   by: Set<string>;
@@ -161,7 +162,7 @@ function applyObservation(journal: Journal, line: DocLine) {
   journal.docs.set(line.docId, record);
 }
 
-function readLines(shared: Folder, names: string[]): DocLine[] {
+function readLines(shared: Pick<Folder, 'read'>, names: string[]): DocLine[] {
   const lines: DocLine[] = [];
   // A line in a file and in its sync conflict copy counts once.
   const seen = new Set<string>();
@@ -176,7 +177,7 @@ function readLines(shared: Folder, names: string[]): DocLine[] {
   return lines.sort(compareLines);
 }
 
-function replay(shared: Folder, files: string[], sizes: Map<string, number>): Journal {
+function replay(shared: Pick<Folder, 'read'>, files: string[], sizes: Map<string, number>): Journal {
   const journal: Journal = {
     sizes, docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map(), lastOrder: -Infinity,
   };
@@ -187,7 +188,8 @@ function replay(shared: Folder, files: string[], sizes: Map<string, number>): Jo
   return journal;
 }
 
-export function documentJournal({ shared, local, installId, clock }: JournalOptions) {
+export function documentJournal({ shared: folder, local, installId, clock }: JournalOptions) {
+  const shared = punchlistJournal(folder);
   const cache = new Map<string, Journal>();
   const mine = (dealId: string) => `docs-${installId}-${dealId}.jsonl`;
   const filesOf = (dealId: string) => dealFiles(shared.list(), 'docs', dealId);
