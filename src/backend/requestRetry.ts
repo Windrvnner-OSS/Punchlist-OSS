@@ -11,13 +11,12 @@ export const unreachableError = (message: string, cause?: unknown): Error =>
   Object.assign(cause === undefined ? new Error(message) : chained(message, cause), { code: 'unreachable' as const });
 
 /**
- * Let go of a reply's body that is not read. A stream that already failed repeats its failure when cancelled (a
- * TypeError), and that failure was reported when it was read; any other error is recorded.
+ * Let go of a reply's body that is not read. A body whose read already failed was reported there, so it is left
+ * alone; any failure to cancel an unread body is recorded.
  */
 export function dropBody(reply: Response): void {
-  reply.body?.cancel().catch((error: unknown) => {
-    if (!(error instanceof TypeError)) noted(error, 'canceling a reply body');
-  });
+  if (reply.bodyUsed) return;
+  reply.body?.cancel().catch((error: unknown) => noted(error, 'canceling a reply body'));
 }
 
 export const REQUEST_RETRY_FIRST_MS = 1000;
