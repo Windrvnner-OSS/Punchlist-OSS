@@ -72,7 +72,9 @@ Text you have not sent stays on this PC.
 - `discard texts <target>` removes it and returns what it removed.
 
 `status` reads the app: notices, sign-in, models and the firm's checklist lists. `status --deal <deal>` reads one deal's
-status, even when a deal is open.
+status, even when a deal is open. If the host opens without reaching the model service, `status` shows the
+connection as down and includes the service's message in `connection.modelWhy`. Local commands remain available
+with a saved sign-in while the host retries.
 
 `status` lists notices with their numbers and actions.
 

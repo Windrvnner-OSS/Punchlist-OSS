@@ -303,6 +303,12 @@ shared folder name and OneDrive discovery, or takes a path supplied by the calle
 authoritative until its admitted work drains. The host sends the folder switch reply before retiring that runtime,
 and restores the previous folder on a refused switch.
 
+The Store asks the service for models and the person's name before ready. If the service is unreachable, the
+Store uses the same local profile as a signed-out start, with no models, but the saved sign-in can still make
+local changes. Status keeps the service error. The connection probe retries the model session every ten seconds
+and applies it to the same Store. A newer sign-in revision still makes the app read-only while its session loads.
+An unreadable saved folder still prevents the host from starting.
+
 The local Store saves a heartbeat while it has work to recover. On startup it loads deals with pending operations
 or retained draft replies. Unattended workers continue indexing, folder discovery, document refresh and Q&A log
 updates without an attached CLI. Shutdown stops intake, drains pending writes and effects, and releases ownership.

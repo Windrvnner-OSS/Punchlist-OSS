@@ -1,7 +1,7 @@
 /** Two (or three) PCs on stand-in folders, each with its own Store and clock, and a sync client that carries files across by hand. */
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
-import { mockAi, mockDocuments } from '../adapters/mocks';
+import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -29,11 +29,9 @@ export function pc(label: string, user: string, skewMs = 0) {
   const opts = { latency: [0, 0] as [number, number] };
   const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts),
     fs: {}, sheets: csvCodec,
-    session: {
-      load: async () => ({ ok: true as const, value: {
-        user: { name: user, initials: 'XX' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',
-      } }),
-    },
+    session: fixedSession({
+      user: { name: user, initials: 'XX' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',
+    }),
     local: new MemoryLocal(),
     clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
   return { repo, shared, local, store, label };

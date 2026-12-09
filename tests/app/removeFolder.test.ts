@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
-import { mockAi, mockDocuments } from '../adapters/mocks';
+import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import {
@@ -30,11 +30,9 @@ async function setup() {
   const opts = { latency: [0, 0] as [number, number] };
   const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts),
     fs: {}, sheets: csvCodec,
-    session: {
-      load: async () => ({ ok: true as const, value: {
-        user: { name: 'sroe', initials: 'SA' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',
-      } }),
-    },
+    session: fixedSession({
+      user: { name: 'sroe', initials: 'SA' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',
+    }),
     local: new MemoryLocal(),
     clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXR${String(idn++).padStart(7, '0')}` } } as any);
   await store.boot();

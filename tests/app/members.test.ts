@@ -18,7 +18,13 @@ async function person(name: string, shared?: ReturnType<typeof memRepo>['shared'
   const opts = { latency: [0, 0] as [number, number] };
   const repo = memRepo(clock.now, { user: () => name, ...(shared ? { shared } : {}) });
   const base = mockSession(opts);
-  const session = { load: async (): Promise<Result<any>> => { const r = await base.load(); return r.ok ? ok({ ...r.value, user: { ...r.value.user, name } }) : r; } };
+  const session = {
+    ...base,
+    async load(): Promise<Result<any>> {
+      const result = await base.load();
+      return result.ok ? ok({ ...result.value, user: { ...result.value.user, name } }) : result;
+    },
+  };
   const store = new Store({
     repo,
     ai: mockAi(opts, repo),
