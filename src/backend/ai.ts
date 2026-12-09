@@ -5366,7 +5366,14 @@ export function nodeAi(o: AiOptions) {
         if (!x) {
           x = checkedRecords(await settled(() => open(dealId, R, foreground)));
         }
-        guards.set(dealId, async () => { guard(dealId, st, epoch); await roundStillOpen(dealId, roundId); });
+        // the log is read once per batch, when its model call has answered and it first writes: the call is the long wait
+        let readSinceAnswer = false;
+        guards.set(dealId, async () => {
+          guard(dealId, st, epoch);
+          if (readSinceAnswer) return;
+          readSinceAnswer = true;
+          await roundStillOpen(dealId, roundId);
+        });
         await runBatch(dealId, R, ts, x, facts);
         serviceAnswered(st);
       } catch (e) { if (e !== STALE) throw e; }
