@@ -26,10 +26,13 @@ import { noted } from '../../src/ports/errorNotes';
 export const FAST: Partial<Timing> = { lapse: 900, renew: 200, watch: 40, retryFirst: 40, retryMax: 200, giveUp: 400, retryEvery: 150 };
 export const roots: string[] = [];
 
-/** OneDrive between two sync folders: every few milliseconds each gets what the other has that it lacks, unless that way is paused */
-export function link(a: string, b: string, every = 20) {
+type SyncFile = (file: string, direction: 'ab' | 'ba') => boolean;
+
+/** OneDrive between two sync folders: each gets the other's files unless paused or held by the test. */
+export function link(a: string, b: string, every = 20, syncFile?: SyncFile) {
   const on = { ab: true, ba: true };
   const one = (from: string, to: string) => {
+    const direction = from === a ? 'ab' : 'ba';
     const walk = (rel: string) => {
       for (const e of fs.readdirSync(path.join(from, rel), { withFileTypes: true })) {
         const r = path.join(rel, e.name);
@@ -38,7 +41,7 @@ export function link(a: string, b: string, every = 20) {
           walk(r);
           continue;
         }
-        if (e.name.endsWith('.tmp')) continue;
+        if (e.name.endsWith('.tmp') || syncFile?.(r, direction) === false) continue;
         try {
           const src = fs.readFileSync(path.join(from, r));
           const dst = path.join(to, r);
@@ -177,6 +180,7 @@ interface PairOptions {
   scriptA?: Script;
   scriptB?: Script;
   timing?: Partial<Timing>;
+  syncFile?: SyncFile;
   nowA?: () => number;
   nowB?: () => number;
   clockB?: () => string;
@@ -246,7 +250,7 @@ export async function pair(o: PairOptions = {}): Promise<Pair> {
   const touch = { A: true, B: true };
   const svcA = model(o.scriptA);
   const svcB = model(o.scriptB);
-  const net = link(sync.A, sync.B);
+  const net = link(sync.A, sync.B, undefined, o.syncFile);
   let office: PcApp | undefined;
   let laptop: PcApp | undefined;
   const close = async () => {

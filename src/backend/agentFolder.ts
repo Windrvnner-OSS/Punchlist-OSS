@@ -3,8 +3,8 @@
  * time on the fast model, a few batches at once, the most important first. The whole folder is read, never part of it
  *, and a large one only once the person has agreed.
  */
-import { sourceKey } from './presentSources';
-import { causeOf } from './aiFailure';
+import { SOURCE_GONE, sourceKey } from './presentSources';
+import { noted } from '../ports/errorNotes';
 import { checkPassageCitations, completePassages } from './quoteCheck';
 import { withoutAbsentMarkers } from '../domain/cite';
 import { control } from '../control';
@@ -325,7 +325,10 @@ class FolderPass {
       this.keepAttempt(reading);
       if (code === 'unreachable') throw e;
       if (halves.length) await this.readInHalves(reading, halves);
-      else this.notRead(reading, `${whyNotRead(code, batch.recs.length)}: ${causeOf(e)}`, 'could not be read');
+      else {
+        noted(e, 'reading a folder batch');
+        this.notRead(reading, whyNotRead(code, batch.recs.length), 'could not be read');
+      }
     }
   }
 
@@ -349,7 +352,8 @@ class FolderPass {
     const { files, preparation, listing, got, listedHandles = [] } = await kit.send(
       reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc), this.fast,
     );
-    reading.attempt = { recs: reading.batch.recs, attached: new Set(got.map(dealDocKey)) };
+    const attached = new Set(got.map(dealDocKey));
+    reading.attempt = { recs: reading.batch.recs, attached };
     if (!got.length) {
       return null;
     }
@@ -368,10 +372,16 @@ class FolderPass {
       kit.fit(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], got, true);
     const citations = async (reply: Record<string, unknown>) => checkPassageCitations(reply, await fitted(reply));
     const complete = completePassages(fitted);
-    const reply = await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}', citations, complete);
-    const present = got.filter(({ dealId, rec }) => !preparation?.missing.has(sourceKey(dealId, rec.docId)));
-    reading.attempt.attached = new Set(present.map(dealDocKey));
-    return { got: present, reply, why: why.error?.message ?? 'the reply on them could not be read' };
+    const present = ({ dealId, rec }: Sent) => !preparation?.missing.has(sourceKey(dealId, rec.docId));
+    try {
+      const reply = await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}', citations, complete);
+      const reason = why.error && codeOf(why.error) === SOURCE_GONE
+        ? why.error.message : 'the reply on them could not be read';
+      return { got: got.filter(present), reply, why: reason };
+    } finally {
+      // 4b/4c: dispatch can drop a source before either a reply or a provider refusal.
+      for (const doc of got) if (!present(doc)) attached.delete(dealDocKey(doc));
+    }
   }
 
   private startPart(batch: Batch, outcome: BatchOutcome): BatchReading {

@@ -538,7 +538,11 @@ describe('two PCs share a deal\'s checks', () => {
   }, 90000);
 
   it('10. a document indexed on a joining PC mid-round: it writes `due`, and the next round follows the document', async () => {
-    const p = await pair({ items: 40 });
+    let holdLaptopJournal = false;
+    const p = await pair({
+      items: 40,
+      syncFile: (file, direction) => !(holdLaptopJournal && direction === 'ba' && file.startsWith('docs-')),
+    });
     try {
       const laptopDue = () => logOf(p.sync.B, p.dealId).find((line) => line.due?.by === p.B.backend.installId);
       // The real settle window can outlast a round on the stand-in model. Keep this round open until the laptop joins.
@@ -549,6 +553,8 @@ describe('two PCs share a deal\'s checks', () => {
         return logOf(p.sync.B, p.dealId).some((line) => line.plan);
       });
       const { put, pdf } = await import('./kit');
+      // Sync the round and its due line, but let the PC with the file start screening before its journal arrives.
+      holdLaptopJournal = true;
       put(`${p.root}/vdr-B`, 'Amended credit agreement.pdf', pdf('Amendment one to the credit agreement', 2));
       const { startIndexing } = await import('../../src/app/indexing');
       await startIndexing(p.B.store, p.dealId, p.B.store.get().deals[p.dealId].folders);
@@ -557,15 +563,16 @@ describe('two PCs share a deal\'s checks', () => {
         return progress.ok && progress.value.done && (p.B.backend.docs as any).records(p.dealId).length === 3;
       });
       await a;
+      await until('a PC to screen the amendment in the follow-up', () =>
+        [...p.svcA.calls, ...p.svcB.calls].some((call) =>
+          call.prompt.includes('have just arrived') && call.prompt.includes('Amended credit agreement')));
+      holdLaptopJournal = false;
       await until('the third document to be followed through', () => {
         p.net.now();
         return logOf(p.sync.A, p.dealId).some((line) => line.done?.docs?.length === 3);
       }, 30000);
       await allEnded(p);
       expect(logOf(p.sync.A, p.dealId).some((line) => line.due?.by === p.B.backend.installId)).toBe(true);
-      await until('a PC to screen the amendment in the follow-up', () =>
-        [...p.svcA.calls, ...p.svcB.calls].some((call) =>
-          call.prompt.includes('have just arrived') && call.prompt.includes('Amended credit agreement')));
     } finally { await p.close(); }
   }, 60000);
 
