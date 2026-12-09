@@ -49,6 +49,7 @@ test('stop closes the client end when the host answers but never closes its pipe
     const stopping = connected.value.stop();
     const { value: request } = await receiving;
     expect(request).toMatchObject({ kind: 'request', method: 'host.stop' });
+    // the host first acknowledges the stop (a null payload), then answers once its endpoint is released
     await writeFrame(remote, { kind: 'response', id: request.id, payload: null });
     await writeFrame(remote, { kind: 'response', id: request.id, payload: { ok: true } });
     await vi.advanceTimersByTimeAsync(control.timings.hostHello + 1);

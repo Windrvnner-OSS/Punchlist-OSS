@@ -60,8 +60,8 @@ interface StartTimeTools {
 export function processStartTime(pid: number, { platform = process.platform, run = runTool }: StartTimeTools = {}) {
   if (platform === 'linux') return linuxStat(pid)?.start ?? null;
   if (platform === 'win32') {
-    // No output means no such process (error id NoProcessFoundForGivenId). Any other failure, Access is denied say,
-    // is rethrown, so PowerShell exits 1 and the failure is thrown here.
+    // No output and exit 0 mean no such process (error id NoProcessFoundForGivenId). Any other failure, such as
+    // Access is denied, is rethrown by the script, so PowerShell exits 1 and `toolOutput` throws it.
     const get = `$p = Get-Process -Id ${pid} -ErrorAction Stop`;
     const missing = "$_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*'";
     const find = `try { ${get} } catch { if (${missing}) { exit 0 } throw }`;
