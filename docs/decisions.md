@@ -239,6 +239,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: a numeric marker that names no source is invalid. It is sent back in a model reply and refused when
   introduced in an edit of a sourced, app-written finding or draft (#1482).
 - Decision: a person's text with no sources or with human origin is stored verbatim (#1482).
+- Decision: a Q&A log cell and every export carry an app-written response without citation markers; the stored
+  response keeps them, and an import compares the cell with that plain form (#288).
 - Decision: plain-text views omit absence markers in app-written text and numeric markers when it has sources.
   A source-free draft only quotes earlier responses and keeps their text verbatim (#287, #288).
 - Word (.docx, .docm, .doc, .rtf) quotes are matched word for word against the file's own text. The converter supplies
