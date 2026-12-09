@@ -41,6 +41,9 @@ export interface MemoLine {
   memoSummary?: Stored<string[]>;
 }
 
+/** the words of a text that an id could be: ids are letters, digits and underscores (f_ and a ULID) */
+const ID_SHAPED_WORD = /\w+/g;
+
 function memoKey(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
@@ -85,6 +88,7 @@ interface Stages {
  * finding named by an id. "(f_…)" goes whole; a bare id becomes "this finding".
  */
 export function unid(text: string, ids: Set<string>): string {
+  const known = new Set(Array.from(ids, (id) => id.toLowerCase()));
   const out: string[] = [];
   let last = 0;
   for (const match of findingLinksIn(text)) {
@@ -94,11 +98,15 @@ export function unid(text: string, ids: Set<string>): string {
   out.push(scrub(text.slice(last)));
   return out.join('');
 
+  /** Only the ids the part names get a pattern: a deal-scale memo passes 2,000 ids through every write-up (#2064). */
   function scrub(part: string) {
-    for (const id of ids) {
-      const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      part = part.replace(new RegExp(`\\s*\\((?:finding\\s+)?${escaped}\\)`, 'g'), '')
-        .replace(new RegExp(`(?:the\\s+)?(?:finding\\s+)?${escaped}`, 'gi'), 'this finding');
+    const spellings = (part.match(ID_SHAPED_WORD) ?? []).filter((word) => known.has(word.toLowerCase()));
+    // every spelling's parenthesized form goes first, so a bare one's replacement cannot reach into it
+    for (const named of new Set(spellings)) {
+      part = part.replace(new RegExp(`\\s*\\((?:finding\\s+)?${named}\\)`, 'g'), '');
+    }
+    for (const named of new Set(spellings.map((word) => word.toLowerCase()))) {
+      part = part.replace(new RegExp(`(?:the\\s+)?(?:finding\\s+)?${named}`, 'gi'), 'this finding');
     }
     return part;
   }
