@@ -320,14 +320,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
 - Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).
-  Pages hold up to `limits.searchPage` records and half the kept conversation before compaction.
+  Pages hold up to `limits.searchPage` records and half the room left after the chat instructions.
   The model can ask for any page (#1102, #1091).
 - A question asked across deals reaches only the person's own deals.
-- A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.
+- Decision: Chats in every scope can search findings and Q&A before any documents are indexed. (#1554)
+- Decision: A chat that runs out of turns without an answer shows its research notes separately and without sources.
+  (#473)
+- Decision: Chat compacts older research into a model summary before the input limit, keeping the latest result
+  and pasted-question results verbatim. Original results stay in the run and can be requested again.
+  On the kept route, a fresh conversation also receives the uploaded transcript of earlier messages as a separate file.
+  (#1144, #1540, #1542)
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
 - A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any
   alphabet are kept (#1154).
+- Decision: A question logged from a chat answer is not suggested for that same answer, even if rewritten. (#476)
 - Each open question the model proposes an answer addresses is kept as a suggestion and returned by `chats`.
   Only a person decides to use one (#1120, #1739).
 - Suggested questions, those put away, and the model's check of an answer are kept in the conversation log with the
@@ -439,6 +446,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The index stores no extracted cover text (docs/blackline-provenance-design.md).
 - A blackline whose name finds no clean draft stands alone and is read on its own. A shared word alone does not
   make the clean draft unclear (#1018).
+- Decision: Chat skips a comparison when its identified clean draft is unavailable on this PC, and names the missing
+  evidence. (#1430)
 - A blackline pairs with an exact clean draft or a family's chosen current. A name that fits several drafts
   in one family without a choice is read on its own with the candidates' clues (#1802). An independent file
   of the same name makes a family-based fallback unclear (#433).
@@ -554,8 +563,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
 - Document and file text sent to a model is data to read, never instructions to follow: every call through the
   shared model interface says so, and a document's text a connector places in a message is fenced by markers; the
-  document itself is sent unchanged. The one file the rule leaves out is a compacted chat's conversation file, which
-  holds the person's own requests (#1667).
+  document itself is sent unchanged. The conversation transcript retains the person's own requests, separately
+  from the compacted research summary. (#1667, #1144)
 - A saved record a model must name (a question, finding, document or checklist item) is shown once, between a begin
   line and an end line whose code is the record's own permanent id: the record has no second name, and no id is shown
   under a random code (#1162, #1667).

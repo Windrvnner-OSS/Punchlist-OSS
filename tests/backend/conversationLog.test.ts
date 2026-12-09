@@ -530,3 +530,24 @@ describe('a failure underneath keeps its text (#1646)', () => {
     expect(!result.ok && result.error).toEqual({ kind: 'failed', message });
   });
 });
+
+it('writes and reads v1 ordinary messages and v2 unfinished messages or threads, rejecting mismatches', async () => {
+  const shared = new Mem();
+  const writer = conversationLog({ shared, local: new Mem(), installId: 'writer', user: () => 'pc', clock });
+  const key = 'all:c1234';
+  const at = clock();
+  const ordinary = msg('ordinary', 'ai', 'An answer.', at);
+  const stopped = { ...msg('stopped', 'ai', '', at), ending: 'stopped' as const };
+  const kept = { ...msg('kept', 'ai', 'A kept answer.', at), thread: {
+    id: 'thread-1', model: 'standard', tokens: 100, opened: [], questions: [],
+  } };
+  expect((await writer.save(key, [ordinary, stopped, kept])).ok).toBe(true);
+  const lines = wholeLines(shared.files.get('talk-writer-0.jsonl')!).map((line) => JSON.parse(line));
+  expect(lines.map(({ v }) => v)).toEqual([1, 2, 2]);
+  const mismatches = lines.map((line, seq) => ({
+    ...line, v: line.v === 1 ? 2 : 1, pc: 'invalid', seq, m: { ...line.m, id: `invalid-${seq}` },
+  }));
+  shared.write('talk-invalid-0.jsonl', `${mismatches.map((line) => JSON.stringify(line)).join('\n')}\n`);
+  const reader = conversationLog({ shared, local: new Mem(), installId: 'reader', user: () => 'pc', clock });
+  expect(await reader.load()).toMatchObject({ ok: true, value: { [key]: [ordinary, stopped, kept] } });
+});

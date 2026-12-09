@@ -1,3 +1,4 @@
+import type { AnswerEnding } from '../domain/answerEnding';
 import type { Source } from '../domain/model';
 import type { Result } from '../domain/result';
 import type { SuggestedEntry } from '../domain/suggested';
@@ -12,6 +13,8 @@ export interface KeptMessage {
   id: string;
   role: 'me' | 'ai';
   text: string;
+  ending?: AnswerEnding;
+  notes?: string;
   sources?: Source[];
   state: 'done' | 'pending' | 'failed';
   at: string;
