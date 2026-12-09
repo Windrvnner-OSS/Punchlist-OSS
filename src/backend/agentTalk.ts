@@ -5,6 +5,7 @@
  * a plainer way of calling tools when the model refuses one.
  */
 import type { ModelThread } from '../ports';
+import { noted } from '../ports/errorNotes';
 import { curable } from './retry';
 import { dealDocKey, type AgentRun } from './agentRun';
 import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type ToolMode, type Unusable }
@@ -177,9 +178,13 @@ export class KeptConversation {
     try {
       const old = this.transcript;
       this.transcript = await kit.keepTranscript(question.transcript);
-      if (old && old !== this.transcript) await kit.drop?.(old).catch(() => {});
+      if (old && old !== this.transcript) {
+        await kit.drop?.(old).catch((error: unknown) => noted(error, 'The last transcript could not be taken out'));
+      }
     } catch (e) {
-      if (codeOf(e) === 'unreachable') throw e;   // the transcript of the last compaction still holds most of it
+      if (codeOf(e) === 'unreachable') throw e;
+      // the transcript of the last compaction still holds most of it, so the run goes on
+      noted(e, 'The conversation transcript could not be kept');
     }
   }
 

@@ -6,6 +6,7 @@
  * answer came; the caller (agentCheck.ts) turns each into what the person sees, and an item with no answer is never
  * dropped. A conversation is kept on the model service where it keeps one (agentTalk.ts), one run to a batch.
  */
+import { expected } from '../domain/errors';
 import { keepsSourcePlaces } from '../domain/cite';
 import { answerProblem } from './quoteCheck';
 import { asData } from './documentData';
@@ -301,7 +302,9 @@ function mergeCorrection(before: CheckedItem[] | undefined, corrected: CheckedIt
 function parsed(text: string): unknown {
   try {
     return JSON.parse(text);
-  } catch {
+  } catch (error) {
+    // a reply that is not JSON is read as having no answer in it, and the check asks again
+    expected(error, SyntaxError);
     return null;
   }
 }

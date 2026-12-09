@@ -17,7 +17,7 @@ import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import { modelGate } from './modelGate';
-import { busy, requestAborted, retryAfterMs, retryDroppedRequest } from './requestRetry';
+import { busy, requestAborted, retryAfterMs, retryDroppedRequest, unreachableError } from './requestRetry';
 import { storable } from './modelDocuments';
 
 /** the current Claude models for the three tiers (the control file can pass others in `models`) */
@@ -61,7 +61,13 @@ interface ClaudeUse {
 }
 
 /** a failure the app shows as "cannot be reached, retrying" rather than as one answer that failed */
-const unreachable = (e: unknown) => Object.assign(new Error(`${SERVICE} could not be reached: ${(e as Error).message}`), { code: 'unreachable' });
+const unreachable = (e: unknown) => unreachableError(`${SERVICE} could not be reached`, e);
+
+/**
+ * The request's end, holding the error as `original` and not as a `cause`: the SDK inspects causes for fetch failures
+ * and kicks off its own retry. `failed` below reads `original` back and keeps it as the cause of the unreachable error.
+ */
+const requestEnded = (original: unknown) => new RequestEnded(original);
 
 /** The SDK propagates middleware errors of this type immediately, leaving its HTTP retry rules in place. */
 class RequestEnded extends Error {
@@ -89,8 +95,7 @@ function requestRetries(timeoutMs: number): Middleware {
       });
     } catch (error) {
       if (!signal.aborted && retryDroppedRequest(error, method, inference)) throw error;
-      // No cause: the SDK inspects causes for fetch failures and kicks off its own retry.
-      throw new RequestEnded(error);
+      throw requestEnded(error);
     }
   };
 }

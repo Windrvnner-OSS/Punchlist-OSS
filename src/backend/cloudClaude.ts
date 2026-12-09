@@ -1,5 +1,5 @@
 /** Claude Messages on Bedrock Runtime and Vertex publisher models. */
-import { withoutSecrets } from '../domain/errors';
+import { expected, withoutSecrets } from '../domain/errors';
 import aws4 from 'aws4';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -11,7 +11,8 @@ import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { saysTooLong, tooLong } from './limits';
 import {
-  busy, busyWait, credentialRefused, permissionDenied, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
+  busy, busyWait, credentialRefused, dropBody, permissionDenied, REQUEST_RETRY_FIRST_MS, retryAfterMs,
+  retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { modelGate } from './modelGate';
 import { cutIfStopped, stopCut } from './stopped';
@@ -31,7 +32,6 @@ interface CloudClaudeOptions {
 }
 
 const VERSIONS = { bedrock: 'bedrock-2023-05-31', vertex: 'vertex-2023-10-16' };
-const unreachable = (message: string) => Object.assign(new Error(message), { code: 'unreachable' });
 
 export function cloudClaudeService(o: CloudClaudeOptions) {
   const documents = inlineDocuments(o.convert);
@@ -115,9 +115,9 @@ async function readReply(
   } catch (error) {
     const mayReplay = !reply || (reply.ok && !count);
     if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
-      const ended = Object.assign(
-        unreachable(`${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`),
-        { cause: new Error(withoutSecrets(causeOf(error), secrets)) },
+      const ended = unreachableError(
+        `${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`,
+        new Error(withoutSecrets(causeOf(error), secrets)),
       );
       throw cutIfStopped(ended, signal);
     }
@@ -134,7 +134,7 @@ async function readCloudText(
   if (!credentialRefused(reply.status) && !permissionDenied(reply.status)) return { text: await reply.text() };
   // A Bedrock error type header takes precedence over the optional body (#1886, #1900).
   if (provider === 'bedrock' && reply.headers.has('x-amzn-errortype')) {
-    void reply.body?.cancel().catch(() => undefined);
+    dropBody(reply);
     return { text: '' };
   }
   // Keep the received status when the optional details cannot be read (#1886), and say why they could not.
@@ -171,7 +171,12 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
 /** The secrets of a credential: its token and, for a signed-in role, each of the role's own values. */
 function secretsOf(credential: Credential): string[] {
   let parts: unknown[] = [];
-  try { parts = Object.values(JSON.parse(credential.token) as object); } catch { /* an API key is not JSON */ }
+  try {
+    parts = Object.values(JSON.parse(credential.token) as object);
+  } catch (error) {
+    // an API key is not JSON
+    expected(error, SyntaxError);
+  }
   return [credential.token, ...parts.filter((part): part is string => typeof part === 'string')].filter(Boolean);
 }
 
@@ -184,7 +189,7 @@ async function busyText(reply: Response): Promise<string> {
   } catch (error) {
     return `(its text could not be read: ${causeOf(error)})`;
   } finally {
-    void reply.body?.cancel().catch(() => undefined);
+    dropBody(reply);
   }
 }
 
@@ -200,12 +205,14 @@ async function waitForService(
     const said = reply ? await busyText(reply) : '';
     const dropped = trouble === undefined ? undefined : new Error(withoutSecrets(causeOf(trouble), secrets));
     const cause = reply ? new Error(`HTTP ${reply.status}: ${withoutSecrets(said, secrets)}`) : dropped;
-    throw Object.assign(unreachable(`${SERVICE} could not be reached.`), cause === undefined ? {} : { cause });
+    throw unreachableError(`${SERVICE} could not be reached.`, cause);
   }
-  void reply?.body?.cancel().catch(() => undefined);
+  if (reply) dropBody(reply);
   // a stop ends the wait, and the call with it, as the stop's cut (#2009)
   const stop = currentStopSignal();
-  await sleep(busyWait(retries, retryMs, retryAfterMs(delay)), undefined, { signal: stop }).catch(() => undefined);
+  const wait = sleep(busyWait(retries, retryMs, retryAfterMs(delay)), undefined, { signal: stop });
+  // only the stop may end the wait early; any other error is thrown
+  await wait.catch((error: unknown) => expected(error, 'ABORT_ERR'));
   if (stop?.aborted) throw stopCut(undefined, stop.reason);
 }
 
@@ -230,7 +237,9 @@ const BEDROCK_AUTH_ERRORS = new Set([
 function errorEnvelope(body: string): CloudError | undefined {
   try {
     return JSON.parse(body) as CloudError | undefined;
-  } catch {
+  } catch (error) {
+    // a body that is not JSON has no error envelope; its text is kept in the error
+    expected(error, SyntaxError);
     return undefined;
   }
 }
