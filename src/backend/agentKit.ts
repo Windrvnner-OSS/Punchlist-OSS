@@ -34,6 +34,7 @@ export interface FittedAnswer {
   text: string;
   sources: Source[];
   unplaced?: number[];
+  missing?: string[];
 }
 /**
  * Whether a reply, as its text, is one its caller cannot use however it reads, such as one naming a question id it was
@@ -54,6 +55,7 @@ export type TalkAsk = Ask & {
   tried?: number;
   /** why the last try of this turn failed, told to the first try of its new conversation (#1665) */
   reason?: string;
+  alreadyMissing?: ReadonlySet<string>;
 };
 /** what a turn of a kept conversation gives back */
 export type Talked = {

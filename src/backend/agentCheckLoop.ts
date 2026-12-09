@@ -182,6 +182,7 @@ class CheckLoop {
       : '';
     const turnLine = `This is turn ${turnNumber} of at most ${limits.turns}.${ending}`;
     const docLine = (s: Sent) => this.run.docLine(s);
+    this.run.prepareTurn(files, docLine);
     return {
       full: () => this.prompt(listing, turnLine, docLine),
       files, listing, turnLine, docLine,

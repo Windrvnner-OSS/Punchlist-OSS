@@ -2,6 +2,7 @@
  * The shapes the third-party reports sweep works with (reports.ts): the lines it writes to a deal's check log, the
  * findings it compares a report with, and the kit of services the backend gives it.
  */
+import type { familyPresencePart } from './presentSources';
 import type { DocRecord } from './documents';
 import type { Sent, Cited, FittedAnswer, Unusable } from './agentKit';
 import type { Source } from '../domain/model';
@@ -107,7 +108,9 @@ export interface ReportKit {
   /** The other drafts of a document, by id. */
   earlier: Map<string, string[]>;
   /** The shared family clues for the report read. */
-  family?: (docId: string) => { text: string; selected: string | null; handles: string[] } | undefined;
+  family?: (docId: string) => {
+    text: string; selected: string | null; handles: string[]; prepared?: ReturnType<typeof familyPresencePart>;
+  } | undefined;
   /** the deal's check log, as written so far */
   lines: () => Promise<ReportLine[]>;
   say: (line: ReportLine) => Promise<void>;

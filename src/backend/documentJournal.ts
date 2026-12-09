@@ -4,6 +4,7 @@ import type { DocLine, DocPlace, DocRecord, DocumentsOptions } from './documents
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { copyPlace, takeDescription, takeSend, takeTimes } from './placeTimes';
+import { ULID } from '../domain/model';
 import { expected } from '../domain/errors';
 
 interface SightedPlace extends DocPlace {
@@ -187,6 +188,8 @@ function replay(shared: Folder, files: string[], sizes: Map<string, number>): Jo
   return journal;
 }
 
+const JOURNAL_SCOPE = new RegExp(`^docs-.+-(d_${ULID}|me_[a-f0-9]{16})(?:[- ][^/]*)?\\.jsonl$`);
+
 export function documentJournal({ shared, local, installId, clock }: JournalOptions) {
   const cache = new Map<string, Journal>();
   const mine = (dealId: string) => `docs-${installId}-${dealId}.jsonl`;
@@ -220,5 +223,35 @@ export function documentJournal({ shared, local, installId, clock }: JournalOpti
     journal.sizes.set(name, (journal.sizes.get(name) ?? 0) + Buffer.byteLength(text));
   }
 
-  return { read, append };
+  function knownDocumentScopes(): Set<string> | undefined {
+    const scopes = new Set<string>();
+    for (const file of shared.list()) {
+      if (!file.startsWith('docs-') || !file.endsWith('.jsonl')) continue;
+      const scope = JOURNAL_SCOPE.exec(file)?.[1];
+      // An unknown or unreadable scope is not proof that it lost the document.
+      if (!scope || shared.size(file) < 0) return undefined;
+      scopes.add(scope);
+    }
+    return scopes;
+  }
+
+  /** Store ids are content ids and can be shared by multiple deals or Home attachments. */
+  function goneFromEveryScope(ids: readonly string[]): Set<string> {
+    const scopes = knownDocumentScopes();
+    if (!scopes) return new Set();
+    const gone = new Set<string>();
+    const standing = new Set<string>();
+    for (const scope of scopes) {
+      const journal = read(scope);
+      for (const id of ids) {
+        if (!journal.docs.has(id)) continue;
+        if (isGone(journal.sight, id)) gone.add(id);
+        else standing.add(id);
+      }
+    }
+    for (const id of standing) gone.delete(id);
+    return gone;
+  }
+
+  return { read, append, goneFromEveryScope };
 }

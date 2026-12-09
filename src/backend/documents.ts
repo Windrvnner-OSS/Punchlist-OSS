@@ -483,7 +483,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   // ---- the shared records
-  const { read: both, append: say } = documentJournal({ ...o, clock });
+  const { read: both, append: say, goneFromEveryScope } = documentJournal({ ...o, clock });
   /** whether a folder is one of these or inside one of them */
   const within = (shut: string[], rel: string) => shut.some((s) => s === rel || rel.startsWith(`${s}/`));
   /**
@@ -547,11 +547,14 @@ export function nodeDocuments(o: DocumentsOptions) {
    * such place. A folder a person took off the deal stops feeding checks and questions; its documents stay known,
    * so findings already made still open them.
    */
-  const keptPlaceOf = (dealId: string) => {
+  const onDealPlaces = (dealId: string): ((p: DocPlace) => boolean) => {
     const now = o.foldersNow?.(dealId);
-    if (!now) return (d: DocRecord): DocPlace => d;
+    if (!now) return () => true;
     const have = new Set(now.map(windowsPath));
-    const kept = (p: DocPlace) => p.folder === ATTACHED || have.has(windowsPath(p.folder));
+    return (p) => p.folder === ATTACHED || have.has(windowsPath(p.folder));
+  };
+  const keptPlaceOf = (dealId: string) => {
+    const kept = onDealPlaces(dealId);
     return (d: DocRecord): DocPlace | undefined => [d, ...(d.copies ?? [])].find(kept);
   };
   /** Whether a document is in a folder the deal still has, at any of its places, or was attached. */
@@ -763,17 +766,27 @@ export function nodeDocuments(o: DocumentsOptions) {
   function confirmPresent(dealId: string, docIds: readonly string[]) {
     const journal = both(dealId);
     const walks = new Map<string, Promise<Listed[]>>();
+    const inDeal = onDealPlaces(dealId);
     return confirmDocumentPresence(journal, docIds, async (doc) => {
-      if (!hasLocalSighting(journal, doc.docId, o.installId)) return matchingSharedCopy(dealId, doc);
-      return locate(dealId, doc, false, walks);
+      if (isGone(journal.sight, doc.docId)) return null;
+      const [first, ...copies] = [doc, ...(doc.copies ?? [])].filter(inDeal);
+      if (!first) return null;
+      const retained = { ...doc, ...first, copies };
+      if (!hasLocalSighting(journal, doc.docId, o.installId)) return matchingSharedCopy(dealId, retained);
+      return locate(dealId, retained, false, walks);
     });
   }
   /** what the store keeper needs to upload these documents, each as the PDF it is shown as; a document whose file cannot be found is left out */
   async function wanted(dealId: string, docIds: string[]): Promise<WantedDoc[]> {
-    const docs = records(dealId); const out: WantedDoc[] = [];
+    const available = records(dealId);
+    const out: WantedDoc[] = [];
+    const walks = new Map<string, Promise<Listed[]>>();
+    const confirm = (ids: readonly string[]) => confirmPresent(dealId, ids);
     for (const id of docIds) {
-      const d = docs.get(id); const at = d ? await locate(dealId, d) : null; if (!d || !at) continue;
-      out.push(wantedAt(dealId, d, at));
+      const doc = available.get(id);
+      if (!doc) continue;
+      const at = await locate(dealId, doc, true, walks);
+      if (at) out.push({ ...wantedAt(dealId, doc, at), confirm });
     }
     return out;
   }
@@ -797,27 +810,38 @@ export function nodeDocuments(o: DocumentsOptions) {
     say(dealId, { docId, failedSend: { error: outcome.error, service: control.models.service } });
   }
 
+  async function verifiedBytes(doc: DocRecord, at: string): Promise<Buffer> {
+    const bytes = await readIndexedBytes(at, doc);
+    if (bytes.ok) return bytes.value;
+    prints.forget(at);
+    saveHashes(true);
+    throw Object.assign(chained('Reading indexed bytes', bytes.error), { kind: bytes.error.kind });
+  }
+
+  /** Converters receive a snapshot of exactly the bytes that match the indexed id (#1766). */
+  async function withVerifiedFile<T>(doc: DocRecord, at: string, read: (file: string) => Promise<T>): Promise<T> {
+    const snapshot = await stageVerifiedBytes(os.tmpdir(), at, await verifiedBytes(doc, at));
+    try {
+      return await read(snapshot.staged);
+    } finally {
+      snapshot.remove();
+    }
+  }
+
   function wantedAt(dealId: string, doc: DocRecord, at: string): WantedDoc {
     const { docId, name } = doc;
     return {
       docId, name: paged(name) ? pdfName(name) : name,
       sent: (outcome) => noteSend(dealId, docId, outcome),
       async read() {
-        const bytes = await readIndexedBytes(at, doc);
-        if (!bytes.ok) {
-          prints.forget(at);
-          saveHashes(true);
-          throw Object.assign(chained('Reading indexed bytes', bytes.error), { kind: bytes.error.kind });
-        }
-        if (!paged(name) || PDF.test(name)) return bytes.value;
-        const snapshot = await stageVerifiedBytes(os.tmpdir(), at, bytes.value);
-        try {
-          const pdf = await pdfOf(dealId, doc, snapshot.staged);
-          return fs.readFileSync(pdf);
-        } finally {
-          discard(docId);
-          snapshot.remove();
-        }
+        if (!paged(name) || PDF.test(name)) return verifiedBytes(doc, at);
+        return withVerifiedFile(doc, at, async (file) => {
+          try {
+            return fs.readFileSync(await pdfOf(dealId, doc, file));
+          } finally {
+            discard(docId);
+          }
+        });
       },
     };
   }
@@ -875,10 +899,13 @@ export function nodeDocuments(o: DocumentsOptions) {
     record: (dealId, docId) => records(dealId).get(docId),
     locate,
     paged,
-    pdfOf,
+    pdfOf: (dealId, doc, at) => PDF.test(doc.name) ? pdfOf(dealId, doc, at)
+      : withVerifiedFile(doc, at, (file) => pdfOf(dealId, doc, file)),
+    indexedPdfBytes: verifiedBytes,
     discard,
-    sheetsOf: (at) => sheetsOf(at, true),
+    sheetsOf: (at, doc) => withVerifiedFile(doc, at, (file) => sheetsOf(file, true)),
     wordTextOf: o.convert?.text?.bind(o.convert),
+    withVerifiedFile,
   });
   /** Keep the converter and the counts the conversion supplied. */
   function convertedBy(read: FileRead, info: ConvertInfo): void {
@@ -1598,10 +1625,13 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   async function loadAttachment(docs: WantedDoc[], name: string): Promise<Result<void>> {
     try {
-      await o.keeper.ensure(docs);
+      const loaded = await o.keeper.ensure(docs);
+      if (docs.some(({ docId }) => !loaded[docId])) {
+        return fail({ kind: 'failed', message: `${name} could not be loaded from this PC.` });
+      }
       return ok(undefined);
     } catch (error) {
-      return fail({ kind: 'failed', message: (error as Error).message || `${name} could not be loaded` });
+      return failedAs('failed', (error as Error).message || `${name} could not be loaded`, error);
     }
   }
 
@@ -1612,7 +1642,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     const hash = hashBytes(bytes);
     const docId = docIdFor(hash);
     // A copy this PC can still find is reused. A missing copy is saved again (#34).
-    const sent = await wanted(dealId, [docId]);
+    const { present } = await confirmPresent(dealId, [docId]);
+    const sent = present.length ? await wanted(dealId, present) : [];
     // A prior copy may have been read in another format. Chat validates the incoming file before reusing it (#1739).
     const requireReadable = options?.requireReadable === true;
     const rel = `${dealId}/${o.installId}/${docId}${shortExt(name)}`;
@@ -1856,6 +1887,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     /** the name the deal's attached folder is shown by, as `list` gives it (#1678) */
     attachedRoom: roomOf,
     goneRecords,
+    trimModelStore: () => o.keeper.trim(goneFromEveryScope),
     familyRecords,
     wanted,
     usableHere: async (dealId: string, docId: string) => {
@@ -1863,6 +1895,14 @@ export function nodeDocuments(o: DocumentsOptions) {
     },
     hasLocalSighting: (dealId: string, docId: string) => hasLocalSighting(both(dealId), docId, o.installId),
     confirmPresent,
+    sightedForModel(dealId: string, docIds: readonly string[]): ReadonlySet<string> {
+      const journal = both(dealId);
+      return new Set(docIds.filter((id) => {
+        if (hasLocalSighting(journal, id, o.installId)) return true;
+        const doc = journal.docs.get(id);
+        return !!doc && [doc, ...(doc.copies ?? [])].some((place) => place.folder === ATTACHED);
+      }));
+    },
     wantedPreview,
     /** the text of a cited page or cell, null when it cannot be read just now (`textAt`) */
     pageText: textAt,

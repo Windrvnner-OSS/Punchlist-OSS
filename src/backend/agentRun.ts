@@ -15,7 +15,9 @@ import { asData } from './documentData';
 import { isObject, readJson } from './lenient';
 import { familyNoteFor } from './agentTree';
 import type { TreeKit } from './agentTreeKit';
-import { familyBlock } from './familyClues';
+import {
+  documentListingPart, extendPreparation, familyPresencePart, missingFromPreparation, sourceKey,
+} from './presentSources';
 import type { Family } from './families';
 
 type DealDocRef = { dealId: string; rec: { docId: string } };
@@ -69,6 +71,7 @@ export class AgentRun {
   readable: DealDoc[] | undefined;
   private readonly trees = new Map<string, TreeKit>();
   private readonly shownFamilies = new Set<Family>();
+  private readonly familyParts = new Map<string, ReturnType<typeof familyPresencePart>>();
   /**
    * handles shown to the model in a tool result or listing (#1685): a read may use one, a citation needs an opened
    * document; kept with the conversation like the opened documents, so a follow-up question can still read them
@@ -211,16 +214,28 @@ export class AgentRun {
       if (!tree || !family || shown.has(family)) continue;
       shown.add(family);
       const handle = (docId: string) => this.idOf({ dealId, rec: { docId } });
-      const block = `\n${asData(familyBlock(family, tree.clueRecords, handle, tree.attachedRoom))}`;
+      const prepared = familyPresencePart(dealId, family, tree.clueRecords, handle, tree.attachedRoom);
+      const block = `\n${prepared.part.text}`;
       if (block.length > room) continue;
       room -= block.length;
       blocks.push(block);
+      this.familyParts.set(prepared.part.text, prepared);
       this.shownFamilies.add(family);
       for (const draft of family.drafts) {
         if (tree.docsById.has(draft.docId)) this.formattedHandles.add(handle(draft.docId));
       }
     }
     return blocks.join('');
+  }
+
+  /** Keep the source identities of earlier opens and family clues carried into a turn. */
+  prepareTurn(files: string[], docLine: (doc: Sent) => string): void {
+    const open = this.shown();
+    const families = [...this.familyParts.values()];
+    const parts = open.map((doc) => documentListingPart(doc.dealId, doc.rec.docId, docLine(doc)));
+    extendPreparation(
+      files, [...open, ...families.flatMap(({ sources }) => sources)], [...parts, ...families.map(({ part }) => part)],
+    );
   }
 
   /** a document as listed to the main model, by the handle it cites */
@@ -392,6 +407,22 @@ export class AgentRun {
     const sent = this.open(doc.dealId, doc.rec);
     if (!alreadyOpened) this.pendingRead.add(sent);
     return sent;
+  }
+
+  /** A file absent during preparation or a retry remains visible as a named omission in the result. */
+  noteUnavailable(files: string[], selected: Sent[], sent: Sent[]): void {
+    const missing = new Map(missingFromPreparation(files));
+    for (const doc of selected) {
+      if (sent.includes(doc)) continue;
+      missing.set(sourceKey(doc.dealId, doc.rec.docId), `${doc.rec.name} could not be sent from this PC.`);
+    }
+    for (const [key, reason] of missing) {
+      const doc = sent.find(({ dealId, rec }) => sourceKey(dealId, rec.docId) === key);
+      if (doc) this.touched.delete(doc);
+      if (!this.steps.some(({ text }) => text === reason)) {
+        this.steps.push({ kind: 'read', text: reason, result: 'Not sent', done: true });
+      }
+    }
   }
 
   /** keep a previously opened document citable if a later attachment fails */

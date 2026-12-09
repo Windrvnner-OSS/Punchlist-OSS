@@ -26,6 +26,7 @@
  * kept as it stands, or the document is left alone. Work is claimed first, so two PCs seldom pay for the same call; two
  * that start on one report before either claim arrives can both read it, and each raises its own findings.
  */
+import { documentListingPart, missingFromPreparation, rememberPreparation, sourceKey } from './presentSources';
 import { control } from '../control';
 import type { DocRecord } from './documents';
 import { list as listOf, readJson, word } from './lenient';
@@ -122,7 +123,11 @@ async function sort(k: ReportKit, todo: DocRecord[]) {
     const part = todo.slice(at, at + sortPaths);
     const prompt = sortAsk(k, part);
     const unusable = sortUnusable(part);
-    const input = { kind: 'reportSort', split: true, model: k.models.fast, system: k.system, prompt, unusable };
+    const files: string[] = [];
+    const sources = part.map((rec) => ({ dealId: k.dealId, rec }));
+    const lines = part.map((rec) => documentListingPart(k.dealId, rec.docId, `${rec.docId}: ${k.where(rec)}`));
+    rememberPreparation(files, sources, '', lines);
+    const input = { kind: 'reportSort', split: true, model: k.models.fast, system: k.system, prompt, unusable, files };
     let reply: Record<string, unknown> | null;
     try {
       reply = await k.ask(input, SORT_KEYS);
@@ -132,9 +137,11 @@ async function sort(k: ReportKit, todo: DocRecord[]) {
     }
     if (!reply || (!('reports' in reply) && !('unsure' in reply))) continue;
     const pick = (x: unknown) => [...new Set(listOf(x))].filter((d): d is string => typeof d === 'string');
-    const reports = pick(reply.reports);
-    const unsure = pick(reply.unsure).filter((d) => !reports.includes(d));
-    await k.say({ sorted: { docs: part.map((r) => r.docId), reports, unsure } });
+    const missing = missingFromPreparation(files);
+    const docs = part.map((r) => r.docId).filter((id) => !missing.has(sourceKey(k.dealId, id)));
+    const reports = pick(reply.reports).filter((id) => docs.includes(id));
+    const unsure = pick(reply.unsure).filter((id) => docs.includes(id) && !reports.includes(id));
+    if (docs.length) await k.say({ sorted: { docs, reports, unsure } });
   }
 }
 

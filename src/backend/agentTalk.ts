@@ -4,6 +4,7 @@
  * a new conversation, with the transcript attached, when it is full, gone or refused as too long; and it steps down to
  * a plainer way of calling tools when the model refuses one.
  */
+import { carryPreparation, missingFromPreparation, SOURCE_GONE } from './presentSources';
 import type { ModelThread } from '../ports';
 import { noted } from '../ports/errorNotes';
 import { curable } from './retry';
@@ -74,6 +75,8 @@ export class KeptConversation {
   private told = -1;
   /** the documents actually listed in this model context */
   private readonly listed = new Set<Sent>();
+  /** Sources excluded when building the current provider conversation. */
+  private alreadyMissing = new Set<string>();
   /** the documents attached to it last, by deal and docId */
   private attached = '';
   /** how tools are called; it steps down when the model refuses */
@@ -125,6 +128,7 @@ export class KeptConversation {
       if (fresh) this.listed.clear();
       for (const doc of this.run.shown()) this.listed.add(doc);
       this.attached = now;
+      this.alreadyMissing = new Set(missingFromPreparation(message.files).keys());
       this.calls = talked.calls ?? [];
       this.unreadWhy = talked.reply ? undefined : talked.unread;
       return talked.reply;
@@ -143,7 +147,8 @@ export class KeptConversation {
       model: this.run.question.model,
       ...where,
       prompt: message.prompt,
-      ...(message.files.length ? { files: message.files } : {}),
+      files: message.files,
+      alreadyMissing: this.alreadyMissing,
       ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
       ...(message.results ? { results: message.results } : {}),
       ...(tried ? { tried } : {}),
@@ -200,7 +205,7 @@ export class KeptConversation {
     const rest = this.newSince(turn, now);
     const body = fresh ? turn.full(true) : this.told < 0 ? turn.full(false) : asResult ? rest : `${found}\n\n${rest}`;
     const documents = fresh || now !== this.attached ? turn.files : [];
-    const files = [...documents, ...(fresh && this.transcript ? [this.transcript] : [])];
+    const files = carryPreparation(turn.files, [...documents, ...(fresh && this.transcript ? [this.transcript] : [])]);
     const prompt = fresh && this.transcript ? `The final attachment is the earlier conversation.\n\n${body}` : body;
     return { prompt, files, ...(results ? { results } : {}) };
   }
@@ -226,6 +231,11 @@ export class KeptConversation {
   private async afterFailure(error: unknown, turn: Turn, fresh: boolean, hadResults: boolean, tried: number) {
     const { kit, question } = this.run;
     const code = codeOf(error);
+    if (code === SOURCE_GONE) {
+      this.alreadyMissing = new Set(missingFromPreparation(turn.files).keys());
+      this.forget();
+      return this.ask(turn, tried);
+    }
     // tool results refused: sent as a message, in the same conversation. A 500 may be a passing error rather than a
     // refusal (North answers both with one), so it moves this answer to hybrid, and the model for the run only when it
     // comes again before the model has taken tool results

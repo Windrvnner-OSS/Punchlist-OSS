@@ -378,8 +378,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   missing folders without a notice action. `LocateDealFolder` finds local copies and `UseLocatedFolders` applies
   the chosen nonempty copies. The typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
-- Decision: The backend exposes local-sighting and on-disk presence selectors. Model dispatch, uploaded-copy reuse,
-  and citation acceptance do not yet use on-disk confirmation (#417).
+- Decision: A document that is not present in the data room at the time of indexing or at the time of use cannot
+  be cited. Presence is confirmed from the file itself at that moment on every path, including reuse of an
+  uploaded copy (#417).
 - An attachment is present on any PC that can read the matching shared copy when it is checked (#417).
 - A departure supersedes earlier sightings of that place. Only a PC that saw the file can record its departure,
   and a later sighting restores the place (#413, #414, #415, #418).

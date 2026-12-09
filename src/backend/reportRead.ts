@@ -2,6 +2,7 @@
  * Step 3 of the third-party reports sweep (reports.ts): the standard model reads one report through for the issues it
  * raises, in one call, and each issue becomes a finding, unless a finding on the deal already covers it.
  */
+import { extendPreparation } from './presentSources';
 import { SENTENCE_CITATIONS } from './agentPrompts';
 import { answerProblem } from './quoteCheck';
 import type { DocRecord } from './documents';
@@ -105,10 +106,12 @@ function replyAsk(id: string, before: ReadIssue[], family: boolean) {
 interface ReadAt { k: ReportKit; s: SentDoc; prior: ReadIssue[]; before: ReadLine[] }
 
 /** The prompt that reads a report's issues. */
-function readAsk({ k, s, prior, before }: ReadAt, known: Known[]) {
+function readAsk(
+  { k, s, prior, before }: ReadAt, known: Known[], family: ReturnType<NonNullable<ReportKit['family']>>,
+) {
   const id = s.sent[0].rec.docId;
-  const family = k.family?.(id);
-  const clues = family ? `${asData(family.text)}\nUse the chosen current draft when named. Otherwise decide which `
+  const block = family && (family.prepared?.part.text ?? asData(family.text));
+  const clues = block ? `${block}\nUse the chosen current draft when named. Otherwise decide which `
     + 'draft is current from the family clues. State its document id as "current", or null when unclear. '
     + 'When reading a different draft and prior results include the current draft, use "pastOnly": true on a '
     + 'new or covered issue only if the current draft no longer raises it.\n\n' : '';
@@ -376,12 +379,14 @@ function completeIssues(r: ReportRead, known: Known[]) {
 /** the report's issues from the model in one call; a reply cut off at the length limit comes back with `cut` */
 async function ask(r: ReportRead, known: Known[]) {
   const k = r.k;
-  const prompt = readAsk(r, known);
+  const family = k.family?.(r.rec.docId);
+  if (family?.prepared) extendPreparation(r.s.files, family.prepared.sources, [family.prepared.part]);
+  const prompt = readAsk(r, known, family);
   const keys = ['issues', 'report'];
   // a reply citing a document other than the report, naming a finding it was not shown, or with a text over the
   // target for a cell, is asked again (#1162)
   // the family clues name the other drafts, so "current" may name one of them, though no citation may (#1802)
-  const named = [...r.s.listedHandles, ...(k.family?.(r.rec.docId)?.handles ?? [])];
+  const named = [...r.s.listedHandles, ...(family?.handles ?? [])];
   const cites = k.unusable(r.s.sent, keys, known.map((f) => f.id), named);
   const knownIds = knownUnusable(known, keys);
   const unusable = async (text: string) => (await cites(text)) || knownIds(text) || overlongText(text);

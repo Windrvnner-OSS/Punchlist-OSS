@@ -190,7 +190,7 @@ class Answering {
     return this.conversation.held(this.turnNow, control.limits.charsPerToken);
   }
 
-  private answerBeforeCorrection?: { fitted: Fitted; finish: () => Result<Answered> };
+  private answerBeforeCorrection?: { fitted: Fitted; finish: () => Promise<Result<Answered>> };
 
   /** whether the person has stopped the answer: read afresh each time, since they can stop it at any moment */
   private get stopped(): boolean {
@@ -249,14 +249,17 @@ class Answering {
    */
   private async reply(turnNumber: number, last: boolean, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
-    const sent = await kit.send(run.whole, run.spansDeals, share, (doc) => run.retryPath(doc));
-    const { files, listing, got, listedHandles } = sent;
+    const selected = run.whole;
+    const { files, listing, got, listedHandles } =
+      await kit.send(selected, run.spansDeals, share, (doc) => run.retryPath(doc));
     run.noteListing(listing, listedHandles);
     // a document that cannot be opened on this PC was not read
     run.confirmRead(got);
     const turn = this.turnOf(turnNumber, last, files, listing);
     this.turnNow = turn;
-    return askTurn(kit, question, this.conversation, turn);
+    const reply = await askTurn(kit, question, this.conversation, turn);
+    run.noteUnavailable(files, selected, got);
+    return reply;
   }
 
   /** why the last turn gave no reply, as the cause of the failure that says so */
@@ -270,6 +273,7 @@ class Answering {
     const { kit } = this;
     const adding = !!this.question.pasted;
     const docLine = (s: Sent) => this.run.docLine(s);
+    this.run.prepareTurn(files, docLine);
     const ending = this.stopped
       ? ' The person stopped the research: answer now from what you have, with no tool, and say what was not looked at.'
       : this.failures.tripped
@@ -400,15 +404,21 @@ class Answering {
     const numbers = await run.questionNumbers([said, draftedQuestion(reply.offer) ?? '']);
     const text = questionsForIds(said, numbers);
     if (!text) return notRead('The answer had no text.');
-    const fitted = await kit.fit(text, reply.sources as Cited[], run.opened, question.withDeal);
-    const finish = () => this.finishAnswer(fitted, said, reply.offer, numbers, notes);
+    const fit = () => kit.fit(text, reply.sources as Cited[], run.opened, question.withDeal);
+    const fitted = await fit();
+    const finish = async (accepted = fitted) => {
+      for (const reason of accepted.missing ?? []) {
+        run.steps.push({ kind: 'read', text: reason, result: 'Citation not accepted', done: true });
+      }
+      return this.finishAnswer(accepted, said, reply.offer, numbers, notes);
+    };
     const places = { paragraphs: prose(fitted.text.split(/\n\s*\n/)), sources: fitted.sources };
     const earlier = this.answerBeforeCorrection;
     if (earlier && !keepsPlaces(earlier.fitted, places)) return earlier.finish();
     if (!last && !earlier && run.opened.length) {
       const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
       if (problem) {
-        this.answerBeforeCorrection = { fitted: places, finish };
+        this.answerBeforeCorrection = { fitted: places, finish: async () => finish(await fit()) };
         if (notes) run.notes = notes;
         run.addToolResult(`Put the whole answer right. ${problem}\nYour reply:\n${asData(JSON.stringify(reply))}`);
         return null;
