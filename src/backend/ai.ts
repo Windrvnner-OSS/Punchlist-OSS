@@ -2457,6 +2457,16 @@ export function nodeAi(o: AiOptions) {
     }
   }
 
+  /** A memo reused from stored stages, or finished after a long summary, is checked again: a risk write-up keeps only
+   * the sources still present at this moment, and the text citing one that is gone loses that mark (#417). */
+  async function memoWithPresentSources<M extends { risks?: RiskGroup[] }>(dealId: string, memo: M): Promise<M> {
+    const gone = await checkPlacedSources(
+      o.docs.confirmPresent, dealId, (memo.risks ?? []).flatMap((risk) => risk.sources ?? []), missingSource,
+    );
+    const risks = memo.risks?.map((risk) => risk.body && risk.sources
+      ? { ...risk, ...presentPlacedText(dealId, risk.body, risk.sources, gone) } : risk);
+    return { ...memo, risks };
+  }
   /** Read the memo summary from its documents, or from the deal facts when none are available. */
   async function readMemoSummary(
     dealId: string, tiers: { standard: string; thorough: string }, prompt: string, facts: string,
@@ -3174,7 +3184,7 @@ export function nodeAi(o: AiOptions) {
       } catch (error) {
         return failure(error, `${SERVICE} did not answer`);
       }
-      return memoStages(open, deal, tiers, {
+      const staged = await memoStages(open, deal, tiers, {
         lines: () => lines(dealId),
         say: (line, unguarded) => say(dealId, line, unguarded),
         askJson, outLimit, inLimit, tokensEach, jsonOnly: JSON_ONLY, gate: o.gate,
@@ -3198,6 +3208,7 @@ export function nodeAi(o: AiOptions) {
             (why) => keptMemoReply('memo write-up', dealId, result.value.original, why));
         },
       });
+      return staged.ok ? ok(await memoWithPresentSources(dealId, staged.value)) : staged;
     },
     /** Checklist items with no document behind them, as the first pass left them. No model is asked. */
     gaps: unreadChecks(async (dealId: string): Promise<Result<{ title: string }[]>> => {
