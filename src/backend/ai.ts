@@ -5959,6 +5959,7 @@ export function nodeAi(o: AiOptions) {
     look, buryDead, holds, ownOpenRound, liveOpening, begin,
     join: (dealId, R) => join(dealId, R, ownership.ownerStop()),
     inLane, share, failedShare, say, me, whoAmI, poll, outTooLong,
+    track: (work) => { trackBackground(background, () => work); },
     keepNote, endedNow, mineOf: (dealId) => mine.get(dealId)!, waitDone: (dealId) => waitingOn.delete(dealId),
     waitFor: (dealId, by) => waitingOn.set(dealId, someone(by, [whoAmI().who, by.who])),
     messages: { notStarted: NOT_STARTED, couldNot: COULD_NOT, nothingToCheck: nothingToCheckMessage },

@@ -39,6 +39,8 @@ export interface CheckRoundPort<X, S> {
   /** this PC's part in the deal's round */
   mineOf(dealId: string): S;
   failedShare(dealId: string, st: S, e: unknown): Promise<void>;
+  /** keeps work that outlives its caller's wait in the backend's drain */
+  track(work: Promise<unknown>): void;
   say(dealId: string, line: { wanted: NonNullable<RLine['wanted']> } | { unwanted: { id: string } }): Promise<unknown>;
   /** this PC's id, and the label and person it shows */
   me: string;
@@ -187,5 +189,6 @@ export async function workShare<S>(port: CheckRoundPort<unknown, S>, dealId: str
     await failed(e);
   }
   // a share that fails after this command's stop ended its wait is still the round's failure: kept, never dropped
-  if (stopWon) share.catch(failed);
+  // #2009: and it stays in the backend's drain until it is done, so a close never comes before its last write
+  if (stopWon) port.track(share.catch(failed));
 }
