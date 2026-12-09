@@ -55,7 +55,7 @@ import {
 } from '../domain/result';
 import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
-  FailureLog,
+  FailureLog, ResponsesChecked,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Finding, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
@@ -83,7 +83,7 @@ import { preparedImpact, presentDescriptionIds } from './presentArrivals';
 import { acceptChecklistSources, memoWithPresentSources, presentCitations } from './presentCitations';
 import {
   affectedResponses, agentGlanceOutcome, checklistRow, earlierResponses, recordVerdict, responseLook,
-  deletedFindingItem, learnedFindingState, raisedView, responseMarkReason, unmoored, verifyOrNull,
+  deletedFindingItem, learnedFindingState, raisedView, judgeAffectedResponses, unmoored, verifyOrNull,
   type FindingData, type Heard, type Raised,
 } from './presentChecks';
 import { folderEvidenceInventory, rankableEvidence, selectEvidence, type EvidenceDocuments } from './evidenceSelection';
@@ -5091,33 +5091,11 @@ export function nodeAi(o: AiOptions) {
     const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable, strict: true };
     return askJson<{ affected?: unknown }>(input, ['affected']);
   }
-  async function judgeAffectedResponses(
-    dealId: string, findings: Raised[], bearsOn: Map<string, Asked[]>, marked: string[],
-  ) {
-    const withheld: Record<string, string> = {};
-    // Findings without a usable verdict stay unchecked.
-    const unsure = new Set<string>();
-    if (!bearsOn.size) return { withheld, unsure };
-    const m = await models();
-    for (const [id, qs] of bearsOn) {
-      const f = findings.find((x) => x.id === id)!;
-      const looked = await verifyHeard(dealId, f, qs, m);
-      if (looked?.stands === false && await mark(id, responseMarkReason(qs), { questions: qs.map((q) => q.id) })) {
-        marked.push(id);
-      }
-      if (looked?.stands === null) withheld[id] = looked.reason;
-      if (looked?.stands == null) unsure.add(id);
-    }
-    return { withheld, unsure };
-  }
-
   /**
    * Responses set against the deal's open findings. `only` names the findings to set them against, as after a recheck
    * of chosen items, which marks nothing else and pays nothing owed (#1739); without it every open finding is.
    */
-  async function hear(dealId: string, only?: string[]): Promise<Result<{
-    heard: string[]; marked: string[]; withheld?: Record<string, string>;
-  }>> {
+  async function hear(dealId: string, only?: string[]): Promise<Result<ResponsesChecked>> {
     const marked: string[] = [];
     try {
       if (!only) await payOwed(dealId, marked);
@@ -5135,12 +5113,15 @@ export function nodeAi(o: AiOptions) {
       if (!fresh.length) return ok({ heard: [], marked });
       const bearsOn = await affectedResponses(fresh, findings, todo, askAffects);
       if (!bearsOn) return fail({ kind: 'failed', message: 'The responses could not be looked at' });
-      const { withheld, unsure } = await judgeAffectedResponses(dealId, findings, bearsOn, marked);
+      const { unsure, ...notices } = await judgeAffectedResponses(bearsOn, marked, async (id, responses) => {
+        const finding = findings.find((candidate) => candidate.id === id)!;
+        return verifyHeard(dealId, finding, responses, await models());
+      }, mark);
       for (const q of fresh) {
         const heard = responseLook(q, saidOf(q), past.get(keyOf(q)), bearsOn, todo(q), unsure);
         await say(dealId, { heard });
       }
-      return ok({ heard: fresh.map((q) => q.id), marked, ...(Object.keys(withheld).length ? { withheld } : {}) });
+      return ok({ heard: fresh.map((q) => q.id), marked, ...notices });
     } catch (e) {
       return failure(e, 'The responses could not be looked at');
     }

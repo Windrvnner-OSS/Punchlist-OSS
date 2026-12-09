@@ -187,10 +187,7 @@ async function ratePart(part: MemoFinding[], model: string, deps: Stages) {
     deps.keptFailure('memo ratings', rejectedReply(model, JSON.stringify(rows), idsNotGiven(unshown) || true));
     return { got };
   }
-  for (const row of kept) {
-    const index = ids.indexOf(row.id);
-    got.set(index, row.rating);
-  }
+  for (const row of kept) got.set(ids.indexOf(row.id), row.rating);
   return { got, ...(cut ? { cut: part.map((_, index) => index).filter((index) => !got.has(index)) } : {}) };
 }
 

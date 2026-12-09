@@ -6,10 +6,10 @@ import { nodeAi } from '../../src/backend/ai';
 import { memoEvidenceAvailable, readWithEvidence } from '../../src/backend/readEvidence';
 import { ok } from '../../src/domain/result';
 import { StandInService } from '../../src/backend/service';
-import { memRepo } from '../adapters/memRepo';
-import { keepLines, pc } from './docsKit';
+import { Mem, memRepo } from '../adapters/memRepo';
+import { keepLines, pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';
-import { agentFinds, deal, finding, isAgentAsk, recordsIn } from './reviewKit';
+import { agentFinds, checkLines, deal, finding, isAgentAsk, recordsIn } from './reviewKit';
 
 function changeEvidence(mode: string, root: string, room: string, records: ReturnType<typeof roomAtScale>['records']) {
   const [agreement, amendment, ...rest] = records;
@@ -178,4 +178,49 @@ it('withholds a memo rating while a cited comparison’s clean draft is unavaila
   }];
   expect(await memoEvidenceAvailable(docs, 'd1', findings, () => {}, () => {},
     new Map([[comparison.docId, clean.docId]]))).toEqual([]);
+});
+
+it('shows a finding with a saved rating as unrated while its cited evidence is withheld', async () => {
+  const { root, room, records } = roomAtScale(['Agreement.pdf', 'Amendment.pdf'], 2);
+  const search = agentFinds({ d1: records }, [[records[0]]]);
+  const svc = new StandInService((call) => {
+    if (isAgentAsk(call)) return JSON.stringify(search(call));
+    const { prompt } = call;
+    if (prompt.startsWith('Rate each of these open findings')) {
+      return '{"ratings":[{"id":"f_1","rating":"Low"}]}';
+    }
+    if (prompt.includes('Write the summary of a deal memo')) {
+      return '{"paragraphs":["The contract is under review."]}';
+    }
+    return '{"text":"No other documents.","sources":[]}';
+  });
+  (svc as { converse?: unknown }).converse = undefined;
+  const shared = new Mem();
+  const { docs, keeper } = pc(root, 'office', svc);
+  const repo = memRepo();
+  await deal(repo);
+  await finding(repo, 'f_1', 'Contract terms differ', {
+    sources: records.map(({ docId, name }) => ({ docId, doc: name, loc: 'p. 1' })),
+  });
+  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, turns: 1, retry: { sleep: async () => {} } });
+  try {
+    const memo = await ai.memo('d1');
+    expect(memo.ok, JSON.stringify(memo)).toBe(true);
+    expect(val(memo).ratings).toEqual({ f_1: 'Low' });
+    expect(checkLines(shared).flatMap(({ rated }) => rated ?? [])).toContainEqual(
+      expect.objectContaining({ id: 'f_1', rating: 'Low' }),
+    );
+  } finally {
+    await ai.close();
+  }
+  changeEvidence('unavailable', root, room, records);
+  const next = pc(root, 'office', svc);
+  const reopened = nodeAi({ ...next, shared, service: svc, repo, turns: 1, retry: { sleep: async () => {} } });
+  try {
+    const memo = val(await reopened.memo('d1'));
+    expect(memo.ratings).not.toHaveProperty('f_1');
+    expect(memo.summary.join(' ')).toContain(records[1].name);
+  } finally {
+    await reopened.close();
+  }
 });
