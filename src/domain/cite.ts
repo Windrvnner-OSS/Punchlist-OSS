@@ -169,7 +169,7 @@ type FindingCitation = { origin: string | undefined; sources: readonly Source[];
 
 export function findingCitationScope(finding: FindingCitation): CitationScope {
   // A repository projection can omit fields at runtime. Only response sources can carry a draft prefix.
-  // a reassessment's detail is the model's whatever raised the finding
+  // a reassessed finding carries the model's citations, whoever raised it
   return { origin: finding.aiDetail ? 'ai' : finding.origin, sourceCount: finding.sources?.length ?? 0 };
 }
 

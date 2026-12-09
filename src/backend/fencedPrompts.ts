@@ -91,7 +91,7 @@ export function riskGroupsPrompt(rows: { id: string; text: string }[], titleWord
 
 /** the memo's write-up of one risk: what is asked of the model, in the words of the control file's limits */
 type RiskDefinitions = { high: string | null; medium: string | null; low: string | null };
-type RiskFinding = { title: string; workstream?: string; body: string[]; origin: string; sources: Source[] };
+type RiskFinding = { title: string; workstream?: string; body: string[]; origin: string; sources: Source[]; aiDetail?: boolean };
 export function riskWriteUpPrompt(
   rating: string | null, definitions: RiskDefinitions, findings: RiskFinding[], riskWords: number,
 ): string {

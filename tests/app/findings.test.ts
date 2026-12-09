@@ -80,7 +80,7 @@ describe('findings', () => {
     expect(unchanged.ok).toBe(true);
   });
 
-  it('a reassessed human finding keeps its citations, and a person who rewrites the detail takes them back (#288)', async () => {
+  it('a reassessed human finding keeps its citations, also after a person edits the detail (#288)', async () => {
     const { store } = make(); const dealId = await deal(store);
     await store.dispatch(CreateFinding, { dealId, title: 'Rate is high', workstream: 'Legal', body: ['See footnote [^3].'] });
     const f0 = dealFindings(store.get(), dealId)[0];
@@ -95,6 +95,15 @@ describe('findings', () => {
     expect(reassessed.aiDetail).toBe(true);
     expect(findingText(reassessed, reassessed.body[0])).toBe('The revised rate is 5%.');
     expect(findingText(f0, f0.body[0])).toBe('See footnote [^3].');
+    const state = { ...store.get(), findings: { ...store.get().findings, [reassessed.id]: reassessed } };
+    const base = { title: reassessed.title, workstream: reassessed.workstream, body: reassessed.body };
+    const edit = EditFinding.input.safeParse({ dealId, findingId: reassessed.id, ...base,
+      body: ['The revised rate is 5.5%. [^1]'], base });
+    const e = EditFinding.plan(state, edit.data!, { ...ctx, opId: 'op_e' } as any);
+    expect(e.ok).toBe(true);
+    const edited = (e as any).value.upserts.find((u: any) => u.kind === 'finding').record;
+    expect(edited.aiDetail).toBe(true);
+    expect(findingText(edited, edited.body[0])).toBe('The revised rate is 5.5%.');
   });
 
   it('a finding with no workstream, as from an issues list, has its title edited alone (#1062)', async () => {

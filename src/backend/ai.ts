@@ -3559,13 +3559,13 @@ export function nodeAi(o: AiOptions) {
   }
   const sentOf = (dealId: string, docs: DocRecord[]): Sent[] => docs.map((rec) => ({ dealId, rec }));
   /** a finding as the checks see it; `closed`: a person closed it, and documents may bring that into question */
-  type Raised = Pick<Finding, 'id' | 'rev' | 'title' | 'body' | 'sources'>
+  type Raised = Pick<Finding, 'id' | 'rev' | 'title' | 'body' | 'sources' | 'aiDetail'>
     & { origin: Finding['origin'] | undefined; closed?: true };
   /** the stored fields of a finding that a sweep reads (#1739) */
-  type FindingData = Pick<Finding, 'id' | 'title'> & Partial<Pick<Finding, 'body' | 'sources' | 'status' | 'origin'>>;
+  type FindingData = Pick<Finding, 'id' | 'title'> & Partial<Pick<Finding, 'body' | 'sources' | 'status' | 'origin' | 'aiDetail'>>;
   function raisedFinding(finding: FindingData, rev: number): Raised {
-    const { id, title, origin, body = [], sources = [] } = finding;
-    return { id, rev, title, origin, body, sources, ...(finding.status === 'closed' ? { closed: true } : {}) };
+    const { id, title, origin, body = [], sources = [], aiDetail } = finding;
+    return { id, rev, title, origin, body, sources, aiDetail, ...(finding.status === 'closed' ? { closed: true } : {}) };
   }
   /**
    * A re-check's reply on `sent`, listing fewer tracked changes while a refusal as too long can be met that way

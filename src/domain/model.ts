@@ -334,8 +334,8 @@ export const Finding = Record.extend({
    * with no markers at all (an answer saved as a finding) is shown as supported by all its sources.
    */
   ownWords: z.boolean().optional().describe('True when a person has rewritten the detail in their own words'),
-  /** the detail is the model's words from a reassessment, so its `[^n]` markers are citations whatever raised it (#288) */
-  aiDetail: z.boolean().optional().describe('True while the detail is a reassessment the model wrote'),
+  /** a reassessment wrote the detail, so its `[^n]` markers are citations whatever raised the finding (#288) */
+  aiDetail: z.boolean().optional().describe('True once a reassessment has written the detail'),
   /** the title is the point's own words (a finding made from an issues list's point), until a person rewrites it */
   aiTitle: z.boolean().optional().describe('True while the title is the issues list point\'s own words'),
   /** the model chose the workstream (the same import): bookkeeping between two PCs' imports until a person changes it */

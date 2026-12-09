@@ -144,7 +144,7 @@ export const EditFinding = define({
     if (!changed.length) return ok({ upserts: [], audit: [] });
     const record: Finding = {
       ...f, title, workstream, body, updatedAt: ctx.at,
-      ...(changed.includes('detail') ? { ownWords: true, aiDetail: undefined } : {}),
+      ...(changed.includes('detail') ? { ownWords: true } : {}),
       ...(changed.includes('title') ? { aiTitle: undefined } : {}),
       ...(changed.includes('workstream') ? { aiWorkstream: undefined } : {}),
     };

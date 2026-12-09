@@ -31,6 +31,7 @@ export interface MemoFinding {
   raisedAt?: string;
   sources: Source[];
   origin: string;
+  aiDetail?: boolean;
 }
 type MemoDeal = { name: string; counterparty?: string; product?: string; sector?: string; technology?: string };
 type Tiers = { standard: string; thorough: string };
