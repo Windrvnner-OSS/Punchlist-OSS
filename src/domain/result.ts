@@ -1,4 +1,4 @@
-import { expected } from './errors';
+import { expected, keepKind } from './errors';
 import type { MeaningIndexStatus } from './meaningSearch';
 
 /**
@@ -53,13 +53,13 @@ export type Failure =
   | { kind: 'notFound'; message: string; recordId?: string; reason?: 'memoryTopic' }
   // a business rule said no; `versions`: it is because a choice between versions is open
   | {
-    kind: 'rejected'; message: string; versions?: true; reason?: Reason;
+    kind: 'rejected'; message: string; versions?: true; reason?: Reason | 'quota'; cause?: string;
     stale?: StaleValues; versionConflict?: VersionConflict;
     matches?: { id: string; name: string }[];
   }
   | { kind: 'storageFull'; message: string }
   // `stopped`: the connector or wait that saw its request's stop marked the call as the stop's cut (#2009)
-  | { kind: 'unreachable'; message: string; reason?: 'keyUnchecked' | 'stopped'; cause?: string }
+  | { kind: 'unreachable'; message: string; reason?: 'keyUnchecked' | 'stopped' | 'quota'; cause?: string }
   // The service failed for this call. Meaning ranks can report the coverage they reached.
   | {
     // `stopped`: the request's stop ended the work, so it did not fail (#2009)
@@ -139,12 +139,15 @@ export function errorChainTextWithModel(error: unknown): string {
 
 /** Keep a failed read on the exception path of a workflow that already handles throws. */
 export function resultValue<T>(result: Result<T>): T {
-  if (!result.ok) {
-    const { message, kind } = result.error;
-    const cause = 'cause' in result.error ? result.error.cause : undefined;
-    throw Object.assign(new Error(message, cause ? { cause } : undefined), { code: kind });
-  }
+  if (!result.ok) throw resultError(result.error);
   return result.value;
+}
+
+/** Rebuild a failure as an exception, preserving what the service said and the spend-cap marker (#450). */
+export function resultError(error: Failure) {
+  const cause = 'cause' in error ? error.cause : undefined;
+  const thrown = new Error(error.message, cause ? { cause } : undefined);
+  return keepKind(error, Object.assign(thrown, { code: error.kind }));
 }
 
 /** A thrown error as a failure of the kind the caller reports: what was being done, then the error's text (#1643). */
