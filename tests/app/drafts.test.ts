@@ -418,7 +418,7 @@ it.each([
   expect(loggedResponse(store.get().questions[qid])).toBe(expected);
 });
 
-it('stores a spacing-only typed edit of a marked response as typed and keeps its markers, origin and sources (#1215)', async () => {
+it('stores a respaced typed edit of a marked response as typed with its markers and sources (#1215)', async () => {
   const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
   const { store } = make({ draft: async () => ok({ status: 'found', text: 'Terms agreed. [^1]', sources }) });
   const { dealId, qid } = await dealWithQuestion(store);

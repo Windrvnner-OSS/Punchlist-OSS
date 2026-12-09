@@ -100,7 +100,7 @@ export function carryMarkers(stored: string, file: string, draftPrefix?: number)
     const at = wordsOf(seen).length;
     afterWord.set(at, [...(afterWord.get(at) ?? []), renderToken(token)]);
   });
-  let out = (afterWord.get(0) ?? []).map((marker) => `${marker} `).join('');
+  let out = (afterWord.get(0) ?? []).join('');
   let end = 0;
   fileWords.forEach((word, index) => {
     const wordEnd = word.index + word[0].length;

@@ -217,6 +217,13 @@ describe('carryMarkers', () => {
       .toBe('First  point. [^1]\n\nSecond point. [^2] [^absent]');
   });
 
+  it('keeps a leading marker without adding a space and handles an empty file', () => {
+    const carried = carryMarkers('[^1] Hello world.', 'Hello   world.');
+    expect(carried).toBe('[^1]Hello   world.');
+    expect(plainText(carried)).toBe('Hello   world.');
+    expect(carryMarkers('Hello. [^1]', '')).toBe('');
+  });
+
   it('gives back the file text for any text whose words differ', () => {
     expect(carryMarkers('Agreed. [^1]', 'Agreed today.')).toBe('Agreed today.');
   });
