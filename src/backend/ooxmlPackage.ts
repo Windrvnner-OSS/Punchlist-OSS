@@ -1,11 +1,35 @@
 import path from 'node:path';
-import { inNamespace, OFFICE_REL, PACKAGE_REL, PRESENTATION, SPREADSHEET } from './ooxmlNames';
+import { inNamespace, OFFICE_REL, PACKAGE_REL, PACKAGE_TYPES, PRESENTATION, SPREADSHEET } from './ooxmlNames';
 import { namedXml, readSmallXml, xmlAttribute, xmlChild, xmlChildren, type XmlTag } from './xmlStream';
 
 export const WORKBOOK_PART = 'xl/workbook.xml';
 export const PRESENTATION_PART = 'ppt/presentation.xml';
 export const relationshipsPart = (part: string): string =>
   path.posix.join(path.posix.dirname(part), '_rels', path.posix.basename(part) + '.rels');
+
+export const CONTENT_TYPES_PART = '[Content_Types].xml';
+export const SLIDE_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.presentationml.slide+xml';
+
+/**
+ * The part names declared with `contentType`, an Override by part name first, else the Default for the extension,
+ * as the Open Packaging Conventions resolve a part's type (#426).
+ */
+export function partsOfContentType(typesXml: string | undefined, names: Iterable<string>, contentType: string) {
+  if (typesXml === undefined) return [];
+  const defaults = new Map<string, string>();
+  const overrides = new Map<string, string>();
+  for (const { tag } of readSmallXml(typesXml).children) {
+    if (tag.uri !== PACKAGE_TYPES) continue;
+    const type = xmlAttribute(tag, '', 'ContentType') ?? '';
+    const extension = xmlAttribute(tag, '', 'Extension');
+    const name = xmlAttribute(tag, '', 'PartName');
+    if (tag.local === 'Default' && extension !== undefined) defaults.set(extension.toLowerCase(), type);
+    if (tag.local === 'Override' && name !== undefined) overrides.set(name.slice(1).toLowerCase(), type);
+  }
+  const declared = (name: string) =>
+    overrides.get(name.toLowerCase()) ?? defaults.get(path.posix.extname(name).slice(1).toLowerCase());
+  return [...names].filter((name) => declared(name) === contentType);
+}
 
 export interface PartLink {
   type: string;
