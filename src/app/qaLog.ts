@@ -165,6 +165,8 @@ async function createQaLog(store: Store, dealId: string, folder: string) {
   const rows = grid.slice(1).map((row) => row.map(String));
   const created = {
     at: store.services.clock.now(), by: store.get().user?.name ?? '', archive: '',
+    // The stamp comes with the write itself, so the watcher's first poll sees an unchanged file (as `save` does).
+    stamp: made.value.stamp,
     sent: logHolds({ rows }, log.mapping, questions), changed: {},
     wrote: { added: questions.length, answered: 0, updated: 0, changed: 0 }, displaced: 0,
   };
