@@ -152,7 +152,7 @@ function catalogConnection(
     async stop() {
       const result = await request('host.stop', null) as StopResult;
       // On Windows the last pipe handle must close before a new first instance can bind.
-      if (result.ok && result.value !== 'alreadyStopping') await channel.closed;
+      if (result.ok) await channel.closed;
       return result;
     },
     close: async () => close(),

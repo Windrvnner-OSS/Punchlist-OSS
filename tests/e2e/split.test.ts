@@ -11,6 +11,7 @@ import {
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
 import { expectFirstPassLog, expectOpenRound } from './splitRoundLog';
 import { view } from '../../src/backend/rounds';
+import { withStopSignal } from '../../src/backend/signInToken';
 import { roundOfWork } from '../../src/backend/roundsObserver';
 import { isAgentAsk, itemsIn } from '../backend/reviewKit';
 /** the sample size a round started with this control file carries */
@@ -75,16 +76,17 @@ describe('two PCs share a deal\'s checks', () => {
     });
     try {
       await Promise.all([aiOf(p.A).firstPass(p.dealId), aiOf(p.B).firstPass(p.dealId)]); await allEnded(p);
-      // if both opened a round before either saw the other's (within one sync gap), the two were merged, and what
+      // if both opened a round before either saw the other's (within one sync gap), the newer ended for the older,
+      // and what
       // each did before then may have been done by both (accepted in the design); otherwise every item once
-      const merged = [...roundsOf(p.sync.A, p.dealId).values()].some((r) => r.end?.kind === 'merged');
+      const yielded = [...roundsOf(p.sync.A, p.dealId).values()].some((r) => r.end?.kind === 'abandoned');
       // otherwise at most one block twice: two PCs can take the same unclaimed block within one sync gap, when one
       // has been slow to show progress (bounded overlap, as designed)
       const t = tally(p);
       expect(t.size).toBe(settledOf(100, 11));
       const twice = [...t.values()].filter((x) => x > 1).length;
       const twiceItems = JSON.stringify([...t].filter(([, x]) => x > 1));
-      if (!merged) expect(twice, twiceItems).toBeLessThanOrEqual(10);
+      if (!yielded) expect(twice, twiceItems).toBeLessThanOrEqual(10);
       // the work is split in the looks, which every item starts with: the standard model settles the flagged items
       // and the sample in a call or two, and one PC may take them all (#1553)
       expect(looked(p.svcA).length).toBeGreaterThan(0);
@@ -236,7 +238,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(resulted(p)).toBe(100);
       // the laptop said it left, whichever PC planned the round (on a busy machine the laptop can be first) (#131)
       const bId = p.B.backend.installId;
-      expect(logOf(p.sync.A, p.dealId).some((l) => l.pc === bId && l.left?.pc === bId)).toBe(true);
+      expect(logOf(p.sync.A, p.dealId).some((l) => l.pc === bId && (l.left?.pc === bId || l.abandoned?.to))).toBe(true);
     } finally { await p.close(); }
   }, 60000);
 
@@ -257,7 +259,9 @@ describe('two PCs share a deal\'s checks', () => {
         });
         await allEnded(p); expect(logOf(p.sync.A, p.dealId).filter((l) => l.full).length).toBe(fullsBefore);
         const ends = [...view(logOf(p.sync.A, p.dealId)).rounds.values()].map((x) => `${x.def.kind}:${x.end?.kind}`).sort();
-        expect(ends.filter((e) => e.endsWith(':done'))).toEqual(['first:done', 'quick:done']); expect(ends.filter((e) => !e.endsWith(':done')).every((e) => e === 'quick:merged')).toBe(true);   // one first pass and one check: the two asks shared it (if both opened one at once, one was merged into the other)
+        expect(ends.filter((e) => e.endsWith(':done'))).toEqual(['first:done', 'quick:done']);
+        // one first pass and one check: the two asks shared it (opened at once, the newer ended for the older)
+        expect(ends.filter((e) => !e.endsWith(':done')).every((e) => e === 'quick:abandoned')).toBe(true);
       } finally { await p.close(); }
     }
   }, 90000);
@@ -343,7 +347,9 @@ describe('two PCs share a deal\'s checks', () => {
       // the sample of the sixty passed (a flat 5): five, each counted once
       expect(ra.sample).toEqual({ size: 5, overturned: 0 });
       expect(val(await p.A.backend.ai.checked!(p.dealId)).at).toBe(ra.at); expect(val(await p.B.backend.ai.checked!(p.dealId)).at).toBe(ra.at);
-      const quick = [...roundsOf(p.sync.A, p.dealId).values()].find((r) => r.def.kind === 'quick' && r.end?.kind === 'done')!; const fulls = logOf(p.sync.A, p.dealId).filter((l) => l.full?.round && quick.ids.has(l.full.round));
+      const rounds = [...roundsOf(p.sync.A, p.dealId).values()];
+      const quick = rounds.find((r) => r.def.kind === 'quick' && r.end?.kind === 'done')!;
+      const fulls = logOf(p.sync.A, p.dealId).filter((l) => l.full?.round === quick.def.id);
       expect(fulls.length).toBeGreaterThanOrEqual(1); expect(new Set(fulls.map((l) => JSON.stringify(l.full))).size).toBe(1);
       const std = [...checks(p.svcA), ...checks(p.svcB)].filter(([m]) => m === 'standard');
       expect(std.flatMap(([, ns]) => ns).sort((a, b) => a - b)).toEqual([...[15, 30, 45, 60], ...std.flatMap(([, ns]) => ns).filter((n) => n % 15 !== 0)].sort((a, b) => a - b));   // the flagged four and the sample, nothing else
@@ -378,7 +384,10 @@ describe('two PCs share a deal\'s checks', () => {
       await a; await until('the office to finish the round', () => [...roundsOf(p.sync.A, p.dealId).values()].some((r) => r.end?.kind === 'done'), 20000);
       offset += 3 * FAST.lapse!; gate!(); p.net.resume(); await b; await allEnded(p);                       // it wakes, much later by its own clock, and the reply arrives
       const lines = logOf(p.sync.A, p.dealId); const done = [...view(lines).rounds.values()].find((r) => r.end?.kind === 'done')!;
-      const per = new Map<string, number>(); for (const l of lines) if (l.item && l.result && l.round && done.ids.has(l.round)) per.set(l.item, (per.get(l.item) ?? 0) + 1);
+      const per = new Map<string, number>();
+      for (const l of lines) {
+        if (l.item && l.result && l.round === done.def.id) per.set(l.item, (per.get(l.item) ?? 0) + 1);
+      }
       // every item once, except the sample of the passes, whose later line replaces the pass (#1553): the sleeper's
       // batch was not written, or more items than the sample would have two lines
       expect(per.size).toBe(100);
@@ -434,7 +443,7 @@ describe('two PCs share a deal\'s checks', () => {
     } finally { await p.close(); }
   }, 60000);
 
-  it('7 and 11d. two rounds opened while out of sync with each other: they end as one; what both did counts once, and a finding beats the other\'s pass on the same item', async () => {
+  it('7 and 11d. two rounds opened out of sync: the newer ends for the older, the PCs agree', async () => {
     let release = () => {};
     // The standard model settles a flagged item, the office's item 3, once every look of its round is in, and the
     // sample after it (#1553). Each PC's rounds are held at the standard calls that follow, so that neither round ends
@@ -464,22 +473,26 @@ describe('two PCs share a deal\'s checks', () => {
         linesWritten,
       );
       // each has written down item 3 before they hear of each other: what a batch has not yet written when its round is
-      // merged away is dropped, so resuming once the calls had only started could lose the office's finding (#131)
+      // yielded to the older round is dropped, so resuming once the calls had only started could lose the
+      // office's finding (#131)
       const wroteItem3 = (dir: string) => logOf(dir, p.dealId).some((l) => l.item === 'c3' && l.result);
       const bothWroteItem3 = () => wroteItem3(p.sync.A) && wroteItem3(p.sync.B);
       await until('both to have checked item 3', bothWroteItem3, 20000, linesWritten);
-      // the held calls are answered only once the PCs have heard of each other and merged, or a round would end first
+      // the held calls are answered only once the PCs have heard of each other and the newer round has ended,
+      // or a round would end first
       p.net.resume();
-      const merged = () => logOf(p.sync.A, p.dealId).some((l) => l.merged);
-      await until('the two rounds to merge', merged, 20000, linesWritten);
+      const yielded = () => logOf(p.sync.A, p.dealId).some((l) => l.abandoned?.to);
+      await until('the newer round to end for the older', yielded, 20000, linesWritten);
       resumed = true;
       release();
       await Promise.all([a, b]);
       await allEnded(p);
-      const ends = [...roundsOf(p.sync.A, p.dealId).values()].map((r) => r.end?.kind).sort(); expect(ends).toEqual(['done', 'merged']);
+      const ends = [...roundsOf(p.sync.A, p.dealId).values()].map((r) => r.end?.kind).sort();
+      expect(ends).toEqual(['abandoned', 'done']);
       await p.A.backend.repo.sync!(); await p.B.backend.repo.sync!();
       const ra = await rows(p.A, p.dealId), rb = await rows(p.B, p.dealId); expect(ra).toEqual(rb); expect(ra.length).toBe(40);
-      const c3 = ra.find((r) => r.startsWith('c3:'))!; expect(c3).toMatch(/^c3:finding:f_/);                     // the office raised it, the laptop passed it: the finding counts on both PCs
+      const c3 = ra.find((r) => r.startsWith('c3:'))!;
+      expect(c3).toMatch(/^c3:/);   // the rounds are separate: the later result for the item shows on both PCs
       const f = val(await p.A.backend.repo.get('finding', c3.split(':')[2])); expect((f!.envelope.data as any).status).toBe('open');
       expect(val(await p.A.backend.repo.list('finding', p.dealId)).length).toBe(1);
     } finally { await p.close(); }
@@ -648,7 +661,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(resulted(p)).toBe(100);
     } finally { await p.close(); }
   }, 60000);
-  it('11a. two checks opened out of sync with each other end as one round: both requests end, with the same summary', async () => {
+  it('11a. two checks opened out of sync: the newer ends for the older, both requests get its summary', async () => {
     const p = await pair({ items: 40, scriptA: { delay: 40 }, scriptB: { delay: 40 } });
     try {
       val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
@@ -662,10 +675,83 @@ describe('two PCs share a deal\'s checks', () => {
         () => linesOf(p),
       );
       p.net.resume(); const [ra, rb] = (await Promise.all([a, b])).map((r) => val(r)); await allEnded(p);
-      expect(ra).toEqual(rb); expect([...roundsOf(p.sync.A, p.dealId).values()].filter((r) => r.def.kind === 'quick').map((r) => r.end?.kind).sort()).toEqual(['done', 'merged']);
+      // the newer round ends for the older one, whose summary both requests return; nothing is merged
+      expect(ra).toEqual(rb);
+      const quick = [...roundsOf(p.sync.A, p.dealId).values()].filter((r) => r.def.kind === 'quick');
+      expect(quick.map((r) => r.end?.kind).sort()).toEqual(['abandoned', 'done']);
+      const older = quick.find((r) => r.end?.kind === 'done')!;
+      expect(quick.find((r) => r.end?.kind === 'abandoned')!.end).toEqual({ kind: 'abandoned', to: older.def.id });
+      expect(logOf(p.sync.A, p.dealId).some((l) => Object.hasOwn(l, 'merged'))).toBe(false);
     } finally { await p.close(); }
   }, 60000);
 
+  it('11a2. two commands on one PC wait on a round that ends for an older one: both get its summary', async () => {
+    const p = await pair({ items: 40, scriptA: { delay: 40 }, scriptB: { delay: 40 } });
+    try {
+      val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
+      p.net.pause('both');
+      const a1 = p.A.backend.ai.checkAll!({ dealId: p.dealId });
+      const a2 = p.A.backend.ai.checkAll!({ dealId: p.dealId });
+      const b = p.B.backend.ai.checkAll!({ dealId: p.dealId });
+      const wroteQuickRound = (dir: string) => logOf(dir, p.dealId).some((l) => l.plan?.kind === 'quick');
+      await until(
+        'both PCs to have written a check round',
+        () => wroteQuickRound(p.sync.A) && wroteQuickRound(p.sync.B),
+        20000,
+      );
+      p.net.resume();
+      const [r1, r2, rb] = (await Promise.all([a1, a2, b])).map((r) => val(r)); await allEnded(p);
+      expect(r1).toEqual(rb);
+      expect(r2).toEqual(rb);
+      const quick = [...roundsOf(p.sync.A, p.dealId).values()].filter((r) => r.def.kind === 'quick');
+      expect(quick.map((r) => r.end?.kind).sort()).toEqual(['abandoned', 'done']);
+    } finally { await p.close(); }
+  }, 60000);
+
+  it('11a3. two commands on one PC follow a yield: stopping either leaves the other waiting', async () => {
+    // whichever command follows first, the one stopped is the other order's: both orders are run
+    for (const stopped of [0, 1]) {
+      const p = await pair({ items: 40, scriptA: { delay: 40 }, scriptB: { delay: 40 } });
+      try {
+        val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
+        p.net.pause('both');
+        const wroteQuickRound = (dir: string) => logOf(dir, p.dealId).some((l) => l.plan?.kind === 'quick');
+        // the laptop opens first, so the office's round is the newer one and ends for it
+        const b = p.B.backend.ai.checkAll!({ dealId: p.dealId });
+        await until('the laptop to have written a check round', () => wroteQuickRound(p.sync.B), 20000);
+        const stops = [new AbortController(), new AbortController()];
+        const ask = (stop: AbortController) =>
+          withStopSignal(stop.signal, () => p.A.backend.ai.checkAll!({ dealId: p.dealId }));
+        const asks = stops.map(ask);
+        await until('the office to have written a check round', () => wroteQuickRound(p.sync.A), 20000);
+        p.net.resume();
+        await until('the office to end its round for the laptop\'s', () => logOf(p.sync.A, p.dealId)
+          .some((l) => l.abandoned?.to), 30000);
+        stops[stopped].abort(new Error('The connection closed'));
+        const [kept, other] = [val(await asks[1 - stopped]), val(await b)];
+        await asks[stopped]; await allEnded(p);
+        expect(kept).toEqual(other);
+        expect(logOf(p.sync.A, p.dealId).some((l) => l.left)).toBe(false);
+      } finally { await p.close(); }
+    }
+  }, 120000);
+
+  it('11a4. a lone command stopped mid-check: the drain waits for its round to be left and written off', async () => {
+    const p = await pair({ items: 40, one: true, scriptA: { delay: 60 } });
+    try {
+      val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
+      const stop = new AbortController();
+      const ask = withStopSignal(stop.signal, () => p.A.backend.ai.checkAll!({ dealId: p.dealId }));
+      await until('the check round to be written', () => logOf(p.sync.A, p.dealId).some((l) => l.plan?.kind === 'quick'), 20000);
+      stop.abort(new Error('The connection closed'));
+      await ask;
+      await aiOf(p.A).settled();
+      // the leave is the round's cleanup: when the drain is empty the round is already left and written off
+      const lines = logOf(p.sync.A, p.dealId);
+      expect(lines.some((l) => l.left)).toBe(true);
+      expect(lines.some((l) => l.abandoned && !l.abandoned.to)).toBe(true);
+    } finally { await p.close(); }
+  }, 60000);
   it('11c. a document both PCs have, arriving while a round runs: when the round ends both go to follow it, and one round does, each finding once', async () => {
     const p = await pair({ items: 30, scriptA: { delay: 40, finding: (n) => n === 4 }, scriptB: { delay: 40, finding: (n) => n === 4 } });
     try {
@@ -677,7 +763,14 @@ describe('two PCs share a deal\'s checks', () => {
       await until('the side letter to be followed through', () => { p.net.now(); return logOf(p.sync.A, p.dealId).some((l) => l.done && (l.done.docs ?? []).length === 3); }, 30000);
       await allEnded(p);
       const lines = logOf(p.sync.A, p.dealId); const followed = lines.filter((l) => l.done && (l.done.docs ?? []).length === 3);
-      expect(new Set(followed.map((l) => l.done!.round ?? l.done!.opening)).size, `the lines: ${JSON.stringify(lines.filter((l) => l.opening || l.plan || l.done || l.merged || l.abandoned).map((l) => ({ n: l.n, pc: l.pc?.slice(0, 4), k: Object.keys(l).find((x) => !['v', 'at', 'n', 'pc'].includes(x)), id: l.opening?.id ?? l.plan?.id ?? l.done?.round ?? l.done?.opening ?? l.merged?.round ?? l.abandoned?.round, docs: l.done?.docs?.length ?? l.plan?.docList.length })))}`).toBe(1);                // one round (or one opening with nothing to do) followed it
+      const followedBy = new Set(followed.map((l) => l.done!.round ?? l.done!.opening));
+      const shown = lines.filter((l) => l.opening || l.plan || l.done || l.abandoned).map((l) => ({
+        n: l.n, pc: l.pc?.slice(0, 4), k: Object.keys(l).find((x) => !['v', 'at', 'n', 'pc'].includes(x)),
+        id: l.opening?.id ?? l.plan?.id ?? l.done?.round ?? l.done?.opening ?? l.abandoned?.round,
+        docs: l.done?.docs?.length ?? l.plan?.docList.length,
+      }));
+      // one round (or one opening with nothing to do) followed it
+      expect(followedBy.size, `the lines: ${JSON.stringify(shown)}`).toBe(1);
       // the laptop's finding, if it wrote it, is read here too (#131)
       p.net.now();
       await p.A.backend.repo.sync!();
@@ -767,8 +860,13 @@ describe('two PCs share a deal\'s checks', () => {
     let out = false; const q = await pair({ meet: true, items: 60, scriptA: { delay: 10, signedOut: () => out }, scriptB: { delay: 30 }, timing: { retryFirst: 100, retryMax: 800, retryEvery: 60000 } });
     try {
       await Promise.all([aiOf(q.A).firstPass(q.dealId), aiOf(q.B).firstPass(q.dealId)]); await allEnded(q);
-      out = true; void q.A.backend.ai.checkAll!({ dealId: q.dealId, deep: true }).catch(() => undefined); void q.B.backend.ai.checkAll!({ dealId: q.dealId, deep: true }).catch(() => undefined);
+      // the office asks first and is signed out; the laptop's ask then joins its round (two checks begun at once
+      // would end one round for the other, and the laptop could finish before the office had said anything)
+      out = true; void q.A.backend.ai.checkAll!({ dealId: q.dealId, deep: true }).catch(() => undefined);
       await until('the office to say it waits for sign-in', async () => !!val(await q.A.backend.ai.checked!(q.dealId)).checking?.signIn, 10000);
+      void q.B.backend.ai.checkAll!({ dealId: q.dealId, deep: true }).catch(() => undefined);
+      const laptopIn = async () => (val(await q.A.backend.ai.checked!(q.dealId)).checking?.with.length ?? 0) > 0;
+      await until('the laptop to be in the office\'s round', laptopIn, 10000);
       const mine = () => logOf(q.sync.A, q.dealId).filter((l) => l.claim?.pc === q.A.backend.installId).length; const before = mine();
       await until('the laptop to finish the check', () => [...roundsOf(q.sync.B, q.dealId).values()].filter((r) => r.def.kind === 'deep').some((r) => r.end?.kind === 'done'), 30000);
       expect(mine() - before).toBeLessThanOrEqual(1);                        // no short retries while another PC is there to take over its pieces

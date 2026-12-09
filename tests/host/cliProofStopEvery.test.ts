@@ -38,6 +38,9 @@ const CHECKLIST = [
   'The financial model has been audited',
 ].join('\n');
 
+/** A shared check's watcher looks every `timings.roundWatch` (10 s): long enough for it to have looked again. */
+const WATCH_TWICE_MS = 12_000;
+
 /** Questions in the proof's Q&A log: deal scale, so Draft All runs a long batch with its workers. */
 const QUESTIONS = 2000;
 /** Draft All's workers (src/app/actions/draftAll.ts): each holds its next draft once the first ones finished. */
@@ -79,6 +82,10 @@ office('an interrupted check frees the deal for the next check and keeps its fin
   await holds.held('CHECK');
   await killCli(first);
   await holds.ended('CHECK');
+  // the stopped check owned its round's reading: nothing in the background asks the model again (#2009)
+  const asked = holds.count('CHECK', 'asked');
+  await pause(WATCH_TWICE_MS);
+  expect(holds.count('CHECK', 'asked')).toBe(asked);
   holds.release('CHECK');
   expect(done(await pc.json('check', '--deal', '1'))).toMatchObject({ checklistItems: 3 });
   expect(done(await pc.json('findings', '--deal', '1')).items).toHaveLength(1);

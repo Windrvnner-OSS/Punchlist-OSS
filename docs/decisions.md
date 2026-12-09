@@ -494,8 +494,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
 - `discard` asks before discarding an interrupted operation and names that operation (#1055).
 - A deal's analysis is split between the PCs that have the deal open, in rounds (a round is one shared run of checks on the deal, split into pieces of work) that any PC can take over. A requested check that an abandoned round doesn't cover writes that round off.
-- Two rounds of one kind open at once become the one with the lower id, except rechecks of chosen items, which never
-  merge. A batch still running in the other counts for the kept round, unless a later check has begun (#795, #1739).
+- Rounds never combine. Two rounds of one kind open at once (rechecks of chosen items never count) are noticed at every
+  look: the one with the lower id goes on, the other ends with `abandoned` naming it, and the commands waiting on it join
+  the lower one. What the ended round wrote stays in the log; a batch still out in it writes nothing more (#795, #1739).
 - A deal's status names who is working on its check.
 - A check waiting on the model service says so after 2 minutes and resumes by itself; a check waiting on a sign-in says that instead.
 - Attachments are kept in the shared folder under their document's id. A file attached on Home is kept with the person's conversations.
@@ -704,13 +705,17 @@ decisions. Beyond it, these rules apply:
   With `--restart` it starts the current build or uses a compatible replacement already running. Both forms are
   no-ops when no host is running or a stop is already in progress (#1739).
 - Decision: a command that makes model calls is stoppable: stopping it ends its model calls, frees its busy state and
-  keeps finished work. Work shared with other callers or started for the host is created outside the caller's stop
-  (#2009).
+  keeps finished work. Work belongs to the commands waiting on it: it ends when its last waiting command is stopped
+  and goes on while another still waits (#2009).
 - Decision: `stop host` fires the host's stopping signal before it waits for replies, effects and background work, so
   commands still connected end and the drain completes (#2009).
-- Decision: fire-and-forget command effects (question drafts, reassessment, key-information look up) and the
-  background check round end only on `stop host`, never with their caller. Draft all's drafts are the one exception:
-  they end with the request that runs the batch. A stopped effect writes no failure (#2009).
+- Decision: work no command waits on (fire-and-forget command effects such as question drafts, reassessment and
+  key-information look up; indexing; descriptions; a round the app takes over or promised to finish) ends only on
+  `stop host`. Draft all's drafts are the one exception: they end with the request that runs the batch. A stopped
+  effect writes no failure (#2009).
+- Decision: a stopped check leaves its round. A round ends when its last waiting command is stopped: this PC writes
+  `left`, writes the round off when no other PC is in it, and a check that waited behind another round withdraws what
+  it asked for (#2009).
 - Decision: a failure is a stop's only when the connector or wait that saw the stop end its call marks it. A real
   outage or provider failure that lands as the stop fires is kept and logged (#2009).
 - Decision: `keep text <target> <text>` saves unsent text on this PC, `texts [target]` reads it in full with whether its

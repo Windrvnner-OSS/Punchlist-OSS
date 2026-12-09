@@ -4,11 +4,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   view,
-  keptRound,
-  resultGroups,
   factsOf,
   need,
-  undone,
   sampled,
   counts,
   owner,
@@ -22,9 +19,7 @@ import {
   type RoundDef,
   type Piece,
 } from '../../src/backend/rounds';
-import { isLatestCheck, recheckedSince } from '../../src/backend/checkOrder';
 import { roundOfWork } from '../../src/backend/roundsObserver';
-import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 let n = 0; const L = (o: Partial<RLine>, pc = 'a'): RLine => ({ at: '2026-11-12T09:00:00.000Z', n: ++n, pc, ...o });
 const item = (id: string, stage: Piece['stage'] = 'check'): Piece => ({ key: `item:${id}`, text: id, reason: 'new', stage });
@@ -45,85 +40,6 @@ const plan = (id: string, kind: RoundDef['kind'], pieces: Piece[], more: Partial
 });
 
 describe('the state of a round, from its lines', () => {
-  it('does not follow a nonstring merge destination from a damaged log', () => {
-    const invalidId: string = JSON.parse('1');
-    const lines = [
-      L({ plan: plan('2', 'quick', []) }),
-      L({ plan: plan(invalidId, 'quick', []) }),
-      L({ merged: { round: '2', into: invalidId, extra: [] } }),
-    ];
-    expect(keptRound(view(lines), '2')?.def.id).toBe('2');
-    expect(resultGroups(lines)('2')).toBe('2');
-  });
-
-  it('ignores a merge record into a higher round id in both readers (#1457)', () => {
-    const lines = [
-      L({ plan: plan('a', 'quick', []) }),
-      L({ plan: plan('b', 'quick', []) }),
-      L({ merged: { round: 'a', into: 'b', extra: [] } }),
-    ];
-    expect(keptRound(view(lines), 'a')?.def.id).toBe('a');
-    expect(resultGroups(lines)('a')).toBe('a');
-    expect(view(lines).rounds.get('a')?.end).toBeNull();
-    expect(view(lines).rounds.get('b')?.ids).toEqual(new Set(['b']));
-  });
-
-  it('ignores both records of a two-round merge loop in both readers (#1457)', () => {
-    const lines = [
-      L({ plan: plan('a', 'quick', []) }),
-      L({ plan: plan('b', 'quick', []) }),
-      L({ merged: { round: 'b', into: 'a', extra: [] } }),
-      L({ merged: { round: 'a', into: 'b', extra: [] } }),
-    ];
-    expect(keptRound(view(lines), 'a')?.def.id).toBe('a');
-    expect(resultGroups(lines)('a')).toBe('a');
-  });
-
-  it('orders checks by their openings when the older check plans later (#795)', () => {
-    const rounds = view([
-      L({ opening: { id: 'A', kind: 'deep', by: 'a' } }),
-      L({ opening: { id: 'B', kind: 'first', by: 'b' } }, 'b'),
-      L({ plan: plan('B', 'first', [], { by: 'b' }) }, 'b'),
-      L({ plan: plan('A', 'deep', []) }),
-    ]);
-    expect(isLatestCheck(rounds, 'A')).toBe(false);
-    expect(isLatestCheck(rounds, 'B')).toBe(true);
-  });
-
-  it('a recheck of chosen items does not make an earlier check of everything stale (#1739)', () => {
-    const rounds = view([
-      L({ plan: plan('A', 'quick', [item('x')]) }),
-      L({ plan: plan('B', 'items', [item('y')]) }),
-    ]);
-    expect(isLatestCheck(rounds, 'A')).toBe(true);
-    expect(isLatestCheck(rounds, 'B')).toBe(true);
-  });
-
-  it('a check is rechecked-since only by chosen-item rounds that began after it (#1739)', () => {
-    const later = view([L({ plan: plan('A', 'quick', [item('x')]) }), L({ plan: plan('B', 'items', [item('x')]) })]);
-    expect(recheckedSince(later, 'A')).toBe(true);
-    expect(recheckedSince(later, 'B')).toBe(false);
-    const earlier = view([L({ plan: plan('B', 'items', [item('x')]) }), L({ plan: plan('A', 'quick', [item('x')]) })]);
-    expect(recheckedSince(earlier, 'A')).toBe(false);
-    // a merged check counts from its first round
-    const merged = view([
-      L({ plan: plan('A', 'quick', [item('x')]) }), L({ plan: plan('M', 'quick', [item('y')]) }),
-      L({ plan: plan('B', 'items', [item('x')]) }), L({ merged: { round: 'M', into: 'A', extra: [] } }),
-    ]);
-    expect(recheckedSince(merged, 'A')).toBe(true);
-    // a check opened before a recheck began first, even when its plan was written after the recheck's
-    const open = (id: string) => L({ opening: { id, kind: 'quick', by: 'a' } });
-    const openedFirst = view([
-      open('A'), L({ plan: plan('B', 'items', [item('x')]) }), L({ plan: plan('A', 'quick', [item('x')]) }),
-    ]);
-    expect(recheckedSince(openedFirst, 'A')).toBe(true);
-    // a recheck opened before the check began first, even when planned after the check's plan: it is not later
-    const recheckFirst = view([
-      open('B'), open('A'), L({ plan: plan('A', 'quick', [item('x')]) }), L({ plan: plan('B', 'items', [item('x')]) }),
-    ]);
-    expect(recheckedSince(recheckFirst, 'A')).toBe(false);
-  });
-
   it('a chosen finding is settled by the standard model, as in a deep check (#1739)', () => {
     const finding: Piece = { key: 'finding:f1' };
     const fast = { round: 'R', stage: 'fast' as const, findings: [{ finding: 'f1', stands: true, marked: false }] };
@@ -131,12 +47,35 @@ describe('the state of a round, from its lines', () => {
     expect(need(log.rounds.get('R')!, factsOf(log, log.rounds.get('R')!), finding)).toBe('standard');
   });
 
-  it('an opening ends with its round line, a done that names it, a merge or an abandonment; a round ends done, merged or abandoned', () => {
+  it('an opening ends with its round line, a done naming it or an abandonment; a round ends done or abandoned', () => {
     const v = view([L({ opening: { id: 'r1', kind: 'first', by: 'a' } }), L({ opening: { id: 'r2', kind: 'quick', by: 'b' } }, 'b'), L({ opening: { id: 'r3', kind: 'first', by: 'a' } }),
-      L({ plan: plan('r1', 'first', [item('x')]) }), L({ done: { items: [], opening: 'r2' } }, 'b'), L({ merged: { round: 'r3', into: 'r1', extra: [item('y')] } })]);
+      L({ plan: plan('r1', 'first', [item('x')]) }), L({ done: { items: [], opening: 'r2' } }, 'b'),
+      L({ abandoned: { round: 'r3' } })]);
     expect([...v.openings.values()].map((o) => o.ended)).toEqual([true, true, true]);
-    const r1 = v.rounds.get('r1')!; expect(r1.end).toBeNull(); expect([...r1.ids].sort()).toEqual(['r1', 'r3']); expect(r1.pieces.map((p) => p.key)).toEqual(['item:x', 'item:y']);
+    const r1 = v.rounds.get('r1')!; expect(r1.end).toBeNull(); expect(r1.pieces.map((p) => p.key)).toEqual(['item:x']);
     const w = view([...v.lines, L({ abandoned: { round: 'r1' } })]); expect(w.rounds.get('r1')!.end).toEqual({ kind: 'abandoned' });
+  });
+
+  it('a round abandoned for an older one says which, and the older one is not changed', () => {
+    const v = view([
+      L({ plan: plan('a', 'quick', [item('x')]) }), L({ plan: plan('b', 'quick', [item('x')]) }, 'b'),
+      L({ abandoned: { round: 'b', to: 'a' } }, 'b'),
+    ]);
+    expect(v.rounds.get('b')!.end).toEqual({ kind: 'abandoned', to: 'a' });
+    expect(v.rounds.get('a')!.end).toBeNull();
+    expect(view([...v.lines, L({ abandoned: { round: 'a' } })]).rounds.get('a')!.end).toEqual({ kind: 'abandoned' });
+  });
+
+  it.each([
+    ['a round that names itself', 'a', 'a'],
+    ['a round that names a higher id', 'a', 'b'],
+  ])('a damaged abandoned line is only an abandonment: %s (#1457)', (_name, round, to) => {
+    const v = view([
+      L({ plan: plan('a', 'quick', []) }), L({ plan: plan('b', 'quick', []) }), L({ abandoned: { round, to } }),
+    ]);
+    expect(v.rounds.get(round)!.end).toEqual({ kind: 'abandoned' });
+    expect(view([L({ plan: plan('a', 'quick', []) }), L({ abandoned: { round: 'a', to: JSON.parse('1') } })])
+      .rounds.get('a')!.end).toEqual({ kind: 'abandoned' });
   });
 
   it('members join, renew and leave; a member line after `left` is a rejoin', () => {
@@ -147,55 +86,6 @@ describe('the state of a round, from its lines', () => {
 });
 
 describe('what each piece still needs', () => {
-  it.each(['source first', 'destination first'])('keeps completed work through two merges (%s)', (order) => {
-    const known = item('known');
-    const pending = item('pending');
-    const initial = ['A', 'B', 'C'].map((id) => L({ plan: plan(id, 'quick', [known, pending]) }));
-    initial.push(L({ item: 'known', result: 'ok', round: 'C' }, 'c'));
-    const intoB = { round: 'C', into: 'B', extra: [] };
-    const intoA = { round: 'B', into: 'A', extra: [] };
-    const single = view([...initial, L({ merged: intoB })]);
-    const middle = single.rounds.get('B')!;
-    expect(need(middle, factsOf(single, middle), known)).toBeNull();
-
-    const merges = order === 'source first' ? [intoB, intoA] : [intoA, intoB];
-    const nested = view([...initial, ...merges.map((merged) => L({ merged })), L({ merged: intoB }, 'b')]);
-    const kept = nested.rounds.get('A')!;
-    const facts = factsOf(nested, kept);
-    expect(need(kept, facts, known)).toBeNull();
-    expect(need(kept, facts, pending)).toBe('check');
-    expect([...kept.ids].sort()).toEqual(['A', 'B', 'C']);
-  });
-
-  it.each(['source first', 'destination first'])('keeps pending pieces added by a nested merge (%s)', (order) => {
-    const items = portfolioQuestions().map((text, index) => ({ ...item(`q${index}`), text }));
-    const shared = items.slice(0, -120);
-    const extra = items.slice(-120);
-    const initial = [
-      L({ plan: plan('A', 'quick', shared) }),
-      L({ plan: plan('B', 'quick', shared) }, 'b'),
-      L({ plan: plan('C', 'quick', items) }, 'c'),
-      ...shared.map((piece) => L({ item: piece.key.slice(5), result: 'ok', round: 'C' }, 'c')),
-    ];
-    const intoB = { round: 'C', into: 'B', extra };
-    const intoA = { round: 'B', into: 'A', extra: [] };
-    const merges = order === 'source first' ? [intoB, intoA] : [intoA, intoB];
-    const log = view([...initial, ...merges.map((merged) => L({ merged })), L({ merged: intoB }, 'b')]);
-    const kept = log.rounds.get('A')!;
-    expect(undone(kept, factsOf(log, kept))).toEqual(extra);
-  });
-
-  it('keeps a merge into an opening once the kept round is planned', () => {
-    const log = view([
-      L({ opening: { id: 'A', kind: 'first', by: 'a' } }),
-      L({ opening: { id: 'B', kind: 'first', by: 'b' } }, 'b'),
-      L({ merged: { round: 'B', into: 'A', extra: [] } }, 'b'),
-      L({ plan: plan('A', 'first', [item('known')]) }),
-    ]);
-    expect(log.openings.get('B')?.ended).toBe(true);
-    expect([...log.rounds.get('A')!.ids].sort()).toEqual(['A', 'B']);
-  });
-
   it('a first pass checks flagged items and escalates findings the fast model doubts', () => {
     const pieces = [item('x', 'glance'), item('y', 'glance'), { key: 'finding:f1' }, { key: 'finding:f2' }];
     const needsOf = (...lines: RLine[]) => {
@@ -262,7 +152,7 @@ describe('what each piece still needs', () => {
     expect(pick('r1', 'a')).toEqual(pick('r1', 'b')); expect(pick('r1', 'a').length).toBe(5); expect(pick('r1', 'a')).not.toEqual(pick('r2', 'a'));
   });
 
-  it('the sample is drawn once for a round and its facts, and drawn again when a merge adds pieces to the round', () => {
+  it('the sample is drawn once for a round and its facts, and drawn again when its pieces change', () => {
     const items = Array.from({ length: 60 }, (_, i) => item(`i${i}`, 'glance'));
     const v = view([L({ plan: plan('r', 'quick', items.slice(0, 50), { block: 60 }) }), passingLooks('r', items)]);
     const R = v.rounds.get('r')!;
@@ -271,7 +161,7 @@ describe('what each piece still needs', () => {
     // fifty passed: a flat 5
     const before = drawn();
     expect(before.length).toBe(5);
-    // A merge adds pieces to the same round and facts.
+    // The same round and facts gain pieces.
     for (const piece of items.slice(50)) R.pieces.push(piece);
     const fresh = view([L({ plan: plan('r', 'quick', items, { block: 60 }) }), passingLooks('r', items)]);
     const F = fresh.rounds.get('r')!;

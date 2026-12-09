@@ -7,7 +7,8 @@ import { AddUnresolved, isLinkChanged } from './commands/addUnresolved';
 import { unresolvedPoints, unresolvedTargets, type State, type Unresolved } from './state';
 import { searchUnresolved, type SearchProgress } from './searchUnresolved';
 import { settled } from './settled';
-import { stoppedNow, waitUnlessStopped } from '../backend/stopped';
+import { stoppedNow } from '../backend/stopped';
+import { joinable, startSharedRead, waitOnSharedRead, type SharedRead } from './sharedRead';
 import { unreadChecklist } from './settledView';
 import type { Store } from './store';
 import {
@@ -24,7 +25,7 @@ type Changed = { kind: 'changed'; count: number; keys: ReadonlySet<string>; inva
 
 type Phrase = NonNullable<AiService['phrase']>;
 type PointInput = Parameters<Phrase>[0]['items'][number];
-type Phrasing = { text: Map<string, string>; run?: Promise<Result<void>> };
+type Phrasing = { text: Map<string, string>; run?: SharedRead<Result<void>> };
 const byStore = new WeakMap<Store, Map<string, Phrasing>>();
 
 function phrasingFor(store: Store, dealId: string): Phrasing {
@@ -67,19 +68,22 @@ async function phrasePoints(store: Store, dealId: string, points: Unresolved[]):
   const ai = store.services.ai;
   if (!ai.phrase) return fail({ kind: 'failed', message: 'Questions can’t be phrased here' });
   const phrasing = phrasingFor(store, dealId);
-  while (phrasing.run) {
-    await waitUnlessStopped(phrasing.run).catch(() => {});
+  // #2009: a run another caller started is joined as one of its owners, so it goes on while any caller waits
+  while (joinable(phrasing.run)) {
+    await waitOnSharedRead(store, phrasing.run).catch(() => {});
     const stopped = stoppedNow();
     if (stopped) return stopped;
   }
   const missing = points.filter((p) => !phrasing.text.has(phraseKey(p)));
   if (missing.length) {
     // the Store tracks the run through its cleanup, so the host's drain waits for it
-    const run = store.track(store.shared(() => askPhrasing(ai, phrasing, dealId, missing)).finally(() => {
-      delete phrasing.run;
-    }));
+    const run: SharedRead<Result<void>> = startSharedRead(
+      store, () => askPhrasing(ai, phrasing, dealId, missing), (settled) => settled.finally(() => {
+        if (phrasing.run === run) delete phrasing.run;
+      }),
+    );
     phrasing.run = run;
-    const asked = await waitUnlessStopped(run);
+    const asked = await waitOnSharedRead(store, run);
     if (!asked.ok) return asked;
   }
   return ok(points.map((p) => phrasing.text.get(phraseKey(p)) ?? null));

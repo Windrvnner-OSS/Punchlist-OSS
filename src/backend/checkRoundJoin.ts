@@ -9,8 +9,10 @@ import { fail, ok, type Result } from '../domain/result';
 import { failure } from './aiFailure';
 import { stoppableTurn } from './laneTurn';
 import { sleepUnlessStopped } from './sleep';
-import { isStopCut, stoppedNow } from './stopped';
-import { openRounds, serves, type Observer, type RLine, type RoundKind, type RoundState, type View } from './rounds';
+import { currentStopSignal } from './signInToken';
+import { stopCut } from './stopCut';
+import { isStopCut, stoppedNow, untilStopped } from './stopped';
+import { serves, type Observer, type RLine, type RoundKind, type RoundState, type View } from './rounds';
 
 /** the check context read when the check started, and how many lines the deal's log had then */
 type Given<X> = { x: X; n: number };
@@ -22,6 +24,8 @@ export interface CheckRoundPort<X, S> {
   look(dealId: string): Promise<{ v: View; ob: Observer }>;
   /** writes off the rounds and openings nobody is working, unless `spare` keeps one for this PC to take over */
   buryDead(dealId: string, v: View, ob: Observer, spare?: (R: RoundState) => boolean): Promise<void>;
+  /** the deal's open round: the one this PC is in, else the oldest; a PC never moves between open rounds (#2009) */
+  ownOpenRound(dealId: string, v: View): RoundState | undefined;
   /** whether every document the round was set up on is still on the deal */
   holds(dealId: string, R: RoundState): boolean;
   liveOpening(v: View): [string, Opening] | undefined;
@@ -35,7 +39,9 @@ export interface CheckRoundPort<X, S> {
   /** this PC's part in the deal's round */
   mineOf(dealId: string): S;
   failedShare(dealId: string, st: S, e: unknown): Promise<void>;
-  say(dealId: string, line: { wanted: NonNullable<RLine['wanted']> }): Promise<unknown>;
+  /** keeps work that outlives its caller's wait in the backend's drain */
+  track(work: Promise<unknown>): void;
+  say(dealId: string, line: { wanted: NonNullable<RLine['wanted']> } | { unwanted: { id: string } }): Promise<unknown>;
   /** this PC's id, and the label and person it shows */
   me: string;
   whoAmI(): { label?: string; who?: string };
@@ -66,11 +72,21 @@ type Looking<X> = {
 export async function roundFor<X>(
   port: AnyRoundPort<X>, dealId: string, kind: RoundKind, given: Given<X>, chosen?: string[],
 ): Promise<Result<string>> {
+  const looking: Looking<X> = { dealId, kind, given, chosen, first: true };
   try {
-    return await joinOrBegin(port, { dealId, kind, given, chosen, first: true });
+    return await joinOrBegin(port, looking);
   } finally {
     port.waitDone(dealId);
+    await withdrawIfStopped(port, looking);
   }
+}
+/**
+ * #2009: a check that was stopped while it waited behind another round withdraws the check it asked for, so no PC
+ * runs it later. A failed write ends the check with its own error, as any failed write of a round does.
+ */
+async function withdrawIfStopped<X>(port: AnyRoundPort<X>, looking: Looking<X>) {
+  if (!looking.want || !currentStopSignal()?.aborted) return;
+  await port.say(looking.dealId, { unwanted: { id: looking.want } });
 }
 async function joinOrBegin<X>(port: AnyRoundPort<X>, looking: Looking<X>): Promise<Result<string>> {
   for (;;) {
@@ -93,12 +109,12 @@ async function lookOnce<X>(port: AnyRoundPort<X>, looking: Looking<X>): Promise<
   const begun = await beginInTurn(port, dealId, kind, looking.first ? looking.given : undefined, chosen);
   looking.first = false;
   if (!begun.ok) return begun;
-  // nothing when it yielded to another PC's round of the same kind: look again
+  // nothing when it joined another PC's round of the same kind instead: look again
   return begun.value ? ok(begun.value) : undefined;
 }
 /**
- * Begins a round in this check's turn in the deal's lane: its id, nothing when it yielded to another PC's round of
- * the same kind, or how it ended. A turn the stop took before it came ends as the stop (`stoppableTurn`).
+ * Begins a round in this check's turn in the deal's lane: its id, nothing when it joins another PC's round of
+ * the same kind instead, or how it ended. A turn the stop took before it came ends as the stop (`stoppableTurn`).
  */
 async function beginInTurn<X>(
   port: AnyRoundPort<X>, dealId: string, kind: RoundKind, given: Given<X> | undefined, chosen?: string[],
@@ -118,7 +134,7 @@ async function beginInTurn<X>(
 async function openRound(port: AnyRoundPort, dealId: string, kind: RoundKind): Promise<{ v: View; R?: RoundState }> {
   const { v, ob } = await port.look(dealId);
   await port.buryDead(dealId, v, ob, (R) => serves(R.def.kind, kind) && port.holds(dealId, R));
-  return { v, R: openRounds(v).find((r) => !r.end) };
+  return { v, R: port.ownOpenRound(dealId, v) };
 }
 /** Joins the open round that serves this check: its id. */
 async function joinRound(port: AnyRoundPort, dealId: string, R: RoundState): Promise<Result<string>> {
@@ -152,16 +168,27 @@ async function waitBehind(
 }
 /**
  * This PC works its share of the round in the deal's lane. #2009: a stop that comes before the share's turn gives
- * the turn up (`stoppableTurn`). A foreground share that its request's stop cut is no outage: this PC's claims are
- * already let go, and the round's watcher takes the share up on its next look, with no retry wait. A cut is only
- * what the connector or wait that saw the stop marked (`isStopCut`); any other failure, even one that lands as the
- * stop fires, is a failed share.
+ * the turn up (`stoppableTurn`). The share is the round's work, so this command's stop ends only its wait for it: the
+ * round's owners decide whether the share goes on (`checkOwnership`). A cut is only what the connector or wait that saw
+ * the stop marked (`isStopCut`); any other failure, even one that lands as the stop fires, is a failed share and is
+ * kept, also when it lands after this command's wait has ended.
  */
 export async function workShare<S>(port: CheckRoundPort<unknown, S>, dealId: string, roundId: string) {
   const st = port.mineOf(dealId);
+  const failed = (e: unknown) => (isStopCut(e) ? undefined : port.failedShare(dealId, st, e));
+  // #2009: the share is the round's work, shared with any other command waiting on it; this command's own stop ends
+  // only its wait for it, and the round's owners decide whether the share goes on
+  const share = stoppableTurn((go) => port.inLane(dealId, go), () => port.share(dealId, roundId));
+  let stopWon = false;
   try {
-    await stoppableTurn((go) => port.inLane(dealId, go), () => port.share(dealId, roundId));
+    await untilStopped(share, currentStopSignal(), (reason) => {
+      stopWon = true;
+      throw stopCut(undefined, reason);
+    });
   } catch (e) {
-    if (!isStopCut(e)) await port.failedShare(dealId, st, e);
+    await failed(e);
   }
+  // a share that fails after this command's stop ended its wait is still the round's failure: kept, never dropped
+  // #2009: and it stays in the backend's drain until it is done, so a close never comes before its last write
+  if (stopWon) port.track(share.catch(failed));
 }

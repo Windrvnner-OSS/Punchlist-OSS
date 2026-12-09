@@ -238,8 +238,8 @@ export class Store {
   readonly stopping?: AbortSignal;
   /** #2009: runs background work a request starts that must outlive it, under the host's stop only (hostStopRuns.ts) */
   detached<T>(run: () => T): T { return detachedRun(this.stopping, run); }
-  /** #2009: runs a shared read that later callers join, under the host's stop and sign-in wait (hostStopRuns.ts) */
-  shared<T>(run: () => T): T { return sharedRun(this.stopping, run); }
+  /** #2009: runs a shared read that later callers join, under the host's stop and its callers' (`sharedRun`) */
+  shared<T>(run: () => T, owned?: AbortSignal): T { return sharedRun(this.stopping, run, owned); }
   constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
     options: { time?: Time; stopping?: AbortSignal } = {}) {
     this.auditHistory = new AuditHistory(services.repo, () => this.state.audit, (audit) => {
