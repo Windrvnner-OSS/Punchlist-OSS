@@ -492,3 +492,17 @@ export function owner(unit: string, members: string[]): string | undefined {
 }
 
 export { Observer } from './roundsObserver';
+
+/** A log line read from its text: nothing for a line cut short by a crash or a sync, or one of another version. */
+export function parseCheckLine(row: string): RLine | undefined {
+  try {
+    const line = JSON.parse(row) as RLine & { v?: number };
+    return line?.v === 1 && typeof line.at === 'string' ? line : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The rounds a line ends: `done` or `abandoned`. */
+export const roundsEndedBy = (line: RLine): string[] =>
+  [line.done?.round, line.abandoned?.round].filter((id): id is string => !!id);

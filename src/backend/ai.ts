@@ -65,6 +65,7 @@ import { isStopCut, stopNotOutage, stoppedNow } from './stopped';
 import { checkOwnership } from './checkOwnership';
 import { stopCut } from './stopCut';
 import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
+import { roundYield } from './checkRoundYield';
 import { refusedCheck, type CheckRefusalPort } from './checkRefusal';
 import { describeQueue, descriptionClaim, type DescriptionPort } from './descriptionRound';
 import type { UsageRun } from '../ports/usage';
@@ -152,7 +153,7 @@ import {
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
-  findingIdFor, docsHash, isItem,
+  findingIdFor, docsHash, isItem, parseCheckLine, roundsEndedBy,
   itemOf, findingOf, counts, Observer,
   type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem,
 } from './rounds';
@@ -2453,12 +2454,10 @@ export function nodeAi(o: AiOptions) {
     const take = (text: string, from = 0) => {
       for (const row of wholeLines(text, from, r.once, lineKey)) {
         if (!row.trim()) continue;
-        try {
-          const l = JSON.parse(row) as CheckLine;
-          if (l?.v !== 1 || typeof l.at !== 'string') continue;
-          r.rows.push({ l, i: r.next++ });
-          for (const id of endedRound(l)) r.ended.add(id);
-        } catch { /* a line cut short by a crash or a sync is skipped */ }
+        const l = parseCheckLine(row) as CheckLine | undefined;
+        if (!l) continue;
+        r.rows.push({ l, i: r.next++ });
+        for (const id of roundsEndedBy(l)) r.ended.add(id);
       }
     };
     if (!o.shared) { r = freshReader(); readers.set(dealId, r); take(held.get(checksName(dealId)) ?? ''); }
@@ -5254,8 +5253,6 @@ export function nodeAi(o: AiOptions) {
     if (nowMs() - took.lastRenew > T.lapse) { took.epoch++; took.rejoin = true; }
     if (took.epoch !== epoch) throw STALE;
   }
-  /** the round a line ends: `done` or `abandoned` */
-  const endedRound = (l: CheckLine) => [l.done?.round, l.abandoned?.round].filter((id): id is string => !!id);
   /** a round another PC ended since the batch began writes nothing more, even before this PC's watcher saw it */
   async function roundStillOpen(dealId: string, roundId: string) {
     if ((await readLog(dealId)).ended.has(roundId)) throw STALE;
@@ -5584,31 +5581,11 @@ export function nodeAi(o: AiOptions) {
     }
     return undefined;
   };
-  /**
-   * Two rounds of one kind open at once (a recheck of chosen items never counts): the older, by round id, goes on, and
-   * the newer ends here, written as `abandoned` with `to`. This PC's waiting commands ask again and join the older one
-   * as its owners; nothing moves between the rounds and nothing is combined (#2009). What the newer round had written
-   * stays in the log; a batch still out in it writes nothing more (`guard`). True when this PC's round ended.
-   */
-  async function yieldToOlder(dealId: string, v: View, ob: Observer, R: RoundState) {
-    if (R.def.kind === 'items') return false;
-    const olderOpen = (y: RoundState) =>
-      y.def.kind === R.def.kind && y.def.id < R.def.id && liveIn(dealId, y, ob).length;
-    const older = openRounds(v).find(olderOpen);
-    if (!older || !(R.def.by === me || !ob.live(R.def.by, T.lapse))) return false;
-    if (mine.get(dealId)?.round !== R.def.id) return false;            // this PC has moved on from the round meanwhile
-    await say(dealId, { abandoned: { round: R.def.id, to: older.def.id } });
-    yielded.add(R.def.id);
-    stopWatch(dealId, R.def.id);
-    // a first pass nobody waits on goes on in the older round, with the documents it did not cover, as after any round;
-    // a first pass call that waits on it follows by itself
-    if (R.def.kind === 'first' && !passing.has(dealId)) later(() => entries.firstPass(dealId));
-    return true;
-  }
-  /** the rounds this PC ended for an older one: the first pass that waits on one goes on in the older round */
-  const yielded = new Set<string>();
-  /** the deals a first pass call is running on now: it follows a yield itself */
-  const passing = new Set<string>();
+  const { yielded, passing, yieldToOlder } = roundYield({
+    me, lapse: T.lapse, liveIn, say, stopWatch,
+    stillIn: (dealId, roundId) => mine.get(dealId)?.round === roundId,
+    firstPassLater: (dealId) => later(() => entries.firstPass(dealId)),
+  });
   /** the deal's open round: the one this PC is in, else the oldest, so a PC never moves between open rounds (#2009) */
   function ownOpenRound(dealId: string, v: View) {
     const open = openRounds(v).filter((r) => !r.end);
