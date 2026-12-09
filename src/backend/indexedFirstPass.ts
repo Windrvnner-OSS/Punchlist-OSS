@@ -82,7 +82,7 @@ export class IndexedFirstPass {
     // #2009: a pass runs after the check that owed it, and never takes that check's stop
     const promise = withoutStopSignal(() => (ready ? ready.then(run) : run()));
     this.running.add(promise);
-    void promise.finally(() => this.running.delete(promise));
+    void promise.finally(() => this.running.delete(promise)).catch((error) => noted(error, 'the indexed first pass'));
   }
 
   private keepOwed() {
