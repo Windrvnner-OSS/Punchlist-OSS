@@ -6,6 +6,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync } from 'node
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { createServer } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { noted } from '../../src/ports/errorNotes';
@@ -13,6 +14,7 @@ import type { Plugin } from 'vite';
 import { resultValue } from '../../src/domain/result';
 import { saveSharedFolder } from '../../src/host/folderKeeper';
 import { resolveInstall } from '../../src/host/install';
+import { ownershipEndpoint } from '../../src/host/ownership';
 import type { connectOrStart } from '../../src/host/connect';
 import { buildHostFixture } from './buildHostFixture';
 import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
@@ -165,6 +167,18 @@ test('a start whose endpoint name lingers after a host died is tried again and s
   const install = await fixture({ PUNCHLIST_TEST_LINGER: marker });
   const connection = resultValue(await start(install));
   expect(existsSync(marker)).toBe(false);
+  await connection.stop();
+}, processTimeout);
+
+test('a connection closed before hello is tried again until the endpoint is free, then the host starts', async () => {
+  const install = await fixture({});
+  const endpoint = await ownershipEndpoint(install);
+  await fs.mkdir(path.dirname(endpoint), { recursive: true, mode: 0o700 });
+  // What a host that is ending (or still starting) does to a client: it accepts the connection and drops it
+  const dying = createServer((peer) => peer.destroy());
+  await new Promise<void>((done) => dying.listen(endpoint, done));
+  setTimeout(() => dying.close(), 700);
+  const connection = resultValue(await start(install));
   await connection.stop();
 }, processTimeout);
 

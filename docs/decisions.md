@@ -706,8 +706,9 @@ decisions. Beyond it, these rules apply:
   no-ops when no host is running or a stop is already in progress (#1739). Once the host confirms a stop, the
   command closes its own end of the connection if the host has not closed its end within `timings.hostHello`, so
   the endpoint can be bound again.
-- Decision: a start whose new host cannot take the endpoint name while nothing answers on it (Windows keeps a pipe
-  name briefly after its host ends) is tried again for up to `timings.hostHello`, then reports the endpoint occupied.
+- Decision: a connection the host closes before its hello (a host that is ending or still starting), and a new host
+  that cannot take the endpoint name while nothing answers on it (Windows keeps a pipe name briefly after its host
+  ends), are each tried again for up to `timings.hostHello`, then the endpoint is reported occupied.
 - Decision: a command that makes model calls is stoppable: stopping it ends its model calls, frees its busy state and
   keeps finished work. Work belongs to the commands waiting on it: it ends when its last waiting command is stopped
   and goes on while another still waits (#2009).

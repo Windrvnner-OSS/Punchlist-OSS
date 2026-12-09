@@ -56,6 +56,8 @@ type Channel = {
 
 const unreachable = () => fail({ kind: 'unreachable', message: 'The Punchlist host connection closed.' });
 const busy = () => fail({ kind: 'rejected', reason: 'busy', message: 'The host endpoint is occupied.' });
+/** The busy results whose connection was closed before hello: a host that is ending or still starting does that. */
+const closedBeforeHello = new WeakSet<object>();
 
 type SendRequest = (method: Request['method'], payload: unknown, bytes?: Uint8Array) => Promise<unknown>;
 
@@ -226,7 +228,12 @@ async function probe(
   } catch (error) {
     peer.destroy();
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'EOF' || code === 'ECONNRESET' || code === 'EPIPE' || code === 'ETIMEDOUT') return busy();
+    if (code === 'ETIMEDOUT') return busy();
+    if (code === 'EOF' || code === 'ECONNRESET' || code === 'EPIPE') {
+      const closed = busy();
+      closedBeforeHello.add(closed);
+      return closed;
+    }
     // The host's own words say why the hello was refused (Decision: No error is thrown away).
     return unavailable(`The host did not provide a compatible hello: ${errorChainText(error)}`);
   }
@@ -320,8 +327,24 @@ async function startedWithin(child: ChildProcess, started: HostLogFile) {
   }
 }
 
-/** Pause between starts while a dead host's endpoint name is still held (Windows keeps a pipe name briefly). */
+/** Pause between tries while a host that just ended still holds the endpoint (Windows keeps a pipe name briefly). */
 const LINGERING_NAME_PAUSE_MS = 200;
+
+/**
+ * Probes the endpoint; a connection closed before hello means its host is ending or still starting (a host drops
+ * connections until it is ready), so the probe is repeated until `timings.hostHello` has passed. A host that stays
+ * silent, or still drops connections after that, is occupied.
+ */
+async function probeSettled(
+  endpoint: string, install: Install, installId: string, options: ProbeOptions,
+): Promise<Result<HostConnection> | null> {
+  const giveUp = Date.now() + control.timings.hostHello;
+  for (;;) {
+    const result = await probe(endpoint, install, installId, options);
+    if (result === null || !closedBeforeHello.has(result) || Date.now() >= giveUp) return result;
+    await sleep(LINGERING_NAME_PAUSE_MS);
+  }
+}
 
 /**
  * Starts a host; when the new host cannot take the endpoint name and nothing answers on it, the name is the leftover
@@ -429,11 +452,11 @@ export async function connectOrStart(
   if (!control.host.outsideAccess) return unavailable('Outside access is disabled.');
   try {
     const { endpoint, local } = await connectionAddress(install);
-    let attached = await probe(endpoint, install, local.installId, { onSignInWait });
+    let attached = await probeSettled(endpoint, install, local.installId, { onSignInWait });
     // A host whose start never finished still holds the endpoint: the next launcher ends it (Turborepo's connector
     // does the same with an unresponsive daemon), and only that. A ready host that is slow to answer stays busy.
     if (isBusy(attached) && await endWedgedStart(install)) {
-      attached = await probe(endpoint, install, local.installId, { onSignInWait });
+      attached = await probeSettled(endpoint, install, local.installId, { onSignInWait });
     }
     if (attached) return attached;
     const args = await launchArgs(install);
