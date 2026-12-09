@@ -58,7 +58,14 @@ function boundedDrain({ process: host, log, stopMs }: Pick<LifecycleOptions, 'pr
       leave(1);
     }
   }
-  return { arm, drain, leave, step: (name: string) => { pending = name; } };
+  /** Run a teardown inside the deadline without leaving: the caller ends the process once it has said why. */
+  async function release(run: Teardown) {
+    arm();
+    await run((name) => { pending = name; }).catch((error) => {
+      log.event('teardownFailed', { cause: thrownText(error), step: pending });
+    });
+  }
+  return { arm, drain, release, leave, step: (name: string) => { pending = name; } };
 }
 
 interface HandlerState {
@@ -94,7 +101,7 @@ function installHandlers({ process: host, log, signals }: LifecycleOptions, stat
 }
 
 export function hostLifecycle(options: LifecycleOptions) {
-  const { arm, drain, leave, step } = boundedDrain(options);
+  const { arm, drain, release, leave, step } = boundedDrain(options);
   let phase: Phase = 'starting';
   let teardown: Teardown | undefined;
   let closing: Promise<void> | undefined;
@@ -136,7 +143,19 @@ export function hostLifecycle(options: LifecycleOptions) {
       });
       options.log.event('phase', { phase });
     },
-    /** Start the stop deadline now (a later call keeps it), for a cleanup the host runs itself. */
+    /**
+     * The drain for a start that failed after the host owned its endpoint: the same teardown, deadline and single
+     * run as a stop, but the host does not exit until the failure has been reported.
+     */
+    release(): Promise<void> {
+      if (closing) return closing;
+      if (!teardown) return Promise.resolve();
+      phase = 'stopping';
+      options.log.event('phase', { phase });
+      closing = release(teardown);
+      return closing;
+    },
+    /** Start the stop deadline now (a later call keeps it), for a start that fails before the host can drain. */
     arm,
     step, // what the host is doing, for the log if a drain or a start fails
     /** The host owns its endpoint and can drain; a signal that came earlier runs now. */

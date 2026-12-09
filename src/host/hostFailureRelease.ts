@@ -1,26 +1,48 @@
 import { errorChainText } from '../domain/result';
-import { clearStarting, type HostEventLog } from './hostLog';
-import type { Teardown } from './processLifecycle';
+import { clearStarting, markStarting, type HostEventLog } from './hostLog';
 
 interface FailureRelease {
   localFolder: string;
-  lifecycle: { stopping(): boolean; arm(): void; step(name: string): void };
+  lifecycle: { stopping(): boolean; release(): Promise<void> };
   log: HostEventLog;
-  teardown: Teardown;
+  /** The error that failed the start, written to the log before anything that could stall. */
+  error: unknown;
 }
 
 /**
- * #1739: Release ownership before the original setup failure is reported. The release runs inside the host's one stop
- * deadline, so a release that stalls ends the host (exit 1, the log naming the step) instead of holding the endpoint.
+ * #1739: Release ownership before the original setup failure is reported. The release runs through the lifecycle
+ * owner: inside the host's one stop deadline, and as the host's one drain, so a signal arriving meanwhile does not
+ * start a second one.
  */
-export async function releaseAfterFailure({ localFolder, lifecycle, log, teardown }: FailureRelease) {
-  // A shutdown already draining (a signal raced this failure) releases the endpoint itself. The mark stays until
-  // the endpoint is released, so a release that stalls can still be recovered by the next launcher.
-  if (!lifecycle.stopping()) {
-    lifecycle.arm();
-    await teardown(lifecycle.step).catch((teardownError) => {
-      log.event('teardownFailed', { cause: errorChainText(teardownError) });
-    });
-  }
+export async function releaseAfterFailure({ localFolder, lifecycle, log, error }: FailureRelease) {
+  log.event('startFailed', { cause: errorChainText(error) });
+  // A shutdown already draining (a signal raced this failure) releases the endpoint itself and ends the host. The
+  // mark stays until the endpoint is released, so a release that stalls can still be recovered by the next launcher.
+  if (lifecycle.stopping()) return;
+  await lifecycle.release();
   clearStarting(localFolder, process.pid);
+}
+
+interface MarkedStart<T> {
+  localFolder: string;
+  start: () => Promise<T>;
+  log: HostEventLog;
+  lifecycle: { arm(): void };
+}
+
+/**
+ * Run the backend start under the start mark. Only a host that owns the endpoint marks it, and one that never becomes
+ * ready leaves the mark for the next launcher (`wedgedStart`). A start that fails writes its error to the log and
+ * starts the host's stop deadline, because the endpoint is released after this and that release must not hang.
+ */
+export async function markedStart<T>({ localFolder, start, log, lifecycle }: MarkedStart<T>): Promise<T> {
+  markStarting(localFolder, new Date());
+  try {
+    return await start();
+  } catch (error) {
+    log.event('startFailed', { cause: errorChainText(error) });
+    lifecycle.arm();
+    clearStarting(localFolder, process.pid);
+    throw error;
+  }
 }

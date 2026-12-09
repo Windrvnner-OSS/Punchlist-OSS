@@ -67,7 +67,7 @@ function recordedPid(file: string): number | null | undefined {
   }
 }
 
-/** The start of a log file: its first line is the host's pid, so the rest is never read here. Undefined if unreadable. */
+/** The start of a log file (its first line is the host's pid); undefined when the file cannot be read. */
 function firstChunk(file: string): string | undefined {
   let fd: number | undefined;
   try {

@@ -61,10 +61,10 @@ export function processStartTime(pid: number, { platform = process.platform, run
   if (platform === 'linux') return linuxStat(pid)?.start ?? null;
   if (platform === 'win32') {
     // No output means no such process; a failure (Access is denied, say) exits non-zero and is thrown.
-    const lookup = `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue`;
-    // Once a process is found, reading its time must fail loudly: an unreadable one is not an absent one.
-    const read = "if ($p) { $ErrorActionPreference = 'Stop'; $p.StartTime.ToFileTimeUtc() }";
-    const script = `${lookup}; ${read}`;
+    // Only "no such process" (ProcessCommandException) means absent; any other failure exits 1 and is thrown.
+    const get = `$p = Get-Process -Id ${pid} -ErrorAction Stop`;
+    const find = `try { ${get} } catch [Microsoft.PowerShell.Commands.ProcessCommandException] { exit 0 }`;
+    const script = `$ErrorActionPreference = 'Stop'; ${find}; $p.StartTime.ToFileTimeUtc()`;
     const args = ['-NoProfile', '-NonInteractive', '-Command', script];
     return toolOutput(run, { file: 'powershell.exe', args, timeout: 10_000 });
   }

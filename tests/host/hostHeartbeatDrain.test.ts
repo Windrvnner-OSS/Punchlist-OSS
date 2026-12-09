@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { STALE_MS } from '../../src/app/store';
-import { base, beginEdit, buildFixture, cleanFixture, fixture, processHost, processTimeout, seed } from './hostLifecycleHarness';
+import {
+  base, beginEdit, buildFixture, cleanFixture, fixture, processHost, processTimeout, seed,
+} from './hostLifecycleHarness';
 
 beforeAll(() => buildFixture(), processTimeout);
 afterAll(() => cleanFixture());
