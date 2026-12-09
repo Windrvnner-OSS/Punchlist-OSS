@@ -23,6 +23,7 @@ import { hostMeaning } from './meaningWorkerClient';
 import { hostServices, type FolderRuntime } from './runtime';
 import { inTouchWith, machineIdentity } from './platform';
 import { resolveInstall, type Install } from './install';
+import { useOwnTempFolder } from './ownTemp';
 import { installIdentity, startOwned } from './ownership';
 import { answerPublicHello, type PublicProofHost } from './publicHello';
 import { publishPublicHostKey } from './publicHostKey';
@@ -167,6 +168,7 @@ interface BackendStart {
 async function startBackend(o: BackendStart) {
   const { install, real, machine, holder } = o;
   const { localPath, workPath, libreOfficeProfile } = install.places();
+  useOwnTempFolder(path.join(workPath, 'temp'));
   const convert = libreOfficeConverter({ soffice: o.soffice, profile: libreOfficeProfile });
   return resultValue(await startHost({
     install,

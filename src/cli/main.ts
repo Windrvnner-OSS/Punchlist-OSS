@@ -1,13 +1,13 @@
-import type { Readable, Writable } from 'node:stream';
+import type { Readable } from 'node:stream';
 import { StopHost, type HostStopOutcome } from '../app/actions/stopHost';
 import type { ConfirmationAnswer, ConfirmationPreview } from '../app/actionConfirmation';
 import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
 import type { HostConnection } from '../host/connect';
 import type { Page } from '../domain/page';
 import { entryFor, type Use } from '../app/typedNames';
-import { fail, invalid, ok, rejected, type Result } from '../domain/result';
+import { fail, invalid, ok, rejected, type Failure, type Result } from '../domain/result';
 import { resolveQuestionInput } from './questionReferences';
-import { parseArgv, type Parsed } from './argv';
+import { flagWord, parseArgv, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
 import { findingEditCliSchema, prepareFindingEdit } from './editFinding';
@@ -24,7 +24,11 @@ import { stageFileAtPath } from '../host/stageFile';
 import { hostedIntakeRequired } from '../app/intakeFile';
 import { EXIT, type DealLabel } from './output';
 import { runStopHost } from './stopHost';
-import { readSecret } from './prompt';
+import { promptSinkOf, type TextSink } from './terminal';
+
+type TtyInput = Readable & { isTTY?: boolean };
+type Output = TextSink & { isTTY?: boolean };
+import { login } from './login';
 import { reporter, wantsJson, type Reporter } from './report';
 import { indexRows, resolveWords, type TypedRow } from './resolve';
 import { autoUnresolved, dispatchUnresolved } from './unresolved';
@@ -46,7 +50,7 @@ interface Deps {
   descriptions: readonly EntryDescription[];
   /** The property names each catalog entry's typed words fill, in order. */
   positionals: Readonly<Record<string, readonly string[]>>;
-  io: { stdin: Readable & { isTTY?: boolean }; stdout: Writable; stderr: Writable };
+  io: { stdin: TtyInput; stdout: Output; stderr: Output };
   connect(onSignInWait: () => void): Promise<Result<CatalogClient>>;
   stopHost?(restart: boolean): Promise<Result<HostStopOutcome>>;
 }
@@ -66,9 +70,11 @@ export interface Command {
   file?: string;
   /** Every `--file` typed, in order: an ask may attach several. */
   files: string[];
+  /** How each flag was typed, for messages. */
+  typed?: Map<string, string>;
 }
 
-interface Context extends Command {
+export interface Context extends Command {
   deps: Deps;
   report: Reporter;
   client: CatalogClient;
@@ -94,11 +100,20 @@ function selectorFlags(deps: Deps, rows: readonly TypedRow[]): Set<string> {
   return names;
 }
 
+/** Whether the command takes the flag: an input of one of its entries, one of its selectors, or a global flag. */
+function takesFlag(deps: Deps, row: TypedRow, name: string): boolean {
+  const allowed = allowedFlagNames(row.entries.map((entry) => schemaOf(deps, entry)));
+  for (const selector of selectorFlags(deps, [row])) allowed.add(selector);
+  return allowed.has(name) || GLOBAL_FLAGS.includes(name);
+}
+
+/** The refusal for a flag the command does not take, spelled as it was typed (`-V`, `--V`). */
+function unknownFlagMessage(row: TypedRow, parsed: Parsed, name: string): string {
+  return `Unknown flag ${flagWord(parsed, name)}. Run \`punchlist ${row.name} --help\` for its flags.`;
+}
+
 function unknownFlag(deps: Deps, row: TypedRow, parsed: Parsed): string | undefined {
-  const allowed = allowedFlagNames(row.entries.map((name) => schemaOf(deps, name)));
-  for (const name of selectorFlags(deps, [row])) allowed.add(name);
-  const typed = [...parsed.flags.keys(), ...parsed.booleans];
-  return typed.find((name) => !allowed.has(name) && !GLOBAL_FLAGS.includes(name));
+  return [...parsed.flags.keys(), ...parsed.booleans].find((name) => !takesFlag(deps, row, name));
 }
 
 type Understood =
@@ -139,24 +154,45 @@ function strayWithoutCommand(parsed: Parsed): string | undefined {
   return names[0];
 }
 
+/** Every flag name any command takes, a command's selectors and the global flags. */
+function knownFlag(deps: Deps): (name: string) => boolean {
+  const names = new Set([
+    ...allowedFlagNames(deps.descriptions.map((entry) => entry.inputSchema)),
+    ...selectorFlags(deps, deps.rows),
+    ...GLOBAL_FLAGS,
+  ]);
+  return (name) => names.has(name);
+}
+
 /**
  * Flag types differ between entries (`--on` is on or off for one and a list for another), so the command is found
  * first, leniently, and the flags are then read strictly with the types of that command's entries (#1739).
  */
 function parseFor(deps: Deps): Result<Parsed> {
+  const known = knownFlag(deps);
   const everyBoolean = new Set([
     ...booleanFlagNames(deps.descriptions.map((entry) => entry.inputSchema)),
     ...selectorFlags(deps, deps.rows),
     'help',
   ]);
   const found = findRow(deps, everyBoolean) ?? findRow(deps, new Set(['help']));
-  if (!found) return parseArgv(deps.argv, { booleans: everyBoolean, short: SHORT });
+  if (!found) return parseArgv(deps.argv, { booleans: everyBoolean, short: SHORT, known });
   const own = new Set([
     ...booleanFlagNames(found.entries.map((name) => schemaOf(deps, name))),
     ...selectorFlags(deps, [found]),
     'help',
   ]);
-  return parseArgv(deps.argv, { booleans: own, short: SHORT });
+  const strict = parseArgv(deps.argv, { booleans: own, short: SHORT });
+  return strict.ok ? strict : unknownToCommand(deps, found, strict.error);
+}
+
+/** A flag with no value that the typed command does not take is unknown to it, even if another command takes it. */
+function unknownToCommand(deps: Deps, row: TypedRow, error: Failure): Result<Parsed> {
+  const name = error.kind === 'invalid' ? error.fields?.flag : undefined;
+  if (name === undefined || takesFlag(deps, row, name)) return fail(error);
+  const typed = error.kind === 'invalid' ? error.fields?.typed ?? `--${name}` : `--${name}`;
+  const message = `Unknown flag ${typed}. Run \`punchlist ${row.name} --help\` for its flags.`;
+  return fail(invalid(message, { command: row.name }));
 }
 
 /**
@@ -183,11 +219,11 @@ function withoutCommand(
   }
   const unknown = strayWithoutCommand(parsed);
   if (!asked && unknown) {
-    return report.usage('', `Unknown flag --${unknown}. Run \`punchlist --help\` for the commands.`);
+    return report.usage('', `Unknown flag ${flagWord(parsed, unknown)}. Run \`punchlist --help\` for the commands.`);
   }
   const scoped = ['deal', 'base', 'file'].find((name) => flag(parsed, name) !== undefined);
   if (receipt !== undefined && !asked && scoped) {
-    return report.usage('', `--approve takes only the receipt: --${scoped} does not apply to it`);
+    return report.usage('', `--approve takes only the receipt: ${flagWord(parsed, scoped)} does not apply to it`);
   }
   if (receipt !== undefined && !asked) return { kind: 'approve', receipt };
   return { kind: 'topHelp' };
@@ -209,7 +245,10 @@ function allDealsByDefault(command: string): boolean {
 /** Understand the typed words and flags before anything is sent: a mistake is a usage error, never ignored. */
 function understand(deps: Deps, report: Reporter): Understood | number {
   const read = parseFor(deps);
-  if (!read.ok) return report.usage('', read.error.message);
+  if (!read.ok) {
+    const named = read.error.kind === 'invalid' ? read.error.fields?.command : undefined;
+    return report.usage(named ?? '', read.error.message);
+  }
   const parsed = { ok: true as const, value: withoutOffSelectors(deps, read.value) };
   const given = flag(parsed.value, 'format');
   if (given !== undefined && given !== 'text' && given !== 'json') {
@@ -223,9 +262,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   if (!resolved.ok) return report.usage(words[0], resolved.error.message);
   const { row, rest, preset } = resolved.value;
   const stray = unknownFlag(deps, row, parsed.value);
-  if (stray) {
-    return report.usage(row.name, `Unknown flag --${stray}. Run \`punchlist ${row.name} --help\` for its flags.`);
-  }
+  if (stray) return report.usage(row.name, unknownFlagMessage(row, parsed.value, stray));
   // An entry with its own `base` input takes `--base` as that input, not as a revision.
   const ownsBase = allowedFlagNames(row.entries.map((name) => schemaOf(deps, name))).has('base');
   const global = GLOBAL_FLAGS.filter((name) => !(ownsBase && name === 'base'));
@@ -245,6 +282,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
     base: base.value,
     file: flag(value, 'file'),
     files: value.flags.get('file') ?? [],
+    typed: value.typed,
   };
   return { kind: asked ? 'help' : 'run', command };
 }
@@ -255,58 +293,6 @@ async function loadDeals(client: CatalogClient, home: string): Promise<Result<Nu
     return result.ok ? ok((result.value as unknown as { data: Page<DealRow> }).data) : result;
   });
   return listed.ok ? stableNumbers(home, listed.value) : listed;
-}
-
-/** `login`: the key, or the pasted sign-in address, comes from a hidden prompt or a pipe, never an argument (#1739). */
-async function login(context: Context): Promise<number> {
-  const { client, report, row, args } = context;
-  const sso = args.booleans.has('sso');
-  const callback = args.booleans.has('callback');
-  const status = args.booleans.has('status');
-  const logout = args.booleans.has('logout');
-  if ([sso, callback, status, logout].filter(Boolean).length > 1) {
-    return report.usage(row.name, 'Use one of --sso, --callback, --status or --logout.');
-  }
-  if (logout) {
-    const result = await client.dispatch({ name: row.entries[0], input: { logout: true } });
-    return report.show(row.name, null, result);
-  }
-  if (sso) return startAccountSignIn(context);
-  if (callback) return submitSignInSecret(context, true);
-  const result = await client.dispatch({ name: row.entries[0], input: { status: true } });
-  if (status || !result.ok) return report.show(row.name, null, result);
-  const methods = result.value.kind === 'action' ? result.value.data as { apiKey?: unknown; sso?: unknown } : undefined;
-  if (methods?.apiKey === true) return submitSignInSecret(context, false);
-  if (methods?.apiKey !== false || typeof methods.sso !== 'boolean') return report.show(row.name, null, result);
-  if (methods.sso) return startAccountSignIn(context);
-  return report.show(row.name, null, fail(invalid('No sign-in method is available.')));
-}
-
-async function submitSignInSecret({ deps, client, report, row }: Context, callback: boolean): Promise<number> {
-  const label = callback ? 'Sign-in address: ' : 'API key: ';
-  const secret = await readSecret(deps.io.stdin, deps.io.stderr, label);
-  if (!secret.ok) return report.show(row.name, null, secret);
-  const input = callback ? { callback: secret.value } : { key: secret.value };
-  const result = await client.dispatch({ name: row.entries[0], input });
-  if (result.ok) return report.show(row.name, null, result);
-  const hide = (text: string) => text.split(secret.value).join('***');
-  const scrubbed = {
-    ...result.error,
-    message: hide(result.error.message),
-    ...('cause' in result.error && result.error.cause ? { cause: hide(result.error.cause) } : {}),
-  };
-  return report.show(row.name, null, fail(scrubbed));
-}
-
-/** `login --sso`: starts the account sign-in; the link is in the result, the next step is said on stderr (#1739). */
-async function startAccountSignIn(context: Context): Promise<number> {
-  const { deps, client, report, row } = context;
-  const result = await client.dispatch({ name: row.entries[0], input: { sso: true } });
-  const link = result.ok ? (result.value as { data?: { link?: unknown } }).data?.link : undefined;
-  if (typeof link === 'string') {
-    deps.io.stderr.write('Open the link, approve, then run `punchlist login --callback` and paste the address.\n');
-  }
-  return report.show(row.name, null, result);
 }
 
 /** The deal a list number names; or the exit code of a refusal. */
@@ -365,12 +351,15 @@ function chosenDeal(
   return resolveDealArg(arg, deals);
 }
 
-const interactive = (context: Context) => Boolean(context.deps.io.stdin.isTTY) && context.report.format === 'text';
+/** A person answers only when stdin is a terminal and there is a terminal that shows the question. */
+const interactive = (context: Context) => Boolean(context.deps.io.stdin.isTTY) && context.report.format === 'text'
+  && promptSinkOf(context.deps.io, 'text') !== undefined;
 
 async function finish(context: Context, outcome: Result<ActionOutcome>): Promise<Result<ActionOutcome>> {
   if (!outcome.ok || outcome.value.kind !== 'confirmation' || !interactive(context)) return outcome;
   const { client, deps } = context;
-  return confirmHere(client, outcome.value as ConfirmationPreview, deps.io.stdin, deps.io.stdout);
+  const prompt = promptSinkOf(deps.io, 'text') as TextSink;
+  return confirmHere(client, outcome.value as ConfirmationPreview, deps.io.stdin, prompt);
 }
 
 /** Each deal in a page of `deals` carries its number in the whole list, so it can be typed as `--deal <number>`. */
@@ -468,7 +457,8 @@ async function attachFile(context: Context, request: CatalogRequest): Promise<Ca
   const takesPath = 'path' in (propertiesOf(schemaOf(context.deps, request.name)));
   const candidate = takesPath && file !== undefined ? { ...input, path: file } : input;
   if (!hostedIntakeRequired({ name: request.name, input: candidate, fileGrant: 'staging' })) {
-    return typedFile === undefined ? request : report.usage(row.name, `${row.name} reads no file: drop --file`);
+    if (typedFile === undefined) return request;
+    return report.usage(row.name, `${row.name} reads no file: drop ${flagWord(context, 'file')}`);
   }
   if (file === undefined) return report.usage(row.name, `${row.name} reads a file: pass --file <path>`);
   const staged = await stageFileAtPath({ catalog: client }, file);

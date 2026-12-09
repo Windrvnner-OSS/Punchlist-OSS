@@ -96,6 +96,9 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
 - **No error is thrown away.** A caught error is never dropped or swapped for fixed text. Keep the provider's name,
   the model id and the provider's exact error text in CLI output, errors, logs and the failure log. Only UI screens,
   never the CLI, may show a tidier, simpler message in its place, and the real error is still kept.
+  Wrap a caught error with `chained` and ignore one only with `expected` (the one named kind) or `noted`
+  (`src/domain/errors.ts`, `src/ports/errorNotes.ts`). A lint rule (`scripts/grit/keep-the-error.grit`) fails the
+  build on a catch that names no error, never uses it, or throws a new error without it as the `cause`.
 - **Retry failed AI calls quietly.** Retry retryable failures and empty replies before showing an error, up to
   twice by default. The control file sets `limits.aiRetries`. An unreachable service follows its own recovery path.
 - **Send deal PDFs whole for AI analysis.** Send the original file so the model can read the pages directly.
@@ -138,10 +141,11 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
 - Use the contributor's own Git identity for commits. No AI-tool trailers, "Requested by" headers, or links to an
   AI chat, session, project, or thread appear in commits, pull requests, issues, or comments. A coding tool's plain
   "Generated with" footer (the tool's name, with at most a link to its product page) is allowed and never blocks a
-  merge. A coding agent may be a commit's author but never a `Co-authored-by` trailer: GitHub adds one to a squash
-  merge for each other commit author, so a squash merge sets its own message (docs/development.md).
-  `scripts/check-attribution.mjs` (part of `npm run check`) enforces this for tracked files and the branch's commit
-  messages.
+  merge. Every commit a branch adds is written and committed under the contributor's identity, the relay identity of
+  the Codex runs, or GitHub's own identity for the merge from `main`: GitHub adds a `Co-authored-by` trailer to a
+  squash merge for each other commit author, and a trailer on `main` cannot be removed (docs/development.md).
+  `scripts/check-attribution.mjs` (part of `npm run check`) enforces this for tracked files, the branch's commit
+  messages and the identities of the branch's commits.
 
 ## Secrets and the model key
 

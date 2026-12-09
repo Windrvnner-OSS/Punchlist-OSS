@@ -1,4 +1,4 @@
-import { fail, invalid, ok, type Result } from '../domain/result';
+import { failedAs, fail, invalid, ok, type Result } from '../domain/result';
 import type { NumberedDeal } from './current';
 
 /** The part of the app's `nodeFolder` the ledger uses: list, read, and publish a whole file once under a name. */
@@ -13,9 +13,10 @@ const nameOf = (generation: number) => `ledger-${String(generation).padStart(8, 
 
 interface Ledger { generation: number; ids: string[] }
 
-const damaged = (name: string) => fail(invalid(
-  `${name} is not a list of deals; removing the deal-numbers folder starts the numbers again from 1`,
-));
+const damaged = (name: string, reason?: unknown) => reason === undefined
+  ? fail(invalid(`${name} is not a list of deals; removing the deal-numbers folder starts the numbers again from 1`))
+  : failedAs('invalid', `${name} is not a list of deals; removing the deal-numbers folder starts the numbers again`
+    + ' from 1', reason);
 
 /** The newest published ledger: files are only ever added, so the highest generation is the current record. */
 function latest(folder: LedgerFolder): Result<Ledger> {
@@ -27,8 +28,8 @@ function latest(folder: LedgerFolder): Result<Ledger> {
   let ids: unknown;
   try {
     ids = JSON.parse(text ?? 'null');
-  } catch {
-    return damaged(name);
+  } catch (error) {
+    return damaged(name, error);
   }
   return Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? ok({ generation, ids }) : damaged(name);
 }
