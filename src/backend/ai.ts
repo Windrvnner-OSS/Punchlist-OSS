@@ -5275,6 +5275,16 @@ export function nodeAi(o: AiOptions) {
     ownership.join(R.def.id, leaveOnStop(dealId, R.def.id), owner);
   }
   const leaveOnStop = (dealId: string, roundId: string) => () => { if (!halted()) void leaveRound(dealId, roundId); };
+  /** The model service's state is the PC's, not the round's: a PC that yields to another round keeps it (#2009). */
+  /** the round a PC left for an older one: its service state, as late as its last batch reports it, goes with the PC */
+  const yieldedFrom = new Map<string, Mine>();
+  const serviceHealthOf = (from?: Mine) => from ? {
+    tries: from.tries,
+    failingSince: from.failingSince,
+    nextTry: from.nextTry,
+    signedOut: from.signedOut,
+    lastCause: from.lastCause,
+  } : {};
   /** this PC in round R */
   async function join(dealId: string, R: RoundState, owner?: AbortSignal) {
     if (halted()) return;
@@ -5287,7 +5297,9 @@ export function nodeAi(o: AiOptions) {
     const next: Mine = {
       round: R.def.id, epoch: (st?.epoch ?? 0) + 1, lastRenew: nowMs(), rejoin: true,
       timer: null, running: null, ticking: false, tries: 0, left: false,
+      ...serviceHealthOf(st && st.round !== R.def.id ? st : yieldedFrom.get(dealId)),
     };
+    yieldedFrom.delete(dealId);
     mine.set(dealId, next);
     if (st && st.round !== R.def.id) ownership.drop(st.round);          // #2009: that round's work here is over
     await renew(dealId, R);
@@ -5589,7 +5601,12 @@ export function nodeAi(o: AiOptions) {
     return undefined;
   };
   const { yielded, passing, yieldToOlder } = roundYield({
-    me, lapse: T.lapse, liveIn, say, stopWatch,
+    me, lapse: T.lapse, liveIn, say,
+    stopWatch: (dealId, roundId) => {
+      const st = mine.get(dealId);
+      if (st?.round === roundId) yieldedFrom.set(dealId, st);
+      stopWatch(dealId, roundId);
+    },
     stillIn: (dealId, roundId) => mine.get(dealId)?.round === roundId,
     firstPassLater: (dealId) => later(() => entries.firstPass(dealId)),
   });
