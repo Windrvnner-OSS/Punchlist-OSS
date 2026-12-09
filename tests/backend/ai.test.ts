@@ -1832,7 +1832,7 @@ describe('deal memo model replies', () => {
       });
       const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-memo-ai-lo-'));
       const exported = await libreOfficeSheets(libreOfficeConverter({ soffice, profile })).document!(
-        memoDocument(content, 'AI'));
+        memoDocument(content, 'AI').xml!);
       expect(exported.ok, exported.ok ? undefined : exported.error.message).toBe(true);
     }, 120_000);
 
