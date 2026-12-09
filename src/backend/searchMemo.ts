@@ -167,7 +167,7 @@ export function searchMemo() {
     if (cached && sameParts(cached.paths, paths)) return;
     const entries = Object.entries({ ...shortNamesIn(paths), ...libraryShort });
     const map = new Map(entries.map(([key, value]) => [shortKey(key), searchTerms(value)]));
-    rememberDeal(shorts, dealId, { paths, map });
+    shorts.set(dealId, { paths, map });
   }
   return { get, fullSnapshot, whereIn, shortNamesFor, shortMap, words };
 }

@@ -7,7 +7,9 @@ import type { DocRecord } from '../../src/backend/documents';
 import type { LinkRead } from '../../src/backend/familyLinks';
 import { families } from '../../src/backend/families';
 import { ATTACHED, attachedRoomFor, shownPath } from '../../src/backend/roomPath';
-import { pathMemo, searchMemo, wordsMemo } from '../../src/backend/searchMemo';
+import {
+  kindLinks, pathMemo, sameKindLinks, sameSnapshot, searchMemo, snapshotOf, wordsMemo,
+} from '../../src/backend/searchMemo';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { countPages, wordIndex } from '../../src/backend/wordIndex';
@@ -82,10 +84,33 @@ it('words memo recomputes when any input changes', () => {
   parts[0] = 'Archive';
   expect(words('named', 'doc', parts, shorts)).toEqual(new Set(['archive', 'agreement']));
   words('named', 'doc', [...parts, 'Appendix'], shorts);
-  words('named', 'doc', parts, new Map());
+  words('named', 'doc', [...parts, 'Appendix'], new Map());
   words('told', 'doc', parts, shorts);
   words('named', 'other-doc', parts, shorts);
   expect(derive).toHaveBeenCalledTimes(6);
+});
+
+it('a snapshot notices a name-only or copies-only change, and nothing else', () => {
+  const doc = record(1, 'Agreement.pdf', { copies: [{ folder: '/fixtures/Other', rel: 'Agreement.pdf', name: 'Agreement.pdf' }] });
+  const snapshot = snapshotOf([doc]);
+  expect(sameSnapshot(snapshot, [{ ...doc }])).toBe(true);
+  expect(sameSnapshot(snapshot, [{ ...doc, name: 'Renamed.pdf' }])).toBe(false);
+  expect(sameSnapshot(snapshot, [{ ...doc, copies: [{ folder: '/fixtures/Other', rel: 'Moved.pdf', name: 'Agreement.pdf' }] }])).toBe(false);
+  expect(sameSnapshot(snapshot, [{ ...doc, copies: [] }])).toBe(false);
+  expect(sameSnapshot(snapshot, [doc, record(2, 'More.pdf')])).toBe(false);
+});
+
+it('kind links notice a revision-only change', () => {
+  const read = (rev: number): LinkRead => ({
+    link: {
+      docId: 'doc_1', id: 'link-1', rev, mode: 'linked', family: 'agreement', current: false, dealId: 'deal',
+      createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
+    },
+    inConflict: false,
+  });
+  const saved = kindLinks([read(1)]);
+  expect(sameKindLinks(saved, [read(1)])).toBe(true);
+  expect(sameKindLinks(saved, [read(2)])).toBe(false);
 });
 
 function searchFixture(size: number) {
