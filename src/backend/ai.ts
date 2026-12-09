@@ -5366,7 +5366,7 @@ export function nodeAi(o: AiOptions) {
         if (!x) {
           x = checkedRecords(await settled(() => open(dealId, R, foreground)));
         }
-        // the log is read once per batch, when its model call has answered and it first writes: the call is the long wait
+        // the log is read once per batch, when its model call has answered and it first writes (the call is the wait)
         let readSinceAnswer = false;
         guards.set(dealId, async () => {
           guard(dealId, st, epoch);
