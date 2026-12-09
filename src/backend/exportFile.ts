@@ -1,8 +1,10 @@
 import { constants } from 'node:fs';
-import { access, lstat, open, stat, unlink } from 'node:fs/promises';
+import { access, lstat, stat } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
 import { fail, failedWith, invalid, notFound, ok } from '../domain/result';
 import type { FileSystem } from '../ports';
+import { retryWhenBusy } from './nodeFolder';
+import { placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
 
 const code = (error: unknown) => (error as NodeJS.ErrnoException).code;
 const exists = () => fail({ kind: 'conflict', message: 'The destination file already exists' });
@@ -28,26 +30,13 @@ export const checkExportPath: NonNullable<FileSystem['checkPath']> = async (path
   }
 };
 
-/** Create the file exclusively, so a file that appeared since the check is never overwritten. */
-async function writeExclusive(path: string, bytes: Uint8Array) {
-  const handle = await open(path, 'wx');
-  try {
-    try {
-      await handle.writeFile(bytes);
-    } finally {
-      await handle.close();
-    }
-  } catch (error) {
-    await unlink(path);
-    throw error;
-  }
-}
-
 export const writeFileAtPath: NonNullable<FileSystem['writePath']> = async (path, bytes) => {
   const checked = await checkExportPath(path);
   if (!checked.ok) return checked;
   try {
-    await writeExclusive(path, bytes);
+    // A working file beside the destination is placed without replacing anything, so a stop part way leaves no
+    // half-written file under the final name. A stop can leave the working file itself beside the destination.
+    replaceFile(path, bytes, { place: placeWithoutReplacing, attempt: (step) => retryWhenBusy(step) });
     return ok({ path });
   } catch (error) {
     if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return missing();

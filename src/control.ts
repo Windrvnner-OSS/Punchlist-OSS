@@ -7,7 +7,9 @@
  *
  * Any layer may read this file. Code reads the plain values from `control`, never the notes.
  */
+import { expected } from './domain/errors';
 import { namesMatch } from './domain/names';
+import { errorText } from './domain/result';
 import type { MeaningModel } from './domain/meaningSearch';
 
 /** One value: what it is now, a one-line note for whoever edits it, and what is wrong with a value outside its range
@@ -128,7 +130,10 @@ const endpoint = (note: string) => text('', note, 0, 500, (value) => {
   try {
     const url = new URL(value);
     if (value.startsWith('https://') && !url.username && !url.password && !/[?#]/.test(value)) return null;
-  } catch { /* the address is malformed */ }
+  } catch (error) {
+    // a malformed address is the problem reported below
+    expected(error, TypeError);
+  }
   return 'must be an HTTPS address without credentials, a query or a fragment';
 });
 
@@ -805,6 +810,15 @@ export const AI_LABEL = shownName(control.names.aiContent, 'AI');
 /** The one-line note on each value, by its path ("limits.docsPerCall"), for anyone who wants to show them. */
 export const notes: Record<string, string> = Object.fromEntries(Object.entries(SPEC as Spec).flatMap(([g, entries]) => Object.entries(entries).map(([k, e]) => [`${g}.${k}`, e.note])));
 
+/** What is wrong with one value; a value its own check cannot read is reported with what the check said. */
+function problemOf(entry: { problem(value: unknown): string | null }, value: unknown): string | null {
+  try {
+    return entry.problem(value);
+  } catch (error) {
+    return `is not the right kind of value (${errorText(error)})`;
+  }
+}
+
 /**
  * What is wrong with the control file, one line per value: empty when every value is in range. `values` stands in for
  * the file's own in tests; a value missing from it, or of the wrong kind, is reported like one out of range.
@@ -813,7 +827,7 @@ export function checkControl(values: Control = control): string[] {
   const out: string[] = [];
   for (const [g, entries] of Object.entries(SPEC as Spec)) for (const [k, e] of Object.entries(entries)) {
     const v = (values as unknown as Record<string, Record<string, unknown> | undefined>)[g]?.[k];
-    let p: string | null; try { p = v === undefined ? 'is missing' : e.problem(v); } catch { p = 'is not the right kind of value'; }
+    const p = v === undefined ? 'is missing' : problemOf(e, v);
     if (p) out.push(`${g}.${k} ${p}.`);
   }
   if (!out.length) for (const rule of ACROSS) { const p = rule(values); if (p) out.push(`${p}.`); }

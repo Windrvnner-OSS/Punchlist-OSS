@@ -7,12 +7,11 @@ import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs'; import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PassThrough } from 'node:stream';
-import { spawnSync } from 'node:child_process';
 import { cellText, sheetPart } from '../../src/domain/sheets';
 import { nodeDocuments, docIdFor, hashBytes, walk } from '../../src/backend/documents';
 import { roomPath, ATTACHED } from '../../src/backend/roomPath';
 import {
-  holdFolder, libreOfficeConverter, shortExt, pdfPages, pdfLook, readChangeList, type Converter,
+  libreOfficeConverter, shortExt, pdfPages, pdfLook, readChangeList, type Converter,
 } from '../../src/backend/convert';
 import type { Folder } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
@@ -772,20 +771,35 @@ fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).le
 if (output !== '-') fs.writeFileSync(fileURLToPath(output), 'stub PDF');
 fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 'ok 0 4\\nConverted comment text');
 `, { mode: 0o755 });
-    const deep = path.join(dir, 'vdr', '04 Redlines', 'Lender comments'); const file = put(deep, LONG, TRACKED); const profile = path.join(dir, 'lo');
+    const deep = path.join(dir, 'vdr', '04 Redlines', 'Lender comments');
+    const file = put(deep, LONG, TRACKED);
+    const profile = path.join(dir, 'lo');
+    const first = `${profile}-${process.pid}-1`;
     const lo = libreOfficeConverter({ soffice: fake, profile }); expect((await lo.changes!(file)).tracked).toBe(0);
     const [given, size] = fs.readFileSync(seen, 'utf8').trim().split('\t');
-    expect(given).toBe(path.join(profile, 'user', 'punchlist-in.docx')); expect(+size).toBe(TRACKED.length);                       // the whole file, under a short name
-    expect(fs.existsSync(given)).toBe(false); expect(fs.readFileSync(file)).toEqual(Buffer.from(TRACKED));                            // the copy is gone; the file itself is as it was
-    // copies left by runs that were stopped are cleared at the next session's first run, in every settings folder no run holds
-    fs.writeFileSync(path.join(profile, 'user', 'punchlist-in.pdf'), 'left'); fs.mkdirSync(path.join(`${profile}-2`, 'user'), { recursive: true }); fs.writeFileSync(path.join(`${profile}-2`, 'user', 'punchlist-in.docx'), 'left');
+    // the whole file, under a short name
+    expect(given).toBe(path.join(first, 'user', 'punchlist-in.docx'));
+    expect(+size).toBe(TRACKED.length);
+    // the copy is gone; the file itself is as it was
+    expect(fs.existsSync(given)).toBe(false);
+    expect(fs.readFileSync(file)).toEqual(Buffer.from(TRACKED));
+    // a copy left by a run that was stopped is cleared when the folder is next used
+    fs.writeFileSync(path.join(first, 'user', 'punchlist-in.pdf'), 'left');
     const next = libreOfficeConverter({ soffice: fake, profile }); await next.changes!(file);
-    expect([profile, `${profile}-2`].flatMap((p) => fs.readdirSync(path.join(p, 'user')).filter((f) => f.startsWith('punchlist-in')))).toEqual([]);
-    // one that cannot be removed (held by a LibreOffice still being stopped; here, a removal made to fail) does not stop the next run
-    const held = path.join(profile, 'user'); fs.writeFileSync(path.join(held, 'punchlist-in.docx'), 'held'); const real = fs.rmSync;
-    fs.rmSync = ((p: fs.PathLike, o?: fs.RmOptions) => { if (String(p).endsWith('punchlist-in.docx')) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); real(p, o); }) as typeof fs.rmSync;
+    expect(fs.readdirSync(path.join(first, 'user')).filter((f) => f.startsWith('punchlist-in'))).toEqual([]);
+    // one that cannot be removed (held by a LibreOffice still being stopped; here, a removal made to fail) does not
+    // stop the next run
+    const held = path.join(first, 'user');
+    fs.writeFileSync(path.join(held, 'punchlist-in.docx'), 'held');
+    const real = fs.rmSync;
+    fs.rmSync = ((p: fs.PathLike, o?: fs.RmOptions) => {
+      if (String(p).endsWith('punchlist-in.docx')) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      real(p, o);
+    }) as typeof fs.rmSync;
     try { await next.changes!(file); } finally { fs.rmSync = real; }
-    expect(fs.readFileSync(seen, 'utf8').trim().split('\n').pop()!.split('\t')[0]).toBe(path.join(held, 'punchlist-in-2.docx')); fs.rmSync(path.join(held, 'punchlist-in.docx'));
+    const lastGiven = fs.readFileSync(seen, 'utf8').trim().split('\n').pop()!.split('\t')[0];
+    expect(lastGiven).toBe(path.join(held, 'punchlist-in-2.docx'));
+    fs.rmSync(path.join(held, 'punchlist-in.docx'));
     const info = {};
     await lo(file, dir, 'converted.pdf', info);
     expect(info).toEqual({ tracked: 0, comments: 4, commentText: 'Converted comment text' });
@@ -828,16 +842,6 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(deck).toContain('Deck ref: Project Bellows Deck v3.odp');
     expect(deck).not.toMatch(/punchlist-in|lo\/user|\/tmp\//);
   }, 120000);
-
-  it('two runs at once never share a LibreOffice settings folder; a folder is reused once free, and a lock left by a stopped app is taken over', () => {
-    const profile = path.join(tmp(), 'lo'); const a = holdFolder(profile), b = holdFolder(profile);
-    expect([a.folder, b.folder]).toEqual([profile, `${profile}-2`]);
-    a.free(); const c = holdFolder(profile); expect(c.folder).toBe(profile); c.free(); b.free();
-    const gone = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))']).stdout.toString();    // a process that has ended
-    fs.writeFileSync(`${profile}.lock`, gone); const d = holdFolder(profile); expect(d.folder).toBe(profile); expect(fs.readFileSync(`${profile}.lock`, 'utf8')).toBe(String(process.pid)); d.free();
-    expect(fs.existsSync(`${profile}.lock`)).toBe(false);
-    expect(() => holdFolder(path.join(tmp(), 'x'.repeat(252)))).toThrow(/ENAMETOOLONG/);                // a lock that cannot be written is an error, not a reason to count up for ever
-  });
 
   it.skipIf(!hasOffice)(
     'two LibreOffice conversions at once on one settings folder both finish, each with its own PDF',

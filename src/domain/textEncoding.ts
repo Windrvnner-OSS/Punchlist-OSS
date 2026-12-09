@@ -1,3 +1,5 @@
+import { chained, expected } from './errors';
+
 /** Which encoding a text file is in, and its text: shared by the readers of CSV files and plain-text lists. */
 type Encoding = 'utf-8' | 'utf-8-bom' | 'utf-16le-bom' | 'utf-16be-bom' | 'windows-1252';
 
@@ -5,7 +7,9 @@ function isUtf8(bytes: Uint8Array): boolean {
   try {
     new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     return true;
-  } catch {
+  } catch (error) {
+    // bytes that are not UTF-8 make the decoder throw a TypeError
+    expected(error, TypeError);
     return false;
   }
 }
@@ -35,7 +39,7 @@ export function decodeText(bytes: Uint8Array): string {
   const label = encoding.replace('-bom', '');
   try {
     return new TextDecoder(label, { fatal: true }).decode(bytes.subarray(markLength));
-  } catch {
-    throw new Error(invalidTextMessage(label));
+  } catch (error) {
+    throw chained(invalidTextMessage(label), error);
   }
 }
