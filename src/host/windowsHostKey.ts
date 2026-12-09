@@ -2,8 +2,6 @@ import { type ExecFileException, execFile } from 'node:child_process';
 import { isAbsolute, join } from 'node:path/win32';
 
 export const MAX_PROTECTED_KEY_BYTES = 4 * 1024;
-/** How long reading or protecting the key may take, for the PowerShell child and for the whole local read. */
-export const KEY_RUN_MS = 15_000;
 
 type Operation = 'Protect' | 'Unprotect';
 
@@ -35,7 +33,7 @@ function runFailure(error: ExecFileException) {
   return new Error(parts.join(''));
 }
 
-export function windowsHostKey(operation: Operation, installId: string, bytes: Buffer, signal?: AbortSignal) {
+export function windowsHostKey(operation: Operation, installId: string, bytes: Buffer) {
   const { PSModulePath: _ignored, SystemRoot, ...environment } = process.env;
   if (!SystemRoot || !isAbsolute(SystemRoot)) throw new Error('Windows system directory is unavailable.');
   // #1884: Resolve the system binary directly, never from a shared working directory or shell search path.
@@ -45,8 +43,7 @@ export function windowsHostKey(operation: Operation, installId: string, bytes: B
       reject(new Error(`Could not protect or read the local host record${cause?.code ? ` (error ${cause.code})` : ''}.`));
     const child = execFile(program, ['-NoProfile', '-NonInteractive', '-Command', keyScript(operation)], {
       env: { ...environment, SystemRoot },
-      signal,
-      timeout: KEY_RUN_MS,
+      timeout: 15_000,
       maxBuffer: Math.ceil(MAX_PROTECTED_KEY_BYTES / 3) * 4,
       windowsHide: true,
     }, (error, stdout) => {

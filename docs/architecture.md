@@ -263,8 +263,8 @@ over either transport (#1884).
 
 Both ends bound the public hello to 4 KiB before the line feed and close the peer if the exchange exceeds
 `control.timings.hostHello`. The deadline bounds the peer's silence only. A connector timeout reports the endpoint
-busy without starting another host. The connector then reads the local key outside that deadline, bounded by its
-own 15 seconds; an invalid proof or an unreadable or stuck key refuses the connection. Later public requests allow
+busy without starting another host. The connector then reads the local key outside that deadline; an invalid proof
+or an unreadable key refuses the connection. Later public requests allow
 48 MiB per frame before the line feed. File staging sends the whole file in decoded chunks of up to 32 MiB, and
 replies keep their existing payloads, including the full worksheet for `ReadSheet` without a range (#1884).
 

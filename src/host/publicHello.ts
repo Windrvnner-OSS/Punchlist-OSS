@@ -50,8 +50,8 @@ export function answerPublicHello(peer: Duplex, frames: AsyncIterator<WireFrame>
 }
 
 /**
- * The hello deadline bounds the peer's silence only. Reading the local key (on Windows a PowerShell start that a busy
- * machine can slow past it) runs after the host's hello arrived, under its own bound in `readPublicHostKey`.
+ * The hello deadline waits on the peer only. Reading the local key (on Windows a PowerShell start that a busy machine
+ * can slow past it) runs after the host's hello arrived, outside the deadline.
  */
 export async function receivePublicHello(
   peer: Duplex,
