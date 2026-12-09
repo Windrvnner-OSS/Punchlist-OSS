@@ -51,15 +51,21 @@ export function profile(
    */
   const terminal = (answers: string[], ...argv: string[]) => new Promise<Terminal>((resolve) => {
     const preload = path.join(path.dirname(file), 'terminal.cjs');
-    writeFileSync(preload, "Object.defineProperty(process.stdin, 'isTTY', { value: true });\n");
+    const says = (stream: string) => `Object.defineProperty(process.${stream}, 'isTTY', { value: true });\n`;
+    // questions are asked on stderr, so it must say it is a terminal too
+    writeFileSync(preload, says('stdin') + says('stderr'));
     const options = { env: { ...process.env, PUNCHLIST_HOME: home, ...env } };
     const child = spawn('node', ['-r', preload, file, ...argv], options);
     const waiting = [...answers];
     let out = '';
-    child.stdout.on('data', (chunk) => {
+    let asked = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    // questions are written to stderr, so a redirected stdout cannot hide them
+    child.stderr.on('data', (chunk) => {
       out += chunk;
+      asked += chunk;
       // a question ends in a colon or a choice, then waits for the line
-      if (/(: |\[y\/N\] )$/.test(out) && waiting.length > 0) child.stdin.write(`${waiting.shift()}\n`);
+      if (/(: |\[y\/N\] )$/.test(asked) && waiting.length > 0) child.stdin.write(`${waiting.shift()}\n`);
     });
     const giveUp = setTimeout(() => child.kill(), 30000);
     child.on('close', (code) => {

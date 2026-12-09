@@ -13,7 +13,12 @@ export async function openSystemBrowser(address: string): Promise<void> {
     : process.platform === 'darwin' ? ['open', url.href] : ['xdg-open', url.href];
   try {
     await run(file, args, { windowsHide: true });
-  } catch {
-    throw new Error('The system browser could not be opened.');
+  } catch (error) {
+    // the launcher's own error is kept as the cause (Decision: No error is thrown away); the address carries the
+    // sign-in state, so it is replaced in the text
+    const failure = error as NodeJS.ErrnoException;
+    const text = String(failure.message).replaceAll(url.href, '[address]').replaceAll(address, '[address]');
+    const cause = Object.assign(new Error(text), { code: failure.code });
+    throw new Error(`The system browser could not be opened: ${text}`, { cause });
   }
 }

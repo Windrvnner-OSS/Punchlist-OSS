@@ -57,7 +57,7 @@ export function files(over: Partial<QaLogFiles> = {}, initial = [columns, ...LOG
     },
     create: async (req) => {
       made.push(req);
-      return ok({ file: req.file });
+      return ok({ file: req.file, stamp: fixtureStamp(req.bytes) });
     },
     ...over,
   };

@@ -64,6 +64,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A failure keeps its reason: a failed draft stores why it failed (with what the service itself said) and every draft
   command and Draft all entry shows it.
 - Decision: No error is thrown away. Only UI screens, never the CLI, may show a tidier, simpler message in its place.
+- Decision: A caught error is wrapped only with `chained`, which keeps it as the `cause`; it is ignored only through
+  `expected` (the one named code or class) or `noted` (recorded in the failure log). A lint rule fails the build on a
+  catch that names no error, never uses it, or throws a new error without it, in each area that is clean.
 - Decision: `debug.failureLog` is on by default and keeps reported service error text verbatim on this PC for
   `punchlist failures`. The log drops the oldest entries first at `debug.failureLogBytes` (20 MB of UTF-8 by default,
   the same byte limit as the usage log) and shortens error text at code-point boundaries if one entry cannot fit.
@@ -402,6 +405,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - LibreOffice is the only document converter. The program finds it by one search: the copy bundled in the install home
   (`runtime/libreoffice/program/soffice`, `.exe` on Windows), then the installed locations, then `soffice` on
   PATH. A converted document shows tracked changes as markup (#1739).
+- LibreOffice ends with the host after a crash or a kill: on Linux through the parent-death signal (`setpriv`), on
+  Windows through the child job object and its own parent monitor. A settings folder is named for its owner process;
+  the next start ends any leftover on Linux and removes an ended owner's folder (#2047).
+- The program's temporary files live in its own folder, `<work>/temp`, which the host makes the temp folder of its own process and of every program it starts at start (#2040).
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
 - North uploads spreadsheets as text, with Excel cell comments after the grid, like the other model connectors (#1797).
@@ -501,6 +508,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   where it was located here, which is the root and is not checked further), a folder being compared, or the work
   folder. One that leads out of it is a file that is not there: it is not read, opened, listed, written, deleted or
   counted as a match (#1156).
+
+- Decision: Every file the app keeps for itself is replaced whole through one helper (a working file beside it, flushed, moved over it); an export never replaces a file, and where the disk can link, a stop never leaves a half file under the final name (#2040).
+- Decision: Folders the app makes for itself are readable by their owner only (0700, files 0600 on POSIX); the shared team folder keeps default modes (#2040).
+- Decision: When the backend starts, working files and staging folders named for a process that is gone are removed; a name must match the app's own pattern exactly and the process must not be running, and a leftover that cannot be removed goes to the failure log (#2040).
 
 ## AI and models
 
@@ -662,6 +673,7 @@ decisions. Beyond it, these rules apply:
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
 - A `Co-authored-by` trailer already on `main` does not block work: the attribution check skips those commits by id and refuses every new AI co-author trailer (#877, #1560).
+- Every commit a branch adds is authored and committed by the contributor, the Codex relay identity, or GitHub (the merge from `main`); the attribution check refuses any other identity, so a squash merge adds no `Co-authored-by` trailer.
 - A pull request's title and description never carry AI-tool or person attribution. A read-only workflow names
   each offending line and never edits the pull request (#1808).
 - Never guess identities. Never cite finding codes.

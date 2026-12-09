@@ -357,7 +357,8 @@ background description round also ends with the host, never with the read that q
 once every document in a group has settled.
 
 Not stoppable: LibreOffice conversions and the meaning worker (both time-bounded, so a file being read when the host
-stops finishes its conversion), and the SDK's backoff timer between retries, which runs out in the background after
+stops finishes its conversion; a LibreOffice still running when the host dies is ended with it, see `ownedCommand.ts`
+and `libreOfficeProfile.ts`), and the SDK's backoff timer between retries, which runs out in the background after
 the call itself has ended.
 
 To add a command that makes model calls, set `stoppable: true` on its `defineAction`. Create any background
@@ -482,6 +483,18 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 - **A local copy guards against sync loss.** Each PC keeps its own files outside the synced folder, and restores any lines that the shared copy loses, even when the shared folder lost all of them and the PC lost its install files too.
 - **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.
 - **Files are written safely.** A file that is replaced in full is written beside the old file, flushed, and then moved over it. When a sync client or virus scanner holds a file, the app waits briefly for it.
+  `src/backend/temporaryFile.mjs` is the one place that does it, for every file the app keeps for itself (records, state,
+  the saved sign-in, the host key, exports). Folders the app makes for itself are readable by their owner only (0700,
+  files 0600; Windows applies the folder's own access rules); the shared team folder keeps the default modes because
+  the sync client owns it. An export is placed without replacing anything: linked into place, or where linking fails
+  (FAT, some network shares), copied to a newly created name that fails if the name exists; so nothing is ever replaced,
+  and a stop leaves no half file under the final name except on a disk that cannot link. A stop can also leave the
+  export's working file beside the destination. Working folders for document
+  copies come from `makeStagingFolder`, and a data room copy is written under a working name and moved into place
+  whole. A working file or staging folder carries the pid of the process that made it, and when the backend starts
+  `src/backend/startSweep.ts` removes those whose process is gone, in this PC's folders, the temp folder and this
+  install's part of the team folder. Nothing else is removed, and a leftover that cannot be removed is written to the
+  failure log.
 - **A copied install is detected**, and it stops writing.
 - At startup, the app reads the list of deals first and each deal's files in the background. A deal that a person opens moves to the front of the queue.
 
@@ -877,6 +890,17 @@ code keeps only ids it offered. Each proposal is saved with the question's text 
 (`src/app/keepProposal.ts`). The worker saves proposals directly, with the same freshness checks as the
 catalog's suggestion actions. Chat results return the conversation, answer and question ids for checking or
 dismissing suggestions. Checking keeps the verdict for that wording and dismissing puts it away (#1120).
+
+### Handling a caught error
+
+`src/domain/errors.ts` holds the only ways to handle a caught error. `chained(what, cause)` builds an error that says
+what was being done and keeps the caught one as its `cause`, with its `code`, `status`, `model` and `stopCut`.
+`expected(error, ...kinds)` returns for a named code or error class and throws any other error again.
+`noted(error, what)` (`src/ports/errorNotes.ts`) records an error ignored on purpose: the runtime installs the failure
+log, and with none installed the note is a line on stderr. `errorChainText` prints every error in the chain, and
+`failedAs` and `failedWith` use it, so a failed result carries what the service said. `scripts/grit/keep-the-error.grit`
+is a Biome plugin that fails lint on a catch that names no error or never uses it, a new error thrown from a catch
+without the caught one as its cause, and a `.catch` that ignores its error. `biome.json` turns it on per folder.
 
 ## The command line
 

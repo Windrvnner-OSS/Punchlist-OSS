@@ -1,5 +1,6 @@
 import { control, SERVICE } from '../control';
 import type { FailureLog } from '../ports/failures';
+import { chained } from '../domain/errors';
 import { errorChainText, errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
 import { isStopCut } from './stopCut';
@@ -33,25 +34,12 @@ export function namedFailure(error: unknown, model: string): unknown {
   // an error that cannot take the tag is kept inside one that can, never half tagged
   if (typeof error === 'object' && error !== null && Object.isExtensible(error)
     && definable(error, 'provider') && definable(error, 'model')) return tag(error);
-  return tag(Object.assign(new Error(errorText(error), { cause: error }), copiedFields(error)));
+  return tag(chained(errorText(error), error));
 }
 
 /** whether a field can be defined on the value itself: it is absent there, or its own definition can be replaced */
 const definable = (value: object, field: string) =>
   Object.getOwnPropertyDescriptor(value, field)?.configurable !== false;
-
-/** the fields of a thrown value that callers key on */
-const copiedFields = (error: unknown) => {
-  const { code, status, model, stopCut } = (error ?? {}) as {
-    code?: string; status?: number; model?: string; stopCut?: true;
-  };
-  return {
-    ...(code !== undefined ? { code } : {}),
-    ...(stopCut !== undefined ? { stopCut } : {}),
-    ...(status !== undefined ? { status } : {}),
-    ...(model !== undefined ? { model } : {}),
-  };
-};
 
 /** What the service said, with the provider and model id of the call when it was tagged. */
 export function causeOf(e: unknown): string {

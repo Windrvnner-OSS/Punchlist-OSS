@@ -120,8 +120,11 @@ test('at a terminal a deal delete is answered stage by stage on one connection, 
   const confirm = (receipt: string): Result<ActionOutcome> =>
     receipt === 'R1' ? stage('deleteFinal', 'R2') : ok({ kind: 'command', opId: 'op_9' });
   const reply = (request: CatalogRequest) => request.name === 'DeleteDeal' ? stage('typeDealName', 'R1') : undefined;
-  const { go, confirms, out } = setup({ tty: true, stdin: 'Project Atlas Holdings\ny\n', reply, confirm });
+  const { go, confirms, out, err } = setup({ tty: true, stdin: 'Project Atlas Holdings\ny\n', reply, confirm });
   expect(await go('delete', 'deals', '2')).toBe(0);
+  // the question goes to stderr, so `> file` cannot hide it from the person
+  expect(err.join('')).toContain('Approve? [y/N]');
+  expect(out.join('')).not.toContain('Approve?');
   expect(confirms).toEqual([
     { receipt: 'R1', answer: { kind: 'typeName', name: 'Project Atlas Holdings' } },
     { receipt: 'R2', answer: { kind: 'approve' } },
@@ -366,4 +369,117 @@ test('a flag that is on or off for one command and a list for another is read by
   expect(wrote('Enable')[0].input).toMatchObject({ on: ['item_1'] });
   expect(await go('join', '--deal', '1', '--on=false')).toBe(0);
   expect(wrote('Join')[0].input).toMatchObject({ on: false });
+});
+
+test('an unknown flag typed last is reported as unknown, with exit 2', async () => {
+  const { go, err } = setup();
+  expect(await go('deals', '--bogus')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag --bogus');
+  expect(err.join('')).not.toContain('needs a value');
+});
+
+test('-format json is refused, so a script cannot silently get text', async () => {
+  const { go, err, out } = setup();
+  expect(await go('deals', '-format', 'json')).toBe(2);
+  expect(err.join('')).toContain('-format is not a flag');
+  expect(out.join('')).toBe('');
+});
+
+test('a usage mistake points to the named command\'s help, with no placeholder in the line', async () => {
+  const { go, err } = setup();
+  expect(await go('deals', '--bogus', 'x')).toBe(2);
+  expect(err.join('')).toContain('punchlist deals --help');
+  expect(err.join('')).not.toContain('<command>');
+  err.length = 0;
+  expect(await go('--bogus=x')).toBe(2);
+  expect(err.join('')).not.toContain('<command>');
+});
+
+test('a trailing flag that another command takes is unknown to this one, not a flag needing a value', async () => {
+  const { go, err } = setup();
+  expect(await go('deals', '--format')).toBe(2);
+  expect(err.join('')).toContain('--format needs a value');
+  err.length = 0;
+  expect(await go('deals', '--from')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag --from');
+  expect(err.join('')).toContain('punchlist deals --help');
+});
+
+test('an unknown trailing flag keeps what was typed and the command, also as JSON', async () => {
+  const { go, err, out } = setup();
+  expect(await go('deals', '-V')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag -V');
+  expect(await go('deals', '--format', 'json', '--from')).toBe(2);
+  expect(JSON.parse(out.join('')).command).toBe('deals');
+});
+
+test('an unknown short flag given a value keeps its typed form', async () => {
+  const { go, err } = setup();
+  expect(await go('deals', '-V', 'x')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag -V.');
+});
+
+test('with stderr redirected the question is asked on stdout when that is the terminal', async () => {
+  const { go, out, err, confirms } = setup({
+    tty: true, stderrTty: false, stdoutTty: true, stdin: 'y\n', reply: askFirst,
+    confirm: () => ok({ kind: 'canceled' }),
+  });
+  expect(await go('delete', 'questions', 'q_1', '--deal', '2')).toBe(0);
+  expect(out.join('')).toContain('Approve? [y/N]');
+  expect(err.join('')).not.toContain('Approve?');
+  expect(confirms).toHaveLength(1);
+});
+
+test('with no terminal to show it on, nothing is asked: the receipt is printed and the exit is 3', async () => {
+  const { go, confirms, err } = setup({
+    tty: true, stderrTty: false, stdoutTty: false, stdin: 'y\n', reply: askFirst,
+  });
+  expect(await go('delete', 'questions', 'q_1', '--deal', '2')).toBe(3);
+  expect(confirms).toHaveLength(0);
+  expect(err.join('')).not.toContain('Approve?');
+});
+
+test('a deal delete with no terminal to show its questions on is refused', async () => {
+  const { go, err } = setup({ tty: true, stderrTty: false, stdoutTty: false });
+  expect(await go('delete', 'deals', '2')).toBe(1);
+  expect(err.join('')).toContain('needs you at a terminal');
+});
+
+test('an unknown flag keeps the dashes it was typed with', async () => {
+  const { go, err } = setup();
+  expect(await go('deals', '--V', 'x')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag --V.');
+  err.length = 0;
+  expect(await go('deals', '-V', 'x')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag -V.');
+});
+
+function askFirst(request: CatalogRequest): Result<ActionOutcome> | undefined {
+  return request.name === 'DeleteQuestion'
+    ? ok({ kind: 'confirmation', receipt: 'R9', stage: 'approve', affected: [] }) : undefined;
+}
+
+test('an unknown flag typed before any command keeps its typed form', async () => {
+  const { go, err } = setup();
+  expect(await go('-V', 'x')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag -V.');
+});
+
+test('--approve with a short flag names the flag as typed', async () => {
+  const { go, err } = setup();
+  expect(await go('--approve', 'R1', '-f', 'a.pdf')).toBe(2);
+  expect(err.join('')).toContain('-f does not apply');
+});
+
+test('a login key prompt that no terminal can show is refused, not asked blind', async () => {
+  const { go, err, calls } = setup({ tty: true, stderrTty: false, stdoutTty: false, stdin: 'sk-x\n' });
+  expect(await go('login')).toBe(2);
+  expect(err.join('')).toContain('No terminal can show the prompt');
+  expect(calls.some((call) => (call.input as { key?: string }).key !== undefined)).toBe(false);
+});
+
+test('a file flag on a command that reads none is named as typed', async () => {
+  const { go, err } = setup();
+  expect(await go('deals', '-f', 'a.pdf')).toBe(2);
+  expect(err.join('')).toContain('drop -f');
 });

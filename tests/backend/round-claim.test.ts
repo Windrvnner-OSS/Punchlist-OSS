@@ -3,6 +3,7 @@ import { expect, expectTypeOf, it, vi } from 'vitest';
 import { docsHash, type RLine, type RoundDef, view } from '../../src/backend/rounds';
 import { currentStopSignal } from '../../src/backend/signInToken';
 import { checkLines, deal, doc, itemsIn, Mem, OK, setup, val } from './reviewKit';
+import { realDiskWait, waitedTestTimeout } from './waits';
 
 const OFFICE = 'office';
 const PEER = 'peer';
@@ -90,11 +91,14 @@ it('waits for the named attachment before claiming a shared round', async () => 
   say(PEER, { member: { round: SOURCE, pc: PEER, epoch: 1, ok: false } });
   const run = ai.firstPass('d1');
   try {
-    await vi.waitFor(() => expect(log().find((line) => line.member?.pc === OFFICE)?.member?.ok).toBe(false));
+    await vi.waitFor(
+      () => expect(log().find((line) => line.member?.pc === OFFICE)?.member?.ok).toBe(false),
+      realDiskWait,
+    );
     expect(log().some((line) => line.claim?.keys.some((key) => key.startsWith(`${SOURCE}:`)))).toBe(false);
     recs.d1.push(attachment);
     val(await run);
-    await vi.waitFor(() => expect(log().some((line) => line.done?.round === SOURCE)).toBe(true));
+    await vi.waitFor(() => expect(log().some((line) => line.done?.round === SOURCE)).toBe(true), realDiskWait);
     expect(log().find((line) => line.member?.ok)?.member?.round).toBe(SOURCE);
     expect(log().some((line) => line.pc === OFFICE && line.claim?.keys.some((key) => key.startsWith(`${SOURCE}:`))))
       .toBe(true);
@@ -102,7 +106,7 @@ it('waits for the named attachment before claiming a shared round', async () => 
     await ai.close();
     await run;
   }
-});
+}, waitedTestTimeout);
 
 it('searches again when a peer’s item look cites a document missing locally', async () => {
   const { ai, agentCalls, agreement, attachment, item, log, plan, say } = await sharedRoom();

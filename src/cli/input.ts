@@ -1,3 +1,4 @@
+import { expected } from '../domain/errors';
 import { fail, invalid, ok, type Result } from '../domain/result';
 import type { Parsed } from './argv';
 
@@ -87,7 +88,9 @@ function jsonContainer(value: string): unknown {
   if (!/^\s*[[{]/.test(value)) return value;
   try {
     return JSON.parse(value) as unknown;
-  } catch {
+  } catch (error) {
+    // text that only looks like JSON is a plain value; any other error is not
+    expected(error, SyntaxError);
     return value;
   }
 }

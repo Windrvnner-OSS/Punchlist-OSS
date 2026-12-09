@@ -28,8 +28,8 @@ function repo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attribution-'));
   const git = (...args: string[]) => execFileSync('git', args, { cwd: dir });
   git('init', '-q', '-b', 'main');
-  git('config', 'user.email', 't@example.com');
-  git('config', 'user.name', 't');
+  git('config', 'user.email', '319618939+Windrvnner@users.noreply.github.com');
+  git('config', 'user.name', 'Windrvnner');
   const commit = (message: string) => git('commit', '-q', '--allow-empty', '-m', message);
   const track = (file: string, text: string | Buffer) => {
     fs.writeFileSync(path.join(dir, file), text);
@@ -216,10 +216,11 @@ describe('the attribution check on binary files (#1383)', () => {
 describe('the pushed commits whose squash message carries the coding agent trailer (#1560)', () => {
   const trailer = ['Co-authored-by: Windrvnner-Cod', 'ex <a', '@', 'privaterelay.appleid.com>'].join('');
 
-  it('names exactly three commits, by full id', () => {
+  it('names exactly four commits, by full id', () => {
     expect([...PUSHED_AGENT_TRAILER_COMMITS].sort()).toEqual([
       '50f130476fec3a4929fc48b8bd799e3a8b815377',
       '7e48e9316072d1a75a8722b0b66e2a0b399d702d',
+      '94d912f9b8b2dd904e610aa9d960aa5a0610919c',
       '98acffc347a65d4b939dcc59784decde1eac637f',
     ]);
   });
@@ -239,5 +240,44 @@ describe('the pushed commits whose squash message carries the coding agent trail
     expect(out.status).toBe(1);
     expect(out.stderr).toContain('an AI co-author trailer');
     expect(out.stderr).toContain('an email address');
+  });
+});
+
+describe('the identity of the commits a branch adds', () => {
+  const toolName = ['Cla', 'ude'].join('');
+  const toolEmail = ['noreply', '@', 'anthropic', '.com'].join('');
+  const contributor = 'Windrvnner <319618939+Windrvnner@users.noreply.github.com>';
+  const relay = ['Windrvnner-Cod', 'ex <a', '@', 'privaterelay.appleid.com>'].join('');
+  const github = ['GitHub <noreply', '@', 'github.com>'].join('');
+
+  // One commit on a topic branch, written as `author` and committed as `committer`.
+  function branchCheck(author: string, committer: string) {
+    const r = repo();
+    r.commit('Base');
+    r.git('checkout', '-q', '-b', 'topic');
+    const [name, email] = [committer.split(' <')[0], committer.split(' <')[1].slice(0, -1)];
+    const env = { ...process.env, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email };
+    execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'Work', `--author=${author}`], { cwd: r.dir, env });
+    return r.check();
+  }
+
+  it.each([
+    ['the contributor', contributor, contributor],
+    ['the Codex relay identity', relay, relay],
+    ["GitHub's merge identity as committer", contributor, github],
+  ])('passes %s', (_name, author, committer) => {
+    expect(branchCheck(author, committer).status).toBe(0);
+  });
+
+  it.each([
+    ['a coding tool as author', `${toolName} <${toolEmail}>`, contributor, 'author'],
+    ['a coding tool as committer', contributor, `${toolName} <${toolEmail}>`, 'committer'],
+    ['a look-alike name with another email', 'Windrvnner <x@example.com>', contributor, 'author'],
+    ['a person as author', 'Jane Doe <jane@example.com>', contributor, 'author'],
+  ])('refuses %s, naming the commit and the field', (_name, author, committer, field) => {
+    const out = branchCheck(author, committer);
+    expect(out.status).toBe(1);
+    expect(out.stderr).toMatch(new RegExp(`commit [0-9a-f]{10} has an identity that is not allowed as ${field}`));
+    expect(out.stderr).not.toContain('jane@example.com');
   });
 });
