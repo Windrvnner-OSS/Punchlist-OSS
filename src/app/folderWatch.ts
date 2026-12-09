@@ -7,6 +7,7 @@
  * Nothing is shown while it runs: the deal stays ready, and when the run ends its counts are written to the deal, as a
  * first indexing's are. A folder that cannot be reached is skipped, and the next look tries again.
  */
+import { indexRunEnded } from '../ports/indexProgress';
 import type { Store } from './store';
 import { startAutomaticKeyInformation } from './actions/lookUpKeyInformation';
 import { RecordIndexingProgress } from './commands/deals';
@@ -26,11 +27,12 @@ export const FOLDER_CHECK = {
 
 /**
  * How a look ended. `same`: the service said nothing changed. `finished`: a run ended and its counts were recorded.
+ * `deferred`: counts were recorded and changing files wait for the next look.
  * `stopped`: the data room stopped answering. `gaveUp`: the run was stuck for `stuck` or 30 polls failed.
  * `notLooked`: the deal is not ready, the service cannot look, or its folders are unknown on this PC.
  * `failed`: the service failed or threw, with its own text.
  */
-type Outcome = 'same' | 'finished' | 'stopped' | 'gaveUp' | 'notLooked' | { failed: Failure };
+type Outcome = 'same' | 'finished' | 'deferred' | 'stopped' | 'gaveUp' | 'notLooked' | { failed: Failure };
 
 interface Look { listed: Promise<void>; done: Promise<Outcome> }
 const looks = new WeakMap<Store, Map<string, Look>>();
@@ -125,7 +127,7 @@ async function followRun(store: Store, dealId: string, startedRun: boolean): Pro
     failures = 0;
     // the data room stopped answering: the next look reads it again
     if (p.value.stopped) return 'stopped';
-    if (p.value.done) return finished(store, dealId, p.value, startedRun);
+    if (indexRunEnded(p.value)) return finished(store, dealId, p.value, startedRun);
     if (isStuck(progress, p.value.folders, store.now())) return 'gaveUp';
     await store.wait(FOLDER_CHECK.poll);
   }
@@ -133,10 +135,11 @@ async function followRun(store: Store, dealId: string, startedRun: boolean): Pro
 
 /** the end of a run: finished once its counts are on the deal, else the refusal of their write */
 async function finished(
-  store: Store, dealId: string, p: { folders: Folder[]; log: string[] }, startedRun: boolean,
+  store: Store, dealId: string, p: { folders: Folder[]; log: string[]; deferred?: boolean }, startedRun: boolean,
 ): Promise<Outcome> {
   const refusal = await record(store, dealId, p, startedRun);
-  return refusal ? { failed: refusal } : 'finished';
+  if (refusal) return { failed: refusal };
+  return p.deferred ? 'deferred' : 'finished';
 }
 
 /** whether the number of indexed files has stayed the same for longer than `FOLDER_CHECK.stuck` */
