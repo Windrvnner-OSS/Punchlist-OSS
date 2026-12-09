@@ -152,10 +152,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `log --retry` retries a busy log immediately (#1739).
 - An edit made in the log wins over the app's value, exactly as written. Party names and workstreams use the name
   rule (#262). Every other cell is compared character for character as the file holds it, so a "?" stays a "?".
-  Each format keeps its own storage, including line breaks and Excel's "_xHHHH_" control characters (#1149).
+  Decision: Excel writes carriage returns and XML-incompatible cell characters as `_xHHHH_` escapes and checks the
+  written cells exactly. Other log formats refuse a write that loses a character, naming it and its cell (#1149, #1151, #1152).
   Matching a row to a question only picks its row and never changes text. When both changed,
   the log’s value wins and the displaced app value is recoverable from Deleted or by Undo (#1739).
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
+- Decision: Excel exports preserve carriage returns and XML-incompatible cell text. An unrepresentable sheet name is
+  refused, and the memo refuses unrepresentable text with the character and its location (#1153).
 - An edit saved to the log just before an update moved the log is merged in. An edit whose row is unclear stays
   pending without blocking other updates. `place edits` requires the file names and hashes shown by `log` (#1739).
 
@@ -806,6 +809,8 @@ These decisions are built and wait to be confirmed:
 - An issues list or an advisor report is read like the app's other documents: the model reads the whole file once and returns each issues-list point in the list's own words, never reworded, with its spacing and line breaks as written (#1059), and each advisor-report issue with its place in the file. There is no paging and no stop rule (#1026).
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).
+- Decision: Direct Office reads match XML namespace URIs. Slide units follow presentation order, with unlisted slides
+  after those listed. Linked chart labels and SmartArt text stay with their owning slide or Word body (#426, #430).
 - A document's most-used words split text as the word index does and drop no word, letter or number
   for its length (#1147).
 - A text or CSV file is decoded by its byte-order mark (UTF-8 or UTF-16); with none, as UTF-8, else Windows-1252.
