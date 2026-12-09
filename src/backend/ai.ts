@@ -5212,12 +5212,15 @@ export function nodeAi(o: AiOptions) {
     const nd = ts[0].nd;
     if (isItem(ts[0].p)) {
       const on: ChecklistItem[] = [];
-      for (const t of ts) { const it = x.list.find((y) => y.id === itemOf(t.p)); if (it) on.push(it); else await say(dealId, { skipped: { round: R.def.id, key: t.p.key, why: 'It is no longer on the checklist' } }); }
-      if (!on.length) return;
+      const gone: string[] = [];
+      for (const t of ts) { const it = x.list.find((y) => y.id === itemOf(t.p)); if (it) on.push(it); else gone.push(t.p.key); }
       const fullCheck = R.def.kind !== 'first' && ts[0].p.stage !== 'glance';
-      if (nd === 'check') await x.work(on, fullCheck, citedByLooks(on, facts, R));
+      if (!on.length) { /* nothing to ask */ }
+      else if (nd === 'check') await x.work(on, fullCheck, citedByLooks(on, facts, R));
       else if (nd === 'glance') await lookAt(dealId, R, on, x);
       else if (nd === 'sample') await sampleOf(dealId, R, on, x, facts);
+      // #2009: written after the model call, so the batch's one read of the round log is not spent before it answers
+      for (const key of gone) await say(dealId, { skipped: { round: R.def.id, key, why: 'It is no longer on the checklist' } });
       return;
     }
     const p = ts[0].p; const f = x.findings.find((y) => y.id === findingOf(p)) ?? x.closed.find((y) => y.id === findingOf(p));

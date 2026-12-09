@@ -18,12 +18,13 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function roundLog(shared: Mem, docList: string[], item: { id: string; text: string }) {
+function roundLog(shared: Mem, docList: string[], item: { id: string; text: string }, gone?: { id: string; text: string }) {
   const docs = docsHash(docList);
   const plan = (id: string, by: string): RoundDef => ({
     id, by, kind: 'first', docs, docList,
-    sample: { percent: 10, least: 5 }, block: 1,
-    pieces: [{ key: `item:${item.id}`, text: item.text, reason: 'new', stage: 'check' }],
+    sample: { percent: 10, least: 5 }, block: gone ? 2 : 1,
+    // `gone` is an item that is no longer on the checklist, so a batch with it has an item to skip
+    pieces: [item, ...(gone ? [gone] : [])].map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' })),
   });
   const log = (): RLine[] => checkLines(shared);
   const say = (pc: string, line: Omit<RLine, 'at'>) => {
@@ -138,12 +139,12 @@ it('writes the document snapshot in new round plans', async () => {
   }
 });
 
-async function heldBatch(reply: Parameters<typeof setup>[0], openingNumber = 1) {
+async function heldBatch(reply: Parameters<typeof setup>[0], openingNumber = 1, gone?: { id: string; text: string }) {
   const shared = new Mem();
   const document = doc(1, 'Credit Agreement.pdf');
   const item = { id: 'margin', text: 'The margin is as agreed' };
   const docList = [document.docId];
-  const { log, plan, say } = roundLog(shared, docList, item);
+  const { log, plan, say } = roundLog(shared, docList, item, gone);
   const read = deferred<void>();
   const mayClaim = deferred<boolean>();
   const claimed = deferred<void>();
@@ -301,6 +302,24 @@ it('writes nothing for a round another PC ended while a batch was out, before th
     mayClaim.resolve(true);
     await claimed.promise;
     // another PC ends the round while the batch is out; no watcher tick has run since
+    say(PEER, { abandoned: { round: SOURCE } });
+    mayReturn.resolve();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(log().filter((line) => line.pc === OFFICE && line.item === item.id && line.round === SOURCE)).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+it('writes nothing for a round another PC ended during the model call, in a batch that skips a removed item (#2009)', async () => {
+  const gone = { id: 'removed', text: 'An item taken off the checklist' };
+  const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }), 1, gone);
+  const { claimed, close, item, log, mayClaim, mayReturn, read, say } = batch;
+  try {
+    await read.promise;
+    mayClaim.resolve(true);
+    await claimed.promise;
+    // the round ends while the model call is out: the skipped line must not have spent the batch's read of the log
     say(PEER, { abandoned: { round: SOURCE } });
     mayReturn.resolve();
     await vi.advanceTimersByTimeAsync(1);
