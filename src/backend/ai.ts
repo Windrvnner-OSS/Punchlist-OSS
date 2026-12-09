@@ -3562,10 +3562,12 @@ export function nodeAi(o: AiOptions) {
   type Raised = Pick<Finding, 'id' | 'rev' | 'title' | 'body' | 'sources' | 'aiDetail'>
     & { origin: Finding['origin'] | undefined; closed?: true };
   /** the stored fields of a finding that a sweep reads (#1739) */
-  type FindingData = Pick<Finding, 'id' | 'title'> & Partial<Pick<Finding, 'body' | 'sources' | 'status' | 'origin' | 'aiDetail'>>;
+  type FindingData = Pick<Finding, 'id' | 'title'>
+    & Partial<Pick<Finding, 'body' | 'sources' | 'status' | 'origin' | 'aiDetail'>>;
   function raisedFinding(finding: FindingData, rev: number): Raised {
     const { id, title, origin, body = [], sources = [], aiDetail } = finding;
-    return { id, rev, title, origin, body, sources, aiDetail, ...(finding.status === 'closed' ? { closed: true } : {}) };
+    const closed = finding.status === 'closed' ? { closed: true as const } : {};
+    return { id, rev, title, origin, body, sources, aiDetail, ...closed };
   }
   /**
    * A re-check's reply on `sent`, listing fewer tracked changes while a refusal as too long can be met that way
@@ -3590,7 +3592,7 @@ export function nodeAi(o: AiOptions) {
   const foundFor = new Map<string, Promise<string[]>>();
   /** the documents the check agent chooses to read to find out whether a finding stands; none is picked for it */
   async function readsFor(
-    dealId: string, f: Pick<Raised, 'id' | 'title' | 'body' | 'origin' | 'sources'>, model: string,
+    dealId: string, f: Pick<Raised, 'id' | 'title' | 'body' | 'origin' | 'sources' | 'aiDetail'>, model: string,
   ): Promise<string[]> {
     const text = `${f.title}. ${findingText(f, f.body.join(' '))}`;
     const run = { agent: checkAgent(agentKit, agentOpts), model, dealId, kept: keptCheck(dealId) };
@@ -3653,7 +3655,7 @@ export function nodeAi(o: AiOptions) {
    * Nothing is picked by shared words (#1442). An agent that fails adds nothing; an unreachable service throws.
    */
   async function reassessPage(
-    dealId: string, f: Pick<Raised, 'id' | 'title' | 'body' | 'origin' | 'sources'>, model: string,
+    dealId: string, f: Pick<Raised, 'id' | 'title' | 'body' | 'origin' | 'sources' | 'aiDetail'>, model: string,
   ): Promise<DealDoc[]> {
     const found = await readsFor(dealId, f, model).catch((e: unknown) => {
       if (unreachable(e)) throw e;

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { asRecord } from '../../src/backend/documentData';
 import {
-  priorResponses, remainingEvidencePrompt, spreadsheetLayoutPrompt, trackedChangesPrompt,
+  priorResponses, remainingEvidencePrompt, riskWriteUpPrompt, spreadsheetLayoutPrompt, trackedChangesPrompt,
 } from '../../src/backend/fencedPrompts';
 
 it('gives the question and the remaining evidence as one plain request for the search to fence once', () => {
@@ -68,4 +68,13 @@ it('places no field on a heading that two headings fold to', async () => {
   const reply = { sheet: 'Log', headerRow: 1, fields: { response: 'Response details' } };
   const placed = validatedLayout(reply, sheets, ['response']);
   expect(placed.ok && placed.value.fields).toEqual({});
+});
+
+it('leaves a reassessed human finding\'s citation markers out of a risk write-up request (#288)', () => {
+  const src = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
+  const finding = { title: 'Rate', body: ['The rate is 5%. [^1]'], origin: 'human', sources: src };
+  const none = { high: null, medium: null, low: null };
+  const asked = (f: object) => riskWriteUpPrompt('High', none, [f as typeof finding], 100);
+  expect(asked({ ...finding, aiDetail: true })).not.toContain('[^1]');
+  expect(asked(finding)).toContain('[^1]');
 });
