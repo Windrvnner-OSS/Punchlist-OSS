@@ -59,7 +59,12 @@ export type Failure =
   }
   | { kind: 'storageFull'; message: string }
   // `stopped`: the connector or wait that saw its request's stop marked the call as the stop's cut (#2009)
-  | { kind: 'unreachable'; message: string; reason?: 'keyUnchecked' | 'stopped' | 'quota' | 'punchlistFolder'; cause?: string }
+  | {
+      kind: 'unreachable';
+      message: string;
+      reason?: 'keyUnchecked' | 'stopped' | 'quota' | 'punchlistFolder';
+      cause?: string;
+    }
   // The service failed for this call. Meaning ranks can report the coverage they reached.
   | {
     // `stopped`: the request's stop ended the work, so it did not fail (#2009)

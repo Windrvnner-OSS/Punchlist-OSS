@@ -2494,7 +2494,8 @@ export function nodeAi(o: AiOptions) {
       r.files.set(name, { len: text.length, bytes: -1 });
     }
     else {
-      const names = dealFiles(await checkLog.list(), 'checks', dealId);          // each PC's own, and any conflict copy, whose lines are read like any other
+      // each PC's own, and any conflict copy, whose lines are read like any other
+      const names = dealFiles(await checkLog.list(), 'checks', dealId);
       for (let pass = 0; pass < 2; pass++) {
         let whole = [...r.files.keys()].some((n) => !names.includes(n));          // a file gone (a conflict copy cleared away): its lines must go too
         for (const name of whole ? [] : names) {

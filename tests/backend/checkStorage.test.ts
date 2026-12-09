@@ -150,7 +150,8 @@ it('classifies an unread repository Result as a Punchlist folder fault (#457)', 
       sources: OK(call).where,
     })) };
   }, { d1: [source] }, {
-    repo, shared, pageText: async () => 'As the item requires.', now: Date.now, timing: { giveUp: 50, retryFirst: 1_000, watch: 10 },
+    repo, shared, pageText: async () => 'As the item requires.', now: Date.now,
+    timing: { giveUp: 50, retryFirst: 1_000, watch: 10 },
     checklist: () => ({ broad: items, product: [], sector: [] }),
   });
   try {
