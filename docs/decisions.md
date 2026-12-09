@@ -865,7 +865,8 @@ These decisions are built and wait to be confirmed:
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).
 - Decision: Direct Office reads match XML namespace URIs. Slide units follow presentation order, with unlisted slides
-  after those listed. Linked chart labels and SmartArt text stay with their owning slide or Word body (#426, #430).
+  after those listed; an unlisted slide is any part the content types declare as a slide, at any path, or named
+  `slideN.xml`. Linked chart labels and SmartArt text stay with their owning slide or Word body (#426, #430).
 - A document's most-used words split text as the word index does and drop no word, letter or number
   for its length (#1147).
 - A text or CSV file is decoded by its byte-order mark (UTF-8 or UTF-16); with none, as UTF-8, else Windows-1252.
