@@ -1,5 +1,6 @@
 /** Model stages of the deal memo, with the backend's model and shared log paths supplied by the caller. */
 import { createHash } from 'node:crypto';
+import { citedParagraphs, withoutCitedTokens } from '../domain/cite';
 import { ok, type Result } from '../domain/result';
 import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
@@ -12,7 +13,7 @@ import { askInOrder } from './askInOrder';
 import type { ModelGate } from './modelGate';
 import { findingLinksIn } from './findingLinks';
 import { asRecord, asRecords } from './documentData';
-import { memoRatingsPrompt, riskGroupsPrompt, highRiskInstructions, withoutMarks } from './fencedPrompts';
+import { memoRatingsPrompt, riskGroupsPrompt, highRiskInstructions } from './fencedPrompts';
 import { json, list as listOf, readJson, unfinished } from './lenient';
 import { isCutOff, isTooLong } from './limits';
 import { inParts, partSize } from './parts';
@@ -149,9 +150,10 @@ function memoSummaryPrompt(
     + 'Name no person. Never write an id.';
 }
 
-export const plain = (f: MemoFinding) => `${f.title}. ${withoutMarks(f.body.join(' '))}`;
+export const plain = (f: MemoFinding) => `${f.title}. ${withoutCitedTokens(f.body.join(' '))}`;
 const keyOf = (finding: MemoFinding) => createHash('sha256')
-  .update(JSON.stringify([finding.title, finding.workstream, finding.body])).digest('hex').slice(0, 16);
+  .update(JSON.stringify([finding.title, finding.workstream, citedParagraphs(finding.body, finding.sources?.length)]))
+  .digest('hex').slice(0, 16);
 const rateLine = (finding: MemoFinding) => ({ id: finding.id, text: `(${finding.workstream}): ${plain(finding)}` });
 
 async function askMemoRows(key: 'ratings' | 'risks', ask: Ask, deps: Stages) {

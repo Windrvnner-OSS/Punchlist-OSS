@@ -1,8 +1,8 @@
-import { citedParagraphs } from '../domain/cite';
 /**
  * What the backend gives the third-party reports sweep (reports.ts): the deal's findings as the sweep compares a report
  * with them, the writes it makes to them, the documents it may read, and when it runs.
  */
+import { citedParagraphs } from '../domain/cite';
 import { settled } from '../domain/result';
 import { checkPlacedSources, presentPlacedText } from './presentCitations';
 import {

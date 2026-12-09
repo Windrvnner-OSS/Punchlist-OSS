@@ -1,8 +1,8 @@
-import { numericCitation } from '../domain/cite';
 /**
  * Reassessment reads evidence in batches and carries each revision and its confirmed sources into the next call.
  * Blacklines stay with their clean drafts when first batched and when a refused call is split.
  */
+import { numericCitation } from '../domain/cite';
 import { keepsPlaces, type Fitted } from '../domain/cite';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import type { Source } from '../domain/model';

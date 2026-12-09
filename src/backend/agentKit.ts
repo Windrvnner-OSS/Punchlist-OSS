@@ -69,7 +69,7 @@ export type Talked = {
 export type FolderFound = { folders: string[]; docs: DealDoc[]; near: string[]; asked?: string };
 /** what the search helper read: its reply and the documents it gave the model */
 export type Looked = Result<{ reply: Record<string, unknown>; sent: Sent[]; comparisonNotices?: string[] }>;
-type FindingRecord = { id: string; title: string; body: string[]; status: string };
+type FindingRecord = { id: string; title: string; body: string[]; status: string; sourceCount?: number };
 /** a question of the Q&A log as the store holds it (qaRow.ts) */
 export type QuestionRecord = QaRecord;
 

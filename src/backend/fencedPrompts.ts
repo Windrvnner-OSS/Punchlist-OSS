@@ -1,4 +1,4 @@
-import { citedString, withoutCitedTokens } from '../domain/cite';
+import { withoutCitedTokens } from '../domain/cite';
 import { WORKSTREAMS } from '../domain/model';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sharedLists } from './affectsText';
@@ -170,6 +170,7 @@ export function remainingEvidencePrompt(lookFor: string, need: string[]): string
   return `${lookFor}\nWhat has been read does not settle it. Still needed:\n${need.join('; ')}`;
 }
 
+/** Response is already projected by the draft reader, with quoted brackets left verbatim (#287). */
 type PriorResponse = { id: string; text: string; response: string; by: string; ai: boolean };
 /** what a draft is told of earlier responses: each named only by its question's id, never its number (#286, #1105) */
 export function priorResponses(earlier: PriorResponse[]): string {
@@ -199,7 +200,7 @@ export function questionAbout(text: string): string {
 export function answerHistory(list: { role: 'me' | 'ai'; text: string }[]): string {
   return list.map((message) => {
     if (message.role === 'me') return `Person: ${message.text}`;
-    return `You:\n${asData(citedString(message.text, 0))}`;
+    return `You:\n${asData(message.text)}`;
   }).join('\n');
 }
 

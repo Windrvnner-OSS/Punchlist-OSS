@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { setup as kitSetup, earlierFinds, doc, val, nth, recordsIn } from './reviewKit';
 
 /** the earlier responses a draft prompt shows, by their question's id */
@@ -16,6 +16,7 @@ import {
 } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { AcceptDraft, RequestDraft } from '../../src/app/commands/drafts';
+import * as cite from '../../src/domain/cite';
 import type { AiService, Repository } from '../../src/ports';
 
 /** the stand-in model looks for the lock-up ratio among earlier questions, as a person would search for it */
@@ -46,17 +47,20 @@ function draftStore(repo: Repository, ai: AiService) {
   });
 }
 
-async function mixedDraft(earlierResponse = savedResponse, documentAnswer = `${documentText} [1]`) {
+async function mixedDraft(
+  earlierResponse = savedResponse, documentAnswer = `${documentText} [1]`, unplaced = false,
+) {
   const backend = setup((call) => {
     if (!call.prompt.includes('Draft a response to this question')) return {};
     // the earlier response that was drafted by AI (question 2's accepted draft); the model sees only question ids
     // (#286, #1105)
     const reusedDraft = earlierIn(call.prompt).find((r) => r.text.includes('\nResponse (drafted by AI'));
     if (reusedDraft) return { status: 'found', text: '', sources: [], reused: [reusedDraft.tag] };
+    const source = { doc: nth(call, 1), page: 14 };
     return {
       status: 'found',
       text: documentAnswer,
-      sources: [{ doc: nth(call, 1), page: 14 }],
+      sources: unplaced ? [{ ...source, page: 0 }, source] : [source],
       reused: [earlierIn(call.prompt)[0].tag],
     };
   }, { [dealId]: [agreement] });
@@ -94,7 +98,7 @@ async function mixedDraft(earlierResponse = savedResponse, documentAnswer = `${d
     return store.get().questions[target.questionId].draft;
   };
   const firstDraft = await draft(second);
-  expect(firstDraft?.text).toContain(`${earlierResponse}\n\n${documentAnswer}`);
+  expect(firstDraft?.text).toContain(`${earlierResponse}\n\n${documentAnswer.replace(/\[2\]$/, '[1]')}`);
   expect(firstDraft?.sources.map((source) => source.loc)).toEqual(['p. 14']);
   const accept = async () => {
     const action = val(await store.dispatch(AcceptDraft, second));
@@ -117,9 +121,18 @@ async function checkReuse(world: Awaited<ReturnType<typeof mixedDraft>>, expecte
 }
 
 it('keeps brackets from a reused response when an accepted draft cites the same number (#287)', async () => {
-  const world = await mixedDraft();
-  await world.accept();
-  await checkReuse(world);
+  const fit = vi.spyOn(cite, 'fitCitedText');
+  const plain = vi.spyOn(cite, 'plainText');
+  try {
+    const world = await mixedDraft(savedResponse, `${documentText} [2]`, true);
+    expect(fit).toHaveBeenCalledWith(`${documentText} [2]`, new Map([[2, 1]]), false);
+    await world.accept();
+    await checkReuse(world);
+    expect(plain).toHaveBeenCalledWith(`${documentText} [1]`, 1);
+  } finally {
+    fit.mockRestore();
+    plain.mockRestore();
+  }
 });
 
 it('removes an absence annotation when a draft becomes the saved response', async () => {

@@ -3,13 +3,13 @@
  * response credited to who gave it, or marked as drafted by AI (#1102).
  */
 import { cellValue, FIELDS } from '../domain/logWrite';
-import { ULID, type Question } from '../domain/model';
+import { ULID, type Question, type Source } from '../domain/model';
 import { oneLine } from '../domain/whitespace';
 import { asRecord } from './documentData';
 
 /** a question as it is read from the store, with its permanent record id: any of its other fields may be missing */
 export type QaRecord = Partial<Pick<Question, (typeof FIELDS)[number]>>
-  & { id: string; provenance?: { origin?: string } };
+  & { id: string; provenance?: { origin?: string; sources?: Source[] } };
 
 /** the fields shown on a row's first line after its id and status, each with the words it is shown with */
 const DETAILS = [['askedBy', 'asked by'], ['received', 'received'], ['workstream', 'workstream'],

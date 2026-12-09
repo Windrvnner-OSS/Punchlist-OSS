@@ -1,9 +1,9 @@
-import { citedString } from '../domain/cite';
 /**
  * The chat agent's search tool (agent.ts), a page at a time (#1102):
  * a page of documents read by the search helper on the fast model, and the deal's findings and Q&A log, the records
  * the app holds, with no model call.
  */
+import { citedParagraphs, responseWithCitations } from '../domain/cite';
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { int, prose } from './lenient';
@@ -220,8 +220,9 @@ function notOpened(run: AgentRun, page: DealDoc[], sent: DealDoc[]): string {
 async function searchFindings(run: AgentRun, asked: Asked, report: Report): Promise<void> {
   const deals = run.question.deals;
   const { all, missed } = await gather(run, (dealId) => run.kit.findings(dealId));
-  const text = (f: (typeof all)[number]) => [f.title, ...f.body].join('\n');
-  const ranked = await rankFound(run, asked, report, 'findings', all, text, text);
+  const findings = all.map((f) => ({ ...f, body: citedParagraphs(f.body, f.sourceCount) }));
+  const text = (f: (typeof findings)[number]) => [f.title, ...f.body].join('\n');
+  const ranked = await rankFound(run, asked, report, 'findings', findings, text, text);
   const line = (f: (typeof all)[number]) =>
     `Finding “${f.title}” (${f.status}${f.deal ? `, ${f.deal}` : ''}): ${oneLine(f.body.join(' '))}`;
   const shown = pageOfList(ranked, asked.page, run.pages.searchPage, run.pages.chars, line);
@@ -242,7 +243,7 @@ async function searchFindings(run: AgentRun, asked: Asked, report: Report): Prom
 async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Promise<void> {
   const deals = run.question.deals;
   const { all, missed } = await gather(run, async (dealId) => byNumber(await run.kit.questions(dealId)));
-  const text = (q: (typeof all)[number]) => [q.text ?? '', citedString(q.response ?? '', 0)].join('\n');
+  const text = (q: (typeof all)[number]) => [q.text ?? '', responseWithCitations(q)].join('\n');
   const ranked = await rankFound(run, asked, report, 'qa', all, run.kit.gapSearch ? text : qaText, text);
   const row = (x: (typeof all)[number]) => qaRow(x, x.deal);
   const shown = pageOfList(ranked, asked.page, run.pages.searchPage, run.pages.chars, row);
@@ -252,7 +253,7 @@ async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Pro
   report.out.push(listing + await unread(run, 'Questions', missed));
   for (const x of shown.items) {
     report.questions.push(x.id);
-    const response = citedString(x.response ?? '', 0).trim();
+    const response = responseWithCitations(x).trim();
     const where = `Q${x.n}${response ? ' · response received' : ''}`;
     report.found.push({ where, quote: shorten(oneLine(response || x.text || ''), 160) });
   }

@@ -50,7 +50,8 @@ import { fencedCommand, fenceCodeReason, withFenceCodes } from './fenceCodes';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import {
-  citedParagraphs, citedString, draftCitationStart, fitCitedText, keepsPlaces, keepsSourcePlaces, plainText, splitCited,
+  citedParagraphs, draftCitationStart, fitCitedText, keepsPlaces, keepsSourcePlaces, plainText,
+  responseWithCitations, splitCited,
 } from '../domain/cite';
 import {
   errorText, failedWith, ok, fail, resultError, resultValue, settled, rejected, signedOut, type Failure, type Result,
@@ -2072,7 +2073,7 @@ export function nodeAi(o: AiOptions) {
     findings: async (d) => (await live<Pick<Finding, 'id' | 'title' | 'body' | 'status' | 'sources'>>('finding', d))
       ?.map((f) => ({
         id: f.id, title: String(f.title ?? ''), status: String(f.status ?? 'open'),
-        body: citedParagraphs(strings(f.body), f.sources?.length ?? 0),
+        body: strings(f.body), sourceCount: f.sources?.length,
       })) ?? null,
     questions: (d) => live('question', d),
     dealName: async (dealId) => {
@@ -2833,9 +2834,9 @@ export function nodeAi(o: AiOptions) {
     'n' | 'text' | 'response' | 'askedBy' | 'status' | 'provenance'>>;
   /** Only an accepted draft keeps markers for that question's sources (#287). */
   function priorResponse(response: string, provenance?: Provenance): string {
-    if (provenance?.origin !== 'ai') return citedString(response, provenance?.sources?.length ?? 0);
+    if (provenance?.origin !== 'ai') return response;
     const sources = provenance.sources ?? [];
-    if (!sources.length) return citedString(response, 0);
+    if (!sources.length) return response;
     const start = draftCitationStart(response, sources[0]?.draftCitationPrefixLength);
     const quoted = response.slice(0, start);
     return quoted + plainText(response.slice(start), sources.length);
@@ -3081,7 +3082,7 @@ export function nodeAi(o: AiOptions) {
       try {
         paragraphs = await briefParagraphs(open.map((finding) => ({
           ...finding,
-          body: citedParagraphs(finding.body, finding.sources?.length ?? 0),
+          body: citedParagraphs(finding.body, finding.sources?.length),
         })));
       } catch (e) { return failure(e, 'The summary could not be written'); }
       if (!paragraphs.length) return notRead('The summary reply had no paragraphs, even after being asked again.');
@@ -3103,7 +3104,7 @@ export function nodeAi(o: AiOptions) {
       if (!all.ok) return all;
       const open = all.value.map((row) => row.envelope.data as MemoFinding)
         .filter((finding) => finding.status === 'open')
-        .map((finding) => ({ ...finding, body: citedParagraphs(finding.body, finding.sources?.length ?? 0) }));
+        .map((finding) => ({ ...finding, body: citedParagraphs(finding.body, finding.sources?.length) }));
       let tiers: Awaited<ReturnType<typeof models>>;
       try {
         tiers = await models();
@@ -3509,19 +3510,23 @@ export function nodeAi(o: AiOptions) {
     },
   };
 
-  type Asked = { id: string; n?: number; text?: string; response?: string; respondedBy?: string; responded?: string; linkedFinding?: string; provenance?: { origin?: string } };
-  const saidOf = (q: Asked) =>
-    createHash('sha256').update(oneLine(String(q.response ?? ''))).digest('hex').slice(0, 16);
+  type Asked = {
+    id: string; n?: number; text?: string; response?: string; respondedBy?: string; responded?: string;
+    linkedFinding?: string; provenance?: { origin?: string; sources?: Source[] };
+  };
+  const saidOf = (q: Asked) => {
+    const response = responseWithCitations({ ...q, response: String(q.response ?? '') });
+    return createHash('sha256').update(oneLine(response)).digest('hex').slice(0, 16);
+  };
   /** the questions with their responses, each labeled by its id, never its number (#1105) */
   const responseLines = (qs: Asked[]) => asRecords(qs.map((q) => ({
-    id: q.id, text: `${oneLine(String(q.text ?? ''))}\n${responseHeader(q)}: ${oneLine(q.response!)}`,
+    id: q.id, text: `${oneLine(String(q.text ?? ''))}\n${responseHeader(q)}: ${oneLine(responseWithCitations(q))}`,
   })));
   /** A deal's answered questions, by number, for a deal whose findings were already read. */
   async function answered(dealId: string): Promise<Asked[]> {
     const rows = resultValue(await o.repo.list('question', dealId));
     return rows.map((row) => ({ ...(row.envelope.data as Omit<Asked, 'id'>), id: row.id }))
       .filter((question) => !!question.response?.trim())
-      .map((question) => ({ ...question, response: citedString(question.response!, 0) }))
       .sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
   }
   /**
@@ -4714,6 +4719,7 @@ export function nodeAi(o: AiOptions) {
     // in the order the model named them; a reply escalated past its retry may still name one never shown: not reused
     const reused = reusedResponses(reply, earlier);
     if (word(reply.status) !== 'found') return none;
+    // earlierOn already projected these responses for verbatim reuse (#287).
     const quoted = reused.map((q) => `${asAnswered(q)}: ${q.response}`);
     const ownReply = draftOwnReply(out, sent, earlier.map((response) => response.id));
     const own = ownReply.text.charAt(0).toUpperCase() + ownReply.text.slice(1);
