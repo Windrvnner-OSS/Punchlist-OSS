@@ -21,7 +21,8 @@ function punchlistFolderIo<T>(run: () => T): T {
 }
 
 type JournalFiles = Pick<Folder, 'list' | 'read' | 'append'> & Partial<Pick<Folder, 'size' | 'modifiedAt'>>;
-type MeasuredJournal = Required<Pick<JournalFiles, 'list' | 'read' | 'append' | 'size'>> & Pick<JournalFiles, 'modifiedAt'>;
+type MeasuredJournal = Required<Pick<JournalFiles, 'list' | 'read' | 'append' | 'size'>>
+  & Pick<JournalFiles, 'modifiedAt'>;
 
 export function punchlistJournal(folder: MeasuredJournal): MeasuredJournal;
 export function punchlistJournal(folder: JournalFiles): JournalFiles;

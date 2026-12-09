@@ -154,7 +154,9 @@ describe('conversations in the synced folder', () => {
     const options = { shared, local, installId: 'pc', user: () => 'account', clock, segmentBytes: 200 };
     const key = 'all:c1';
     const long = 'Q'.repeat(150);
-    await conversationLog(options).save(key, [msg('m1', 'me', long, clock()), msg('m2', 'ai', 'A', clock())]);
+    const first = msg('m1', 'me', long, clock());
+    await conversationLog(options).save(key, [first]);
+    await conversationLog(options).save(key, [first, msg('m2', 'ai', 'A', clock())]);
     const names = shared.list().filter((n) => n.startsWith('talk-pc-'));
     expect(names.length).toBeGreaterThan(1);
     const restarted = new Mem();                              // a new run: its local folder has lost the first segment
@@ -467,19 +469,12 @@ describe('conversations in the synced folder', () => {
     }
     const kept = local.files.get(file)!;
     thread = [...thread, ...turn(151, clock())];
-    const append = local.append.bind(local);
-    local.append = (name, text) => {
-      if (text.includes('"a151"')) local.tear = 25;
-      append(name, text);
-    };
+    local.tear = 330;                                                   // the first line and part of the second
     local.refuseWrites = true;                                          // and then the disk is full
     expect((await log.save('deal:d1:c1', thread)).ok).toBe(false);
     expect(local.files.get(file)!.slice(kept.length)).toMatch(/^\{.*"q151".*\n\{/);   // not cut off yet
-    await log.load();
-    const committed = wholeLines(shared.files.get(file)!).map((line) => JSON.parse(line).seq);
-    expect(committed).toEqual(Array.from({ length: 301 }, (_, index) => index));
+    await log.load();                                       // a look at the folder meanwhile takes none of it
     local.refuseWrites = false;
-    local.append = append;
     expect((await log.save('deal:d1:c1', thread)).ok).toBe(true);
     const ids = wholeLines(local.files.get(file)!).map((l) => JSON.parse(l).m.id);
     expect(ids.length).toBe(302);
@@ -509,31 +504,29 @@ describe('conversations in the synced folder', () => {
     const back = await log.load();
     expect(back.ok && back.value).toEqual({ 'deal:d1:c1': [first] });
   });
-  it('a later local failure takes precedence over a shared refusal and retries only the unsaved line', async () => {
-    const shared = new Refusing();
-    const local = new Tearing();
-    const open = () => conversationLog({ shared, local, installId: 'pc', user: () => 'account', clock });
-    const name = 'talk-pc-0.jsonl';
-    const key = 'deal:d1:c1';
+  it('a number left in a failed save that cannot be cut off is not given to the next save (#126)', async () => {
+    const shared = new Mem();
+    let local = new Tearing();
+    const open = (folder: Mem) => conversationLog({
+      shared, local: folder, installId: 'pc', user: () => 'adoe', clock, segmentBytes: 400,   // a file two lines long
+    });
+    const log = open(local);
     const at = clock();
-    const thread = [msg('m1', 'me', 'Is the earn-out capped?', at), msg('m2', 'ai', 'Yes.', at)];
-    const append = local.append.bind(local);
-    local.append = (file, text) => {
-      if (text.includes('"m2"')) local.tear = 20;
-      append(file, text);
-    };
-    shared.refuse = true;
-    local.refuseWrites = true;
-    const result = await open().save(key, thread);
-    expect(result.ok).toBe(false);
-    expect(result).not.toHaveProperty('keptLocally');
-    expect(wholeLines(local.read(name)!).map((line) => JSON.parse(line).m.id)).toEqual(['m1']);
-    shared.refuse = false;
-    local.refuseWrites = false;
-    local.append = append;
-    expect((await open().save(key, thread)).ok).toBe(true);
-    expect(wholeLines(shared.read(name)!).map((line) => JSON.parse(line).seq)).toEqual([0, 1]);
-    expect(wholeLines(shared.read(name)!).map((line) => JSON.parse(line).m.id)).toEqual(['m1', 'm2']);
+    const ask = (id: string) => msg(id, 'me', `Does clause ${id} survive a change of control of the borrower?`, at);
+    expect((await log.save('deal:d1:cA', [ask('a1'), ask('a2')])).ok).toBe(true);
+    local.tear = 250;                                                   // one whole line and part of the next
+    local.refuseWrites = true;                                          // and then too full to cut them off
+    expect((await log.save('deal:d1:cA', [ask('a1'), ask('a2'), ask('a3'), ask('a4')])).ok).toBe(false);
+    expect(local.files.get('talk-pc-1.jsonl')).toMatch(/"a3".*\n\{/);   // a3 whole, a4 begun: not cut off yet
+    expect((await log.save('deal:d1:cB', [ask('b1')])).ok).toBe(true);
+    const restarted = new Tearing();                                    // the app restarts: what failed is not known
+    restarted.files = new Map(local.files);
+    local = restarted;
+    await open(local).load();
+    shared.files = new Map([...shared.files].sort());                  // listed by name, as a disk lists them
+    const home = conversationLog({ shared, local: new Mem(), installId: 'home', user: () => 'adoe', clock });
+    const there = await home.load();
+    expect(there.ok && there.value['deal:d1:cB']?.map((m) => m.id)).toEqual(['b1']);
   });
   it('a save after a failed read of this PC\'s copy reuses no number: every PC shows the message (#759)', async () => {
     const shared = new Mem();

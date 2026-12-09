@@ -187,6 +187,42 @@ describe('own log faults', () => {
     expect(shared.read('f')!.split('\n')).toContain('two');
   });
 
+  it('a read-time heal whose restore tears does not let the next shared-first append glue to the part line', () => {
+    const shared = new Tearing(); const local = new Mem();
+    appendOwn(shared, local, 'f', '{"n":1}\n');
+    shared.write('f', '');                                  // the sync client lost the shared lines
+    shared.tear = 3;
+    healOwn(shared, local, 'f');                            // the restore tears: error noted
+    appendOwn(shared, local, 'f', '{"n":2}\n');
+    expect(shared.read('f')!.split('\n')).toContain('{"n":2}');
+  });
+
+  it('a local copy replaced by an empty file after a warm hint is filled again from the shared copy', () => {
+    const local = new Mem();
+    let time = 7;
+    const shared = Object.assign(new Mem(), { modifiedAt: () => time });
+    Object.assign(local, { modifiedAt: () => time });
+    appendOwn(shared, local, 'f', 'one\n');
+    healOwn(shared, local, 'f');
+    local.write('f', '');                                   // a restore or a sync replaced the local file
+    time += 1;
+    healOwn(shared, local, 'f');
+    expect(local.read('f')).toBe('one\n');
+  });
+
+  it('an append that finds a file changed by something else is compared whole next time, not trusted', () => {
+    const local = new Mem();
+    const shared = Object.assign(new Mem(), { modifiedAt: () => 7 });
+    appendOwn(shared, local, 'f', 'one\n');
+    healOwn(shared, local, 'f');
+    const append = shared.append.bind(shared);
+    shared.append = (n, t) => { append(n, t); shared.files.set(n, `${shared.files.get(n)}extra\n`); };
+    appendOwn(shared, local, 'f', 'two\n');
+    const read = vi.spyOn(shared, 'read');
+    healOwn(shared, local, 'f');
+    expect(read).toHaveBeenCalled();
+  });
+
   it('#756: after a failed append on a file holding an invalid byte, the next append cuts only the fragment', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'own-756-'));
     try {

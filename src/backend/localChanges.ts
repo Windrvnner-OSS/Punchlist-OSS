@@ -2,7 +2,7 @@
 import { sha256Hex } from '../domain/checklist';
 import type { Folder } from './logRepository';
 import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
-import { compareHint, forgetCompared, noteCompared, noteComparedIf, shareOwn, TORN_MARK, wholeLines } from './ownFile';
+import { compareHint, forgetCompared, noteAppended, noteCompared, shareOwn, sizesOf, TORN_MARK, wholeLines } from './ownFile';
 import { expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 
@@ -186,6 +186,7 @@ export class LocalChanges {
       ? fail<void>({ kind: 'storageFull', message: 'The disk is full' })
       : failedWith('This PC’s own copy of the changes cannot be written to', error));
     const clean = compareHint(shared, this.local, file).same;
+    const before = sizesOf(shared, this.local, file);
     let attempt: Attempt;
     try {
       attempt = this.append(file, text);
@@ -203,7 +204,7 @@ export class LocalChanges {
     } catch (error) {
       return localFailure(error);
     }
-    noteComparedIf(clean, shared, this.local, file);
+    noteAppended(clean, shared, this.local, file, before, text);
     return ok(undefined);
   }
 
