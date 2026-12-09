@@ -107,16 +107,16 @@ import { UNREAD_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
 import type { Compare } from './sameSplit';
-import { distinctWordOverlap, fold, searchTerms, tokens } from '../domain/words';
+import { distinctWordOverlap } from '../domain/words';
 import type { WordIndex } from './wordIndex';
 import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE, SENTENCE_CITATIONS } from './agentPrompts';
 import {
   answerProblem, checkPassageCitations, completePassages, confirming, placesNamed, quoteFields, type CitationCheck,
 } from './quoteCheck';
-import { families, type Family } from './families';
-import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder, shownPath } from './roomPath';
+import type { Family } from './families';
+import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder } from './roomPath';
+import { kindLinks, rememberDeal, sameKindLinks, searchMemo } from './searchMemo';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
-import { shortNamesIn } from './shortNames';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
 import {
   ReportSweeps, knownFindings, raiseFinding, citeFinding, reportCandidates,
@@ -318,8 +318,6 @@ const TIMING: Timing = {
 };
 
 
-/** the library's abbreviations, each with the first long name in its group: searched as their long forms too, as a deal's own short names are */
-const libraryShort: Record<string, string> = Object.fromEntries((control.lists.synonyms as string[][]).flatMap((g) => { const long = g.find((m) => /\s/.test(m) || !/^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)); return long ? g.filter((m) => m !== long && /^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)).map((m) => [m, long]) : []; }));
 const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i;
 /** the whole numbers from `from` up to, not including, `to` */
 const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from) }, (_, k) => from + k);
@@ -707,11 +705,6 @@ function unreadChecks<Args extends unknown[], Value>(read: (...args: Args) => Pr
 }
 
 export function nodeAi(o: AiOptions) {
-  function whereIn(dealId: string): (rec: DocRecord) => string {
-    let room: string | undefined;
-    return (rec) => rec.folder === ATTACHED ? shownPath(rec, room ??= o.docs.attachedRoom(dealId)) : roomPath(rec);
-  }
-
   const where = (rec: DocRecord, dealId: string) => whereIn(dealId)(rec);
   const clock = o.clock ?? (() => new Date().toISOString());
   const L = control.limits;
@@ -719,38 +712,11 @@ export function nodeAi(o: AiOptions) {
   const batch = Math.max(1, o.batch ?? L.itemsPerCall);
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
-  // ── the words a search compares ─────────────────────────────────────────────────────────────────────────────────────
-  /** a short name as a search compares it: "O&M" and "PPAs" as "om" and "ppa" */
-  const shortKey = (k: string) => fold(tokens(k).join(''));
-  /** Short names are learned from paths, so edits to indexed words and descriptions leave the cache valid. */
-  const shorts = new Map<string, { from: string; map: Map<string, string[]> }>();
-
-  function shortNamesFor(dealId: string): void {
-    // #1587: built-in synonyms and learned initials expand a search only when the control file switches them on
-    if (!control.search.builtInSynonyms) return;
-    const path = whereIn(dealId);
-    const paths = o.docs.records(dealId).map((rec) => path(rec));
-    const from = JSON.stringify(paths);
-    const cached = shorts.get(dealId);
-    if (cached?.from === from) return;
-    const learned = shortNamesIn(paths);
-    const entries = Object.entries({ ...learned, ...libraryShort });
-    const map = new Map(entries.map(([key, value]) => [shortKey(key), searchTerms(value)]));
-    shorts.set(dealId, { from, map });
-  }
-  /**
-   * The words of a text as they are compared: the word index's split (`indexWords`), with the search's filler words
-   * left out, and, with `dealId`, every short name the deal's files use given its long form as well.
-   */
-  const words = (t: string, dealId?: string): Set<string> => {
-    const long = dealId ? shorts.get(dealId)?.map : undefined;
-    const out = new Set<string>();
-    for (const w of searchTerms(t)) {
-      out.add(w);
-      for (const x of long?.get(w) ?? []) out.add(x);
-    }
-    return out;
-  };
+  const search = searchMemo();
+  const whereIn = (dealId: string) => search.whereIn(dealId, () => o.docs.attachedRoom(dealId));
+  const shortNamesFor = (dealId: string, all?: DocRecord[]) =>
+    search.shortNamesFor(dealId, () => all ?? o.docs.records(dealId), whereIn(dealId));
+  const { words, shortMap } = search;
 
   // ── what it costs ───────────────────────────────────────────────────────────────────────────────────────────────────
   const costs = usageRecorder({ local: o.local, usage: o.usage && usageWhenOn(o.usage), clock });
@@ -1649,10 +1615,10 @@ export function nodeAi(o: AiOptions) {
   /** resolves when the documents of a deal that were waiting to be described have been */
   const described = (dealId: string): Promise<void> => waiting.get(dealId)?.run ?? Promise.resolve();
 
-  /** how well a document's record answers to these words: its folder and name, the words it uses most, and what the fast model said of it if it has been described */
+  /** Without an index, count the search words matched by the path, name, most-used words, or description. */
   function score(d: DocRecord, path: string, q: Set<string>, dealId: string): number {
     const terms = [path, d.name, ...(d.words ?? []), d.summary ?? '', ...(d.keywords ?? [])];
-    const have = words(terms.join(' '), dealId);
+    const have = search.get(dealId).words('fallback', d.docId, terms, shortMap(dealId));
     return distinctWordOverlap(q, have);
   }
   /**
@@ -1664,52 +1630,58 @@ export function nodeAi(o: AiOptions) {
     const path = whereIn(dealId);
     const ix = o.docs.wordIndex;
     if (!ix) return new Map(recs.map((r) => [r.docId, score(r, path(r), q, dealId)]));
-    const by = ix.score(dealId, q, recs.map((r) => ({
-      docId: r.docId, named: words(`${path(r)} ${r.name}`, dealId),
+    const memo = search.get(dealId).words;
+    const shorts = shortMap(dealId);
+    const by = ix.score(dealId, q, recs.map((rec) => ({
+      docId: rec.docId, named: memo('named', rec.docId, [path(rec), rec.name], shorts),
     })));
-    const told = ix.score(dealId, q, recs.filter((r) => r.summary || r.keywords?.length || !ix.has(dealId, r.docId)).map((r) => ({ docId: r.docId, named: words(`${r.summary ?? ''} ${(r.keywords ?? []).join(' ')} ${ix.has(dealId, r.docId) ? '' : (r.words ?? []).join(' ')}`, dealId) })), true);
-    // `told` is scored on those words alone (not the index's title and body again), as if they were the name (10); the summary and search terms count as the title (4). A document this PC has not read yet is found by its shared most-used words too.
+    const descriptions = recs.flatMap((rec) => {
+      const indexed = ix.has(dealId, rec.docId);
+      if (indexed && !rec.summary && !rec.keywords?.length) return [];
+      const parts = [rec.summary ?? '', ...(rec.keywords ?? []), ...(indexed ? [] : rec.words ?? [])];
+      return [{ docId: rec.docId, named: memo('told', rec.docId, parts, shorts) }];
+    });
+    const told = ix.score(dealId, q, descriptions, true);
+    // Description words count as title words (4), not name words (10). For unread documents they include shared words.
     for (const [id, n] of told) by.set(id, (by.get(id) ?? 0) + (n * 4) / 10);
     return by;
   };
   const linkReads = (dealId: string): LinkRead[] | null => o.linksNow ? o.linksNow(dealId) : [];
 
-  function draftsInOrder(dealId: string, all: DocRecord[], order: DocRecord[]): DocRecord[] {
-    const found = families(all.map((rec) => ({ docId: rec.docId, path: roomPath(rec) })), linkReads(dealId) ?? []);
+  function draftsInOrder(
+    dealId: string, all: DocRecord[], order: DocRecord[], context = searchRoom(dealId, all),
+  ): DocRecord[] {
+    const { snapshot, records, links } = context;
+    const found = search.get(dealId).drafts(snapshot, records, links ?? []);
     return keepFamiliesTogether(found, order);
   }
-  /** each blackline of a deal, by id, with its clean draft's id; null when that is unclear, false when it stands alone (blacklines.ts) */
+
+  function searchRoom(dealId: string, records = o.docs.records(dealId)) {
+    return { records, snapshot: search.fullSnapshot(dealId, records), links: linkReads(dealId) };
+  }
+  /** Each blackline's clean draft id, null when unclear, or false when it stands alone. */
+  const kindsOf = (dealId: string, records?: DocRecord[]) => kindsForRoom(dealId, searchRoom(dealId, records));
   const cleanOf = (dealId: string) => kindsOf(dealId).pairs;
-  /**
-   * A deal's blacklines, what each was compared against (docs/blackline-provenance-design.md),
-   * worked out again only when the deal's documents change: every ranking and every answer asks for them.
-   */
   const SECONDARY_AHEAD = 2;
   interface Kinds {
-    key: string;
+    snapshot: ReturnType<typeof searchRoom>['snapshot'];
+    links: ReturnType<typeof kindLinks>;
     pairs: Map<string, string | null | false>;
     against: Map<string, Against>;
     secondary: Set<string>;
     candidates: Map<string, Family[]>;
   }
-  let kinds = new Map<string, Kinds>();
-  function kindsOf(dealId: string, recs = o.docs.records(dealId)) {
-    const links = linkReads(dealId);
-    const documents = recs.map((r) => {
-      const copies = (r.copies ?? []).map((c) => [c.folder, c.rel]);
-      return [r.docId, r.folder, r.rel, r.name, copies];
-    });
-    const key = JSON.stringify([documents, links?.map(({ link, inConflict }) => [link.id, link.rev, inConflict])]);
+  const kinds = new Map<string, Kinds>();
+  /** Blackline provenance uses the same document snapshot as draft grouping. */
+  function kindsForRoom(dealId: string, { records, snapshot, links }: ReturnType<typeof searchRoom>) {
     const had = kinds.get(dealId);
-    if (links !== null && had?.key === key) return had;
+    if (links !== null && had?.snapshot === snapshot && sameKindLinks(had.links, links)) return had;
     const candidates = new Map<string, Family[]>();
-    const pairs = cleanDrafts(recs, links ?? [], candidates);
-    const against = againstOf(recs, pairs, links ?? []);
+    const pairs = cleanDrafts(records, links ?? [], candidates);
+    const against = againstOf(records, pairs, links ?? []);
     const secondary = new Set([...against].filter(([, relation]) => relation !== 'own').map(([id]) => id));
-    const k = { key, pairs, against, secondary, candidates };
-    if (links !== null) kinds.set(dealId, k);
-    if (kinds.size > 50) kinds = new Map([...kinds].slice(-25));
-    return k;
+    const current = { snapshot, links: kindLinks(links ?? []), pairs, against, secondary, candidates };
+    return links === null ? current : rememberDeal(kinds, dealId, current);
   }
   /** whether a source cited from these documents is one of this deal's own, which may be a main source */
   const mainIn = (sent: Sent[], x: Source) => { const sec = new Map<string, Set<string>>(); const of = (d: string) => sec.get(d) ?? (sec.set(d, kindsOf(d).secondary), sec.get(d)!); return sent.some((s) => s.rec.docId === x.docId && (!x.dealId || x.dealId === s.dealId) && !of(s.dealId).has(x.docId)); };
@@ -1748,32 +1720,28 @@ export function nodeAi(o: AiOptions) {
    */
   const hasNoLocalText = (r: DocRecord) => r.words !== undefined && !r.words.length;
   /** With `hits`, rank only documents that answer to the words. */
-  function ranked(
-    dealId: string,
-    what: string,
-    not: Set<string>,
-    hits = false,
-    pre?: { all: DocRecord[]; bl: ReturnType<typeof cleanOf> },
-  ): DocRecord[] {
+  function ranked(dealId: string, what: string, not: Set<string>, hits = false, pre = searchRoom(dealId)) {
+    shortNamesFor(dealId, pre.records);
     const q = words(what, dealId);
-    const all = pre?.all ?? o.docs.records(dealId);
-    const bl = pre?.bl ?? cleanOf(dealId);
-    const recs = eligibleForSearch(all, bl).filter((r) => !not.has(r.docId));
+    const kinds = kindsForRoom(dealId, pre);
+    const recs = eligibleForSearch(pre.records, kinds.pairs).filter((r) => !not.has(r.docId));
     const s = scores(dealId, recs, q);
     const path = whereIn(dealId);
     const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) }))
       .filter((x) => !hits || x.n > 0 || hasNoLocalText(x.r))
       .sort(byScoreAndPath).map((x) => x.r);
-    return presentSearch(dealId, all, order);
+    return { list: presentSearch(dealId, order, pre, kinds), scores: s };
   }
   /**
    * Sources that are never a main one take at most `SECONDARY_AHEAD` places among this deal's own documents: the rest
    * follow all of them, in their order, so a data room with a hundred blacklines never crowds the
    * deal's own documents out of a call, and nothing is left out of the ranking (docs/blackline-provenance-design.md).
    */
-  function aside(dealId: string, order: DocRecord[], all?: DocRecord[]): DocRecord[] {
-    const sec = kindsOf(dealId, all).secondary; if (!sec.size) return order;
-    const ahead: DocRecord[] = []; const after: DocRecord[] = []; let n = 0;
+  function aside(order: DocRecord[], sec: Set<string>): DocRecord[] {
+    if (!sec.size) return order;
+    const ahead: DocRecord[] = [];
+    const after: DocRecord[] = [];
+    let n = 0;
     for (const r of order) (sec.has(r.docId) && n++ >= SECONDARY_AHEAD ? after : ahead).push(r);
     return [...ahead, ...after];
   }
@@ -1782,21 +1750,26 @@ export function nodeAi(o: AiOptions) {
     return all.filter(({ docId }) => pairs.get(docId) !== null);
   }
 
-  function presentSearch(dealId: string, all: DocRecord[], order: DocRecord[]): DocRecord[] {
-    return draftsInOrder(dealId, all, aside(dealId, order, all));
+  function presentSearch(
+    dealId: string, order: DocRecord[], context: ReturnType<typeof searchRoom>, kinds: Kinds,
+  ): DocRecord[] {
+    return draftsInOrder(dealId, context.records, aside(order, kinds.secondary), context);
   }
 
   async function rankForSearch(dealId: string, query: string): Promise<Result<DocumentRanking>> {
     if (!o.meaning) {
-      shortNamesFor(dealId);
       return ok({ records: top(dealId, query, new Set(), Infinity), meaningIndex: null });
     }
     if (!query.trim()) return ok(emptyMeaningRanking());
-    const all = o.docs.records(dealId);
-    const eligible = eligibleForSearch(all, kindsOf(dealId, all).pairs);
+    const context = searchRoom(dealId);
+    const eligible = eligibleForSearch(context.records, kindsForRoom(dealId, context).pairs);
     return rankMeaning(o.meaning, dealId, query, eligible, {
       pathOf: whereIn(dealId),
-      present: (scored) => presentSearch(dealId, all, scored),
+      present: (scored) => {
+        // Meaning search awaits the index. Recheck the room inputs when presenting its results.
+        const current = searchRoom(dealId, context.records);
+        return presentSearch(dealId, scored, current, kindsForRoom(dealId, current));
+      },
     });
   }
 
@@ -1856,10 +1829,8 @@ export function nodeAi(o: AiOptions) {
   }
   /** The agent's search: the top of the ranking by the words the agent chose, only files that answer to them. */
   function top(dealId: string, what: string, not: Set<string>, room: number): DocRecord[] {
-    const q = words(what, dealId);
-    const list = ranked(dealId, what, not);
-    const s = scores(dealId, list, q);
-    return list.filter((r) => (s.get(r.docId) ?? 0) > 0 || hasNoLocalText(r)).slice(0, Math.max(0, room));
+    const { list, scores } = ranked(dealId, what, not);
+    return list.filter((r) => (scores.get(r.docId) ?? 0) > 0 || hasNoLocalText(r)).slice(0, Math.max(0, room));
   }
   /** several lists as one, taking each list's first, then each one's second, and so on: no list crowds out the others */
 
@@ -2125,10 +2096,7 @@ export function nodeAi(o: AiOptions) {
         clean: cleanOf(dealId), where: whereIn(dealId),
         attachedRoom: o.docs.attachedRoom(dealId),
         describe: (ids) => describeSoon(dealId, ids), links: linkReads(dealId) ?? [],
-        rank: (not, query) => {
-          shortNamesFor(dealId);
-          return ranked(dealId, query, not, true);
-        },
+        rank: (not, query) => ranked(dealId, query, not, true).list,
       });
     },
     readPage: (deals, model, ask, docs) =>
