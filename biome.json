@@ -44,9 +44,7 @@
       "includes": [
         "src/**",
         "tests/**",
-        "scripts/**",
-        "!src/host/connect.ts",
-        "!src/host/main.ts"
+        "scripts/**"
       ],
       "plugins": [
         "./scripts/grit/keep-the-error.grit"

@@ -3,12 +3,16 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test } from 'vitest';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { saveSharedFolder } from '../../src/host/folderKeeper';
 import { launchArgs } from '../../src/host/connect';
 import { resolveInstall } from '../../src/host/install';
 
 const homes: string[] = [];
-afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
+afterEach(() => {
+  installErrorNotes(undefined);
+  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+});
 
 function profile() {
   const home = mkdtempSync(path.join(tmpdir(), 'punchlist-launch-'));
@@ -32,6 +36,19 @@ test('a saved folder starts a normal host, and one that cannot be opened starts 
   expect(await launchArgs(install)).toHaveLength(2);
   rmSync(folder, { recursive: true });
   expect(await launchArgs(install)).toBeNull();
+});
+
+test('a saved folder that cannot be opened is recorded with the error behind it', async () => {
+  const { home, install } = profile();
+  const folder = path.join(home, 'shared');
+  mkdirSync(folder);
+  saveSharedFolder(install.places().localPath, folder);
+  rmSync(folder, { recursive: true });
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  expect(await launchArgs(install)).toBeNull();
+  expect(notes.map((note) => note.what)).toEqual(['working out the host launch arguments']);
+  expect(notes[0].text).toContain('ENOENT');
 });
 
 test('no LibreOffice starts nothing', async () => {

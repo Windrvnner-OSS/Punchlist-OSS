@@ -5,6 +5,7 @@ import { convKey, filesDealOf, scopeValid, type Scope } from './conversationScop
 import type { Message } from './state';
 import type { Store } from './store';
 import { unanswered } from './threads';
+import { whenSettled } from '../domain/errors';
 
 let seq = 0;
 const mid = () => `m${Date.now().toString(36)}${(seq++).toString(36)}`;
@@ -38,7 +39,7 @@ export function queueConversation(
   intakes.set(store, queue);
   const before = queue.get(key);
   const queued = store.track((async () => {
-    await before?.catch(() => undefined);
+    if (before) await whenSettled(before);
     return acceptConversation(store, key, input, checked, person, live);
   })());
   queue.set(key, queued);
