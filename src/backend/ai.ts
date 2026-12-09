@@ -3359,7 +3359,6 @@ export function nodeAi(o: AiOptions) {
       const out: { a: number; b: number; inAgainst: boolean; why: string }[] = []; const seen = new Set<string>();
       let answered = false, stop: 'unreachable' | 'failed' | null = null;
       const lost = new LostItems();
-      let quota: ReturnType<typeof quotaFailure>;
       const refusals = new Refusals((places) => tokensOf(places.map(text).join('\n')));
       const ask = async (part: Compare, halves: number): Promise<void> => {
         if (stop) return lost.lose(part.mine, stop);     // a half begun after another part's service error
@@ -3387,8 +3386,7 @@ export function nodeAi(o: AiOptions) {
           if (!isCutOff(e)) {
             const why = unreachable(e) ? 'unreachable' : 'failed';
             stop ??= why;
-            quota ??= quotaFailure(e);
-            lost.lose(mine, why, causeOf(e));
+            lost.lose(mine, why, causeOf(e), quotaFailure(e));
             return;
           }
           cut = true; const partial = listOf((e as { partial?: { pairs?: unknown } | null }).partial?.pairs).slice(0, -1); if (partial.length) answered = true; take(partial);
@@ -3423,7 +3421,7 @@ export function nodeAi(o: AiOptions) {
       const items = lost.size;
       const kind = lost.kind();
       if (items && !answered) {
-        if (quota) return fail({ ...quota, cause: lost.cause });
+        if (lost.quota) return fail({ ...lost.quota, cause: lost.cause });
         const message = kind === 'unreachable' ? `${SERVICE} could not be reached.` : UNREAD_REPLY;
         return fail({ kind, message, ...(lost.cause ? { cause: lost.cause } : {}) });
       }
