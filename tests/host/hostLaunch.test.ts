@@ -168,7 +168,8 @@ test('a launcher ends a host whose start never finished and starts a working one
   await until(() => startMarks(localPath).length === 1);
   // Past its start time (five seconds plus the hello wait, five on Windows) and still silent
   await new Promise((resolve) => setTimeout(resolve, 12_000));
-  const connection = resultValue(await start(install));
+  // The launcher ended the wedged host just before; on Windows its pipe name can linger for a moment.
+  const connection = resultValue(await startOnceFree(install));
   await connection.close();
   expect(processAlive(wedged.pid as number)).toBe(false);
   expect(startMarks(localPath)).toEqual([]);
