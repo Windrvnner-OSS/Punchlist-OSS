@@ -140,10 +140,12 @@ describe('how a call to the ChatGPT account route ends', () => {
   });
 
   it('waits out a usage limit through the app\'s own recovery, keeping the sign-in and naming no vendor', async () => {
-    const { server, key, s } = service([{ status: 429, error: { code: 'subscription_sharing_usage_limit_exceeded' } }]);
+    const message = 'Plan usage limit reached. Try again at 08:00 UTC.';
+    const { server, key, s } = service([{
+      status: 429, error: { code: 'subscription_sharing_usage_limit_exceeded', message },
+    }]);
     const failure = await s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
-    expect(failure).toMatchObject({ code: 'unreachable' });
-    expect(errorChainText(failure)).toMatch(/usage limit/);
+    expect(failure).toMatchObject({ code: 'unreachable', reason: 'quota', message, cause: message });
     expect(errorChainText(failure)).not.toMatch(/openai|chatgpt/i);
     expect(posts(server)).toHaveLength(1);
     expect(key.signedIn()).toBe(true);

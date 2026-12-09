@@ -1,7 +1,6 @@
 /** Claude Messages on Bedrock Runtime and Vertex publisher models. */
 import { expected, withoutSecrets } from '../domain/errors';
 import aws4 from 'aws4';
-import { setTimeout as sleep } from 'node:timers/promises';
 import type Anthropic from '@anthropic-ai/sdk';
 import { SERVICE, control } from '../control';
 import { causeOf } from './aiFailure';
@@ -9,14 +8,15 @@ import { claudeService } from './claude';
 import { documentText } from './documentData';
 import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
-import { saysTooLong, tooLong } from './limits';
+import { classify, ModelError } from './modelError';
 import {
-  busy, busyWait, credentialRefused, dropBody, permissionDenied, REQUEST_RETRY_FIRST_MS, retryAfterMs,
+  busy, credentialRefused, dropBody, permissionDenied, readJsonBody, REQUEST_RETRY_FIRST_MS,
+  retryDelayMs, retrying, shouldRetry,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { modelGate } from './modelGate';
-import { cutIfStopped, stopCut } from './stopped';
-import { callSignal, credentialFrom, currentStopSignal, type Credential, type SignInToken } from './signInToken';
+import { cutIfStopped } from './stopped';
+import { callSignal, credentialFrom, type Credential, type SignInToken } from './signInToken';
 
 type Route = { provider: 'bedrock'; region: string } | { provider: 'vertex' };
 
@@ -111,7 +111,8 @@ async function readReply(
   let trouble: unknown;
   try {
     reply = await go(url, { method: 'POST', headers, body, redirect: 'error', signal });
-    if (!busy(reply.status)) ({ text: raw, error: trouble } = await readCloudText(reply, provider));
+    if (busy(reply.status)) raw = await busyText(reply);
+    else ({ text: raw, error: trouble } = await readCloudText(reply, provider));
   } catch (error) {
     const mayReplay = !reply || (reply.ok && !count);
     if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
@@ -144,28 +145,39 @@ async function readCloudText(
 async function request<T>(o: CloudClaudeOptions, model: string, payload: object, count = false): Promise<T> {
   const { url, body } = endpointAndBody(o, model, payload, count);
   const go = o.fetch ?? fetch;
-  for (let retries = 0; ; ) {
+  return retrying(async () => {
     const credential = await credentialFrom(o.key);
     const headers = authHeaders(o.route, url, body, credential);
     const secrets = secretsOf(credential);
     const { reply, raw, trouble } = await readReply(go, url, headers, body, count, o.route.provider, secrets);
-    if (!reply || busy(reply.status)) {
-      await waitForService(reply, retries, o.retryMs ?? REQUEST_RETRY_FIRST_MS, { secrets, trouble });
-      retries++;
-      continue;
-    }
-    if (reply.ok) return JSON.parse(raw) as T;
+    const dropped = trouble === undefined ? undefined : withoutSecrets(causeOf(trouble), secrets);
+    if (!reply) return { kind: 'drop', error: unreachableError(`${SERVICE} could not be reached.`, dropped) };
+    if (reply.ok) return { kind: 'done', value: readJsonBody<T>(raw, secrets) };
     if (refused(o.route.provider, reply, raw)) {
       o.key.refused(credential.token);
-      retries = 0;
-      continue;
+      return { kind: 'renew', reset: true };
     }
-    // a Bedrock error type header stands for a body that was not read
-    const unread = trouble === undefined ? '' : `(its text could not be read: ${causeOf(trouble)})`;
+    const unread = dropped === undefined ? '' : `(its text could not be read: ${dropped})`;
     const said = withoutSecrets(raw || (reply.headers.get('x-amzn-errortype') ?? '') || unread, secrets);
-    if (saysTooLong(reply.status, raw)) throw tooLong(`${SERVICE} said the request is too long: ${said}`, reply.status);
-    throw Object.assign(new Error(`${SERVICE} said ${reply.status}: ${said}`), { status: reply.status });
-  }
+    const text = `${SERVICE} said ${reply.status}: ${said}`;
+    const envelope = errorEnvelope(raw);
+    const providerCode = o.route.provider === 'bedrock'
+      ? bedrockErrorCode(reply.headers.get('x-amzn-errortype') ?? envelope?.__type ?? envelope?.code)
+      : envelope?.error?.status;
+    const error = classify({
+      provider: o.route.provider, status: reply.status, headers: reply.headers,
+      providerCode: typeof providerCode === 'string' ? providerCode : undefined, text, cause: said,
+    });
+    if (error?.code !== 'unreachable') throw error ?? new ModelError(text, said, { status: reply.status });
+    const after = retryDelayMs(reply.headers);
+    if (reply.status !== 409 && busy(reply.status) && shouldRetry(reply.status, reply.headers)) {
+      modelGate.throttled(after);
+    }
+    const exhausted = unreachableError(`${SERVICE} could not be reached.`, new Error(`HTTP ${reply.status}: ${said}`), {
+      status: reply.status, providerCode: error.providerCode, retryAfterMs: after,
+    });
+    return { kind: 'busy', error: exhausted, after };
+  }, { tries: control.limits.aiRetries, firstMs: o.retryMs ?? REQUEST_RETRY_FIRST_MS });
 }
 
 /** The secrets of a credential: its token and, for a signed-in role, each of the role's own values. */
@@ -191,29 +203,6 @@ async function busyText(reply: Response): Promise<string> {
   } finally {
     dropBody(reply);
   }
-}
-
-interface Trouble { secrets: string[]; trouble: unknown }
-
-async function waitForService(
-  reply: Response | undefined, retries: number, retryMs: number, { secrets, trouble }: Trouble,
-) {
-  const delay = reply?.headers.get('retry-after');
-  if (reply) modelGate.throttled(retryAfterMs(delay));
-  if (retries >= control.limits.aiRetries) {
-    // the last answer's own words, or the transport error, are kept as the cause (Decision: No error is thrown away)
-    const said = reply ? await busyText(reply) : '';
-    const dropped = trouble === undefined ? undefined : new Error(withoutSecrets(causeOf(trouble), secrets));
-    const cause = reply ? new Error(`HTTP ${reply.status}: ${withoutSecrets(said, secrets)}`) : dropped;
-    throw unreachableError(`${SERVICE} could not be reached.`, cause);
-  }
-  if (reply) dropBody(reply);
-  // a stop ends the wait, and the call with it, as the stop's cut (#2009)
-  const stop = currentStopSignal();
-  const wait = sleep(busyWait(retries, retryMs, retryAfterMs(delay)), undefined, { signal: stop });
-  // only the stop may end the wait early; any other error is thrown
-  await wait.catch((error: unknown) => expected(error, 'ABORT_ERR'));
-  if (stop?.aborted) throw stopCut(undefined, stop.reason);
 }
 
 /** Bedrock error types can carry a namespace before the code or a suffix after it. */
