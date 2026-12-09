@@ -148,3 +148,18 @@ it('hides rows by default when the sheet sets zeroHeight, except rows marked vis
   expect(layout.hiddenRows).toEqual([{ first: 1, last: 1 }, { first: 3, last: 4 }]);
   expect(cells.filter((cell) => cell.hidden).map((cell) => cell.row)).toEqual([1, 4]);
 });
+
+it('does not treat a style or cell in a foreign namespace as spreadsheet data', () => {
+  const zip = readZip(readFileSync(fixture('xlsx')));
+  setPart(zip, 'xl/worksheets/sheet1.xml', [
+    '<sheet:worksheet xmlns:sheet="http://schemas.openxmlformats.org/spreadsheetml/2006/main"',
+    ' xmlns:foreign="urn:unrelated">',
+    '<sheet:sheetFormatPr defaultRowHeight="14"/>',
+    '<sheet:sheetData><sheet:row r="1"><foreign:c r="A1"><foreign:v>1</foreign:v></foreign:c>',
+    '<sheet:c r="B1"><sheet:v>2</sheet:v></sheet:c></sheet:row></sheet:sheetData>',
+    '</sheet:worksheet>',
+  ].join(''));
+  const { cells, layout } = readWorkbookSheet(writeZip(zip), 'Quarter 1');
+  expect(cells.map(({ column }) => column)).toEqual([2]);
+  expect(layout.defaultRowHeight).toBe(14);
+});
