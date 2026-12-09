@@ -10,7 +10,7 @@
  */
 import type { Deal, Finding, Question, Source } from './model';
 import { byName, byWorkstream, workstreamGrouper } from './order';
-import { appWritten, findingText, splitCited } from './cite';
+import { appWritten, findingCitationScope, findingText, splitCited } from './cite';
 import { num, plural } from './counts';
 
 export type Rating = 'High' | 'Medium' | 'Low';
@@ -227,7 +227,7 @@ function questionCounts(open: Question[], today: string): string {
 export function memoContent(i: MemoInput): Memo {
   const open = i.findings.filter((f) => f.status === 'open');
   const { refs, refOf } = footnoteNumbering();
-  const cited = (text: string, sources: Source[], origin: string) => {
+  const cited = (text: string, sources: Source[], origin: string | undefined) => {
     if (!appWritten(origin) || !sources.length) {
       const plain = findingText({ origin, sources }, text);
       return plain ? [{ text: plain, refs: [] }] : [];
@@ -243,7 +243,7 @@ export function memoContent(i: MemoInput): Memo {
     [...new Set(g.findings.map((id) => head(byId.get(id)!.workstream)))].sort(byWorkstream).join(', ')
   );
   // a finding's own words: its first paragraph, as written
-  const own = (f: Finding) => cited(f.body.find((p) => p.trim()) ?? '', f.sources, f.origin);
+  const own = (f: Finding) => cited(f.body.find((p) => p.trim()) ?? '', f.sources, findingCitationScope(f).origin);
   const grouped = riskGroups(open, i.ratings, i.groups);
   const { key, rest } = keyRisksOf(grouped, i.keyRisks);
   const risks: MemoRisk[] = key.map((g) => {

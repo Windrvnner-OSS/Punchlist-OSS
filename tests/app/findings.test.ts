@@ -16,6 +16,7 @@ import {
   ApplyReassessment,
 } from '../../src/app/commands/findings';
 import { findingHistory, reassess } from '../../src/app/findings';
+import { findingText } from '../../src/domain/cite';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../adapters/local';
 import { dealFindings } from '../../src/app/state';
@@ -77,6 +78,23 @@ describe('findings', () => {
     expect(r.ok).toBe(false); expect((r as any).error.message).toMatch(/^Not updated: the finding was changed meanwhile$/);
     const unchanged = ApplyReassessment.plan(store.get(), { dealId, findingId: f0.id, requestOpId: 'op_x', from: { ...from, body: ['B rewrote this.'] }, result: { body: ['The model’s new wording.'], sources: [] } }, ctx as any);
     expect(unchanged.ok).toBe(true);
+  });
+
+  it('a reassessed human finding keeps its citations, and a person who rewrites the detail takes them back (#288)', async () => {
+    const { store } = make(); const dealId = await deal(store);
+    await store.dispatch(CreateFinding, { dealId, title: 'Rate is high', workstream: 'Legal', body: ['See footnote [^3].'] });
+    const f0 = dealFindings(store.get(), dealId)[0];
+    const from = { body: f0.body, reviewed: null, sources: f0.sources, mark: JSON.stringify([false, '', null]), responses: '' };
+    const source = { doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' };
+    const ctx = { at: clock.now(), actor: 'adoe', firm: '', opId: 'op_z', ids };
+    const r = ApplyReassessment.plan(store.get(), { dealId, findingId: f0.id, requestOpId: 'op_x', from,
+      result: { body: ['The revised rate is 5%. [^1]'], sources: [source] } }, ctx as any);
+    expect(r.ok).toBe(true);
+    const reassessed = (r as any).value.upserts.find((u: any) => u.kind === 'finding').record;
+    expect(reassessed.origin).toBe('human');
+    expect(reassessed.aiDetail).toBe(true);
+    expect(findingText(reassessed, reassessed.body[0])).toBe('The revised rate is 5%.');
+    expect(findingText(f0, f0.body[0])).toBe('See footnote [^3].');
   });
 
   it('a finding with no workstream, as from an issues list, has its title edited alone (#1062)', async () => {

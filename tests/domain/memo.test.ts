@@ -59,6 +59,17 @@ describe('the deal memo’s content', () => {
     expect(scaled.refs).toHaveLength(150);
   });
 
+  it('cites the sources of a reassessed human finding but keeps a person\'s own bracket as written (#288)', () => {
+    const src = { doc: 'Report.pdf', docId: 'doc_pdf', loc: 'p. 2' };
+    const own = finding('Own', { origin: 'human', body: ['See footnote [^3].'], sources: [src] });
+    const reassessed = finding('Reassessed', { origin: 'human', aiDetail: true, body: ['Rate is 5%. [^1]'], sources: [src] });
+    const m = memoContent(input({ findings: [own, reassessed], ratings: { [own.id]: 'High', [reassessed.id]: 'High' } }));
+    const byTitle = (title: string) => m.risks.find((r) => r.title === title)!;
+    expect(byTitle('Own').paras[0].map((p) => p.refs)).toEqual([[]]);
+    expect(byTitle('Own').paras[0][0].text).toBe('See footnote [^3].');
+    expect(byTitle('Reassessed').paras[0].map((p) => p.refs)).toEqual([[1]]);
+  });
+
   it('numbers references once each, in the order first cited, without file extensions or citation markers', () => {
     const a = finding('A', { body: ['The advisor supports a lower figure. [^1] The base case uses the higher one. [^2]',
       'Second paragraph is left out. [^1]'], sources: [{ doc: 'Technical advisor report.pdf', docId: 'doc_1',

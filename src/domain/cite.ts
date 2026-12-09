@@ -165,11 +165,12 @@ export function responseTextFor(response: string, provenance?: CitationProvenanc
   return textForCitationScope(response, citationScope(provenance));
 }
 
-type FindingCitation = { origin: string | undefined; sources: readonly Source[] };
+type FindingCitation = { origin: string | undefined; sources: readonly Source[]; aiDetail?: boolean };
 
 export function findingCitationScope(finding: FindingCitation): CitationScope {
   // A repository projection can omit fields at runtime. Only response sources can carry a draft prefix.
-  return { origin: finding.origin, sourceCount: finding.sources?.length ?? 0 };
+  // a reassessment's detail is the model's whatever raised the finding
+  return { origin: finding.aiDetail ? 'ai' : finding.origin, sourceCount: finding.sources?.length ?? 0 };
 }
 
 /** Plain detail from a finding or a projection of one. */

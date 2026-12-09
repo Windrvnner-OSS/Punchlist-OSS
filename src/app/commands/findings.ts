@@ -127,7 +127,7 @@ export const EditFinding = define({
     if (!words.ok) return words;
     const { title, workstream, body } = words.value;
     // A detached source can leave a dangling marker. Only a newly introduced one blocks an edit (#1482).
-    if (appWritten(f.origin) && f.sources.length) {
+    if (appWritten(findingCitationScope(f).origin) && f.sources.length) {
       const bad = newInvalidMarker(f.body.join('\n'), body.join('\n'), f.sources.length);
       if (bad !== undefined) return fail(rejected(markerProblem(bad)));
     }
@@ -144,7 +144,7 @@ export const EditFinding = define({
     if (!changed.length) return ok({ upserts: [], audit: [] });
     const record: Finding = {
       ...f, title, workstream, body, updatedAt: ctx.at,
-      ...(changed.includes('detail') ? { ownWords: true } : {}),
+      ...(changed.includes('detail') ? { ownWords: true, aiDetail: undefined } : {}),
       ...(changed.includes('title') ? { aiTitle: undefined } : {}),
       ...(changed.includes('workstream') ? { aiWorkstream: undefined } : {}),
     };
@@ -404,7 +404,7 @@ export const ApplyReassessment = define({
       || responses !== input.from.responses);
     const mark = reassessedMark(f, news, input.from?.responses, responses);
     const next: Finding = {
-      ...f, body: input.result.body, sources, ownWords: reworded ? undefined : f.ownWords, ...mark,
+      ...f, body: input.result.body, sources, ownWords: reworded ? undefined : f.ownWords, aiDetail: true, ...mark,
       updatedAt: ctx.at, ...(cleared ? { reviewed: null } : {}),
     };
     return ok({
