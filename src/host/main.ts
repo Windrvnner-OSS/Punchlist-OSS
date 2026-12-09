@@ -235,10 +235,10 @@ async function main() {
     accept = rejectPeer;
     // #1739: Shutdown must not signal caller loss to a request that the host is still draining.
     for (const peer of peers) {
-      if (peer !== stop.socket()) peer.destroy();
+      if (!stop.holds(peer)) peer.destroy();
     }
     await owner.close(() => stop.finish(drained)).catch((error) => {
-      stop.socket()?.destroy();
+      stop.destroyHeld();
       throw error;
     });
     resultValue(drained);

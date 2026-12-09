@@ -48,16 +48,19 @@ test('a socket stop acknowledges before draining and completes only after saving
     await beginEdit(host, input, 'hold');
     await socket.acknowledge();
     expect((await readDurable(options, input.questionId)).text).toBe('Original');
-    expect(await second.stop()).toEqual({ ok: true, value: 'alreadyStopping' });
+    // a later stop waits for the same release as the first: it is answered only once the endpoint is free
+    let secondAnswered = false;
+    const secondStop = second.stop().then((result) => { secondAnswered = true; return result; });
     const late = resultValue(await connect(options.install));
-    try {
-      expect(await late.stop()).toEqual({ ok: true, value: 'alreadyStopping' });
-    } finally {
-      await late.close();
-    }
+    const lateStop = late.stop();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(secondAnswered).toBe(false);
     host.control.send('release');
     expect(await host.ipc.next('edit')).toMatchObject({ ok: true });
     await socket.finished();
+    expect(await secondStop).toEqual({ ok: true, value: 'alreadyStopping' });
+    expect(await lateStop).toEqual({ ok: true, value: 'alreadyStopping' });
+    await late.close();
     expect((await readDurable(options, input.questionId)).text).toBe(input.value);
   } finally {
     socket.close();

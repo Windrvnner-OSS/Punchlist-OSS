@@ -60,10 +60,10 @@ it('ends a preview stuck in phrasing when the caller stops, and keeps no unfinis
   const caller = new AbortController();
   const stopped = inRequest(caller, () => PreviewUnresolved.run(store, { dealId }));
   await vi.waitFor(() => expect(hung.calls).toBe(1));
-  // the shared phrasing run is not stopped with its caller, so only the caller's wait ends
+  // the phrasing run belongs to its only caller, so it ends with that caller's stop
   caller.abort(new Error('The connection closed'));
   expect((await stopped).ok).toBe(false);
-  expect(hung.stopped).toBeUndefined();
+  expect(hung.stopped?.aborted).toBe(true);
 });
 
 it('lets a second caller joined to the phrasing run finish when the first caller stops', async () => {

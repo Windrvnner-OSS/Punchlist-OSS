@@ -1,7 +1,8 @@
 // @vitest-environment node
-// #2009: work that callers share (the issues list preview read and its attachment, the unresolved phrasing run) never
-// takes the stop of the caller that started it, but `stop host` ends it (`store.shared`), as it ends the background
-// work a request starts (`store.detached`).
+// #2009: work that callers share (the issues list preview read and its attachment, the unresolved phrasing run) ends
+// with `stop host` (`store.shared`), as it ends the background work a request starts (`store.detached`). The reads
+// also end when the last caller waiting on them is stopped (sharedReadOwners.test.ts); the attachment, a file write a
+// stop does not touch, never takes a caller's stop.
 import { expect, it, vi } from 'vitest';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { PreviewUnresolved } from '../../src/app/actions/unresolved';
@@ -27,15 +28,16 @@ async function stoppingDeal() {
   return { store, dealId, host };
 }
 
-/** Starts `run` in a caller's request, holds it on `hung`, and checks the held work runs under the host's stop only. */
+/** Starts `run` in a caller's request, holds it on `hung`, and checks `stop host` ends the held work. */
 async function endsOnlyWithTheHost(
   host: AbortController, hung: ReturnType<typeof hungModel>, run: () => Promise<{ ok: boolean }>,
 ) {
   const caller = new AbortController();
   const result = inRequest(caller, run);
   await vi.waitFor(() => expect(hung.calls).toBe(1));
-  expect(hung.stopped).toBe(host.signal);
+  expect(hung.stopped?.aborted).toBe(false);
   host.abort(new Error('The host is stopping'));
+  expect(hung.stopped?.aborted).toBe(true);
   expect((await result).ok).toBe(false);
   expect(caller.signal.aborted).toBe(false);
 }

@@ -46,8 +46,10 @@ function checkShared(shared: string | undefined): string {
 }
 
 // 100 documents and 2,000 items make about 4,500 stand-in model calls: 3.8 to 4.6 s elapsed on a quiet machine, with no
-// waiting, against vitest's 5 s default. It passes its own deadline.
-const DEAL_SCALE_DEADLINE_MS = 20_000;
+// waiting, against vitest's 5 s default. Each call's answer is followed by one read of the round log (#2009), a
+// cost a real model call's wait hides, and CI shards run several times slower than a quiet machine. It passes its own
+// deadline.
+const DEAL_SCALE_DEADLINE_MS = 60_000;
 
 it('loads parties once for a deal-scale check and sends the same shared context for each batch', async () => {
   const world = room(docs, items);
