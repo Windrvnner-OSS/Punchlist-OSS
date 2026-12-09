@@ -1,12 +1,20 @@
 import { control, SERVICE } from '../control';
 import type { FailureLog } from '../ports/failures';
-import { chained } from '../domain/errors';
+import { chained, quotaKind } from '../domain/errors';
 import { errorChainTextWithModel, errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
 import { isStopCut } from './stopCut';
 
+/** A spend cap is an outage for scheduling, but the provider’s own message for display (#450). */
+export function quotaFailure(e: unknown) {
+  if ((e as { code?: string } | null)?.code !== 'unreachable' || quotaKind(e).reason !== 'quota') return undefined;
+  return { kind: 'unreachable' as const, reason: 'quota' as const, message: errorText(e) };
+}
+
 // a search out of calls says so; signed out, it says that rather than blame the service
 const shortFailure = (e: unknown, what: string) => {
+  const quota = quotaFailure(e);
+  if (quota) return quota;
   const code = (e as { code?: string })?.code;
   if (code === 'unreachable') {
     const signedOut = (e as { signedOut?: boolean }).signedOut;
@@ -85,7 +93,7 @@ export function keepFailure(log: FailureLog | undefined, what: string, id: strin
   const reply = (error as { reply?: unknown } | null)?.reply;
   // what the retry told the model (the ids its reply named) is kept here with the cause, never in the thrown message
   const reason = (error as { reason?: unknown } | null)?.reason;
-  const cause = `${causeOf(error)}${typeof reason === 'string' ? reason : ''}`;
+  const cause = `${causeOf(error)}${typeof reason === 'string' && reason !== 'quota' ? reason : ''}`;
   const kept = log.record({ at, what, id, cause, ...(typeof reply === 'string' ? { reply } : {}) });
   if (!kept.ok) {
     const why = 'cause' in kept.error && kept.error.cause ? ` / ${kept.error.cause}` : '';

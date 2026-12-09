@@ -6,7 +6,7 @@
 import { int, prose } from './lenient';
 import { asData } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
-import type { Failure } from '../domain/result';
+import { resultError, type Failure } from '../domain/result';
 import { interleave } from './meaningRanking';
 import { orderRecordMeaning, type RecordKind, type RecordScores } from './meaningRecords';
 import { rankRecords } from './recordSearch';
@@ -76,7 +76,7 @@ function queryWords(run: AgentRun, query: string): Set<string> {
 }
 
 function documentReadError(report: Report, error: Failure): void {
-  if (error.kind === 'unreachable') throw Object.assign(new Error(error.message), { code: 'unreachable' });
+  if (error.kind === 'unreachable') throw resultError(error);
   report.out.push(`Documents: ${error.message}.`);
   report.said.push(error.message);
 }
@@ -300,7 +300,7 @@ async function briefOf(run: AgentRun, dealId: string): Promise<{ text: string; r
     const result = count ? `${count} ${noun(count, 'paragraph')}` : 'no open findings';
     return { text: count ? asData(brief.value.join('\n')) : 'no open findings.', result };
   }
-  if (brief.error.kind === 'unreachable') throw Object.assign(new Error(brief.error.message), { code: 'unreachable' });
+  if (brief.error.kind === 'unreachable') throw resultError(brief.error);
   return { text: `the catch-up could not be written: ${brief.error.message}.`, result: 'could not be written' };
 }
 

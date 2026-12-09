@@ -1,0 +1,55 @@
+import { expect, test, vi } from 'vitest';
+import { composeBackend } from '../../src/backend/compose';
+import { quotaFailure } from '../../src/backend/modelError';
+import { createFolderRuntime, hostServices } from '../../src/host/runtime';
+import { MemoryLocal } from '../adapters/local';
+import { base, fakeTime, fixture } from './hostLifecycleHarness';
+
+test('startup shows a spend cap immediately and the existing outage probe can carry on after it clears', async () => {
+  const options = fixture();
+  const config = options.backendOptions(options.folder);
+  const models = config.service.models.bind(config.service);
+  const first = 'The account spend limit is reached. Resets Monday at 09:00 UTC.';
+  const later = 'The account spend limit is reached. Resets Tuesday at 10:00 UTC.';
+  let refusal = first;
+  let attempts = 0;
+  config.service.models = async () => {
+    attempts += 1;
+    if (refusal === 'offline') throw new Error('connection refused');
+    if (!refusal) return models();
+    throw Object.assign(quotaFailure('openai', 429, 'insufficient_quota', refusal)!, {
+      provider: 'fixture', model: 'fixture-model',
+    });
+  };
+  const backend = composeBackend(config);
+  const time = fakeTime(base);
+  const services = { ...hostServices(backend), local: new MemoryLocal() };
+  const runtime = createFolderRuntime(options.folder, backend, services, time);
+  try {
+    const { store } = runtime;
+    expect(await runtime.ready()).toMatchObject({
+      ok: false, error: { message: `fixture (fixture-model): ${first}` },
+    });
+    expect(store.get().boot).toMatchObject({ stage: 'session', error: first });
+    expect(store.get().net.down).toBe(true);
+    expect(attempts).toBe(1);
+
+    refusal = later;
+    time.advance(10_000);
+    await vi.waitFor(() => expect(store.get().boot.error).toBe(later));
+    expect(attempts).toBe(2);
+
+    refusal = 'offline';
+    await store.probeOnce();
+    expect(store.get().boot.error).toBeUndefined();
+    expect(store.get().net.down).toBe(true);
+
+    refusal = '';
+    await store.probeOnce();
+    expect(store.get().boot).toEqual({ stage: 'ready' });
+    expect(store.get().net.down).toBe(false);
+    expect(store.get().user?.name).toBe('Test user');
+  } finally {
+    await runtime.close();
+  }
+});
