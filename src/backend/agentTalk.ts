@@ -1,6 +1,7 @@
 import { chained } from '../domain/errors';
 import { causeOf } from './aiFailure';
 import { control } from '../control';
+import { SOURCE_GONE, type Preparation } from './presentSources';
 /**
  * The conversation the model service keeps for a chat (agent.ts, `talk`; decisions: Long conversations): the
  * first turn of a new conversation is asked in full, and each later turn sends only what is new. It is compacted into
@@ -28,6 +29,7 @@ export interface Turn {
   compact?: boolean;
   /** the documents attached to the main session, as the store has them, and as listed for its prompt */
   files: string[];
+  preparation: Preparation;
   listing: string;
   /** the turn's number, and whether it is the last */
   turnLine: string;
@@ -69,7 +71,7 @@ export async function askTurn(
   const why: { error?: Error } = {};
   const ask = {
     kind: 'answer', model: question.model, system: turn.system, files: turn.files,
-    unusable: turn.unusable, why,
+    preparation: turn.preparation, unusable: turn.unusable, why,
   };
   const send = () => kit.askJson({ ...ask, prompt: turn.full(true) }, turn.keys, turn.shape);
   const reply = await send().catch(async (error: unknown) => {
@@ -96,6 +98,8 @@ export class KeptConversation {
   private told = -1;
   /** the documents actually listed in this model context */
   private readonly listed = new Set<Sent>();
+  /** Sources excluded when building the current provider conversation. */
+  private alreadyMissing = new Set<string>();
   /** the documents attached to it last, by deal and docId */
   private attached = '';
   /** how tools are called; it steps down when the model refuses */
@@ -141,7 +145,7 @@ export class KeptConversation {
     const input = this.talkAsk(turn, message, fresh ? { system } : { conversation: this.id }, tried, reason);
     try {
       const talked = await kit.talk!(input, turn.keys, turn.shape);
-      this.recordReply(talked, message, fresh, now, system);
+      this.recordReply(talked, message, fresh, now, system, turn.preparation);
       return talked.reply;
     } catch (e) {
       if (turn.compact && codeOf(e) === 'toolong' && (!fresh || !shortened)) {
@@ -153,7 +157,9 @@ export class KeptConversation {
     }
   }
 
-  private recordReply(talked: Talked, message: Message, fresh: boolean, now: string, system: string): void {
+  private recordReply(
+    talked: Talked, message: Message, fresh: boolean, now: string, system: string, preparation: Preparation,
+  ): void {
     this.id = talked.conversation;
     const estimate = this.messageTokens(message) + (talked.extraTokens ?? 0) + (fresh ? systemTokens(system) : 0);
     this.count.record(estimate, talked.tokens);
@@ -161,6 +167,7 @@ export class KeptConversation {
     if (fresh) this.listed.clear();
     for (const doc of this.run.shown()) this.listed.add(doc);
     this.attached = now;
+    this.alreadyMissing = new Set(preparation.missing.keys());
     this.calls = talked.calls ?? [];
     this.unreadWhy = talked.reply ? undefined : talked.unread;
   }
@@ -266,9 +273,11 @@ export class KeptConversation {
       model: this.run.question.model,
       ...where,
       prompt: message.prompt,
-      ...(message.files.length ? { files: message.files } : {}),
+      files: message.files,
+      preparation: turn.preparation,
       ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
       ...(message.results ? { results: message.results } : {}),
+      alreadyMissing: this.alreadyMissing,
       ...(tried ? { tried } : {}),
       ...(reason ? { reason } : {}),
       unusable: turn.unusable,
@@ -358,6 +367,16 @@ export class KeptConversation {
   private async afterFailure(error: unknown, turn: Turn, fresh: boolean, hadResults: boolean, tried: number) {
     const { kit, question } = this.run;
     const code = codeOf(error);
+    if (code === SOURCE_GONE) {
+      this.alreadyMissing = new Set(turn.preparation.missing.keys());
+      if ((error as { allGone?: boolean }).allGone) {
+        this.forget();
+        this.unreadWhy = error as Error;
+        return null;
+      }
+      this.forget();
+      return this.ask(turn, tried);
+    }
     // tool results refused: sent as a message, in the same conversation. A 500 may be a passing error rather than a
     // refusal (North answers both with one), so it moves this answer to hybrid, and the model for the run only when it
     // comes again before the model has taken tool results

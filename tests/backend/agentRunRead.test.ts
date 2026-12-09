@@ -2,10 +2,11 @@ import { fenced } from './fence';
 import { describe, expect, it } from 'vitest';
 import { AgentRun } from '../../src/backend/agentRun';
 import { KeptConversation } from '../../src/backend/agentTalk';
-import type { AgentKit } from '../../src/backend/agentKit';
+import type { AgentKit, Run } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { docsUnusable } from '../../src/backend/recordIds';
 import { doc, NOT_GIVEN } from './reviewKit';
+import type { Preparation } from '../../src/backend/presentSources';
 
 /** a run over one deal whose documents have these names, with only what the read tool uses */
 function runOver(names: string[]) {
@@ -17,6 +18,27 @@ function runOver(names: string[]) {
 }
 
 describe('the read tool finds a document by the name it has', () => {
+  it('removes Reviewed when preparation confirms the file is missing', () => {
+    const selected = { dealId: 'deal', rec: { docId: 'd0', name: 'SPA.pdf', pages: 1 } as DocRecord };
+    const progress: Run = { steps: [], t0: 0, stopped: false, toolStop: new AbortController() };
+    const kit = {
+      records: () => [selected.rec], where: (record: { name: string }) => record.name,
+    } as unknown as AgentKit;
+    const run = new AgentRun(kit, { deals: ['deal'] } as never, progress, {
+      width: 8, searchPage: 25, chars: 375_000, limit: 750_000,
+    });
+    run.readDocs([selected], 8);
+    const preparation: Preparation = {
+      sources: [], listing: '', parts: [], missing: new Map([['deal/d0', 'SPA.pdf is missing.']]),
+    };
+
+    run.noteUnavailable(preparation, [selected], []);
+
+    expect(progress.steps.map(({ text, result }) => [text, result])).toEqual([
+      ['SPA.pdf is missing.', 'Not sent'],
+    ]);
+  });
+
   it.each([false, true])('keeps failed and deferred handles readable (with deal: %s)', (withDeal) => {
     const selected = doc(1, 'Attachments/SPA.pdf');
     const deferred = doc(2, 'Attachments/Letter.pdf');
@@ -224,4 +246,15 @@ it('keeps 2,000 quiet documents out of a restored listing without losing access'
   expect(run.read([records[0].name], 8)).toBe(`You asked to read ${records[0].docId}.`);
   run.confirmRead(run.whole);
   expect(run.shown().map(({ rec }) => rec.docId)).toEqual([records[0].docId]);
+});
+
+it('does not retain a family handle removed during dispatch', () => {
+  const run = runOver(['Draft one.pdf', 'Draft two.pdf']);
+  const sources = ['d0', 'd1'].map((docId) => ({ dealId: 'deal', rec: { docId } }));
+  run.noteListing('', ['d0', 'd1']);
+  const preparation: Preparation = {
+    sources, listing: '', parts: [], missing: new Map([['deal/d1', 'Draft two.pdf is missing.']]),
+  };
+  run.noteUnavailable(preparation, [], []);
+  expect(run.keptListedHandles()).toEqual(['d0']);
 });

@@ -1,3 +1,4 @@
+import { prepareSources, sourceKey, type Preparation } from './presentSources';
 /**
  * The check agent: the chat agent's loop (agent.ts), turned to a batch of checklist items. A model works in turns with
  * `open_folder`, `find` and `read` (agentCheckTools.ts) and answers each item as satisfied (`ok`), a `finding` or a
@@ -157,14 +158,23 @@ class CheckLoop {
   /** one turn's reply, the documents read so far attached as `share` leaves them */
   private async reply(turnNumber: number, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
-    const { files, listing, got, listedHandles } = await kit.send(run.whole, false, share, (doc) => run.retryPath(doc));
+    const { files, preparation = prepareSources([]), listing, got, listedHandles } =
+      await kit.send(run.whole, false, share, (doc) => run.retryPath(doc), question.model).catch((error) => {
+        run.discardPendingReads();
+        throw error;
+      });
     run.noteListing(listing, listedHandles);
     if (got.length < run.whole.length) this.dropUnread(got);
     run.confirmRead(got);
     for (const doc of run.whole) if (!this.attached.includes(doc)) this.attached.push(doc);
-    const turn = this.turnOf(turnNumber, files, listing);
+    const turn = this.turnOf(turnNumber, files, listing, preparation);
     this.turnNow = turn;
-    return askTurn(kit, question, this.conversation, turn);
+    const reply = await askTurn(kit, question, this.conversation, turn);
+    run.noteUnavailable(preparation, got, got);
+    for (const doc of got) {
+      if (preparation.missing.has(sourceKey(doc.dealId, doc.rec.docId))) this.unread.add(doc.rec.docId);
+    }
+    return reply;
   }
 
   /** documents that could not be put in the store are told to the model, and kept: no item is called a gap for them */
@@ -178,7 +188,7 @@ class CheckLoop {
     );
   }
 
-  private turnOf(turnNumber: number, files: string[], listing: string): Turn {
+  private turnOf(turnNumber: number, files: string[], listing: string, preparation: Preparation): Turn {
     const { kit, limits } = this;
     const failed = this.failures.tripped ? ` ${FAILED_TWICE}` : '';
     const ending = this.isLast(turnNumber)
@@ -186,9 +196,10 @@ class CheckLoop {
       : '';
     const turnLine = `This is turn ${turnNumber} of at most ${limits.turns}.${ending}`;
     const docLine = (s: Sent) => this.run.docLine(s);
+    this.run.prepareTurn(preparation, docLine);
     return {
       full: () => this.prompt(listing, turnLine, docLine),
-      files, listing, turnLine, docLine,
+      files, preparation, listing, turnLine, docLine,
       system: `${inlineCheckTools(limits.width)}\n\n${kit.rules}`,
       native: CHECK_NATIVE,
       specs: checkToolSpecs(limits.width),
@@ -200,9 +211,10 @@ class CheckLoop {
 
   /** a reply naming an item that is not in this batch, or an id or citation of a document it was not given */
   private unusable(text: string): string | false {
-    const listed = this.run.keptListedHandles();
+    const prepared = this.turnNow?.preparation;
+    const listed = this.run.keptListedHandles(prepared);
     const named = docsUnusable(this.attached, false, CHECK_KEYS, this.kit.where, this.question.items, [], listed);
-    return named(this.run.textForIdCheck(text, CHECK_KEYS)) || this.namesStrangeItem(text);
+    return named(this.run.textForIdCheck(text, CHECK_KEYS, prepared)) || this.namesStrangeItem(text);
   }
 
   private namesStrangeItem(text: string): string | false {

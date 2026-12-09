@@ -2,12 +2,19 @@ import type { AgentKit, Sent } from './agentKit';
 import type { ChangeShare } from './limits';
 import { listedDocumentPath, type docHandle } from './recordIds';
 
-type ListingDependencies = Pick<AgentKit, 'records' | 'where' | 'send'> & { docHandle: typeof docHandle };
+type Send = AgentKit['send'];
+type ListingDependencies<Result> = Pick<AgentKit, 'records' | 'where'> & {
+  send: (...args: Parameters<Send>) => Promise<Result>;
+  docHandle: typeof docHandle;
+};
 
 /** Use the agent's shared-path formatting for unattached clean drafts in direct model calls (#1685). */
-export function createListedSend({ records, where, send, docHandle }: ListingDependencies) {
+export function createListedSend<Result extends Awaited<ReturnType<Send>>>(
+  { records, where, send, docHandle }: ListingDependencies<Result>,
+) {
   return async function sendForDeals(
-    sent: Sent[], spansDeals: boolean, share: ChangeShare, deals = sent.map((doc) => doc.dealId), chatEvidence = false,
+    sent: Sent[], spansDeals: boolean, share: ChangeShare, model: string,
+    deals = sent.map((doc) => doc.dealId), chatEvidence = false,
   ) {
     const listedHandles: string[] = [];
     const listed = listedDocumentPath(
@@ -19,7 +26,8 @@ export function createListedSend({ records, where, send, docHandle }: ListingDep
         return handle;
       },
     );
-    const result = await send(sent, spansDeals, share, (doc) => listed(where(doc.rec, doc.dealId), doc), chatEvidence);
+    const result = await send(sent, spansDeals, share, (doc) => listed(where(doc.rec, doc.dealId), doc),
+      model, chatEvidence);
     return { ...result, listedHandles: [...new Set([...listedHandles, ...(result.listedHandles ?? [])])] };
   };
 }

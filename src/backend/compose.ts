@@ -97,7 +97,7 @@ export interface Backend {
   beforeIndexedFirstPass?: (dealId: string) => Promise<unknown> | undefined;
   /** A lookup already running for the deal, which a foreground check with no first pass owed waits for (#1739). */
   runningKeyInformation?: (dealId: string) => Promise<unknown> | undefined;
-  /** look at the model service's file store and take out what is over its limit; the shell runs it on a timer. Returns how many were taken out. */
+  /** Remove gone or over-limit provider copies during periodic upkeep. Returns the number removed. */
   trim(): Promise<number>;
   /** Wait until every first pass started by indexing has ended (for tests and an orderly close). */
   idle(): Promise<void>;
@@ -176,13 +176,7 @@ export function composeBackend(o: BackendOptions): Backend {
   });
   ai = nodeAi({
     failures, service: o.service, linksNow, meaning,
-    docs: {
-      records: docs.records, goneRecords: docs.goneRecords, attachedRoom: docs.attachedRoom,
-      wanted: docs.wanted, wantedPreview: docs.wantedPreview, away: docs.away, shut: docs.shut,
-      unread: docs.unread, describe: docs.describe, undescribed: docs.undescribed, wordIndex: index,
-      pageText: docs.pageText,
-      changes: docs.changes, notes: docs.notes, deckComments: docs.deckComments, indexing: docs.indexing,
-    },
+    docs: { ...docs, wordIndex: index },
     keeper, repo, shared, local, installId, clock, usage: usageLog(local).append,
     // Announce records written here like peer changes so the Store reads them again.
     checklist: o.checklist, label: o.label, person: o.user, announce: (kind, id) => repo.announce(kind, id),
@@ -211,7 +205,7 @@ export function composeBackend(o: BackendOptions): Backend {
   ai.watchDeals(); // a checklist round a PC left unfinished is picked up by another that has the deal open
 
   const backend: Backend = {
-    repo, ai, docs, session, conversations, installId, person: () => person, trim: () => keeper.trim(),
+    repo, ai, docs, session, conversations, installId, person: () => person, trim: docs.trimModelStore,
     ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
     qaLogs: nodeQaLogs({ convert: o.convert }), failures,
     idle: () => indexedPass.idle(),

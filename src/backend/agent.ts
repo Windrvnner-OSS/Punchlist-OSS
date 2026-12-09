@@ -1,3 +1,4 @@
+import { prepareSources, type Preparation } from './presentSources';
 /**
  * The chat agent calls search, read, folder and brief until the selected model answers or the run ends.
  * Search and brief are paged. Folder reads run batches in priority order and record what each one found.
@@ -36,7 +37,8 @@ import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
 import { inlineTools, nativeTools, toolSpecs } from './agentPrompts';
-import { questionIdsIn, questionsForIds } from './qaRow';
+import { questionsForIds } from './qaRow';
+import { draftedQuestion, idsOnTheirOwn, offerOf } from './agentAnswerQuestions';
 import { PastedQuestions } from '../domain/pastedQuestions';
 import { docsUnusable } from './recordIds';
 
@@ -157,7 +159,7 @@ class Answering {
     return this.conversation.held(this.turnNow, control.limits.charsPerToken);
   }
 
-  private answerBeforeCorrection?: { fitted: Fitted; finish: () => Result<Answered> };
+  private answerBeforeCorrection?: { fitted: Fitted; finish: () => Promise<Result<Answered>> };
 
   /** whether the person has stopped the answer: read afresh each time, since they can stop it at any moment */
   private get stopped(): boolean {
@@ -239,14 +241,21 @@ class Answering {
    */
   private async reply(turnNumber: number, last: boolean, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
-    const sent = await kit.send(run.whole, run.spansDeals, share, (doc) => run.retryPath(doc), true);
-    const { files, listing, got, listedHandles } = sent;
+    const selected = run.whole;
+    const { files, preparation = prepareSources([]), listing, got, listedHandles } =
+      await kit.send(selected, run.spansDeals, share, (doc) => run.retryPath(doc), question.model, true)
+        .catch((error) => {
+          run.discardPendingReads();
+          throw error;
+        });
     run.noteListing(listing, listedHandles);
     // a document that cannot be opened on this PC was not read
     run.confirmRead(got);
-    const turn = this.turnOf(turnNumber, last, files, listing);
+    const turn = this.turnOf(turnNumber, last, files, listing, preparation);
     this.turnNow = turn;
-    return askTurn(kit, question, this.conversation, turn);
+    const reply = await askTurn(kit, question, this.conversation, turn);
+    run.noteUnavailable(preparation, selected, got);
+    return reply;
   }
 
   /** why the last turn gave no reply, as the cause of the failure that says so */
@@ -256,10 +265,13 @@ class Answering {
   }
 
   /** the pieces of this turn's prompt */
-  private turnOf(turnNumber: number, last: boolean, files: string[], listing: string): Turn {
+  private turnOf(
+    turnNumber: number, last: boolean, files: string[], listing: string, preparation: Preparation,
+  ): Turn {
     const { kit } = this;
     const adding = !!this.question.pasted;
     const docLine = (s: Sent) => this.run.docLine(s);
+    this.run.prepareTurn(preparation, docLine);
     const ending = this.stopped
       ? ' The person stopped the research: answer now from what you have, with no tool, and say what was not looked at.'
       : this.failures.tripped
@@ -270,6 +282,7 @@ class Answering {
       full: (history, research) => this.prompt(history, listing, turnLine, docLine, research),
       compact: true,
       files,
+      preparation,
       listing,
       turnLine,
       docLine,
@@ -289,10 +302,12 @@ class Answering {
    */
   private namesUngiven(text: string): string | false {
     const { kit, run } = this;
+    const prepared = this.turnNow?.preparation;
     const check = docsUnusable(
-      run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown], run.gone, run.keptListedHandles(),
+      run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown],
+      run.gone, run.keptListedHandles(prepared),
     );
-    return check(run.textForIdCheck(text, REPLY_KEYS));
+    return check(run.textForIdCheck(text, REPLY_KEYS, prepared));
   }
 
   /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */
@@ -402,16 +417,22 @@ class Answering {
     const numbers = await run.questionNumbers([said, draftedQuestion(reply.offer) ?? '']);
     const text = questionsForIds(said, numbers);
     if (!text) return notRead('The answer had no text.');
-    const fitted = await kit.fit(text, reply.sources as Cited[], run.opened, question.withDeal);
+    const fit = () => kit.fit(text, reply.sources as Cited[], run.opened, question.withDeal);
+    const fitted = await fit();
     const result = ending === 'ranOut' ? 'answered' : ending;
-    const finish = () => this.finishAnswer(fitted, said, reply.offer, numbers, notes, result);
+    const finish = async (accepted = fitted) => {
+      for (const reason of accepted.missing ?? []) {
+        run.steps.push({ kind: 'read', text: reason, result: 'Citation not accepted', done: true });
+      }
+      return this.finishAnswer(accepted, said, reply.offer, numbers, notes, result);
+    };
     const places = { paragraphs: prose(fitted.text.split(/\n\s*\n/)), sources: fitted.sources };
     const earlier = this.answerBeforeCorrection;
     if (earlier && !keepsPlaces(earlier.fitted, places)) return earlier.finish();
     if (!ending && !earlier && run.opened.length) {
       const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
       if (problem) {
-        this.answerBeforeCorrection = { fitted: places, finish };
+        this.answerBeforeCorrection = { fitted: places, finish: async () => finish(await fit()) };
         if (notes) run.notes = notes;
         run.addToolResult('Correct the answer',
           `Put the whole answer right. ${problem}\nYour reply:\n${asData(JSON.stringify(reply))}`);
@@ -452,24 +473,6 @@ class Answering {
       if (places.length) step.result = [...new Set(places)].join(', ');
     }
   }
-}
-
-/** the question ids a text gives on a line of their own (each is the whole line), in order */
-const idsOnTheirOwn = (text: string): string[] => text.split('\n')
-  .map((line) => line.trim())
-  .filter((line) => questionIdsIn(line)[0] === line);
-
-/** the question an offer drafts for the log, if it drafts one */
-function draftedQuestion(offer: unknown): string | undefined {
-  const drafted = (offer as { question?: unknown } | null | undefined)?.question;
-  return typeof drafted === 'string' ? drafted : undefined;
-}
-
-/** the offer as the model gave it, with the questions a drafted question names by id put back as `numbers` (#1105) */
-function offerOf(offer: unknown, numbers: ReadonlyMap<string, number>): unknown {
-  const drafted = draftedQuestion(offer);
-  if (drafted === undefined) return offer;
-  return { ...(offer as object), question: questionsForIds(drafted, numbers) };
 }
 
 /** what the person is told when an answer failed */

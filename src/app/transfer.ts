@@ -7,6 +7,8 @@
 import { findingsToExport, questionsToExport, type FindingRowsFilter, type QuestionExportFilter } from './exportRows';
 import type { Store } from './store';
 import { recordFailure } from './failureLog';
+import { outputCitationPresence } from './outputCitationPresence';
+import { sourceKey } from '../backend/presentSources';
 import { settled } from './settled';
 import type { SheetPreview } from '../ports';
 import { describeCellChange } from '../domain/importedCells';
@@ -56,7 +58,9 @@ export async function exportFindings(store: Store, dealId: string, input: Destin
   const state = store.get();
   if (!state.deals[dealId]) return fail({ kind: 'notFound', message: 'Deal not found' });
   const rows = findingsToExport(state, dealId, input);
-  return saveSheet(store, input, 'Findings', findingsSheet(rows), rows.map(({ id }) => id));
+  const gone = await outputCitationPresence(store, dealId, rows.flatMap(({ sources }) => sources));
+  const table = findingsSheet(rows, (source) => !gone.has(sourceKey(source.dealId ?? dealId, source.docId)));
+  return saveSheet(store, input, 'Findings', table, rows.map(({ id }) => id));
 }
 
 export interface ImportTable {

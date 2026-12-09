@@ -4,6 +4,7 @@ import { RunLedger } from '../../src/backend/agentLedger';
 import { AgentRun } from '../../src/backend/agentRun';
 import { KeptConversation, type Turn } from '../../src/backend/agentTalk';
 import type { AgentKit, AgentQuestion, Ask, Run } from '../../src/backend/agentKit';
+import { prepareSources } from '../../src/backend/presentSources';
 
 test('summarizes every original across bounded requests and retains an index by call', async () => {
   const ledger = new RunLedger();
@@ -93,7 +94,7 @@ function compactionRun(kit: AgentKit, fixed = 0) {
   const run = new AgentRun(kit, question, {} as Run, { width: 8, searchPage: 25, chars: 187_500, limit: 375_000 });
   const full: Turn['full'] = (_history, research = run.ledger.numbered()) => 'c'.repeat(fixed * 3) + research;
   const turn: Turn = {
-    compact: true, full, files: [], listing: '', turnLine: '', docLine: () => '',
+    compact: true, full, files: [], preparation: prepareSources([]), listing: '', turnLine: '', docLine: () => '',
     system: '', native: '', specs: [], keys: [], shape: '', unusable: () => false,
   };
   const fitRequest = () => new KeptConversation(run, () => 125_000).fit(turn, '');

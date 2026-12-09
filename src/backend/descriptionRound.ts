@@ -23,7 +23,7 @@ export interface DescriptionPort {
   /** sends a document to the model service: its file id, if any */
   send(dealId: string, docId: string): Promise<string | undefined>;
   /** what a sent document is, said by the model; null when its reply cannot be used */
-  review(rec: DocRecord, fileId: string): Promise<Review | null>;
+  review(dealId: string, rec: DocRecord, fileId: string): Promise<Review | null>;
   /** keeps a document's description */
   describe(dealId: string, docId: string, review: Review): void;
   /** counts one more failed try to describe a document */
@@ -89,7 +89,7 @@ async function describeOne(port: DescriptionPort, dealId: string, rec: DocRecord
   const id = rec.docId;
   // could not be sent: a failed try for this one, and no other
   const fileId = await triedForDescription(port, id, () => port.send(dealId, id));
-  const r = fileId ? await triedForDescription(port, id, () => port.review(rec, fileId)) : undefined;
+  const r = fileId ? await triedForDescription(port, id, () => port.review(dealId, rec, fileId)) : undefined;
   if (r) port.describe(dealId, id, r);
   else port.missed(dealId, id, rec);
 }

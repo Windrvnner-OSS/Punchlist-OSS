@@ -26,6 +26,7 @@
  * kept as it stands, or the document is left alone. Work is claimed first, so two PCs seldom pay for the same call; two
  * that start on one report before either claim arrives can both read it, and each raises its own findings.
  */
+import { documentListingPart, prepareSources, sourceKey } from './presentSources';
 import { control } from '../control';
 import type { DocRecord } from './documents';
 import { list as listOf, readJson, word } from './lenient';
@@ -122,7 +123,11 @@ async function sort(k: ReportKit, todo: DocRecord[]) {
     const part = todo.slice(at, at + sortPaths);
     const prompt = sortAsk(k, part);
     const unusable = sortUnusable(part);
-    const input = { kind: 'reportSort', split: true, model: k.models.fast, system: k.system, prompt, unusable };
+    const sources = part.map((rec) => ({ dealId: k.dealId, rec }));
+    const lines = part.map((rec) => documentListingPart(k.dealId, rec.docId, `${rec.docId}: ${k.where(rec)}`));
+    const preparation = prepareSources(sources, '', lines);
+    const input = { kind: 'reportSort', split: true, model: k.models.fast, system: k.system, prompt, unusable,
+      preparation };
     let reply: Record<string, unknown> | null;
     try {
       reply = await k.ask(input, SORT_KEYS);
@@ -132,9 +137,11 @@ async function sort(k: ReportKit, todo: DocRecord[]) {
     }
     if (!reply || (!('reports' in reply) && !('unsure' in reply))) continue;
     const pick = (x: unknown) => [...new Set(listOf(x))].filter((d): d is string => typeof d === 'string');
-    const reports = pick(reply.reports);
-    const unsure = pick(reply.unsure).filter((d) => !reports.includes(d));
-    await k.say({ sorted: { docs: part.map((r) => r.docId), reports, unsure } });
+    const missing = preparation.missing;
+    const docs = part.map((r) => r.docId).filter((id) => !missing.has(sourceKey(k.dealId, id)));
+    const reports = pick(reply.reports).filter((id) => docs.includes(id));
+    const unsure = pick(reply.unsure).filter((id) => docs.includes(id) && !reports.includes(id));
+    if (docs.length) await k.say({ sorted: { docs, reports, unsure } });
   }
 }
 
@@ -144,7 +151,7 @@ async function sort(k: ReportKit, todo: DocRecord[]) {
  */
 const look = (k: ReportKit, rec: DocRecord) => withFewerChanges((share) => lookOnce(k, rec, share));
 async function lookOnce(k: ReportKit, rec: DocRecord, share: ChangeShare): Promise<boolean | null> {
-  const s = await k.send(rec, share);
+  const s = await k.send(rec, share, k.models.fast);
   if (!s) return null;
   const question = SORT_ASK.replace('Which of them are', 'Is it one of the');
   const prompt = [
@@ -152,7 +159,8 @@ async function lookOnce(k: ReportKit, rec: DocRecord, share: ChangeShare): Promi
     `Read the first pages of ${s.sent[0].rec.docId}. ${question}`,
     'Reply as JSON: {"report": true} or {"report": false}.',
   ].join('\n');
-  const input = { kind: 'reportLook', model: k.models.fast, system: k.system, files: s.files, prompt };
+  const input = { kind: 'reportLook', model: k.models.fast, system: k.system, files: s.files,
+    preparation: s.preparation, prompt };
   const reply = await k.ask(input, ['report']).catch((e) => {
     if (isCut(e)) return null;
     throw e;
