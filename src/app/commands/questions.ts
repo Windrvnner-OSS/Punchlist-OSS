@@ -1,4 +1,4 @@
-import { appWritten, draftCitationStart, markerProblem, newInvalidMarker } from '../../domain/cite';
+import { appWritten, carryMarkers, draftCitationStart, markerProblem, newInvalidMarker } from '../../domain/cite';
 import { z } from 'zod';
 import { define, type Plan } from '../command';
 import {
@@ -253,17 +253,19 @@ function editedDraftResponse(question: Question, text: string, before: string) {
     }
   }
   if (provenance && provenance.origin !== 'human' && sameWords(text, before)) {
-    return ok({ text, provenance });
+    // The typed spacing is kept and the citation markers stay where they were (#1215, #288).
+    const kept = carryMarkers(question.response, text, sources[0]?.draftCitationPrefixLength);
+    return ok({ text: kept, provenance });
   }
   return ok(undefined);
 }
 
-/** A person types or clears a response. Linked finding is marked/unmarked in the same transaction. */
 /** #288: typing the stored response, or its marker-free form as a Q&A cell shows it, changes nothing. */
 function keepsStoredResponse(q: Question, text: string, plain: string): boolean {
   return q.response === text || plain === text;
 }
 
+/** A person types or clears a response. Linked finding is marked/unmarked in the same transaction. */
 export const SetResponse = define({
   name: 'SetResponse',
   description: 'Type or clear a question\'s response',

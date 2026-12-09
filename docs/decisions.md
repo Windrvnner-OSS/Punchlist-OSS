@@ -744,6 +744,7 @@ decisions. Beyond it, these rules apply:
   accents is saved.
 - Responses and cells of kept edits are compared character for character (#1215).
 - A file response that differs from a drafted or quoted one only in spacing is stored as the file has it and keeps its origin and sources; other words make it a person's own, with none (#1215).
+- A stored response's citation markers return to the words they followed when its file text or a typed edit differs only in spacing, so no citation position is lost (#1215, #288).
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
 - A `Co-authored-by` trailer already on `main` does not block work: the attribution check skips those commits by id and refuses every new AI co-author trailer (#877, #1560).

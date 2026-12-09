@@ -76,6 +76,40 @@ export function plainText(text: string, scope?: { draftPrefix?: number; keepNume
   ).join('');
 }
 
+const WORD = /\S+/g;
+
+/**
+ * A file text that differs from `stored` only in spacing (and has no markers, like a Q&A cell) gets the stored
+ * citation markers back, each after the same word it followed, so respacing loses no citation position (#1215, #288).
+ * A text whose words differ is returned as given.
+ */
+export function carryMarkers(stored: string, file: string, draftPrefix?: number): string {
+  const wordsOf = (text: string) => [...text.matchAll(WORD)];
+  const plain = plainText(stored, { draftPrefix });
+  const fileWords = wordsOf(file);
+  if (wordsOf(plain).map((word) => word[0]).join(' ') !== fileWords.map((word) => word[0]).join(' ')) return file;
+  const start = draftCitationStart(stored, draftPrefix);
+  const tokens = parseCited(stored.slice(start));
+  const afterWord = new Map<number, string[]>();
+  let seen = stored.slice(0, start);
+  tokens.forEach((token, index) => {
+    if (typeof token === 'string') {
+      seen += typeof tokens[index + 1] === 'object' ? token.trimEnd() : token;
+      return;
+    }
+    const at = wordsOf(seen).length;
+    afterWord.set(at, [...(afterWord.get(at) ?? []), renderToken(token)]);
+  });
+  let out = (afterWord.get(0) ?? []).map((marker) => `${marker} `).join('');
+  let end = 0;
+  fileWords.forEach((word, index) => {
+    const wordEnd = word.index + word[0].length;
+    out += file.slice(end, wordEnd) + (afterWord.get(index + 1) ?? []).map((marker) => ` ${marker}`).join('');
+    end = wordEnd;
+  });
+  return out + file.slice(end);
+}
+
 function invalidTokens(text: string, sourceCount: number) {
   return parseCited(text).filter((token): token is { cite: number; spelling?: string } =>
     typeof token === 'object' && 'cite' in token && !(token.cite >= 1 && token.cite <= sourceCount),

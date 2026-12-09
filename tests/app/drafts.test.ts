@@ -418,7 +418,7 @@ it.each([
   expect(loggedResponse(store.get().questions[qid])).toBe(expected);
 });
 
-it('stores a spacing-only typed edit of a marked response as typed and keeps its origin and sources (#1215)', async () => {
+it('stores a spacing-only typed edit of a marked response as typed and keeps its markers, origin and sources (#1215)', async () => {
   const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
   const { store } = make({ draft: async () => ok({ status: 'found', text: 'Terms agreed. [^1]', sources }) });
   const { dealId, qid } = await dealWithQuestion(store);
@@ -430,7 +430,8 @@ it('stores a spacing-only typed edit of a marked response as typed and keeps its
   const edit = await store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Terms  agreed.' });
   expect(edit.ok).toBe(true);
   const after = store.get().questions[qid];
-  expect(after.response).toBe('Terms  agreed.');
+  expect(after.response).toBe('Terms  agreed. [^1]');
+  expect(loggedResponse(after)).toBe('Terms  agreed.');
   expect(after.provenance?.sources).toEqual(sources);
 });
 
@@ -452,7 +453,8 @@ it('imports its own plain cell unchanged and a spacing-only cell as the file has
   const spaced = await store.dispatch(ImportQuestions, { dealId, rows: row('Terms  agreed.') });
   expect(spaced.ok).toBe(true);
   const after = store.get().questions[qid];
-  expect(after.response).toBe('Terms  agreed.');
+  expect(after.response).toBe('Terms  agreed. [^1]');
+  expect(loggedResponse(after)).toBe('Terms  agreed.');
   expect(after.provenance?.origin).toBe(stored.provenance?.origin);
   expect(after.provenance?.sources).toEqual(sources);
 });

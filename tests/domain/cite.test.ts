@@ -4,7 +4,7 @@ import type { Source } from '../../src/domain/model';
 import {
   findQuote, keepsPlaces, keepsSourcePlaces, markerPieces,
   sentenceProblems,
-  splitCited, plainText,
+  splitCited, plainText, carryMarkers,
 } from '../../src/domain/cite';
 
 const flat = (t: string, n = 3) => splitCited(t, n).map((p) => [p.text, p.refs]);
@@ -207,5 +207,36 @@ describe('keeping places', () => {
   it('treats a cell reference with other $ signs or case as the same place', () => {
     expect(keepsSourcePlaces([cell('Debt!$B$3')], [cell('debt!B3')])).toBe(true);
     expect(keepsSourcePlaces([cell('Debt!B3')], [cell('Debt!B4')])).toBe(false);
+  });
+});
+
+describe('carryMarkers', () => {
+  it('puts each stored marker back after the word it followed in a respaced text', () => {
+    const stored = 'First point. [^1] Second point. [^2] [^absent]';
+    expect(carryMarkers(stored, 'First  point.\n\nSecond point.'))
+      .toBe('First  point. [^1]\n\nSecond point. [^2] [^absent]');
+  });
+
+  it('gives back the file text for any text whose words differ', () => {
+    expect(carryMarkers('Agreed. [^1]', 'Agreed today.')).toBe('Agreed today.');
+  });
+
+  it('leaves a quoted draft prefix alone and round trips through plainText', () => {
+    const prefix = 'Earlier said [^1] this. ';
+    const stored = `${prefix}New words. [^1]`;
+    const file = 'Earlier said [^1] this.  New  words.';
+    const carried = carryMarkers(stored, file, prefix.length);
+    expect(carried).toBe('Earlier said [^1] this.  New  words. [^1]');
+    expect(plainText(carried, { draftPrefix: prefix.length })).toBe(file);
+  });
+
+  it('keeps every marker for 2,000 respaced answers', () => {
+    for (let n = 0; n < 2000; n++) {
+      const stored = `Answer ${n} one. [^1] Answer two [^2] end.`;
+      const file = `Answer ${n}   one.\nAnswer two   end.`;
+      const carried = carryMarkers(stored, file);
+      expect(plainText(carried)).toBe(file);
+      expect(carried).toContain('[^2]');
+    }
   });
 });

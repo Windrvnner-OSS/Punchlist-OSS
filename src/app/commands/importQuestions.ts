@@ -8,6 +8,7 @@
  * was before the batch — once, however many rows named it — and removes the
  * ones the batch created.
  */
+import { carryMarkers } from '../../domain/cite';
 import { isNameField, namesMatch, partyIdPart } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '../command';
@@ -252,7 +253,10 @@ export const ImportQuestions = define({
         const prov = q.provenance && sameWords(row.response, beforeResponse)
           ? q.provenance
           : { origin: 'human' as const, sources: [], actor: responder, at: ctx.at };
-        const r = setResponse(q, row.response, prov, linked, c);
+        // the file's spacing is kept and the stored citation markers return to the words they followed
+        const text = prov === q.provenance
+          ? carryMarkers(q.response, row.response, prov?.sources[0]?.draftCitationPrefixLength) : row.response;
+        const r = setResponse(q, text, prov, linked, c);
         if (!r.ok) return r;
         q = { ...r.value.question.record, text: q.text };
         if (r.value.finding) { findings.set(r.value.finding.record.id, r.value.finding.record); audit.push(...r.value.finding.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: r.value.finding!.record.id, dealId: d.id, ref: { questionId: q.id } }))); }
