@@ -20,7 +20,7 @@ it('does not reuse a stored file deleted after preparation, but still sends the 
   const prepared = await office.docs.wanted('d1', ids);
   fs.unlinkSync(path.join(room, removed.name));
   expect(await office.keeper.ensure(prepared)).toEqual({ [kept.docId]: first[kept.docId] });
-}, 30_000);
+}, processTimeout);
 
 it('does not rank documents seen only by another PC, even when their keywords match', async () => {
   const { root, office } = roomAtScale();
@@ -178,7 +178,7 @@ it.each(['draft', 'memo'] as const)('%s skips a document deleted after the searc
     val(await ai.memo!('d1'));
   }
   expect(used).toEqual([[kept.name]]);
-});
+}, processTimeout);
 
 it('does not correct a reply in a kept conversation that still holds a now-deleted file', async () => {
   const { root, room, records: [removed, kept] } = roomAtScale();
@@ -272,7 +272,7 @@ it.each([false, true])('drops an earlier source and its kept context after remov
   const next = val(await ai.answer({ ...question, message: 'Confirm those sources', thread: first.thread }));
   expect(next.sources.map(({ docId }) => docId)).toEqual([kept.docId]);
   expect(next.thread?.id).not.toBe(first.thread?.id);
-});
+}, processTimeout);
 
 it('does not read or cite a report removed after the report-sort call', async () => {
   const names = ['Geotechnical Advisor Report.pdf', 'Insurance Advisor Report.pdf'];

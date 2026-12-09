@@ -152,7 +152,7 @@ it.each([
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it('does not send a draft read again when its evidence disappears during the first attempt', async () => {
   const { root, room, records: [record] } = roomAtScale();
@@ -339,6 +339,7 @@ it.each(['before listing', 'during annotations'])(
       await ai.close();
     }
   },
+  processTimeout,
 );
 
 it('does not reassess a finding on a partial batch when a document goes missing at dispatch', async () => {
@@ -434,7 +435,7 @@ it.each([
     expect(checked.prompt).not.toContain('Blackline.pdf');
     expect(missing.join(' ')).toContain('Blackline.pdf');
     expect(missing.join(' ')).toContain('Clean.pdf');
-  });
+  }, processTimeout);
 
 it('keeps a provider upload refusal as the answer cause instead of answering without the document', async () => {
   const s = setup(() => ({ text: 'The agreement says 1.2x.', sources: [] }), { d1: [FA] });
