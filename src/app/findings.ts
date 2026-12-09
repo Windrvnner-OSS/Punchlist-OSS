@@ -22,7 +22,7 @@ export function findingAuditText(entry: AuditEntry, finding: Finding | undefined
     if (!scope) return value;
     if (Array.isArray(value)) return value.map((paragraph) =>
       typeof paragraph === 'string' ? textForCitationScope(paragraph, scope) : paragraph);
-    return entry.field === 'body' && typeof value === 'string' ? textForCitationScope(value, scope) : value;
+    return value;
   };
   return {
     ...event,

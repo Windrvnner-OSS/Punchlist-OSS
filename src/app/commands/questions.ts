@@ -259,6 +259,12 @@ function editedDraftResponse(question: Question, text: string, before: string) {
 }
 
 /** A person types or clears a response. Linked finding is marked/unmarked in the same transaction. */
+/** #288: the typed text is the stored response, its plain form, or a spacing-only retyping of a marked one. */
+function keepsStoredResponse(q: Question, text: string, plain: string): boolean {
+  if (q.response === text || plain === text) return true;
+  return plain !== q.response && (sameWords(text, plain) || sameWords(text, q.response));
+}
+
 export const SetResponse = define({
   name: 'SetResponse',
   description: 'Type or clear a question\'s response',
@@ -277,10 +283,7 @@ export const SetResponse = define({
     const text = responseText(input.response);
     const before = loggedResponse(q);
     // Like a Q&A import, spacing-only edits of marked text keep the stored words and their citation positions (#288).
-    if (q.response === text || before === text
-      || (before !== q.response && (sameWords(text, before) || sameWords(text, q.response)))) {
-      return ok({ upserts: [], audit: [], message: 'Response unchanged' });
-    }
+    if (keepsStoredResponse(q, text, before)) return ok({ upserts: [], audit: [], message: 'Response unchanged' });
     const edit = editedDraftResponse(q, text, before);
     if (!edit.ok) return edit;
     const human = { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at };
