@@ -2240,7 +2240,7 @@ export class Store {
     if (signin && !!signin.stale !== stale) this.set({ ...this.state, signin: { ...signin, stale } });
   }
   /** the session again after a sign-in: the models on offer, and the person as the service names them */
-  private async reloadSession(revision = this.latestRevision): Promise<boolean> {
+  private async reloadSession(revision: number | undefined): Promise<boolean> {
     const sess = await settleResult(() => this.services.session.load());
     if (this.state.net.modelWhy !== undefined) {
       if (this.latestRevision !== revision) {

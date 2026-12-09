@@ -99,6 +99,24 @@ it('a real revision change goes stale and shares the session load with the probe
   }
 });
 
+it('a reload scheduled before the sign-in revision was known is superseded when the watch has seen one', async () => {
+  const { store, load, status, real } = setup();
+  status.mockResolvedValueOnce(fail({ kind: 'failed', message: 'Cannot read credential status' }));
+  try {
+    await store.boot();
+    load.mockImplementation(real.load);
+    // the watch saw revision 1 after the reload was scheduled with none: the reload is the old one, not the latest
+    const internals = store as unknown as {
+      latestRevision: number | undefined; reloadSession(revision: number | undefined): Promise<boolean>;
+    };
+    internals.latestRevision = 1;
+    expect(await internals.reloadSession(undefined)).toBe(false);
+    expect(store.get().models).toEqual([]);
+  } finally {
+    await store.quiesce();
+  }
+});
+
 it('an unreadable revision at offline open leaves the first good sign-in look to load the session', async () => {
   const { store, load, status, real } = setup();
   status.mockResolvedValueOnce(fail({ kind: 'failed', message: 'Cannot read credential status' }));
