@@ -45,9 +45,21 @@
         "src/adapters/**",
         "src/cli/**",
         "src/control.ts",
+        "src/app/actions/signIn.ts",
+        "src/backend/keyCheck.ts",
+        "src/backend/signInToken.ts",
         "src/domain/**",
+        "src/host/accountHost.ts",
+        "src/host/chatgptSession.ts",
+        "src/host/chatgptSignIn.ts",
+        "src/host/hostSignIn.ts",
+        "src/host/idToken.ts",
+        "src/host/northSignIn.ts",
+        "src/host/oauth.ts",
+        "src/host/openSystemBrowser.ts",
         "src/ports/**",
-        "tests/domain/errorNotes.test.ts"
+        "tests/domain/errorNotes.test.ts",
+        "tests/host/signInErrors.test.ts"
       ],
       "plugins": [
         "./scripts/grit/keep-the-error.grit"

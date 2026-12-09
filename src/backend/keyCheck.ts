@@ -1,11 +1,19 @@
 import { keyFailureMessage } from '../domain/keyFailure';
-import { fail, ok, type Result } from '../domain/result';
+import { withoutSecrets } from '../domain/errors';
+import { errorChainText, fail, ok, type Result } from '../domain/result';
 import type { SignInToken } from './signInToken';
 
 type KeyProbe = (token: SignInToken) => { checkSignIn?(): Promise<void> };
 
+type KeyCheck = { result: 'ok' | 'refused' | 'unreachable' | 'unchecked'; error?: unknown };
+
 /** Check on a token of its own, so a refusal never touches the key in use. */
 export async function checkKey(key: string, probe?: KeyProbe, waitMs = 20_000) {
+  return (await checkedKey(key, probe, waitMs)).result;
+}
+
+/** The check's result, with the error it met when it could not confirm the key (Decision: No error is thrown away). */
+async function checkedKey(key: string, probe?: KeyProbe, waitMs = 20_000): Promise<KeyCheck> {
   let refused = false;
   const token: SignInToken = {
     async get() {
@@ -19,27 +27,31 @@ export async function checkKey(key: string, probe?: KeyProbe, waitMs = 20_000) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const service = probe?.(token);
-    if (!service?.checkSignIn) return 'ok';
+    if (!service?.checkSignIn) return { result: 'ok' };
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(Object.assign(new Error('No answer'), { code: 'unreachable' })), waitMs);
     });
     await Promise.race([service.checkSignIn(), late]);
-    return refused ? 'refused' : 'ok';
+    return { result: refused ? 'refused' : 'ok' };
   } catch (error) {
-    if (refused || (error as { refusedKey?: boolean } | null)?.refusedKey) return 'refused';
-    return (error as { code?: string } | null)?.code === 'unreachable' ? 'unreachable' : 'unchecked';
+    if (refused || (error as { refusedKey?: boolean } | null)?.refusedKey) return { result: 'refused', error };
+    return { result: (error as { code?: string } | null)?.code === 'unreachable' ? 'unreachable' : 'unchecked', error };
   } finally {
     clearTimeout(timer);
   }
 }
 
 export async function validateKey(key: string, probe?: KeyProbe): Promise<Result<void>> {
-  const result = await checkKey(key, probe);
-  if (result === 'refused') return fail({ kind: 'invalid', message: keyFailureMessage('invalid') });
-  if (result === 'unreachable') return fail({ kind: 'unreachable', message: keyFailureMessage('unreachable') });
+  const { result, error } = await checkedKey(key, probe);
+  // what the service said stays beside the short message, with the key removed in case the service echoed it
+  const said = error === undefined ? {} : { cause: withoutSecrets(errorChainText(error), [key]) };
+  if (result === 'refused') return fail({ kind: 'invalid', message: keyFailureMessage('invalid'), ...said });
+  if (result === 'unreachable') {
+    return fail({ kind: 'unreachable', message: keyFailureMessage('unreachable'), ...said });
+  }
   if (result === 'unchecked') {
     const reason = 'keyUnchecked';
-    return fail({ kind: 'unreachable', reason, message: keyFailureMessage('unreachable', reason) });
+    return fail({ kind: 'unreachable', reason, message: keyFailureMessage('unreachable', reason), ...said });
   }
   return ok(undefined);
 }
