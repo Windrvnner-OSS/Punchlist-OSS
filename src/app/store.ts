@@ -57,7 +57,8 @@ import {
 import { Subscribers } from './storeSeams';
 import { keepReplyInJournal, NOT_YET, ReplyRound, replyKey, type WaitingReply } from './storeReplies';
 import { pendingDealLoad, takeQuestionSnapshot } from './storeDealLoading';
-import { StoreBoot, withModelFailure } from './storeBoot';
+import { StoreBoot } from './storeBoot';
+import { applyOfflineResult, offlineRevision } from './storeOffline';
 import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
@@ -2182,19 +2183,11 @@ export class Store {
    * app
    */
   private loadedRevision: number | undefined;
-  /** Decision: a saved sign-in is already loaded when the host opens offline. */
   private async openedOffline() {
-    const { signin } = this.services;
-    if (!signin) return;
-    const result = await readSignInRevision(signin);
-    if (!result.ok) {
-      noted(result.error.message, 'reading the offline sign-in revision');
-      return;
-    }
-    if (result.value.signedIn) {
-      this.loadedRevision = result.value.revision;
-      this.latestRevision = result.value.revision;
-    }
+    const revision = await offlineRevision(this.services.signin);
+    if (revision === undefined) return;
+    this.loadedRevision = revision;
+    this.latestRevision = revision;
   }
 
   private reloadingSession: Promise<void> | undefined;
@@ -2267,19 +2260,10 @@ export class Store {
   }
 
   private applyOfflineResult(result: Awaited<ReturnType<Services['session']['load']>>): boolean {
-    if (!result.ok) {
-      this.set({ ...this.state, net: withModelFailure(this.state.net, result.error) });
-      return false;
-    }
-    const { modelWhy: _why, modelCause: _cause, ...net } = this.state.net;
-    if (!result.value.models.length) {
-      this.startup.cancelProbe();
-      this.set({ ...this.state, net: { ...net, down: false } });
-      return false;
-    }
-    this.applySession(result.value, net);
-    this.netUp();
-    return true;
+    return applyOfflineResult({
+      get: () => this.state, set: (state) => this.set(state), cancelProbe: () => this.startup.cancelProbe(),
+      applySession: (value, net) => this.applySession(value, net), netUp: () => this.netUp(),
+    }, result);
   }
 
   private applySession({ user, models, defaultModel: sessionDefaultModel }: SessionValue, net = this.state.net) {
