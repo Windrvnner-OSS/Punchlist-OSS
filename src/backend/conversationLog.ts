@@ -21,7 +21,7 @@ import { errorText, failedAs, ok, fail, type Failure, type Result } from '../dom
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
 import { missingCopiedFact } from '../domain/suggestionPair';
 import { suggestionLog, type SuggestionLine } from './conversationLogSuggestions';
-import { appendOwn, healOwn, holdsFailedAppend, readOwn, wholeLines } from './ownFile';
+import { appendLocal, appendOwn, healOwn, wholeLines } from './ownFile';
 import { noted } from '../ports/errorNotes';
 
 interface ConversationLogOptions {
@@ -193,7 +193,7 @@ function messageThreads(conversations: Map<string, Map<string, MessageLine>> | u
 }
 
 type MessageLines = Map<string, Map<string, MessageLine>>;
-type Position = { seq: number; file: number; highestOwn: number };
+type Position = { seq: number; file: number };
 type Payload = { m: KeptMessage } | Pick<SuggestionLine, 's' | 'copy'>;
 
 function takeMessage(conversations: MessageLines, line: MessageLine) {
@@ -205,9 +205,20 @@ function takeMessage(conversations: MessageLines, line: MessageLine) {
   return true;
 }
 
+/** This PC's own segments: those on this PC and those only in the shared folder, so a lost local one is backfilled. */
+function ownNames(o: ConversationLogOptions): string[] {
+  let shared: string[] = [];
+  try {
+    shared = o.shared.list();
+  } catch (error) {
+    noted(error, 'listing the shared conversation files');
+  }
+  return [...new Set([...o.local.list(), ...shared])].sort();
+}
+
 /** Restore this PC's own lines if sync lost them, and find its last segment. */
 function healCopies(o: ConversationLogOptions, position: Position) {
-  for (const name of o.local.list()) {
+  for (const name of ownNames(o)) {
     const match = FILE.exec(name);
     if (match && match[1] === o.installId) {
       healOwn(o.shared, o.local, name);
@@ -218,10 +229,9 @@ function healCopies(o: ConversationLogOptions, position: Position) {
 
 /** The PC copy also holds lines the shared folder may lack. Skip a failed append's partial tail. */
 function readCopies(o: ConversationLogOptions, seen: Map<string, number>, take: (line: Line) => void) {
-  const ownCopy = { size: (name: string) => o.local.size(name), read: (name: string) => readOwn(o.local, name) };
   for (const name of o.local.list()) {
     const match = FILE.exec(name);
-    if (match && match[1] === o.installId) readChanged(ownCopy, seen, name, take);
+    if (match && match[1] === o.installId) readChanged(o.local, seen, name, take);
   }
 }
 
@@ -241,7 +251,6 @@ function readLog(o: ConversationLogOptions, position: Position, watchers: Readon
     if (ids.has(id)) return false;
     ids.add(id);
     if (line.pc === o.installId) {
-      position.highestOwn = Math.max(position.highestOwn, line.seq);
       position.seq = Math.max(position.seq, line.seq);
     }
     if (!samePerson(line.by, heldFor)) return false;
@@ -278,36 +287,56 @@ function readLog(o: ConversationLogOptions, position: Position, watchers: Readon
   return { refresh, poll, take, messages, suggestions, seen, seenLocal };
 }
 
+/** A failed size check after a commit must not turn a saved line into a reported failure (#2071). */
+function rememberSize(folder: Readable, seen: Map<string, number>, name: string): void {
+  try {
+    seen.set(name, folder.size(name));
+  } catch (error) {
+    seen.delete(name);
+    noted(error, `checking the size of ${name}`);
+  }
+}
+
 function logWriter(o: ConversationLogOptions, position: Position, log: ReturnType<typeof readLog>) {
   const clock = o.clock ?? (() => new Date().toISOString());
   const limit = o.segmentBytes ?? 1_000_000;
   const own = () => `talk-${o.installId}-${position.file}.jsonl`;
 
+  function appendLine(line: Line, alreadyRefused?: unknown): unknown {
+    const text = JSON.stringify(line) + '\n';
+    const size = o.local.size(own());
+    if (size > 0 && size + Buffer.byteLength(text) > limit) position.file++;
+    const name = own();
+    let refused: unknown = alreadyRefused;
+    try {
+      // once the folder refused a line, no more tries this save: nothing is glued onto a part line
+      if (alreadyRefused) appendLocal(o.local, name, text);
+      else refused = appendOwn(o.shared, o.local, name, text, 'local-first');
+    } catch (error) {
+      log.seenLocal.delete(name);
+      throw error;
+    }
+    log.take(line);
+    rememberSize(o.local, log.seenLocal, name);
+    if (!refused) rememberSize(o.shared, log.seen, name);
+    return refused;
+  }
+
   return function save(key: string, fresh: () => Payload[]) {
-    const before = position.seq;
+    let refused: unknown;
     try {
       log.refresh();
       const by = o.user();
       const payloads = fresh();
       if (!payloads.length) return ok(undefined);
       const at = clock();
-      const out = payloads.map((payload): Line => ({
-        v: 1, pc: o.installId, seq: ++position.seq, at, by, key, ...payload,
-      }));
-      const text = out.map((line) => JSON.stringify(line)).join('\n') + '\n';
-      const size = o.local.size(own());
-      if (size > 0 && size + Buffer.byteLength(text) > limit) position.file++;
-      // The PC copy is kept even when the shared folder refuses the write.
-      const name = own();
-      const refused = appendOwn(o.shared, o.local, name, text, true);
-      for (const line of out) log.take(line);
-      log.seenLocal.set(name, o.local.size(name));
-      if (refused) return { ...notShared(refused), keptLocally: true as const };
-      log.seen.set(name, o.shared.size(name));
-      return ok(undefined);
+      for (const payload of payloads) {
+        const line = { v: 1, pc: o.installId, seq: position.seq + 1, at, by, key, ...payload } as Line;
+        refused = appendLine(line, refused);
+      }
+      return refused ? { ...notShared(refused), keptLocally: true as const } : ok(undefined);
     } catch (error) {
-      // Reuse numbers unless a failed tail still holds them, and never go below numbers already read (#126, #759).
-      if (!holdsFailedAppend(o.local, own())) position.seq = Math.max(before, position.highestOwn);
+      if (refused) noted(refused, 'sharing a conversation line before a local failure');
       return fail(copyNotWritten(error));
     }
   };
@@ -315,7 +344,7 @@ function logWriter(o: ConversationLogOptions, position: Position, log: ReturnTyp
 
 export function conversationLog(o: ConversationLogOptions): Required<ConversationStore> & { close(): void } {
   const watchers = new Set<() => void>();
-  const position = { seq: -1, file: 0, highestOwn: -1 };
+  const position = { seq: -1, file: 0 };
   const log = readLog(o, position, watchers);
   const save = logWriter(o, position, log);
 

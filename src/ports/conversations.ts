@@ -47,7 +47,7 @@ export interface ConversationStore {
   load(): Promise<Result<Record<string, KeptMessage[]>>>;
   /**
    * Keep new or changed messages. The synced folder leaves out any still waiting.
-   * A shared-folder refusal carries `keptLocally` when the PC copy committed.
+   * A shared-folder refusal carries `keptLocally` when every line committed in the PC copy.
    */
   save(key: string, messages: KeptMessage[]): Promise<Result<void> & { keptLocally?: true }>;
   /** Keep one suggestion fact. Recovery copies only missing facts and returns the current pair if skipped. */
