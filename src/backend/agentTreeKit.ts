@@ -6,9 +6,8 @@
  */
 import type { DocRecord } from './documents';
 import type { DealDoc } from './agentKit';
-import { roomPath } from './roomPath';
-import { automaticFamilies } from './families';
-import { applyFamilyLinks, type LinkRead } from './familyLinks';
+import type { LinkRead } from './familyLinks';
+import { searchMemo } from './searchMemo';
 import { visibleFamily } from './familyClues';
 import { withFamilies, type DocLine } from './agentTree';
 
@@ -58,7 +57,7 @@ function familyDescriptions(docsById: ReadonlyMap<string, DocLine>, queue: (docI
   };
 }
 
-export function treeKit(input: TreeKitInput): TreeKit {
+export function treeKit(input: TreeKitInput, search = searchMemo()): TreeKit {
   const hidden = hiddenIds(input);
   const open = input.records.filter((r) => !hidden.has(r.docId));
   const listed = open.map((r) => ({
@@ -67,11 +66,8 @@ export function treeKit(input: TreeKitInput): TreeKit {
     ...(r.summary !== undefined ? { summary: r.summary } : {}),
     ...(r.words ? { words: r.words } : {}),
   }));
-  const drafts = [
-    ...input.records.map((rec) => ({ docId: rec.docId, path: roomPath(rec) })),
-    ...(input.gone ?? []).map((rec) => ({ docId: rec.docId, path: roomPath(rec), gone: true })),
-  ];
-  const { families, problems } = applyFamilyLinks(automaticFamilies(drafts), drafts, input.links ?? []);
+  const { dealId, records, links = [], gone = [] } = input;
+  const { families, problems } = search.groupedFamilies(dealId, records, links, gone);
   const visible = families.map((family) => visibleFamily(family, hidden))
     .filter((family) => family.drafts.length > 1 && family.drafts.some((draft) => !draft.gone));
   const everythingOpen = new Set(open.map((r) => r.docId));

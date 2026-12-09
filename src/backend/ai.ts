@@ -125,7 +125,9 @@ import {
 } from './quoteCheck';
 import type { Family } from './families';
 import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder } from './roomPath';
-import { describedWords, kindLinks, rememberDeal, sameKindLinks, searchMemo } from './searchMemo';
+import {
+  cleanRecordsMemo, describedWords, hasMainSource, kindLinks, rememberDeal, sameKindLinks, searchMemo, withCleanRecords,
+} from './searchMemo';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
 import {
@@ -1682,7 +1684,7 @@ export function nodeAi(o: AiOptions) {
     dealId: string, all: DocRecord[], order: DocRecord[], context = searchRoom(dealId, all),
   ): DocRecord[] {
     const { snapshot, records, links } = context;
-    const found = search.get(dealId).drafts(snapshot, records, links ?? []);
+    const found = search.groupedFamilies(dealId, records, links ?? [], [], snapshot).families;
     return keepFamiliesTogether(found, order);
   }
 
@@ -1700,6 +1702,7 @@ export function nodeAi(o: AiOptions) {
     against: Map<string, Against>;
     secondary: Set<string>;
     candidates: Map<string, Family[]>;
+    cleanRecords: ReturnType<typeof cleanRecordsMemo>;
   }
   const kinds = new Map<string, Kinds>();
   /** Blackline provenance uses the same document snapshot as draft grouping. */
@@ -1710,36 +1713,18 @@ export function nodeAi(o: AiOptions) {
     const pairs = cleanDrafts(records, links ?? [], candidates);
     const against = againstOf(records, pairs, links ?? []);
     const secondary = new Set([...against].filter(([, relation]) => relation !== 'own').map(([id]) => id));
-    const current = { snapshot, links: kindLinks(links ?? []), pairs, against, secondary, candidates };
+    const current = {
+      snapshot, links: kindLinks(links ?? []), pairs, against, secondary, candidates,
+      cleanRecords: cleanRecordsMemo(pairs),
+    };
     return links === null ? current : rememberDeal(kinds, dealId, current);
   }
-  /** whether a source cited from these documents is one of this deal's own, which may be a main source */
-  const mainIn = (sent: Sent[], x: Source) => { const sec = new Map<string, Set<string>>(); const of = (d: string) => sec.get(d) ?? (sec.set(d, kindsOf(d).secondary), sec.get(d)!); return sent.some((s) => s.rec.docId === x.docId && (!x.dealId || x.dealId === s.dealId) && !of(s.dealId).has(x.docId)); };
-  /**
-   * each blackline of a deal, by id, with its clean draft's record, worked out once for a whole list: pairing each of
-   * many documents on its own would look the deal's blacklines up again for every one of them
-   */
+  const mainIn = (sent: Sent[], source: Source) => hasMainSource(sent, source, (dealId) => kindsOf(dealId).secondary);
   function cleanDraftsOf(dealId: string): Map<string, DocRecord> {
-    const all = new Map(o.docs.records(dealId).map((r) => [r.docId, r]));
-    const out = new Map<string, DocRecord>();
-    for (const [id, c] of cleanOf(dealId)) {
-      const clean = c ? all.get(c) : undefined;
-      if (clean) out.set(id, clean);
-    }
-    return out;
+    const room = searchRoom(dealId);
+    return kindsForRoom(dealId, room).cleanRecords(room.records);
   }
-  /** these documents, each blackline's clean draft put just before it when it is not there already */
-  function withClean(dealId: string, recs: DocRecord[]): DocRecord[] {
-    const cleans = cleanDraftsOf(dealId);
-    if (!cleans.size) return recs;
-    const out: DocRecord[] = [];
-    for (const r of recs) {
-      const clean = cleans.get(r.docId);
-      if (clean && !recs.includes(clean) && !out.includes(clean)) out.push(clean);
-      out.push(r);
-    }
-    return out;
-  }
+  const withClean = (dealId: string, records: DocRecord[]) => withCleanRecords(records, cleanDraftsOf(dealId));
   function byScoreAndPath(left: { n: number; at: string }, right: { n: number; at: string }): number {
     return right.n - left.n || (left.at < right.at ? -1 : left.at > right.at ? 1 : 0);
   }
@@ -2073,13 +2058,14 @@ export function nodeAi(o: AiOptions) {
     ranking: searchRanking,
     tree: (dealId) => {
       const gone = o.docs.goneRecords?.(dealId) ?? [];
+      const room = searchRoom(dealId);
       return treeKit({
-        dealId, records: sightedRecords(o.docs, dealId), gone, shut: shutOf(dealId, gone),
-        clean: cleanOf(dealId), where: whereIn(dealId),
+        dealId, records: sightedRecords(o.docs, dealId, room.records), gone, shut: shutOf(dealId, gone),
+        clean: kindsForRoom(dealId, room).pairs, where: whereIn(dealId),
         attachedRoom: o.docs.attachedRoom(dealId),
-        describe: (ids) => describeSoon(dealId, ids), links: linkReads(dealId) ?? [],
+        describe: (ids) => describeSoon(dealId, ids), links: room.links ?? [],
         rank: (not, query) => ranked(dealId, query, not, true).list,
-      });
+      }, search);
     },
     readPage: (deals, model, ask, docs) =>
       readSearchPage({ left: o.searchCalls ?? control.limits.searchCalls }, deals, model, ask, docs),

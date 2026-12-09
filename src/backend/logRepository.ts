@@ -1026,7 +1026,8 @@ export class LogRepository implements Repository {
   /** A deal's indexed records, or null if its files cannot be read. */
   peekAll(kind: Exclude<RecordKind, 'op'>, dealId: string): Loaded[] | null {
     if (!this.readScope(this.scopeName(dealId))) return null;
-    const ids = this.view.index(dealId).filter((entry) => entry.kind === kind).map((entry) => entry.id);
+    const ids = kind === 'familyLink' ? this.view.familyLinkIds(dealId)
+      : this.view.index(dealId).filter((entry) => entry.kind === kind).map((entry) => entry.id);
     return this.loadedRecords(kind, ids);
   }
 
