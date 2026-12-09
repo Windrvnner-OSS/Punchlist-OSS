@@ -729,7 +729,6 @@ decisions. Beyond it, these rules apply:
   the files of hosts that are gone are deleted oldest first past `debug.hostLogBytes`.
 - Decision: a launcher ends a stuck host only while the host's pid still has the start time the host recorded for
   itself; a pid given to another process since is never signalled.
-- Decision: the host's drain finishes replies in flight before the runtime closes, whatever started the shutdown.
 - Decision: a failure is a stop's only when the connector or wait that saw the stop end its call marks it. A real
   outage or provider failure that lands as the stop fires is kept and logged (#2009).
 - Decision: `keep text <target> <text>` saves unsent text on this PC, `texts [target]` reads it in full with whether its

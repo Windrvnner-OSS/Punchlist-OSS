@@ -209,7 +209,7 @@ function liveMarks(folder: string, alive: (pid: number) => boolean): StartMark[]
   try {
     names = readdirSync(folder).filter((name) => name.startsWith(STARTING_PREFIX) && name.endsWith('.json'));
   } catch (error) {
-    noted(error, 'a folder with no start marks');
+    noted(error, 'start marks that cannot be listed');
     return [];
   }
   return names.flatMap((name) => {
