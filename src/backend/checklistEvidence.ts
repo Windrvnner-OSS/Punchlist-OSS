@@ -1,8 +1,9 @@
 // #417: A later checklist batch can cite only the earlier sources shown for that item.
+import type { ChecklistItem } from './ai';
 import type { Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { readJson } from './lenient';
-import { checklistPlaces, type Seen, weakOne } from './ownReads';
+import { checklistPlaces, type LookDocuments, type Seen, weakOne } from './ownReads';
 import { overlongText } from './overlongText';
 import { docsUnusable, idsNotGiven, unknownValuesReason, unsentCitations } from './recordIds';
 
@@ -67,4 +68,43 @@ export function checklistRejections<T extends Map<string, Seen>>(out: T, items: 
     if (rejected?.has(id)) out.set(id, { ...weakOne, unshownCitation: true });
   }
   return out;
+}
+
+/** #1553: A peer's candidate list is reused as a whole, or the item is searched again on this PC. */
+export function checklistCandidateRecords(
+  look: LookDocuments | undefined, baseline: string[], recorded: boolean, resolve: (ids: string[]) => DocRecord[],
+): DocRecord[] {
+  if (!look?.docs) return recorded ? resolve(baseline) : [];
+  const records = resolve(look.docs);
+  const ids = new Set(records.map(({ docId }) => docId));
+  return look.docs.every((id) => ids.has(id)) ? records : [];
+}
+
+export function keepChecklistRecords(
+  own: Map<string, DocRecord[]>, item: Item, docs: DocRecord[], named: boolean, held: boolean,
+): void {
+  if (docs.length || named || held) own.set(item.id, docs);
+}
+
+export type CandidateCompanions = { items: ChecklistItem[]; records: Map<string, DocRecord[]> };
+
+/** Share a call only on the same inputs. A held required read does not consume an optional look. */
+export function withChecklistCompanions(items: ChecklistItem[], docs: DocRecord[], extra?: CandidateCompanions) {
+  if (!extra) return items;
+  const ids = new Set(docs.map(({ docId }) => docId));
+  return extra.items.filter((item) => {
+    if (items.includes(item)) return true;
+    const candidates = extra.records.get(item.id);
+    return candidates?.length === ids.size && candidates.every(({ docId }) => ids.has(docId));
+  });
+}
+
+
+export function rememberChecklistSources(track: boolean, earlier: Map<string, Sent>, sent: Sent[] = []) {
+  if (!track) return;
+  for (const doc of sent) earlier.set(doc.rec.docId, doc);
+}
+
+export function itemsWithChecklistEvidence(items: ChecklistItem[], records: ReadonlyMap<string, DocRecord[]>) {
+  return items.filter(({ id }) => records.has(id));
 }

@@ -5,10 +5,11 @@ import type { ChecklistItem } from './ai';
 import type { DocRecord } from './documents';
 import { CUT_BEFORE_IT, CUT_ON_IT, type ChangeShare } from './limits';
 import type { PieceFacts, RoundState } from './rounds';
-import type { PartReply, PartsDone } from './parts';
+import { inParts, type PartReply, type PartsDone } from './parts';
+import { SERVICE } from '../control';
 import { chained, expected } from '../domain/errors';
-import { causeOf } from './aiFailure';
-import { leadingEvidenceHalf } from './comparisonEvidence';
+import { causeOf, unreachable } from './aiFailure';
+import { firstEvidenceBatch, leadingEvidenceHalf } from './comparisonEvidence';
 import { isCutOff, isTooLong } from './limits';
 import { reassessmentBatches } from './reassessReads';
 import type { ConfirmPresent, MissingSource } from './presentSources';
@@ -33,7 +34,7 @@ export function checklistPlaces(reply: Seen | undefined): Source[] {
 /** #417: The latest conclusion decides, but a failed batch cannot settle the item. */
 export function combineOwnLooks(previous: Seen | undefined, reply: Seen): Seen {
   if (previous?.kind === 'weak') return previous;
-  // An unshown citation supplies no contrary evidence. Real failed reads still block settlement (#417).
+  // An unshown citation cannot overturn a supported problem, but a partial pass cannot clear the item (#417).
   if (previous?.kind === 'finding' && reply.kind === 'weak' && reply.unshownCitation) return previous;
   if (previous?.kind === 'ok' && reply.kind === 'ok') {
     return { kind: 'ok', where: [...previous.where, ...reply.where] };
@@ -112,10 +113,17 @@ export function finishChecklistRows(out: NonNullable<Checked>, items: ChecklistI
   return out;
 }
 
-export function finishHandfuls(items: ChecklistItem[], out: Map<string, Seen>, open: Map<string, Seen>) {
+export function finishHandfuls(
+  items: ChecklistItem[], out: Map<string, Seen>, open: Map<string, Seen>, omitted = 0, total = 0,
+) {
+  const refused: Seen = {
+    ...weakOne, last: true, reason: `A document it was to be checked against was too long to send to ${SERVICE}.`,
+  };
   for (const { id } of items) {
     const reply = open.get(id);
-    if (reply && !out.has(id)) out.set(id, reply);
+    if (out.has(id)) continue;
+    if (omitted && (reply || omitted === total)) out.set(id, refused);
+    else if (reply) out.set(id, reply);
   }
   return out;
 }
@@ -213,7 +221,7 @@ export function collectOwnBatch(
 export async function readOwnChain(
   items: ChecklistItem[], own: Map<string, DocRecord[]>, width: number, clean: Map<string, DocRecord>,
   readFor: Map<string, Set<string>>,
-  sendable: (docs: DocRecord[]) => Promise<DocRecord[]>, read: OwnReader,
+  sendable: (docs: DocRecord[]) => Promise<DocRecord[]>, read: OwnReader, explicit = true,
 ) {
   const sent = new Map(items.map(({ id }) => [id, new Set<string>()]));
   const seen = new Map<string, Seen>();
@@ -221,6 +229,7 @@ export async function readOwnChain(
     const docs = await sendable(batch.docs);
     for (const { id } of batch.items) readFor.delete(id);
     await readOwnParts({ items: batch.items, docs }, read, readFor, seen, sent);
+    if (!explicit) continue;
     for (const { id } of batch.items) {
       const missing = batch.docs.filter((doc) => !sent.get(id)?.has(doc.docId));
       if (!missing.length) continue;
@@ -283,6 +292,15 @@ function docsFromLook(look: NonNullable<PieceFacts['look']>, round: RoundState, 
 
 export type LookDocuments = { docs?: string[]; held?: true };
 
+/** #1553: An earlier pass is a baseline, but a first-pass or peer-look list is not itself required. */
+export function usesChecklistBaseline(
+  baseline: string[], look: LookDocuments | undefined, recorded: boolean, width: number, round?: RoundState,
+) {
+  if (round?.def.kind === 'first' || !baseline.length) return false;
+  if (!look?.docs) return recorded || !!look?.held || (!!look && baseline.length > width);
+  return baseline.length > width || look.docs.every((id) => baseline.includes(id));
+}
+
 /** Documents from the fast look and named arrivals held for Standard (#1162, #1553, #464). */
 export function citedByLooks(on: ChecklistItem[], facts: Map<string, PieceFacts>, round: RoundState) {
   const out = new Map<string, LookDocuments>();
@@ -304,14 +322,14 @@ export function citedByLooks(on: ChecklistItem[], facts: Map<string, PieceFacts>
 export function ownEvidenceRounds(
   width: number, sendable: (docs: DocRecord[], unsent: string[]) => Promise<DocRecord[]>,
 ) {
-  return async (items: ChecklistItem[], own: Map<string, DocRecord[]>) => {
+  return async (items: ChecklistItem[], own: Map<string, DocRecord[]>, explicit = true) => {
     const rounds: (OwnGroup & { chosen: DocRecord[]; unsent: string[] })[] = [];
     const lost: [ChecklistItem, string[]][] = [];
     for (const r of packOwn(items, own, width)) {
       const round = await loadOwnEvidence(r, sendable);
       const gone = new Set(round.unsent);
       // A closed folder holds back only the items that depended on it.
-      if (!gone.size) {
+      if (!explicit || !gone.size) {
         rounds.push(round);
         continue;
       }
@@ -376,31 +394,83 @@ export async function recheckOwnEvidence(
   return seen;
 }
 
-/** A pooled checklist call never breaks up a paired comparison to fit a provider refusal. */
-export function readHandfulPart(
-  docs: DocRecord[], clean: Map<string, DocRecord>, size: { docs: number },
-  check: (items: ChecklistItem[], docs: DocRecord[]) => Promise<Checked>,
-  remember: (items: ChecklistItem[], seen: NonNullable<Checked>) => void,
+type HandfulRoom = { docs: number; items: number; stuck: number; whole?: boolean };
+type ReadHandful = (items: ChecklistItem[], docs: DocRecord[]) => Promise<Checked>;
+type RememberHandful = (items: ChecklistItem[], seen: NonNullable<Checked>) => void;
+
+function readHandfulPart(
+  batch: { docs: DocRecord[] }, clean: Map<string, DocRecord>, size: HandfulRoom,
+  check: ReadHandful, remember: RememberHandful,
 ) {
-  let using = docs;
   return async (items: ChecklistItem[]): Promise<PartReply<Seen>> => {
     for (;;) {
       try {
-        const seen = await check(items, using);
-        return collectHandfulPart(items, seen, remember);
+        return collectHandfulPart(items, await check(items, batch.docs), remember);
       } catch (error) {
         if (!isTooLong(error)) throw error;
-        const half = leadingEvidenceHalf(using, clean);
+        const half = leadingEvidenceHalf(batch.docs, clean);
         if (!half.length) {
-          const names = using.map(({ name }) => name).join(', ');
+          const names = batch.docs.map(({ name }) => name).join(', ');
           throw Object.assign(chained(`${names}: too long to send`, error), { code: 'doctoolong' });
         }
         expected(error, 'toolong');
-        using = half;
-        size.docs = using.length;
+        batch.docs = half;
+        size.docs = half.length;
       }
     }
   };
+}
+
+type HandfulRead = {
+  room: HandfulRoom;
+  clean: Map<string, DocRecord>;
+  check: ReadHandful;
+  remember: RememberHandful;
+  sizeOf: (items: ChecklistItem[]) => number;
+  isolate: (items: ChecklistItem[]) => Promise<Map<string, Seen | undefined>>;
+  explicit: boolean;
+  refused: Set<string>;
+  keepRefusal: (error: unknown) => void;
+};
+
+async function readChecklistPart(
+  todo: ChecklistItem[], batch: { docs: DocRecord[] }, read: HandfulRead,
+  out: Map<string, Seen>, open: Map<string, Extract<Seen, { kind: 'none' }>>,
+) {
+  const { room, clean, check, remember, sizeOf, isolate } = read;
+  const size = sizeOf(todo);
+  const done = await inParts(todo, size, readHandfulPart(batch, clean, room, check, remember), room);
+  if (unreachable(done.stopped)) throw done.stopped;
+  const alone = (done.stopped as { code?: string } | undefined)?.code === 'doctoolong';
+  if (done.size < size && !alone) room.items = done.size;
+  const next = collectHandfulReplies(todo, done, await isolate(todo), out, open);
+  return { done, alone, next };
+}
+
+/** Optional candidates can be left out. Required evidence is continued by the carried chain instead. */
+export async function readChecklistHandfuls(items: ChecklistItem[], docs: DocRecord[], read: HandfulRead) {
+  const { room, clean, explicit, refused, keepRefusal } = read;
+  const out = new Map<string, Seen>();
+  const open = new Map<string, Extract<Seen, { kind: 'none' }>>();
+  let todo = items;
+  let rest = explicit ? docs : docs.filter(({ docId }) => !refused.has(docId));
+  while (todo.length && rest.length) {
+    const batch = { docs: firstEvidenceBatch(rest, clean, room.docs)?.recs.map(({ rec }) => rec) ?? [] };
+    const { done, alone, next } = await readChecklistPart(todo, batch, read, out, open);
+    if (alone) {
+      keepRefusal(done.stopped);
+      if (explicit) return finishStoppedHandfuls(todo, done, true, out, open);
+      for (const { docId } of batch.docs) refused.add(docId);
+      room.docs = Infinity;
+      rest = docs.filter(({ docId }) => !refused.has(docId));
+      todo = [...next, ...done.left.map((index) => todo[index])];
+      continue;
+    }
+    if (explicit || done.stopped !== undefined) return finishStoppedHandfuls(todo, done, false, out, open);
+    rest = rest.filter((doc) => !batch.docs.includes(doc));
+    todo = next;
+  }
+  return finishHandfuls(items, out, open, docs.filter(({ docId }) => refused.has(docId)).length, docs.length);
 }
 
 function collectHandfulPart(
@@ -413,7 +483,7 @@ function collectHandfulPart(
   return { got, ...(cut ? { cut } : {}) };
 }
 
-export function finishStoppedHandfuls(
+function finishStoppedHandfuls(
   items: ChecklistItem[], done: PartsDone<Seen>, alone: boolean, out: Map<string, Seen>, open: Map<string, Seen>,
 ) {
   if (alone) {
