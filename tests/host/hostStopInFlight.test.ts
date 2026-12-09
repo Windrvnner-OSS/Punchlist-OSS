@@ -6,7 +6,7 @@
 import { stopCut } from '../../src/backend/stopCut';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { z } from 'zod';
 import { defineAction } from '../../src/app/action';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -21,7 +21,7 @@ import { ok, resultValue } from '../../src/domain/result';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { standInConverter } from '../backend/docsKit';
-import { fixture, processTimeout } from './hostLifecycleHarness';
+import { deferred, fixture, processTimeout } from './hostLifecycleHarness';
 
 const FILES = 150;
 const HELD_AT = 40;
@@ -39,10 +39,11 @@ function untilStop(): Promise<never> {
 /** The stand-in converter, held on its `HELD_AT`th file until the test lets it go. */
 function heldConverter() {
   const { calls, convert } = standInConverter();
-  const gate = { reached: false, release: () => {} };
+  const reached = deferred<void>();
+  const gate = { reached: reached.promise, release: () => {} };
   const held = Object.assign(async (...args: Parameters<Converter>) => {
     if (calls.length + 1 === HELD_AT) {
-      gate.reached = true;
+      reached.resolve();
       await new Promise<void>((done) => { gate.release = done; });
     }
     return convert(...args);
@@ -67,9 +68,9 @@ it('stop host completes with an index run, a draft and a stoppable request in fl
     fs.writeFileSync(path.join(vdr, `Doc ${String(i).padStart(3, '0')}.doc`), `text ${i}`);
   }
   const held = heldConverter();
-  const drafts = { calls: 0 };
+  const drafted = deferred<void>();
   const service = new StandInService(() => {
-    drafts.calls++;
+    drafted.resolve();
     return untilStop();
   }, 'Test user');
   const base = setup.backendOptions.getMockImplementation()!;
@@ -81,11 +82,11 @@ it('stop host completes with an index run, a draft and a stoppable request in fl
   const folder = { path: vdr, label: 'Data room', files: FILES, size: '1 MB' };
   resultValue(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [folder], indexHere: true }));
   const dealId = Object.values(store.get().deals)[0].id;
-  await vi.waitFor(() => expect(held.gate.reached).toBe(true), { timeout: processTimeout });
+  await held.gate.reached;
   resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Which conditions remain?' }));
   const questionId = Object.keys(store.get().questions)[0];
   resultValue(await store.dispatch(RequestDraft, { dealId, questionId }));
-  await vi.waitFor(() => expect(drafts.calls).toBeGreaterThan(0), { timeout: processTimeout });
+  await drafted.promise;
   const caller = new AbortController();
   const waiting = host.accept((runtime) => Waiting.run(runtime.store, {}, 'hosted'), caller.signal);
   const closing = host.close();

@@ -4,7 +4,7 @@
 // `stop host` still ends them, also on a folder whose backend is still opening.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { z } from 'zod';
 import { defineAction } from '../../src/app/action';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -22,9 +22,11 @@ import { deferred, fixture, processTimeout } from './hostLifecycleHarness';
 /** A wait that ends with its gate, or with the stop it runs under; says which stops it saw. */
 function heldWork() {
   const gate = deferred<void>();
+  const started = deferred<void>();
   const seen = { started: false, stopped: false };
   const run = async () => {
     seen.started = true;
+    started.resolve();
     const stop = currentStopSignal();
     await new Promise<void>((done, refuse) => {
       const end = () => {
@@ -36,7 +38,7 @@ function heldWork() {
       void gate.promise.then(() => done());
     });
   };
-  return { gate, seen, run };
+  return { gate, started: started.promise, seen, run };
 }
 
 function waitingAction(work: ReturnType<typeof heldWork>) {
@@ -64,8 +66,10 @@ async function hostWithDraft() {
   setup.backendOptions.mockImplementation((sharedPath: string) => ({ ...base(sharedPath), service, convert }));
   const backends: Backend[] = [];
   const opening = { hold: undefined as Promise<void> | undefined };
+  const secondOpened = deferred<void>();
   const storeServices = (backend: Backend) => {
     backends.push(backend);
+    if (backends.length === 2) secondOpened.resolve();
     const services = hostServices(backend);
     const boot = backend.repo.list.bind(backend.repo);
     // a test may hold the opening of a later folder's Store while the host stops
@@ -80,7 +84,7 @@ async function hostWithDraft() {
   const vdr = path.join(setup.home, 'vdr');
   mkdirSync(vdr);
   writeFileSync(path.join(vdr, 'Credit Agreement.doc'), 'conditions precedent');
-  return { host, other, draft, backends, opening, vdr };
+  return { host, other, draft, backends, opening, secondOpened: secondOpened.promise, vdr };
 }
 
 async function heldDraft({ host, draft, vdr }: Awaited<ReturnType<typeof hostWithDraft>>) {
@@ -91,8 +95,8 @@ async function heldDraft({ host, draft, vdr }: Awaited<ReturnType<typeof hostWit
   resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Which conditions remain?' }));
   const questionId = Object.keys(store.get().questions)[0];
   resultValue(await store.dispatch(RequestDraft, { dealId, questionId }));
-  // the draft starts after real-disk work (the deal, the index), which a slow disk stretches past vitest's 1 s default
-  await vi.waitFor(() => expect(draft.seen.started).toBe(true), { timeout: processTimeout });
+  // the draft starts after real-disk work (the deal, the index): wait for the start; the test deadline bounds it
+  await draft.started;
   return { store, questionId };
 }
 
@@ -103,7 +107,7 @@ it('a folder switch lets a request in flight and a started draft finish, unstopp
   const request = heldWork();
   const caller = new AbortController();
   const waiting = host.accept((runtime) => waitingAction(request).run(runtime.store, {}, 'hosted'), caller.signal);
-  await vi.waitFor(() => expect(request.seen.started).toBe(true), { timeout: processTimeout });
+  await request.started;
   const switching = host.changeFolder(other);
   await new Promise((done) => setTimeout(done, 50));
   expect(request.seen.stopped).toBe(false);
@@ -123,18 +127,18 @@ it('stop host still ends a request in flight and a started draft', async () => {
   const request = heldWork();
   const waiting = host.accept((runtime) => waitingAction(request).run(runtime.store, {}, 'hosted'),
     new AbortController().signal);
-  await vi.waitFor(() => expect(request.seen.started).toBe(true), { timeout: processTimeout });
+  await request.started;
   await host.close();
   expect(await waiting).toMatchObject({ ok: false, error: { message: HOST_STOPPING } });
   expect(draft.seen.stopped).toBe(true);
 }, processTimeout);
 
 it('stop host stops the backend of a folder still opening in a switch', async () => {
-  const { host, other, backends, opening } = await hostWithDraft();
+  const { host, other, backends, opening, secondOpened } = await hostWithDraft();
   const hold = deferred<void>();
   opening.hold = hold.promise;
   const switching = host.changeFolder(other);
-  await vi.waitFor(() => expect(backends).toHaveLength(2), { timeout: processTimeout });
+  await secondOpened;
   host.stop();
   expect(backends[1].stopping.aborted).toBe(true);
   hold.resolve();

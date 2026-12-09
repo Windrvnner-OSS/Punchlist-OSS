@@ -111,6 +111,9 @@ export interface Options {
   descriptions?: readonly EntryDescription[];
   positionals?: Readonly<Record<string, readonly string[]>>;
   tty?: boolean;
+  /** Override which output is a terminal: by default `tty` makes stderr one and stdout not. */
+  stderrTty?: boolean;
+  stdoutTty?: boolean;
   stdin?: string;
   reply?: (request: CatalogRequest) => Result<ActionOutcome> | Promise<Result<ActionOutcome>> | undefined;
   confirm?: (receipt: string, answer: ConfirmationAnswer) => Result<ActionOutcome> | Promise<Result<ActionOutcome>>;
@@ -124,8 +127,10 @@ export function setup(options: Options = {}) {
   if (options.stdin !== undefined) stdin.end(options.stdin);
   const out: string[] = [];
   const err: string[] = [];
-  const stdout = new PassThrough().on('data', (chunk) => out.push(String(chunk)));
-  const stderr = new PassThrough().on('data', (chunk) => err.push(String(chunk)));
+  const stdout = Object.assign(new PassThrough(), { isTTY: options.stdoutTty ?? false });
+  const stderr = Object.assign(new PassThrough(), { isTTY: options.stderrTty ?? options.tty ?? false });
+  stdout.on('data', (chunk) => out.push(String(chunk)));
+  stderr.on('data', (chunk) => err.push(String(chunk)));
   const client: CatalogClient = {
     async dispatch(request) {
       calls.push(request);

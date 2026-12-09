@@ -7,6 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import type { Converter } from '../../src/backend/convert';
 import { folder, made, pc, put, standInConverter, tmp, val } from './docsKit';
+import { realDiskWait, waitedTestTimeout } from './waits';
 
 afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const FILES = 200;
@@ -34,7 +35,7 @@ it(`a stopping host ends an index run of ${FILES} files at a file boundary and k
   const held = heldConverter();
   const first = pc(root, 'office', undefined, { convert: held.convert, stopping: stopping.signal });
   val(await first.docs.index('d1', [folder(vdr)]));
-  await vi.waitFor(() => expect(held.gate.reached).toBe(true));
+  await vi.waitFor(() => expect(held.gate.reached).toBe(true), realDiskWait);
   stopping.abort(new Error('The host is stopping'));
   held.gate.release();
   await first.docs.drainIndexing();
@@ -53,7 +54,7 @@ it(`a stopping host ends an index run of ${FILES} files at a file boundary and k
   await next.docs.drainIndexing();
   expect(next.converted).toHaveLength(FILES - HELD_AT);
   expect(val(await next.docs.poll('d1'))).toMatchObject({ done: true });
-}, 60_000);
+}, waitedTestTimeout);
 
 // LibreOffice conversions are time-bounded and not stoppable: the stop does not cut the conversion running, but every
 // call a stopped command makes returns at once and never waits for it (#2009).
@@ -65,7 +66,7 @@ it('a stop returns the reads and starts of a command while a conversion is still
   const held = heldConverter();
   const first = pc(root, 'office', undefined, { convert: held.convert, stopping: stopping.signal });
   val(await first.docs.index('d1', [folder(vdr)]));
-  await vi.waitFor(() => expect(held.gate.reached).toBe(true));
+  await vi.waitFor(() => expect(held.gate.reached).toBe(true), realDiskWait);
   stopping.abort(new Error('The host is stopping'));
   const never = Symbol('waited');
   const within = (work: Promise<unknown>) => Promise.race([work, new Promise((r) => setTimeout(() => r(never), 1000))]);
@@ -76,4 +77,4 @@ it('a stop returns the reads and starts of a command while a conversion is still
   held.gate.release();
   await first.docs.drainIndexing();
   expect(held.calls).toHaveLength(HELD_AT);
-}, 60_000);
+}, waitedTestTimeout);

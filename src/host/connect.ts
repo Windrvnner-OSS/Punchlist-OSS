@@ -5,7 +5,7 @@ import { opendir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { control } from '../control';
-import { fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
+import { errorChainText, fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
 import type { ConfirmationAnswer } from '../app/actionConfirmation';
 import type { CatalogDescription } from '../app/catalog';
 import type { CatalogRequest, ActionOutcome } from '../app/dispatchCatalog';
@@ -173,7 +173,7 @@ async function probe(
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT' || code === 'ECONNREFUSED') return null;
-    return unavailable('The host endpoint could not be accessed.');
+    return unavailable(`The host endpoint could not be accessed: ${errorChainText(error)}`);
   }
 
   const closed = new Promise<void>((resolve) => { peer.once('close', resolve); });
@@ -195,7 +195,8 @@ async function probe(
     peer.destroy();
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'EOF' || code === 'ECONNRESET' || code === 'EPIPE' || code === 'ETIMEDOUT') return busy();
-    return unavailable('The host did not provide a compatible hello.');
+    // The host's own words say why the hello was refused (Decision: No error is thrown away).
+    return unavailable(`The host did not provide a compatible hello: ${errorChainText(error)}`);
   }
 }
 
@@ -275,9 +276,9 @@ async function launch(
     }
     try {
       validateHello(message, local);
-    } catch {
+    } catch (error) {
       await stopIncompatibleChild(child);
-      return unavailable('The started host did not provide a compatible hello.');
+      return unavailable(`The started host did not provide a compatible hello: ${errorChainText(error)}`);
     }
     const connected = await probe(endpoint, install, local.installId, { onSignInWait });
     return connected ?? unavailable('The started host is no longer available.');

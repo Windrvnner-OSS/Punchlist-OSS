@@ -23,6 +23,7 @@ import { fixedCells } from './xlsxEdit';
 import { isRefusal, refusal } from './refusal';
 import { mergeKept, type KeptAsk, type KeptTable } from '../domain/keptMerge';
 import { keptLogColumns, logLayoutChanged, resolveLogMapping } from '../domain/qaLogLayout';
+import { makeStagingFolder } from './temporaryFile.mjs';
 
 const EXT = /^\.(xlsx|xlsm|xls|ods|csv)$/i;
 
@@ -190,7 +191,7 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
     if (files.length === found.length) {
       return { ...read, kept: { files: keptFileResults(files, done), steps, clashes: [], ask } };
     }
-    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-qalog-kept-'));
+    const work = makeStagingFolder(os.tmpdir());
     try {
       /** a copy under the log's extension, for the readers (a kept edit's own name ends in .old) */
       const copy = (from: string, name: string, hash?: string) =>
@@ -266,7 +267,7 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
     async settle(req) { try { return ok({ gone: settleKept(req.folder, req.file, req.kept) }); } catch (e) { return fail({ kind: 'failed', message: `The kept edits were not filed: ${(e as Error).message}` }); } },
     async save(req) {
       const w = where(req.folder, req.file); if (!w.ok) return w;
-      const work = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-qalog-'));
+      const work = makeStagingFolder(os.tmpdir());
       try {
         const ext = path.extname(req.file); const base = path.join(work, `base${ext}`); fs.copyFileSync(w.value, base);
         if (sha256(new Uint8Array(fs.readFileSync(base))) !== req.stamp) return ok({ status: 'later' as const });   // someone saved it since it was read
@@ -289,8 +290,15 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       finally { try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* left in the temp folder */ } }
     },
     async create(req) {
-      if (!fs.existsSync(req.folder)) return fail({ kind: 'notFound', message: `The folder can’t be reached: ${req.folder}` });
-      try { return ok({ file: createLog(req.folder, req.file, req.bytes) }); } catch (e) { return fail({ kind: 'failed', message: `The log could not be made: ${(e as Error).message}` }); }
+      if (!fs.existsSync(req.folder)) {
+        return fail({ kind: 'notFound', message: `The folder can’t be reached: ${req.folder}` });
+      }
+      try {
+        const file = createLog(req.folder, req.file, req.bytes);
+        return ok({ file, stamp: sha256(req.bytes) });
+      } catch (e) {
+        return fail({ kind: 'failed', message: `The log could not be made: ${(e as Error).message}` });
+      }
     },
   };
 }

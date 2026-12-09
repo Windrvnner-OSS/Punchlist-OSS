@@ -124,6 +124,23 @@ function flagsOf(entries: readonly EntryDescription[], words: readonly string[])
   return own;
 }
 
+/**
+ * Flags that only choose an entry (such as `--checklist` or `--preview`) and are not an input property: usage shows
+ * them, so the Flags table lists each with what its entry does.
+ */
+function choosingFlagRows(
+  row: TypedRow, entries: readonly EntryDescription[], taken: ReadonlyMap<string, Property>,
+): string[][] {
+  const rows = new Map<string, string>();
+  for (const pick of row.by ? uniquePicks(row.by) : []) {
+    const flag = pick.when?.flag;
+    if (!flag || taken.has(flag) || rows.has(flag)) continue;
+    if (GLOBALS.some(([label]) => label.startsWith(`--${kebab(flag)} `))) continue;
+    rows.set(flag, entries.find((entry) => entry.name === pick.entry)?.description ?? '');
+  }
+  return [...rows].map(([flag, text]) => [`--${kebab(flag)}`, text]);
+}
+
 function uniquePicks(picks: readonly TablePick[]): TablePick[] {
   const seen = new Set<string>();
   return picks.filter((pick) => {
@@ -156,7 +173,7 @@ export function commandHelp(
     ...pages,
     '',
     'Flags:',
-    ...columns([...own, ...globals]),
+    ...columns([...own, ...choosingFlagRows(row, entries, flags), ...globals]),
     '',
     EXIT_LINE,
   ].filter((line, at, all) => line !== '' || all[at - 1] !== '').join('\n');

@@ -70,9 +70,10 @@ describe('folder actions', () => {
     expect(index.mock.calls.map(([, folders]) => folders.map(({ path }) => path))).toEqual([
       [debt.path, permits.path, insurance.path],
     ]);
-    await vi.waitFor(() => expect(committed.get(permits.path)).toMatchObject({
+    await index.mock.results[0].value;
+    expect(committed.get(permits.path)).toMatchObject({
       id, folders: expect.arrayContaining([expect.objectContaining({ path: permits.path })]),
-    }));
+    });
     await store.dispatch(RemoveFolder, { dealId: id, path: permits.path });
     expect((await store.dispatch(AddFolders, { dealId: id, folders: [permits], indexHere: true })).ok).toBe(true);
     expect(store.get().deals[id].folders.map(({ path }) => path)).toEqual([debt.path, permits.path, insurance.path]);
