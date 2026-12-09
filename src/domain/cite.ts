@@ -1,4 +1,4 @@
-import type { Source } from './model';
+import type { Question, Source } from './model';
 
 /**
  * Citation markers in generated text. A marker "[n]" refers to the nth source (1-based) and
@@ -52,10 +52,84 @@ function lastSentence(text: string): [string, string] {
 }
 
 /** The same words with the citation markers taken out (for text that leaves the app: a response, a spreadsheet cell). */
-export const withoutMarkers = (text: string, sourceCount: number): string => splitCited(text, sourceCount).map((p) => p.text).join('');
+export const plainText = (text: string, sourceCount: number): string =>
+  splitCited(text, sourceCount).map((part) => part.text).join('');
+
+export const withoutMarkers = plainText;
 
 /** The marker spellings shared by cited text and draft sentence boundaries. */
-export const CITATION_MARKER = String.raw`\[(?:\d+|absent)\]`;
+const NUMERIC_MARKER = /\[\d+\]/.source;
+const ABSENCE = '[absent]';
+const ABSENT_MARKER = ABSENCE.replace(/[\[\]]/g, '\\$&');
+export const CITATION_MARKER = `(?:${NUMERIC_MARKER}|${ABSENT_MARKER})`;
+const MARKERS = new RegExp(CITATION_MARKER, 'g');
+
+type CitationPiece = { text: string; marker?: string; number?: number; ref?: number; absent?: true };
+
+/** Preserve the spelling, repetitions, and preceding whitespace of every token. */
+export function parseCited(text: string, sourceCount: number): { parts: CitationPiece[]; invalid: number[] } {
+  const parts: CitationPiece[] = [];
+  const invalid: number[] = [];
+  let start = 0;
+  for (const match of text.matchAll(MARKERS)) {
+    let boundary = match.index;
+    while (boundary > start && /\s/.test(text[boundary - 1])) boundary--;
+    if (start < boundary) parts.push({ text: text.slice(start, boundary) });
+    const marker = match[0];
+    const space = text.slice(boundary, match.index);
+    if (marker === ABSENCE) {
+      parts.push({ text: space, marker, absent: true });
+    } else {
+      const number = Number(marker.slice(1, -1));
+      const ref = number >= 1 && number <= sourceCount ? number : undefined;
+      if (ref === undefined) invalid.push(number);
+      parts.push({ text: space, marker, number, ref });
+    }
+    start = match.index + match[0].length;
+  }
+  if (start < text.length) parts.push({ text: text.slice(start) });
+  return { parts, invalid };
+}
+
+export function renderCited(parts: readonly CitationPiece[]): string {
+  return parts.map(({ text, marker }) => text + (marker ?? '')).join('');
+}
+
+/** String boundary for callers that keep citations and prose exactly as stored. */
+export function citedString(text: string, sourceCount: number): string {
+  return renderCited(parseCited(text, sourceCount).parts);
+}
+
+export const citedParagraphs = (body: readonly string[], sourceCount: number): string[] =>
+  body.map((text) => citedString(text, sourceCount));
+
+export const responseWithCitations = (question: Pick<Question, 'response' | 'provenance'>): string =>
+  citedString(question.response, question.provenance?.sources?.length ?? 0);
+
+export const numericCitation = (number: number): string => `[${number}]`;
+
+/** Legacy prompt and history projections ignore the source count. */
+export function withoutCitedTokens(text: string, replacement = ''): string {
+  return renderCited(parseCited(text, 0).parts.map((part) => part.marker ? { text: replacement } : part));
+}
+
+/** Replace numeric marks with labels without changing their preceding whitespace. */
+export function labelCitations(text: string, label: (number: number) => string): string {
+  return renderCited(parseCited(text, 0).parts.map((part) =>
+    part.number === undefined ? part : { text: part.text + label(part.number) }));
+}
+
+/** Fit drops unplaced marks and can collapse adjacent references to the same place. */
+export function fitCitedText(text: string, renumber: ReadonlyMap<number, number>, once: boolean): string {
+  const parts = parseCited(text, 0).parts.map((part) => {
+    if (part.number === undefined) return part;
+    const ref = renumber.get(part.number);
+    return ref === undefined ? { text: '' } : { text: ' ', marker: numericCitation(ref) };
+  });
+  const fitted = renderCited(parts).replace(/\{([^{}|]+)\|[^{}]*\}/g, '$1');
+  const duplicates = new RegExp(String.raw` (${NUMERIC_MARKER})(?: ?\1)+`, 'g');
+  return once ? fitted.replace(duplicates, ' $1') : fitted;
+}
 
 export type Fitted = { paragraphs: string[]; sources: Source[] };
 
@@ -92,12 +166,14 @@ export function draftCitationStart(response: string, prefixLength: number | unde
 export function withoutAbsentMarkers(text: string, draftSources?: readonly Source[]): string {
   if (draftSources?.length === 0) return text;
   const start = draftCitationStart(text, draftSources?.[0]?.draftCitationPrefixLength);
-  return text.slice(0, start) + text.slice(start).replace(/\s*\[absent\]/g, '');
+  const parts = parseCited(text.slice(start), 0).parts.filter((part) => !part.absent);
+  return text.slice(0, start) + renderCited(parts);
 }
 
 /** Finding history and search share their marker removal (#1482). */
 export function findingTextWithoutNumericMarkers(paragraphs: readonly string[]): string {
-  return withoutAbsentMarkers(paragraphs.join(' ')).replace(/\s*\[\d+\]/g, '');
+  const text = withoutAbsentMarkers(paragraphs.join(' '));
+  return renderCited(parseCited(text, 0).parts.filter((part) => part.number === undefined));
 }
 
 /** A marker, with the source it names, or the text between markers. */
@@ -110,11 +186,21 @@ interface MarkerPiece { text: string; ref?: number }
  */
 export function markerPieces(text: string, sourceCount: number, keepAbsence = false): MarkerPiece[] {
   const body = keepAbsence ? text : withoutAbsentMarkers(text);
-  return body.split(/(\[\d+\])/).filter(Boolean).map((piece) => {
-    const number = /^\[(\d+)\]$/.exec(piece);
-    const ref = number ? Number(number[1]) : 0;
-    return ref >= 1 && ref <= sourceCount ? { text: piece, ref } : { text: piece };
-  });
+  const pieces: MarkerPiece[] = [];
+  let run = '';
+  for (const part of parseCited(body, sourceCount).parts) {
+    run += part.text;
+    if (part.number === undefined) {
+      run += part.marker ?? '';
+      continue;
+    }
+    if (run) pieces.push({ text: run });
+    run = '';
+    // Keep out-of-range tokens separate for callers that inspect the next piece.
+    pieces.push(part.ref === undefined ? { text: part.marker! } : { text: part.marker!, ref: part.ref });
+  }
+  if (run) pieces.push({ text: run });
+  return pieces;
 }
 
 /** `sourceCount` is how many sources the text can refer to. */
@@ -134,10 +220,9 @@ export function splitCited(text: string, sourceCount: number): CitedPart[] {
     push(pending.cited, pending.refs);
     pending = null;
   };
-  for (const piece of text.split(/(\s*\[(?:\d+|absent)\])/)) {
-    if (!piece) continue;
-    const ref = Number(/^\s*\[(\d+)\]$/.exec(piece)?.[1]);
-    if (ref >= 1 && ref <= sourceCount) {
+  for (const part of parseCited(text, sourceCount).parts) {
+    const { ref } = part;
+    if (ref !== undefined) {
       if (!pending) {
         const [before, cited] = lastSentence(run);
         pending = { before, cited, refs: [] };
@@ -146,13 +231,13 @@ export function splitCited(text: string, sourceCount: number): CitedPart[] {
       if (!pending.refs.includes(ref)) pending.refs.push(ref);
     } else {
       settle();
-      if (piece.trim() === '[absent]') {
+      if (part.absent) {
         const [before, absent] = lastSentence(run);
         push(before);
         push(absent, [], true);
         run = '';
       } else {
-        run += piece;
+        run += part.text + (part.marker ?? '');
       }
     }
   }
@@ -166,7 +251,7 @@ export function sentenceProblems(
   text: string, sources: Source[], showExcerpt: (excerpt: string) => string = (excerpt) => `“${excerpt}”`,
 ): string[] {
   const body = text.trim();
-  const boundaries = /[.!?]["’”)\]]?((?:\s*\[(?:\d+|absent)\])*)(?:\s+|$)/g;
+  const boundaries = new RegExp(String.raw`[.!?]["’”)\]]?((?:\s*${CITATION_MARKER})*)(?:\s+|$)`, 'g');
   const problems: string[] = [];
   let start = 0;
   let position = 0;
@@ -185,12 +270,13 @@ export function sentenceProblems(
 }
 
 function sentenceProblem(sentence: string, sources: Source[]): string | undefined {
-  const ending = /((?:\s*\[\d+\])+)[.!?]?["’”)]?$/.exec(sentence);
+  const ending = new RegExp(String.raw`((?:\s*${NUMERIC_MARKER})+)[.!?]?["’”)]?$`).exec(sentence);
   const content = ending ? sentence.slice(0, ending.index) : sentence;
-  if (content.endsWith('[absent]') && !ending && content !== '[absent]') return;
+  if (content.endsWith(ABSENCE) && !ending && content !== ABSENCE) return;
   if (!ending || !content.trim()) return 'needs an end citation or [absent].';
   const problems: string[] = [];
-  const refs = new Set(Array.from(ending[1].matchAll(/\[(\d+)\]/g), (match) => Number(match[1])));
+  const refs = new Set(parseCited(ending[1], sources.length).parts.flatMap((part) =>
+    part.number === undefined ? [] : [part.number]));
   for (const ref of refs) {
     const source = sources[ref - 1];
     if (!source?.doc.trim() || !source.loc.trim()) problems.push(`source ${ref} needs a document and a page or cell`);

@@ -1,3 +1,4 @@
+import { citedString } from './cite';
 /**
  * The only functions that change a record's state. Commands call these; the
  * UI never does. Each returns the changed record(s) plus the audit kinds the
@@ -59,6 +60,7 @@ export function setResponse(
   linked: Finding | undefined,
   ctx: Ctx,
 ): Result<{ question: Changed<Question>; finding?: Changed<Finding> }> {
+  response = citedString(response, prov?.sources?.length ?? 0);
   const had = !!q.response.trim();
   const has = !!response.trim();
   const question: Changed<Question> = {

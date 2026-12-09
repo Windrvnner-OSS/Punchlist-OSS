@@ -2,9 +2,10 @@
 import { describe, it, expect } from 'vitest';
 import type { Source } from '../../src/domain/model';
 import {
-  findingTextWithoutNumericMarkers, findQuote, keepsPlaces, keepsSourcePlaces, markerPieces,
+  findingTextWithoutNumericMarkers, findQuote, fitCitedText, keepsPlaces, keepsSourcePlaces,
+  labelCitations, markerPieces, withoutCitedTokens,
   sentenceProblems,
-  splitCited, withoutMarkers,
+  parseCited, plainText, renderCited, splitCited, withoutMarkers,
 } from '../../src/domain/cite';
 
 const flat = (t: string, n = 3) => splitCited(t, n).map((p) => [p.text, p.refs]);
@@ -195,5 +196,42 @@ describe('keeping places', () => {
   it('treats a cell reference with other $ signs or case as the same place', () => {
     expect(keepsSourcePlaces([cell('Debt!$B$3')], [cell('debt!B3')])).toBe(true);
     expect(keepsSourcePlaces([cell('Debt!B3')], [cell('Debt!B4')])).toBe(false);
+  });
+});
+
+describe('lossless cited text', () => {
+  it('keeps marker spelling, repetitions, and spacing', () => {
+    const corpus = ['', '[2019]', '$[250]', '[2]', '  Text.  [1][1]\n[01] [absent]\n', ' [1]', ' [absent]'];
+    for (const answer of corpus) expect(renderCited(parseCited(answer, 1).parts)).toBe(answer);
+  });
+
+  it('round trips 2,000 generated answers', () => {
+    for (let index = 0; index < 2000; index++) {
+      const answer = `[2019] Answer ${index}.  [${index % 13}] [1][1]\nCost: $[250]. [absent]\n`;
+      expect(renderCited(parseCited(answer, index % 11).parts)).toBe(answer);
+    }
+  });
+
+  it('reports out-of-range numbers without stripping them from plain text', () => {
+    const answer = 'Cost: $[250]. Clause [2]. Valid.  [1][1] Missing. [absent]';
+    expect(parseCited(answer, 1).invalid).toEqual([250, 2]);
+    expect(plainText(answer, 1)).toBe('Cost: $[250]. Clause [2]. Valid. Missing.');
+  });
+});
+
+describe('legacy citation projections', () => {
+  it('fits only placed marks and collapses repeated places', () => {
+    const renumber = new Map([[1, 2], [2, 2]]);
+    expect(fitCitedText('Cost [250]. {Clause|link}  [01][2]. None. [absent]', renumber, true))
+      .toBe('Cost. Clause [2]. None. [absent]');
+  });
+
+  it('labels numeric marks without altering surrounding space or absence markers', () => {
+    expect(labelCitations('Clause  [1][2]. [absent]', (ref) => ref === 1 ? '[doc p. 1]' : '[? ]'))
+      .toBe('Clause  [doc p. 1][? ]. [absent]');
+  });
+
+  it('preserves the prompt projection’s one replacement per token', () => {
+    expect(withoutCitedTokens('Clause   [1][2019].  [absent]', ' ')).toBe('Clause  . ');
   });
 });
