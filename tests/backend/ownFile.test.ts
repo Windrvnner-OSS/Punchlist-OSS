@@ -143,23 +143,22 @@ describe('own files', () => {
     expect(local.files.get('f')).toBe('one\ntwo\nthree\n');            // never a line from before the append
   });
 
-  it('a file held for a moment when its end is checked is still appended to, and checked at the next append', () => {
+  it('a file held for a moment when its end is checked refuses the append, and is checked at the next one', () => {
     const shared = new Tearing();
     const local = new Tearing();
     local.files.set('f', 'one\n');
     const readFile = local.read.bind(local);
     let held = true;
-    const read = vi.spyOn(local, 'read').mockImplementation((name: string) => {
+    vi.spyOn(local, 'read').mockImplementation((name: string) => {
       if (name !== 'f') return readFile(name);                           // only this file is held
       if (held) { held = false; throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); }
       return readFile(name);
     });
-    appendOwn(shared, local, 'f', 'two\n');
-    local.files.set('f', `${local.files.get('f')}{"v":1,"cut`);       // a run that stopped part way
+    expect(() => appendOwn(shared, local, 'f', 'two\n')).toThrow('reading the end of f');
+    expect([local.files.get('f'), shared.files.get('f')]).toEqual(['one\n', undefined]);   // nothing was added
+    local.files.set('f', `${local.files.get('f')}{"v":1,"cut`);          // a run that stopped part way
     appendOwn(shared, local, 'f', 'three\n');
-    const reads = read.mock.calls.filter(([name]) => name === 'f').length;
-    expect(reads).toBeGreaterThanOrEqual(2);                             // the held check, then the retry
-    expect(local.files.get('f')).toBe('one\ntwo\nthree\n');
+    expect(local.files.get('f')).toBe('one\nthree\n');                  // the part line was cut off first
   });
 
   it('a part line left by a stopped run that cannot be cut off yet refuses the next append (#126)', () => {

@@ -86,7 +86,74 @@ describe('own log faults', () => {
     local.write('f', 'one\ntwo\nthree\n');
     shared.write('f', 'one\ntw');
     healOwn(shared, local, 'f');
-    expect(shared.read('f')!.split('\n')).toEqual(['one', 'tw', 'two', 'three', '']);
+    expect(shared.read('f')!.split('\n')).toEqual(['one', 'tw (incomplete append)', 'two', 'three', '']);
+  });
+
+  it('a torn end that parses as a record is marked, never promoted to a record (plan: quarantine)', () => {
+    const shared = new Mem(); const local = new Mem();
+    local.write('f', 'a\nb\n');
+    shared.write('f', 'a\n{"x":2}');
+    healOwn(shared, local, 'f');
+    const lines = shared.read('f')!.split('\n');
+    expect(lines).not.toContain('{"x":2}');
+    expect(lines).toContain('b');
+  });
+
+  it('#749: a failure note that cannot be removed stops the next append, so a retry of the same text survives', () => {
+    const shared = new Mem(); const local = new Mem();
+    local.write('f', 'one\ntwo\n');
+    local.write('f.failed', JSON.stringify({ size: 4, text: 'two\n' }));
+    const write = local.write.bind(local);
+    local.write = (n: string, t: string) => { if (n === 'f.failed') throw new Error('EBUSY'); write(n, t); };
+    expect(() => appendOwn(shared, local, 'f', 'two\n')).toThrow();
+    expect(local.read('f')).toBe('one\n');
+  });
+
+  it('#749: a note that cannot be read leaves the file unhealed rather than sharing a failed line', () => {
+    const shared = new Mem(); const local = new Mem();
+    local.write('f', 'one\ntwo\n');
+    local.write('f.failed', JSON.stringify({ size: 4, text: 'two\n' }));
+    const read = local.read.bind(local);
+    local.read = (n: string) => { if (n === 'f.failed') throw new Error('EBUSY'); return read(n); };
+    healOwn(shared, local, 'f', { whole: true });
+    expect(shared.read('f') ?? '').not.toContain('two');
+  });
+
+  it('a torn local end that cannot be read is not glued to by an append', () => {
+    const shared = new Mem(); const local = new Mem();
+    local.write('f', 'one\ntw');
+    const read = local.read.bind(local);
+    local.read = () => { throw new Error('EBUSY'); };
+    expect(() => appendOwn(shared, local, 'f', 'three\n')).toThrow('reading the end of f');
+    local.read = read;
+    expect(local.read('f')).toBe('one\ntw');
+  });
+
+  it('#749: a failed shared append whose local take-back cannot read the file is still not shared later', () => {
+    const shared = new Refusing(); const local = new Mem();
+    appendOwn(shared, local, 'g', 'one\n');
+    shared.refuse = true;
+    const read = local.read.bind(local);
+    local.read = () => { throw new Error('EBUSY'); };
+    expect(() => appendOwn(shared, local, 'g', 'two\n')).toThrow();
+    local.read = read; shared.refuse = false;
+    healOwn(shared, local, 'g');
+    expect(shared.read('g')).toBe('one\n');
+  });
+
+  it('own appends do not renew the hint: a same-size bad copy is found a minute after the last compare', () => {
+    vi.useFakeTimers();
+    const local = new Mem();
+    const shared = Object.assign(new Mem(), { modifiedAt: () => 7 });
+    appendOwn(shared, local, 'f', 'one\n');
+    healOwn(shared, local, 'f');                                           // compared whole
+    shared.write('f', 'bad\n');
+    vi.advanceTimersByTime(30_000);
+    appendOwn(shared, local, 'f', 'two\n');
+    vi.advanceTimersByTime(31_000);
+    shared.write('f', 'bad\nbad\nbad\n'.slice(0, local.size('f')));
+    healOwn(shared, local, 'f');
+    expect(shared.read('f')!.split('\n')).toContain('one');
   });
 
   it('a file compared a moment ago is not read again, and is compared again once the hint has expired (#784)', () => {
@@ -131,6 +198,17 @@ describe('change files', () => {
     shared.write(name, `${line(10)}\n${line(21)}\n${line(12)}\n`);
     expect(shared.size(name)).toBe(local.size(name));
     new LocalChanges(local, 'pc1').heal(shared, name);
+    expect((shared.read(name) ?? '').split('\n')).toContain(line(11));
+  });
+
+  it('a torn shared change file is ended before a repaired line even when healed whole', async () => {
+    const { LocalChanges } = await import('../../src/backend/localChanges');
+    const local = new Mem(); const shared = new Mem();
+    const line = (n: number) => JSON.stringify({ v: 1, pc: 'pc1', seq: n });
+    const name = 'changes-pc1-d1.jsonl';
+    local.write(name, `${line(10)}\n${line(11)}\n`);
+    shared.write(name, `${line(10)}\n{"pc":`);
+    new LocalChanges(local, 'pc1').heal(shared, name, true);
     expect((shared.read(name) ?? '').split('\n')).toContain(line(11));
   });
 });

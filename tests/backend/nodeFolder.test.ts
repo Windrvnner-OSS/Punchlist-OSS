@@ -38,7 +38,13 @@ describe('a folder on disk, when a file is held by another program', () => {
     const n = lock('readFileSync', 'changes.jsonl', 'EBUSY', () => left-- > 0);
     expect(f.read('changes.jsonl')).toBe('one\n');
     expect(n.refused).toBe(3);
+  });
+
+  it('a byte read of a file held for a moment waits the same way (#424)', () => {
+    const dir = tmp(); const f = nodeFolder(dir, [1, 1, 1, 1]); f.write('changes.jsonl', 'one\n'); let left = 3;
+    const n = lock('readFileSync', 'changes.jsonl', 'EBUSY', () => left-- > 0);
     expect(Buffer.from(f.readBytes!('changes.jsonl')!).toString()).toBe('one\n');
+    expect(n.refused).toBe(3);
   });
 
   it('a read of a file that stays held gives up with the busy error; an absent one reads as nothing (#424)', () => {

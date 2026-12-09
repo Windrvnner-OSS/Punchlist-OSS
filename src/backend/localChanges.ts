@@ -2,7 +2,7 @@
 import { sha256Hex } from '../domain/checklist';
 import type { Folder } from './logRepository';
 import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
-import { compareHint, forgetCompared, noteCompared, noteComparedIf, shareOwn, wholeLines } from './ownFile';
+import { compareHint, forgetCompared, noteCompared, noteComparedIf, shareOwn, TORN_MARK, wholeLines } from './ownFile';
 import { expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 
@@ -162,12 +162,19 @@ export class LocalChanges {
     }
   }
 
+  /** What ends a torn shared tail before repaired lines: a mark for the active owner, else a line end (#784). */
+  private endOfTorn(there: string, markTorn: boolean, lines: string): string {
+    if (markTorn) return TORN_MARK;
+    return there && !there.endsWith('\n') && lines ? '\n' : '';
+  }
+
   /** The text to add to a shared copy `there`: the lines of this PC's file it lacks, after a mark on a torn end. */
   private missingFrom(there: string, name: string, markTorn: boolean): string {
     const mine = wholeLines(this.repair(name)).filter((line) => !this.has(line));
     const seen = new Set(wholeLines(there));
     const lost = mine.filter((line) => !seen.has(line));
-    return (markTorn ? ' (incomplete append)\n' : '') + (lost.length ? lost.join('\n') + '\n' : '');
+    const lines = lost.length ? lost.join('\n') + '\n' : '';
+    return this.endOfTorn(there, markTorn, lines) + lines;
   }
 
   private save(next: typeof this.attempts, sidecar: string): void {
