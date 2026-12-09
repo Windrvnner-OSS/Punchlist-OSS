@@ -13,6 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
 import { noted } from '../ports/errorNotes';
+import { processRunning } from './processIdentity';
 
 /** the folders this process's runs hold right now */
 const holding = new Set<string>();
@@ -25,16 +26,6 @@ const made = new Set<string>();
 
 /** how long between looks at whether the ended processes are gone */
 const LOOK_EVERY_MS = 50;
-
-/** true when the process exists (a process owned by another user exists too) */
-function isRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
 
 /**
  * The processes whose command line has `-env:UserInstallation=<url>` as an argument (the wrapper and `soffice.bin`
@@ -138,7 +129,7 @@ async function removeEnded(dead: Owned): Promise<void> {
  */
 export async function holdFolder(profile: string): Promise<{ folder: string; free: () => void }> {
   fs.mkdirSync(path.dirname(profile), { recursive: true });
-  const ended = (entry: Owned) => entry.pid === process.pid ? !made.has(entry.folder) : !isRunning(entry.pid);
+  const ended = (entry: Owned) => entry.pid === process.pid ? !made.has(entry.folder) : !processRunning(entry.pid);
   for (const dead of ownedFolders(profile)) {
     // looked at again for each folder: another call may have claimed it, or taken it, during an earlier wait
     if (ended(dead) && !holding.has(dead.folder)) await removeEnded(dead);

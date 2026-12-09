@@ -1,14 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { isZombie } from '../backend/processIdentity';
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return !isZombie(pid);
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
+import { processRunning } from '../backend/processIdentity';
 
 /**
  * Ends a process the way systemd ends a service that outlasts its start time ("Terminating", then "Killing" after the
@@ -26,8 +17,8 @@ export async function endProcess(pid: number, waitMs: number, same: () => boolea
     throw error;
   }
   const until = Date.now() + waitMs;
-  while (alive(pid) && Date.now() < until) await sleep(50);
-  if (!alive(pid) || !same()) return; // gone, or its pid now belongs to another process
+  while (processRunning(pid) && Date.now() < until) await sleep(50);
+  if (!processRunning(pid) || !same()) return; // gone, or its pid now belongs to another process
   try {
     process.kill(pid, 'SIGKILL');
   } catch (error) {
@@ -36,6 +27,6 @@ export async function endProcess(pid: number, waitMs: number, same: () => boolea
   }
   // A killed process normally vanishes at once; one the kernel cannot reap is not waited on forever.
   const killedBy = Date.now() + waitMs;
-  while (alive(pid) && Date.now() < killedBy) await sleep(50);
-  if (alive(pid)) throw new Error(`Process ${pid} was still running after SIGKILL and ${waitMs} ms`);
+  while (processRunning(pid) && Date.now() < killedBy) await sleep(50);
+  if (processRunning(pid)) throw new Error(`Process ${pid} was still running after SIGKILL and ${waitMs} ms`);
 }

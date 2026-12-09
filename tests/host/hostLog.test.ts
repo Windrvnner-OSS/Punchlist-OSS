@@ -1,10 +1,11 @@
 // @vitest-environment node
 // The host's own log (the host process lifecycle): one file per host start, with the host's events as JSON lines.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { installErrorNotes } from '../../src/ports/errorNotes';
+import { makeZombie } from '../backend/zombieProcess';
 import {
   beginHostLog, clearStarting, hostEventLog, hostLogText, markStarting, pruneHostLogs, startFailureText, wedgedStart,
 } from '../../src/host/hostLog';
@@ -48,6 +49,15 @@ describe('the host log files', () => {
     expect(first.folder).toBe(folder);
     // The first file is young and holds no pid yet, so it may be a host another launcher is starting: it stays
     expect(readdirSync(folder).filter((name) => name.endsWith('.log'))).toHaveLength(2);
+  });
+
+  it.skipIf(process.platform !== 'linux')('deletes the file of a host that ended but is not yet collected', async () => {
+    const folder = scratch();
+    const zombie = await makeZombie();
+    const ended = logFile(folder, 'host.z.log', record(zombie.pid), 40);
+    beginHostLog(folder, 1, 10_000);
+    expect(existsSync(ended)).toBe(false);
+    await zombie.reap();
   });
 
   it('deletes an empty file of a dead host and keeps a live host\'s file and its own', () => {

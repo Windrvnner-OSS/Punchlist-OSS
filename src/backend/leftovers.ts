@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { processRunning } from './processIdentity';
 
 /**
  * A working file the app made beside its target: `<name>.<pid>-<uuid>.tmp` or `.part` (`temporaryFile.mjs`). The uuid
@@ -15,7 +16,7 @@ export interface SweepOptions {
   owner?: string;
   /** how many folder levels to look into, the first being `root` itself (default: all) */
   depth?: number;
-  /** whether a process with this pid is running (default: signal 0 reaches it) */
+  /** whether a process with this pid is running (default: `processRunning`, which counts an ended process its parent has not collected as gone) */
   alive?: (pid: number) => boolean;
   /** folders (and what is inside them) the sweep neither enters nor removes, such as the team folder */
   skip?: readonly string[];
@@ -23,15 +24,6 @@ export interface SweepOptions {
   stop?: AbortSignal;
   /** told of a leftover that could not be removed or checked, with the error as it came; the sweep goes on */
   report?: (path: string, error: unknown) => void;
-}
-
-function running(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
-  }
 }
 
 /** The pid in the name of something the app made, or null when the name is not one of the app's own. */
@@ -53,7 +45,7 @@ class Sweep {
   private readonly alive: (pid: number) => boolean;
 
   constructor(private readonly options: SweepOptions) {
-    this.alive = options.alive ?? running;
+    this.alive = options.alive ?? processRunning;
   }
 
   async visit(folder: string, levels: number): Promise<void> {
