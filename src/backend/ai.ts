@@ -49,7 +49,9 @@ import { reasonedTries, unusableSaid } from './retryReason';
 import { fencedCommand, fenceCodeReason, withFenceCodes } from './fenceCodes';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
-import { keepsPlaces, keepsSourcePlaces, draftCitationStart, splitCited, withoutMarkers } from '../domain/cite';
+import {
+  citedParagraphs, citedString, draftCitationStart, fitCitedText, keepsPlaces, keepsSourcePlaces, plainText, splitCited,
+} from '../domain/cite';
 import {
   errorText, failedWith, ok, fail, resultError, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
@@ -1962,10 +1964,7 @@ export function nodeAi(o: AiOptions) {
         // a blackline's page is the model's reading of it
         ...(blacklines(s.dealId).has(s.rec.docId) ? { reading: true } : {}) } as Source);
     });
-    const out = String(text ?? '')
-      .replace(/\s*\[(\d+)\]/g, (_m, n) => (renumber.has(+n) ? ` [${renumber.get(+n)}]` : ''))
-      .replace(/\{([^{}|]+)\|[^{}]*\}/g, '$1')
-      .replace(/ \[(\d+)\](?: ?\[\1\])+/g, once ? ' [$1]' : '$&');
+    const out = fitCitedText(String(text ?? ''), renumber, once);
     const unplaced = citations.flatMap((_citation, index) => renumber.has(index + 1) ? [] : [index + 1]);
     return { text: out, sources, unplaced };
   }
@@ -2070,9 +2069,10 @@ export function nodeAi(o: AiOptions) {
     readPage: (deals, model, ask, docs) =>
       readSearchPage({ left: o.searchCalls ?? control.limits.searchCalls }, deals, model, ask, docs),
     recordMeaning: o.meaning && meaningRecords(o.meaning),
-    findings: async (d) => (await live<Pick<Finding, 'id' | 'title' | 'body' | 'status'>>('finding', d))
+    findings: async (d) => (await live<Pick<Finding, 'id' | 'title' | 'body' | 'status' | 'sources'>>('finding', d))
       ?.map((f) => ({
-        id: f.id, title: String(f.title ?? ''), body: strings(f.body), status: String(f.status ?? 'open'),
+        id: f.id, title: String(f.title ?? ''), status: String(f.status ?? 'open'),
+        body: citedParagraphs(strings(f.body), f.sources?.length ?? 0),
       })) ?? null,
     questions: (d) => live('question', d),
     dealName: async (dealId) => {
@@ -2833,16 +2833,16 @@ export function nodeAi(o: AiOptions) {
     'n' | 'text' | 'response' | 'askedBy' | 'status' | 'provenance'>>;
   /** Only an accepted draft keeps markers for that question's sources (#287). */
   function priorResponse(response: string, provenance?: Provenance): string {
-    if (provenance?.origin !== 'ai') return response;
+    if (provenance?.origin !== 'ai') return citedString(response, provenance?.sources?.length ?? 0);
     const sources = provenance.sources ?? [];
-    if (!sources.length) return response;
+    if (!sources.length) return citedString(response, 0);
     const start = draftCitationStart(response, sources[0]?.draftCitationPrefixLength);
     const quoted = response.slice(0, start);
-    return quoted + withoutMarkers(response.slice(start), sources.length);
+    return quoted + plainText(response.slice(start), sources.length);
   }
   /** A draft's own markers can share numbers with literal brackets in the earlier responses (#287). */
   function draftSources(sources: Source[], quotation: string): Source[] {
-    if (withoutMarkers(quotation, sources.length) === quotation) return sources;
+    if (plainText(quotation, sources.length) === quotation) return sources;
     const draftCitationPrefixLength = quotation.replace(/\s/g, '').length;
     return sources.map((source) => ({ ...source, draftCitationPrefixLength }));
   }
@@ -2973,7 +2973,7 @@ export function nodeAi(o: AiOptions) {
   async function findingChatAbout(findingId: string, must: string[]): Promise<string> {
     const finding = await record<{ title: string; body: string[]; sources: Source[] }>('finding', findingId);
     if (!finding) return '';
-    const about = findingAbout(finding.title, finding.body);
+    const about = findingAbout(finding.title, citedParagraphs(finding.body, finding.sources.length));
     must.push(...finding.sources.map((source) => source.docId).filter((id): id is string => !!id));
     return about;
   }
@@ -3045,7 +3045,7 @@ export function nodeAi(o: AiOptions) {
         return fail({ kind: 'failed', message });
       }
       const r = await readReassessment({
-        page, title: f.title, original: f.body.join(' '),
+        page, title: f.title, original: citedParagraphs(f.body, f.sources.length).join(' '),
         responses: responseLines(said), escalate: m.thorough, shown: said.map((q) => q.id),
       }, {
         clean: cleanDraftsOf(i.dealId), width, fit,
@@ -3072,12 +3072,17 @@ export function nodeAi(o: AiOptions) {
       // findings that cannot be read are not an outage of the model service: the chat's catch-up goes on (#1017)
       // kept as "failed", whatever its kind: unreadable findings are not an outage (#1017)
       if (!all.ok) return fail({ kind: 'failed', message: all.error.message });
-      const open = all.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; workstream: string; status: string; body: string[] }) })).filter((f) => f.status === 'open');
+      type BriefFinding = Pick<Finding, 'id' | 'title' | 'workstream' | 'status' | 'body' | 'sources'>;
+      const open = all.value.map((row) => ({ rev: row.rev, ...(row.envelope.data as BriefFinding) }))
+        .filter((finding) => finding.status === 'open');
       if (!open.length) return ok({ paragraphs: [] });
       const key = open.map((f) => `${f.id}:${f.rev}`).join('|'); const had = briefs.get(dealId); if (had?.key === key) return ok({ paragraphs: had.paragraphs });       // nothing changed: not asked again
       let paragraphs: string[];
       try {
-        paragraphs = await briefParagraphs(open);
+        paragraphs = await briefParagraphs(open.map((finding) => ({
+          ...finding,
+          body: citedParagraphs(finding.body, finding.sources?.length ?? 0),
+        })));
       } catch (e) { return failure(e, 'The summary could not be written'); }
       if (!paragraphs.length) return notRead('The summary reply had no paragraphs, even after being asked again.');
       briefs.set(dealId, { key, paragraphs }); if (briefs.size > 100) briefs = new Map([...briefs].slice(-50));
@@ -3097,7 +3102,8 @@ export function nodeAi(o: AiOptions) {
       const all = await o.repo.list('finding', dealId);
       if (!all.ok) return all;
       const open = all.value.map((row) => row.envelope.data as MemoFinding)
-        .filter((finding) => finding.status === 'open');
+        .filter((finding) => finding.status === 'open')
+        .map((finding) => ({ ...finding, body: citedParagraphs(finding.body, finding.sources?.length ?? 0) }));
       let tiers: Awaited<ReturnType<typeof models>>;
       try {
         tiers = await models();
@@ -3514,7 +3520,9 @@ export function nodeAi(o: AiOptions) {
   async function answered(dealId: string): Promise<Asked[]> {
     const rows = resultValue(await o.repo.list('question', dealId));
     return rows.map((row) => ({ ...(row.envelope.data as Omit<Asked, 'id'>), id: row.id }))
-      .filter((question) => !!question.response?.trim()).sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
+      .filter((question) => !!question.response?.trim())
+      .map((question) => ({ ...question, response: citedString(question.response!, 0) }))
+      .sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
   }
   /**
    * What has been said in answer to the questions that bear on a finding, for the prompt: the questions linked to it,
@@ -3553,6 +3561,14 @@ export function nodeAi(o: AiOptions) {
   type Raised = { id: string; rev: number; title: string; body: string[]; sources: Source[]; closed?: true };
   /** the stored fields of a finding that a sweep reads (#1739) */
   type FindingData = { id: string; title: string; body?: string[]; sources?: Source[]; status?: string };
+  function raisedText(finding: FindingData & { rev: number }): Raised {
+    const sources = finding.sources ?? [];
+    return {
+      id: finding.id, rev: finding.rev, title: finding.title,
+      body: citedParagraphs(finding.body ?? [], sources.length), sources,
+    };
+  }
+
   /**
    * A re-check's reply on `sent`, listing fewer tracked changes while a refusal as too long can be met that way
    * (#1381). Undefined when a folder stopped answering since they were chosen: it is not judged on the rest.
@@ -3849,8 +3865,10 @@ export function nodeAi(o: AiOptions) {
     const here = recs.map((r) => r.docId).sort(); const run = round?.def.docs ?? docsHash(here); const current = new Set(here);
     const fresh = known ? recs.filter((r) => !known!.includes(r.docId)) : recs;       // what has arrived since a run last got to the end
     const knownFindingIds = new Set([...have.value, ...tombs.value].map((l) => l.id));
-    const findings: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => (f.status ?? 'open') === 'open').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [] }));
-    const closed: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => f.status === 'closed').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [], closed: true as const }));
+    const records = have.value.map((row) => ({ rev: row.rev, ...(row.envelope.data as FindingData) }));
+    const findings = records.filter((finding) => (finding.status ?? 'open') === 'open').map(raisedText);
+    const closed = records.filter((finding) => finding.status === 'closed')
+      .map((finding) => ({ ...raisedText(finding), closed: true as const }));
     /** an item whose check raised a finding, which may not have reached this PC yet: no second one is raised for it */
     const hasFinding = (it: ChecklistItem) => {
       const l = latest.get(it.id);
@@ -3946,7 +3964,8 @@ export function nodeAi(o: AiOptions) {
       const data = {
         id, dealId, rev: 0, createdAt: now, updatedAt: now, title: f.title, status: 'open',
         workstream: f.workstream || checklistWorkstream(it), aiWorkstream: true,
-        raisedAt: now, body: f.body, sources: f.sources, origin: 'ai', note: '', reviewed: null, updated: false,
+        raisedAt: now, body: citedParagraphs(f.body, f.sources.length),
+        sources: f.sources, origin: 'ai', note: '', reviewed: null, updated: false,
         itemId: it.id, ...(same?.state === 'closed' ? { earlier: same.id } : {}),
       };
       const w = await o.repo.transaction({ writes: [{ kind: 'finding', id, data, expectedRev: null }], index: { dealId, add: [{ kind: 'finding', id }] } });
@@ -5100,7 +5119,7 @@ export function nodeAi(o: AiOptions) {
       const findings: Raised[] = have.value
         .map((l) => ({ rev: l.rev, ...(l.envelope.data as FindingData) }))
         .filter((f) => (f.status ?? 'open') === 'open' && wanted(f.id))
-        .map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [] }));
+        .map(raisedText);
       const todo = (q: Asked) => findings.filter((f) => !past.get(keyOf(q))?.against.has(f.id));          // the open findings this response has not been set against
       const fresh = (await answered(dealId)).filter((q) => !q.linkedFinding && typeof q.n === 'number' && todo(q).length > 0); if (!fresh.length) return ok({ heard: [], marked });
       const bearsOn = new Map<string, Asked[]>();                                // finding → the responses said to bear on it

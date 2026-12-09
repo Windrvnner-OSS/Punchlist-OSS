@@ -3,7 +3,7 @@ import type { Seen } from './ownReads';
 import type { Cited, FittedAnswer, Sent } from './agentKit';
 import { presentSources, sourceKey, type ConfirmPresent, type MissingSource } from './presentSources';
 import type { Source } from '../domain/model';
-import { markerPieces } from '../domain/cite';
+import { markerPieces, numericCitation } from '../domain/cite';
 
 type Fit = (text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean, once?: boolean) => FittedAnswer;
 
@@ -86,7 +86,7 @@ function renumberPlacedMarkers(paragraph: string, count: number, keep: ReadonlyM
     }
     const index = keep.get(ref);
     if (index !== undefined) {
-      written += `[${index}]`;
+      written += numericCitation(index);
       continue;
     }
     // Remove only the space left by a deleted marker, never existing spacing elsewhere in the prose.

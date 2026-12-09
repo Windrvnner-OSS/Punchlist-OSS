@@ -1,3 +1,4 @@
+import { citedString } from '../domain/cite';
 /**
  * The chat agent's search tool (agent.ts), a page at a time (#1102):
  * a page of documents read by the search helper on the fast model, and the deal's findings and Q&A log, the records
@@ -241,7 +242,7 @@ async function searchFindings(run: AgentRun, asked: Asked, report: Report): Prom
 async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Promise<void> {
   const deals = run.question.deals;
   const { all, missed } = await gather(run, async (dealId) => byNumber(await run.kit.questions(dealId)));
-  const text = (q: (typeof all)[number]) => [q.text ?? '', q.response ?? ''].join('\n');
+  const text = (q: (typeof all)[number]) => [q.text ?? '', citedString(q.response ?? '', 0)].join('\n');
   const ranked = await rankFound(run, asked, report, 'qa', all, run.kit.gapSearch ? text : qaText, text);
   const row = (x: (typeof all)[number]) => qaRow(x, x.deal);
   const shown = pageOfList(ranked, asked.page, run.pages.searchPage, run.pages.chars, row);
@@ -251,8 +252,9 @@ async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Pro
   report.out.push(listing + await unread(run, 'Questions', missed));
   for (const x of shown.items) {
     report.questions.push(x.id);
-    const where = `Q${x.n}${x.response?.trim() ? ' · response received' : ''}`;
-    report.found.push({ where, quote: shorten(oneLine(x.response?.trim() || x.text || ''), 160) });
+    const response = citedString(x.response ?? '', 0).trim();
+    const where = `Q${x.n}${response ? ' · response received' : ''}`;
+    report.found.push({ where, quote: shorten(oneLine(response || x.text || ''), 160) });
   }
   const got = shown.items;
   const more = got.length > 4 ? ` and ${got.length - 4} more` : '';

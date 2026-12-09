@@ -1,3 +1,4 @@
+import { citedString, withoutCitedTokens } from '../domain/cite';
 import { WORKSTREAMS } from '../domain/model';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sharedLists } from './affectsText';
@@ -7,7 +8,7 @@ import type { ChangeList } from './convert';
 import { asData, asRecords, asStableData, ID_ON_MARKERS } from './documentData';
 import { AI_DRAFTED } from './qaRow';
 
-export const withoutMarks = (text: string, space = '') => text.replace(/\s*\[(?:\d+|absent)\]/g, space);
+export const withoutMarks = withoutCitedTokens;
 
 type Redo = Map<string, { why: string; said?: unknown }>;
 /** a second look names each item whose first reply could not be used, with why and what was sent */
@@ -196,8 +197,10 @@ export function questionAbout(text: string): string {
 }
 
 export function answerHistory(list: { role: 'me' | 'ai'; text: string }[]): string {
-  return list.map((message) =>
-    message.role === 'me' ? `Person: ${message.text}` : `You:\n${asData(message.text)}`).join('\n');
+  return list.map((message) => {
+    if (message.role === 'me') return `Person: ${message.text}`;
+    return `You:\n${asData(citedString(message.text, 0))}`;
+  }).join('\n');
 }
 
 export function reassessPrompt(title: string, body: string[], responses: string, sourceLines = ''): string {

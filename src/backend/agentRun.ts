@@ -1,3 +1,4 @@
+import { labelCitations } from '../domain/cite';
 import { unavailableSource } from './presence';
 /**
  * One answer of the chat agent (agent.ts) as it is worked out: the documents a model was given, cited by id, the
@@ -33,7 +34,7 @@ export const foundAt = (source: Source) =>
   ({ where: `${source.doc}, ${source.loc}`, quote: source.quote ? `“${oneLine(source.quote)}”` : '' });
 /** a text's [n] markers as the main session reads them: the id and place of the source each one names */
 export const withPlaces = (text: string, ids: string[], sources: Source[]) =>
-  text.replace(/\[(\d+)\]/g, (_m, n) => `[${ids[+n - 1] ?? '?'} ${sources[+n - 1]?.loc ?? ''}]`);
+  labelCitations(text, (ref) => `[${ids[ref - 1] ?? '?'} ${sources[ref - 1]?.loc ?? ''}]`);
 
 export class UnreadQaLog extends Error {}
 

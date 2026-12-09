@@ -1,3 +1,4 @@
+import { numericCitation } from '../domain/cite';
 /**
  * Reassessment reads evidence in batches and carries each revision and its confirmed sources into the next call.
  * Blacklines stay with their clean drafts when first batched and when a refused call is split.
@@ -105,7 +106,7 @@ function reassessmentSources(sources: Source[]): string {
   if (!sources.length) return '';
   const listed = sources.map((source, index) => {
     const quote = source.quote ? ` — ${source.quote}` : '';
-    return `[${index + 1}] ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
+    return `${numericCitation(index + 1)} ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
   });
   return listed.join('\n');
 }

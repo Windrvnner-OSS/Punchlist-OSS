@@ -1,3 +1,4 @@
+import { citedParagraphs } from '../domain/cite';
 /**
  * What the backend gives the third-party reports sweep (reports.ts): the deal's findings as the sweep compares a report
  * with them, the writes it makes to them, the documents it may read, and when it runs.
@@ -67,7 +68,8 @@ export async function raiseFinding(w: FindingWrites, dealId: string, id: string,
   const data = {
     id, dealId, rev: 0, createdAt: now, updatedAt: now,
     title: f.title, workstream: f.workstream, aiWorkstream: true, status: 'open', raisedAt: now,
-    body: f.body, sources: f.sources, report: f.report,
+    body: citedParagraphs(f.body, f.sources.length),
+    sources: f.sources, report: f.report,
     origin: 'ai', note: '', reviewed: null, updated: false,
     ...(f.earlier ? { earlier: f.earlier } : {}),
   };
